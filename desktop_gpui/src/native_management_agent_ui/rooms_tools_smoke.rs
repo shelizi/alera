@@ -1,13 +1,17 @@
 //! Hidden-window test of what the group chat offers around its messages.
 use super::{
-    center_tabs::BotChatEvent, chat_smoke::*, rooms::RoomLook, rooms_smoke::sample_page,
-    rooms_working::{RoomBusy, RoomPlace}, *,
+    center_tabs::BotChatEvent,
+    chat_smoke::*,
+    rooms::RoomLook,
+    rooms_smoke::sample_page,
+    rooms_working::{RoomBusy, RoomPlace},
+    *,
 };
 use crate::native_project_sidebar_ui::SidebarRoomDrag;
 use alera_gpui_desktop::{
-    management_room_search::SearchTime,
     management_bot_work,
     management_bots::BotProfile,
+    management_room_search::SearchTime,
     management_rooms::{read_rooms, RoomChanges, RoomPage, RoomState, RoomTarget},
 };
 use std::cell::RefCell;
@@ -19,7 +23,11 @@ thread_local! {
 }
 
 /// Shows the group chat of all projects with these workers.
-pub(super) fn show_room(panel: &mut NativeManagementPanel, room: Value, cx: &mut Context<NativeManagementPanel>) {
+pub(super) fn show_room(
+    panel: &mut NativeManagementPanel,
+    room: Value,
+    cx: &mut Context<NativeManagementPanel>,
+) {
     panel.center = false;
     panel.expanded = true;
     panel.bots.profiles = vec![BotProfile {
@@ -135,7 +143,10 @@ fn working_step(
                 "one alone does not say what it does",
             );
             take(panel, json!({"workers":[]}), sample_page("accepted"), cx);
-            check(panel.room_working(cx).is_none(), "the line stays without work");
+            check(
+                panel.room_working(cx).is_none(),
+                "the line stays without work",
+            );
         }),
     }
     window.draw(cx).clear(cx);
@@ -319,7 +330,10 @@ fn drop_step(
                 let room = json!({"workers":[],"features":["attachments"]});
                 take(panel, room, sample_page("running"), cx);
                 panel.drop_paths(&[file.clone(), folder.clone()], window, cx);
-                check(panel.rooms.files.ready.len() == 1, "the file is not attached");
+                check(
+                    panel.rooms.files.ready.len() == 1,
+                    "the file is not attached",
+                );
                 check(
                     text(panel, cx).contains("alera-room-drop"),
                     "the folder is not named",
@@ -363,7 +377,10 @@ fn command_step(
     let offered = |panel: &NativeManagementPanel, cx: &gpui::App| {
         let found = panel.room_completion(cx);
         let items = found.map(|(_, items, _)| items).unwrap_or_default();
-        items.into_iter().map(|offer| offer.target.name).collect::<Vec<_>>()
+        items
+            .into_iter()
+            .map(|offer| offer.target.name)
+            .collect::<Vec<_>>()
     };
     if step == 1 {
         let draft = page.read(cx).room_draft().unwrap().clone();
@@ -390,9 +407,15 @@ fn command_step(
                 {"name":"compact","description":"Shorten the conversation","hint":""},
                 {"name":"review","description":"Look at a change","hint":"branch"}]});
             panel.take_room_commands("other", &answer, cx);
-            check(offered(panel, cx).is_empty(), "commands of another Bot show");
+            check(
+                offered(panel, cx).is_empty(),
+                "commands of another Bot show",
+            );
             panel.take_room_commands(BOT, &answer, cx);
-            check(offered(panel, cx) == ["/review branch"], "the command is not offered");
+            check(
+                offered(panel, cx) == ["/review branch"],
+                "the command is not offered",
+            );
         }
         // The picture of this step shows the list.
         4 => {
@@ -401,7 +424,10 @@ fn command_step(
                 id: "a".into(),
                 name: "Codex".into(),
             });
-            check(offered(panel, cx).is_empty(), "a worker is offered commands of the lead");
+            check(
+                offered(panel, cx).is_empty(),
+                "a worker is offered commands of the lead",
+            );
             panel.clear_recipient();
             panel.accept_room_completion(None, window, cx);
         }
@@ -419,7 +445,13 @@ fn command_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_commands_hidden_window() {
-    run_steps("room-commands", 6, view("ready"), transcript(), command_step);
+    run_steps(
+        "room-commands",
+        6,
+        view("ready"),
+        transcript(),
+        command_step,
+    );
 }
 
 fn board_step(
@@ -444,7 +476,9 @@ fn board_step(
             panel.rooms.working_open = true;
             let buttons = |panel: &mut NativeManagementPanel, cx: &mut Context<_>| {
                 let busy = panel.room_busy();
-                let of = busy.iter().map(|one| panel.work_buttons("t", one, cx).len());
+                let of = busy
+                    .iter()
+                    .map(|one| panel.work_buttons("t", one, cx).len());
                 of.collect::<Vec<_>>()
             };
             // An older Host only leads to the Terminal.
@@ -493,8 +527,14 @@ fn board_step(
                 card("5", "failed", json!({"title":"Look at the log",
                     "lastError":"The Agent did not start."}))]});
             let items = management_bot_work::read_board(&board).unwrap();
-            check(panel.take_board(Ok(items.clone())), "the board is not taken");
-            check(!panel.take_board(Ok(items)), "the same board is drawn again");
+            check(
+                panel.take_board(Ok(items.clone())),
+                "the board is not taken",
+            );
+            check(
+                !panel.take_board(Ok(items)),
+                "the same board is drawn again",
+            );
             let old = RoomBusy::worker(&panel.rooms.board.items.as_ref().unwrap()[3]);
             check(
                 old.place.is_none() && panel.work_buttons("t", &old, cx).len() == 1,
@@ -505,7 +545,10 @@ fn board_step(
         3 => {
             let lost = Err(std::io::ErrorKind::TimedOut.into());
             check(panel.take_board(lost), "a failure is not noticed");
-            check(panel.rooms.board.items.is_some(), "a failure empties the board");
+            check(
+                panel.rooms.board.items.is_some(),
+                "a failure empties the board",
+            );
             panel.rooms.state.as_mut().unwrap().features.clear();
             check(
                 panel.room_panel() == rooms_board::RoomPanel::Messages,
@@ -620,7 +663,10 @@ fn search_step(
                 panel.pinned(&panel.rooms.page.messages[at])
             };
             check(message(panel, 1) == Some(true), "a pin is not known");
-            check(message(panel, 0) == Some(false), "a message is pinned by itself");
+            check(
+                message(panel, 0) == Some(false),
+                "a message is pinned by itself",
+            );
             check(panel.room_pins(cx).is_some(), "the pins are not shown");
             panel.rooms.pins_open = true;
         }
@@ -635,7 +681,10 @@ fn search_step(
         }
         2 => {}
         3 => {
-            check(panel.rooms.search.query.text == "log", "the words are not taken");
+            check(
+                panel.rooms.search.query.text == "log",
+                "the words are not taken",
+            );
             let selected = panel
                 .rooms
                 .search
@@ -643,7 +692,10 @@ fn search_step(
                 .as_ref()
                 .and_then(|text| text.read(cx).smoke_single_state())
                 .map(|input| input.read(cx).selected_range());
-            check(selected == Some(0..3), "the room search query is not selected");
+            check(
+                selected == Some(0..3),
+                "the room search query is not selected",
+            );
             panel.take_found(Some(sample_page("running")), false);
             panel.rooms.search.more = true;
             check(
@@ -655,13 +707,25 @@ fn search_step(
         // The picture of this step shows the results.
         4 => {
             panel.take_found(None, true);
-            check(panel.rooms.search.found.is_some(), "a failure drops what was found");
+            check(
+                panel.rooms.search.found.is_some(),
+                "a failure drops what was found",
+            );
             // The last message, so that others come in right below it.
             let last = panel.rooms.page.messages.last().unwrap().clone();
             panel.open_message(&last, cx);
-            check(panel.room_panel() == RoomPanel::Messages, "the message stays covered");
-            check(panel.rooms.relations.is_none(), "a result opens what belongs to it");
-            check(panel.rooms.marked.as_ref() == Some(&last.id), "the message is not marked");
+            check(
+                panel.room_panel() == RoomPanel::Messages,
+                "the message stays covered",
+            );
+            check(
+                panel.rooms.relations.is_none(),
+                "a result opens what belongs to it",
+            );
+            check(
+                panel.rooms.marked.as_ref() == Some(&last.id),
+                "the message is not marked",
+            );
             check(!panel.rooms.rows.is_following_tail(), "the end is followed");
         }
         5 => {
@@ -678,11 +742,18 @@ fn search_step(
         6 => {
             let rows = &panel.rooms.rows;
             let last = panel.rooms.stays.borrow().clone().unwrap_or_default();
-            let at = panel.rooms.page.messages.iter().position(|message| message.id == last);
+            let at = panel
+                .rooms
+                .page
+                .messages
+                .iter()
+                .position(|message| message.id == last);
             let there = at.and_then(|at| rows.bounds_for_item(at));
             check(
-                there.is_some_and(|row| row.top() >= rows.viewport_bounds().top()
-                    && row.top() < rows.viewport_bounds().bottom()),
+                there.is_some_and(|row| {
+                    row.top() >= rows.viewport_bounds().top()
+                        && row.top() < rows.viewport_bounds().bottom()
+                }),
                 "new messages push the message away",
             );
             panel.open_room_search(window, cx);
@@ -697,19 +768,39 @@ fn search_step(
             far.project_id = "q".into();
             panel.open_room(Some("p".into()), cx);
             panel.open_message(&far, cx);
-            check(panel.shows_all_projects(), "the project still hides the message");
+            check(
+                panel.shows_all_projects(),
+                "the project still hides the message",
+            );
             panel.rooms.loaded = true;
             panel.seek_message(cx);
-            check(panel.seek_note(cx).is_none(), "a missing message is looked for forever");
-            check(panel.rooms.error.is_some(), "nothing says that it is missing");
+            check(
+                panel.seek_note(cx).is_none(),
+                "a missing message is looked for forever",
+            );
+            check(
+                panel.rooms.error.is_some(),
+                "nothing says that it is missing",
+            );
             // A link in an answer, to a message that is shown and to another.
-            let shown = panel.rooms.page.messages.first().map(|message| message.id.clone());
+            let shown = panel
+                .rooms
+                .page
+                .messages
+                .first()
+                .map(|message| message.id.clone());
             if let Some(id) = shown {
                 panel.open_message_link(&id, cx);
-                check(panel.rooms.marked.as_ref() == Some(&id), "a link leads nowhere");
+                check(
+                    panel.rooms.marked.as_ref() == Some(&id),
+                    "a link leads nowhere",
+                );
             }
             panel.open_message_link("elsewhere", cx);
-            check(panel.seek_note(cx).is_some(), "a link to an old message does nothing");
+            check(
+                panel.seek_note(cx).is_some(),
+                "a link to an old message does nothing",
+            );
         }
         _ => {}
     });
@@ -756,7 +847,10 @@ fn projects_step(
                 let input = page.read(cx).rooms.projects.input.clone();
                 input.map(|input| input.read(cx).query().to_owned())
             };
-            check(query(cx).as_deref() == Some("si"), "the field is not ready for typing");
+            check(
+                query(cx).as_deref() == Some("si"),
+                "the field is not ready for typing",
+            );
             press(window, &["enter"], cx);
             check(shown(cx) == "q", "Enter does not take what was found");
             check(listed(cx).is_none(), "the list stays open");
@@ -792,7 +886,13 @@ fn projects_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_projects_hidden_window() {
-    run_steps("room-projects", 7, view("ready"), transcript(), projects_step);
+    run_steps(
+        "room-projects",
+        7,
+        view("ready"),
+        transcript(),
+        projects_step,
+    );
 }
 
 fn approval_step(
@@ -813,7 +913,11 @@ fn approval_step(
                 "params":{"options":[{"optionId":"once","name":"Allow","kind":"allow_once"},
                     {"optionId":"no","name":"Deny","kind":"reject_once"}]},
                 "review":{"reason":"ready","selectableOptionIds":["once","no"]}}});
-        let approval = if !asks.is_empty() { approval } else { Value::Null };
+        let approval = if !asks.is_empty() {
+            approval
+        } else {
+            Value::Null
+        };
         json!({"workers":[],"lead":{"id":BOT,"name":"Scout","phase":"running","approval":approval}})
     };
     page.update(cx, |panel, cx| match step {
@@ -832,7 +936,10 @@ fn approval_step(
             take(panel, room("key"), sample_page("running"), cx);
             check(panel.ask_settled(), "every look starts the wait again");
             take(panel, room("next"), sample_page("running"), cx);
-            check(!panel.ask_settled(), "the next one can be allowed right away");
+            check(
+                !panel.ask_settled(),
+                "the next one can be allowed right away",
+            );
         }
         2 => {
             let key = panel.room_ask().expect("the next one does not follow").key;
@@ -851,7 +958,13 @@ fn approval_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_approval_hidden_window() {
-    run_steps("room-approval", 4, view("ready"), transcript(), approval_step);
+    run_steps(
+        "room-approval",
+        4,
+        view("ready"),
+        transcript(),
+        approval_step,
+    );
 }
 
 /// What drawing costs, for the notes of a change. It checks nothing.
@@ -897,7 +1010,12 @@ fn cost_step(
         let start = Instant::now();
         for _ in 0..DRAWS {
             let answer = serde_json::from_str::<Value>(&answer).unwrap();
-            take(panel, json!({"workers":[]}), RoomPage::read(&answer).unwrap(), cx);
+            take(
+                panel,
+                json!({"workers":[]}),
+                RoomPage::read(&answer).unwrap(),
+                cx,
+            );
         }
         println!("COST a look at 50 messages: {:?}", start.elapsed() / DRAWS);
     });

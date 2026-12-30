@@ -36,12 +36,10 @@ use client_accept_loop::spawn_accept_loop;
 
 use resource_requests::ResourceMonitorState;
 
+mod acceptance_check_lookup;
 mod account_device_requests;
 mod account_push_state;
 mod account_requests;
-mod private_cloud_requests;
-#[cfg(test)]
-mod private_cloud_interop_tests;
 #[cfg(test)]
 mod account_requests_tests;
 #[cfg(test)]
@@ -49,22 +47,28 @@ mod actor_test_harness;
 mod agent_activity_requests;
 #[cfg(test)]
 mod agent_activity_requests_tests;
-mod agent_context_transcript;
-mod agent_context_checkpoint;
+mod agent_cache_reading;
+#[cfg(test)]
+mod agent_cache_reading_tests;
 mod agent_context_agy;
+mod agent_context_checkpoint;
 mod agent_context_copilot;
+mod agent_context_transcript;
 mod agent_history_resume;
 mod agent_history_transcript;
 mod agent_hook_events;
-mod agent_hook_watch;
 mod agent_hook_settings;
+mod agent_hook_watch;
 mod agent_identity_probe;
-mod agent_models;
+mod agent_key_screen;
+mod agent_keys;
+#[cfg(test)]
+mod agent_keys_tests;
 mod agent_model_switch;
 mod agent_model_switch_plan;
-mod terminal_model_menu;
-mod terminal_model_menu_plan;
-mod claude_interrupt;
+#[cfg(test)]
+mod agent_model_switch_tests;
+mod agent_models;
 mod agent_profile_catalog_requests;
 mod agent_profile_launch_requests;
 mod agent_prompt_composition;
@@ -84,6 +88,7 @@ mod agent_title_provider_tests;
 mod agent_title_state;
 #[cfg(test)]
 mod agent_title_tests;
+mod agent_waiting_prompts;
 mod ai_assist_command_execution;
 mod ai_assist_failure_detail;
 mod ai_assist_fx_plan;
@@ -97,6 +102,9 @@ mod ai_dictation_credentials;
 mod ai_dictation_openai;
 mod ai_dictation_remote_requests;
 pub(crate) mod ai_dictation_requests;
+mod attachment_content;
+#[cfg(test)]
+mod attachment_content_tests;
 mod automation_actor;
 mod automation_catalog_requests;
 mod automation_definition_requests;
@@ -107,11 +115,65 @@ mod automation_request_routes;
 mod automation_requests;
 mod automation_run_target_requests;
 mod automation_scheduler;
+mod background_agent_opening;
+mod bot_chat_delivery;
+mod bot_dispatch_order;
+#[cfg(test)]
+mod bot_dispatch_order_tests;
+mod bot_followed_agents;
+#[cfg(test)]
+mod bot_followed_agents_tests;
+mod bot_lead_work;
+mod bot_merge_batches;
+#[cfg(test)]
+mod bot_merge_batches_tests;
+mod bot_quota_recovery;
+#[cfg(test)]
+mod bot_quota_recovery_tests;
+mod bot_quota_thresholds;
+#[cfg(test)]
+mod bot_quota_thresholds_tests;
+mod bot_reminder_message;
+mod bot_report_format;
+#[cfg(test)]
+mod bot_report_format_tests;
+mod bot_takeover;
+#[cfg(test)]
+mod bot_takeover_tests;
+mod bot_unaccepted_work;
+mod bot_wake_limit;
+#[cfg(test)]
+mod bot_wake_limit_tests;
+mod bot_wake_message;
+mod bot_wake_queue;
+#[cfg(test)]
+mod bot_wake_queue_tests;
+mod bot_work_requests;
+#[cfg(test)]
+mod bot_work_requests_tests;
+mod bot_work_tools;
+#[cfg(test)]
+mod bot_work_tools_tests;
+mod bot_worker_background;
+#[cfg(test)]
+mod bot_worker_background_tests;
+mod bot_worker_dispatch;
+#[cfg(test)]
+mod bot_worker_dispatch_tests;
+mod bot_worker_limit;
+#[cfg(test)]
+mod bot_worker_limit_tests;
+mod bot_worker_tracking;
+#[cfg(test)]
+mod bot_worker_tracking_tests;
+mod bot_worker_watch;
+#[cfg(test)]
+mod bot_worker_watch_tests;
 mod checkpoint_timer;
+mod claude_interrupt;
 mod client_accept_loop;
 mod client_delivery;
 mod client_dispose;
-mod portable_attach;
 mod codex_app_server;
 mod codex_app_server_session_state;
 mod codex_dictation;
@@ -119,6 +181,8 @@ mod codex_resume_identity;
 mod codex_server_startup;
 mod configuration_requests;
 mod configuration_transfers;
+#[cfg(test)]
+mod continued_bot_work_tests;
 mod coordinator_dispatch;
 #[cfg(test)]
 mod coordinator_drift_probe_tests;
@@ -141,13 +205,16 @@ mod deferred_requests;
 #[cfg(test)]
 mod deferred_requests_tests;
 mod disconnect_reason;
-mod dispatch_profiles;
 mod dispatch_context_continuations;
 mod dispatch_context_install;
 #[cfg(test)]
 mod dispatch_context_install_tests;
 #[cfg(test)]
 mod dispatch_context_install_tests_startup_recovery;
+mod dispatch_profiles;
+mod external_attach_requests;
+mod first_agent_message;
+mod host_problems;
 mod host_service_agent_integrations;
 mod host_service_agent_quota;
 mod host_service_agent_quota_codex_reset;
@@ -158,212 +225,63 @@ mod host_service_requests;
 mod host_status;
 #[cfg(test)]
 mod host_status_tests;
-mod lifecycle;
-#[cfg(test)]
-mod managed_workspace_cleanup_tests;
-mod managed_workspace_requests;
-#[cfg(test)]
-mod mcp_agent_focus_tests;
-mod mcp_agent_requests;
-mod management_agent_requests;
-mod management_mobile_requests;
-mod management_history_requests;
-mod management_session_requests;
-mod management_session_names;
-mod management_bot_requests;
-mod management_branch_requests;
-mod management_action_requests;
-mod bot_chat_delivery;
-mod bot_quota_recovery;
-#[cfg(test)]
-mod bot_quota_recovery_tests;
-mod bot_quota_thresholds;
-#[cfg(test)]
-mod bot_quota_thresholds_tests;
-mod bot_wake_limit;
-#[cfg(test)]
-mod bot_wake_limit_tests;
-mod bot_wake_message;
-mod bot_wake_queue;
-mod quota_screen;
-mod room_citations;
-#[cfg(test)]
-mod room_citations_tests;
-mod room_commands;
-#[cfg(test)]
-mod room_commands_tests;
-mod room_delivery;
-#[cfg(test)]
-mod room_delivery_tests;
-#[cfg(test)]
-mod room_delivery_accepted_tests;
-mod room_lead;
-mod lead_rotation;
-mod lead_quota_reading;
-mod room_lead_changes;
-mod lead_settings_requests;
-mod peer_access_requests;
-mod peer_work;
-mod remote_work;
-#[cfg(test)]
-mod peer_access_interop_tests;
-#[cfg(test)]
-mod lead_settings_requests_tests;
-mod room_lead_options;
-mod room_lead_presence;
-#[cfg(test)]
-mod room_lead_tests;
-mod room_live_replies;
-#[cfg(test)]
-mod room_live_replies_tests;
-#[cfg(test)]
-mod room_approval_tests;
-mod attachment_content;
-#[cfg(test)]
-mod attachment_content_tests;
-mod room_attachments;
-#[cfg(test)]
-mod room_attachments_tests;
-mod room_changes;
-#[cfg(test)]
-mod room_changes_tests;
-mod room_closing;
-#[cfg(test)]
-mod room_closing_tests;
-mod room_notice_feed;
-#[cfg(test)]
-mod room_notice_feed_tests;
-mod room_notices;
-#[cfg(test)]
-mod room_notices_tests;
-mod named_file_looks;
-mod room_mentioned_files;
-mod room_file_links;
-mod work_places;
-mod worktree_file_names;
-mod room_updates;
-mod room_page;
-mod room_outline;
-#[cfg(test)]
-mod room_page_tests;
-mod room_prompt;
-mod room_questions;
-mod room_waiting;
-#[cfg(test)]
-mod room_questions_tests;
-mod room_requests;
-mod room_search;
-#[cfg(test)]
-mod room_search_tests;
-mod agent_cache_reading;
-#[cfg(test)]
-mod agent_cache_reading_tests;
 mod keep_warm;
 mod keep_warm_asking;
 mod keep_warm_plan;
 #[cfg(test)]
 mod keep_warm_tests;
-mod resumed_bot_work;
-mod legacy_bot_work;
-#[cfg(test)]
-mod continued_bot_work_tests;
-mod room_agents;
-#[cfg(test)]
-mod room_agents_tests;
-#[cfg(test)]
-mod resumed_bot_work_tests;
-mod room_review;
-#[cfg(test)]
-mod room_review_tests;
-mod room_terminals;
-#[cfg(test)]
-mod room_terminals_tests;
-mod room_undo;
-#[cfg(test)]
-mod room_undo_tests;
-mod room_worker_start;
-mod bot_followed_agents;
-mod bot_lead_work;
-#[cfg(test)]
-mod bot_followed_agents_tests;
-mod bot_work_requests;
-#[cfg(test)]
-mod bot_work_requests_tests;
-#[cfg(test)]
-mod bot_wake_queue_tests;
-mod bot_takeover;
-#[cfg(test)]
-mod bot_takeover_tests;
-mod bot_dispatch_order;
-#[cfg(test)]
-mod bot_dispatch_order_tests;
-mod bot_worker_dispatch;
-mod bot_worker_limit;
-#[cfg(test)]
-mod bot_worker_limit_tests;
-mod bot_report_format;
-#[cfg(test)]
-mod bot_report_format_tests;
-mod bot_worker_tracking;
-mod agent_waiting_prompts;
-mod agent_key_screen;
-mod agent_keys;
-#[cfg(test)]
-mod agent_keys_tests;
-mod work_titles;
-mod bot_unaccepted_work;
 mod lead_check;
 #[cfg(test)]
 mod lead_check_tests;
-mod bot_worker_background;
-#[cfg(test)]
-mod bot_worker_background_tests;
-mod bot_worker_watch;
-#[cfg(test)]
-mod bot_worker_watch_tests;
-mod bot_merge_batches;
-#[cfg(test)]
-mod bot_merge_batches_tests;
-mod bot_work_tools;
-#[cfg(test)]
-mod bot_work_tools_tests;
-mod bot_reminder_message;
+mod lead_quota_reading;
+mod lead_rotation;
 mod lead_schedule_tools;
-mod lead_todo_requests;
+mod lead_settings_requests;
+#[cfg(test)]
+mod lead_settings_requests_tests;
 #[cfg(test)]
 mod lead_todo_and_timer_tests;
+mod lead_todo_requests;
+mod legacy_bot_work;
+mod lifecycle;
+mod local_native_terminal_checkpoint;
 #[cfg(test)]
-mod agent_model_switch_tests;
-#[cfg(test)]
-mod terminal_model_menu_tests;
-mod host_problems;
-mod acceptance_check_lookup;
+mod managed_workspace_cleanup_tests;
+mod managed_workspace_requests;
+mod management_action_requests;
+mod management_agent_requests;
+mod management_bot_requests;
+mod management_branch_requests;
+mod management_history_requests;
 mod management_lookups;
-#[cfg(test)]
-mod bot_worker_tracking_tests;
-#[cfg(test)]
-mod bot_worker_dispatch_tests;
 mod management_mcp_requests;
+mod management_mobile_requests;
 mod management_quota_requests;
+mod management_session_names;
+mod management_session_requests;
+#[cfg(test)]
+mod mcp_agent_focus_tests;
+mod mcp_agent_requests;
 #[cfg(test)]
 mod mcp_cross_project_navigation_tests;
+mod mcp_history_search;
 #[cfg(test)]
 mod mcp_settings_ack_tests;
-mod mcp_ui_requests;
 mod mcp_terminal_search;
-mod mcp_history_search;
+mod mcp_ui_requests;
+mod mobile_agent_terminal_requests;
 mod mobile_device_pairing_requests;
 mod mobile_gateway_replacement;
 mod mobile_gateway_surface;
 mod mobile_hello_requests;
 #[cfg(test)]
 mod mobile_relay_presence_tests;
-mod mobile_agent_terminal_requests;
 mod mobile_terminal_requests;
 #[cfg(test)]
 mod mobile_terminal_viewport_tests;
 mod mobile_workspace_file_paths;
 mod mobile_workspace_file_requests;
+mod named_file_looks;
 mod orchestration_agent_spawn_requests;
 mod orchestration_completion_requests;
 #[cfg(test)]
@@ -372,10 +290,10 @@ mod orchestration_contract_tests;
 mod orchestration_contract_tests_mutation_ids;
 mod orchestration_delivery;
 mod orchestration_dispatch_requests;
-mod orchestration_output_activity;
 mod orchestration_gate_requests;
 mod orchestration_message_requests;
 mod orchestration_mutation_requests;
+mod orchestration_output_activity;
 mod orchestration_owned_spawn;
 mod orchestration_policy_requests;
 mod orchestration_profile_spawn;
@@ -388,6 +306,17 @@ mod orchestration_wait_requests;
 mod output_delivery;
 #[cfg(test)]
 mod output_resume_tests;
+#[cfg(test)]
+mod peer_access_interop_tests;
+mod peer_access_requests;
+mod peer_dispatch_shell;
+mod peer_startup;
+mod peer_work;
+mod pi_resume_checkpoint;
+mod portable_attach;
+#[cfg(test)]
+mod private_cloud_interop_tests;
+mod private_cloud_requests;
 mod project_clone_requests;
 #[cfg(test)]
 mod project_contract_tests;
@@ -402,11 +331,84 @@ mod pty_events;
 mod pty_events_session_lifecycle;
 mod push_delivery;
 mod queue_wait_histogram;
+mod quota_screen;
+mod reconnected_agents;
 mod remote_relay;
+mod remote_work;
 mod request_payloads;
 mod request_route_policy;
 mod requests;
 mod resource_requests;
+mod resumed_agent_ready;
+mod resumed_bot_work;
+#[cfg(test)]
+mod resumed_bot_work_tests;
+mod room_agents;
+#[cfg(test)]
+mod room_agents_tests;
+#[cfg(test)]
+mod room_approval_tests;
+mod room_attachments;
+#[cfg(test)]
+mod room_attachments_tests;
+mod room_changes;
+#[cfg(test)]
+mod room_changes_tests;
+mod room_citations;
+#[cfg(test)]
+mod room_citations_tests;
+mod room_closing;
+#[cfg(test)]
+mod room_closing_tests;
+mod room_commands;
+#[cfg(test)]
+mod room_commands_tests;
+mod room_delivery;
+#[cfg(test)]
+mod room_delivery_accepted_tests;
+#[cfg(test)]
+mod room_delivery_tests;
+mod room_file_links;
+mod room_lead;
+mod room_lead_changes;
+mod room_lead_options;
+mod room_lead_presence;
+#[cfg(test)]
+mod room_lead_tests;
+mod room_live_replies;
+#[cfg(test)]
+mod room_live_replies_tests;
+mod room_mentioned_files;
+mod room_notice_feed;
+#[cfg(test)]
+mod room_notice_feed_tests;
+mod room_notices;
+#[cfg(test)]
+mod room_notices_tests;
+mod room_outline;
+mod room_page;
+#[cfg(test)]
+mod room_page_tests;
+mod room_prompt;
+mod room_questions;
+#[cfg(test)]
+mod room_questions_tests;
+mod room_requests;
+mod room_review;
+#[cfg(test)]
+mod room_review_tests;
+mod room_search;
+#[cfg(test)]
+mod room_search_tests;
+mod room_terminals;
+#[cfg(test)]
+mod room_terminals_tests;
+mod room_undo;
+#[cfg(test)]
+mod room_undo_tests;
+mod room_updates;
+mod room_waiting;
+mod room_worker_start;
 mod runtime_change_broadcasts;
 mod runtime_metadata_requests;
 mod runtime_mutation_barrier;
@@ -423,7 +425,6 @@ mod server_orchestration_tests;
 #[path = "server_runner.rs"]
 mod server_runner;
 mod server_shutdown;
-mod slow_work;
 #[cfg(test)]
 mod server_shutdown_tests;
 #[cfg(test)]
@@ -433,6 +434,7 @@ mod server_test_support;
 mod session_termination;
 #[cfg(test)]
 mod session_termination_tests;
+mod slow_work;
 mod ssh_bootstrap_jobs;
 mod ssh_bootstrap_plan_requests;
 mod ssh_target_requests;
@@ -447,9 +449,11 @@ mod tab_profile_launch_compatibility_tests;
 mod terminal_contract_tests;
 mod terminal_driver;
 mod terminal_input_requests;
-mod external_attach_requests;
-mod peer_dispatch_shell;
 mod terminal_launch_defaults;
+mod terminal_model_menu;
+mod terminal_model_menu_plan;
+#[cfg(test)]
+mod terminal_model_menu_tests;
 mod terminal_prompt_rearm;
 mod terminal_pulse;
 mod terminal_session_requests;
@@ -457,9 +461,8 @@ mod terminal_spawn;
 mod terminal_spawn_startup_delivery;
 mod terminal_startup_commands;
 mod terminal_startup_reconciliation;
-mod local_native_terminal_checkpoint;
-mod pi_resume_checkpoint;
 mod terminal_tab_transfer;
+mod vibe_title_interrupt;
 #[cfg(test)]
 mod wire_fixture_tests;
 #[cfg(test)]
@@ -472,12 +475,8 @@ mod wire_fixture_tests_requests;
 mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
-mod reconnected_agents;
-mod first_agent_message;
-mod peer_startup;
-mod resumed_agent_ready;
-mod background_agent_opening;
-mod vibe_title_interrupt;
+mod work_places;
+mod work_titles;
 mod workbench_view_prefs_requests;
 mod worker_choices;
 mod workspace_activity_requests;
@@ -493,6 +492,7 @@ mod workspace_sidebar_requests;
 #[cfg(test)]
 mod workspace_sidebar_requests_tests;
 mod workspace_tab_requests;
+mod worktree_file_names;
 
 pub(crate) use disconnect_reason::DisconnectReason;
 #[cfg(test)]
@@ -705,11 +705,15 @@ impl ServerActor {
                     .await
             }
             ServerCommand::BotWorkerStillWaiting(id) => {
-                self.handle_bot_worker_still_waiting(&id, chrono::Utc::now()).await
+                self.handle_bot_worker_still_waiting(&id, chrono::Utc::now())
+                    .await
             }
             ServerCommand::ManagementAgentFinished => {
                 self.schedule_shutdown_if_idle();
                 self.keep_lead_online().await;
+            }
+            ServerCommand::ManagementSessionChanged(session_id) => {
+                self.notice_management_session(&session_id).await;
             }
             ServerCommand::AdmittedClientLine {
                 id,
@@ -750,22 +754,48 @@ impl ServerActor {
             } => {
                 self.finish_deferred_request(client_id, request_id, result);
             }
-            ServerCommand::ManagementHistorySearchFinished {client_id,request_id,lease,revision,result} => {
-                self.finish_management_history_search(client_id,request_id,lease,revision,result).await;
+            ServerCommand::ManagementHistorySearchFinished {
+                client_id,
+                request_id,
+                lease,
+                revision,
+                result,
+            } => {
+                self.finish_management_history_search(
+                    client_id, request_id, lease, revision, result,
+                )
+                .await;
             }
-            ServerCommand::ManagementLookupFinished { client_id, request_id, lease, result } => {
+            ServerCommand::ManagementLookupFinished {
+                client_id,
+                request_id,
+                lease,
+                result,
+            } => {
                 self.finish_management_lookup(client_id, request_id, lease, result);
             }
-            ServerCommand::HeldAgentMessage { client_id, request_id, payload, until } => {
-                self.send_or_hold_agent_message(client_id, request_id, payload, until).await;
+            ServerCommand::HeldAgentMessage {
+                client_id,
+                request_id,
+                payload,
+                until,
+            } => {
+                self.send_or_hold_agent_message(client_id, request_id, payload, until)
+                    .await;
             }
             ServerCommand::ReconnectedAgents(found) => self.restore_idle_agents(found).await,
             ServerCommand::HeldWorkerStart(held) => self.finish_held_worker_start(held).await,
-            ServerCommand::AgentChangesCounted { client_id, request_id, closing, changes } => {
-                self.finish_closing(client_id, request_id, closing, changes).await;
+            ServerCommand::AgentChangesCounted {
+                client_id,
+                request_id,
+                closing,
+                changes,
+            } => {
+                self.finish_closing(client_id, request_id, closing, changes)
+                    .await;
             }
-            ServerCommand::PortableAttachPrepared {job,window} => {
-                self.finish_portable_attach(job,window).await;
+            ServerCommand::PortableAttachPrepared { job, window } => {
+                self.finish_portable_attach(job, window).await;
             }
             ServerCommand::DispatchContextInstalled {
                 dispatch_id,
@@ -781,7 +811,8 @@ impl ServerActor {
                 event,
                 handled,
             } => {
-                self.handle_pty_instance_event(session_id, instance_id, event).await;
+                self.handle_pty_instance_event(session_id, instance_id, event)
+                    .await;
                 let _ = handled.send(());
             }
             ServerCommand::OutputBatchTick {
@@ -873,7 +904,11 @@ impl ServerActor {
                 request_id,
                 result,
             } => self.handle_ai_dictation_finished(client_id, request_id, result),
-            ServerCommand::MobileWorkspaceWatchChanged { root, generation, filenames_changed } => {
+            ServerCommand::MobileWorkspaceWatchChanged {
+                root,
+                generation,
+                filenames_changed,
+            } => {
                 self.handle_mobile_workspace_watch_changed(&root, generation, filenames_changed);
             }
             ServerCommand::MobileWorkspaceFileFinished {
@@ -883,7 +918,9 @@ impl ServerActor {
                 changed_workspace,
                 result,
             } => {
-                self.handle_mobile_workspace_file_finished(client_id, request_id, operation, result);
+                self.handle_mobile_workspace_file_finished(
+                    client_id, request_id, operation, result,
+                );
                 if let Some(workspace_id) = changed_workspace {
                     self.broadcast_workspace_files_fallback(&workspace_id, true);
                 }
@@ -1027,10 +1064,18 @@ impl ServerActor {
                 )
                 .await
             }
-            ServerCommand::VerifyPeerSubmit { session_id, instance, agent, reply } => {
+            ServerCommand::VerifyPeerSubmit {
+                session_id,
+                instance,
+                agent,
+                reply,
+            } => {
                 let _ = reply.send(self.peer_submit_ready(session_id, instance, agent));
             }
-            ServerCommand::PeerStartupCheck { session_id, instance } => {
+            ServerCommand::PeerStartupCheck {
+                session_id,
+                instance,
+            } => {
                 self.check_peer_startup(session_id, instance).await;
             }
             ServerCommand::TerminalStartupInput {

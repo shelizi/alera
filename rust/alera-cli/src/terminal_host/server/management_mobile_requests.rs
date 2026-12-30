@@ -6,7 +6,10 @@ use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::{
     management_acp::ManagementProvider,
-    runtime::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot, MobileDevicePermission},
+    runtime::{
+        ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot,
+        MobileDevicePermission,
+    },
 };
 use serde_json::{json, Value};
 
@@ -63,7 +66,18 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
-            &["text", "author", "projectId", "from", "until", "beforeSequence", "fuzzy", "searchSnapshot", "searchOffset", "limit"],
+            &[
+                "text",
+                "author",
+                "projectId",
+                "from",
+                "until",
+                "beforeSequence",
+                "fuzzy",
+                "searchSnapshot",
+                "searchOffset",
+                "limit",
+            ],
             false,
             false,
         ),
@@ -71,14 +85,25 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomReview" => (
-            &["workspaceId", "workspaceInstanceId", "assignmentId", "messageId"],
+            &[
+                "workspaceId",
+                "workspaceInstanceId",
+                "assignmentId",
+                "messageId",
+            ],
             false,
             false,
         ),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
-            &["projectId", "workspaceId", "beforeSequence", "limit", "have"],
+            &[
+                "projectId",
+                "workspaceId",
+                "beforeSequence",
+                "limit",
+                "have",
+            ],
             false,
             false,
         ),
@@ -101,7 +126,16 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments", "model", "effort"],
+            &[
+                "messageId",
+                "projectId",
+                "workspaceId",
+                "profileId",
+                "text",
+                "attachments",
+                "model",
+                "effort",
+            ],
             false,
             false,
         ),
@@ -118,7 +152,11 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
         "setBotReportFormat" => (&["format"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
-        "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
+        "setRoomKeepWarm" => (
+            &["enabled", "idleHours", "silentMinutes", "agents"],
+            false,
+            false,
+        ),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "ensureRoomLead" => (&["name", "instructions", "recheck"], false, false),
         "saveRoomLead" => (
@@ -211,7 +249,14 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments", "meanwhile", "projectId"],
+            &[
+                "managementSessionId",
+                "generation",
+                "text",
+                "attachments",
+                "meanwhile",
+                "projectId",
+            ],
             true,
             true,
         ),
@@ -266,22 +311,68 @@ fn validate(method: &str, payload: &Value) -> HostResult<()> {
     }
     Ok(())
 }
+pub(super) fn permits_session_status(mode: ManagementMobileAccess) -> bool {
+    permitted(mode, "sessionStatus")
+}
+
 fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     use ManagementMobileAccess::*;
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "leadTodos" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
-        | "events" => mode != Disabled,
+        | "bots" | "leadTodos" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations"
+        | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview"
+        | "searchRoomMessages" | "toolDetail" | "attachmentContent" | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
-        "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
-        | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
-        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "saveLeadTodo" | "deleteLeadTodo" | "switchAgent"
-        | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
-        | "answerRoomQuestion" | "dismissRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
-        | "followRoomAgent" | "unfollowRoomAgent" | "askLeadToCheck"
-        | "startRoomWorker" | "roomAgentModels" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setRoomSearchFuzzy" | "setBotWakesADay" | "setBotWorkerLimit" | "setBotDispatchOrder" | "setBotReportFormat" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        "createSession"
+        | "updateSession"
+        | "startSession"
+        | "prompt"
+        | "cancel"
+        | "stopRoomAnswer"
+        | "stop"
+        | "flushHistory"
+        | "setConfigOption"
+        | "saveBots"
+        | "createBotSession"
+        | "saveBotSchedule"
+        | "deleteBotSchedule"
+        | "runBotSchedule"
+        | "saveLeadTodo"
+        | "deleteLeadTodo"
+        | "switchAgent"
+        | "rewindSession"
+        | "forkBotSession"
+        | "uploadAttachment"
+        | "postRoomMessage"
+        | "answerRoomQuestion"
+        | "dismissRoomQuestion"
+        | "pinRoomMessage"
+        | "acceptAssignment"
+        | "stopAssignment"
+        | "followRoomAgent"
+        | "unfollowRoomAgent"
+        | "askLeadToCheck"
+        | "startRoomWorker"
+        | "roomAgentModels"
+        | "sendRoomMessageNow"
+        | "cancelRoomMessage"
+        | "retryRoomMessage"
+        | "markRoomRead"
+        | "setRoomLiveReplies"
+        | "setRoomUndo"
+        | "setRoomSearchFuzzy"
+        | "setBotWakesADay"
+        | "setBotWorkerLimit"
+        | "setBotDispatchOrder"
+        | "setBotReportFormat"
+        | "setRoomReminder"
+        | "setRoomKeepWarm"
+        | "recallRoomMessage"
+        | "setRoomLead"
+        | "ensureRoomLead"
+        | "saveRoomLead"
+        | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }
@@ -532,9 +623,10 @@ impl ServerActor {
                 }
             }
             "roomMessages" | "roomRelations" | "searchRoomMessages" | "postRoomMessage"
-            | "startRoomWorker"
-            | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage" | "recallRoomMessage"
-            | "answerRoomQuestion" => super::room_attachments::hide_paths(&mut result),
+            | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage"
+            | "retryRoomMessage" | "recallRoomMessage" | "answerRoomQuestion" => {
+                super::room_attachments::hide_paths(&mut result)
+            }
             "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {
                 if let Some(obj) = result.as_object_mut() {
@@ -1038,5 +1130,161 @@ mod tests {
             .handle_mobile_management_request(5, sessions, &json!({}))
             .await
             .is_err());
+    }
+
+    fn drain_session_changed(
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::terminal_host::client::ClientFrame>,
+    ) -> Vec<Value> {
+        use crate::terminal_host::client::ClientFrame;
+        let mut out = Vec::new();
+        while let Ok(frame) = rx.try_recv() {
+            let inner = match frame {
+                ClientFrame::OrderedControl { frame, .. } => *frame,
+                other => other,
+            };
+            let value = match inner {
+                ClientFrame::SharedJson(shared) => shared.value().clone(),
+                ClientFrame::Json(value) => value,
+                _ => continue,
+            };
+            if value["event"] == "managementSessionChanged" {
+                out.push(value);
+            }
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn management_session_changed_respects_permissions_and_excludes_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, mut app_rx) = ClientHandle::test_channels();
+        let (cli, mut cli_rx) = ClientHandle::test_channels();
+        let (phone, mut phone_rx) = ClientHandle::test_channels();
+        let (unpaired, mut unpaired_rx) = ClientHandle::test_channels();
+        let (relay, mut relay_rx) = ClientHandle::test_channels();
+        let (forged, mut forged_rx) = ClientHandle::test_channels();
+        let (unauth, mut unauth_rx) = ClientHandle::test_channels();
+        let (notice_only, mut notice_only_rx) = ClientHandle::test_channels();
+        let mut relay = mobile_client(relay, "relay");
+        relay.relay_client_id = Some("relay".into());
+        let mut forged = mobile_client(forged, "other");
+        forged.relay_client_id = Some("relay".into());
+        let mut unauth = mobile_client(unauth, "phone");
+        unauth.authenticated = false;
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, ClientState::local(app, true)),
+                (2, local_client(cli)),
+                (3, mobile_client(phone, "phone")),
+                (4, mobile_client(unpaired, "unpaired")),
+                (5, relay),
+                (6, forged),
+                (7, unauth),
+                (8, mobile_client(notice_only, "notice")),
+            ]),
+            HashMap::new(),
+        )
+        .await;
+        for (id, permission) in [
+            ("phone", MobileDevicePermission::FullControl),
+            ("notice", MobileDevicePermission::FullControl),
+        ] {
+            actor
+                .runtime_store
+                .upsert_mobile_device(MobileDevice {
+                    id: id.into(),
+                    display_name: id.into(),
+                    token_hash: format!("hash-{id}"),
+                    public_key_b64: None,
+                    permission,
+                    paired_at: chrono::Utc::now(),
+                    last_seen_at: None,
+                    last_ip: None,
+                    revoked_at: None,
+                })
+                .await
+                .unwrap();
+        }
+        let session_id = uuid();
+        actor
+            .runtime_store
+            .create_management_session(
+                &session_id,
+                alera_core::management_acp::ManagementProvider::Claude,
+                "Secret title",
+                false,
+            )
+            .await
+            .unwrap();
+        let (generation, _) = actor.management_agent.test_named_capability(&session_id);
+
+        // Mobile access disabled: only authenticated local desktop app receives it.
+        actor.notice_management_session(&session_id).await;
+        let expected = json!({
+            "event": "managementSessionChanged",
+            "payload": {"managementSessionId": session_id},
+        });
+        assert_eq!(drain_session_changed(&mut app_rx), vec![expected.clone()]);
+        assert!(drain_session_changed(&mut cli_rx).is_empty());
+        assert!(drain_session_changed(&mut phone_rx).is_empty());
+        assert!(drain_session_changed(&mut unpaired_rx).is_empty());
+        assert!(drain_session_changed(&mut relay_rx).is_empty());
+        assert!(drain_session_changed(&mut forged_rx).is_empty());
+        assert!(drain_session_changed(&mut unauth_rx).is_empty());
+        assert!(drain_session_changed(&mut notice_only_rx).is_empty());
+
+        // Enable mobile control and mark device 8 as notice-only.
+        let mut snapshot = actor.runtime_store.management_preferences().await.unwrap();
+        snapshot.preferences.mobile_access = ManagementMobileAccess::Control;
+        actor
+            .runtime_store
+            .compare_and_set_management_preferences(snapshot.revision, snapshot.preferences)
+            .await
+            .unwrap();
+        actor
+            .handle_mobile_management_request(
+                8,
+                "mobile.management.roomNotices",
+                &json!({"only": true}),
+            )
+            .await
+            .unwrap();
+
+        // Another device sends a prompt; only authorized clients hear the ID, never the text.
+        actor
+            .handle_mobile_management_request(
+                5,
+                "mobile.management.prompt",
+                &json!({
+                    "managementSessionId": session_id,
+                    "generation": generation,
+                    "text": "secret from another device",
+                }),
+            )
+            .await
+            .unwrap();
+        for rx in [&mut app_rx, &mut phone_rx, &mut relay_rx] {
+            let events = drain_session_changed(rx);
+            assert_eq!(events, vec![expected.clone()]);
+            assert!(!events[0].to_string().contains("secret from another device"));
+            assert!(!events[0].to_string().contains("Secret title"));
+        }
+        assert!(drain_session_changed(&mut cli_rx).is_empty());
+        assert!(drain_session_changed(&mut unpaired_rx).is_empty());
+        assert!(drain_session_changed(&mut forged_rx).is_empty());
+        assert!(drain_session_changed(&mut unauth_rx).is_empty());
+        assert!(drain_session_changed(&mut notice_only_rx).is_empty());
+
+        // Revoking a device stops delivery immediately.
+        actor
+            .runtime_store
+            .revoke_mobile_device("phone")
+            .await
+            .unwrap();
+        actor.notice_management_session(&session_id).await;
+        assert_eq!(drain_session_changed(&mut app_rx), vec![expected.clone()]);
+        assert_eq!(drain_session_changed(&mut relay_rx), vec![expected]);
+        assert!(drain_session_changed(&mut phone_rx).is_empty());
     }
 }

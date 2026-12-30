@@ -1,3 +1,6 @@
+mod agent_activity_store;
+#[cfg(test)]
+mod agent_activity_store_tests;
 mod agent_profile_launch_receipt_store;
 #[cfg(test)]
 mod agent_profile_launch_receipt_store_tests;
@@ -10,7 +13,6 @@ mod agent_profile_store_helpers;
 mod agent_profile_store_tests;
 mod agent_quota_settings_models;
 mod ai_assist_validation;
-mod native_ai_assist_settings;
 mod alera_account_models;
 mod alera_account_store;
 #[cfg(test)]
@@ -21,89 +23,57 @@ mod automation_run_store;
 mod automation_schedule;
 mod automation_store;
 mod automation_templates;
-mod configuration_native_settings;
-mod configuration_profiles;
-mod configuration_store;
-#[cfg(test)]
-mod configuration_store_tests;
-mod configuration_validation;
-mod desktop_shared_settings;
+mod background_work_store;
 mod bot_assignment_models;
 mod bot_assignment_report_store;
 mod bot_assignment_store;
 #[cfg(test)]
 mod bot_assignment_store_tests;
 mod bot_closing_store;
-mod background_work_store;
-mod unaccepted_work_store;
-mod work_title_store;
+mod bot_dispatch_order_store;
 mod bot_followed_store;
 mod bot_lead_work_store;
 mod bot_quota_pause_store;
-mod quota_threshold_store;
+mod bot_reminder_store;
+mod bot_report_format_store;
 mod bot_requirement_store;
 #[cfg(test)]
 mod bot_requirement_store_tests;
 mod bot_wake_limit_store;
-mod bot_dispatch_order_store;
-mod bot_worker_limit_store;
-mod bot_report_format_store;
 mod bot_wake_store;
-mod context_compaction;
-mod bot_reminder_store;
-mod lead_todo_store;
-mod agent_activity_store;
+mod bot_worker_limit_store;
+mod configuration_native_settings;
+mod configuration_profiles;
+mod configuration_store;
 #[cfg(test)]
-mod agent_activity_store_tests;
+mod configuration_store_tests;
+mod configuration_validation;
+mod context_compaction;
 mod continued_assignment_store;
 mod continued_title;
-mod resumed_assignment_store;
-mod room_attachment_store;
-mod room_change_store;
-mod room_question_end_store;
+mod desktop_shared_settings;
+mod git_favorites_store;
 #[cfg(test)]
-mod room_question_end_store_tests;
-mod room_question_store;
-mod room_notice_store;
-#[cfg(test)]
-mod room_notice_store_tests;
-mod room_terminal_store;
-mod room_shown_store;
-mod work_place_store;
-#[cfg(test)]
-mod room_question_store_tests;
-mod room_reading_store;
-#[cfg(test)]
-mod room_reading_store_tests;
-mod room_search_store;
-mod room_outline_store;
-mod room_copy_store;
-#[cfg(test)]
-mod room_search_store_tests;
+mod git_favorites_store_tests;
 mod keep_warm_store;
 mod lead_check_store;
 mod lead_settings_store;
 #[cfg(test)]
 mod lead_settings_store_tests;
-mod room_store;
-mod room_undo_store;
-#[cfg(test)]
-mod room_store_tests;
+mod lead_todo_store;
+mod management_action_receipt_store;
 mod management_bot_store;
 mod management_preferences;
-mod management_action_receipt_store;
 mod management_session_branch;
 mod management_session_store;
 mod merge_batch_store;
 #[cfg(test)]
 mod merge_batch_store_tests;
-mod git_favorites_store;
-#[cfg(test)]
-mod git_favorites_store_tests;
 mod mobile_access_settings_row;
 #[cfg(test)]
 mod mobile_store_tests;
 mod models;
+mod native_ai_assist_settings;
 mod orchestration_audit_store;
 mod orchestration_dispatch_store;
 mod orchestration_message_store;
@@ -121,11 +91,38 @@ mod orchestration_stall_store_tests;
 mod orchestration_store_tests;
 mod orchestration_task_store;
 mod peer_access_store;
-mod peer_work_store;
 #[cfg(test)]
 mod peer_access_store_tests;
+mod peer_work_store;
 mod project_clone_job_store;
 mod project_clone_models;
+mod quota_threshold_store;
+mod resumed_assignment_store;
+mod room_attachment_store;
+mod room_change_store;
+mod room_copy_store;
+mod room_notice_store;
+#[cfg(test)]
+mod room_notice_store_tests;
+mod room_outline_store;
+mod room_question_end_store;
+#[cfg(test)]
+mod room_question_end_store_tests;
+mod room_question_store;
+#[cfg(test)]
+mod room_question_store_tests;
+mod room_reading_store;
+#[cfg(test)]
+mod room_reading_store_tests;
+mod room_search_store;
+#[cfg(test)]
+mod room_search_store_tests;
+mod room_shown_store;
+mod room_store;
+#[cfg(test)]
+mod room_store_tests;
+mod room_terminal_store;
+mod room_undo_store;
 mod runtime_file_security;
 mod runtime_schema;
 mod schema_migrations;
@@ -137,29 +134,33 @@ mod settings_store;
 mod settings_store_tests;
 mod store;
 mod store_error;
-mod test_command_records;
 #[cfg(test)]
 mod store_lock_contention_tests;
+mod test_command_records;
 mod text_actions_validation;
+mod unaccepted_work_store;
+mod work_place_store;
+mod work_title_store;
 mod workbench_shared_state_models;
 mod workbench_shared_state_store;
 #[cfg(test)]
 mod workbench_shared_state_store_tests;
+mod worker_report_summary;
 mod workspace_pin_store;
 #[cfg(test)]
 mod workspace_pin_store_tests;
 mod workspace_section_store;
 #[cfg(test)]
 mod workspace_section_store_tests;
-mod worker_report_summary;
 mod worktree_setup_models;
 
+pub use crate::agent_order::{AgentOrderEntry, DISPATCH_ORDER_PATH, MAX_AGENT_ORDER_ENTRIES};
 pub use crate::desktop_settings_contract::SHARED_DESKTOP_PATHS;
+pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use agent_profile_launch_receipt_store::*;
 pub use agent_profile_models::*;
 pub use agent_quota_settings_models::*;
 pub use ai_assist_validation::validate_ai_assist_settings;
-pub use native_ai_assist_settings::{apply_native_ai_assist_edit, NativeAiAssistEdit, NativeAiAssistSnapshot};
 pub use alera_account_models::*;
 #[allow(unused_imports)]
 pub use automation_catalog_store::*;
@@ -168,81 +169,57 @@ pub use automation_models::*;
 pub use automation_run_store::*;
 pub use automation_schedule::*;
 pub use automation_templates::*;
-pub use desktop_shared_settings::DesktopSettingChange;
-pub use management_preferences::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot};
-pub use management_bot_store::{
-    group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots,
-    BOTS_REVISION_CONFLICT, MAX_BOT_NAME, MAX_COUNTDOWN_SECONDS,
-};
+pub use background_work_store::HeldTurn;
 pub use bot_assignment_models::*;
 pub use bot_assignment_report_store::StoredAssignmentReport;
 pub use bot_assignment_store::{
     BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED,
     MAX_BOT_FAILURES_IN_A_ROW,
 };
-pub use peer_access_store::{
-    PeerAccessSettings, PeerAuditEntry, PeerAuditRecord, PeerSource, PeerSourceState, PeerTarget,
-    MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
-};
-pub use peer_work_store::{ActivePeerWork, PeerStopQuestion};
-pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
-pub use lead_check_store::CheckOnItsWay;
-pub use lead_settings_store::{
-    is_default_lead_instructions, is_default_lead_name, LeadAgent, LeadAgentPreference,
-    LeadSettings, LeadSettingsChange, SharedLead,
-};
-pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
-pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
-pub use bot_worker_limit_store::{BotWorkerLimit, BOT_WORKER_LIMIT};
+pub use bot_closing_store::ClosingAgent;
+pub use bot_followed_store::{FollowedActivity, FollowedTerminal, FOLLOWED_AGENT};
+pub use bot_lead_work_store::{WorkChain, BOT_ALREADY_WORKS, BOT_WORKER, NOT_THE_LEAD};
+pub use bot_quota_pause_store::{BotQuotaPause, BotQuotaPauseKind, NewBotQuotaPause};
+pub use bot_reminder_store::{BotReminder, BotReminderKind};
 pub use bot_report_format_store::{BotReportFormat, REPORT_FORMAT_KEY};
-pub use crate::agent_order::{AgentOrderEntry, DISPATCH_ORDER_PATH, MAX_AGENT_ORDER_ENTRIES};
-pub use background_work_store::HeldTurn;
-pub use continued_assignment_store::ContinuedTurn;
-pub use unaccepted_work_store::{LONG_RUNNING_AFTER_MINUTES, MAX_OPEN_REASON_CHARS};
+pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
+pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
+pub use bot_worker_limit_store::{BotWorkerLimit, BOT_WORKER_LIMIT};
 pub use context_compaction::{
     assignment_omission_note, compact_with_fallback, filter_assignments_by_completion,
     omit_action_text, preview_text, slim_requirement_json, slim_sent_message_json,
     FilteredAssignments, TextPreview, DEFAULT_MESSAGE_PREVIEW_CHARS,
     DEFAULT_REQUIREMENT_PREVIEW_CHARS,
 };
-pub use bot_reminder_store::{BotReminder, BotReminderKind};
+pub use continued_assignment_store::ContinuedTurn;
+pub use desktop_shared_settings::DesktopSettingChange;
+pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
+pub use lead_check_store::CheckOnItsWay;
+pub use lead_settings_store::{
+    is_default_lead_instructions, is_default_lead_name, LeadAgent, LeadAgentPreference,
+    LeadSettings, LeadSettingsChange, SharedLead,
+};
 pub use lead_todo_store::{
     lead_todo_dedupe_key, lead_todo_reminder_key, plan_lead_todo_reminders, LeadTodo,
     LeadTodoPatch, LeadTodoReminderCandidate, LeadTodoStatus, MAX_LEAD_TODOS,
     MAX_LEAD_TODO_CONTENT_CHARS,
 };
-pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
-pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
-pub use bot_closing_store::ClosingAgent;
-pub use work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};
-pub use bot_lead_work_store::{WorkChain, BOT_ALREADY_WORKS, BOT_WORKER, NOT_THE_LEAD};
-pub use bot_quota_pause_store::{BotQuotaPause, BotQuotaPauseKind, NewBotQuotaPause};
-pub use quota_threshold_store::{
-    lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
+pub use management_bot_store::{
+    group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots,
+    BOTS_REVISION_CONFLICT, MAX_BOT_NAME, MAX_COUNTDOWN_SECONDS,
 };
-pub use room_outline_store::RoomOutline;
-pub use bot_followed_store::{FollowedActivity, FollowedTerminal, FOLLOWED_AGENT};
-pub use room_attachment_store::RoomAttachment;
-pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
-pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
-pub use room_terminal_store::RoomTerminal;
-pub use room_shown_store::ShownWorktree;
-pub use room_question_end_store::{
-    RoomAsk, RoomConfirm, RoomQuestionEnd, RoomQuestionEnded, MAX_WITHDRAW_REASON_CHARS,
-};
-pub use room_question_store::{check_room_ask, check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
-pub use room_notice_store::{RoomNotice, RoomNotices};
-pub use room_reading_store::RoomWorktree;
-pub use room_store::{
-    NewRoomMessage, RoomAnswer, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomPage, RoomSummary,
-    RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
+pub use management_preferences::{
+    ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot,
 };
 pub use management_session_store::{ManagementSessionRecord, ManagementStoredEvent};
 pub use merge_batch_store::{
     MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, NewMergeCheck,
 };
 pub use models::*;
+pub use native_ai_assist_settings::{
+    apply_native_ai_assist_edit, NativeAiAssistEdit, NativeAiAssistSnapshot,
+};
 pub use orchestration_dispatch_store::{
     WorkerDoneOutcome, WorkerDoneResult, ORCHESTRATION_CIRCUIT_BREAKER_THRESHOLD,
 };
@@ -254,7 +231,34 @@ pub use orchestration_message_store::{
 pub use orchestration_models::*;
 pub use orchestration_policy_store::OrchestrationRunPolicySnapshot;
 pub use orchestration_task_store::{NewOrchestrationTask, OrchestrationTaskCounts};
+pub use peer_access_store::{
+    PeerAccessSettings, PeerAuditEntry, PeerAuditRecord, PeerSource, PeerSourceState, PeerTarget,
+    MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
+};
+pub use peer_work_store::{ActivePeerWork, PeerStopQuestion};
 pub use project_clone_models::*;
+pub use quota_threshold_store::{
+    lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
+};
+pub use room_attachment_store::RoomAttachment;
+pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
+pub use room_notice_store::{RoomNotice, RoomNotices};
+pub use room_outline_store::RoomOutline;
+pub use room_question_end_store::{
+    RoomAsk, RoomConfirm, RoomQuestionEnd, RoomQuestionEnded, MAX_WITHDRAW_REASON_CHARS,
+};
+pub use room_question_store::{
+    check_room_ask, check_room_questions, RoomOption, RoomQuestion, RoomQuestions,
+};
+pub use room_reading_store::RoomWorktree;
+pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
+pub use room_shown_store::ShownWorktree;
+pub use room_store::{
+    NewRoomMessage, RoomAnswer, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomPage,
+    RoomSummary, RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
+};
+pub use room_terminal_store::RoomTerminal;
+pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use runtime_file_security::*;
 pub use settings_models::*;
 pub use store::*;
@@ -264,12 +268,14 @@ pub use test_command_records::{
     read_test_commands_from_transcript, TestCommandHistory, TestCommandRecord, MAX_TEST_RUNS,
 };
 pub use text_actions_validation::{validate_text_actions_settings, AI_ASSIST_AGENTS};
+pub use unaccepted_work_store::{LONG_RUNNING_AFTER_MINUTES, MAX_OPEN_REASON_CHARS};
+pub use work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};
+pub use workbench_shared_state_models::*;
 pub use worker_report_summary::{
     clip_full_report, escape_worker_report_tags, extract_worker_summary, page_report,
     report_block_for_lead, ExtractedSummary, ReportPage, DEFAULT_REPORT_PAGE_CHARS,
     MAX_FULL_REPORT_BYTES, MAX_REPORT_PAGE_CHARS, MAX_SUMMARY_CHARS, SUMMARY_MARKER,
 };
-pub use workbench_shared_state_models::*;
 pub use worktree_setup_models::*;
 
 pub use workspace_section_store::WorkspaceSection;

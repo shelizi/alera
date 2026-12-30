@@ -1,6 +1,6 @@
 //! What the user looks for in the group chat, as the Host is asked for it.
 use chrono::{DateTime, Days, Local, NaiveDate, SecondsFormat, TimeZone, Utc};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 /// The Host refuses more.
 const MAX_WORDS: usize = 200;

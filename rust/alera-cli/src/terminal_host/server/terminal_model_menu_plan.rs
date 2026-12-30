@@ -493,12 +493,14 @@ mod tests {
 
     #[test]
     fn picker_matcher_moves_confirms_only_exact_highlight_and_blocks_unsafe_menus() {
-        let screen = b"\x1b[2J\x1b[1;1HSelect model\r\n> gpt-5.1\r\n  gpt-5.2 (default)\r\n  o3-mini\r\n";
+        let screen =
+            b"\x1b[2J\x1b[1;1HSelect model\r\n> gpt-5.1\r\n  gpt-5.2 (default)\r\n  o3-mini\r\n";
         assert_eq!(
             inspect_picker_screen(screen, (80, 24), "gpt-5.2", None, 0),
             PickerState::Move { down: true }
         );
-        let on_target = b"\x1b[2J\x1b[1;1HSelect model\r\n  gpt-5.1\r\n> gpt-5.2 (default)\r\n  o3-mini\r\n";
+        let on_target =
+            b"\x1b[2J\x1b[1;1HSelect model\r\n  gpt-5.1\r\n> gpt-5.2 (default)\r\n  o3-mini\r\n";
         assert_eq!(
             inspect_picker_screen(on_target, (80, 24), "gpt-5.2", None, 1),
             PickerState::ConfirmReady
@@ -510,9 +512,12 @@ mod tests {
         let quota = b"\x1b[2J\x1b[1;1HYou've reached your quota limit.\r\n> Upgrade to AI Ultra\r\n  Exit\r\n";
         assert!(matches!(
             inspect_picker_screen(quota, (80, 24), "Upgrade to AI Ultra", None, 0),
-            PickerState::Blocked { reason: "quotaMenu" }
+            PickerState::Blocked {
+                reason: "quotaMenu"
+            }
         ));
-        let by_name = b"\x1b[2J\x1b[1;1HSelect model\r\n  Gemini Carbon (Low)\r\n> Gemini Neon (High)\r\n";
+        let by_name =
+            b"\x1b[2J\x1b[1;1HSelect model\r\n  Gemini Carbon (Low)\r\n> Gemini Neon (High)\r\n";
         assert_eq!(
             inspect_picker_screen(
                 by_name,

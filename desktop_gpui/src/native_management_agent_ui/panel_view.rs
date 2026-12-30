@@ -107,8 +107,17 @@ impl NativeManagementPanel {
         let mut lines =
             self.native_problem_lines(&field(&record, "provider"), &live["nativeProblem"]);
         if !lines.is_empty() && live["connection"] == "acp" {
-            lines.insert(0, self.t("This chat uses the ACP adapter, which may offer fewer models and options.").into());
-            lines.push(self.t("This chat keeps its adapter. A new chat connects directly once this is fixed.").into());
+            lines.insert(
+                0,
+                self.t("This chat uses the ACP adapter, which may offer fewer models and options.")
+                    .into(),
+            );
+            lines.push(
+                self.t(
+                    "This chat keeps its adapter. A new chat connects directly once this is fixed.",
+                )
+                .into(),
+            );
         }
         if !lines.is_empty() {
             for line in lines {
@@ -302,28 +311,30 @@ impl Render for NativeManagementPanel {
                         .children(self.floating_buttons(cx))
                         .when(!self.hub, |header| {
                             header
-                                .when(!self.floating, |header| header.child(
-                                    icon_button(
-                                        "management-expand",
-                                        if self.expanded {
-                                            UiIcon::PanelRight
-                                        } else {
-                                            UiIcon::Maximize
-                                        },
-                                        self.t(if self.expanded {
-                                            "Compact panel"
-                                        } else {
-                                            "Expand panel"
-                                        }),
-                                        self.expanded,
+                                .when(!self.floating, |header| {
+                                    header.child(
+                                        icon_button(
+                                            "management-expand",
+                                            if self.expanded {
+                                                UiIcon::PanelRight
+                                            } else {
+                                                UiIcon::Maximize
+                                            },
+                                            self.t(if self.expanded {
+                                                "Compact panel"
+                                            } else {
+                                                "Expand panel"
+                                            }),
+                                            self.expanded,
+                                        )
+                                        .on_click(
+                                            cx.listener(|panel, _, _, cx| {
+                                                panel.expanded = !panel.expanded;
+                                                cx.notify();
+                                            }),
+                                        ),
                                     )
-                                    .on_click(cx.listener(
-                                        |panel, _, _, cx| {
-                                            panel.expanded = !panel.expanded;
-                                            cx.notify();
-                                        },
-                                    )),
-                                ))
+                                })
                                 .child(
                                     icon_button(
                                         "management-close",
@@ -473,7 +484,11 @@ impl Render for NativeManagementPanel {
                             .child(self.session_list(true, cx)),
                     )
                     .child(if let Some((_, page)) = &self.beside {
-                        div().flex_1().min_w_0().child(page.clone()).into_any_element()
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(page.clone())
+                            .into_any_element()
                     } else if self.in_room() {
                         self.room_view(false, cx)
                     } else {
@@ -489,7 +504,9 @@ impl Render for NativeManagementPanel {
             panel = panel.child(if sessions {
                 self.session_list(false, cx)
             } else if let Some((chat, page)) = &self.beside {
-                let title = self.session_title(chat).unwrap_or_else(|| self.t("Sessions"));
+                let title = self
+                    .session_title(chat)
+                    .unwrap_or_else(|| self.t("Sessions"));
                 div()
                     .flex_1()
                     .min_h_0()

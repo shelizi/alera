@@ -1,16 +1,14 @@
 //! The group chat, as the Host reports it. A project only filters it.
+use crate::management_bot_work::{Assignment, AssignmentState};
+use crate::management_cache::{Cache, KeepWarm};
+use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use crate::management_citations::{Citation, CitationState};
 use crate::management_room_agents::RoomAgent;
 use crate::management_room_waiting::{RoomQuestionEnd, RoomWaitingBot};
-use crate::management_cache::{Cache, KeepWarm};
-use crate::management_bot_work::{Assignment, AssignmentState};
-use crate::worktree_review::ReviewTarget;
 use crate::message_file_links::{read_file_links, FileLinks};
-use crate::management_center::{ManagementAttachment, ManagementFileChange};
+use crate::worktree_review::ReviewTarget;
 use serde_json::{json, Value};
-use std::{
-    collections::{BTreeSet, HashMap},
-};
+use std::collections::{BTreeSet, HashMap};
 
 /// What the chat holds about one project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -407,7 +405,9 @@ impl RoomMessage {
     /// Everything to show below the words, each file once.
     pub fn files(&self) -> Vec<ManagementAttachment> {
         let known = |file: &ManagementAttachment| {
-            self.attachments.iter().any(|sent| sent.path.is_some() && sent.path == file.path)
+            self.attachments
+                .iter()
+                .any(|sent| sent.path.is_some() && sent.path == file.path)
         };
         let named = self.named_files.iter().filter(|file| !known(file));
         self.attachments.iter().chain(named).cloned().collect()
@@ -624,7 +624,12 @@ impl RoomMessage {
             assignment_id: known(value, "assignmentId"),
             work_title: known(value, "workTitle"),
             target: target_of(&value["target"]),
-            targets: value["targets"].as_array().into_iter().flatten().filter_map(sent_to).collect(),
+            targets: value["targets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(sent_to)
+                .collect(),
             delivery: known(value, "delivery"),
             problem: known(value, "problem"),
             created_at: known(value, "createdAt"),
@@ -675,13 +680,15 @@ impl RoomMessage {
 
     /// Whether its reader has it and nobody asked yet to ignore it.
     pub fn can_take_back(&self) -> bool {
-        let read = ["answering", "delivered", "answered", "interrupted", "uncertain"];
+        let read = [
+            "answering",
+            "delivered",
+            "answered",
+            "interrupted",
+            "uncertain",
+        ];
         let asked = self.sent().iter().any(|each| each.taken_back.is_some());
-        self.mine()
-            && self.confirmed()
-            && self.taken_back.is_none()
-            && !asked
-            && self.is_any(&read)
+        self.mine() && self.confirmed() && self.taken_back.is_none() && !asked && self.is_any(&read)
     }
 
     pub fn event_label(&self) -> Option<&'static str> {
@@ -763,7 +770,11 @@ pub struct AgentModels {
 
 fn texts(value: &Value) -> Option<Vec<String>> {
     let texts = value.as_array()?.iter();
-    Some(texts.filter_map(|text| text.as_str().map(str::to_owned)).collect())
+    Some(
+        texts
+            .filter_map(|text| text.as_str().map(str::to_owned))
+            .collect(),
+    )
 }
 
 impl AgentModels {
@@ -777,7 +788,11 @@ impl AgentModels {
             })
         };
         Some(Self {
-            models: value["models"].as_array()?.iter().filter_map(model).collect(),
+            models: value["models"]
+                .as_array()?
+                .iter()
+                .filter_map(model)
+                .collect(),
             complete: value["complete"] == true,
         })
     }
@@ -965,7 +980,10 @@ impl RoomPage {
             return false;
         };
         // The last one may not be on this page.
-        let known = self.workers.get(id).and_then(|worker| worker.report_message.as_deref());
+        let known = self
+            .workers
+            .get(id)
+            .and_then(|worker| worker.report_message.as_deref());
         known.or_else(|| self.last_report(id)) == Some(message.id.as_str())
     }
 
@@ -992,9 +1010,14 @@ impl RoomPage {
     ) -> Option<(&'static str, Option<AssignmentState>)> {
         use AssignmentState as State;
         let event = message.event?;
-        let known = message.assignment_id.as_ref().and_then(|id| self.workers.get(id));
+        let known = message
+            .assignment_id
+            .as_ref()
+            .and_then(|id| self.workers.get(id));
         if event == State::Accepted {
-            let label = known.filter(|worker| worker.state == event).map(Assignment::label);
+            let label = known
+                .filter(|worker| worker.state == event)
+                .map(Assignment::label);
             return Some((label.or(message.event_label())?, Some(event)));
         }
         if event != State::Reported {
@@ -1051,7 +1074,14 @@ pub struct RoomDraft {
 impl RoomDraft {
     /// How it looks before the Host has it, or why it could not be sent.
     pub fn message(&self, sent_at: &str, problem: Option<&str>) -> RoomMessage {
-        let delivery = Some(if problem.is_some() { "failed" } else { "sending" }.to_owned());
+        let delivery = Some(
+            if problem.is_some() {
+                "failed"
+            } else {
+                "sending"
+            }
+            .to_owned(),
+        );
         let all = self.target.iter().chain(&self.also_to);
         let all = all.filter(|_| !self.also_to.is_empty());
         let targets = all.map(|target| RoomSent {
@@ -1121,7 +1151,10 @@ impl RoomDraft {
         if let (Some(worktree), Some(agent)) = (&self.start_in, &self.target) {
             let mut request = json!({"messageId":self.id,"projectId":self.project_id,
                 "text":self.text,"workspaceId":worktree,"profileId":agent.id});
-            for (key, value) in [("model", &self.choice.model), ("effort", &self.choice.effort)] {
+            for (key, value) in [
+                ("model", &self.choice.model),
+                ("effort", &self.choice.effort),
+            ] {
                 if let Some(value) = value {
                     request[key] = json!(value);
                 }

@@ -8,20 +8,20 @@ use super::{
     bot_lead_work_store::{end_work_turn, works_of},
     bot_requirement_store::add_requirement,
     bot_wake_limit_store::BOT_WAKE_NOTICE_TABLE,
+    bot_wake_store::{enqueue_answered, enqueue_undelivered, from_column, to_column},
     keep_warm_store::KEEP_WARM_TABLE,
     lead_settings_store::SYNCED_BOTS_TABLE,
-    bot_wake_store::{enqueue_answered, enqueue_undelivered, from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_copy_store::{copy_for, keep_also_answered, ROOM_COPY_TABLES},
     room_notice_store::{note, RoomNoticeKind, ROOM_NOTICE_TABLE},
     room_outline_store::ROOM_OUTLINE_TABLE,
     room_question_store::{close, ROOM_QUESTION_COLUMNS, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
-    room_terminal_store::ROOM_TERMINAL_TABLE,
     room_shown_store::SHOWN_WORKTREE_TABLE,
-    work_place_store::WORK_PLACE_TABLE,
+    room_terminal_store::ROOM_TERMINAL_TABLE,
     room_undo_store::{hold, ROOM_UNDO_SECONDS, ROOM_UNDO_TABLES},
     store::{format_timestamp, parse_timestamp},
+    work_place_store::WORK_PLACE_TABLE,
     RuntimeStore,
 };
 use anyhow::{bail, Context, Result};
@@ -593,7 +593,8 @@ pub(super) async fn post_assignment_event(
         .bind(shorten(&text)).bind(origin).bind(to_column(item.state)?).bind(&item.id)
         .bind(item.turn_sequence).bind(format_timestamp(now)).bind(&item.project_id)
         .execute(&mut *connection).await?;
-    if let Some(kind) = RoomNoticeKind::of_event(item.state).filter(|_| stored.rows_affected() == 1) {
+    if let Some(kind) = RoomNoticeKind::of_event(item.state).filter(|_| stored.rows_affected() == 1)
+    {
         note(connection, &id, kind).await?;
     }
     prune(connection, item.project()).await
@@ -720,9 +721,11 @@ pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> 
 
 impl RuntimeStore {
     pub async fn room_state(&self) -> Result<RoomState> {
-        let row = sqlx::query("SELECT readSequence,leadBotId,asksFirst,liveReplies,undoOff FROM roomState")
-            .fetch_optional(self.pool())
-            .await?;
+        let row = sqlx::query(
+            "SELECT readSequence,leadBotId,asksFirst,liveReplies,undoOff FROM roomState",
+        )
+        .fetch_optional(self.pool())
+        .await?;
         let (read_sequence, lead_bot_id, asks_first, live_replies, undo_off) = match row {
             Some(row) => (
                 row.try_get("readSequence")?,
@@ -983,10 +986,14 @@ impl RuntimeStore {
         for row in &rows {
             let msg = message(row)?;
             let (from, to, reason) = match msg.delivery {
-                Some(RoomDelivery::Queued) => (RoomDelivery::Queued, RoomDelivery::Failed, queued_reason),
-                Some(RoomDelivery::Sending) => {
-                    (RoomDelivery::Sending, RoomDelivery::Uncertain, sending_reason)
+                Some(RoomDelivery::Queued) => {
+                    (RoomDelivery::Queued, RoomDelivery::Failed, queued_reason)
                 }
+                Some(RoomDelivery::Sending) => (
+                    RoomDelivery::Sending,
+                    RoomDelivery::Uncertain,
+                    sending_reason,
+                ),
                 _ => continue,
             };
             let changed = sqlx::query(

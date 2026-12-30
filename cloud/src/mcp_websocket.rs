@@ -298,14 +298,7 @@ async fn upgrade(
         .on_upgrade(move |socket| async move {
             let _slot = slot;
             serve(
-                socket,
-                state,
-                identity,
-                token,
-                policy,
-                negotiated,
-                attempt,
-                client_ip,
+                socket, state, identity, token, policy, negotiated, attempt, client_ip,
             )
             .await;
         })

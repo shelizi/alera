@@ -80,6 +80,7 @@ ManagementChatPlatform mobileManagementChatPlatform(
   agentDisplayName: (key) => canonicalAgentDisplayNames[key] ?? key,
   agentTypeFilter: agentTypeFilter,
   roomChanges: scope.roomChanges,
+  sessionChanges: scope.sessionChanges,
   agentChanges: scope.agentChanges,
   openWorker: openWorker,
   openReview: (target, view) => unawaited(

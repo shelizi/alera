@@ -167,6 +167,7 @@ pub enum ServerCommand {
         generation: u64,
     },
     ManagementAgentFinished,
+    ManagementSessionChanged(String),
     /// Continues scheduled Bot runs and starts the ones that are due.
     BotScheduleTick,
     /// A Bot may have to be told about its workers.

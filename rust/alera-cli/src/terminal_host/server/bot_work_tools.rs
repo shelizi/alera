@@ -44,7 +44,9 @@ pub(super) fn requirements_view(all: &[BotRequirement], include_full: bool) -> V
 }
 
 fn sent_preview(message: &RoomMessage, include_text: bool) -> Value {
-    compact_with_fallback(sent(message), |v| slim_sent_message_json(v, include_text, false))
+    compact_with_fallback(sent(message), |v| {
+        slim_sent_message_json(v, include_text, false)
+    })
 }
 
 fn sent_receipt(message: &RoomMessage) -> Value {
@@ -73,9 +75,11 @@ impl ServerActor {
                     .iter()
                     .map(|message| sent_preview(message, include_text))
                     .collect();
-                let mut result = json!({"kind":"sentMessages","items":items,"completionConfirmed":false});
+                let mut result =
+                    json!({"kind":"sentMessages","items":items,"completionConfirmed":false});
                 if items.iter().any(|item| item["textTruncated"] == true) {
-                    result["note"] = json!("Previewed; includeText=true or alera.read_room_message.");
+                    result["note"] =
+                        json!("Previewed; includeText=true or alera.read_room_message.");
                 }
                 Ok(result)
             }
@@ -145,9 +149,10 @@ impl ServerActor {
                 self.read_room_message_for_bot(generation, &message_id)
                     .await
             }
-            WorkRequest::RenameWork { assignment_id, title } => {
-                self.rename_work(generation, &assignment_id, &title).await
-            }
+            WorkRequest::RenameWork {
+                assignment_id,
+                title,
+            } => self.rename_work(generation, &assignment_id, &title).await,
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
             WorkRequest::CreateMergeBatch { title, project_id } => {
@@ -264,11 +269,9 @@ impl ServerActor {
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }
             | WorkRequest::GetAgentModel { .. }
-            | WorkRequest::Health => {
-                Err(HostError::state(
-                    "This tool requires a deferred request with an explicit request ID.",
-                ))
-            }
+            | WorkRequest::Health => Err(HostError::state(
+                "This tool requires a deferred request with an explicit request ID.",
+            )),
         }
     }
 

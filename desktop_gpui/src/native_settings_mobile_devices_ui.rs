@@ -28,7 +28,11 @@ fn expiry_label(locale: UiLocale, seconds: i64) -> String {
 
 fn local_timestamp(raw: &str) -> Option<String> {
     let time = chrono::DateTime::parse_from_rfc3339(raw).ok()?;
-    Some(time.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+    Some(
+        time.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string(),
+    )
 }
 
 fn device_detail(locale: UiLocale, device: &Value) -> String {
@@ -124,17 +128,26 @@ impl Workbench {
 
     /// Like Classic, picking a mode applies it at once with the saved port.
     fn select_mobile_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
-        let Some(snapshot) = self.account_mobile_ui.mobile.as_ref() else { return };
+        let Some(snapshot) = self.account_mobile_ui.mobile.as_ref() else {
+            return;
+        };
         let gateway = &snapshot["gateway"];
         let saved = gateway["bindHost"].as_str().unwrap_or_default().to_owned();
-        let netbird = gateway["netbirdEndpoint"].as_str().unwrap_or("ip").to_owned();
-        let port = gateway["port"].as_u64().and_then(|port| u16::try_from(port).ok());
+        let netbird = gateway["netbirdEndpoint"]
+            .as_str()
+            .unwrap_or("ip")
+            .to_owned();
+        let port = gateway["port"]
+            .as_u64()
+            .and_then(|port| u16::try_from(port).ok());
         let host = match mode {
             "lan" => lan_host(&saved, &self.lan_addresses()),
             "manual" => Some(saved),
             _ => Some(String::new()),
         };
-        let (Some(host), Some(port)) = (host, port) else { return };
+        let (Some(host), Some(port)) = (host, port) else {
+            return;
+        };
         self.apply_mobile_gateway(mode.to_owned(), host, port, netbird, cx);
     }
 
@@ -329,7 +342,10 @@ impl Workbench {
                 rows.push(
                     setting_row(
                         tr(locale, "LAN Address"),
-                        tr(locale, "Select the local IPv4 address that your phone can reach."),
+                        tr(
+                            locale,
+                            "Select the local IPv4 address that your phone can reach.",
+                        ),
                         CONTROL_WIDTH,
                         setting_dropdown(
                             "mobile-lan-address",
@@ -408,9 +424,9 @@ impl Workbench {
                             false,
                         )
                         .disabled(!ready)
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.refresh_account_mobile(false, cx)
-                        })),
+                        .on_click(
+                            cx.listener(|view, _, _, cx| view.refresh_account_mobile(false, cx)),
+                        ),
                     )
                     .child(
                         native_components::action_button(
@@ -434,7 +450,11 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let state = &self.account_mobile_ui;
         let pairing = &state.pairing;
-        if let Some(grant) = pairing.grant.as_ref().filter(|grant| grant.payload().is_some()) {
+        if let Some(grant) = pairing
+            .grant
+            .as_ref()
+            .filter(|grant| grant.payload().is_some())
+        {
             return self.render_pairing_grant(grant, cx);
         }
         let mut rows = Vec::new();
@@ -484,21 +504,32 @@ impl Workbench {
                 CONTROL_WIDTH,
                 native_components::action_button(
                     "generate-pairing-qr",
-                    tr(locale, if state.busy { "Generating..." } else { "Generate" }),
+                    tr(
+                        locale,
+                        if state.busy {
+                            "Generating..."
+                        } else {
+                            "Generate"
+                        },
+                    ),
                     true,
                     false,
                 )
                 .disabled(state.busy)
-                .on_click(cx.listener(|view, _, window, cx| {
-                    view.create_mobile_pairing(window, cx)
-                })),
+                .on_click(
+                    cx.listener(|view, _, window, cx| view.create_mobile_pairing(window, cx)),
+                ),
             )
             .into_any_element(),
         );
         divided_rows(rows).into_any_element()
     }
 
-    fn render_pairing_grant(&self, grant: &PairingGrant, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_pairing_grant(
+        &self,
+        grant: &PairingGrant,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let step = (320 / (grant.width + 8)).max(2) as f32;
         let size = (grant.width + 8) as f32 * step;
@@ -687,7 +718,10 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let state = &self.account_mobile_ui;
         let ready = !state.busy;
-        let name = device["displayName"].as_str().unwrap_or_default().to_owned();
+        let name = device["displayName"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         let revoked = !device["revokedAt"].is_null();
         let action = |action: &'static str, label: &str, cx: &mut Context<Self>| {
             let (id, name) = (id.to_owned(), name.clone());
@@ -732,10 +766,8 @@ impl Workbench {
             .then(|| native_components::status_tag(tr(locale, "Revoked"), AGENT_WAITING, PANEL));
         let row = mobile_list_row(name, device_detail(locale, device), MUTED, badge, actions);
         let renaming = state.rename_id.as_deref() == Some(id);
-        row.when(renaming, |row| {
-            row.child(self.render_mobile_rename(id, cx))
-        })
-        .into_any_element()
+        row.when(renaming, |row| row.child(self.render_mobile_rename(id, cx)))
+            .into_any_element()
     }
 
     fn render_mobile_rename(&self, id: &str, cx: &mut Context<Self>) -> gpui::Div {
@@ -817,12 +849,7 @@ fn mobile_list_row(
                             )
                             .children(badge),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(detail_color))
-                            .child(detail),
-                    ),
+                    .child(div().text_xs().text_color(rgb(detail_color)).child(detail)),
             )
             .child(actions),
     )
@@ -869,8 +896,14 @@ mod tests {
     #[test]
     fn lan_keeps_a_saved_address_that_still_exists() {
         let addresses = ["10.0.0.2".to_owned(), "192.168.1.2".to_owned()];
-        assert_eq!(lan_host("192.168.1.2", &addresses).as_deref(), Some("192.168.1.2"));
-        assert_eq!(lan_host("127.0.0.1", &addresses).as_deref(), Some("10.0.0.2"));
+        assert_eq!(
+            lan_host("192.168.1.2", &addresses).as_deref(),
+            Some("192.168.1.2")
+        );
+        assert_eq!(
+            lan_host("127.0.0.1", &addresses).as_deref(),
+            Some("10.0.0.2")
+        );
         assert_eq!(lan_host("127.0.0.1", &[]), None);
     }
 }

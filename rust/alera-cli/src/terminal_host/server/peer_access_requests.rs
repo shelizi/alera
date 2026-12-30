@@ -455,8 +455,10 @@ impl ServerActor {
                 }
                 Ok(active) => match action {
                     Some(ActiveWorkAction::Stop) => {
-                        let ids: Vec<String> =
-                            active.iter().map(|item| item.assignment_id.clone()).collect();
+                        let ids: Vec<String> = active
+                            .iter()
+                            .map(|item| item.assignment_id.clone())
+                            .collect();
                         let (stopped, had_failure) =
                             self.stop_peer_work_ids(&ids, &about.0, &about.1).await;
                         let outcome = if had_failure { "failed" } else { "stop" };
@@ -471,8 +473,10 @@ impl ServerActor {
                         "activeWorkAction": "keep",
                     })),
                     None => {
-                        let ids: Vec<String> =
-                            active.iter().map(|item| item.assignment_id.clone()).collect();
+                        let ids: Vec<String> = active
+                            .iter()
+                            .map(|item| item.assignment_id.clone())
+                            .collect();
                         match store
                             .ask_to_stop_peer_work(&ids, &about.0, &about.1, Utc::now())
                             .await
@@ -966,16 +970,23 @@ mod confirm_audit_tests {
         let qid = status["activeWorkQuestionId"].as_str().unwrap().to_owned();
         let sources = store.peer_sources("account").await.unwrap();
         assert_eq!(
-            sources.iter().find(|s| s.runtime_id == "source-a").unwrap().state,
+            sources
+                .iter()
+                .find(|s| s.runtime_id == "source-a")
+                .unwrap()
+                .state,
             alera_core::runtime::PeerSourceState::Revoked
         );
         // Answering Stop stops only source-a's task, leaving source-b running.
         actor
-            .answer_room_question(serde_json::from_value(json!({
-                "messageId": uuid::Uuid::new_v4().to_string(),
-                "questionId": qid,
-                "choices": [[0]],
-            })).unwrap())
+            .answer_room_question(
+                serde_json::from_value(json!({
+                    "messageId": uuid::Uuid::new_v4().to_string(),
+                    "questionId": qid,
+                    "choices": [[0]],
+                }))
+                .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(

@@ -172,7 +172,9 @@ pub(super) async fn local(
     let id = body["commandId"].as_str().ok_or_else(invalid)?.to_owned();
     if kind == "peerHosts.events" {
         let after = body["after"].as_i64().unwrap_or(0);
-        return Ok(json!({"events":store.remote_reports(&target,&id,after).await.map_err(stored)?}));
+        return Ok(
+            json!({"events":store.remote_reports(&target,&id,after).await.map_err(stored)?}),
+        );
     }
     let wire = if kind == "peerHosts.dispatch" {
         if body.get("attachments").is_some() {
@@ -198,8 +200,15 @@ pub(super) async fn local(
         }
         if let Err(error) = store.remember_remote(&target, &id, &body.to_string()).await {
             let error = stored(error);
-            audit_originating(store, &t, kind, &id, "refused", Some("command_conflict".into()))
-                .await;
+            audit_originating(
+                store,
+                &t,
+                kind,
+                &id,
+                "refused",
+                Some("command_conflict".into()),
+            )
+            .await;
             return Err(error);
         }
         "peer.dispatch"
@@ -207,8 +216,15 @@ pub(super) async fn local(
         let version = match body["version"].as_i64() {
             Some(version) => version,
             None => {
-                audit_originating(store, &t, kind, &id, "refused", Some("invalid_request".into()))
-                    .await;
+                audit_originating(
+                    store,
+                    &t,
+                    kind,
+                    &id,
+                    "refused",
+                    Some("invalid_request".into()),
+                )
+                .await;
                 return Err(invalid());
             }
         };
@@ -219,8 +235,15 @@ pub(super) async fn local(
             .iter()
             .any(|(known, _, v, _)| known == &id && *v == version && version > 0)
         {
-            audit_originating(store, &t, kind, &id, "refused", Some("invalid_request".into()))
-                .await;
+            audit_originating(
+                store,
+                &t,
+                kind,
+                &id,
+                "refused",
+                Some("invalid_request".into()),
+            )
+            .await;
             return Err(invalid());
         }
         "peer.stop"

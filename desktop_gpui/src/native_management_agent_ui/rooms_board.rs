@@ -99,7 +99,11 @@ impl NativeManagementPanel {
             } else {
                 "Loading…"
             };
-            let note = div().p_4().text_xs().text_color(rgb(MUTED)).child(self.t(note));
+            let note = div()
+                .p_4()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(self.t(note));
             return shell.child(note).into_any_element();
         };
         let mut columns: [Vec<gpui::Div>; 4] = Default::default();
@@ -112,7 +116,9 @@ impl NativeManagementPanel {
         let type_options = alera_gpui_desktop::agent_type_filter::build_agent_type_filter_options(
             scoped.iter().map(|item| item.agent_type.as_str()),
             &selected_types,
-            |key| crate::native_global_agents_ui::activity_feed::filter_agent_label(self.locale, key),
+            |key| {
+                crate::native_global_agents_ui::activity_feed::filter_agent_label(self.locale, key)
+            },
         );
         let selected_labels: Vec<String> = type_options
             .iter()
@@ -179,7 +185,12 @@ impl NativeManagementPanel {
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .child(self.t(BOARD_COLUMNS[index])),
                 )
-                .child(div().text_xs().text_color(rgb(MUTED)).child(count.to_string()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(count.to_string()),
+                )
         };
         let columns = columns.into_iter().enumerate();
         let body = if board.wide.get() {
@@ -326,8 +337,18 @@ impl NativeManagementPanel {
                     )
                     .children(time.map(|time| div().flex_shrink_0().child(time))),
             )
-            .child(div().min_w_0().text_sm().line_clamp(2).child(item.title.clone()))
-            .child(muted().truncate().child(place.collect::<Vec<_>>().join(" · ")))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_sm()
+                    .line_clamp(2)
+                    .child(item.title.clone()),
+            )
+            .child(
+                muted()
+                    .truncate()
+                    .child(place.collect::<Vec<_>>().join(" · ")),
+            )
             .children(item.cache.as_ref().and_then(|cache| {
                 let id = format!("room-card-cache-{}", item.id);
                 let shown = self.cache_time(id, cache, true, false, cx)?;

@@ -318,7 +318,9 @@ impl Workbench {
         let chip_target = target.clone();
         Some(
             div()
-                .id(gpui::SharedString::from(format!("terminal-model-chip-{pane:?}")))
+                .id(gpui::SharedString::from(format!(
+                    "terminal-model-chip-{pane:?}"
+                )))
                 .absolute()
                 .top(px(TOOLBAR_INSET))
                 .map(|el| {
@@ -442,7 +444,12 @@ impl Workbench {
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .child(div().text_xs().text_color(rgb(TEXT)).child(pending_text(locale, pending)))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .child(pending_text(locale, pending)),
+                        )
                         .child(
                             div()
                                 .id("terminal-model-cancel")
@@ -489,15 +496,15 @@ impl Workbench {
                         .child(management_tr(locale, "Model")),
                 );
                 if snap.models.is_empty() {
-                    body = body.child(
-                        div().text_xs().text_color(rgb(MUTED)).child(if snap.models_warming {
+                    body = body.child(div().text_xs().text_color(rgb(MUTED)).child(
+                        if snap.models_warming {
                             management_tr(locale, "Loading models...")
                         } else {
                             snap.models_problem.clone().unwrap_or_else(|| {
                                 management_tr(locale, "No model list is available for this Agent.")
                             })
-                        }),
-                    );
+                        },
+                    ));
                 } else {
                     let mut list = div()
                         .id("terminal-model-list")

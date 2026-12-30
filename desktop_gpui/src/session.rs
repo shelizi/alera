@@ -271,8 +271,7 @@ impl PreviewSessionStore {
     }
 
     pub fn load_agent_type_filter(&self) -> io::Result<Vec<String>> {
-        let Some(saved) =
-            self.read_json::<SavedAgentTypeFilter>(&self.agent_type_filter_path())?
+        let Some(saved) = self.read_json::<SavedAgentTypeFilter>(&self.agent_type_filter_path())?
         else {
             return Ok(Vec::new());
         };
@@ -325,52 +324,95 @@ impl PreviewSessionStore {
     fn explorer_expansion_path(&self, root: &Path) -> PathBuf {
         let file = self.session_path(root);
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        self.state_dir.join(name.replacen("workspace-", "explorer-expansion-", 1))
+        self.state_dir
+            .join(name.replacen("workspace-", "explorer-expansion-", 1))
     }
 
     /// Expansion state is view-only, independent for each canonical worktree.
     pub fn load_explorer_expansion(&self, root: &Path) -> io::Result<Vec<PathBuf>> {
         if dunce::canonicalize(root)? != root || !root.is_dir() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Explorer root must be canonical"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Explorer root must be canonical",
+            ));
         }
-        let Some(saved) = self.read_json::<SavedExplorerExpansion>(&self.explorer_expansion_path(root))? else {
+        let Some(saved) =
+            self.read_json::<SavedExplorerExpansion>(&self.explorer_expansion_path(root))?
+        else {
             return Ok(Vec::new());
         };
-        if saved.version != VERSION || saved.root != root || saved.expanded.len() > MAX_EXPLORER_EXPANSIONS {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid Explorer expansion state identity or version"));
+        if saved.version != VERSION
+            || saved.root != root
+            || saved.expanded.len() > MAX_EXPLORER_EXPANSIONS
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid Explorer expansion state identity or version",
+            ));
         }
         // A deleted or malicious path must not invalidate unrelated folders.
-        Ok(saved.expanded.into_iter().filter(|path| !path.as_os_str().is_empty() && is_safe_relative(path)).collect())
+        Ok(saved
+            .expanded
+            .into_iter()
+            .filter(|path| !path.as_os_str().is_empty() && is_safe_relative(path))
+            .collect())
     }
 
     pub fn save_explorer_expansion(&self, root: &Path, expanded: Vec<PathBuf>) -> io::Result<()> {
         // Protect future/invalid state files from a silent overwrite.
         self.load_explorer_expansion(root)?;
-        if expanded.len() > MAX_EXPLORER_EXPANSIONS || expanded.iter().any(|path| path.as_os_str().is_empty() || !is_safe_relative(path)) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid Explorer expansion paths"));
+        if expanded.len() > MAX_EXPLORER_EXPANSIONS
+            || expanded
+                .iter()
+                .any(|path| path.as_os_str().is_empty() || !is_safe_relative(path))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid Explorer expansion paths",
+            ));
         }
-        self.write_json(&self.explorer_expansion_path(root), &SavedExplorerExpansion {
-            version: VERSION, root: root.to_path_buf(), expanded,
-        })
+        self.write_json(
+            &self.explorer_expansion_path(root),
+            &SavedExplorerExpansion {
+                version: VERSION,
+                root: root.to_path_buf(),
+                expanded,
+            },
+        )
     }
 
     fn source_control_root_path(&self, root: &Path) -> PathBuf {
         let file = self.session_path(root);
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        self.state_dir.join(name.replacen("workspace-", "source-control-root-", 1))
+        self.state_dir
+            .join(name.replacen("workspace-", "source-control-root-", 1))
     }
 
     /// Keep a relative selection even if the repository is temporarily gone.
     /// The caller must reopen the exact Git worktree before offering actions.
     pub fn load_source_control_root(&self, root: &Path) -> io::Result<Option<PathBuf>> {
         if dunce::canonicalize(root)? != root || !root.is_dir() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Source Control workspace must be canonical"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Source Control workspace must be canonical",
+            ));
         }
-        let Some(saved) = self.read_json::<SavedSourceControlRoot>(&self.source_control_root_path(root))? else {
+        let Some(saved) =
+            self.read_json::<SavedSourceControlRoot>(&self.source_control_root_path(root))?
+        else {
             return Ok(None);
         };
-        if saved.version != VERSION || saved.root != root || saved.relative.as_ref().is_some_and(|path| path.as_os_str().is_empty() || !is_safe_relative(path)) {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid Source Control root state"));
+        if saved.version != VERSION
+            || saved.root != root
+            || saved
+                .relative
+                .as_ref()
+                .is_some_and(|path| path.as_os_str().is_empty() || !is_safe_relative(path))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid Source Control root state",
+            ));
         }
         Ok(saved.relative)
     }
@@ -379,11 +421,19 @@ impl PreviewSessionStore {
         // Preserve malformed/future-version state rather than overwriting it.
         self.load_source_control_root(root)?;
         if relative.is_some_and(|path| path.as_os_str().is_empty() || !is_safe_relative(path)) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid Source Control relative path"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid Source Control relative path",
+            ));
         }
-        self.write_json(&self.source_control_root_path(root), &SavedSourceControlRoot {
-            version: VERSION, root: root.to_path_buf(), relative: relative.map(Path::to_path_buf),
-        })
+        self.write_json(
+            &self.source_control_root_path(root),
+            &SavedSourceControlRoot {
+                version: VERSION,
+                root: root.to_path_buf(),
+                relative: relative.map(Path::to_path_buf),
+            },
+        )
     }
 
     /// A separate, bounded view-only layout scoped to one canonical root.
@@ -982,8 +1032,12 @@ impl PreviewSessionStore {
     /// tabs, a pending Host create, or recent local activity.
     pub fn idle_archive_candidate(&self, root: &Path, cutoff: SystemTime) -> io::Result<bool> {
         let canonical = dunce::canonicalize(root)?;
-        if canonical != root || !root.is_dir() { return Ok(false); }
-        if self.last_workspace()?.as_deref() == Some(root) || self.pending_host_create(root)?.is_some() {
+        if canonical != root || !root.is_dir() {
+            return Ok(false);
+        }
+        if self.last_workspace()?.as_deref() == Some(root)
+            || self.pending_host_create(root)?.is_some()
+        {
             return Ok(false);
         }
         let session = self.session_path(root);
@@ -992,22 +1046,36 @@ impl PreviewSessionStore {
         for path in [&session, &terminal, &layout] {
             match fs::metadata(path) {
                 Ok(meta) if meta.modified()? > cutoff => return Ok(false),
-                Ok(_) => {},
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
             }
         }
         if let Some(saved) = self.read_json::<SavedSession>(&session)? {
-            if saved.version != VERSION || saved.root != root || !saved.tabs.is_empty() { return Ok(false); }
+            if saved.version != VERSION || saved.root != root || !saved.tabs.is_empty() {
+                return Ok(false);
+            }
         }
         if let Some(saved) = self.read_json::<SavedTerminalLayout>(&terminal)? {
-            if saved.version != VERSION || saved.root != root || !saved.layout.tabs.is_empty() { return Ok(false); }
+            if saved.version != VERSION || saved.root != root || !saved.layout.tabs.is_empty() {
+                return Ok(false);
+            }
         }
-        if let Some(saved) = crate::workbench_layout_store::SavedWorkbenchLayoutV1::load_from_path(&layout)? {
-            if !saved.primary_editors.is_empty() || !saved.secondary_editors.is_empty()
-                || !saved.primary_hosts.is_empty() || !saved.secondary_hosts.is_empty()
-                || !saved.pinned_hosts.is_empty() || !saved.pinned_editors.is_empty()
-                || saved.git_history_tab_open || !saved.git_diff_tabs.is_empty() || !saved.git_commit_tabs.is_empty() { return Ok(false); }
+        if let Some(saved) =
+            crate::workbench_layout_store::SavedWorkbenchLayoutV1::load_from_path(&layout)?
+        {
+            if !saved.primary_editors.is_empty()
+                || !saved.secondary_editors.is_empty()
+                || !saved.primary_hosts.is_empty()
+                || !saved.secondary_hosts.is_empty()
+                || !saved.pinned_hosts.is_empty()
+                || !saved.pinned_editors.is_empty()
+                || saved.git_history_tab_open
+                || !saved.git_diff_tabs.is_empty()
+                || !saved.git_commit_tabs.is_empty()
+            {
+                return Ok(false);
+            }
         }
         Ok(true)
     }
@@ -1205,14 +1273,27 @@ mod tests {
         let nested = Path::new("packages/child");
         store.save_source_control_root(&a, Some(nested)).unwrap();
         let reopened = PreviewSessionStore::new(state.path());
-        assert_eq!(reopened.load_source_control_root(&a).unwrap(), Some(nested.to_path_buf()));
+        assert_eq!(
+            reopened.load_source_control_root(&a).unwrap(),
+            Some(nested.to_path_buf())
+        );
         assert_eq!(reopened.load_source_control_root(&b).unwrap(), None);
         for invalid in ["", "../outside", "packages/../other"] {
-            assert!(reopened.save_source_control_root(&a, Some(Path::new(invalid))).is_err());
+            assert!(reopened
+                .save_source_control_root(&a, Some(Path::new(invalid)))
+                .is_err());
         }
-        assert_eq!(reopened.load_source_control_root(&a).unwrap(), Some(nested.to_path_buf()));
+        assert_eq!(
+            reopened.load_source_control_root(&a).unwrap(),
+            Some(nested.to_path_buf())
+        );
         reopened.save_source_control_root(&a, None).unwrap();
-        assert_eq!(PreviewSessionStore::new(state.path()).load_source_control_root(&a).unwrap(), None);
+        assert_eq!(
+            PreviewSessionStore::new(state.path())
+                .load_source_control_root(&a)
+                .unwrap(),
+            None
+        );
     }
 
     #[test]
@@ -1361,7 +1442,10 @@ mod tests {
         assert_eq!(store.restore(&mut reopened).unwrap(), 1);
         assert_eq!(reopened.tabs().len(), 1);
         assert!(!reopened.tabs()[0].transient);
-        assert_eq!(reopened.tabs()[0].path, dunce::canonicalize(&pinned).unwrap());
+        assert_eq!(
+            reopened.tabs()[0].path,
+            dunce::canonicalize(&pinned).unwrap()
+        );
     }
 
     #[test]
@@ -1376,9 +1460,15 @@ mod tests {
         assert!(model.preview_path(&one));
         let stale = model.transient_preview_ticket(0).unwrap();
         assert!(model.preview_path(&two));
-        assert!(!model.keep_preview_open(stale), "replacement stays transient");
+        assert!(
+            !model.keep_preview_open(stale),
+            "replacement stays transient"
+        );
         assert!(model.preview_path(&one));
-        assert!(!model.keep_preview_open(stale), "reopened path has a new ticket");
+        assert!(
+            !model.keep_preview_open(stale),
+            "reopened path has a new ticket"
+        );
 
         let ticket = model.transient_preview_ticket(0).unwrap();
         fs::write(&one, "new on disk").unwrap();

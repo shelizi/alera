@@ -54,7 +54,11 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
     let (allowed, session, live): (&[&str], bool, bool) = match method {
         "sessions" => (&["includeArchived"], false, false),
         "usageProfiles" => (&["days", "includeModels"], false, false),
-        "executionPlans" => (&["workspace", "includeStages", "includeReview"], false, false),
+        "executionPlans" => (
+            &["workspace", "includeStages", "includeReview"],
+            false,
+            false,
+        ),
         "terminalClaims" => (&["workspace", "tabId", "sessionId"], false, false),
         "localConfigurationBackup" => (&[], false, false),
         "preferences" | "providers" => (&[], false, false),
@@ -93,12 +97,23 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             false,
         ),
         "rewindSession" => (
-            &["managementSessionId", "expectedRevision", "generation", "cursor"],
+            &[
+                "managementSessionId",
+                "expectedRevision",
+                "generation",
+                "cursor",
+            ],
             true,
             true,
         ),
         "forkBotSession" => (
-            &["sourceSessionId", "managementSessionId", "title", "generation", "cursor"],
+            &[
+                "sourceSessionId",
+                "managementSessionId",
+                "title",
+                "generation",
+                "cursor",
+            ],
             true,
             false,
         ),
@@ -107,7 +122,11 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             true,
             true,
         ),
-        "attachmentContent" => (&["messageId", "managementSessionId", "ref", "offset"], false, false),
+        "attachmentContent" => (
+            &["messageId", "managementSessionId", "ref", "offset"],
+            false,
+            false,
+        ),
         "uploadAttachment" => (
             &["managementSessionId", "uploadId", "name", "offset", "data"],
             true,
@@ -128,7 +147,18 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "roomBoard" => (&["projectId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
-            &["text", "author", "projectId", "from", "until", "beforeSequence", "fuzzy", "searchSnapshot", "searchOffset", "limit"],
+            &[
+                "text",
+                "author",
+                "projectId",
+                "from",
+                "until",
+                "beforeSequence",
+                "fuzzy",
+                "searchSnapshot",
+                "searchOffset",
+                "limit",
+            ],
             false,
             false,
         ),
@@ -136,26 +166,57 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomReview" => (
-            &["workspaceId", "workspaceInstanceId", "assignmentId", "messageId"],
+            &[
+                "workspaceId",
+                "workspaceInstanceId",
+                "assignmentId",
+                "messageId",
+            ],
             false,
             false,
         ),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
-            &["projectId", "workspaceId", "beforeSequence", "limit", "have"],
+            &[
+                "projectId",
+                "workspaceId",
+                "beforeSequence",
+                "limit",
+                "have",
+            ],
             false,
             false,
         ),
         "postRoomMessage" => (
-            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "alsoTo", "note", "attachments", "undo"],
+            &[
+                "messageId",
+                "projectId",
+                "workspaceId",
+                "text",
+                "replyTo",
+                "target",
+                "alsoTo",
+                "note",
+                "attachments",
+                "undo",
+            ],
             false,
             false,
         ),
         "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments", "model", "effort"],
+            &[
+                "messageId",
+                "projectId",
+                "workspaceId",
+                "profileId",
+                "text",
+                "attachments",
+                "model",
+                "effort",
+            ],
             false,
             false,
         ),
@@ -169,7 +230,11 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
         "setBotReportFormat" => (&["format"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
-        "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
+        "setRoomKeepWarm" => (
+            &["enabled", "idleHours", "silentMinutes", "agents"],
+            false,
+            false,
+        ),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "ensureRoomLead" => (&["name", "instructions", "recheck"], false, false),
         "saveRoomLead" => (
@@ -214,7 +279,13 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments", "projectId"],
+            &[
+                "managementSessionId",
+                "generation",
+                "text",
+                "attachments",
+                "projectId",
+            ],
             true,
             true,
         ),
@@ -249,7 +320,9 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         ),
         _ => return Err(anyhow!("Unsupported management method")),
     };
-    if method == "executionPlans" && !crate::terminal_host::valid_native_execution_workspace(payload) {
+    if method == "executionPlans"
+        && !crate::terminal_host::valid_native_execution_workspace(payload)
+    {
         return Err(anyhow!("Invalid execution plans workspace"));
     }
     if method == "terminalClaims"
@@ -258,8 +331,11 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         return Err(anyhow!("Invalid terminal claims workspace"));
     }
     if method == "usageProfiles"
-        && (!payload["days"].as_u64().is_some_and(|days| matches!(days, 7 | 30 | 90))
-            || (fields.contains_key("includeModels") && payload["includeModels"].as_bool() != Some(true)))
+        && (!payload["days"]
+            .as_u64()
+            .is_some_and(|days| matches!(days, 7 | 30 | 90))
+            || (fields.contains_key("includeModels")
+                && payload["includeModels"].as_bool() != Some(true)))
     {
         return Err(anyhow!("Invalid usage period"));
     }
@@ -314,7 +390,9 @@ fn route_request(method: &str) -> (String, u64) {
         "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
         "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
         "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" | "roomReview" => (format!("managementAgent.{method}"), 60_000),
+        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" | "roomReview" => {
+            (format!("managementAgent.{method}"), 60_000)
+        }
         _ => (format!("managementAgent.{method}"), 15_000),
     }
 }
@@ -398,7 +476,10 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
                     let elapsed_ms = error.elapsed_ms();
                     let message = if error_kind == "timeout" {
                         "Management request timed out; outcome unknown"
-                    } else if matches!(error_kind, "not_running" | "disconnected" | "heartbeat_exhausted") {
+                    } else if matches!(
+                        error_kind,
+                        "not_running" | "disconnected" | "heartbeat_exhausted"
+                    ) {
                         "Runtime host unavailable; refresh before retrying"
                     } else {
                         "Management request rejected or outcome unknown"
@@ -440,21 +521,55 @@ mod tests {
     fn requests_of_the_group_chat_match_those_of_the_phone() {
         use crate::terminal_host::mobile_management_fields;
         let methods = [
-            "rooms", "roomMessages", "roomBoard", "roomAgents", "roomRelations", "roomCommands",
-            "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages", "setRoomSearchFuzzy",
-            "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "dismissRoomQuestion", "startRoomWorker",
-            "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
-            "followRoomAgent", "unfollowRoomAgent", "askLeadToCheck",
-            "markRoomRead", "stopRoomAnswer", "acceptAssignment", "stopAssignment",
-            "setRoomLead", "ensureRoomLead", "saveRoomLead", "setRoomLeadOption",
-            "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay",
-            "setBotWorkerLimit", "setBotDispatchOrder", "setBotReportFormat", "setRoomReminder",
+            "rooms",
+            "roomMessages",
+            "roomBoard",
+            "roomAgents",
+            "roomRelations",
+            "roomCommands",
+            "roomChangeDiff",
+            "roomReview",
+            "roomAgentModels",
+            "roomLeadOptions",
+            "searchRoomMessages",
+            "setRoomSearchFuzzy",
+            "pinRoomMessage",
+            "postRoomMessage",
+            "answerRoomQuestion",
+            "dismissRoomQuestion",
+            "startRoomWorker",
+            "cancelRoomMessage",
+            "retryRoomMessage",
+            "sendRoomMessageNow",
+            "recallRoomMessage",
+            "followRoomAgent",
+            "unfollowRoomAgent",
+            "askLeadToCheck",
+            "markRoomRead",
+            "stopRoomAnswer",
+            "acceptAssignment",
+            "stopAssignment",
+            "setRoomLead",
+            "ensureRoomLead",
+            "saveRoomLead",
+            "setRoomLeadOption",
+            "setRoomLiveReplies",
+            "setRoomUndo",
+            "setRoomKeepWarm",
+            "setBotWakesADay",
+            "setBotWorkerLimit",
+            "setBotDispatchOrder",
+            "setBotReportFormat",
+            "setRoomReminder",
         ];
         for method in methods {
             let fields = mobile_management_fields(method).map(|known| known.0);
             for field in fields.unwrap_or_else(|| panic!("{method}")) {
                 let payload = json!({ *field: "" });
-                assert!(check_scope(method, &payload).is_ok(), "{method} without {field}");
+                assert!(
+                    check_scope(method, &payload).is_ok(),
+                    "{method} without {field}"
+                );
             }
         }
     }
@@ -477,19 +592,43 @@ mod tests {
     fn native_execution_plans_allowlist_rejects_wildcard_and_mutation_fields() {
         let envelope = |payload| json!({"id":1,"method":"executionPlans","payload":payload});
         assert!(validate(&envelope(json!({"workspace":"workspace-1"}))).is_ok());
-        assert!(validate(&envelope(json!({"workspace":"workspace-1","includeStages":true}))).is_ok());
-        assert!(validate(&envelope(json!({"workspace":"workspace-1","includeReview":true}))).is_ok());
-        for payload in [json!({}),json!({"workspace":"*"}),json!({"workspace":"one","approve":true}),json!({"workspace":"one","includeStages":false}),json!({"workspace":"one","includeReview":false}),json!({"workspace":"one","includeReview":true,"includeStages":true}),json!({"workspace":"one","includeReview":true,"revision":"not-authority"}),json!({"workspace":"a".repeat(129)})] {
+        assert!(validate(&envelope(
+            json!({"workspace":"workspace-1","includeStages":true})
+        ))
+        .is_ok());
+        assert!(validate(&envelope(
+            json!({"workspace":"workspace-1","includeReview":true})
+        ))
+        .is_ok());
+        for payload in [
+            json!({}),
+            json!({"workspace":"*"}),
+            json!({"workspace":"one","approve":true}),
+            json!({"workspace":"one","includeStages":false}),
+            json!({"workspace":"one","includeReview":false}),
+            json!({"workspace":"one","includeReview":true,"includeStages":true}),
+            json!({"workspace":"one","includeReview":true,"revision":"not-authority"}),
+            json!({"workspace":"a".repeat(129)}),
+        ] {
             assert!(validate(&envelope(payload)).is_err());
         }
-        assert!(validate(&json!({"id":1,"method":"runPolicyApprove","payload":{"workspace":"one"}})).is_err());
+        assert!(validate(
+            &json!({"id":1,"method":"runPolicyApprove","payload":{"workspace":"one"}})
+        )
+        .is_err());
     }
 
     #[test]
     fn local_configuration_backup_stdio_accepts_no_arguments() {
-        let request = |payload| json!({"id":1,"method":"localConfigurationBackup","payload":payload});
+        let request =
+            |payload| json!({"id":1,"method":"localConfigurationBackup","payload":payload});
         assert!(validate(&request(json!({}))).is_ok());
-        for payload in [json!(null), json!({"accountId":"other"}), json!({"restore":true}), json!({"revision":7})] {
+        for payload in [
+            json!(null),
+            json!({"accountId":"other"}),
+            json!({"restore":true}),
+            json!({"revision":7}),
+        ] {
             assert!(validate(&request(payload)).is_err());
         }
     }
@@ -498,12 +637,24 @@ mod tests {
     fn terminal_claims_stdio_accepts_only_named_scope() {
         let envelope = |payload| json!({"id":1,"method":"terminalClaims","payload":payload});
         assert!(validate(&envelope(json!({"workspace":"workspace-1"}))).is_ok());
-        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"id"}))).is_ok());
-        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"bad\n"}))).is_err());
-        assert!(validate(&envelope(json!({"workspace":"workspace-1","tabId":"tab","sessionId":"id","terminate":true}))).is_err());
+        assert!(validate(&envelope(
+            json!({"workspace":"workspace-1","tabId":"tab","sessionId":"id"})
+        ))
+        .is_ok());
+        assert!(validate(&envelope(
+            json!({"workspace":"workspace-1","tabId":"tab","sessionId":"bad\n"})
+        ))
+        .is_err());
+        assert!(validate(&envelope(
+            json!({"workspace":"workspace-1","tabId":"tab","sessionId":"id","terminate":true})
+        ))
+        .is_err());
         for payload in [
-            json!({}), json!({"workspace":"*"}), json!({"workspace":"one","terminate":true}),
-            json!({"workspace":"one","sessionId":"other"}), json!({"workspace":"a".repeat(129)}),
+            json!({}),
+            json!({"workspace":"*"}),
+            json!({"workspace":"one","terminate":true}),
+            json!({"workspace":"one","sessionId":"other"}),
+            json!({"workspace":"a".repeat(129)}),
         ] {
             assert!(validate(&envelope(payload)).is_err());
         }
@@ -516,7 +667,10 @@ mod tests {
         assert!(validate(&envelope(json!({"days": 30, "includeModels": true}))).is_ok());
         assert!(validate(&envelope(json!({"days": 30, "includeModels": false}))).is_err());
         assert!(validate(&envelope(json!({"days": 30, "includeModels": "true"}))).is_err());
-        assert!(validate(&envelope(json!({"days": 7, "includeModels": true, "model": "private"}))).is_err());
+        assert!(validate(&envelope(
+            json!({"days": 7, "includeModels": true, "model": "private"})
+        ))
+        .is_err());
         assert!(validate(&envelope(json!({"days": 31}))).is_err());
         assert!(validate(&envelope(json!({"days": 7, "accountId": "private"}))).is_err());
         assert!(validate(&envelope(json!({}))).is_err());
@@ -556,7 +710,10 @@ mod tests {
             ("deleteBotSchedule", json!({"id":session})),
             ("runBotSchedule", json!({"id":session})),
             ("agentActivity", json!({})),
-            ("markAgentActivityRead", json!({"items":[{"tabId":"a","finishedAt":1}]})),
+            (
+                "markAgentActivityRead",
+                json!({"items":[{"tabId":"a","finishedAt":1}]}),
+            ),
             ("markAgentActivityUnread", json!({"items":[]})),
             ("clearAgentActivity", json!({"items":[]})),
             ("roomAgents", json!({})),
@@ -564,16 +721,26 @@ mod tests {
             ("unfollowRoomAgent", json!({"assignmentId":session})),
             ("botWork", json!({"botId":session})),
             ("setBotWorkPaused", json!({"botId":session,"paused":true})),
-            ("acceptAssignment", json!({"assignmentId":session,"evidence":"A"})),
+            (
+                "acceptAssignment",
+                json!({"assignmentId":session,"evidence":"A"}),
+            ),
             ("stopAssignment", json!({"assignmentId":session})),
             ("askLeadToCheck", json!({"assignmentId":session})),
         ] {
-            assert!(validate(&request(method, payload.clone())).is_ok(), "{method}");
+            assert!(
+                validate(&request(method, payload.clone())).is_ok(),
+                "{method}"
+            );
             let mut extra = payload;
             extra["path"] = json!("C:/");
             assert!(validate(&request(method, extra)).is_err(), "{method}");
         }
-        assert!(validate(&request("switchAgent", json!({"managementSessionId":"other"}))).is_err());
+        assert!(validate(&request(
+            "switchAgent",
+            json!({"managementSessionId":"other"})
+        ))
+        .is_err());
     }
 
     #[test]

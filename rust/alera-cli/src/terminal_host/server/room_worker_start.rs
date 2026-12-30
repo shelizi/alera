@@ -1,11 +1,11 @@
 //! Workers a person starts from a group chat, and messages that do not wait
 //! until a worker is free.
-use super::work_titles::TitleOrigin;
 use super::bot_worker_dispatch::refusal;
 use super::dispatch_profiles::{dispatch_profile, dispatch_profiles, is_saved};
 use super::room_attachments::with_files;
 use super::room_delivery::ROOM_GENERATION;
 use super::room_requests::{check_peer_task_text, check_text, stored};
+use super::work_titles::TitleOrigin;
 use super::worker_choices::launch_choices;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::{Outcome, WorkerChoice, WorkerTarget};
@@ -207,7 +207,8 @@ impl ServerActor {
             }
             if peer.is_some() {
                 if let Outcome::Applied(receipt) = &outcome {
-                    self.await_peer_start(&id, &request.message_id, receipt).await;
+                    self.await_peer_start(&id, &request.message_id, receipt)
+                        .await;
                 }
                 if let Outcome::Failed(receipt) = &outcome {
                     if receipt["code"] == super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE {
@@ -235,7 +236,10 @@ impl ServerActor {
                 ),
             };
             if peer.is_some() && matches!(outcome, Outcome::Applied(_)) {
-                let message = store.room_message(&request.message_id).await.map_err(stored)?
+                let message = store
+                    .room_message(&request.message_id)
+                    .await
+                    .map_err(stored)?
                     .ok_or_else(|| HostError::state("Message not found."))?;
                 self.notice_room(message.project_id.as_deref());
                 return Ok(message);
@@ -503,7 +507,12 @@ impl ServerActor {
         Ok(())
     }
 
-    pub(super) fn queue_room_text(&mut self, session: &str, id: &str, text: &str) -> HostResult<()> {
+    pub(super) fn queue_room_text(
+        &mut self,
+        session: &str,
+        id: &str,
+        text: &str,
+    ) -> HostResult<()> {
         let permit = self
             .agent_presence
             .terminal_management_input_permit(session)

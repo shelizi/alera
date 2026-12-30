@@ -197,11 +197,19 @@ impl ServerActor {
         self.broadcast_mobile_except(&std::collections::HashSet::new(), message);
     }
 
-    pub(super) fn broadcast_mobile_except(&self, covered: &std::collections::HashSet<u64>, message: Value) {
+    pub(super) fn broadcast_mobile_except(
+        &self,
+        covered: &std::collections::HashSet<u64>,
+        message: Value,
+    ) {
         self.broadcast_to(
             self.clients
                 .iter()
-                .filter(|(id, client)| !covered.contains(*id) && client.authenticated && client.kind == ClientKind::Mobile)
+                .filter(|(id, client)| {
+                    !covered.contains(*id)
+                        && client.authenticated
+                        && client.kind == ClientKind::Mobile
+                })
                 .filter(|(_, client)| !client.hears_only_notices())
                 .map(|(id, client)| (*id, client)),
             message,
@@ -370,10 +378,10 @@ mod tests {
             ssh_bootstrap_jobs: HashMap::new(),
             project_clone_jobs: HashMap::new(),
             session_names: Default::default(),
-        agent_title_jobs: HashMap::new(),
+            agent_title_jobs: HashMap::new(),
             agent_report_jobs: HashMap::new(),
-        agent_report_queue: std::collections::VecDeque::new(),
-        agent_report_results: std::collections::VecDeque::new(),
+            agent_report_queue: std::collections::VecDeque::new(),
+            agent_report_results: std::collections::VecDeque::new(),
             managed_workspace_jobs: 0,
             mutation_queue: Default::default(),
             agent_quota_cache: None,
@@ -402,7 +410,9 @@ mod tests {
             agent_presence: AgentPresenceRegistry::default(),
             mcp_ui: Default::default(),
             management_agent: Default::default(),
-            bot_schedules: Default::default(), bot_wakes: Default::default(), rooms: Default::default(),
+            bot_schedules: Default::default(),
+            bot_wakes: Default::default(),
+            rooms: Default::default(),
             orchestration_waiters: MessageWaiterRegistry::default(),
             orchestration_delivery_in_flight: HashSet::new(),
             orchestration_delivery_backpressured: HashSet::new(),

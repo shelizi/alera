@@ -15,7 +15,8 @@ const MISSING: &str = "This agent was not in the quota reading.";
 const NO_FIGURES: &str = "The reading had no quota figures.";
 const STALE: &str = "The latest lookup failed. These figures are the previous reading.";
 const UNREADABLE: &str = "Quota could not be read.";
-const EXTRA_REMAINS: &str = "Plan quota is exhausted, but paid extra usage or credit balance remains.";
+const EXTRA_REMAINS: &str =
+    "Plan quota is exhausted, but paid extra usage or credit balance remains.";
 const EXTRA_UNKNOWN: &str = "Plan quota is exhausted, and extra usage balance is unknown.";
 const EXTRA_ONLY: &str = "Only paid extra usage or credit balance was reported.";
 const MODEL_ONLY_EXHAUSTED: &str =
@@ -367,9 +368,8 @@ fn row_verdict(row: &Value) -> QuotaVerdict {
                 if full {
                     model_exhausted += 1;
                 } else if let Some(percent) = finite(period.get("remainingPercent")) {
-                    model_lowest_available = Some(
-                        model_lowest_available.map_or(percent, |kept: f64| kept.min(percent)),
-                    );
+                    model_lowest_available =
+                        Some(model_lowest_available.map_or(percent, |kept: f64| kept.min(percent)));
                 }
             }
             PeriodScope::Extra => {
@@ -1268,10 +1268,7 @@ mod dispatch_reading_tests {
             .find(|row| row["agent"] == "codex")
             .unwrap();
         assert_eq!(bare_row["pace"], "insufficient");
-        assert_eq!(
-            bare_row["periods"][0]["pace"]["reason"],
-            INSUFFICIENT_PACE
-        );
+        assert_eq!(bare_row["periods"][0]["pace"]["reason"], INSUFFICIENT_PACE);
         assert!(bare_row.get("soonestRunsOutAt").is_none());
 
         let mut too_soon = QuotaPaceHistory::default();

@@ -14,7 +14,39 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "fuzzySearch", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "leadOrder", "reportFormat", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting", "todos"];
+const FEATURES: &[&str] = &[
+    "attachments",
+    "attachmentContent",
+    "close",
+    "reopen",
+    "board",
+    "commands",
+    "stopAnswer",
+    "changes",
+    "search",
+    "fuzzySearch",
+    "pins",
+    "undo",
+    "recall",
+    "wakesADay",
+    "reminder",
+    "workerLimit",
+    "dispatchOrder",
+    "leadOrder",
+    "reportFormat",
+    "keepWarm",
+    "ensureLead",
+    "recheckLead",
+    "accept",
+    "stopWork",
+    "updates",
+    "followAgents",
+    "ownAnswers",
+    "severalBots",
+    "review",
+    "waiting",
+    "todos",
+];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -233,7 +265,8 @@ impl ServerActor {
                 room["keepWarm"] = self.show_keep_warm().await?;
                 self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
-                room["remindMinutes"] = json!(store.remind_after_minutes().await.map_err(stored)?);
+                room["remindMinutes"] =
+                    json!(store.remind_after_minutes().await.map_err(stored)?);
                 // Null is no limit.
                 room["workerLimit"] = json!(store.bot_worker_limit().await.map_err(stored)?);
                 room["dispatchOrder"] = json!(store.bot_dispatch_order().await.map_err(stored)?);
@@ -305,7 +338,9 @@ impl ServerActor {
             }
             "managementAgent.sendRoomMessageNow" => {
                 let request: OfMessage = parse(payload)?;
-                let message = self.send_room_message_now(&request.message_id, false).await?;
+                let message = self
+                    .send_room_message_now(&request.message_id, false)
+                    .await?;
                 self.show_message(&message).await
             }
             "managementAgent.cancelRoomMessage" => {
@@ -353,9 +388,7 @@ impl ServerActor {
             "managementAgent.ensureRoomLead" => self.ensure_room_lead(parse(payload)?).await,
             "managementAgent.saveRoomLead" => self.save_room_lead(parse(payload)?).await,
             "managementAgent.roomLeadOptions" => self.room_lead_options(parse(payload)?).await,
-            "managementAgent.setRoomLeadOption" => {
-                self.set_room_lead_option(parse(payload)?).await
-            }
+            "managementAgent.setRoomLeadOption" => self.set_room_lead_option(parse(payload)?).await,
             "managementAgent.closeRoomWorker" => self.close_confirmed(parse(payload)?).await,
             "managementAgent.reopenRoomWorker" => self.reopen_worker(parse(payload)?).await,
             "managementAgent.roomBoard" => {
@@ -431,7 +464,9 @@ impl ServerActor {
             }
             for id in &request.also_to {
                 if *id != first.id && others.iter().all(|other| other.id != *id) {
-                    let bot = self.room_target(RoomTargetKind::Bot, id.clone(), &text).await?;
+                    let bot = self
+                        .room_target(RoomTargetKind::Bot, id.clone(), &text)
+                        .await?;
                     others.push(bot.0);
                 }
             }
@@ -446,7 +481,9 @@ impl ServerActor {
         };
         let target = match target {
             Some((kind, id)) => {
-                let (target, work) = self.room_target(kind, id, &with_files(&text, &files)).await?;
+                let (target, work) = self
+                    .room_target(kind, id, &with_files(&text, &files))
+                    .await?;
                 // What a worker is told belongs to its work.
                 if let Some(work) = work {
                     let known = |id: String| Some(id).filter(|id| !id.is_empty());
@@ -563,7 +600,11 @@ impl ServerActor {
 
     /// What the user does to a message concerns every Bot that got it.
     pub(super) async fn room_message_and_copies(&self, id: &str) -> HostResult<Vec<String>> {
-        let copies = self.runtime_store.room_copies(&[id]).await.map_err(stored)?;
+        let copies = self
+            .runtime_store
+            .room_copies(&[id])
+            .await
+            .map_err(stored)?;
         let copies = copies.into_values().flatten().map(|copy| copy.id);
         Ok(std::iter::once(id.to_owned()).chain(copies).collect())
     }

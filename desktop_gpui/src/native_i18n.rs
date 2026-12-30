@@ -586,10 +586,7 @@ mod tests {
             .unwrap()
             .0;
         assert!(editor_toolbar.contains(r#"tr(self.settings_menu_locale, "read-only preview")"#));
-        for label in [
-            "Create new untitled editor",
-            "Edit currently selected file",
-        ] {
+        for label in ["Create new untitled editor", "Edit currently selected file"] {
             assert!(
                 editor_toolbar.contains(&format!(r#"tr(self.settings_menu_locale, "{label}")"#)),
                 "Native Editor tooltip must use current UI language: {label}"
@@ -598,11 +595,21 @@ mod tests {
         // An open editor draws its own bar in both panes.
         let file_bar = include_str!("editor_file_bar_ui.rs");
         let file_bar_labels = [
-            "File Encoding", "Find in File", "Text Actions", "Show Outline", "Hide Outline",
-            "View Diff", "Save File", "Discard Changes", "Open Preview",
+            "File Encoding",
+            "Find in File",
+            "Text Actions",
+            "Show Outline",
+            "Hide Outline",
+            "View Diff",
+            "Save File",
+            "Discard Changes",
+            "Open Preview",
         ];
         for label in file_bar_labels {
-            assert!(file_bar.contains(&format!(r#""{label}""#)), "missing file bar action: {label}");
+            assert!(
+                file_bar.contains(&format!(r#""{label}""#)),
+                "missing file bar action: {label}"
+            );
         }
         for label in file_bar_labels.into_iter().chain([
             "read-only preview",
@@ -774,7 +781,10 @@ mod tests {
 
     #[test]
     fn open_in_other_pane_labels_match_classic_in_all_locales() {
-        assert_eq!(tr(UiLocale::English, "Open in Other Pane"), "Open in Other Pane");
+        assert_eq!(
+            tr(UiLocale::English, "Open in Other Pane"),
+            "Open in Other Pane"
+        );
         assert_eq!(
             tr(UiLocale::TraditionalChinese, "Open in Other Pane"),
             "在另一個窗格開啟"
@@ -952,14 +962,31 @@ mod tests {
         assert!(workbench.contains("PopupMenuItem::new(tr(locale, if hidden"));
         // The file module localizes every error and dialog it shows.
         let files = include_str!("native_explorer_files_ui.rs");
-        let shown = files.split('"').skip(1).step_by(2)
+        let shown = files
+            .split('"')
+            .skip(1)
+            .step_by(2)
             .filter(|text| text.contains("{error}") && text.len() > "{error}".len());
-        for source in shown.chain(["Delete {name}", "Delete {count} items", "Move this item to the trash?", "Create", "Delete"]) {
-            for locale in [UiLocale::TraditionalChinese, UiLocale::SimplifiedChinese, UiLocale::Japanese] {
+        for source in shown.chain([
+            "Delete {name}",
+            "Delete {count} items",
+            "Move this item to the trash?",
+            "Create",
+            "Delete",
+        ]) {
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
                 let text = tr(locale, source);
                 assert_ne!(text, source, "Missing {source} / {}", locale.tag());
                 for placeholder in ["{count}", "{name}", "{error}"] {
-                    assert_eq!(text.contains(placeholder), source.contains(placeholder), "{source}");
+                    assert_eq!(
+                        text.contains(placeholder),
+                        source.contains(placeholder),
+                        "{source}"
+                    );
                 }
             }
         }
@@ -968,10 +995,19 @@ mod tests {
     #[test]
     fn status_bar_panels_are_translated() {
         for source in [
-            "Host Version", "Bundled Version", "Host Build", "Bundled Build",
-            "Start", "Stopped", "Checking", "Update Runtime",
-            "Force Stop Runtime", "Force stop terminates them.",
-            "Pull Branch", "Push Branch", "Copy Branch Name",
+            "Host Version",
+            "Bundled Version",
+            "Host Build",
+            "Bundled Build",
+            "Start",
+            "Stopped",
+            "Checking",
+            "Update Runtime",
+            "Force Stop Runtime",
+            "Force stop terminates them.",
+            "Pull Branch",
+            "Push Branch",
+            "Copy Branch Name",
             "Keep this computer and display awake",
             "Keeping this computer and display awake",
         ] {

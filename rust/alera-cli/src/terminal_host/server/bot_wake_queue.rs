@@ -492,6 +492,7 @@ impl ServerActor {
                         .finish_bot_reminders(&batch, delivered)
                         .await?;
                     if delivered {
+                        self.notice_management_session(&chat).await;
                         for reminder in &current_reminders {
                             if reminder.kind == BotReminderKind::Schedule {
                                 self.finish_bot_run(

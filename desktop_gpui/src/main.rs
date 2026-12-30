@@ -3,171 +3,171 @@ mod editor_ui;
 mod native_action_dialog_ui;
 mod native_agent_context_ui;
 mod native_agent_quota_ui;
-mod native_resource_ui;
-mod native_working_diff_ui;
-mod native_markdown_preview_ui;
-mod native_markdown_view;
-mod native_diagram_preview_ui;
+mod native_branch_picker_ui;
+mod native_branch_range_ui;
+mod native_compared_file_ui;
 mod native_components;
-mod native_file_icons;
+mod native_diagram_preview_ui;
 mod native_editor_host_ui;
 mod native_explorer_files_ui;
 mod native_explorer_list_ui;
 mod native_explorer_menu_ui;
 mod native_explorer_tooltip;
+mod native_file_icons;
 mod native_git_changes_ui;
 mod native_git_commit_form_ui;
+mod native_git_commit_ops_ui;
+mod native_git_compare_find_ui;
+mod native_git_compare_viewport;
 mod native_git_conflict_ui;
-mod native_merge_resolution_ui;
 mod native_git_favorites_ui;
 mod native_git_file_compare_ui;
-mod native_git_compare_viewport;
-mod native_git_compare_find_ui;
 mod native_git_graph_center_ui;
-mod native_branch_picker_ui;
 mod native_git_graph_compare_ui;
-#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-mod native_git_graph_workbench_smoke;
-#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-mod native_terminal_select_smoke;
-#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-mod native_render_metrics;
-mod native_branch_range_ui;
-mod native_compared_file_ui;
-mod native_git_graph_rows_ui;
-mod native_git_graph_sidebar_ui;
-mod native_git_history_sidebar;
 mod native_git_graph_menu_ui;
 mod native_git_graph_operations_ui;
+mod native_git_graph_rows_ui;
+mod native_git_graph_sidebar_ui;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_git_graph_workbench_smoke;
+mod native_git_history_sidebar;
 mod native_git_ref_menu_ui;
-mod native_git_commit_ops_ui;
-mod native_git_stash_ui;
 mod native_git_repository_ui;
+mod native_git_stash_ui;
 mod native_git_working_boundary_ui;
+mod native_markdown_preview_ui;
+mod native_markdown_view;
+mod native_merge_resolution_ui;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_render_metrics;
+mod native_resource_ui;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_terminal_select_smoke;
+mod native_working_diff_ui;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_graph_operations_ui::WorkspaceBranch;
 use native_git_ref_menu_ui::GraphRefTarget;
-mod native_git_graph_ui;
-mod native_global_agents_ui;
-mod native_management_agent_ui;
 mod dashboard_lane_ui;
-mod native_history_sync_ui;
-mod native_host_pins_ui;
-mod native_host_title_ui;
-mod native_external_terminal_ui;
-mod native_detached_terminal_ui;
-mod native_terminal_grid_ui;
-mod native_terminal_create_queue_ui;
-mod native_workspace_unsaved_files_ui;
-#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-mod native_workspace_switch_smoke;
+#[path = "../../rust/src/api/keep_alive.rs"]
+mod keep_alive_backend;
+mod native_account_mobile_ui;
+mod native_ai_assist_settings_ui;
+mod native_archive_sweep_ui;
+mod native_automations_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_chat_cover_smoke;
-#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-mod native_dropped_files_smoke;
 mod native_chat_file_spot_ui;
 mod native_chat_file_ui;
 mod native_chat_review_ui;
+mod native_command_palette_ui;
 mod native_detached_editor_ui;
-mod native_room_agents_ui;
-mod native_terminal_driver_ui;
-mod native_mcp_editor_ui;
-mod native_popup_ui;
-mod native_projects_sidebar_chrome;
-mod native_sidebar_fold_ui;
-mod native_projects_sidebar_render;
-mod native_workbench_terminal_render;
-mod native_workbench_search_render;
-mod native_workbench_window_setup;
-mod native_project_sidebar_ui;
-mod native_project_sidebar_modal_ui;
-mod native_sidebar_sleep_ui;
-mod native_worktree_progress_ui;
-mod native_worktree_removal_dialog_ui;
-mod native_sidebar_agent_icons;
-mod native_spinner;
-mod native_sidebar_tab_order_ui;
-mod native_sidebar_view_options;
-mod native_review_links;
-mod native_settings_catalog_ui;
-mod native_text_action_settings_ui;
-mod native_ai_assist_settings_ui;
-mod native_semantic_navigation_ui;
-mod native_external_editor_ui;
-mod native_powershell_ui;
-mod native_settings_reset_ui;
-mod native_settings_row;
-mod native_settings_resource_layout;
-mod native_settings_agents_ui;
-mod native_settings_agent_profiles_ui;
-mod native_settings_ui;
-mod native_terminal_engine_ui;
-mod native_workspace_directory_ui;
-#[path = "../../rust/src/api/keep_alive.rs"]
-mod keep_alive_backend;
-mod native_keep_alive_ui;
-mod native_runtime_host_ui;
-mod native_toast_ui;
-mod native_runtime_quit_ui;
+mod native_detached_terminal_ui;
 mod native_diagnostics;
 mod native_diagnostics_ui;
-mod native_updates_ui;
-mod native_pull_request_ui;
-mod native_archive_sweep_ui;
-mod native_account_mobile_ui;
 mod native_peer_access_ui;
-mod native_remote_hosts_ui;
-mod native_quota_settings_ui;
-mod native_skill_install_ui;
-mod native_privacy_support_ui;
-mod native_execution_plans_ui;
-mod native_automations_ui;
-mod native_whisper_models_ui;
-mod native_private_cloud_ui;
-mod native_lead_settings_ui;
-mod native_shared_settings_ui;
-#[cfg(windows)]
-mod native_tray;
-mod native_ui_language;
 #[cfg(windows)]
 mod native_document_preview_ui;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_dropped_files_smoke;
 mod native_dropped_files_ui;
-mod native_text_references;
-mod native_quick_open_ui;
-mod native_tab_file_actions;
 mod native_editor_requests_ui;
-mod native_ui_icons;
-mod native_ui_theme;
-mod native_workbench_shortcuts;
+mod native_execution_plans_ui;
+mod native_external_editor_ui;
+mod native_external_terminal_ui;
+mod native_git_graph_ui;
+mod native_global_agents_ui;
+mod native_history_sync_ui;
+mod native_host_pins_ui;
+mod native_host_title_ui;
+mod native_keep_alive_ui;
 mod native_keyboard_settings_ui;
-mod native_command_palette_ui;
-mod native_terminal_tools_ui;
-mod native_terminal_model_ui;
-mod native_terminal_toolbar_ui;
-mod native_terminal_paste_ui;
+mod native_lead_settings_ui;
+mod native_local_dictation_ui;
+mod native_management_agent_ui;
+mod native_mcp_editor_ui;
+mod native_microphone;
+mod native_popup_ui;
+mod native_powershell_ui;
+mod native_privacy_support_ui;
+mod native_private_cloud_ui;
+mod native_project_sidebar_modal_ui;
+mod native_project_sidebar_ui;
+mod native_projects_sidebar_chrome;
+mod native_projects_sidebar_render;
+mod native_pull_request_ui;
+mod native_quick_open_ui;
+mod native_quota_settings_ui;
+mod native_remote_dictation_ui;
+mod native_remote_hosts_ui;
+mod native_review_links;
+mod native_room_agents_ui;
+mod native_runtime_host_ui;
+mod native_runtime_quit_ui;
+mod native_semantic_navigation_ui;
+mod native_settings_agent_profiles_ui;
+mod native_settings_agents_ui;
+mod native_settings_catalog_ui;
+mod native_settings_reset_ui;
+mod native_settings_resource_layout;
+mod native_settings_row;
+mod native_settings_ui;
+mod native_shared_settings_ui;
+mod native_sidebar_agent_icons;
+mod native_sidebar_fold_ui;
+mod native_sidebar_sleep_ui;
+mod native_sidebar_tab_order_ui;
+mod native_sidebar_view_options;
+mod native_skill_install_ui;
+mod native_spinner;
+mod native_tab_file_actions;
 mod native_terminal_attachments_ui;
+mod native_terminal_create_queue_ui;
+mod native_terminal_driver_ui;
+mod native_terminal_engine_ui;
+mod native_terminal_grid_ui;
 mod native_terminal_links_ui;
+mod native_terminal_model_ui;
+mod native_terminal_paste_ui;
 mod native_terminal_session_state_ui;
 mod native_terminal_tab_strip_ui;
-mod native_microphone;
-mod pasted_picture;
-mod native_local_dictation_ui;
-mod native_remote_dictation_ui;
+mod native_terminal_toolbar_ui;
+mod native_terminal_tools_ui;
+mod native_text_action_settings_ui;
+mod native_text_references;
+mod native_toast_ui;
+#[cfg(windows)]
+mod native_tray;
+mod native_ui_icons;
+mod native_ui_language;
+mod native_ui_theme;
+mod native_updates_ui;
+mod native_whisper_models_ui;
+mod native_workbench_search_render;
+mod native_workbench_shortcuts;
+mod native_workbench_terminal_render;
+mod native_workbench_window_setup;
+mod native_workspace_directory_ui;
 mod native_workspace_replace_ui;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_workspace_switch_smoke;
+mod native_workspace_unsaved_files_ui;
+mod native_worktree_progress_ui;
+mod native_worktree_removal_dialog_ui;
+mod pasted_picture;
 mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
-use native_history_sync_ui::AgyAccountEdit;
 use native_explorer_list_ui::{ExplorerListContext, ExplorerListRows};
-use native_project_sidebar_ui::{SidebarOrderDrag, SidebarOrderKind, SidebarPathDrag, SidebarRoomDrag};
+use native_history_sync_ui::AgyAccountEdit;
+use native_project_sidebar_ui::{
+    SidebarOrderDrag, SidebarOrderKind, SidebarPathDrag, SidebarRoomDrag,
+};
 
 // GPUI Kit re-exports its pinned GPUI runtime. Use a single version of all
 // GPUI types throughout Native instead of mixing gpui 0.2.x and gpui-pre.
 extern crate gpui_kit as gpui;
 
-use alera_core::git::{
-    prepare_staged_commit_prompt, GitStagedCommitPrompt,
-};
+use alera_core::git::{prepare_staged_commit_prompt, GitStagedCommitPrompt};
 use alera_gpui_desktop::agent_navigation_queue::{
     exact_navigation_focus_matches, AgentNavigationQueue, AgentNavigationSource,
 };
@@ -183,49 +183,53 @@ use alera_gpui_desktop::agent_status_notifications::{
 use alera_gpui_desktop::agent_status_visual::AgentVisualState;
 #[cfg(windows)]
 use alera_gpui_desktop::agent_windows_notifications::WindowsAgentToastPresenter;
-use alera_gpui_desktop::ai_commit_bridge::{is_commit_suggestion_target_current, GeneratedAiCommit};
+use alera_gpui_desktop::ai_commit_bridge::{
+    is_commit_suggestion_target_current, GeneratedAiCommit,
+};
 use alera_gpui_desktop::editor::EditorDraftStore;
 use alera_gpui_desktop::editor_tabs::{EditorTabs, SaveAllReport, MAX_EDITOR_TABS};
 use alera_gpui_desktop::explorer_drag::ExplorerDragBatch;
 use alera_gpui_desktop::explorer_git_badges::ExplorerGitBadges;
 use alera_gpui_desktop::explorer_ops::{
-    ExplorerClipboardBatch, ExplorerClipboardMode, ExplorerDeleteBatch,
-    ExplorerFiles,
+    ExplorerClipboardBatch, ExplorerClipboardMode, ExplorerDeleteBatch, ExplorerFiles,
 };
 use alera_gpui_desktop::explorer_selection::{ExplorerMultiSelection, ExplorerNavigation};
 use alera_gpui_desktop::explorer_visibility::ExplorerVisibilityOptions;
 use alera_gpui_desktop::file_search::WorkspaceFileIndex;
 use alera_gpui_desktop::git_actions::{
-    GitActions, GitAmendPreview, GitCommitApplyKind,
-    GitGraphRefMutation, GitGraphCommitPlan, GitGraphCommitOperation, GitGraphArchiveSource, GitGraphNamedOperation, GitGraphWorkingOperation, GitGraphWorkingPlan,
+    GitActions, GitAmendPreview, GitCommitApplyKind, GitGraphArchiveSource,
+    GitGraphCommitOperation, GitGraphCommitPlan, GitGraphNamedOperation, GitGraphRefMutation,
+    GitGraphWorkingOperation, GitGraphWorkingPlan,
 };
 use alera_gpui_desktop::git_branch_compare::{
-    open_compared_original_snapshot, BranchFileComparison,
-    CompareDirection, ComparisonBasis,
+    open_compared_original_snapshot, BranchFileComparison, CompareDirection, ComparisonBasis,
 };
 use alera_gpui_desktop::git_compare_tabs::GitFileCompareTabs;
-use alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTabs;
-use alera_gpui_desktop::git_comparison_discovery::{ComparisonIntent, DiscoveryQueue, DiscoveryRequest};
+use alera_gpui_desktop::git_comparison_discovery::{
+    ComparisonIntent, DiscoveryQueue, DiscoveryRequest,
+};
 use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected_worktree_paths};
-use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
+use alera_gpui_desktop::git_graph_render::{
+    GraphViewportEntry, GraphViewportProjection, PreparedGitGraph, PreparedGitGraphRow,
+};
 use alera_gpui_desktop::git_graph_search::{GitGraphSearch, GitRefLookup};
 use alera_gpui_desktop::git_history::{
-    GitBranchRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
-    GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
-    MAX_HISTORY_PAGE,
+    GitBranchRow, GitGraphBoundary, GitGraphBoundaryKind, GitHistoryOptions, GitHistorySnapshot,
+    GitMergedBranchVisibility, HISTORY_PAGE_STEP, MAX_HISTORY_PAGE,
 };
 use alera_gpui_desktop::git_inspect::{
-    status_first_primary_action, git_history_file_filter, read_all_changes_diff, GitChangeArea, GitPrimaryAction,
-    GitRefreshGate, GitSnapshot, GitMetadataQueue, GitMetadataRead, MAX_CHANGES,
+    git_history_file_filter, read_all_changes_diff, status_first_primary_action, GitChangeArea,
+    GitMetadataQueue, GitMetadataRead, GitPrimaryAction, GitRefreshGate, GitSnapshot, MAX_CHANGES,
 };
 use alera_gpui_desktop::git_inspect::{read_file_diff_page, read_file_diff_page_for_area};
 use alera_gpui_desktop::git_original_tabs::GitOriginalTabs;
 use alera_gpui_desktop::git_sidebar_layout::{
-    layout_git_sidebar, section_actions, section_keys, FolderKey, GitDiscardSelection, GitSidebarEntry,
-    GitSidebarGroupMode, GitSidebarOptions, GitSidebarSelectionItem, GitSidebarViewMode,
-    SectionKey,
+    layout_git_sidebar, section_actions, section_keys, FolderKey, GitDiscardSelection,
+    GitSidebarEntry, GitSidebarGroupMode, GitSidebarOptions, GitSidebarSelectionItem,
+    GitSidebarViewMode, SectionKey,
 };
 use alera_gpui_desktop::git_watch::GitWatchService;
+use alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTabs;
 use alera_gpui_desktop::history_sync_bridge::{
     AgyAccountsSnapshot, HistorySyncAccount, HistorySyncMode, HistorySyncSnapshot,
 };
@@ -245,35 +249,38 @@ use alera_gpui_desktop::mcp_ui_bridge::{
 use alera_gpui_desktop::mcp_workspace_creation::HostManagedWorkspaceRequest;
 use alera_gpui_desktop::model::WorkbenchModel;
 use alera_gpui_desktop::native_i18n::{tr, tr_message, UiLocale};
-use native_ui_language::ui_locale;
 use alera_gpui_desktop::native_modal::NativeModalSize;
 use alera_gpui_desktop::native_settings::{
     NativeSettings, NativeSettingsStore, NativeSidebarLayout,
 };
+use alera_gpui_desktop::project_search::{ContentSearchOptions, SearchPathFilters};
 use alera_gpui_desktop::project_tree::{
-    collect_project_tree_with_snapshot,
-    reconcile_sidebar_on_workspace_switch,
+    collect_project_tree_with_snapshot, reconcile_sidebar_on_workspace_switch,
     sidebar_workspaces_for_group, ProjectTreeGroup, SidebarSearch,
 };
 use alera_gpui_desktop::runtime_bridge::{
     AgentHookSettingsSnapshot, HostProjectConfigOrigin, ProjectRemovalPreview, RuntimeCliBridge,
 };
 use alera_gpui_desktop::runtime_catalog::{RuntimeCatalog, SidebarCatalogIndex};
-use alera_gpui_desktop::shown_places::{Place, ShownPlaces};
 use alera_gpui_desktop::session::{
     PendingHostCreate, PreviewSessionStore, TerminalLayout, TerminalLayoutTab,
 };
-use alera_gpui_desktop::sidebar_manual_order::{order_project_groups, SidebarOrderPrefs, SidebarSortContext};
+use alera_gpui_desktop::shown_places::{Place, ShownPlaces};
+use alera_gpui_desktop::sidebar_manual_order::{
+    order_project_groups, SidebarOrderPrefs, SidebarSortContext,
+};
 use alera_gpui_desktop::terminal::{
-    encode_terminal_key, encode_terminal_key_event_on_screen, encode_terminal_key_release_on_screen,
-    is_terminal_select_all_shortcut, is_terminal_selection_copy_shortcut, raw_key_reply_may_drain,
-    terminal_focus_payload, TerminalKeyReleaseGate,
+    encode_terminal_key, encode_terminal_key_event_on_screen,
+    encode_terminal_key_release_on_screen, is_terminal_select_all_shortcut,
+    is_terminal_selection_copy_shortcut, raw_key_reply_may_drain,
     resolve_registered_host_workspace_path, select_registered_host_workspace,
-    terminal_clipboard_payload_on_screen, terminal_key_dispatch,
-    TerminalAutoResizeGate, TerminalClipboardShortcut, TerminalCreateFlow, TerminalCreateTick,
-    TerminalDock, TerminalKeyDispatch, TerminalLineSelection, TerminalPollCadence,
-    terminal_pointer_route, terminal_preview_pointer_route, TerminalPointerAction, TerminalPointerButton, TerminalPointerCapture, TerminalPointerRoute, TerminalPointerSample,
-    TerminalPollGate, TerminalResizeOutcome, TerminalSession, TerminalTabContextTarget, TerminalViewMode,
+    terminal_clipboard_payload_on_screen, terminal_focus_payload, terminal_key_dispatch,
+    terminal_pointer_route, terminal_preview_pointer_route, TerminalAutoResizeGate,
+    TerminalClipboardShortcut, TerminalCreateFlow, TerminalCreateTick, TerminalDock,
+    TerminalKeyDispatch, TerminalKeyReleaseGate, TerminalLineSelection, TerminalPointerAction,
+    TerminalPointerButton, TerminalPointerCapture, TerminalPointerRoute, TerminalPointerSample,
+    TerminalPollCadence, TerminalPollGate, TerminalResizeOutcome, TerminalSession,
+    TerminalTabContextTarget, TerminalViewMode,
 };
 use alera_gpui_desktop::terminal_panes::{TerminalPaneLayout, TerminalSplitDirection};
 use alera_gpui_desktop::terminal_stream_bridge::{
@@ -281,19 +288,18 @@ use alera_gpui_desktop::terminal_stream_bridge::{
     TerminalStreamRetryGate,
 };
 use alera_gpui_desktop::visual_tokens::{
-    clamp_context_sidebar_width, clamp_projects_sidebar_width, context_sidebar_expanded, projects_area_width,
-    primary_inner_terminal_render_size,
-    mixed_pane_content_heights, ACTIVE, AGENT_BLOCKED, AGENT_DONE,
-    AGENT_WAITING, BG, BORDER, BORDER_ACTIVE, EDITOR_TOOLBAR_HEIGHT, ELEVATED, MUTED, PANEL,
-    PROJECTS_COLLAPSED_WIDTH, RESIZE_CHROME, SECTION_HEADER_HEIGHT, SIDEBAR_RESIZE_HANDLE_WIDTH,
-    STATUS_BAR_HEIGHT, TAB_ATTENTION_DOT_SIZE, TAB_STRIP_HEIGHT,
+    clamp_context_sidebar_width, clamp_projects_sidebar_width, context_sidebar_expanded,
+    mixed_pane_content_heights, primary_inner_terminal_render_size, projects_area_width, ACTIVE,
+    AGENT_BLOCKED, AGENT_DONE, AGENT_WAITING, BG, BORDER, BORDER_ACTIVE, EDITOR_TOOLBAR_HEIGHT,
+    ELEVATED, MUTED, PANEL, PROJECTS_COLLAPSED_WIDTH, RESIZE_CHROME, SECTION_HEADER_HEIGHT,
+    SIDEBAR_RESIZE_HANDLE_WIDTH, STATUS_BAR_HEIGHT, TAB_ATTENTION_DOT_SIZE, TAB_STRIP_HEIGHT,
     TAB_STRIP_LEADING_PADDING, TERMINAL_INNER_SPLIT_HEADER_HEIGHT, TEXT, TOOLBAR,
 };
 use alera_gpui_desktop::vt_screen::StyledRow;
 use alera_gpui_desktop::workbench_layout_store::{
-    scratch_layout_key, SavedWorkbenchAxis, SavedWorkbenchHostTab, SavedWorkbenchLayoutV1,
-    SavedWorkbenchPane, SCRATCH_EDITOR_KEY_PREFIX, WORKBENCH_LAYOUT_VERSION,
-    outside_layout_key, outside_path_from_layout_key,
+    outside_layout_key, outside_path_from_layout_key, scratch_layout_key, SavedWorkbenchAxis,
+    SavedWorkbenchHostTab, SavedWorkbenchLayoutV1, SavedWorkbenchPane, SCRATCH_EDITOR_KEY_PREFIX,
+    WORKBENCH_LAYOUT_VERSION,
 };
 use alera_gpui_desktop::workbench_panes::{
     is_open_beside_chord, plan_open_beside, primary_pinned_row_visible, OpenBesidePlan,
@@ -302,14 +308,13 @@ use alera_gpui_desktop::workbench_panes::{
 use alera_gpui_desktop::workbench_tabs::{
     WorkbenchTab, WorkbenchTabIdentity, WorkbenchTabKind, WorkbenchTabs,
 };
-use alera_gpui_desktop::workspace_sidebar_order::{
-    order_worktree_rows_indexed,
-};
+use alera_gpui_desktop::workspace_sidebar_order::order_worktree_rows_indexed;
 use alera_gpui_desktop::workspace_tree::WorkspaceTree;
-use alera_gpui_desktop::project_search::{ContentSearchOptions, SearchPathFilters};
 use alera_gpui_desktop::worktree_content_search::{
-    search_worktree_contents, search_worktree_contents_with_filters, worktree_hit_requires_switch, WorktreeContentMatch,
-    WorktreeContentScope, content_file_key, content_display_rows, content_directory_keys, ContentFileKey, ContentDirectoryKey, ContentDisplayRow, GROUPED_CONTENT_ROW_HEIGHT,
+    content_directory_keys, content_display_rows, content_file_key, search_worktree_contents,
+    search_worktree_contents_with_filters, worktree_hit_requires_switch, ContentDirectoryKey,
+    ContentDisplayRow, ContentFileKey, WorktreeContentMatch, WorktreeContentScope,
+    GROUPED_CONTENT_ROW_HEIGHT,
 };
 use alera_gpui_desktop::worktree_manager::{
     matching_branch_worktree, WorktreeEntry, WorktreeManager, WorktreeReadSnapshot,
@@ -320,18 +325,19 @@ use gpui::{
     PathPromptOptions, ScrollHandle, UniformListScrollHandle, Window, WindowBounds, WindowOptions,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::IconName;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::{
     button::ButtonGroup,
     resizable::{resize_handle, HandleEdge},
     Disableable as _, Selectable as _, Sizable as _,
 };
-use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::IconName;
-use gpui_kit::component::WindowExt as _;
 use native_components::{icon, icon_button, UiIcon};
 use native_review_links::repository_pull_requests_url;
 use native_text_references::{identifier_at_cursor, is_whole_identifier_hit};
 use native_ui_icons::{explorer_file_icon_element, sidebar_icon_button, tab_close_button};
+use native_ui_language::ui_locale;
 use quick_open_ui::QuickOpenInput;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -468,19 +474,46 @@ enum GitUiAction {
     Amend(GitAmendPreview),
     SwitchBranch(String),
     Fetch,
-    #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]
-    GraphRefMutation { scope: Option<String>, reference: String, expected: String, mutation: GitGraphRefMutation },
-    ApplyGraphCommit { repository: Option<String>, plan: GitGraphCommitPlan, source: GitGraphArchiveSource },
+    #[cfg_attr(
+        not(all(feature = "workbench-graph-smoke", debug_assertions)),
+        allow(dead_code)
+    )]
+    GraphRefMutation {
+        scope: Option<String>,
+        reference: String,
+        expected: String,
+        mutation: GitGraphRefMutation,
+    },
+    ApplyGraphCommit {
+        repository: Option<String>,
+        plan: GitGraphCommitPlan,
+        source: GitGraphArchiveSource,
+    },
     /// `repository` is a nested root below the workspace; `guard` the exact
     /// ref the menu showed.
-    Graph { repository: Option<String>, guard: Option<(String, String)>, operation: alera_gpui_desktop::git_actions::GraphOperation },
-    #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]
-    GraphWorking(GitGraphWorkingPlan,String),
-    GraphNamed { repository: Option<String>, source: GitGraphArchiveSource, operation: GitGraphNamedOperation, name: String },
+    Graph {
+        repository: Option<String>,
+        guard: Option<(String, String)>,
+        operation: alera_gpui_desktop::git_actions::GraphOperation,
+    },
+    #[cfg_attr(
+        not(all(feature = "workbench-graph-smoke", debug_assertions)),
+        allow(dead_code)
+    )]
+    GraphWorking(GitGraphWorkingPlan, String),
+    GraphNamed {
+        repository: Option<String>,
+        source: GitGraphArchiveSource,
+        operation: GitGraphNamedOperation,
+        name: String,
+    },
     PullSelected(String),
     PushSelected(String),
     StashSave,
-    StashReviewed(alera_gpui_desktop::git_stash_review::StashTarget, alera_gpui_desktop::git_stash_review::StashRestoreMode),
+    StashReviewed(
+        alera_gpui_desktop::git_stash_review::StashTarget,
+        alera_gpui_desktop::git_stash_review::StashRestoreMode,
+    ),
     Pull,
     PushUpstream,
     Sync,
@@ -518,8 +551,7 @@ fn git_bulk_menu_paths(
     }
     if !matches!(
         action,
-        GitSourceControlMenuAction::StageAll
-            | GitSourceControlMenuAction::UnstageAll
+        GitSourceControlMenuAction::StageAll | GitSourceControlMenuAction::UnstageAll
     ) {
         return Err("Not a bulk source control action".into());
     }
@@ -560,19 +592,28 @@ mod gpui_git_toolbar_menu_tests {
                     relative: PathBuf::from("staged-and-edited.rs"),
                     label: "M",
                     status: Status::INDEX_MODIFIED | Status::WT_MODIFIED,
-                    ..alera_gpui_desktop::git_inspect::GitChange::new(PathBuf::new(), git2::Status::CURRENT)
+                    ..alera_gpui_desktop::git_inspect::GitChange::new(
+                        PathBuf::new(),
+                        git2::Status::CURRENT,
+                    )
                 },
                 GitChange {
                     relative: PathBuf::from("new-file.rs"),
                     label: "U",
                     status: Status::WT_NEW,
-                    ..alera_gpui_desktop::git_inspect::GitChange::new(PathBuf::new(), git2::Status::CURRENT)
+                    ..alera_gpui_desktop::git_inspect::GitChange::new(
+                        PathBuf::new(),
+                        git2::Status::CURRENT,
+                    )
                 },
                 GitChange {
                     relative: PathBuf::from("conflict.rs"),
                     label: "C",
                     status: Status::CONFLICTED,
-                    ..alera_gpui_desktop::git_inspect::GitChange::new(PathBuf::new(), git2::Status::CURRENT)
+                    ..alera_gpui_desktop::git_inspect::GitChange::new(
+                        PathBuf::new(),
+                        git2::Status::CURRENT,
+                    )
                 },
             ],
             truncated,
@@ -584,7 +625,10 @@ mod gpui_git_toolbar_menu_tests {
         let snapshot = changes(false);
         assert_eq!(
             git_bulk_menu_paths(&snapshot, GitSourceControlMenuAction::StageAll).unwrap(),
-            vec![PathBuf::from("new-file.rs"), PathBuf::from("staged-and-edited.rs")]
+            vec![
+                PathBuf::from("new-file.rs"),
+                PathBuf::from("staged-and-edited.rs")
+            ]
         );
         assert_eq!(
             git_bulk_menu_paths(&snapshot, GitSourceControlMenuAction::UnstageAll).unwrap(),
@@ -613,7 +657,11 @@ mod g01_source_control_action_tests {
     fn stage_and_unstage_are_index_only_but_discard_checkout_and_merge_are_not() {
         assert!(GitUiAction::StageMany(vec![PathBuf::from("a.txt")]).is_index_only());
         assert!(GitUiAction::UnstageMany(vec![PathBuf::from("a.txt")]).is_index_only());
-        assert!(!GitUiAction::Discard(GitDiscardSelection { tracked: vec!["a.txt".into()], ..Default::default() }).is_index_only());
+        assert!(!GitUiAction::Discard(GitDiscardSelection {
+            tracked: vec!["a.txt".into()],
+            ..Default::default()
+        })
+        .is_index_only());
         assert!(!GitUiAction::SwitchBranch("feature".into()).is_index_only());
         assert!(!super::reviewed_merge_action_for_test().is_index_only());
         assert!(!GitUiAction::Commit("message".into()).is_index_only());
@@ -637,27 +685,55 @@ mod g05_branch_remote_ui_tests {
 }
 #[cfg(test)]
 fn reviewed_merge_action_for_test() -> GitUiAction {
-    let oid="a".repeat(40);
-    GitUiAction::ApplyGraphCommit{repository:None,plan:GitGraphCommitPlan {
-        operation:GitGraphCommitOperation::Merge,head_ref:Some("refs/heads/current".into()),head_oid:"b".repeat(40),
-        target_oid:oid.clone(),target_subject:"Reviewed target".into(),reset_guard:None,replay:Vec::new(),replay_subjects:Vec::new(),
-        commit_apply:None,merge_tree:None,fast_forward:true,
-    },source:GitGraphArchiveSource{commit_oid:oid,reference:None}}
+    let oid = "a".repeat(40);
+    GitUiAction::ApplyGraphCommit {
+        repository: None,
+        plan: GitGraphCommitPlan {
+            operation: GitGraphCommitOperation::Merge,
+            head_ref: Some("refs/heads/current".into()),
+            head_oid: "b".repeat(40),
+            target_oid: oid.clone(),
+            target_subject: "Reviewed target".into(),
+            reset_guard: None,
+            replay: Vec::new(),
+            replay_subjects: Vec::new(),
+            commit_apply: None,
+            merge_tree: None,
+            fast_forward: true,
+        },
+        source: GitGraphArchiveSource {
+            commit_oid: oid,
+            reference: None,
+        },
+    }
 }
 #[test]
 fn g06_create_commit_worktree_may_proceed_with_unsaved_editor_but_merge_cannot() {
-    let creation = GitUiAction::GraphNamed { repository: None, source: GitGraphArchiveSource { commit_oid: "a".repeat(40), reference: None }, operation: GitGraphNamedOperation::Worktree, name: "feat/g06-checkout".into() };
+    let creation = GitUiAction::GraphNamed {
+        repository: None,
+        source: GitGraphArchiveSource {
+            commit_oid: "a".repeat(40),
+            reference: None,
+        },
+        operation: GitGraphNamedOperation::Worktree,
+        name: "feat/g06-checkout".into(),
+    };
     assert!(creation.is_worktree_independent());
     assert!(!GitUiAction::SwitchBranch("feat/g06-checkout".into()).is_worktree_independent());
-    assert!(
-        !reviewed_merge_action_for_test().is_worktree_independent()
-    );
+    assert!(!reviewed_merge_action_for_test().is_worktree_independent());
 }
 impl GitUiAction {
     fn deleted_graph_ref(&self) -> Option<String> {
         match self {
             Self::Graph { operation, .. } => operation.removed_reference(),
-            Self::GraphRefMutation { reference, mutation: GitGraphRefMutation::DeleteTag | GitGraphRefMutation::DeleteMergedBranch | GitGraphRefMutation::DeleteRemoteBranch { .. }, .. } => Some(reference.clone()),
+            Self::GraphRefMutation {
+                reference,
+                mutation:
+                    GitGraphRefMutation::DeleteTag
+                    | GitGraphRefMutation::DeleteMergedBranch
+                    | GitGraphRefMutation::DeleteRemoteBranch { .. },
+                ..
+            } => Some(reference.clone()),
             _ => None,
         }
     }
@@ -665,10 +741,7 @@ impl GitUiAction {
     /// Index-only Git actions may proceed with a dirty Native Editor.
     /// They stage saved disk bytes, never the unsaved editor buffer.
     fn is_index_only(&self) -> bool {
-        matches!(
-            self,
-            Self::StageMany(_) | Self::UnstageMany(_)
-        )
+        matches!(self, Self::StageMany(_) | Self::UnstageMany(_))
     }
 
     /// These actions leave the currently checked-out Workspace/Editor alone:
@@ -676,8 +749,12 @@ impl GitUiAction {
     /// Push transfers committed objects, and commit-based Worktree creation
     /// checks out into an entirely separate managed directory.
     fn is_worktree_independent(&self) -> bool {
-        if let Self::Graph { operation, .. } = self { return !operation.changes_working_tree(); }
-        if let Self::GraphRefMutation { mutation, .. } = self { return mutation.is_worktree_independent(); }
+        if let Self::Graph { operation, .. } = self {
+            return !operation.changes_working_tree();
+        }
+        if let Self::GraphRefMutation { mutation, .. } = self {
+            return mutation.is_worktree_independent();
+        }
         self.is_index_only()
             || matches!(
                 self,
@@ -697,8 +774,12 @@ impl GitUiAction {
 
 /// Drop only the exact deleted ref; a same-named tag and local branch are distinct.
 fn reset_deleted_graph_ref(options: &mut GitHistoryOptions, reference: &str) -> bool {
-    let matches = |selected: &str| selected == reference
-        || reference.strip_prefix("refs/heads/").is_some_and(|name| selected == name);
+    let matches = |selected: &str| {
+        selected == reference
+            || reference
+                .strip_prefix("refs/heads/")
+                .is_some_and(|name| selected == name)
+    };
     let mut changed = false;
     if options.selected_ref.as_deref().is_some_and(matches) {
         options.selected_ref = None;
@@ -715,7 +796,11 @@ fn reset_deleted_graph_ref(options: &mut GitHistoryOptions, reference: &str) -> 
 
 #[test]
 fn deleting_graph_ref_resets_only_matching_perspective_and_merge_target() {
-    let mut options = GitHistoryOptions { selected_ref: Some("refs/tags/topic".into()), merged_target_ref: Some("topic".into()), ..Default::default() };
+    let mut options = GitHistoryOptions {
+        selected_ref: Some("refs/tags/topic".into()),
+        merged_target_ref: Some("topic".into()),
+        ..Default::default()
+    };
     assert!(reset_deleted_graph_ref(&mut options, "refs/heads/topic"));
     assert_eq!(options.selected_ref.as_deref(), Some("refs/tags/topic"));
     assert!(options.merged_target_ref.is_none());
@@ -977,7 +1062,8 @@ struct Workbench {
     host_tab_close_review_pending: bool,
     tree: Option<WorkspaceTree>,
     explorer_warm_cache: alera_gpui_desktop::workspace_warm_cache::WorkspaceWarmCache,
-    explorer_cache_identity: Option<alera_gpui_desktop::workspace_warm_cache::WorkspaceCacheIdentity>,
+    explorer_cache_identity:
+        Option<alera_gpui_desktop::workspace_warm_cache::WorkspaceCacheIdentity>,
     explorer_watch_loading: bool,
     explorer_watch_pending: bool,
     tree_mode: bool,
@@ -1049,7 +1135,10 @@ struct Workbench {
     collapsed_project_roots: HashSet<PathBuf>,
     collapsed_worktree_paths: HashSet<PathBuf>,
     /// Not Active and Archived groups opened this session, by project root.
-    expanded_sidebar_folds: HashSet<(PathBuf, alera_gpui_desktop::workspace_sidebar_activity::SidebarFold)>,
+    expanded_sidebar_folds: HashSet<(
+        PathBuf,
+        alera_gpui_desktop::workspace_sidebar_activity::SidebarFold,
+    )>,
     sidebar_view_options: native_sidebar_view_options::SidebarViewOptions,
     sidebar_back: VecDeque<PathBuf>,
     sidebar_forward: VecDeque<PathBuf>,
@@ -1177,17 +1266,25 @@ struct Workbench {
     git_action_progress: Option<&'static str>,
     git_open_resolver_pending: bool,
     /// Branch deletion that ran without force, and whether Git refused it.
-    git_force_delete_pending: Option<(native_git_graph_operations_ui::BranchDeletionOrigin, String, bool)>,
+    git_force_delete_pending: Option<(
+        native_git_graph_operations_ui::BranchDeletionOrigin,
+        String,
+        bool,
+    )>,
     git_context_item: Option<GitSidebarSelectionItem>,
     git_clicked_diff: Option<u64>,
     /// Scroll position of each pane's tab strip and the tab it last revealed.
-    tab_strips: [(gpui::ScrollHandle, Option<(WorkbenchTabIdentity, usize, gpui::Pixels)>); 2],
+    tab_strips: [(
+        gpui::ScrollHandle,
+        Option<(WorkbenchTabIdentity, usize, gpui::Pixels)>,
+    ); 2],
     git_filter_input: Entity<QuickOpenInput>,
     git_graph_search_input: Entity<QuickOpenInput>,
     git_branch_picker_input: Entity<QuickOpenInput>,
     git_branch_picker_mode: Option<GitGraphBranchPickerMode>,
     git_branch_picker_ticket: u64,
-    git_status_branch_picker_viewport: Option<std::rc::Rc<native_branch_picker_ui::BranchPickerViewport>>,
+    git_status_branch_picker_viewport:
+        Option<std::rc::Rc<native_branch_picker_ui::BranchPickerViewport>>,
     git_commit_input: Entity<QuickOpenInput>,
     git_commit_draft_loading: bool,
     git_commit_draft_request: u64,
@@ -1225,7 +1322,9 @@ struct Workbench {
     git_graph_compare_all: bool,
     git_graph_compare_selected: Option<usize>,
     git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
-    git_graph_preview_cache: alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache<native_git_graph_compare_ui::CachedGraphPreview>,
+    git_graph_preview_cache: alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache<
+        native_git_graph_compare_ui::CachedGraphPreview,
+    >,
     git_graph_preview_queue: alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewQueue,
     git_comparison_discovery: DiscoveryQueue,
     // Independent Graph view preferences survive selected-file changes.
@@ -1250,7 +1349,8 @@ struct Workbench {
     git_file_compare_full: bool,
     git_file_compare_rows: Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitSplitDiffRow>>,
     git_file_compare_full_rows: Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitSplitDiffRow>>,
-    git_file_compare_patch_rows: Option<Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitUnifiedPatchRow>>>,
+    git_file_compare_patch_rows:
+        Option<Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitUnifiedPatchRow>>>,
     git_file_compare_full_unified_rows:
         Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitDiffCell>>,
     git_file_compare_full_error: Option<String>,
@@ -1264,12 +1364,18 @@ struct Workbench {
     markdown_previews: native_markdown_preview_ui::MarkdownPreviews,
     active_working_diff: Option<u64>,
     working_diff_request: u64,
-    git_compare_find: HashMap<native_git_compare_viewport::CompareViewportOwner, native_git_compare_find_ui::CompareFindUi>,
+    git_compare_find: HashMap<
+        native_git_compare_viewport::CompareViewportOwner,
+        native_git_compare_find_ui::CompareFindUi,
+    >,
     git_compare_viewports: HashMap<
         native_git_compare_viewport::CompareViewportKey,
         native_git_compare_viewport::CompareViewport,
     >,
-    git_compare_page_restore: HashMap<native_git_compare_viewport::CompareViewportOwner, native_git_file_compare_ui::ComparePageRestore>,
+    git_compare_page_restore: HashMap<
+        native_git_compare_viewport::CompareViewportOwner,
+        native_git_file_compare_ui::ComparePageRestore,
+    >,
     /// Explicitly selected view-only compare, independent of Editor/Host.
     active_git_compare_tab: Option<u64>,
     git_branch_range_tabs: Vec<native_branch_range_ui::NativeBranchRangeTab>,
@@ -1278,7 +1384,8 @@ struct Workbench {
     active_branch_range_tab: Option<u64>,
     next_branch_range_id: u64,
     git_branch_range_draft: Option<native_branch_range_ui::BranchRangeDraft>,
-    git_committed_file_picker: Option<std::rc::Rc<native_git_graph_compare_ui::CommittedFilePicker>>,
+    git_committed_file_picker:
+        Option<std::rc::Rc<native_git_graph_compare_ui::CommittedFilePicker>>,
     /// Temporary three-way snapshot from unresolved stages or a planned merge.
     /// It never owns an EditorDocument or exposes Git mutation controls.
     center_git_conflict: Option<native_git_conflict_ui::CenterConflictPreview>,
@@ -1330,7 +1437,8 @@ struct Workbench {
     mcp_ui_window_id: String,
     mcp_ui_status: String,
     mcp_ui_ready: bool,
-    mcp_pending_terminal_focus: Vec<alera_gpui_desktop::mcp_ui_bridge::PendingNativeMcpTerminalFocus>,
+    mcp_pending_terminal_focus:
+        Vec<alera_gpui_desktop::mcp_ui_bridge::PendingNativeMcpTerminalFocus>,
     mcp_host_workspaces: Vec<alera_gpui_desktop::terminal::RegisteredHostWorkspace>,
     mcp_host_workspaces_loading: bool,
     mcp_host_workspaces_request: u64,
@@ -1423,7 +1531,7 @@ struct Workbench {
     settings_dictation_language_base: Option<serde_json::Value>,
     settings_reset: native_settings_reset_ui::SettingsResetUi,
     workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi,
-    remote_dictation:native_remote_dictation_ui::RemoteDictationUi,
+    remote_dictation: native_remote_dictation_ui::RemoteDictationUi,
     whisper_models: native_whisper_models_ui::WhisperModelsUi,
     /// Queried once from GPUI's platform text system on first Terminal Settings visit.
     settings_terminal_fonts: Option<Vec<String>>,
@@ -1609,14 +1717,19 @@ impl Workbench {
     }
 
     /// Keep the old Host owner until provisional text and pending input finish.
-    fn terminal_handoff_busy(&self,cx:&App)->bool {
-        self.terminal_input.read(cx).composing()||self.secondary_terminal_input.read(cx).composing()
-            ||self.terminal_key_sending||!self.terminal_key_queue.is_empty()||self.terminal_pointer_capture.is_some()
+    fn terminal_handoff_busy(&self, cx: &App) -> bool {
+        self.terminal_input.read(cx).composing()
+            || self.secondary_terminal_input.read(cx).composing()
+            || self.terminal_key_sending
+            || !self.terminal_key_queue.is_empty()
+            || self.terminal_pointer_capture.is_some()
     }
 
-    fn allow_terminal_handoff(&mut self,cx:&mut Context<Self>)->bool {
-        if !self.terminal_handoff_busy(cx){return true;}
-        self.terminals.status="Finish Terminal input before switching tabs or panes".into();
+    fn allow_terminal_handoff(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.terminal_handoff_busy(cx) {
+            return true;
+        }
+        self.terminals.status = "Finish Terminal input before switching tabs or panes".into();
         cx.notify();
         false
     }
@@ -1692,7 +1805,10 @@ impl Workbench {
     /// The explicit Open in Alera action and preview promotion must never
     /// honor the implicit external-editor preference.
     fn open_explorer_file_in_alera(
-        &mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>,
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
         self.cancel_implicit_code_open();
         self.prepare_explorer_file_open(path);
@@ -1710,7 +1826,10 @@ impl Workbench {
     }
 
     fn open_explorer_file_beside(
-        &mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>,
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
         self.cancel_implicit_code_open();
         self.prepare_explorer_file_open(path);
@@ -1739,7 +1858,9 @@ impl Workbench {
             return;
         }
         if let Some((pane, instance)) = self.editor_instance_for_path(path, cx) {
-            if !self.focus_editor_instance(pane, instance, cx) { return; }
+            if !self.focus_editor_instance(pane, instance, cx) {
+                return;
+            }
             self.preview_editors.remove(&instance);
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
@@ -1758,7 +1879,9 @@ impl Workbench {
             self.persist_session();
         } else if let Some(reason) = self.model.external_open_reason(path) {
             #[cfg(windows)]
-            if self.try_open_native_document_preview(path, window, cx) { return; }
+            if self.try_open_native_document_preview(path, window, cx) {
+                return;
+            }
             self.offer_default_application(path.to_path_buf(), reason, window, cx);
         }
         cx.notify();
@@ -1776,7 +1899,10 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         let generation = self.workspace_generation;
         let locale = self.settings_menu_locale;
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let owner = owner.clone();
             let path = path.clone();
@@ -1785,9 +1911,25 @@ impl Workbench {
                 .width(px(440.))
                 .confirm()
                 .ok_text(tr(locale, "Open with Default Application"))
-                .description(div().min_w_0().flex().flex_col().gap_2()
-                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(name.clone()))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &reason))))
+                .description(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(tr_message(locale, &reason)),
+                        ),
+                )
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |view, cx| {
                         if view.workspace_generation == generation {
@@ -1802,15 +1944,20 @@ impl Workbench {
     fn open_default_workspace_file(&mut self, path: &Path, cx: &mut Context<Self>) {
         let root = alera_gpui_desktop::dropped_files::document_root(self.model.root(), path);
         let Some(relative) = path.strip_prefix(&root).ok().map(Path::to_path_buf) else {
-            self.model.set_status("Select an existing file to open externally");
+            self.model
+                .set_status("Select an existing file to open externally");
             cx.notify();
             return;
         };
         let generation = self.workspace_generation;
         cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                alera_gpui_desktop::git_external_open::launch_default_application_file(&root, &relative)
-            }).await;
+            let result = cx
+                .background_spawn(async move {
+                    alera_gpui_desktop::git_external_open::launch_default_application_file(
+                        &root, &relative,
+                    )
+                })
+                .await;
             view.update(cx, |view, cx| {
                 if view.workspace_generation == generation {
                     view.model.set_status(match result {
@@ -1819,8 +1966,10 @@ impl Workbench {
                     });
                     cx.notify();
                 }
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn refresh_project_tree(&mut self, cx: &mut Context<Self>) {
@@ -1836,9 +1985,9 @@ impl Workbench {
             let (mut groups, runtime_result, order_result) = cx
                 .background_spawn(async move {
                     let mut snapshot = WorktreeReadSnapshot::default();
-                    let runtime_result = bridge.as_ref().map(|bridge| {
-                        bridge.list_runtime_catalog_with_snapshot(&mut snapshot)
-                    });
+                    let runtime_result = bridge
+                        .as_ref()
+                        .map(|bridge| bridge.list_runtime_catalog_with_snapshot(&mut snapshot));
                     let order_result = bridge
                         .as_ref()
                         .map(|bridge| bridge.sidebar_order_snapshot());
@@ -1854,7 +2003,11 @@ impl Workbench {
                         })
                         .unwrap_or_default();
                     let groups = collect_project_tree_with_snapshot(
-                        &saved, &recent, &registered, &active, &mut snapshot,
+                        &saved,
+                        &recent,
+                        &registered,
+                        &active,
+                        &mut snapshot,
                     );
                     (groups, runtime_result, order_result)
                 })
@@ -1965,12 +2118,16 @@ impl Workbench {
                         ExplorerFiles::new(self.model.root())?.reveal_in_file_manager(path)
                     });
                 match result {
-                    Ok(()) => self.model.set_quiet_status(
-                        tr(self.settings_menu_locale, "Opened system file manager"),
-                    ),
+                    Ok(()) => self.model.set_quiet_status(tr(
+                        self.settings_menu_locale,
+                        "Opened system file manager",
+                    )),
                     Err(error) => self.model.set_error_status(
-                        tr(self.settings_menu_locale, "Cannot reveal selected item: {error}")
-                            .replace("{error}", &error.to_string()),
+                        tr(
+                            self.settings_menu_locale,
+                            "Cannot reveal selected item: {error}",
+                        )
+                        .replace("{error}", &error.to_string()),
                     ),
                 }
                 cx.notify();
@@ -1986,8 +2143,13 @@ impl Workbench {
                         self.right_sidebar_view = RightSidebarView::Git;
                         self.save_sidebar_layout(cx);
                         self.open_working_diff(
-                            alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTarget::File { relative, area: None },
-                            false, false, cx,
+                            alera_gpui_desktop::git_working_diff_tabs::WorkingDiffTarget::File {
+                                relative,
+                                area: None,
+                            },
+                            false,
+                            false,
+                            cx,
                         );
                     }
                 }
@@ -2142,10 +2304,18 @@ impl Workbench {
 
     /// Focus the exact live editor tab `instance` in `pane` and make it the
     /// workbench's active mixed tab.
-    fn focus_editor_instance(&mut self, pane: PaneSlot, instance: u64, cx: &mut Context<Self>) -> bool {
-        let Some(owner) = self.editor_for_pane(pane) else { return false; };
+    fn focus_editor_instance(
+        &mut self,
+        pane: PaneSlot,
+        instance: u64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(owner) = self.editor_for_pane(pane) else {
+            return false;
+        };
         if !owner.update(cx, |editor, cx| editor.activate_tab_instance(instance, cx)) {
-            self.model.set_status("Finish editor composition before switching files");
+            self.model
+                .set_status("Finish editor composition before switching files");
             cx.notify();
             return false;
         }
@@ -2213,7 +2383,11 @@ impl Workbench {
                 let editor = owner.read(cx);
                 !editor.tabs_empty() && editor.document().path() == Some(path.as_path())
             });
-        if visible { Ok(()) } else { Err("not_visible") }
+        if visible {
+            Ok(())
+        } else {
+            Err("not_visible")
+        }
     }
 
     fn move_non_editor_tab_beside(
@@ -2302,12 +2476,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         let Ok(path) = dunce::canonicalize(candidate) else {
-            self.model.set_status("Cannot open this file; refresh the workspace index");
+            self.model
+                .set_status("Cannot open this file; refresh the workspace index");
             cx.notify();
             return false;
         };
         if !path.starts_with(self.model.root()) || !path.is_file() {
-            self.model.set_status("Cannot open this file; refresh the workspace index");
+            self.model
+                .set_status("Cannot open this file; refresh the workspace index");
             cx.notify();
             return false;
         }
@@ -2316,7 +2492,9 @@ impl Workbench {
             return opened;
         }
         let existing = self.editor_instance_for_path(&path, cx);
-        if let Some((_, instance)) = existing { self.preview_editors.remove(&instance); }
+        if let Some((_, instance)) = existing {
+            self.preview_editors.remove(&instance);
+        }
         let plan = plan_open_beside(&self.mixed_panes, existing.map(|(pane, _)| pane));
         match plan {
             OpenBesidePlan::Focus { pane } => {
@@ -2426,7 +2604,8 @@ impl Workbench {
                 }
                 let root = self.model.root().to_path_buf();
                 let opened_status = if let Some(owner) = self.editor_for_pane(destination) {
-                    owner.update(cx, |editor, cx| editor.open_in_place(&root, &path, cx))
+                    owner
+                        .update(cx, |editor, cx| editor.open_in_place(&root, &path, cx))
                         .map(|effect| effect.status().to_owned())
                 } else {
                     let mut tabs = EditorTabs::new(self.draft_store());
@@ -2498,19 +2677,24 @@ impl Workbench {
 
     fn observe_native_editor(&mut self, editor: &Entity<NativeEditor>, cx: &mut Context<Self>) {
         let workspace_generation = self.workspace_generation;
-        cx.subscribe(editor, move |workbench, _, request: &editor_ui::EditorFileRequest, cx| {
-            if workbench.workspace_generation != workspace_generation {
-                return;
-            }
-            // The editor is still being updated; run after its lease ends.
-            let request = *request;
-            let owner = cx.entity().downgrade();
-            cx.defer(move |cx| {
-                let _ = request.window.update(cx, |_, window, cx| {
-                    let _ = owner.update(cx, |view, cx| view.run_editor_file_request(request, window, cx));
+        cx.subscribe(
+            editor,
+            move |workbench, _, request: &editor_ui::EditorFileRequest, cx| {
+                if workbench.workspace_generation != workspace_generation {
+                    return;
+                }
+                // The editor is still being updated; run after its lease ends.
+                let request = *request;
+                let owner = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    let _ = request.window.update(cx, |_, window, cx| {
+                        let _ = owner.update(cx, |view, cx| {
+                            view.run_editor_file_request(request, window, cx)
+                        });
+                    });
                 });
-            });
-        })
+            },
+        )
         .detach();
         cx.observe(editor, move |workbench, _, cx| {
             if workbench.workspace_generation != workspace_generation
@@ -2555,7 +2739,10 @@ impl Workbench {
     }
 
     fn install_editor(&mut self, tabs: EditorTabs, cx: &mut Context<Self>) {
-        if self.editor.is_none() && self.secondary_editor.is_none() && self.detached_editor_window.is_none() {
+        if self.editor.is_none()
+            && self.secondary_editor.is_none()
+            && self.detached_editor_window.is_none()
+        {
             self.editor_epoch = self.editor_epoch.wrapping_add(1);
         }
         let syntax_theme = self
@@ -2584,7 +2771,10 @@ impl Workbench {
     fn install_secondary_editor(&mut self, tabs: EditorTabs, cx: &mut Context<Self>) {
         // The first Editor might be created directly in an existing Host-only
         // second pane. It still needs a fresh generation-bound document ID.
-        if self.editor.is_none() && self.secondary_editor.is_none() && self.detached_editor_window.is_none() {
+        if self.editor.is_none()
+            && self.secondary_editor.is_none()
+            && self.detached_editor_window.is_none()
+        {
             self.editor_epoch = self.editor_epoch.wrapping_add(1);
         }
         let syntax_theme = self
@@ -2642,9 +2832,13 @@ impl Workbench {
         let (sections, folders) = self.git_collapsible_groups();
         let options = &self.git_sidebar_options;
         !sections.is_empty()
-            && sections.iter().all(|key| options.collapsed_sections.contains(key))
+            && sections
+                .iter()
+                .all(|key| options.collapsed_sections.contains(key))
             && (options.view == GitSidebarViewMode::Flat
-                || folders.iter().all(|key| options.collapsed_folders.contains(key)))
+                || folders
+                    .iter()
+                    .all(|key| options.collapsed_folders.contains(key)))
     }
 
     fn toggle_git_sidebar_collapse_all(&mut self, cx: &mut Context<Self>) {
@@ -2665,7 +2859,8 @@ impl Workbench {
             GitSidebarViewMode::Tree => GitSidebarViewMode::Flat,
         };
         self.clear_git_change_selection();
-        self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.git_sidebar_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.save_sidebar_layout(cx);
         cx.notify();
     }
@@ -2676,7 +2871,8 @@ impl Workbench {
             GitSidebarGroupMode::Unified => GitSidebarGroupMode::ByArea,
         };
         self.clear_git_change_selection();
-        self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.git_sidebar_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.save_sidebar_layout(cx);
         cx.notify();
     }
@@ -2709,7 +2905,8 @@ impl Workbench {
                         self.git_selected_folders.clear();
                     }
                     for entry in &visible[from.min(to)..=from.max(to)] {
-                        if self.git_selected_changes.len() + self.git_selected_folders.len() >= MAX_CHANGES
+                        if self.git_selected_changes.len() + self.git_selected_folders.len()
+                            >= MAX_CHANGES
                         {
                             break;
                         }
@@ -2792,17 +2989,15 @@ impl Workbench {
                 layout_git_sidebar(&snapshot.visible_rows(""), &options).visible_items()
             })
             .unwrap_or_default();
-        let row = clicked
-            .filter(|item| visible.contains(item))
-            .or_else(|| {
-                preferred_visible_selection(
-                    self.git_selection_anchor.as_ref(),
-                    &self.git_selected_changes,
-                    &self.git_selected_folders,
-                    &visible,
-                )
-                .cloned()
-            });
+        let row = clicked.filter(|item| visible.contains(item)).or_else(|| {
+            preferred_visible_selection(
+                self.git_selection_anchor.as_ref(),
+                &self.git_selected_changes,
+                &self.git_selected_folders,
+                &visible,
+            )
+            .cloned()
+        });
         let Some(row) = row else {
             self.model
                 .set_status("Select a visible Git file or folder first");
@@ -2835,15 +3030,15 @@ impl Workbench {
             &self.git_selected_folders,
             &visible,
         )
-            .map(|row| match row {
-                GitSidebarSelectionItem::Folder((_, path)) => self.git_root().join(path),
-                GitSidebarSelectionItem::File(file) => self
-                    .git_root()
-                    .join(&file.relative)
-                    .parent()
-                    .unwrap_or(self.git_root())
-                    .to_path_buf(),
-            });
+        .map(|row| match row {
+            GitSidebarSelectionItem::Folder((_, path)) => self.git_root().join(path),
+            GitSidebarSelectionItem::File(file) => self
+                .git_root()
+                .join(&file.relative)
+                .parent()
+                .unwrap_or(self.git_root())
+                .to_path_buf(),
+        });
         self.paste_files_at(hovered, cx);
     }
 
@@ -2877,12 +3072,23 @@ impl Workbench {
                 self.open_git_change_file_history(&self.git_workspace_path(&row.relative), cx);
             }
             GitChangeMenuAction::CompareLatestRevision => {
-                self.open_git_file_revision_comparison(self.git_workspace_path(&row.relative), None, window, cx);
+                self.open_git_file_revision_comparison(
+                    self.git_workspace_path(&row.relative),
+                    None,
+                    window,
+                    cx,
+                );
             }
             GitChangeMenuAction::CompareWithBranch => {
-                self.open_git_file_branch_picker(self.git_workspace_path(&row.relative), window, cx);
+                self.open_git_file_branch_picker(
+                    self.git_workspace_path(&row.relative),
+                    window,
+                    cx,
+                );
             }
-            GitChangeMenuAction::AddToGitIgnore => self.add_git_path_to_gitignore(row.relative, false, cx),
+            GitChangeMenuAction::AddToGitIgnore => {
+                self.add_git_path_to_gitignore(row.relative, false, cx)
+            }
             GitChangeMenuAction::OpenDefault => {
                 let path = self.git_root().join(&row.relative);
                 self.open_default_workspace_file(&path, cx);
@@ -2894,8 +3100,13 @@ impl Workbench {
             }
             GitChangeMenuAction::OpenWorkingFile => {
                 let path = self.git_root().join(&row.relative);
-                let result = if let Some(focused) = self.focus_detached_editor_path(&path, None, cx) {
-                    if focused { Ok(()) } else { Err("not_visible") }
+                let result = if let Some(focused) = self.focus_detached_editor_path(&path, None, cx)
+                {
+                    if focused {
+                        Ok(())
+                    } else {
+                        Err("not_visible")
+                    }
                 } else {
                     self.open_main_working_editor_path(&path, cx)
                 };
@@ -2962,7 +3173,9 @@ impl Workbench {
             }
             GitChangeMenuAction::CopyPath => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                    self.git_workspace_path(&row.relative).to_string_lossy().into_owned(),
+                    self.git_workspace_path(&row.relative)
+                        .to_string_lossy()
+                        .into_owned(),
                 ));
             }
             GitChangeMenuAction::CopyFiles => {
@@ -2988,9 +3201,17 @@ impl Workbench {
             }
             GitChangeMenuAction::RevealFile => {
                 let generation = self.workspace_generation;
-                self.reveal_git_item_in_explorer(self.git_workspace_path(&row.relative), false, generation, window, cx);
+                self.reveal_git_item_in_explorer(
+                    self.git_workspace_path(&row.relative),
+                    false,
+                    generation,
+                    window,
+                    cx,
+                );
             }
-            GitChangeMenuAction::Stage | GitChangeMenuAction::Unstage | GitChangeMenuAction::Discard => {
+            GitChangeMenuAction::Stage
+            | GitChangeMenuAction::Unstage
+            | GitChangeMenuAction::Discard => {
                 self.run_git_row_action(&row, action, window, cx);
             }
             _ => {
@@ -3036,25 +3257,40 @@ impl Workbench {
         if self.explorer_watch_pending && !self.explorer_watch_loading {
             self.refresh_watched_explorer(cx);
         }
-        if self.file_index_dirty && !self.explorer_filter_input.read(cx).query().trim().is_empty() {
+        if self.file_index_dirty
+            && !self
+                .explorer_filter_input
+                .read(cx)
+                .query()
+                .trim()
+                .is_empty()
+        {
             self.ensure_file_index(cx);
         }
-        if self.quick_open.is_some() && (self.file_index_dirty || self.quick_open_index.is_dirty()) {
+        if self.quick_open.is_some() && (self.file_index_dirty || self.quick_open_index.is_dirty())
+        {
             self.ensure_quick_open_index(cx);
         }
         if self.content_watch_pending
-            && self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Search
+            && self.right_sidebar_visible
+            && self.right_sidebar_view == RightSidebarView::Search
             && self.content_search_scope == WorktreeContentScope::Current
             && self.workspace_replace.is_none()
-            && !self.content_loading && !self.content_search_inputs_composing(cx)
-            && self.content_query.as_ref().is_some_and(|input| !input.read(cx).query().trim().is_empty())
+            && !self.content_loading
+            && !self.content_search_inputs_composing(cx)
+            && self
+                .content_query
+                .as_ref()
+                .is_some_and(|input| !input.read(cx).query().trim().is_empty())
         {
             self.search_project_contents_inner(true, cx);
         }
         if changes.status {
             self.refresh_git(cx);
         }
-        if changes.graph { self.git_refs_changed(cx); }
+        if changes.graph {
+            self.git_refs_changed(cx);
+        }
     }
 
     /// Reconcile visible rows and the flat listing off the UI thread.
@@ -3066,11 +3302,15 @@ impl Workbench {
         let listing = self.model.prepare_listing_refresh();
         let generation = self.workspace_generation;
         cx.spawn(async move |view, cx| {
-            let (tree, listing) = cx.background_spawn(async move {
-                (tree.map(|request| request.load()), listing.load())
-            }).await;
+            let (tree, listing) = cx
+                .background_spawn(
+                    async move { (tree.map(|request| request.load()), listing.load()) },
+                )
+                .await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation { return; }
+                if view.workspace_generation != generation {
+                    return;
+                }
                 view.explorer_watch_loading = false;
                 if let (Some(current), Some(Ok(fresh))) = (&mut view.tree, tree) {
                     if !current.apply_refresh(fresh) {
@@ -3085,14 +3325,18 @@ impl Workbench {
                 // The next pump consumes one trailing dirty bit, not one
                 // background task for every watcher notification.
                 cx.notify();
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn refresh_git(&mut self, cx: &mut Context<Self>) {
         // A mutation always requests a fresh read when it completes. Do not
         // publish reads captured while its index/HEAD may be changing.
-        if self.git_action_busy { return; }
+        if self.git_action_busy {
+            return;
+        }
         self.git_metadata_queue.invalidate();
         self.git_metadata_error = None;
         if !self.git_refresh_gate.request() {
@@ -3109,14 +3353,20 @@ impl Workbench {
         self.git_error = None;
         cx.spawn(async move |view, cx| {
             let requested = root.clone();
-            let result = cx.background_spawn(async move {
-                let read = GitSnapshot::load_status(&root)?;
-                // A repository that vanished must not turn into the one around it.
-                if read.snapshot.repository_root != root { return Err("The selected Git repository is no longer available".to_owned()); }
-                Ok((read, root))
-            }).await;
+            let result = cx
+                .background_spawn(async move {
+                    let read = GitSnapshot::load_status(&root)?;
+                    // A repository that vanished must not turn into the one around it.
+                    if read.snapshot.repository_root != root {
+                        return Err("The selected Git repository is no longer available".to_owned());
+                    }
+                    Ok((read, root))
+                })
+                .await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_root() != requested { return; }
+                if view.workspace_generation != generation || view.git_root() != requested {
+                    return;
+                }
                 let trailing = view.git_refresh_gate.complete();
                 // Never let a read preceding a mutation republish its old
                 // index. Repeated filesystem hints need one trailing scan.
@@ -3132,7 +3382,8 @@ impl Workbench {
                             if merge_in_progress {
                                 if !view.git_merge_message_prefilled {
                                     if let Some(msg) = merge_message.as_deref() {
-                                        if view.git_commit_input.read(cx).query().trim().is_empty() {
+                                        if view.git_commit_input.read(cx).query().trim().is_empty()
+                                        {
                                             view.git_commit_input.update(cx, |input, cx| {
                                                 input.set_query(msg, cx);
                                             });
@@ -3158,26 +3409,37 @@ impl Workbench {
                 if trailing && !view.git_action_busy {
                     view.spawn_git_refresh(cx);
                 } else {
-                    if trailing { view.git_refresh_gate.reset(); }
+                    if trailing {
+                        view.git_refresh_gate.reset();
+                    }
                     view.git_loading = false;
                     view.spawn_git_metadata(cx);
                     view.spawn_git_line_stats(cx);
                 }
                 cx.notify();
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 
     /// Keep what the status read does not know until the metadata read answers,
     /// and drop selected rows that are gone.
     fn accept_git_snapshot(&mut self, mut snapshot: GitSnapshot, cx: &mut Context<Self>) {
-        if let Some(previous) = self.git_snapshot.as_ref().filter(|previous| previous.branch == snapshot.branch) {
+        if let Some(previous) = self
+            .git_snapshot
+            .as_ref()
+            .filter(|previous| previous.branch == snapshot.branch)
+        {
             snapshot.upstream = previous.upstream.clone();
             snapshot.upstream_configured = previous.upstream_configured;
             snapshot.has_stashes = previous.has_stashes;
         }
-        let rows = snapshot.visible_rows("").into_iter().collect::<HashSet<_>>();
+        let rows = snapshot
+            .visible_rows("")
+            .into_iter()
+            .collect::<HashSet<_>>();
         self.git_selected_changes.retain(|row| rows.contains(row));
         self.git_snapshot = Some(snapshot);
         self.refresh_submodule_rows(cx);
@@ -3186,10 +3448,14 @@ impl Workbench {
 
     /// A workspace in a subfolder shows and changes only its own files.
     fn keep_workspace_changes(&self, snapshot: &mut GitSnapshot) {
-        if self.model.root().starts_with(&snapshot.repository_root) && self.model.root() != snapshot.repository_root {
+        if self.model.root().starts_with(&snapshot.repository_root)
+            && self.model.root() != snapshot.repository_root
+        {
             let workspace = self.model.root();
             let repository = snapshot.repository_root.clone();
-            snapshot.changed_files.retain(|change| repository.join(&change.relative).starts_with(workspace));
+            snapshot
+                .changed_files
+                .retain(|change| repository.join(&change.relative).starts_with(workspace));
         }
     }
 
@@ -3200,41 +3466,59 @@ impl Workbench {
     }
 
     fn spawn_git_line_stats(&mut self, cx: &mut Context<Self>) {
-        if self.git_snapshot.is_none() || self.git_action_busy { return; }
+        if self.git_snapshot.is_none() || self.git_action_busy {
+            return;
+        }
         self.git_line_stats_request = self.git_line_stats_request.wrapping_add(1);
         let request = self.git_line_stats_request;
         let generation = self.workspace_generation;
         let root = self.git_root().to_path_buf();
         cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                alera_gpui_desktop::git_line_stats::load_line_stats(&root)
-            }).await;
+            let result = cx
+                .background_spawn(async move {
+                    alera_gpui_desktop::git_line_stats::load_line_stats(&root)
+                })
+                .await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_line_stats_request != request { return; }
+                if view.workspace_generation != generation || view.git_line_stats_request != request
+                {
+                    return;
+                }
                 view.git_line_stats = result.unwrap_or_default();
                 cx.notify();
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn spawn_git_metadata(&mut self, cx: &mut Context<Self>) {
-        if self.git_action_busy || self.git_loading { return; }
-        let Some(request) = self.git_metadata_queue.next() else { return; };
+        if self.git_action_busy || self.git_loading {
+            return;
+        }
+        let Some(request) = self.git_metadata_queue.next() else {
+            return;
+        };
         let root = self.git_root().to_path_buf();
         let generation = self.workspace_generation;
         let action_ticket = self.git_action_request;
         cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                GitMetadataRead::load(&root)
-            }).await;
+            let result = cx
+                .background_spawn(async move { GitMetadataRead::load(&root) })
+                .await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation { return; }
+                if view.workspace_generation != generation {
+                    return;
+                }
                 let mut accepted = false;
                 if view.git_metadata_queue.is_current(&request)
-                    && view.git_action_request == action_ticket && !view.git_action_busy
+                    && view.git_action_request == action_ticket
+                    && !view.git_action_busy
                 {
                     if let Some(snapshot) = view.git_snapshot.as_mut() {
-                        match result.and_then(|metadata| metadata.apply_to(&request.identity, snapshot)) {
+                        match result
+                            .and_then(|metadata| metadata.apply_to(&request.identity, snapshot))
+                        {
                             Ok(branches) => {
                                 view.git_local_branches = branches;
                                 view.git_metadata_error = None;
@@ -3250,8 +3534,10 @@ impl Workbench {
                 view.git_metadata_queue.complete(&request, accepted);
                 view.spawn_git_metadata(cx);
                 cx.notify();
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn refresh_git_history(&mut self, cx: &mut Context<Self>) {
@@ -3265,62 +3551,96 @@ impl Workbench {
         mcp_command: Option<NativeMcpUiCommand>,
         cx: &mut Context<Self>,
     ) {
-        self.load_git_history_with_page_anchor(mcp_command,None,cx);
+        self.load_git_history_with_page_anchor(mcp_command, None, cx);
     }
 
     /// Only explicit page expansion is allowed to migrate an existing
     /// range anchor. Ordinary refresh and perspective changes invalidate it.
     fn load_git_history_with_page_anchor(
         &mut self,
-        mcp_command:Option<NativeMcpUiCommand>,
-        page_anchor:Option<native_git_graph_rows_ui::GraphRangeAnchor>,
-        cx:&mut Context<Self>,
-    ){
+        mcp_command: Option<NativeMcpUiCommand>,
+        page_anchor: Option<native_git_graph_rows_ui::GraphRangeAnchor>,
+        cx: &mut Context<Self>,
+    ) {
         self.git_history_options.selected_repository = self.git_scope();
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        if self.git_history_options.active_scoped_favorites().is_none(){
-            self.git_history_options.scoped_favorites=None;
+        if self.git_history_options.active_scoped_favorites().is_none() {
+            self.git_history_options.scoped_favorites = None;
         }
-        if !self.git_history_options.supports_shared_favorites(){self.git_history_options.favorites_only=false;}
+        if !self.git_history_options.supports_shared_favorites() {
+            self.git_history_options.favorites_only = false;
+        }
         // Immutable patches may remain across a refresh of the same repository,
         // but a scope change must retire the previous graph and pending workers.
-        if self.git_graph_compare_center && self.git_graph_compare_scope != self.git_history_options.git_diff_root {
+        if self.git_graph_compare_center
+            && self.git_graph_compare_scope != self.git_history_options.git_diff_root
+        {
             self.close_center_branch_compare(cx);
             self.git_graph_selected_commit = None;
         }
         let options = self.git_history_options.clone();
-        if self.git_graph_render_cache.as_ref().is_some_and(|cache|!cache.retains_perspective(generation,&options)){
-            self.git_graph_render_cache=None;
-            self.git_graph_rail_navigation=Default::default();
-            self.git_center_graph_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
+        if self
+            .git_graph_render_cache
+            .as_ref()
+            .is_some_and(|cache| !cache.retains_perspective(generation, &options))
+        {
+            self.git_graph_render_cache = None;
+            self.git_graph_rail_navigation = Default::default();
+            self.git_center_graph_scroll
+                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         }
         let filter = self.git_graph_search_input.read(cx).query().to_owned();
-        let previous_graph=self.git_graph_render_cache.as_ref()
-            .and_then(|cache|cache.expansion_source(generation,&options));
-        let previous_history = previous_graph.as_ref().and(self.git_history.as_ref()).cloned();
+        let previous_graph = self
+            .git_graph_render_cache
+            .as_ref()
+            .and_then(|cache| cache.expansion_source(generation, &options));
+        let previous_history = previous_graph
+            .as_ref()
+            .and(self.git_history.as_ref())
+            .cloned();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.git_history_cancel.store(true, Ordering::Release);
         self.git_history_cancel = Arc::clone(&cancelled);
         self.git_history_request = self.git_history_request.wrapping_add(1);
         let request = self.git_history_request;
-        self.git_graph_range_anchor=page_anchor.filter(|anchor|anchor.generation==generation && anchor.perspective.same_history_perspective(&options) && self.git_history_tab_open && anchor.filter==self.git_graph_search_input.read(cx).query()).map(|mut anchor|{anchor.request=request;anchor});
+        self.git_graph_range_anchor = page_anchor
+            .filter(|anchor| {
+                anchor.generation == generation
+                    && anchor.perspective.same_history_perspective(&options)
+                    && self.git_history_tab_open
+                    && anchor.filter == self.git_graph_search_input.read(cx).query()
+            })
+            .map(|mut anchor| {
+                anchor.request = request;
+                anchor
+            });
         self.git_history_loading = true;
         self.git_history_error = None;
-        if self.git_history_options.git_diff_root!=self.git_favorites_last_directory{
+        if self.git_history_options.git_diff_root != self.git_favorites_last_directory {
             self.refresh_shared_git_favorites(cx);
         }
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let is_cancelled=||cancelled.load(Ordering::Acquire);
-                    let history=GitHistorySnapshot::load_filtered_reusing_cancellable(
-                        &root,&options,previous_history.as_deref(),&is_cancelled
+                    let is_cancelled = || cancelled.load(Ordering::Acquire);
+                    let history = GitHistorySnapshot::load_filtered_reusing_cancellable(
+                        &root,
+                        &options,
+                        previous_history.as_deref(),
+                        &is_cancelled,
                     )?;
-                    let cache=native_git_graph_rows_ui::GitGraphViewCache::prepare_reusing(
-                        &history,&options,generation,request,&filter,previous_graph.as_deref(),&is_cancelled
-                    ).ok_or_else(||"Git Graph preparation cancelled".to_owned())?;
-                    Ok::<_,String>((history,cache))
+                    let cache = native_git_graph_rows_ui::GitGraphViewCache::prepare_reusing(
+                        &history,
+                        &options,
+                        generation,
+                        request,
+                        &filter,
+                        previous_graph.as_deref(),
+                        &is_cancelled,
+                    )
+                    .ok_or_else(|| "Git Graph preparation cancelled".to_owned())?;
+                    Ok::<_, String>((history, cache))
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -3341,31 +3661,51 @@ impl Workbench {
                 let refresh_after = std::mem::take(&mut view.git_history_watch_pending);
                 let mut applied = false;
                 match result {
-                    Ok((history,mut cache)) => {
+                    Ok((history, mut cache)) => {
                         // A replaced page may lose the old commit if refs moved
                         // or the scan limit was reached. Never compare a stale
                         // anchor. Also honor cancel/filter changes during load.
-                        if view.git_graph_range_anchor.is_some() && (view.current_graph_range_anchor(cx).is_none() || !view.git_graph_range_anchor.as_ref().is_some_and(|anchor|history.commits.iter().any(|row|row.oid==anchor.oid))) {
-                            view.git_graph_range_anchor=None;
+                        if view.git_graph_range_anchor.is_some()
+                            && (view.current_graph_range_anchor(cx).is_none()
+                                || !view.git_graph_range_anchor.as_ref().is_some_and(|anchor| {
+                                    history.commits.iter().any(|row| row.oid == anchor.oid)
+                                }))
+                        {
+                            view.git_graph_range_anchor = None;
                         }
-                        if view.git_history_options.active_scoped_favorites().is_some_and(|scope|history.repository_relative_root.as_ref()!=Some(&scope.relative_root)){
-                            view.git_history_options.scoped_favorites=None;
+                        if view
+                            .git_history_options
+                            .active_scoped_favorites()
+                            .is_some_and(|scope| {
+                                history.repository_relative_root.as_ref()
+                                    != Some(&scope.relative_root)
+                            })
+                        {
+                            view.git_history_options.scoped_favorites = None;
                         }
-                        let same_repository=history.repository_relative_root.is_some() && view.git_history.as_ref()
-                            .is_some_and(|previous|previous.repository_relative_root==history.repository_relative_root);
+                        let same_repository = history.repository_relative_root.is_some()
+                            && view.git_history.as_ref().is_some_and(|previous| {
+                                previous.repository_relative_root
+                                    == history.repository_relative_root
+                            });
                         if same_repository {
-                            let filter=view.git_graph_search_input.read(cx).query().to_owned();
-                            view.restore_git_graph_reading_position(&mut cache,&history,&filter);
+                            let filter = view.git_graph_search_input.read(cx).query().to_owned();
+                            view.restore_git_graph_reading_position(&mut cache, &history, &filter);
                         }
                         view.git_history = Some(Arc::new(history));
                         view.git_graph_render_cache = Some(cache);
                         view.git_history_error = None;
-                        applied = view.git_history_open && (mcp_command.is_none()
-                            || (view.git_history_tab_open && view.mcp_git_history_instance.current().is_some()
-                                && view.mixed_panes.active_in(view.mixed_panes.focused_pane()) == Some(&WorkbenchTabIdentity::GitHistory)));
+                        applied = view.git_history_open
+                            && (mcp_command.is_none()
+                                || (view.git_history_tab_open
+                                    && view.mcp_git_history_instance.current().is_some()
+                                    && view
+                                        .mixed_panes
+                                        .active_in(view.mixed_panes.focused_pane())
+                                        == Some(&WorkbenchTabIdentity::GitHistory)));
                     }
                     Err(error) => {
-                        view.git_graph_range_anchor=None;
+                        view.git_graph_range_anchor = None;
                         view.git_history = None;
                         view.git_ref_lookup.get_mut().take();
                         view.git_graph_render_cache = None;
@@ -3418,9 +3758,9 @@ impl Workbench {
             cx.notify();
             return;
         };
-        let anchor=self.current_graph_range_anchor(cx).cloned();
+        let anchor = self.current_graph_range_anchor(cx).cloned();
         self.git_history_options.max_commits = next;
-        self.load_git_history_with_page_anchor(None,anchor,cx);
+        self.load_git_history_with_page_anchor(None, anchor, cx);
     }
 
     fn search_all_git_history(&mut self, cx: &mut Context<Self>) {
@@ -3510,7 +3850,12 @@ impl Workbench {
 
     /// Show one file or folder in the Git Graph tab. Opening the graph
     /// normally removes the filter again.
-    fn open_scoped_git_history(&mut self, file_path: Option<String>, git_diff_root: Option<String>, cx: &mut Context<Self>) {
+    fn open_scoped_git_history(
+        &mut self,
+        file_path: Option<String>,
+        git_diff_root: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let options = &mut self.git_history_options;
         options.file_path = file_path;
         options.git_diff_root = git_diff_root;
@@ -3600,9 +3945,23 @@ impl Workbench {
         }
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        let scope = if center { self.git_history_options.git_diff_root.clone() } else { self.git_scope() };
-        let intent = ComparisonIntent::Branch { selected: selected.clone(), direction, center };
-        if self.git_comparison_discovery.contains(generation, self.git_diff_request, &root, scope.as_deref(), &intent) {
+        let scope = if center {
+            self.git_history_options.git_diff_root.clone()
+        } else {
+            self.git_scope()
+        };
+        let intent = ComparisonIntent::Branch {
+            selected: selected.clone(),
+            direction,
+            center,
+        };
+        if self.git_comparison_discovery.contains(
+            generation,
+            self.git_diff_request,
+            &root,
+            scope.as_deref(),
+            &intent,
+        ) {
             return;
         }
         self.advance_git_diff_request();
@@ -3614,11 +3973,15 @@ impl Workbench {
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
         self.git_graph_compare_scope = scope.clone();
-        self.git_graph_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-        self.git_sidebar_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.git_graph_compare_files_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.git_sidebar_compare_files_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_diff = None;
         self.git_diff_loading = true;
-        if center { self.git_history_open = true; }
+        if center {
+            self.git_history_open = true;
+        }
         self.model.set_status(format!(
             "Comparing HEAD and {selected} (read-only); see {}",
             if center {
@@ -3627,7 +3990,10 @@ impl Workbench {
                 "Source Control"
             }
         ));
-        if center { self.git_graph_selected_commit = None; self.git_graph_range_anchor = None; }
+        if center {
+            self.git_graph_selected_commit = None;
+            self.git_graph_range_anchor = None;
+        }
         let request = DiscoveryRequest::new(generation, ticket, root, scope, intent);
         if let Some(request) = self.git_comparison_discovery.enqueue(request) {
             self.start_git_comparison_discovery(request, cx);
@@ -3637,18 +4003,27 @@ impl Workbench {
 
     /// Install a complete immutable file inventory only for the active
     /// selection. Releasing the slot never releases a newer worker.
-    fn start_git_comparison_discovery(&mut self, request: DiscoveryRequest, cx: &mut Context<Self>) {
+    fn start_git_comparison_discovery(
+        &mut self,
+        request: DiscoveryRequest,
+        cx: &mut Context<Self>,
+    ) {
         let task = request.clone();
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move { task.load() }).await;
             view.update(cx, |view, cx| {
-                if !view.git_comparison_discovery.finish(&request) { return; }
+                if !view.git_comparison_discovery.finish(&request) {
+                    return;
+                }
                 let center = request.intent.center();
                 if !request.cancelled()
                     && view.workspace_generation == request.generation
                     && view.git_diff_request == request.ticket
                     && view.git_graph_compare_center == center
-                    && (!center || (view.git_history_tab_open && view.git_graph_compare_scope == view.git_history_options.git_diff_root))
+                    && (!center
+                        || (view.git_history_tab_open
+                            && view.git_graph_compare_scope
+                                == view.git_history_options.git_diff_root))
                 {
                     view.git_branch_compare_loading = false;
                     view.git_diff_loading = false;
@@ -3658,7 +4033,11 @@ impl Workbench {
                                 view.model.set_status(format!(
                                     "Compared HEAD with {selected}: {} file(s) - {}",
                                     comparison.files.len(),
-                                    if center { "Git Graph" } else { "Source Control" },
+                                    if center {
+                                        "Git Graph"
+                                    } else {
+                                        "Source Control"
+                                    },
                                 ));
                             }
                             let preview_first = center && !comparison.files.is_empty();
@@ -3672,7 +4051,9 @@ impl Workbench {
                         Err(error) => {
                             let label = match &request.intent {
                                 ComparisonIntent::Commit(_) => "Git commit comparison",
-                                ComparisonIntent::CommitRange{..} => "Git commit range comparison",
+                                ComparisonIntent::CommitRange { .. } => {
+                                    "Git commit range comparison"
+                                }
                                 ComparisonIntent::Branch { .. } => "Branch comparison",
                             };
                             let message = format!("{label} refused: {error}");
@@ -3686,10 +4067,11 @@ impl Workbench {
                     view.start_git_comparison_discovery(next, cx);
                 }
                 cx.notify();
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
-
 
     /// Open the exact merge-base file in an immutable Git Original tab.
     /// A changed comparison or Workspace cannot install an obsolete result.
@@ -3700,7 +4082,9 @@ impl Workbench {
             cx.notify();
             return;
         };
-        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
+        let Some(root) = self.git_branch_comparison_root.clone() else {
+            return;
+        };
         let generation = self.workspace_generation;
         self.git_original_request = self.git_original_request.wrapping_add(1);
         let request = self.git_original_request;
@@ -3747,7 +4131,9 @@ impl Workbench {
 
     fn preview_git_compared_all(&mut self, cx: &mut Context<Self>) {
         use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
-        let Some(snapshot) = self.git_branch_comparison.clone() else { return; };
+        let Some(snapshot) = self.git_branch_comparison.clone() else {
+            return;
+        };
         let generation = self.workspace_generation;
         if snapshot.files.is_empty()
             || !self.comparison_snapshot_is_current(generation, &snapshot, true)
@@ -3756,7 +4142,10 @@ impl Workbench {
         }
         if self.git_graph_compare_all
             && (self.git_graph_preview_queue.contains_all(
-                generation, self.git_diff_request, &snapshot, true,
+                generation,
+                self.git_diff_request,
+                &snapshot,
+                true,
             ) || (!self.git_diff_loading && self.git_diff.is_some()))
         {
             return;
@@ -3775,7 +4164,9 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
+        let Some(root) = self.git_branch_comparison_root.clone() else {
+            return;
+        };
         let request = CommittedPreviewRequest::new_all(generation, ticket, root, snapshot, true);
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
@@ -3785,7 +4176,9 @@ impl Workbench {
 
     fn preview_git_compared_file(&mut self, index: usize, original: bool, cx: &mut Context<Self>) {
         use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
-        let Some(snapshot) = self.git_branch_comparison.clone() else { return; };
+        let Some(snapshot) = self.git_branch_comparison.clone() else {
+            return;
+        };
         let center = self.git_graph_compare_center;
         let generation = self.workspace_generation;
         if !self.compared_file_snapshot_is_current(generation, &snapshot, center, index) {
@@ -3793,7 +4186,12 @@ impl Workbench {
         }
         if !self.git_graph_compare_all
             && self.git_graph_preview_queue.contains(
-                generation, self.git_diff_request, &snapshot, index, center, original,
+                generation,
+                self.git_diff_request,
+                &snapshot,
+                index,
+                center,
+                original,
             )
         {
             return;
@@ -3806,7 +4204,10 @@ impl Workbench {
         self.reset_center_branch_viewport();
         if center && !original {
             self.git_graph_preview_cache.bind(generation, &snapshot);
-            if let Some(preview) = self.git_graph_preview_cache.get(generation, &snapshot, index) {
+            if let Some(preview) = self
+                .git_graph_preview_cache
+                .get(generation, &snapshot, index)
+            {
                 self.git_diff_loading = false;
                 self.git_diff = Some(preview.text.clone());
                 self.git_graph_compare_patch = preview.patch.clone();
@@ -3815,10 +4216,13 @@ impl Workbench {
                 return;
             }
         }
-        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
+        let Some(root) = self.git_branch_comparison_root.clone() else {
+            return;
+        };
         let request = CommittedPreviewRequest::new(
             generation, ticket, root, snapshot, index, center, original,
-        ).with_full(self.git_graph_compare_full);
+        )
+        .with_full(self.git_graph_compare_full);
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
         }
@@ -3829,23 +4233,33 @@ impl Workbench {
     /// adding the full-file projection. The already visible patch remains live.
     fn ensure_graph_full_preview(&mut self, cx: &mut Context<Self>) {
         use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
-        if !self.git_graph_compare_full || self.git_diff_loading
-            || !self.git_graph_compare_patch.full_deferred() {
+        if !self.git_graph_compare_full
+            || self.git_diff_loading
+            || !self.git_graph_compare_patch.full_deferred()
+        {
             return;
         }
         let (Some(snapshot), Some(index)) = (
-            self.git_branch_comparison.clone(), self.git_graph_compare_selected,
-        ) else { return; };
+            self.git_branch_comparison.clone(),
+            self.git_graph_compare_selected,
+        ) else {
+            return;
+        };
         let generation = self.workspace_generation;
         let ticket = self.git_diff_request;
         if !self.compared_file_snapshot_is_current(generation, &snapshot, true, index)
-            || self.git_graph_preview_queue.contains(generation, ticket, &snapshot, index, true, false) {
+            || self
+                .git_graph_preview_queue
+                .contains(generation, ticket, &snapshot, index, true, false)
+        {
             return;
         }
-        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
-        let request = CommittedPreviewRequest::new(
-            generation, ticket, root, snapshot, index, true, false,
-        ).with_full(true);
+        let Some(root) = self.git_branch_comparison_root.clone() else {
+            return;
+        };
+        let request =
+            CommittedPreviewRequest::new(generation, ticket, root, snapshot, index, true, false)
+                .with_full(true);
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
         }
@@ -3855,17 +4269,28 @@ impl Workbench {
     /// Page navigation keeps the same file ticket and the visible old page
     /// until the new page has been verified. The worker owns all Git reads.
     fn request_graph_full_page(
-        &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
-        generation: u64, ticket: u64, cx: &mut Context<Self>,
+        &mut self,
+        page: usize,
+        expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
+        generation: u64,
+        ticket: u64,
+        cx: &mut Context<Self>,
     ) {
         self.request_graph_page(page, expected, generation, ticket, false, None, cx);
     }
 
     fn request_graph_search_page(
-        &mut self, page: Option<usize>, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
-        generation: u64, ticket: u64, cx: &mut Context<Self>,
+        &mut self,
+        page: Option<usize>,
+        expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
+        generation: u64,
+        ticket: u64,
+        cx: &mut Context<Self>,
     ) {
-        if self.git_graph_preview_queue.cancel_search_page_except(ticket, page) {
+        if self
+            .git_graph_preview_queue
+            .cancel_search_page_except(ticket, page)
+        {
             cx.notify();
         }
         if let Some(page) = page {
@@ -3874,30 +4299,53 @@ impl Workbench {
     }
 
     fn request_graph_page(
-        &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
-        generation: u64, ticket: u64, search: bool, change: Option<usize>, cx: &mut Context<Self>,
+        &mut self,
+        page: usize,
+        expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
+        generation: u64,
+        ticket: u64,
+        search: bool,
+        change: Option<usize>,
+        cx: &mut Context<Self>,
     ) {
         use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
-        if self.workspace_generation != generation || self.git_diff_request != ticket
-            || !self.git_graph_compare_full || self.git_diff_loading
+        if self.workspace_generation != generation
+            || self.git_diff_request != ticket
+            || !self.git_graph_compare_full
+            || self.git_diff_loading
             || !Arc::ptr_eq(&self.git_graph_compare_patch, expected)
-            || expected.full_page.is_none_or(|info| page == info.page || page >= info.page_count())
+            || expected
+                .full_page
+                .is_none_or(|info| page == info.page || page >= info.page_count())
         {
             return;
         }
-        let (Some(snapshot), Some(index)) = (self.git_branch_comparison.clone(), self.git_graph_compare_selected)
-            else { return; };
+        let (Some(snapshot), Some(index)) = (
+            self.git_branch_comparison.clone(),
+            self.git_graph_compare_selected,
+        ) else {
+            return;
+        };
         if !self.compared_file_snapshot_is_current(generation, &snapshot, true, index)
-            || self.git_graph_preview_queue.contains(generation, ticket, &snapshot, index, true, false) {
+            || self
+                .git_graph_preview_queue
+                .contains(generation, ticket, &snapshot, index, true, false)
+        {
             return;
         }
-        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
-        let request = CommittedPreviewRequest::new(
-            generation, ticket, root, snapshot, index, true, false,
-        ).with_page(page);
-        let request = if search { request.for_search_page() } else if let Some(change) = change {
+        let Some(root) = self.git_branch_comparison_root.clone() else {
+            return;
+        };
+        let request =
+            CommittedPreviewRequest::new(generation, ticket, root, snapshot, index, true, false)
+                .with_page(page);
+        let request = if search {
+            request.for_search_page()
+        } else if let Some(change) = change {
             request.for_change_page(change)
-        } else { request };
+        } else {
+            request
+        };
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
         }
@@ -3909,46 +4357,67 @@ impl Workbench {
         request: alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
         cx: &mut Context<Self>,
     ) {
-        let base = if !request.all_files && request.full && !self.git_diff_loading
+        let base = if !request.all_files
+            && request.full
+            && !self.git_diff_loading
             && self.git_diff_request == request.ticket
             && !self.git_graph_compare_all
             && self.git_graph_compare_selected == Some(request.index)
             && self.compared_file_snapshot_is_current(
-                request.generation, &request.snapshot, true, request.index,
+                request.generation,
+                &request.snapshot,
+                true,
+                request.index,
             )
             && (self.git_graph_compare_patch.full_deferred() || request.page.is_some())
         {
-            self.git_diff.clone().map(|text| (text, self.git_graph_compare_patch.clone()))
+            self.git_diff
+                .clone()
+                .map(|text| (text, self.git_graph_compare_patch.clone()))
         } else {
             None
         };
         let upgrading = base.is_some();
         let worker = request.clone();
         cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                native_git_graph_compare_ui::CachedGraphPreview::load(&worker, base)
-            }).await;
+            let result = cx
+                .background_spawn(async move {
+                    native_git_graph_compare_ui::CachedGraphPreview::load(&worker, base)
+                })
+                .await;
             view.update(cx, |view, cx| {
                 // Always acknowledge the worker's exit, even when its UI
                 // ticket has expired; the execution slot belongs to it.
                 if !view.git_graph_preview_queue.finish(&request) {
                     return;
                 }
-                let search_page_current = !request.is_search_page() || (view.git_graph_compare_full
-                    && view.git_compare_find.get(&native_git_compare_viewport::CompareViewportOwner::Graph(request.ticket))
-                        .is_some_and(|find| find.wants_page(request.page, cx)));
+                let search_page_current = !request.is_search_page()
+                    || (view.git_graph_compare_full
+                        && view
+                            .git_compare_find
+                            .get(&native_git_compare_viewport::CompareViewportOwner::Graph(
+                                request.ticket,
+                            ))
+                            .is_some_and(|find| find.wants_page(request.page, cx)));
                 let target_current = if request.all_files {
                     view.git_graph_compare_all
                         && view.comparison_snapshot_is_current(
-                            request.generation, &request.snapshot, request.center,
+                            request.generation,
+                            &request.snapshot,
+                            request.center,
                         )
                 } else {
                     !view.git_graph_compare_all
                         && view.compared_file_snapshot_is_current(
-                            request.generation, &request.snapshot, request.center, request.index,
+                            request.generation,
+                            &request.snapshot,
+                            request.center,
+                            request.index,
                         )
                 };
-                if !request.cancelled() && search_page_current && view.git_diff_request == request.ticket
+                if !request.cancelled()
+                    && search_page_current
+                    && view.git_diff_request == request.ticket
                     && target_current
                 {
                     view.git_diff_loading = false;
@@ -3958,15 +4427,20 @@ impl Workbench {
                             if request.center {
                                 if request.all_files {
                                     view.git_graph_preview_cache.insert_all(
-                                        request.generation, &request.snapshot, preview.clone(),
+                                        request.generation,
+                                        &request.snapshot,
+                                        preview.clone(),
                                     );
                                     view.git_graph_compare_all = true;
                                     view.git_graph_compare_selected = None;
                                 } else {
                                     if !request.original {
                                         view.git_graph_preview_cache.insert(
-                                            request.generation, &request.snapshot, request.index,
-                                            preview.clone(), preview.retained_bytes,
+                                            request.generation,
+                                            &request.snapshot,
+                                            request.index,
+                                            preview.clone(),
+                                            preview.retained_bytes,
                                         );
                                     }
                                     view.git_graph_compare_all = false;
@@ -3975,8 +4449,16 @@ impl Workbench {
                                 if request.page.is_some() {
                                     // The key identifies a layout, not a page. Never
                                     // reuse a viewport's old rows or search index.
-                                    let owner = native_git_compare_viewport::CompareViewportOwner::Graph(request.ticket);
-                                    view.restore_compare_page(owner, request.change_ordinal, &preview.patch, view.git_graph_compare_split);
+                                    let owner =
+                                        native_git_compare_viewport::CompareViewportOwner::Graph(
+                                            request.ticket,
+                                        );
+                                    view.restore_compare_page(
+                                        owner,
+                                        request.change_ordinal,
+                                        &preview.patch,
+                                        view.git_graph_compare_split,
+                                    );
                                 }
                                 view.git_graph_compare_patch = preview.patch.clone();
                                 if !upgrading {
@@ -3989,7 +4471,11 @@ impl Workbench {
                             let message = format!("Git comparison file preview refused: {error}");
                             if upgrading {
                                 if request.is_search_page() {
-                                    if let Some(find) = view.git_compare_find.get(&native_git_compare_viewport::CompareViewportOwner::Graph(request.ticket)) {
+                                    if let Some(find) = view.git_compare_find.get(
+                                        &native_git_compare_viewport::CompareViewportOwner::Graph(
+                                            request.ticket,
+                                        ),
+                                    ) {
                                         find.reject_page(request.page, cx);
                                     }
                                 }
@@ -4001,7 +4487,9 @@ impl Workbench {
                                 view.git_diff = Some(message.clone());
                                 if request.center {
                                     view.git_graph_compare_patch = Arc::new(
-                                        native_git_graph_compare_ui::CenterBranchPatch::parse(&message),
+                                        native_git_graph_compare_ui::CenterBranchPatch::parse(
+                                            &message,
+                                        ),
                                     );
                                     view.git_graph_compare_scroll
                                         .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
@@ -4018,12 +4506,17 @@ impl Workbench {
                     let next_current = if next.all_files {
                         view.git_graph_compare_all
                             && view.comparison_snapshot_is_current(
-                                next.generation, &next.snapshot, next.center,
+                                next.generation,
+                                &next.snapshot,
+                                next.center,
                             )
                     } else {
                         !view.git_graph_compare_all
                             && view.compared_file_snapshot_is_current(
-                                next.generation, &next.snapshot, next.center, next.index,
+                                next.generation,
+                                &next.snapshot,
+                                next.center,
+                                next.index,
                             )
                     };
                     if view.git_diff_request == next.ticket && next_current {
@@ -4032,10 +4525,11 @@ impl Workbench {
                         view.git_graph_preview_queue.finish(&next);
                     }
                 }
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
-
 
     /// Explicit commit preview uses the same scoped immutable file navigator
     /// from both central history and the sidebar context menu.
@@ -4046,14 +4540,25 @@ impl Workbench {
             self.open_center_git_graph(cx);
         }
         let intent = ComparisonIntent::Commit(oid.clone());
-        self.preview_git_graph_selection(oid,intent,cx);
+        self.preview_git_graph_selection(oid, intent, cx);
     }
 
-    fn preview_git_graph_selection(&mut self, oid:String,intent:ComparisonIntent,cx:&mut Context<Self>) {
+    fn preview_git_graph_selection(
+        &mut self,
+        oid: String,
+        intent: ComparisonIntent,
+        cx: &mut Context<Self>,
+    ) {
         let root = self.model.root().to_path_buf();
         let scope = self.git_history_options.git_diff_root.clone();
         let generation = self.workspace_generation;
-        if self.git_comparison_discovery.contains(generation, self.git_diff_request, &root, scope.as_deref(), &intent) {
+        if self.git_comparison_discovery.contains(
+            generation,
+            self.git_diff_request,
+            &root,
+            scope.as_deref(),
+            &intent,
+        ) {
             return;
         }
         self.git_graph_selected_commit = Some(oid);
@@ -4066,7 +4571,8 @@ impl Workbench {
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
         self.git_graph_compare_scope = scope.clone();
-        self.git_graph_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.git_graph_compare_files_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_diff = None;
         self.git_diff_loading = true;
         let request = DiscoveryRequest::new(generation, ticket, root, scope, intent);
@@ -4075,7 +4581,6 @@ impl Workbench {
         }
         cx.notify();
     }
-
 
     /// Match Classic's Source Control action menu without bypassing the
     /// Native Git writer, snapshot bounds, or existing two-click confirmation.
@@ -4098,15 +4603,22 @@ impl Workbench {
             }
         }
         if self.git_loading || self.git_action_busy {
-            self.git_action_status = "Finish refreshing or running Git before another action".into();
+            self.git_action_status =
+                "Finish refreshing or running Git before another action".into();
             cx.notify();
             return;
         }
-        if !self.git_metadata_queue.ready() && matches!(action,
-            GitSourceControlMenuAction::CommitPush | GitSourceControlMenuAction::CommitSync |
-            GitSourceControlMenuAction::Pull | GitSourceControlMenuAction::Push |
-            GitSourceControlMenuAction::Sync | GitSourceControlMenuAction::PublishBranch |
-            GitSourceControlMenuAction::StashApply)
+        if !self.git_metadata_queue.ready()
+            && matches!(
+                action,
+                GitSourceControlMenuAction::CommitPush
+                    | GitSourceControlMenuAction::CommitSync
+                    | GitSourceControlMenuAction::Pull
+                    | GitSourceControlMenuAction::Push
+                    | GitSourceControlMenuAction::Sync
+                    | GitSourceControlMenuAction::PublishBranch
+                    | GitSourceControlMenuAction::StashApply
+            )
         {
             self.git_action_status = "Refresh Git metadata before this action".into();
             cx.notify();
@@ -4128,7 +4640,10 @@ impl Workbench {
                     .unwrap_or_default();
                 let has_conflicts = rows.iter().any(|row| row.area == GitChangeArea::Conflicts);
                 let has_staged = rows.iter().any(|row| row.area == GitChangeArea::Staged);
-                if action == GitSourceControlMenuAction::Commit && merge_in_progress && !has_conflicts {
+                if action == GitSourceControlMenuAction::Commit
+                    && merge_in_progress
+                    && !has_conflicts
+                {
                     self.complete_merge_from_source_control(cx);
                 } else if message.is_empty() || !has_staged || has_conflicts {
                     self.git_action_status =
@@ -4158,8 +4673,7 @@ impl Workbench {
                     self.prepare_staged_ai_prompt(cx);
                 }
             }
-            GitSourceControlMenuAction::StageAll
-            | GitSourceControlMenuAction::UnstageAll => {
+            GitSourceControlMenuAction::StageAll | GitSourceControlMenuAction::UnstageAll => {
                 let paths = self
                     .git_snapshot
                     .as_ref()
@@ -4186,9 +4700,12 @@ impl Workbench {
                 }
             }
             GitSourceControlMenuAction::DiscardAll => {
-                let Some(snapshot) = &self.git_snapshot else { return; };
+                let Some(snapshot) = &self.git_snapshot else {
+                    return;
+                };
                 if snapshot.truncated {
-                    self.git_action_status = "Git status is limited; act on individual files instead".into();
+                    self.git_action_status =
+                        "Git status is limited; act on individual files instead".into();
                     cx.notify();
                     return;
                 }
@@ -4218,17 +4735,20 @@ impl Workbench {
                     .filter(|name| matches!(*name, "zed" | "vscode"))
                     .map(str::to_owned)
                 else {
-                    self.git_action_status = "Configure an external editor in Settings first".into();
+                    self.git_action_status =
+                        "Configure an external editor in Settings first".into();
                     cx.notify();
                     return;
                 };
                 let Some(snapshot) = &self.git_snapshot else {
-                    self.git_action_status = "Refresh Source Control before opening changed files".into();
+                    self.git_action_status =
+                        "Refresh Source Control before opening changed files".into();
                     cx.notify();
                     return;
                 };
                 if snapshot.truncated {
-                    self.git_action_status = "Git status is limited; open files individually".into();
+                    self.git_action_status =
+                        "Git status is limited; open files individually".into();
                     cx.notify();
                     return;
                 }
@@ -4288,7 +4808,10 @@ impl Workbench {
                     cx.notify();
                     return;
                 }
-                let paths = alera_gpui_desktop::git_sidebar_layout::change_actions(&snapshot.visible_rows("")).stage;
+                let paths = alera_gpui_desktop::git_sidebar_layout::change_actions(
+                    &snapshot.visible_rows(""),
+                )
+                .stage;
                 if !paths.is_empty() {
                     self.run_git_action(GitUiAction::StageMany(paths), cx);
                 }
@@ -4306,7 +4829,13 @@ impl Workbench {
             Some(GitPrimaryAction::Sync) => {
                 self.run_git_action(GitUiAction::Sync, cx);
             }
-            None if self.git_snapshot.is_some() && !self.git_metadata_queue.ready() && !self.git_loading && !self.git_action_busy => self.refresh_git(cx),
+            None if self.git_snapshot.is_some()
+                && !self.git_metadata_queue.ready()
+                && !self.git_loading
+                && !self.git_action_busy =>
+            {
+                self.refresh_git(cx)
+            }
             None => {}
         }
     }
@@ -4319,10 +4848,16 @@ impl Workbench {
         }
         // Remote operations require current tracking metadata. The native
         // writer still revalidates every mutation against the live repository.
-        if !self.git_metadata_queue.ready() && matches!(&action,
-            GitUiAction::CommitPush(_) | GitUiAction::CommitSync(_) |
-            GitUiAction::Pull | GitUiAction::PushUpstream |
-            GitUiAction::Sync | GitUiAction::PublishBranch)
+        if !self.git_metadata_queue.ready()
+            && matches!(
+                &action,
+                GitUiAction::CommitPush(_)
+                    | GitUiAction::CommitSync(_)
+                    | GitUiAction::Pull
+                    | GitUiAction::PushUpstream
+                    | GitUiAction::Sync
+                    | GitUiAction::PublishBranch
+            )
         {
             self.git_action_status = "Refresh Git metadata before this action".into();
             cx.notify();
@@ -4331,10 +4866,11 @@ impl Workbench {
         // Classic routing: when another worktree already owns this branch,
         // opening that workspace replaces checkout in the current worktree.
         if let GitUiAction::SwitchBranch(branch) = &action {
-            if self.git_scope().is_none() && self
-                .worktrees
-                .iter()
-                .any(|entry| entry.branch.as_deref() == Some(branch))
+            if self.git_scope().is_none()
+                && self
+                    .worktrees
+                    .iter()
+                    .any(|entry| entry.branch.as_deref() == Some(branch))
             {
                 self.open_graph_branch_worktree(branch, cx);
                 return;
@@ -4344,17 +4880,37 @@ impl Workbench {
         let index_only = action.is_index_only();
         let worktree_independent = action.is_worktree_independent();
         let deleted_graph_ref = action.deleted_graph_ref();
-        let renamed_graph_ref = match &action { GitUiAction::Graph { operation: alera_gpui_desktop::git_actions::GraphOperation::RenameBranch { from, to }, .. } => Some((format!("refs/heads/{from}"), to.clone())), GitUiAction::GraphNamed { source, operation: GitGraphNamedOperation::Rename { .. }, name, .. } => source.reference.as_ref().map(|(reference,_)|(reference.clone(),name.clone())), _ => None };
+        let renamed_graph_ref = match &action {
+            GitUiAction::Graph {
+                operation:
+                    alera_gpui_desktop::git_actions::GraphOperation::RenameBranch { from, to },
+                ..
+            } => Some((format!("refs/heads/{from}"), to.clone())),
+            GitUiAction::GraphNamed {
+                source,
+                operation: GitGraphNamedOperation::Rename { .. },
+                name,
+                ..
+            } => source
+                .reference
+                .as_ref()
+                .map(|(reference, _)| (reference.clone(), name.clone())),
+            _ => None,
+        };
         if renamed_graph_ref.is_some() && self.git_favorites_busy {
-            self.git_action_status = "Wait for the current favorites synchronization before renaming".into();
-            cx.notify();return;
+            self.git_action_status =
+                "Wait for the current favorites synchronization before renaming".into();
+            cx.notify();
+            return;
         }
         let renamed_files = match (&action, &self.git_snapshot) {
             (GitUiAction::StageMany(paths) | GitUiAction::UnstageMany(paths), Some(snapshot)) => {
                 let unstage = matches!(&action, GitUiAction::UnstageMany(_));
                 let rows = snapshot.visible_rows("");
                 alera_gpui_desktop::git_sidebar_layout::renamed_files_in(
-                    rows.iter().filter(|row| row.area.can_unstage() == unstage), paths)
+                    rows.iter().filter(|row| row.area.can_unstage() == unstage),
+                    paths,
+                )
             }
             _ => 0,
         };
@@ -4363,7 +4919,11 @@ impl Workbench {
             | GitUiAction::CommitPush(message)
             | GitUiAction::CommitSync(message) => Some(message.clone()),
             GitUiAction::Amend(preview) => Some(preview.replacement_message.clone()),
-            GitUiAction::GraphWorking(plan,message) if plan.operation==GitGraphWorkingOperation::Commit => Some(message.clone()),
+            GitUiAction::GraphWorking(plan, message)
+                if plan.operation == GitGraphWorkingOperation::Commit =>
+            {
+                Some(message.clone())
+            }
             _ => None,
         };
         if unsaved_editors && !worktree_independent {
@@ -4374,13 +4934,17 @@ impl Workbench {
         let graph_action = matches!(action, GitUiAction::Graph { .. });
         // Favorites and the conflict resolver belong to the selected repository.
         let foreign_repository = match &action {
-            GitUiAction::Graph { repository, .. } | GitUiAction::GraphNamed { repository, .. }
+            GitUiAction::Graph { repository, .. }
+            | GitUiAction::GraphNamed { repository, .. }
             | GitUiAction::ApplyGraphCommit { repository, .. } => *repository != self.git_scope(),
             _ => false,
         };
         let graph_base = match &action {
-            GitUiAction::Graph { repository, .. } | GitUiAction::GraphNamed { repository, .. }
-            | GitUiAction::ApplyGraphCommit { repository, .. } => self.graph_repository_base(repository.as_deref()).to_path_buf(),
+            GitUiAction::Graph { repository, .. }
+            | GitUiAction::GraphNamed { repository, .. }
+            | GitUiAction::ApplyGraphCommit { repository, .. } => self
+                .graph_repository_base(repository.as_deref())
+                .to_path_buf(),
             _ => self.model.root().to_path_buf(),
         };
         let favorites_scope = self.git_scope();
@@ -4399,14 +4963,27 @@ impl Workbench {
         self.git_metadata_queue.invalidate();
         self.git_metadata_error = None;
         self.git_action_busy = true;
-        let favorite_migration = renamed_graph_ref.as_ref().filter(|_| !foreign_repository && favorites_scope.is_none()).map(|(reference,name)| {
-            self.git_favorites_busy=true;
-            self.git_favorites_request=self.git_favorites_request.wrapping_add(1);
-            self.git_favorites_last_refresh=Instant::now();
-            (reference.strip_prefix("refs/heads/").unwrap_or(reference).to_owned(),name.clone(),
-                self.runtime_bridge.clone(),self.session_store.clone(),self.git_favorites_request)
-        });
-        let favorite_ticket=favorite_migration.as_ref().map(|(_,_,_,_,ticket)|*ticket);
+        let favorite_migration = renamed_graph_ref
+            .as_ref()
+            .filter(|_| !foreign_repository && favorites_scope.is_none())
+            .map(|(reference, name)| {
+                self.git_favorites_busy = true;
+                self.git_favorites_request = self.git_favorites_request.wrapping_add(1);
+                self.git_favorites_last_refresh = Instant::now();
+                (
+                    reference
+                        .strip_prefix("refs/heads/")
+                        .unwrap_or(reference)
+                        .to_owned(),
+                    name.clone(),
+                    self.runtime_bridge.clone(),
+                    self.session_store.clone(),
+                    self.git_favorites_request,
+                )
+            });
+        let favorite_ticket = favorite_migration
+            .as_ref()
+            .map(|(_, _, _, _, ticket)| *ticket);
         self.git_branch_comparison = None;
         self.git_graph_compare_all = false;
         self.git_graph_compare_selected = None;
@@ -4696,11 +5273,14 @@ impl Workbench {
         self.git_action_status =
             "Preparing read-only staged AI prompt using shared Rust Core...".into();
         cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                prepare_staged_commit_prompt(&root, "").map_err(|error| error.to_string())
-            }).await;
+            let result = cx
+                .background_spawn(async move {
+                    prepare_staged_commit_prompt(&root, "").map_err(|error| error.to_string())
+                })
+                .await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_ai_prompt_request != request {
+                if view.workspace_generation != generation || view.git_ai_prompt_request != request
+                {
                     return;
                 }
                 view.git_ai_prompt_loading = false;
@@ -4723,8 +5303,10 @@ impl Workbench {
                     }
                 }
                 cx.notify();
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -5230,7 +5812,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::References, window, cx);
+        self.run_language_navigation(
+            alera_gpui_desktop::native_language_server::NavigationKind::References,
+            window,
+            cx,
+        );
     }
 
     fn toggle_file_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -5249,9 +5835,14 @@ impl Workbench {
         let input = cx.new(QuickOpenInput::new);
         self.quick_open_selected_index = 0;
         self.quick_open_selection_query.clear();
-        self.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.quick_open_results_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         cx.observe_in(&input, window, |view, observed, window, cx| {
-            if !view.quick_open.as_ref().is_some_and(|current| current.entity_id() == observed.entity_id()) {
+            if !view
+                .quick_open
+                .as_ref()
+                .is_some_and(|current| current.entity_id() == observed.entity_id())
+            {
                 return;
             }
             let query = observed.read(cx).query().to_owned();
@@ -5275,10 +5866,11 @@ impl Workbench {
     /// Shared, bounded asynchronous index for Ctrl+P and Classic Explorer's
     /// persistent fuzzy filter. The render pass never scans the filesystem.
     fn ensure_file_index(&mut self, cx: &mut Context<Self>) {
-        if (self.file_index_dirty || self
-            .file_index
-            .as_ref()
-            .is_none_or(|index| index.root() != self.model.root()))
+        if (self.file_index_dirty
+            || self
+                .file_index
+                .as_ref()
+                .is_none_or(|index| index.root() != self.model.root()))
             && !self.file_index_loading
         {
             let root = self.model.root().to_path_buf();
@@ -5567,12 +6159,14 @@ impl Workbench {
         self.content_collapsed_files.clear();
         self.content_collapsed_dirs.clear();
         self.content_matches = Arc::default();
-        self.content_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.content_results_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
     }
 
     fn clear_reference_search_matches(&mut self) {
         self.references_matches = Arc::default();
-        self.references_results_scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.references_results_scroll
+            .set_offset(gpui::point(px(0.), px(0.)));
     }
 
     fn clear_text_references(&mut self, cx: &mut Context<Self>) {
@@ -5586,7 +6180,11 @@ impl Workbench {
     }
 
     fn refresh_content_search_options(&mut self, cx: &mut Context<Self>) {
-        if self.content_query.as_ref().is_some_and(|input| !input.read(cx).query().is_empty()) {
+        if self
+            .content_query
+            .as_ref()
+            .is_some_and(|input| !input.read(cx).query().is_empty())
+        {
             self.search_project_contents(cx);
         } else {
             cx.notify();
@@ -5608,89 +6206,278 @@ impl Workbench {
             "content-search-virtual",
             rows.len(),
             cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                range.filter_map(|i| {
-                    let row = rows.get(i)?.clone();
-                    let snapshot = Arc::clone(&matches);
-                    let height = px(GROUPED_CONTENT_ROW_HEIGHT);
-                    Some(match row {
-                        ContentDisplayRow::Directory { key, first, count, depth } => {
-                            let hit = matches.get(first)?;
-                            let is_collapsed = collapsed_dirs.contains(&key);
-                            let name = key.1.file_name().map(|part| part.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| hit.branch.clone().unwrap_or_else(|| hit.root.display().to_string()));
-                            let detail = format!("{} · {}", key.1.display(), hit.label());
-                            gpui_kit::component::list::ListItem::new(("content-search-directory", i))
-                                .w_full().min_w_0().h(height).pl(px(4. + 14. * depth.min(12) as f32)).pr_1().py_0()
+                range
+                    .filter_map(|i| {
+                        let row = rows.get(i)?.clone();
+                        let snapshot = Arc::clone(&matches);
+                        let height = px(GROUPED_CONTENT_ROW_HEIGHT);
+                        Some(match row {
+                            ContentDisplayRow::Directory {
+                                key,
+                                first,
+                                count,
+                                depth,
+                            } => {
+                                let hit = matches.get(first)?;
+                                let is_collapsed = collapsed_dirs.contains(&key);
+                                let name = key
+                                    .1
+                                    .file_name()
+                                    .map(|part| part.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| {
+                                        hit.branch
+                                            .clone()
+                                            .unwrap_or_else(|| hit.root.display().to_string())
+                                    });
+                                let detail = format!("{} · {}", key.1.display(), hit.label());
+                                gpui_kit::component::list::ListItem::new((
+                                    "content-search-directory",
+                                    i,
+                                ))
+                                .w_full()
+                                .min_w_0()
+                                .h(height)
+                                .pl(px(4. + 14. * depth.min(12) as f32))
+                                .pr_1()
+                                .py_0()
                                 .accessibility_label(detail.clone())
-                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
-                                .child(div().w_full().min_w_0().flex().items_center().gap_1()
-                                    .child(icon(if is_collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown }, 12., MUTED))
-                                    .child(icon(if is_collapsed { UiIcon::Folder } else { UiIcon::FolderOpen }, 14., MUTED))
-                                    .child(div().flex_1().min_w_0().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(name))
-                                    .child(div().flex_shrink_0().text_xs().text_color(rgb(MUTED)).child(count.to_string())))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(detail.clone())
+                                        .build(window, cx)
+                                })
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(icon(
+                                            if is_collapsed {
+                                                UiIcon::ChevronRight
+                                            } else {
+                                                UiIcon::ChevronDown
+                                            },
+                                            12.,
+                                            MUTED,
+                                        ))
+                                        .child(icon(
+                                            if is_collapsed {
+                                                UiIcon::Folder
+                                            } else {
+                                                UiIcon::FolderOpen
+                                            },
+                                            14.,
+                                            MUTED,
+                                        ))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_xs()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .child(name),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_xs()
+                                                .text_color(rgb(MUTED))
+                                                .child(count.to_string()),
+                                        ),
+                                )
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.workspace_generation != generation || !Arc::ptr_eq(&this.content_matches, &snapshot) || !this.content_view_as_tree { return; }
+                                    if this.workspace_generation != generation
+                                        || !Arc::ptr_eq(&this.content_matches, &snapshot)
+                                        || !this.content_view_as_tree
+                                    {
+                                        return;
+                                    }
                                     if !this.content_collapsed_dirs.remove(&key) {
                                         this.content_collapsed_dirs.insert(key.clone());
                                     }
                                     cx.notify();
-                                })).into_any_element()
-                        }
-                        ContentDisplayRow::File { first, count, depth } => {
-                            let hit = matches.get(first)?;
-                            let key = content_file_key(hit);
-                            let is_collapsed = collapsed.contains(&key);
-                            let name = hit.hit.path.file_name()
-                                .map(|part| part.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| hit.hit.path.display().to_string());
-                            let parent = hit.hit.path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-                            let detail = format!("{} · {}", hit.hit.path.display(), hit.label());
-                            let subtitle = if tree { String::new() } else if all_worktrees {
-                                format!("{} · {}", hit.branch.as_deref().unwrap_or("worktree"), parent)
-                            } else { parent };
-                            gpui_kit::component::list::ListItem::new(("content-search-file", first))
-                                .w_full().min_w_0().h(height).pl(px(4. + 14. * depth.min(12) as f32)).pr_1().py_0()
+                                }))
+                                .into_any_element()
+                            }
+                            ContentDisplayRow::File {
+                                first,
+                                count,
+                                depth,
+                            } => {
+                                let hit = matches.get(first)?;
+                                let key = content_file_key(hit);
+                                let is_collapsed = collapsed.contains(&key);
+                                let name = hit
+                                    .hit
+                                    .path
+                                    .file_name()
+                                    .map(|part| part.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| hit.hit.path.display().to_string());
+                                let parent = hit
+                                    .hit
+                                    .path
+                                    .parent()
+                                    .map(|p| p.display().to_string())
+                                    .unwrap_or_default();
+                                let detail =
+                                    format!("{} · {}", hit.hit.path.display(), hit.label());
+                                let subtitle = if tree {
+                                    String::new()
+                                } else if all_worktrees {
+                                    format!(
+                                        "{} · {}",
+                                        hit.branch.as_deref().unwrap_or("worktree"),
+                                        parent
+                                    )
+                                } else {
+                                    parent
+                                };
+                                gpui_kit::component::list::ListItem::new((
+                                    "content-search-file",
+                                    first,
+                                ))
+                                .w_full()
+                                .min_w_0()
+                                .h(height)
+                                .pl(px(4. + 14. * depth.min(12) as f32))
+                                .pr_1()
+                                .py_0()
                                 .accessibility_label(detail.clone())
-                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
-                                .child(div().w_full().min_w_0().flex().items_center().gap_1()
-                                    .child(icon(if is_collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown }, 12., MUTED))
-                                    .child(explorer_file_icon_element(&name, false, false, 14., MUTED))
-                                    .child(div().min_w_0().flex_1().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(name))
-                                    .when(!tree, |row| row.child(div().min_w_0().flex_1().truncate().text_xs().text_color(rgb(MUTED)).child(subtitle)))
-                                    .child(div().flex_shrink_0().text_xs().text_color(rgb(MUTED)).child(count.to_string())))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(detail.clone())
+                                        .build(window, cx)
+                                })
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(icon(
+                                            if is_collapsed {
+                                                UiIcon::ChevronRight
+                                            } else {
+                                                UiIcon::ChevronDown
+                                            },
+                                            12.,
+                                            MUTED,
+                                        ))
+                                        .child(explorer_file_icon_element(
+                                            &name, false, false, 14., MUTED,
+                                        ))
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .flex_1()
+                                                .truncate()
+                                                .text_xs()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .child(name),
+                                        )
+                                        .when(!tree, |row| {
+                                            row.child(
+                                                div()
+                                                    .min_w_0()
+                                                    .flex_1()
+                                                    .truncate()
+                                                    .text_xs()
+                                                    .text_color(rgb(MUTED))
+                                                    .child(subtitle),
+                                            )
+                                        })
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_xs()
+                                                .text_color(rgb(MUTED))
+                                                .child(count.to_string()),
+                                        ),
+                                )
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.workspace_generation != generation || !Arc::ptr_eq(&this.content_matches, &snapshot) { return; }
+                                    if this.workspace_generation != generation
+                                        || !Arc::ptr_eq(&this.content_matches, &snapshot)
+                                    {
+                                        return;
+                                    }
                                     if !this.content_collapsed_files.remove(&key) {
                                         this.content_collapsed_files.insert(key.clone());
                                     }
                                     cx.notify();
-                                })).into_any_element()
-                        }
-                        ContentDisplayRow::Match { index, depth } => {
-                            let hit = matches.get(index)?.clone();
-                            let position = format!("{}:{}", hit.hit.line, hit.hit.column);
-                            let detail = format!("{}:{} · {}\n{}", hit.hit.path.display(), position, hit.label(), hit.hit.snippet);
-                            let (snippet, match_range) = hit.hit.display_snippet();
-                            let highlighted = gpui::StyledText::new(snippet).with_highlights([(
-                                match_range, gpui::HighlightStyle {
-                                    background_color: Some(rgb(alera_gpui_desktop::visual_tokens::ACCENT).into()),
-                                    color: Some(rgb(BG).into()),
-                                    font_weight: Some(gpui::FontWeight::SEMIBOLD),
-                                    ..Default::default()
-                                }
-                            )]);
-                            let row_item = gpui_kit::component::list::ListItem::new(("content-search-result", index))
-                                .w_full().min_w_0().h(height).pl(px(11. + 14. * depth.min(12) as f32)).pr_1().py_0()
+                                }))
+                                .into_any_element()
+                            }
+                            ContentDisplayRow::Match { index, depth } => {
+                                let hit = matches.get(index)?.clone();
+                                let position = format!("{}:{}", hit.hit.line, hit.hit.column);
+                                let detail = format!(
+                                    "{}:{} · {}\n{}",
+                                    hit.hit.path.display(),
+                                    position,
+                                    hit.label(),
+                                    hit.hit.snippet
+                                );
+                                let (snippet, match_range) = hit.hit.display_snippet();
+                                let highlighted =
+                                    gpui::StyledText::new(snippet).with_highlights([(
+                                        match_range,
+                                        gpui::HighlightStyle {
+                                            background_color: Some(
+                                                rgb(alera_gpui_desktop::visual_tokens::ACCENT)
+                                                    .into(),
+                                            ),
+                                            color: Some(rgb(BG).into()),
+                                            font_weight: Some(gpui::FontWeight::SEMIBOLD),
+                                            ..Default::default()
+                                        },
+                                    )]);
+                                let row_item = gpui_kit::component::list::ListItem::new((
+                                    "content-search-result",
+                                    index,
+                                ))
+                                .w_full()
+                                .min_w_0()
+                                .h(height)
+                                .pl(px(11. + 14. * depth.min(12) as f32))
+                                .pr_1()
+                                .py_0()
                                 .accessibility_label(detail.clone())
-                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
-                                .child(div().w_full().min_w_0().flex().items_center().gap_2()
-                                    .child(div().flex_shrink_0().text_xs().text_color(rgb(MUTED)).child(position))
-                                    .child(div().min_w_0().flex_1().truncate().text_xs().child(highlighted)))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(detail.clone())
+                                        .build(window, cx)
+                                })
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_xs()
+                                                .text_color(rgb(MUTED))
+                                                .child(position),
+                                        )
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .flex_1()
+                                                .truncate()
+                                                .text_xs()
+                                                .child(highlighted),
+                                        ),
+                                )
                                 .on_click(cx.listener({
                                     let hit = hit.clone();
                                     let snapshot = Arc::clone(&snapshot);
                                     move |this, event: &gpui::ClickEvent, window, cx| {
-                                        if this.workspace_generation == generation && Arc::ptr_eq(&this.content_matches, &snapshot) {
+                                        if this.workspace_generation == generation
+                                            && Arc::ptr_eq(&this.content_matches, &snapshot)
+                                        {
                                             this.open_content_search_hit_with_mode(
                                                 &hit,
                                                 Self::is_open_beside_modifier(&event.modifiers()),
@@ -5700,47 +6487,61 @@ impl Workbench {
                                         }
                                     }
                                 }));
-                            let menu_owner = cx.entity().downgrade();
-                            let menu_snapshot = Arc::clone(&snapshot);
-                            div()
-                                .id(("content-search-result-menu", index))
-                                .w_full()
-                                .child(row_item)
-                                .context_menu(move |menu, _, cx| {
-                                    let locale = menu_owner
-                                        .upgrade()
-                                        .map(|entity| entity.read(cx).settings_menu_locale)
-                                        .unwrap_or_else(|| UiLocale::from_preference("system"));
-                                    let owner = menu_owner.clone();
-                                    let hit = hit.clone();
-                                    let snapshot = Arc::clone(&menu_snapshot);
-                                    menu.item(
-                                        gpui_kit::component::menu::PopupMenuItem::new(tr(
-                                            locale,
-                                            "Open in Other Pane",
-                                        ))
-                                        .on_click(move |_, window, cx| {
-                                            let _ = owner.update(cx, |this, cx| {
-                                                if this.workspace_generation == generation
-                                                    && Arc::ptr_eq(&this.content_matches, &snapshot)
-                                                {
-                                                    this.open_content_search_hit_with_mode(&hit, true, window, cx);
-                                                }
-                                            });
-                                        }),
-                                    )
-                                })
-                                .into_any_element()
-                        }
+                                let menu_owner = cx.entity().downgrade();
+                                let menu_snapshot = Arc::clone(&snapshot);
+                                div()
+                                    .id(("content-search-result-menu", index))
+                                    .w_full()
+                                    .child(row_item)
+                                    .context_menu(move |menu, _, cx| {
+                                        let locale = menu_owner
+                                            .upgrade()
+                                            .map(|entity| entity.read(cx).settings_menu_locale)
+                                            .unwrap_or_else(|| UiLocale::from_preference("system"));
+                                        let owner = menu_owner.clone();
+                                        let hit = hit.clone();
+                                        let snapshot = Arc::clone(&menu_snapshot);
+                                        menu.item(
+                                            gpui_kit::component::menu::PopupMenuItem::new(tr(
+                                                locale,
+                                                "Open in Other Pane",
+                                            ))
+                                            .on_click(move |_, window, cx| {
+                                                let _ = owner.update(cx, |this, cx| {
+                                                    if this.workspace_generation == generation
+                                                        && Arc::ptr_eq(
+                                                            &this.content_matches,
+                                                            &snapshot,
+                                                        )
+                                                    {
+                                                        this.open_content_search_hit_with_mode(
+                                                            &hit, true, window, cx,
+                                                        );
+                                                    }
+                                                });
+                                            }),
+                                        )
+                                    })
+                                    .into_any_element()
+                            }
+                        })
                     })
-                }).collect::<Vec<_>>()
+                    .collect::<Vec<_>>()
             }),
-        ).track_scroll(&self.content_results_scroll).flex_1().min_h_0().w_full().into_any_element()
+        )
+        .track_scroll(&self.content_results_scroll)
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .into_any_element()
     }
 
     fn content_search_input_snapshot(&self, cx: &App) -> (String, String, String) {
         (
-            self.content_query.as_ref().map(|input| input.read(cx).query().to_owned()).unwrap_or_default(),
+            self.content_query
+                .as_ref()
+                .map(|input| input.read(cx).query().to_owned())
+                .unwrap_or_default(),
             self.content_include_input.read(cx).query().to_owned(),
             self.content_exclude_input.read(cx).query().to_owned(),
         )
@@ -5749,12 +6550,19 @@ impl Workbench {
     fn install_content_search_observers(&mut self, cx: &mut Context<Self>) {
         self.content_search_subscriptions.clear();
         self.content_input_snapshot = self.content_search_input_snapshot(cx);
-        let Some(query) = self.content_query.clone() else { return; };
-        let inputs = [query, self.content_include_input.clone(), self.content_exclude_input.clone()];
+        let Some(query) = self.content_query.clone() else {
+            return;
+        };
+        let inputs = [
+            query,
+            self.content_include_input.clone(),
+            self.content_exclude_input.clone(),
+        ];
         for input in inputs {
-            self.content_search_subscriptions.push(cx.observe(&input, |view, _, cx| {
-                view.schedule_content_search(cx);
-            }));
+            self.content_search_subscriptions
+                .push(cx.observe(&input, |view, _, cx| {
+                    view.schedule_content_search(cx);
+                }));
         }
     }
 
@@ -5765,14 +6573,26 @@ impl Workbench {
     }
 
     fn content_search_inputs_composing(&self, cx: &App) -> bool {
-        self.content_query.as_ref().is_some_and(|input| input.read(cx).composing())
+        self.content_query
+            .as_ref()
+            .is_some_and(|input| input.read(cx).composing())
             || self.content_include_input.read(cx).composing()
             || self.content_exclude_input.read(cx).composing()
     }
 
     fn content_search_has_path_filters(&self, cx: &App) -> bool {
-        !self.content_include_input.read(cx).query().trim().is_empty()
-            || !self.content_exclude_input.read(cx).query().trim().is_empty()
+        !self
+            .content_include_input
+            .read(cx)
+            .query()
+            .trim()
+            .is_empty()
+            || !self
+                .content_exclude_input
+                .read(cx)
+                .query()
+                .trim()
+                .is_empty()
             || self.content_include_ignored
     }
 
@@ -5781,7 +6601,9 @@ impl Workbench {
             return;
         }
         let snapshot = self.content_search_input_snapshot(cx);
-        if snapshot == self.content_input_snapshot { return; }
+        if snapshot == self.content_input_snapshot {
+            return;
+        }
         self.content_input_snapshot = snapshot;
         self.cancel_content_search_worker();
         self.content_request = self.content_request.wrapping_add(1);
@@ -5794,20 +6616,32 @@ impl Workbench {
         let query_empty = self.content_input_snapshot.0.trim().is_empty();
         self.content_loading = !query_empty;
         cx.notify();
-        if query_empty { return; }
+        if query_empty {
+            return;
+        }
         let ticket = self.content_request;
         let generation = self.workspace_generation;
-        let delay = if self.content_search_options.regex { 250 } else { 120 };
+        let delay = if self.content_search_options.regex {
+            250
+        } else {
+            120
+        };
         cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(Duration::from_millis(delay)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(delay))
+                .await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation == generation && view.content_request == ticket
-                    && view.workspace_replace.is_none() && !view.content_search_inputs_composing(cx)
+                if view.workspace_generation == generation
+                    && view.content_request == ticket
+                    && view.workspace_replace.is_none()
+                    && !view.content_search_inputs_composing(cx)
                 {
                     view.search_project_contents(cx);
                 }
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn search_project_contents(&mut self, cx: &mut Context<Self>) {
@@ -5819,7 +6653,9 @@ impl Workbench {
             self.request_workspace_replace_preview(cx);
             return;
         }
-        if self.content_search_inputs_composing(cx) { return; }
+        if self.content_search_inputs_composing(cx) {
+            return;
+        }
         self.content_input_snapshot = self.content_search_input_snapshot(cx);
         self.content_watch_pending = false;
         self.cancel_content_search_worker();
@@ -5864,7 +6700,16 @@ impl Workbench {
             // matching all run off the GPUI UI thread. Results retain the
             // owning checkout so same-relative-path hits never get swapped.
             let result = cx
-                .background_spawn(async move { search_worktree_contents_with_filters(&root, &query, scope, options, &filters, &cancellation) })
+                .background_spawn(async move {
+                    search_worktree_contents_with_filters(
+                        &root,
+                        &query,
+                        scope,
+                        options,
+                        &filters,
+                        &cancellation,
+                    )
+                })
                 .await;
             view.update(cx, |view, cx| {
                 if view.workspace_generation != generation || view.content_request != ticket {
@@ -5922,7 +6767,8 @@ impl Workbench {
         if !beside {
             if let Ok(path) = hit.checked_path() {
                 let source = native_external_editor_ui::CodeOpenSource::Search {
-                    hit: hit.clone(), ticket: self.content_request,
+                    hit: hit.clone(),
+                    ticket: self.content_request,
                     inputs: self.content_search_input_snapshot(cx),
                 };
                 if self.request_default_code_open(&path, source, false, window, cx) {
@@ -6007,7 +6853,9 @@ impl Workbench {
                 return false;
             }
         } else if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
-            if !self.focus_editor_instance(pane, instance, cx) { return false; }
+            if !self.focus_editor_instance(pane, instance, cx) {
+                return false;
+            }
             self.preview_editors.remove(&instance);
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
@@ -6025,7 +6873,8 @@ impl Workbench {
             let editor = owner.read(cx);
             !editor.tabs_empty() && editor.document().path() == Some(path.as_path())
         }) else {
-            self.model.set_status("Search result could not activate its exact Native Editor");
+            self.model
+                .set_status("Search result could not activate its exact Native Editor");
             cx.notify();
             return false;
         };
@@ -6049,7 +6898,8 @@ impl Workbench {
     }
 
     fn editor_dirty(&self, cx: &mut Context<Self>) -> bool {
-        self.all_editor_owners().any(|editor| editor.read(cx).has_unsaved_changes(cx))
+        self.all_editor_owners()
+            .any(|editor| editor.read(cx).has_unsaved_changes(cx))
     }
 
     fn draft_store(&self) -> Option<EditorDraftStore> {
@@ -6420,7 +7270,11 @@ impl Workbench {
         self.submit_worktree_creation(Some(window.window_handle()), cx);
     }
 
-    fn submit_worktree_creation(&mut self, dialog: Option<gpui::AnyWindowHandle>, cx: &mut Context<Self>) {
+    fn submit_worktree_creation(
+        &mut self,
+        dialog: Option<gpui::AnyWindowHandle>,
+        cx: &mut Context<Self>,
+    ) {
         if self.worktree_busy || self.mcp_workspace_create_busy {
             self.model
                 .set_status("Finish other worktree operations first");
@@ -6436,7 +7290,11 @@ impl Workbench {
             .clone()
             .unwrap_or_else(|| self.model.root().to_path_buf());
         let use_existing = self.worktree_create_from_existing;
-        let source = if use_existing { WorkspaceBranch::Existing } else { WorkspaceBranch::New };
+        let source = if use_existing {
+            WorkspaceBranch::Existing
+        } else {
+            WorkspaceBranch::New
+        };
         self.create_workspace_for_branch(root, branch, source, dialog, cx);
     }
 
@@ -6451,33 +7309,61 @@ impl Workbench {
     }
 
     fn navigate_sidebar_history(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let history = if forward { &self.sidebar_forward } else { &self.sidebar_back };
+        let history = if forward {
+            &self.sidebar_forward
+        } else {
+            &self.sidebar_back
+        };
         if let Some(root) = history.back().cloned() {
             self.switch_workspace_with_history(root, Some(forward), true, cx);
         }
     }
 
-    fn switch_workspace_with_history(&mut self, root: PathBuf, forward: Option<bool>, initialize_empty_terminal: bool, cx: &mut Context<Self>) {
+    fn switch_workspace_with_history(
+        &mut self,
+        root: PathBuf,
+        forward: Option<bool>,
+        initialize_empty_terminal: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.workspace_replace_applying() {
-            self.model.set_info_status(tr(self.settings_menu_locale, "Finish or stop replacements before switching workspaces"));
+            self.model.set_info_status(tr(
+                self.settings_menu_locale,
+                "Finish or stop replacements before switching workspaces",
+            ));
             cx.notify();
             return;
         }
-        if self.has_live_composer_drafts(cx) && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
-            self.model.set_info_status(tr(self.settings_menu_locale, "Send or clear terminal composer drafts before switching workspaces"));
+        if self.has_live_composer_drafts(cx)
+            && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root())
+        {
+            self.model.set_info_status(tr(
+                self.settings_menu_locale,
+                "Send or clear terminal composer drafts before switching workspaces",
+            ));
             cx.notify();
             return;
         }
         // Detached Editors retain their workspace's live draft owner.
-        if self.detached_editor_window.is_some() && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
-            self.model.set_info_status(tr(self.settings_menu_locale, "Return the detached editor before switching workspaces"));
+        if self.detached_editor_window.is_some()
+            && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root())
+        {
+            self.model.set_info_status(tr(
+                self.settings_menu_locale,
+                "Return the detached editor before switching workspaces",
+            ));
             cx.notify();
             return;
         }
         // A single shared TerminalDock belongs to this workspace. Return
         // its detached window before replacing the workspace generation.
-        if self.detached_host_window.is_some() && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
-            self.model.set_info_status(tr(self.settings_menu_locale, "Return the detached terminal before switching workspaces"));
+        if self.detached_host_window.is_some()
+            && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root())
+        {
+            self.model.set_info_status(tr(
+                self.settings_menu_locale,
+                "Return the detached terminal before switching workspaces",
+            ));
             cx.notify();
             return;
         }
@@ -6505,8 +7391,12 @@ impl Workbench {
         };
         if let Some(operation) = self.worktree_leaving(&canonical) {
             self.model.set_status(match operation {
-                alera_gpui_desktop::worktree_progress::WorktreeOperation::Remove => "This Worktree is being removed",
-                alera_gpui_desktop::worktree_progress::WorktreeOperation::Sleep => "This Worktree is going to sleep",
+                alera_gpui_desktop::worktree_progress::WorktreeOperation::Remove => {
+                    "This Worktree is being removed"
+                }
+                alera_gpui_desktop::worktree_progress::WorktreeOperation::Sleep => {
+                    "This Worktree is going to sleep"
+                }
             });
             cx.notify();
             return;
@@ -6562,7 +7452,10 @@ impl Workbench {
         self.settle_terminal_creates_before_switch();
         let previous = self.model.root().to_path_buf();
         if !unsaved_files.is_empty() {
-            let kept = self.unsaved_workspace_files.entry(previous.clone()).or_default();
+            let kept = self
+                .unsaved_workspace_files
+                .entry(previous.clone())
+                .or_default();
             kept.retain(|path| !unsaved_files.contains(path));
             kept.extend(unsaved_files);
         }
@@ -6586,14 +7479,19 @@ impl Workbench {
         }
         // Take the destination first so admitting the departing snapshot
         // cannot evict the workspace we are about to display.
-        use alera_gpui_desktop::workspace_warm_cache::{WorkspaceCacheIdentity, WarmExplorerState};
+        use alera_gpui_desktop::workspace_warm_cache::{WarmExplorerState, WorkspaceCacheIdentity};
         let now = Instant::now();
         let next_identity = WorkspaceCacheIdentity::capture(next.root());
         let warm = self.explorer_warm_cache.take(
-            next_identity.as_ref(), next.branch(), self.explorer_visibility, now,
+            next_identity.as_ref(),
+            next.branch(),
+            self.explorer_visibility,
+            now,
         );
         if let Some(tree) = self.tree.take() {
-            let branch = self.git_snapshot.as_ref()
+            let branch = self
+                .git_snapshot
+                .as_ref()
                 .filter(|snapshot| snapshot.repository_root == self.model.root())
                 .map_or(self.model.branch(), |snapshot| snapshot.branch.as_str());
             self.explorer_warm_cache.remember(
@@ -6625,7 +7523,9 @@ impl Workbench {
         self.markdown_previews.active = None;
         self.git_compare_viewports.clear();
         self.git_compare_page_restore.clear();
-        for find in self.git_compare_find.values() { find.retire(); }
+        for find in self.git_compare_find.values() {
+            find.retire();
+        }
         self.git_compare_find.clear();
         self.git_branch_range_tabs.clear();
         self.preview_editors.clear();
@@ -6652,13 +7552,19 @@ impl Workbench {
         self.mixed_tab_context = None;
         self.tree = match warm_tree {
             Some(snapshot) => Some(snapshot.restore(self.session_store.as_ref())),
-            None => WorkspaceTree::new_with_persisted_expansion(&canonical, self.explorer_visibility, self.session_store.as_ref()).ok(),
+            None => WorkspaceTree::new_with_persisted_expansion(
+                &canonical,
+                self.explorer_visibility,
+                self.session_store.as_ref(),
+            )
+            .ok(),
         };
         self.explorer_watch_loading = false;
         self.explorer_watch_pending = restored_warm_tree;
         self.explorer_multi_selection = ExplorerMultiSelection::new(&canonical);
         // Never inherit a remote worktree's vertical list position.
-        self.explorer_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.explorer_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.explorer_preview_active = false;
         self.explorer_filter_input
             .update(cx, |input, cx| input.clear(cx));
@@ -6678,10 +7584,13 @@ impl Workbench {
         let unopened_files = self.reopen_unsaved_files(cx);
         self.restore_file_tabs_from_pane_layout(cx);
         if unopened_files > 0 {
-            self.model.set_error_status(tr(
-                self.settings_menu_locale,
-                "Could not reopen {count} unsaved files. Their recovery drafts were kept.",
-            ).replace("{count}", &unopened_files.to_string()));
+            self.model.set_error_status(
+                tr(
+                    self.settings_menu_locale,
+                    "Could not reopen {count} unsaved files. Their recovery drafts were kept.",
+                )
+                .replace("{count}", &unopened_files.to_string()),
+            );
         }
         self.quick_open = None;
         self.quick_open_index.invalidate();
@@ -6693,8 +7602,10 @@ impl Workbench {
         self.content_search_subscriptions.clear();
         self.content_query =
             Some(cx.new(|cx| QuickOpenInput::with_placeholder("Search in files…", cx)));
-        self.content_include_input = cx.new(|cx| QuickOpenInput::with_placeholder("Files to include", cx));
-        self.content_exclude_input = cx.new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx));
+        self.content_include_input =
+            cx.new(|cx| QuickOpenInput::with_placeholder("Files to include", cx));
+        self.content_exclude_input =
+            cx.new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx));
         self.content_details_visible = false;
         self.content_include_ignored = false;
         self.install_content_search_observers(cx);
@@ -6735,7 +7646,8 @@ impl Workbench {
         self.git_selection_anchor = None;
         self.git_sidebar_options.collapsed_sections.clear();
         self.git_sidebar_options.collapsed_folders.clear();
-        self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.git_sidebar_scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_loading = false;
         self.git_refresh_gate.reset();
         self.git_metadata_queue.reset();
@@ -6744,7 +7656,7 @@ impl Workbench {
         self.git_sidebar_history.clear();
         self.git_ref_lookup.get_mut().take();
         self.git_graph_render_cache = None;
-        self.git_graph_rail_navigation=Default::default();
+        self.git_graph_rail_navigation = Default::default();
         self.git_sidebar_commit_inspector.close();
         self.git_history_loading = false;
         self.git_history_watch_pending = false;
@@ -6761,7 +7673,7 @@ impl Workbench {
         }
         self.git_favorites_busy = false;
         self.git_favorites_scope = None;
-        self.git_favorites_last_directory=None;
+        self.git_favorites_last_directory = None;
         self.git_favorites_request = self.git_favorites_request.wrapping_add(1);
         self.git_favorites_last_refresh = Instant::now()
             .checked_sub(Duration::from_secs(20))
@@ -6941,7 +7853,10 @@ impl Workbench {
             view.update(cx, |view, cx| {
                 view.picking_workspace = false;
                 if view.workspace_generation != generation {
-                    view.model.set_info_status(tr(view.settings_menu_locale, "Project picker context changed; try again"));
+                    view.model.set_info_status(tr(
+                        view.settings_menu_locale,
+                        "Project picker context changed; try again",
+                    ));
                     cx.notify();
                     return;
                 }
@@ -7013,7 +7928,11 @@ impl Workbench {
                 .background_spawn(async move {
                     bridge.list_registered_workspaces().map(|workspaces| {
                         let orders = store.map(|store| {
-                            native_sidebar_tab_order_ui::load_saved_tab_orders(&store, &workspaces, &known_orders)
+                            native_sidebar_tab_order_ui::load_saved_tab_orders(
+                                &store,
+                                &workspaces,
+                                &known_orders,
+                            )
                         });
                         (workspaces, orders.unwrap_or_default())
                     })
@@ -7031,7 +7950,7 @@ impl Workbench {
                         view.sidebar_tab_orders.add_saved(orders);
                         view.mcp_host_workspaces = workspaces;
                         view.reconcile_current_workspace_sessions(cx);
-                    },
+                    }
                     Err(_) => view.mcp_host_workspaces.clear(),
                 }
                 cx.notify();
@@ -7361,12 +8280,21 @@ impl Workbench {
                 };
                 let location = if let Some(line) = line {
                     let line: usize = line.try_into().map_err(|_| "invalid_path")?;
-                    let column: usize = column.unwrap_or(1).try_into().map_err(|_| "invalid_path")?;
-                    if line == 0 || column == 0 { return Err("invalid_path"); }
+                    let column: usize =
+                        column.unwrap_or(1).try_into().map_err(|_| "invalid_path")?;
+                    if line == 0 || column == 0 {
+                        return Err("invalid_path");
+                    }
                     Some((line, column))
-                } else { None };
+                } else {
+                    None
+                };
                 if let Some(focused) = self.focus_detached_editor_path(&target_file, location, cx) {
-                    return if focused { Ok(None) } else { Err("not_visible") };
+                    return if focused {
+                        Ok(None)
+                    } else {
+                        Err("not_visible")
+                    };
                 }
                 self.open_main_working_editor_path(&target_file, cx)?;
                 let Some(editor) = self.focused_editor() else {
@@ -7467,14 +8395,19 @@ impl Workbench {
             }
             return;
         }
-        if self.mixed_panes.active_in(self.mixed_panes.focused_pane()) != Some(&WorkbenchTabIdentity::GitHistory)
-            && !self.allow_terminal_handoff(cx) {
+        if self.mixed_panes.active_in(self.mixed_panes.focused_pane())
+            != Some(&WorkbenchTabIdentity::GitHistory)
+            && !self.allow_terminal_handoff(cx)
+        {
             if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
                 let _ = bridge.complete(&command.request_id, false, None, Some("not_visible"));
             }
             return;
         }
-        let args = command.arguments.as_object().expect("validated graph arguments");
+        let args = command
+            .arguments
+            .as_object()
+            .expect("validated graph arguments");
         self.git_history_options.all_branches = args
             .get("allBranches")
             .and_then(serde_json::Value::as_bool)
@@ -7643,10 +8576,14 @@ impl Workbench {
             Err(code) => (false, None, Some(code)),
         };
         if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
-            if bridge.complete(&command.request_id, applied, tab_id.as_deref(), error).is_err() {
+            if bridge
+                .complete(&command.request_id, applied, tab_id.as_deref(), error)
+                .is_err()
+            {
                 self.mcp_ui_status = "MCP: could not acknowledge Host UI request".into();
             } else if !applied {
-                self.mcp_ui_status = "MCP: UI command refused; unsupported or invisible target".into();
+                self.mcp_ui_status =
+                    "MCP: UI command refused; unsupported or invisible target".into();
             }
         }
     }
@@ -7668,7 +8605,9 @@ impl Workbench {
                 self.terminals.session_list_is_stale(),
                 &self.terminals.sessions,
             ) {
-                NativeMcpTerminalFocusReadiness::Wait => self.mcp_pending_terminal_focus.push(request),
+                NativeMcpTerminalFocusReadiness::Wait => {
+                    self.mcp_pending_terminal_focus.push(request)
+                }
                 NativeMcpTerminalFocusReadiness::Ready => {
                     let result = self.apply_native_mcp_action(&request.command, cx);
                     self.finish_native_mcp_action(&request.command, result);
@@ -7702,7 +8641,9 @@ impl Workbench {
                     self.refresh_mcp_host_workspaces(cx);
                 }
                 NativeMcpUiEvent::Command(command) => {
-                    if self.handle_native_mcp_editor_command(&command, cx) { continue; }
+                    if self.handle_native_mcp_editor_command(&command, cx) {
+                        continue;
+                    }
                     if matches!(command.action.as_str(), "get_setting" | "update_setting") {
                         self.apply_native_mcp_setting(&command, cx);
                         continue;
@@ -7727,9 +8668,12 @@ impl Workbench {
                         // Host already validated this request, but the window
                         // may have an older inventory. Reuse the normal
                         // session-list owner; do not create or attach a new PTY.
-                        let pending = alera_gpui_desktop::mcp_ui_bridge::PendingNativeMcpTerminalFocus::new(
-                            command, self.workspace_generation, Instant::now(),
-                        );
+                        let pending =
+                            alera_gpui_desktop::mcp_ui_bridge::PendingNativeMcpTerminalFocus::new(
+                                command,
+                                self.workspace_generation,
+                                Instant::now(),
+                            );
                         self.mcp_pending_terminal_focus.push(pending);
                         self.refresh_terminals(cx);
                         continue;
@@ -8160,7 +9104,10 @@ impl Workbench {
             || self.agent_pending_tab.is_some()
             || self.global_agent_maximized
             || !self.terminals.tabs.is_empty()
-            || self.terminal_layout_restore.as_ref().is_some_and(|layout| !layout.tabs.is_empty())
+            || self
+                .terminal_layout_restore
+                .as_ref()
+                .is_some_and(|layout| !layout.tabs.is_empty())
             || !self.model.tabs().is_empty()
             || !self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
             || !self.mixed_panes.tabs_in(PaneSlot::Secondary).is_empty()
@@ -8168,7 +9115,9 @@ impl Workbench {
             return;
         }
         if let Some(target) = PaneAttachGuard::capture(
-            self.workspace_generation, PaneSlot::Primary, &self.mixed_panes,
+            self.workspace_generation,
+            PaneSlot::Primary,
+            &self.mixed_panes,
         ) {
             self.create_host_terminal_targeted_inner(target, None, None, true, cx);
         }
@@ -8205,7 +9154,8 @@ impl Workbench {
             self.terminals.status =
                 "A Host terminal request is pending; confirm, retry its listing, or cancel first"
                     .into();
-            self.model.set_status("Host request pending; use the New Tab (+) recovery actions");
+            self.model
+                .set_status("Host request pending; use the New Tab (+) recovery actions");
             self.refresh_terminals(cx);
             cx.notify();
             return;
@@ -8449,7 +9399,8 @@ impl Workbench {
             self.terminals.status =
                 "Acknowledged after Host inventory; existing PTYs remain available via Attach"
                     .into();
-            self.model.set_status("Host request dismissed; New Tab is available again");
+            self.model
+                .set_status("Host request dismissed; New Tab is available again");
             cx.notify();
         }
     }
@@ -8752,7 +9703,12 @@ impl Workbench {
             cx.notify();
             return None;
         }
-        if self.focus_detached_host_triple(&expected.handle, &expected.workspace_id, &expected.tab_id, cx) {
+        if self.focus_detached_host_triple(
+            &expected.handle,
+            &expected.workspace_id,
+            &expected.tab_id,
+            cx,
+        ) {
             return None;
         }
         // An authenticated Host refresh may have invalidated an old pane
@@ -8782,16 +9738,19 @@ impl Workbench {
         // A split reserves a new sibling, not a move of the clicked tab.
         // Never steal the active input owner during a pending composition
         // or drop queued raw input to finish an asynchronous placement.
-        if target.is_new_split() && (!self.split_input_handoff_ready(cx)
-            || self.settings_section.is_some()
-            || self.quick_open.is_some()
-            || self.explorer_action.is_some()
-            || self.sidebar_options_modal_open
-            || self.global_agent_inspector.is_some()
-            || self.global_agent_maximized
-            || self.terminal_panes.secondary.is_some()
-            || self.detached_host_window.is_some()) {
-            self.terminals.status = "Host terminal created; finish current input before placing it manually".into();
+        if target.is_new_split()
+            && (!self.split_input_handoff_ready(cx)
+                || self.settings_section.is_some()
+                || self.quick_open.is_some()
+                || self.explorer_action.is_some()
+                || self.sidebar_options_modal_open
+                || self.global_agent_inspector.is_some()
+                || self.global_agent_maximized
+                || self.terminal_panes.secondary.is_some()
+                || self.detached_host_window.is_some())
+        {
+            self.terminals.status =
+                "Host terminal created; finish current input before placing it manually".into();
             cx.notify();
             return None;
         }
@@ -8838,7 +9797,12 @@ impl Workbench {
         }
         let pane = target.pane();
         let positioned = if target.is_new_split() {
-            target.place_new_split(self.workspace_generation, &identity, previous_primary.as_ref(), &mut self.mixed_panes)
+            target.place_new_split(
+                self.workspace_generation,
+                &identity,
+                previous_primary.as_ref(),
+                &mut self.mixed_panes,
+            )
         } else if self.mixed_panes.tabs_in(pane).contains(&identity) {
             self.mixed_panes.activate(&identity);
             true
@@ -8887,7 +9851,9 @@ impl Workbench {
     }
 
     fn reconcile_current_workspace_sessions(&mut self, cx: &mut Context<Self>) {
-        let Ok(workspace) = select_registered_host_workspace(self.model.root(), &self.mcp_host_workspaces) else {
+        let Ok(workspace) =
+            select_registered_host_workspace(self.model.root(), &self.mcp_host_workspaces)
+        else {
             return;
         };
         self.sidebar_tab_orders.set_current(&workspace);
@@ -8901,47 +9867,73 @@ impl Workbench {
 
     /// Explicit tab close is a Host mutation, not a preview detach. Keep both
     /// sidebar and Tab visible until the Host acknowledges the exact target.
-    fn close_verified_host_tab(&mut self, target: TerminalTabContextTarget, reviewed: bool, cx: &mut Context<Self>) {
-        if self.native_settings.terminal_confirm_close_running_processes && !reviewed {
-            self.terminals.status="Terminal close requires busy-session review".into();
+    fn close_verified_host_tab(
+        &mut self,
+        target: TerminalTabContextTarget,
+        reviewed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .native_settings
+            .terminal_confirm_close_running_processes
+            && !reviewed
+        {
+            self.terminals.status = "Terminal close requires busy-session review".into();
             cx.notify();
             return;
         }
         if self.host_tab_is_detached(&target) {
-            self.model.set_info_status(tr(self.settings_menu_locale, "Return the detached terminal before closing its tab"));
+            self.model.set_info_status(tr(
+                self.settings_menu_locale,
+                "Return the detached terminal before closing its tab",
+            ));
             cx.notify();
             return;
         }
-        let key = (target.handle.clone(), target.workspace_id().to_owned(), target.tab_id().to_owned());
-        if self.host_tab_closing.contains(&key) { return; }
+        let key = (
+            target.handle.clone(),
+            target.workspace_id().to_owned(),
+            target.tab_id().to_owned(),
+        );
+        if self.host_tab_closing.contains(&key) {
+            return;
+        }
         if self.terminals.session_list_is_stale() {
             self.terminals.status = "Refresh Host sessions before closing a Tab".into();
             self.refresh_terminals(cx);
             cx.notify();
             return;
         }
-        if self.terminals.index_for_context(&target).is_none() { return; }
+        if self.terminals.index_for_context(&target).is_none() {
+            return;
+        }
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.terminals.status = "Host CLI unavailable; Tab was not closed".into();
             cx.notify();
             return;
         };
-        self.shown_places.wish_close(&WorkbenchTabIdentity::Host(target.clone()));
+        self.shown_places
+            .wish_close(&WorkbenchTabIdentity::Host(target.clone()));
         self.host_tab_closing.insert(key.clone());
         self.terminals.status = "Closing Host session...".into();
         cx.spawn(async move |view, cx| {
             let requested = target.clone();
-            let result = cx.background_spawn(async move {
-                bridge.close_verified_terminal(&requested)
-            }).await;
+            let result = cx
+                .background_spawn(async move { bridge.close_verified_terminal(&requested) })
+                .await;
             let _ = view.update(cx, |view, cx| {
                 view.host_tab_closing.remove(&key);
                 match result {
                     Ok(()) => {
                         // Invalidate inventory started before the close.
-                        view.agent_presence_event_generation = view.agent_presence_event_generation.wrapping_add(1);
+                        view.agent_presence_event_generation =
+                            view.agent_presence_event_generation.wrapping_add(1);
                         view.terminals.confirm_workspace_session_closed(&target);
-                        if view.terminal_panes.secondary_index(&view.terminals).is_none() {
+                        if view
+                            .terminal_panes
+                            .secondary_index(&view.terminals)
+                            .is_none()
+                        {
                             view.terminal_panes.close_secondary();
                         }
                         view.sync_mixed_tabs(cx);
@@ -8951,29 +9943,40 @@ impl Workbench {
                         view.refresh_terminal_output(cx);
                     }
                     Err(error) => {
-                        view.terminals.status = format!("Host close not confirmed: {error}. Refresh before retrying.");
+                        view.terminals.status =
+                            format!("Host close not confirmed: {error}. Refresh before retrying.");
                         view.model.set_status(view.terminals.status.clone());
                     }
                 }
                 view.refresh_terminals(cx);
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
     fn select_terminal(&mut self, handle: String, cx: &mut Context<Self>) {
         if self.terminal_handoff_busy(cx) {
             // A repeat click on the same live tab must not erase preedit.
-            let same_live=self.terminals.active_tab.and_then(|i|self.terminals.context_target_at(i))
-                .is_some_and(|t|t.handle==handle&&self.terminals.context_target_is_live(&t));
-            if !same_live {self.allow_terminal_handoff(cx);}
+            let same_live = self
+                .terminals
+                .active_tab
+                .and_then(|i| self.terminals.context_target_at(i))
+                .is_some_and(|t| t.handle == handle && self.terminals.context_target_is_live(&t));
+            if !same_live {
+                self.allow_terminal_handoff(cx);
+            }
             return;
         }
-        if let Some(target) = self.detached_host_window.as_ref()
+        if let Some(target) = self
+            .detached_host_window
+            .as_ref()
             .filter(|entry| entry.placement.target.handle == handle)
-            .map(|entry| entry.placement.target.clone()) {
-            if self.focus_detached_host_triple(&handle, target.workspace_id(), target.tab_id(), cx) {
+            .map(|entry| entry.placement.target.clone())
+        {
+            if self.focus_detached_host_triple(&handle, target.workspace_id(), target.tab_id(), cx)
+            {
                 return;
             }
         }
@@ -8997,7 +10000,11 @@ impl Workbench {
     /// Native terminal content routes keys and committed IME text directly to
     /// the Host PTY; no always-visible proxy command input is needed.
     fn resize_terminal(&mut self, cols: u16, rows: u16, cx: &mut Context<Self>) {
-        if self.terminals.active_tab.is_some_and(|index| self.detached_index() == Some(index)) {
+        if self
+            .terminals
+            .active_tab
+            .is_some_and(|index| self.detached_index() == Some(index))
+        {
             return;
         }
         let Some(bridge) = self.runtime_bridge.clone() else {
@@ -9023,7 +10030,10 @@ impl Workbench {
             .active_tab
             .and_then(|index| self.terminals.context_target_at(index))
         {
-            self.terminal_auto_resize.observe(self.terminal_viewport_observations.borrow().clone(), Instant::now());
+            self.terminal_auto_resize.observe(
+                self.terminal_viewport_observations.borrow().clone(),
+                Instant::now(),
+            );
             self.terminal_auto_resize.suspend_until_changed(&target);
         }
         self.main_terminal_resize_inflight.push(handle.clone());
@@ -9075,7 +10085,11 @@ impl Workbench {
     /// Each pending viewport is bound to one exact still-live Host tab and
     /// is dispatched through the allowlisted, non-starting CLI resize verb.
     fn finish_main_terminal_resize(&mut self, handle: &str) {
-        if let Some(index) = self.main_terminal_resize_inflight.iter().position(|value| value == handle) {
+        if let Some(index) = self
+            .main_terminal_resize_inflight
+            .iter()
+            .position(|value| value == handle)
+        {
             self.main_terminal_resize_inflight.swap_remove(index);
         }
     }
@@ -9086,8 +10100,12 @@ impl Workbench {
             return;
         };
         let now = Instant::now();
-        self.terminal_auto_resize.observe(self.terminal_viewport_observations.borrow().clone(), now);
-        for change in self.terminal_auto_resize.take_ready_excluding(now, &self.main_terminal_resize_inflight) {
+        self.terminal_auto_resize
+            .observe(self.terminal_viewport_observations.borrow().clone(), now);
+        for change in self
+            .terminal_auto_resize
+            .take_ready_excluding(now, &self.main_terminal_resize_inflight)
+        {
             if self.host_tab_is_detached(&change.target)
                 || !self.terminals.context_target_is_live(&change.target)
                 || !self
@@ -9161,161 +10179,398 @@ impl Workbench {
         } else if pane == PaneSlot::Primary {
             self.terminals.active_tab
         } else {
-            self.terminal_panes.interactive_secondary_index(&self.terminals, None)
+            self.terminal_panes
+                .interactive_secondary_index(&self.terminals, None)
         }
     }
 
-    fn is_legacy_terminal_preview(&self,pane:PaneSlot)->bool{
-        pane==PaneSlot::Secondary&&!self.mixed_panes.has_secondary()&&self.detached_host_window.is_none()
+    fn is_legacy_terminal_preview(&self, pane: PaneSlot) -> bool {
+        pane == PaneSlot::Secondary
+            && !self.mixed_panes.has_secondary()
+            && self.detached_host_window.is_none()
     }
 
     /// Every rendered preview callback captures its exact Host identity.
     /// The legacy focus swap or a recycled tab invalidates old hit regions.
-    fn legacy_preview_target_is_current(&self,target:&TerminalTabContextTarget)->bool{
-        self.center_view==CenterView::Terminal
-            &&!self.mixed_panes.has_secondary()&&self.detached_host_window.is_none()
-            &&self.terminal_panes.interactive_secondary_index(&self.terminals,Some(target)).is_some()
+    fn legacy_preview_target_is_current(&self, target: &TerminalTabContextTarget) -> bool {
+        self.center_view == CenterView::Terminal
+            && !self.mixed_panes.has_secondary()
+            && self.detached_host_window.is_none()
+            && self
+                .terminal_panes
+                .interactive_secondary_index(&self.terminals, Some(target))
+                .is_some()
     }
 
-    fn legacy_preview_frame_is_current(&self,target:&TerminalTabContextTarget,dimensions:(u16,u16))->bool{
+    fn legacy_preview_frame_is_current(
+        &self,
+        target: &TerminalTabContextTarget,
+        dimensions: (u16, u16),
+    ) -> bool {
         self.legacy_preview_target_is_current(target)
-            && self.terminals.index_for_context(target).and_then(|i|self.terminals.tabs.get(i))
-                .is_some_and(|tab|tab.screen.dimensions()==dimensions)
+            && self
+                .terminals
+                .index_for_context(target)
+                .and_then(|i| self.terminals.tabs.get(i))
+                .is_some_and(|tab| tab.screen.dimensions() == dimensions)
     }
 
-    fn finish_legacy_preview_gesture(&mut self,target:&TerminalTabContextTarget,cx:&mut Context<Self>){
-        if self.legacy_preview_target_is_current(target)&&self.terminal_line_selection.as_ref().is_some_and(|s|s.belongs_to_target(target)){
+    fn finish_legacy_preview_gesture(
+        &mut self,
+        target: &TerminalTabContextTarget,
+        cx: &mut Context<Self>,
+    ) {
+        if self.legacy_preview_target_is_current(target)
+            && self
+                .terminal_line_selection
+                .as_ref()
+                .is_some_and(|s| s.belongs_to_target(target))
+        {
             self.finish_terminal_line_selection(cx);
         }
     }
 
-    fn terminal_pointer_down(&mut self,pane:PaneSlot,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
-        self.terminal_pointer_press(pane,sample,clicks,modifiers,TerminalPointerButton::Left,cx);
+    fn terminal_pointer_down(
+        &mut self,
+        pane: PaneSlot,
+        sample: TerminalPointerSample,
+        clicks: usize,
+        modifiers: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminal_pointer_press(
+            pane,
+            sample,
+            clicks,
+            modifiers,
+            TerminalPointerButton::Left,
+            cx,
+        );
     }
 
-    fn terminal_pointer_press(&mut self,pane:PaneSlot,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
-        if button==TerminalPointerButton::Left&&self.press_terminal_link(pane,&sample,modifiers){return true;}
-        self.terminal_drag_edge_pane=None;
-        if let Some(selection)=self.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
+    fn terminal_pointer_press(
+        &mut self,
+        pane: PaneSlot,
+        sample: TerminalPointerSample,
+        clicks: usize,
+        modifiers: gpui::Modifiers,
+        button: TerminalPointerButton,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if button == TerminalPointerButton::Left
+            && self.press_terminal_link(pane, &sample, modifiers)
+        {
+            return true;
+        }
+        self.terminal_drag_edge_pane = None;
+        if let Some(selection) = self.terminal_line_selection.as_mut() {
+            selection.clear_drag_edge();
+        }
         // GPUI supplies one pressed button per motion; don't replace a live
         // capture with a second button and leave the TUI's first one stuck.
-        let stale=self.terminal_pointer_capture.as_ref().is_some_and(|(_,capture)|{
-            self.terminals.index_for_context(&capture.target).and_then(|i|self.terminals.tabs.get(i))
-                .is_none_or(|tab|!capture.matches_screen(&capture.target,&tab.screen))
-                ||!self.terminals.observed_screen_ready(&capture.target)
-        });
-        if stale{self.terminal_pointer_capture=None;}
-        if self.terminal_pointer_capture.is_some(){return true;}
-        let Some(index)=self.terminal_index_in_pane(pane)else{return false;};
-        let Some(target)=self.terminals.context_target_at(index)else{return false;};
-        let Some(tab)=self.terminals.tabs.get(index)else{return false;};
-        let route=if self.is_legacy_terminal_preview(pane){
-            terminal_preview_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.control,modifiers.alt,true)
-        }else{
-            terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.shift,modifiers.control,modifiers.alt,true)
+        let stale = self
+            .terminal_pointer_capture
+            .as_ref()
+            .is_some_and(|(_, capture)| {
+                self.terminals
+                    .index_for_context(&capture.target)
+                    .and_then(|i| self.terminals.tabs.get(i))
+                    .is_none_or(|tab| !capture.matches_screen(&capture.target, &tab.screen))
+                    || !self.terminals.observed_screen_ready(&capture.target)
+            });
+        if stale {
+            self.terminal_pointer_capture = None;
+        }
+        if self.terminal_pointer_capture.is_some() {
+            return true;
+        }
+        let Some(index) = self.terminal_index_in_pane(pane) else {
+            return false;
+        };
+        let Some(target) = self.terminals.context_target_at(index) else {
+            return false;
+        };
+        let Some(tab) = self.terminals.tabs.get(index) else {
+            return false;
+        };
+        let route = if self.is_legacy_terminal_preview(pane) {
+            terminal_preview_pointer_route(
+                &tab.screen,
+                sample,
+                TerminalPointerAction::ButtonPress(button),
+                modifiers.control,
+                modifiers.alt,
+                true,
+            )
+        } else {
+            terminal_pointer_route(
+                &tab.screen,
+                sample,
+                TerminalPointerAction::ButtonPress(button),
+                modifiers.shift,
+                modifiers.control,
+                modifiers.alt,
+                true,
+            )
         };
         match route {
-            TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
-                if clicks==2{self.begin_terminal_word_selection_for_pane(pane,usize::from(sample.row),sample.column,cx);}
-                else if clicks>=3{
-                    self.terminal_line_selection=TerminalLineSelection::begin_line(target, &tab.screen,usize::from(sample.row));
+            TerminalPointerRoute::Local if button == TerminalPointerButton::Left => {
+                if clicks == 2 {
+                    self.begin_terminal_word_selection_for_pane(
+                        pane,
+                        usize::from(sample.row),
+                        sample.column,
+                        cx,
+                    );
+                } else if clicks >= 3 {
+                    self.terminal_line_selection = TerminalLineSelection::begin_line(
+                        target,
+                        &tab.screen,
+                        usize::from(sample.row),
+                    );
                     cx.notify();
-                }
-                else{
-                    self.terminal_line_selection=TerminalLineSelection::begin_pointer(target, &tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
+                } else {
+                    self.terminal_line_selection = TerminalLineSelection::begin_pointer(
+                        target,
+                        &tab.screen,
+                        usize::from(sample.row),
+                        sample.column,
+                        modifiers.alt,
+                    );
                     cx.notify();
                 }
                 true
             }
-            TerminalPointerRoute::Local=>false,
-            TerminalPointerRoute::Report(payload)=>{
-                self.terminal_line_selection=None;
-                let epoch=tab.screen.ghostty_input_epoch();
-                if let Some(epoch)=epoch.filter(|_|self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target)
-                    &&self.terminal_key_queue.len()<512&&self.terminal_key_queue.iter().map(String::len).sum::<usize>()+payload.len()<=4096){
-                    if self.enqueue_terminal_text_for_pane(pane,payload,cx){
-                        self.terminal_pointer_capture=Some((pane,TerminalPointerCapture{target,epoch,sample,button,control:modifiers.control,alt:modifiers.alt}));
+            TerminalPointerRoute::Local => false,
+            TerminalPointerRoute::Report(payload) => {
+                self.terminal_line_selection = None;
+                let epoch = tab.screen.ghostty_input_epoch();
+                if let Some(epoch) = epoch.filter(|_| {
+                    self.terminals.active_tab == Some(index)
+                        && self.terminals.observed_screen_ready(&target)
+                        && self.terminal_key_queue.len() < 512
+                        && self
+                            .terminal_key_queue
+                            .iter()
+                            .map(String::len)
+                            .sum::<usize>()
+                            + payload.len()
+                            <= 4096
+                }) {
+                    if self.enqueue_terminal_text_for_pane(pane, payload, cx) {
+                        self.terminal_pointer_capture = Some((
+                            pane,
+                            TerminalPointerCapture {
+                                target,
+                                epoch,
+                                sample,
+                                button,
+                                control: modifiers.control,
+                                alt: modifiers.alt,
+                            },
+                        ));
                     }
                 }
-                cx.notify();true
+                cx.notify();
+                true
             }
-            TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported=>{
-                self.terminal_line_selection=None;
-                if matches!(route,TerminalPointerRoute::Unsupported){self.terminals.status="Terminal mouse protocol cannot be sent through UTF-8 input".into();}
-                cx.notify();true
-            }
-        }
-    }
-
-    fn terminal_pointer_move(&mut self,pane:PaneSlot,sample:TerminalPointerSample,button:Option<TerminalPointerButton>,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
-        self.hover_terminal_link(pane,&sample,button.is_some(),cx);
-        self.terminal_drag_edge_pane=None;
-        if let Some(selection)=self.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
-        let Some(index)=self.terminal_index_in_pane(pane)else{return;};
-        let Some(target)=self.terminals.context_target_at(index)else{return;};
-        let Some(tab)=self.terminals.tabs.get(index)else{return;};
-        if let Some((origin,capture))=self.terminal_pointer_capture.as_mut(){
-            if *origin!=pane||!capture.matches_screen(&target,&tab.screen)||button!=Some(capture.button){return;}
-            capture.sample=sample;
-            let route=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonMotion(capture.button),false,capture.control,capture.alt,true);
-            if let TerminalPointerRoute::Report(payload)=route{
-                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
-            }
-        }else if button==Some(TerminalPointerButton::Left){
-            if let Some(selection)=self.terminal_line_selection.as_mut(){
-                let changed=selection.extend_pointer(&target, &tab.screen,usize::from(sample.row),sample.column);
-                if selection.update_drag_edge(&target, &tab.screen,sample){
-                    self.terminal_drag_edge_pane=Some(pane);
-                    self.terminal_drag_edge_clock.arm(cx,|view|&mut view.terminal_drag_edge_clock,Self::tick_terminal_drag_edge);
+            TerminalPointerRoute::Consumed | TerminalPointerRoute::Unsupported => {
+                self.terminal_line_selection = None;
+                if matches!(route, TerminalPointerRoute::Unsupported) {
+                    self.terminals.status =
+                        "Terminal mouse protocol cannot be sent through UTF-8 input".into();
                 }
-                if changed{cx.notify();}
+                cx.notify();
+                true
             }
-        }else if button.is_none()&&!self.terminal_line_selection.as_ref().is_some_and(|s|s.is_dragging())
-            &&self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){
-            if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::Motion,modifiers.shift,modifiers.control,modifiers.alt,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
         }
     }
 
-    fn tick_terminal_drag_edge(&mut self,cx:&mut Context<Self>)->bool{
-        let Some(pane)=self.terminal_drag_edge_pane else{return false;};
-        let result=(||{
-            if self.center_view!=CenterView::Terminal||self.terminal_pointer_capture.is_some(){return None;}
-            let index=self.terminal_index_in_pane(pane)?;
-            let target=self.terminals.context_target_at(index)?;
-            let tab=self.terminals.tabs.get_mut(index)?;
-            let selection=self.terminal_line_selection.as_mut()?;
+    fn terminal_pointer_move(
+        &mut self,
+        pane: PaneSlot,
+        sample: TerminalPointerSample,
+        button: Option<TerminalPointerButton>,
+        modifiers: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        self.hover_terminal_link(pane, &sample, button.is_some(), cx);
+        self.terminal_drag_edge_pane = None;
+        if let Some(selection) = self.terminal_line_selection.as_mut() {
+            selection.clear_drag_edge();
+        }
+        let Some(index) = self.terminal_index_in_pane(pane) else {
+            return;
+        };
+        let Some(target) = self.terminals.context_target_at(index) else {
+            return;
+        };
+        let Some(tab) = self.terminals.tabs.get(index) else {
+            return;
+        };
+        if let Some((origin, capture)) = self.terminal_pointer_capture.as_mut() {
+            if *origin != pane
+                || !capture.matches_screen(&target, &tab.screen)
+                || button != Some(capture.button)
+            {
+                return;
+            }
+            capture.sample = sample;
+            let route = terminal_pointer_route(
+                &tab.screen,
+                sample,
+                TerminalPointerAction::ButtonMotion(capture.button),
+                false,
+                capture.control,
+                capture.alt,
+                true,
+            );
+            if let TerminalPointerRoute::Report(payload) = route {
+                if self.terminals.active_tab == Some(index)
+                    && self.terminals.observed_screen_ready(&target)
+                {
+                    self.enqueue_terminal_text_for_pane(pane, payload, cx);
+                }
+            }
+        } else if button == Some(TerminalPointerButton::Left) {
+            if let Some(selection) = self.terminal_line_selection.as_mut() {
+                let changed = selection.extend_pointer(
+                    &target,
+                    &tab.screen,
+                    usize::from(sample.row),
+                    sample.column,
+                );
+                if selection.update_drag_edge(&target, &tab.screen, sample) {
+                    self.terminal_drag_edge_pane = Some(pane);
+                    self.terminal_drag_edge_clock.arm(
+                        cx,
+                        |view| &mut view.terminal_drag_edge_clock,
+                        Self::tick_terminal_drag_edge,
+                    );
+                }
+                if changed {
+                    cx.notify();
+                }
+            }
+        } else if button.is_none()
+            && !self
+                .terminal_line_selection
+                .as_ref()
+                .is_some_and(|s| s.is_dragging())
+            && self.terminals.active_tab == Some(index)
+            && self.terminals.observed_screen_ready(&target)
+        {
+            if let TerminalPointerRoute::Report(payload) = terminal_pointer_route(
+                &tab.screen,
+                sample,
+                TerminalPointerAction::Motion,
+                modifiers.shift,
+                modifiers.control,
+                modifiers.alt,
+                false,
+            ) {
+                self.enqueue_terminal_text_for_pane(pane, payload, cx);
+            }
+        }
+    }
+
+    fn tick_terminal_drag_edge(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.terminal_drag_edge_pane else {
+            return false;
+        };
+        let result = (|| {
+            if self.center_view != CenterView::Terminal || self.terminal_pointer_capture.is_some() {
+                return None;
+            }
+            let index = self.terminal_index_in_pane(pane)?;
+            let target = self.terminals.context_target_at(index)?;
+            let tab = self.terminals.tabs.get_mut(index)?;
+            let selection = self.terminal_line_selection.as_mut()?;
             Some(selection.tick_drag_edge(&target, &mut tab.screen))
-        })().unwrap_or(false);
-        if result{cx.notify();}else{self.terminal_drag_edge_pane=None;}
+        })()
+        .unwrap_or(false);
+        if result {
+            cx.notify();
+        } else {
+            self.terminal_drag_edge_pane = None;
+        }
         result
     }
 
-    fn terminal_pointer_wheel(&mut self,pane:PaneSlot,sample:TerminalPointerSample,lines:i32,modifiers:gpui::Modifiers,cx:&mut Context<Self>)->bool{
-        if lines==0{return false;}
-        let Some(index)=self.terminal_index_in_pane(pane) else{return false;};
-        let Some(target)=self.terminals.context_target_at(index) else{return false;};
-        let Some(tab)=self.terminals.tabs.get(index) else{return false;};
-        let action=if lines>0{TerminalPointerAction::WheelUp}else{TerminalPointerAction::WheelDown};
-        let route=if self.is_legacy_terminal_preview(pane){
-            terminal_preview_pointer_route(&tab.screen,sample,action,modifiers.control,modifiers.alt,false)
-        }else{
-            terminal_pointer_route(&tab.screen,sample,action,modifiers.shift,modifiers.control,modifiers.alt,self.terminal_pointer_capture.is_some())
+    fn terminal_pointer_wheel(
+        &mut self,
+        pane: PaneSlot,
+        sample: TerminalPointerSample,
+        lines: i32,
+        modifiers: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if lines == 0 {
+            return false;
+        }
+        let Some(index) = self.terminal_index_in_pane(pane) else {
+            return false;
+        };
+        let Some(target) = self.terminals.context_target_at(index) else {
+            return false;
+        };
+        let Some(tab) = self.terminals.tabs.get(index) else {
+            return false;
+        };
+        let action = if lines > 0 {
+            TerminalPointerAction::WheelUp
+        } else {
+            TerminalPointerAction::WheelDown
+        };
+        let route = if self.is_legacy_terminal_preview(pane) {
+            terminal_preview_pointer_route(
+                &tab.screen,
+                sample,
+                action,
+                modifiers.control,
+                modifiers.alt,
+                false,
+            )
+        } else {
+            terminal_pointer_route(
+                &tab.screen,
+                sample,
+                action,
+                modifiers.shift,
+                modifiers.control,
+                modifiers.alt,
+                self.terminal_pointer_capture.is_some(),
+            )
         };
         match route {
-            TerminalPointerRoute::Report(payload)=>{
-                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){
-                    let repeat=self.settings_extra_values.get("terminal.tuiScrollSensitivity").and_then(serde_json::Value::as_u64).unwrap_or(1).clamp(1,10);
-                    self.enqueue_terminal_text_for_pane(pane,payload.repeat(repeat as usize),cx);
+            TerminalPointerRoute::Report(payload) => {
+                if self.terminals.active_tab == Some(index)
+                    && self.terminals.observed_screen_ready(&target)
+                {
+                    let repeat = self
+                        .settings_extra_values
+                        .get("terminal.tuiScrollSensitivity")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(1)
+                        .clamp(1, 10);
+                    self.enqueue_terminal_text_for_pane(pane, payload.repeat(repeat as usize), cx);
                 }
                 true
             }
-            TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported=>true,
-            TerminalPointerRoute::Local=>{
-                if tab.screen.alternate_screen()||self.terminal_pointer_capture.is_some(){return false;}
-                let tab=&mut self.terminals.tabs[index];
+            TerminalPointerRoute::Consumed | TerminalPointerRoute::Unsupported => true,
+            TerminalPointerRoute::Local => {
+                if tab.screen.alternate_screen() || self.terminal_pointer_capture.is_some() {
+                    return false;
+                }
+                let tab = &mut self.terminals.tabs[index];
                 if tab.screen.scroll_history_lines(lines) {
-                    if let Some(selection)=self.terminal_line_selection.as_mut(){
-                        selection.extend_pointer(&target,&tab.screen,usize::from(sample.row),sample.column);
+                    if let Some(selection) = self.terminal_line_selection.as_mut() {
+                        selection.extend_pointer(
+                            &target,
+                            &tab.screen,
+                            usize::from(sample.row),
+                            sample.column,
+                        );
                     }
                     cx.notify();
                 }
@@ -9324,30 +10579,74 @@ impl Workbench {
         }
     }
 
-    fn terminal_pointer_up(&mut self,pane:PaneSlot,sample:Option<TerminalPointerSample>,cx:&mut Context<Self>){
-        self.terminal_pointer_release(pane,sample,TerminalPointerButton::Left,cx);
+    fn terminal_pointer_up(
+        &mut self,
+        pane: PaneSlot,
+        sample: Option<TerminalPointerSample>,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminal_pointer_release(pane, sample, TerminalPointerButton::Left, cx);
     }
 
-    fn terminal_pointer_release(&mut self,pane:PaneSlot,sample:Option<TerminalPointerSample>,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
-        if button==TerminalPointerButton::Left&&self.release_terminal_link(pane,sample.as_ref(),cx){return true;}
-        if self.terminal_pointer_capture.as_ref().is_some_and(|(origin,capture)|*origin==pane&&capture.button==button){
-            let (_,capture)=self.terminal_pointer_capture.take().unwrap();
-            if let Some(index)=self.terminal_index_in_pane(pane).filter(|i|self.terminals.context_target_at(*i).as_ref()==Some(&capture.target)){
-                let tab=&self.terminals.tabs[index];
-                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&capture.target)&&capture.matches_screen(&capture.target,&tab.screen){
-                    if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample.unwrap_or(capture.sample),TerminalPointerAction::ButtonRelease(button),false,capture.control,capture.alt,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+    fn terminal_pointer_release(
+        &mut self,
+        pane: PaneSlot,
+        sample: Option<TerminalPointerSample>,
+        button: TerminalPointerButton,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if button == TerminalPointerButton::Left
+            && self.release_terminal_link(pane, sample.as_ref(), cx)
+        {
+            return true;
+        }
+        if self
+            .terminal_pointer_capture
+            .as_ref()
+            .is_some_and(|(origin, capture)| *origin == pane && capture.button == button)
+        {
+            let (_, capture) = self.terminal_pointer_capture.take().unwrap();
+            if let Some(index) = self
+                .terminal_index_in_pane(pane)
+                .filter(|i| self.terminals.context_target_at(*i).as_ref() == Some(&capture.target))
+            {
+                let tab = &self.terminals.tabs[index];
+                if self.terminals.active_tab == Some(index)
+                    && self.terminals.observed_screen_ready(&capture.target)
+                    && capture.matches_screen(&capture.target, &tab.screen)
+                {
+                    if let TerminalPointerRoute::Report(payload) = terminal_pointer_route(
+                        &tab.screen,
+                        sample.unwrap_or(capture.sample),
+                        TerminalPointerAction::ButtonRelease(button),
+                        false,
+                        capture.control,
+                        capture.alt,
+                        false,
+                    ) {
+                        self.enqueue_terminal_text_for_pane(pane, payload, cx);
+                    }
                 }
             }
             return true;
         }
-        if button!=TerminalPointerButton::Left{return false;}
+        if button != TerminalPointerButton::Left {
+            return false;
+        }
         // A mouse-up outside the original pane must not finish or copy a
         // different pane's selection. Its own mouse-up/out handler owns it.
-        if let Some(selection)=self.terminal_line_selection.as_ref(){
-            let matches=self.terminal_index_in_pane(pane).and_then(|i|self.terminals.context_target_at(i)).is_some_and(|target|selection.belongs_to_target(&target));
-            if !matches{return false;}
+        if let Some(selection) = self.terminal_line_selection.as_ref() {
+            let matches = self
+                .terminal_index_in_pane(pane)
+                .and_then(|i| self.terminals.context_target_at(i))
+                .is_some_and(|target| selection.belongs_to_target(&target));
+            if !matches {
+                return false;
+            }
         }
-        if let Some(sample)=sample{self.terminal_pointer_move(pane,sample,Some(button),gpui::Modifiers::default(),cx);}
+        if let Some(sample) = sample {
+            self.terminal_pointer_move(pane, sample, Some(button), gpui::Modifiers::default(), cx);
+        }
         self.finish_terminal_line_selection(cx);
         true
     }
@@ -9371,23 +10670,33 @@ impl Workbench {
             self.terminal_line_selection = None;
             return;
         };
-        self.terminal_line_selection = TerminalLineSelection::begin_on_screen(target, &tab.screen, row);
+        self.terminal_line_selection =
+            TerminalLineSelection::begin_on_screen(target, &tab.screen, row);
         cx.notify();
     }
 
-    fn begin_terminal_word_selection_for_pane(&mut self,pane:PaneSlot,row:usize,column:u16,cx:&mut Context<Self>){
-        let selection=self.terminal_index_in_pane(pane).and_then(|index|{
-            let target=self.terminals.context_target_at(index)?;
-            let tab=self.terminals.tabs.get(index)?;
-            let separators=self.settings_extra_values.get("terminal.wordSeparators").and_then(serde_json::Value::as_str);
-            TerminalLineSelection::begin_word(target, &tab.screen,row,column,separators)
+    fn begin_terminal_word_selection_for_pane(
+        &mut self,
+        pane: PaneSlot,
+        row: usize,
+        column: u16,
+        cx: &mut Context<Self>,
+    ) {
+        let selection = self.terminal_index_in_pane(pane).and_then(|index| {
+            let target = self.terminals.context_target_at(index)?;
+            let tab = self.terminals.tabs.get(index)?;
+            let separators = self
+                .settings_extra_values
+                .get("terminal.wordSeparators")
+                .and_then(serde_json::Value::as_str);
+            TerminalLineSelection::begin_word(target, &tab.screen, row, column, separators)
         });
-        self.terminal_line_selection=selection;
+        self.terminal_line_selection = selection;
         cx.notify();
     }
 
     fn finish_terminal_line_selection(&mut self, cx: &mut Context<Self>) {
-        self.terminal_drag_edge_pane=None;
+        self.terminal_drag_edge_pane = None;
         let mut completed = false;
         let mut clear_plain_click = false;
         if let Some(selection) = self.terminal_line_selection.as_mut() {
@@ -9627,74 +10936,175 @@ impl Workbench {
         event: &gpui::KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some((target,encoded)) = self.terminal_index_in_pane(pane).and_then(|index| {
-            let target=self.terminals.context_target_at(index)?;
-            let encoded=encode_terminal_key_event_on_screen(
+        let Some((target, encoded)) = self.terminal_index_in_pane(pane).and_then(|index| {
+            let target = self.terminals.context_target_at(index)?;
+            let encoded = encode_terminal_key_event_on_screen(
                 &self.terminals.tabs.get(index)?.screen,
-                &event.keystroke.key,event.keystroke.key_char.as_deref(),
-                event.keystroke.modifiers.control,event.keystroke.modifiers.shift,
-                event.keystroke.modifiers.alt,event.keystroke.modifiers.platform,event.is_held,
+                &event.keystroke.key,
+                event.keystroke.key_char.as_deref(),
+                event.keystroke.modifiers.control,
+                event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.alt,
+                event.keystroke.modifiers.platform,
+                event.is_held,
             )?;
-            Some((target,encoded))
-        }) else{return false;};
-        let can_record=self.terminals.observed_screen_ready(&target)
-            && self.terminal_key_queue.len()<512
-            && self.terminal_key_queue.iter().map(String::len).sum::<usize>()+encoded.payload.len()<=4096;
-        let sent=self.enqueue_terminal_text_for_pane(pane,encoded.payload,cx);
+            Some((target, encoded))
+        }) else {
+            return false;
+        };
+        let can_record = self.terminals.observed_screen_ready(&target)
+            && self.terminal_key_queue.len() < 512
+            && self
+                .terminal_key_queue
+                .iter()
+                .map(String::len)
+                .sum::<usize>()
+                + encoded.payload.len()
+                <= 4096;
+        let sent = self.enqueue_terminal_text_for_pane(pane, encoded.payload, cx);
         if sent {
             self.follow_terminal_input(pane);
-            if let Some(epoch)=encoded.release_epoch.filter(|_|can_record){
-                self.terminal_key_release_gate.record(&target,epoch,&event.keystroke.key);
+            if let Some(epoch) = encoded.release_epoch.filter(|_| can_record) {
+                self.terminal_key_release_gate
+                    .record(&target, epoch, &event.keystroke.key);
             }
-            if let Some(ascii)=encoded.ascii_commit{
-                let input=match pane{PaneSlot::Primary=>&self.terminal_input,PaneSlot::Secondary=>&self.secondary_terminal_input};
-                input.update(cx,|input,_|input.note_terminal_ascii_key(&ascii));
+            if let Some(ascii) = encoded.ascii_commit {
+                let input = match pane {
+                    PaneSlot::Primary => &self.terminal_input,
+                    PaneSlot::Secondary => &self.secondary_terminal_input,
+                };
+                input.update(cx, |input, _| input.note_terminal_ascii_key(&ascii));
             }
         }
         sent
     }
 
-    fn send_terminal_key_release(&mut self,pane:PaneSlot,event:&gpui::KeyUpEvent,window:&Window,cx:&mut Context<Self>)->bool{
-        let input=match pane{PaneSlot::Primary=>&self.terminal_input,PaneSlot::Secondary=>&self.secondary_terminal_input};
-        if !window.is_window_active()||!input.read(cx).focus_handle(cx).is_focused(window)||input.read(cx).composing(){
-            self.terminal_key_release_gate.clear();return false;
+    fn send_terminal_key_release(
+        &mut self,
+        pane: PaneSlot,
+        event: &gpui::KeyUpEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let input = match pane {
+            PaneSlot::Primary => &self.terminal_input,
+            PaneSlot::Secondary => &self.secondary_terminal_input,
+        };
+        if !window.is_window_active()
+            || !input.read(cx).focus_handle(cx).is_focused(window)
+            || input.read(cx).composing()
+        {
+            self.terminal_key_release_gate.clear();
+            return false;
         }
-        let Some(index)=self.terminal_index_in_pane(pane) else{return false;};
-        let Some(target)=self.terminals.context_target_at(index) else{return false;};
-        let Some(tab)=self.terminals.tabs.get(index) else{return false;};
-        let Some(epoch)=tab.screen.ghostty_input_epoch() else{self.terminal_key_release_gate.clear();return false;};
-        if !self.terminal_key_release_gate.take(&target,epoch,&event.keystroke.key){return false;}
-        if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target){return true;}
-        let mods=event.keystroke.modifiers;
-        if let Some(payload)=encode_terminal_key_release_on_screen(&tab.screen,&event.keystroke.key,mods.control,mods.shift,mods.alt,mods.platform,epoch){
-            self.enqueue_terminal_text_for_pane(pane,payload,cx);
+        let Some(index) = self.terminal_index_in_pane(pane) else {
+            return false;
+        };
+        let Some(target) = self.terminals.context_target_at(index) else {
+            return false;
+        };
+        let Some(tab) = self.terminals.tabs.get(index) else {
+            return false;
+        };
+        let Some(epoch) = tab.screen.ghostty_input_epoch() else {
+            self.terminal_key_release_gate.clear();
+            return false;
+        };
+        if !self
+            .terminal_key_release_gate
+            .take(&target, epoch, &event.keystroke.key)
+        {
+            return false;
+        }
+        if self.terminals.active_tab != Some(index)
+            || !self.terminals.observed_screen_ready(&target)
+        {
+            return true;
+        }
+        let mods = event.keystroke.modifiers;
+        if let Some(payload) = encode_terminal_key_release_on_screen(
+            &tab.screen,
+            &event.keystroke.key,
+            mods.control,
+            mods.shift,
+            mods.alt,
+            mods.platform,
+            epoch,
+        ) {
+            self.enqueue_terminal_text_for_pane(pane, payload, cx);
         }
         true
     }
 
-    fn terminal_focus_changed(&mut self,pane:PaneSlot,focused:bool,cx:&mut Context<Self>){
+    fn terminal_focus_changed(&mut self, pane: PaneSlot, focused: bool, cx: &mut Context<Self>) {
         self.terminal_key_release_gate.clear();
-        if !focused&&self.terminal_drag_edge_pane==Some(pane){
-            self.terminal_drag_edge_pane=None;
-            if let Some(selection)=self.terminal_line_selection.as_mut(){selection.finish();}
-        }
-        if !focused {if let Some(button)=self.terminal_pointer_capture.as_ref().filter(|(p,_)|*p==pane).map(|(_,c)|c.button){self.terminal_pointer_release(pane,None,button,cx);}}
-        if focused {
-            let Some(index)=self.terminal_index_in_pane(pane) else{return;};
-            let Some(target)=self.terminals.context_target_at(index) else{return;};
-            let Some(tab)=self.terminals.tabs.get(index) else{return;};
-            let Some(epoch)=tab.screen.ghostty_input_epoch() else{return;};
-            if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target){return;}
-            if self.terminal_focus_lease.as_ref().is_some_and(|(p,t,e)|*p==pane&&t==&target&&*e==epoch){return;}
-            if let Some(payload)=terminal_focus_payload(&tab.screen,true){
-                if self.enqueue_terminal_text_for_pane(pane,payload,cx){self.terminal_focus_lease=Some((pane,target,epoch));}
+        if !focused && self.terminal_drag_edge_pane == Some(pane) {
+            self.terminal_drag_edge_pane = None;
+            if let Some(selection) = self.terminal_line_selection.as_mut() {
+                selection.finish();
             }
-        }else if self.terminal_focus_lease.as_ref().is_some_and(|(p,_,_)|*p==pane){
-            let (_,target,epoch)=self.terminal_focus_lease.take().unwrap();
-            let Some(index)=self.terminals.index_for_context(&target) else{return;};
-            let Some(tab)=self.terminals.tabs.get(index) else{return;};
-            if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target)||tab.screen.ghostty_input_epoch()!=Some(epoch){return;}
-            if let Some(payload)=terminal_focus_payload(&tab.screen,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+        }
+        if !focused {
+            if let Some(button) = self
+                .terminal_pointer_capture
+                .as_ref()
+                .filter(|(p, _)| *p == pane)
+                .map(|(_, c)| c.button)
+            {
+                self.terminal_pointer_release(pane, None, button, cx);
+            }
+        }
+        if focused {
+            let Some(index) = self.terminal_index_in_pane(pane) else {
+                return;
+            };
+            let Some(target) = self.terminals.context_target_at(index) else {
+                return;
+            };
+            let Some(tab) = self.terminals.tabs.get(index) else {
+                return;
+            };
+            let Some(epoch) = tab.screen.ghostty_input_epoch() else {
+                return;
+            };
+            if self.terminals.active_tab != Some(index)
+                || !self.terminals.observed_screen_ready(&target)
+            {
+                return;
+            }
+            if self
+                .terminal_focus_lease
+                .as_ref()
+                .is_some_and(|(p, t, e)| *p == pane && t == &target && *e == epoch)
+            {
+                return;
+            }
+            if let Some(payload) = terminal_focus_payload(&tab.screen, true) {
+                if self.enqueue_terminal_text_for_pane(pane, payload, cx) {
+                    self.terminal_focus_lease = Some((pane, target, epoch));
+                }
+            }
+        } else if self
+            .terminal_focus_lease
+            .as_ref()
+            .is_some_and(|(p, _, _)| *p == pane)
+        {
+            let (_, target, epoch) = self.terminal_focus_lease.take().unwrap();
+            let Some(index) = self.terminals.index_for_context(&target) else {
+                return;
+            };
+            let Some(tab) = self.terminals.tabs.get(index) else {
+                return;
+            };
+            if self.terminals.active_tab != Some(index)
+                || !self.terminals.observed_screen_ready(&target)
+                || tab.screen.ghostty_input_epoch() != Some(epoch)
+            {
+                return;
+            }
+            if let Some(payload) = terminal_focus_payload(&tab.screen, false) {
+                self.enqueue_terminal_text_for_pane(pane, payload, cx);
+            }
         }
     }
 
@@ -9858,11 +11268,11 @@ impl Workbench {
             .active_tab
             .and_then(|index| self.terminals.context_target_at(index));
         if !tab.running
-            || !active_target
-                .as_ref()
-                .is_some_and(|target| !self.host_tab_is_detached(target)
+            || !active_target.as_ref().is_some_and(|target| {
+                !self.host_tab_is_detached(target)
                     && !self.terminal_is_mobile_driven(target)
-                    && self.terminals.context_target_is_live(target))
+                    && self.terminals.context_target_is_live(target)
+            })
             || self.terminal_key_queue_target.as_ref() != active_target.as_ref()
         {
             self.terminal_key_queue.clear();
@@ -9960,9 +11370,11 @@ impl Workbench {
             return;
         }
         if let Some(tab) = self.terminals.active() {
-            if tab.defer_stream_fallback() || self.terminal_stream.as_ref().is_some_and(|bridge| {
-                bridge.is_observing(&tab.handle, &tab.workspace_id, &tab.tab_id)
-            }) {
+            if tab.defer_stream_fallback()
+                || self.terminal_stream.as_ref().is_some_and(|bridge| {
+                    bridge.is_observing(&tab.handle, &tab.workspace_id, &tab.tab_id)
+                })
+            {
                 return;
             }
         }
@@ -10041,33 +11453,33 @@ impl Workbench {
     fn editor_layout_keys(&self, cx: &Context<Self>) -> Vec<(WorkbenchTabIdentity, String)> {
         let mut keys = Vec::new();
         for editor in self.all_editor_owners() {
-                for (instance, path) in editor.read(cx).file_backed_tab_instances() {
-                    let key = match path.strip_prefix(self.model.root()) {
-                        Ok(relative) => Self::valid_editor_layout_key(relative)
-                            .then(|| relative.to_string_lossy().into_owned()),
-                        Err(_) => outside_layout_key(&path),
-                    };
-                    if let Some(key) = key {
-                        keys.push((
-                            WorkbenchTabIdentity::Editor {
-                                editor_epoch: self.editor_epoch,
-                                instance,
-                            },
-                            key,
-                        ));
-                    }
+            for (instance, path) in editor.read(cx).file_backed_tab_instances() {
+                let key = match path.strip_prefix(self.model.root()) {
+                    Ok(relative) => Self::valid_editor_layout_key(relative)
+                        .then(|| relative.to_string_lossy().into_owned()),
+                    Err(_) => outside_layout_key(&path),
+                };
+                if let Some(key) = key {
+                    keys.push((
+                        WorkbenchTabIdentity::Editor {
+                            editor_epoch: self.editor_epoch,
+                            instance,
+                        },
+                        key,
+                    ));
                 }
-                for (instance, scratch_id) in editor.read(cx).scratch_tab_instances() {
-                    if let Some(key) = scratch_layout_key(&scratch_id) {
-                        keys.push((
-                            WorkbenchTabIdentity::Editor {
-                                editor_epoch: self.editor_epoch,
-                                instance,
-                            },
-                            key,
-                        ));
-                    }
+            }
+            for (instance, scratch_id) in editor.read(cx).scratch_tab_instances() {
+                if let Some(key) = scratch_layout_key(&scratch_id) {
+                    keys.push((
+                        WorkbenchTabIdentity::Editor {
+                            editor_epoch: self.editor_epoch,
+                            instance,
+                        },
+                        key,
+                    ));
                 }
+            }
         }
         keys
     }
@@ -10168,13 +11580,28 @@ impl Workbench {
         // persistence format. Recover their files/drafts docked after restart.
         let mut primary_editors = pane_keys(PaneSlot::Primary);
         let mut secondary_editors = pane_keys(PaneSlot::Secondary);
-        let mut pinned_editors = self.mixed_tabs.pinned().iter().filter_map(&key_for).collect::<Vec<_>>();
+        let mut pinned_editors = self
+            .mixed_tabs
+            .pinned()
+            .iter()
+            .filter_map(&key_for)
+            .collect::<Vec<_>>();
         if let Some(entry) = self.detached_editor_window.as_ref() {
             if let Some(key) = key_for(&entry.placement.identity()) {
-                let destination = self.detached_editor_return_destination(cx).unwrap_or(PaneSlot::Primary);
-                let keys = if destination == PaneSlot::Primary { &mut primary_editors } else { &mut secondary_editors };
-                if !keys.contains(&key) { keys.push(key.clone()); }
-                if entry.placement.pinned && !pinned_editors.contains(&key) { pinned_editors.push(key); }
+                let destination = self
+                    .detached_editor_return_destination(cx)
+                    .unwrap_or(PaneSlot::Primary);
+                let keys = if destination == PaneSlot::Primary {
+                    &mut primary_editors
+                } else {
+                    &mut secondary_editors
+                };
+                if !keys.contains(&key) {
+                    keys.push(key.clone());
+                }
+                if entry.placement.pinned && !pinned_editors.contains(&key) {
+                    pinned_editors.push(key);
+                }
             }
         }
         let saved = SavedWorkbenchLayoutV1 {
@@ -10202,8 +11629,14 @@ impl Workbench {
                 .active_in(PaneSlot::Secondary)
                 .and_then(&key_for),
             pinned_editors,
-            preview_editors: self.mixed_tabs.entries().iter().map(|tab| &tab.identity)
-                .filter(|id| self.is_preview_tab(id)).filter_map(&key_for).collect(),
+            preview_editors: self
+                .mixed_tabs
+                .entries()
+                .iter()
+                .map(|tab| &tab.identity)
+                .filter(|id| self.is_preview_tab(id))
+                .filter_map(&key_for)
+                .collect(),
             pinned_hosts: self
                 .mixed_tabs
                 .pinned()
@@ -10223,8 +11656,8 @@ impl Workbench {
             primary_kept_preview: (self.mixed_panes.has_secondary()
                 && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
                 && self.exposed_legacy_preview_ticket().is_some())
-                .then(|| self.kept_primary_preview_key().map(str::to_owned))
-                .flatten(),
+            .then(|| self.kept_primary_preview_key().map(str::to_owned))
+            .flatten(),
             git_history_tab_open: self.git_history_tab_open,
             git_history_tab_secondary: self
                 .mixed_panes
@@ -10314,12 +11747,7 @@ impl Workbench {
                 })
                 .await;
             view.update(cx, |view, cx| {
-                view.finish_deferred_preview_restore(
-                    generation,
-                    restored,
-                    startup_started,
-                    cx,
-                );
+                view.finish_deferred_preview_restore(generation, restored, startup_started, cx);
             })
             .ok();
         })
@@ -10355,7 +11783,11 @@ impl Workbench {
                     .set_status(format!("Previous preview session unavailable: {error}"));
             }
         }
-        if self.mixed_layout_restore.as_ref().is_some_and(|saved| saved.primary_kept_preview.is_some()) {
+        if self
+            .mixed_layout_restore
+            .as_ref()
+            .is_some_and(|saved| saved.primary_kept_preview.is_some())
+        {
             self.apply_restored_mixed_panes(cx);
         }
         trace_native_startup(startup_started, "preview_session_restored");
@@ -10479,9 +11911,12 @@ impl Workbench {
                 &saved.secondary_hosts,
                 &self.terminals.sessions,
             );
-            self.mixed_panes.restore_host_order(PaneSlot::Primary, &saved.primary_hosts);
-            self.mixed_panes.restore_host_order(PaneSlot::Secondary, &saved.secondary_hosts);
-            self.mixed_tabs.restore_host_order(saved.primary_hosts.iter().chain(&saved.secondary_hosts));
+            self.mixed_panes
+                .restore_host_order(PaneSlot::Primary, &saved.primary_hosts);
+            self.mixed_panes
+                .restore_host_order(PaneSlot::Secondary, &saved.secondary_hosts);
+            self.mixed_tabs
+                .restore_host_order(saved.primary_hosts.iter().chain(&saved.secondary_hosts));
         }
         // Scratch drafts are discovered before file-backed Editors. Reorder
         // both the visible strip and the native Ctrl+Tab sequence only after
@@ -10518,7 +11953,9 @@ impl Workbench {
             if saved.pinned_editors.contains(key) {
                 self.mixed_tabs.set_pinned(id, true);
             }
-            if let (true, WorkbenchTabIdentity::Editor { instance, .. }) = (saved.preview_editors.contains(key), id) {
+            if let (true, WorkbenchTabIdentity::Editor { instance, .. }) =
+                (saved.preview_editors.contains(key), id)
+            {
                 self.preview_editors.insert(*instance);
             }
         }
@@ -10680,16 +12117,24 @@ impl Workbench {
         let stopped_label = tab.stopped_label();
         // Classic tooltips describe the live Agent state in the selected
         // language; raw Host IDs are still available in Session details.
-        let task = native_agent_context_ui::AgentTaskPresentation::from_context(
-            if inventory_current {
-                tab.verified_agent_session(host_sessions).and_then(|session| session.agent_context.as_ref())
-            } else { None },
-        );
+        let task =
+            native_agent_context_ui::AgentTaskPresentation::from_context(if inventory_current {
+                tab.verified_agent_session(host_sessions)
+                    .and_then(|session| session.agent_context.as_ref())
+            } else {
+                None
+            });
         let agent_tooltip = if inventory_current {
             tab.verified_agent_brand(host_sessions).map(|agent_type| {
-                let state = tab.agent_state.map(|state| {
-                    AgentVisualState::from_hook(state, tab.interrupted).tooltip(agent_type, locale)
-                }).unwrap_or_else(|| native_agent_quota_ui::classic_agent_display_name(agent_type).to_owned());
+                let state = tab
+                    .agent_state
+                    .map(|state| {
+                        AgentVisualState::from_hook(state, tab.interrupted)
+                            .tooltip(agent_type, locale)
+                    })
+                    .unwrap_or_else(|| {
+                        native_agent_quota_ui::classic_agent_display_name(agent_type).to_owned()
+                    });
                 task.tooltip(&state, locale)
             })
         } else {
@@ -10705,7 +12150,10 @@ impl Workbench {
             WorkbenchTabKind::GitFileCompare | WorkbenchTabKind::GitConflictCompare
         ) {
             icon(UiIcon::FileCode, 12.0, if selected { TEXT } else { MUTED }).into_any_element()
-        } else if matches!(tab.kind, WorkbenchTabKind::Editor | WorkbenchTabKind::MarkdownPreview) {
+        } else if matches!(
+            tab.kind,
+            WorkbenchTabKind::Editor | WorkbenchTabKind::MarkdownPreview
+        ) {
             explorer_file_icon_element(
                 &tab.title,
                 false,
@@ -10723,25 +12171,28 @@ impl Workbench {
             icon(UiIcon::Terminal, 12.0, if selected { TEXT } else { MUTED }).into_any_element()
         };
         let mcp_indicator = if inventory_current {
-            tab.verified_builtin_mcp_status(host_sessions).map(|status| {
-                let label = match status {
-                    "connected" => "MCP connected",
-                    "awaiting_discovery" => "MCP awaiting discovery",
-                    "disconnected" => "MCP disconnected",
-                    "disabled" => "MCP disabled",
-                    "unsupported" => "MCP unsupported",
-                    "not_injected" => "MCP not registered",
-                    _ => "MCP unavailable",
-                };
-                let color = match status {
-                    "connected" => 0x47b879,
-                    "awaiting_discovery" => 0xd6a74c,
-                    "disconnected" | "not_injected" | "setting_unavailable" => 0xe07a73,
-                    _ => MUTED,
-                };
-                (tr(locale, label).to_string(), color)
-            })
-        } else { None };
+            tab.verified_builtin_mcp_status(host_sessions)
+                .map(|status| {
+                    let label = match status {
+                        "connected" => "MCP connected",
+                        "awaiting_discovery" => "MCP awaiting discovery",
+                        "disconnected" => "MCP disconnected",
+                        "disabled" => "MCP disabled",
+                        "unsupported" => "MCP unsupported",
+                        "not_injected" => "MCP not registered",
+                        _ => "MCP unavailable",
+                    };
+                    let color = match status {
+                        "connected" => 0x47b879,
+                        "awaiting_discovery" => 0xd6a74c,
+                        "disconnected" | "not_injected" | "setting_unavailable" => 0xe07a73,
+                        _ => MUTED,
+                    };
+                    (tr(locale, label).to_string(), color)
+                })
+        } else {
+            None
+        };
         let host_title_metadata = match &tab.identity {
             WorkbenchTabIdentity::Host(target) => host_metadata
                 .get(&(target.workspace_id().to_owned(), target.tab_id().to_owned()))
@@ -10749,7 +12200,8 @@ impl Workbench {
             _ => None,
         };
         let manual_title = host_title_metadata.is_some_and(|snapshot| snapshot.manual_title);
-        let title_status = host_title_metadata.and_then(|snapshot| snapshot.title_generation.as_ref())
+        let title_status = host_title_metadata
+            .and_then(|snapshot| snapshot.title_generation.as_ref())
             .and_then(|generation| generation.status_label());
         let identity = tab.identity;
         let status_color = if tab.kind == WorkbenchTabKind::Agent && tab.running {
@@ -10762,14 +12214,23 @@ impl Workbench {
         // The title has its own hover target. Show the same Agent state
         // tooltip there, rather than masking it with a title-only bubble.
         let is_agent_tooltip = agent_tooltip.is_some();
-        let mut tab_tooltip_title = agent_tooltip.as_ref().map(|tooltip| format!("{}\n{}", tab.title, tooltip)).unwrap_or_else(|| title.clone());
+        let mut tab_tooltip_title = agent_tooltip
+            .as_ref()
+            .map(|tooltip| format!("{}\n{}", tab.title, tooltip))
+            .unwrap_or_else(|| title.clone());
         if let Some(status) = title_status {
             tab_tooltip_title.push_str(&format!("\n{}", tr(locale, status)));
         }
         let outside = tab.outside_path.is_some();
         if let Some(path) = &tab.outside_path {
-            tab_tooltip_title = format!("{}\n{}", path.display(), tr(locale, "Outside the project"));
-        } else if !open_place.is_empty() && matches!(tab.kind, WorkbenchTabKind::Editor | WorkbenchTabKind::MarkdownPreview) {
+            tab_tooltip_title =
+                format!("{}\n{}", path.display(), tr(locale, "Outside the project"));
+        } else if !open_place.is_empty()
+            && matches!(
+                tab.kind,
+                WorkbenchTabKind::Editor | WorkbenchTabKind::MarkdownPreview
+            )
+        {
             tab_tooltip_title.push_str(&format!("\n{open_place}"));
         }
         let outside_tooltip = tab_tooltip_title.clone();
@@ -10821,25 +12282,48 @@ impl Workbench {
                             .when(preview, |label| label.italic())
                             .tooltip(move |window, cx| {
                                 if is_agent_tooltip {
-                                    native_agent_context_ui::build_agent_tooltip(tab_tooltip_title.clone(), window, cx)
+                                    native_agent_context_ui::build_agent_tooltip(
+                                        tab_tooltip_title.clone(),
+                                        window,
+                                        cx,
+                                    )
                                 } else {
-                                    gpui_kit::component::tooltip::Tooltip::new(tab_tooltip_title.clone()).build(window, cx)
+                                    gpui_kit::component::tooltip::Tooltip::new(
+                                        tab_tooltip_title.clone(),
+                                    )
+                                    .build(window, cx)
                                 }
                             })
                             .child(title),
                     )
                     .when(mcp_indicator.is_some(), |entry| {
                         let (tooltip, color) = mcp_indicator.clone().unwrap_or_default();
-                        entry.child(div().id(("mixed-tab-mcp", index)).text_xs()
-                            .text_color(rgb(color)).tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                            }).child("MCP"))
+                        entry.child(
+                            div()
+                                .id(("mixed-tab-mcp", index))
+                                .text_xs()
+                                .text_color(rgb(color))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                                        .build(window, cx)
+                                })
+                                .child("MCP"),
+                        )
                     })
-                    .when(outside, |entry| entry.child(div().id(("mixed-tab-outside", index)).flex_shrink_0()
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(outside_tooltip.clone()).build(window, cx)
-                        })
-                        .child(icon(UiIcon::External, 12.0, MUTED))))
+                    .when(outside, |entry| {
+                        entry.child(
+                            div()
+                                .id(("mixed-tab-outside", index))
+                                .flex_shrink_0()
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(
+                                        outside_tooltip.clone(),
+                                    )
+                                    .build(window, cx)
+                                })
+                                .child(icon(UiIcon::External, 12.0, MUTED)),
+                        )
+                    })
                     .when(tab.dirty, |entry| entry.child(div().text_xs().child("●")))
                     .when(pinned, |entry| entry.child(icon(UiIcon::Pin, 12.0, MUTED)))
                     .when(stopped_label.is_some(), |entry| {
@@ -10850,10 +12334,14 @@ impl Workbench {
                                 .child(stopped_label.unwrap_or("")),
                         )
                     })
-                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                        this.focus_mixed_tab(&for_click, window, cx);
-                        if event.click_count() >= 2 { this.keep_preview_tab(&for_click, cx); }
-                    }))
+                    .on_click(
+                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            this.focus_mixed_tab(&for_click, window, cx);
+                            if event.click_count() >= 2 {
+                                this.keep_preview_tab(&for_click, cx);
+                            }
+                        }),
+                    )
                     .on_mouse_up(
                         gpui::MouseButton::Middle,
                         cx.listener(move |this, _, window, cx| {
@@ -10907,8 +12395,11 @@ impl Workbench {
             if self.host_tab_is_detached(&target) {
                 continue;
             }
-            let title = self.host_title_snapshot(&target)
-                .and_then(|snapshot| snapshot.title.as_deref()).unwrap_or(&tab.title).to_owned();
+            let title = self
+                .host_title_snapshot(&target)
+                .and_then(|snapshot| snapshot.title.as_deref())
+                .unwrap_or(&tab.title)
+                .to_owned();
             let identity = WorkbenchTabIdentity::Host(target);
             let agent_session = self.terminals.sessions.iter().find(|session| {
                 session.handle == tab.handle
@@ -10949,7 +12440,8 @@ impl Workbench {
                 let editor = editor.read(cx);
                 let active = editor.active_tab_instance();
                 for (instance, label) in editor.tab_instances() {
-                    let outside_path = editor.file_path_for_instance(instance)
+                    let outside_path = editor
+                        .file_path_for_instance(instance)
                         .filter(|path| !path.starts_with(self.model.root()))
                         .map(Path::to_path_buf);
                     let identity = WorkbenchTabIdentity::Editor {
@@ -10980,8 +12472,15 @@ impl Workbench {
                 outside_path: None,
                 identity: WorkbenchTabIdentity::GitHistory,
                 kind: WorkbenchTabKind::GitHistory,
-                title: self.git_history_options.file_path.as_deref().or(self.git_history_options.git_diff_root.as_deref())
-                    .map(|path| tr(self.settings_menu_locale, "History: {file}").replace("{file}", path.rsplit('/').next().unwrap_or(path)))
+                title: self
+                    .git_history_options
+                    .file_path
+                    .as_deref()
+                    .or(self.git_history_options.git_diff_root.as_deref())
+                    .map(|path| {
+                        tr(self.settings_menu_locale, "History: {file}")
+                            .replace("{file}", path.rsplit('/').next().unwrap_or(path))
+                    })
                     .unwrap_or_else(|| tr(self.settings_menu_locale, "Commit Graph")),
                 dirty: false,
                 running: true,
@@ -11017,7 +12516,16 @@ impl Workbench {
             });
         }
         for tab in &self.git_branch_range_tabs {
-            observed.push(WorkbenchTab { outside_path: None, identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(self.settings_menu_locale), dirty: false, running: true, agent_state: None, interrupted: false });
+            observed.push(WorkbenchTab {
+                outside_path: None,
+                identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance),
+                kind: WorkbenchTabKind::GitFileCompare,
+                title: tab.title(self.settings_menu_locale),
+                dirty: false,
+                running: true,
+                agent_state: None,
+                interrupted: false,
+            });
         }
         observed.extend(self.markdown_previews.observed(cx));
         for tab in self.pinned_conflict_tabs.entries() {
@@ -11043,9 +12551,15 @@ impl Workbench {
             }
         }
         if let Some(instance) = self.active_branch_range_tab {
-            if self.git_branch_range_tabs.iter().any(|tab| tab.instance == instance) {
+            if self
+                .git_branch_range_tabs
+                .iter()
+                .any(|tab| tab.instance == instance)
+            {
                 preferred = Some(WorkbenchTabIdentity::GitBranchCompare(instance));
-            } else { self.active_branch_range_tab = None; }
+            } else {
+                self.active_branch_range_tab = None;
+            }
         }
         if let Some(instance) = self.active_working_diff {
             if self.working_diffs.get(instance).is_some() {
@@ -11219,18 +12733,26 @@ impl Workbench {
     fn mixed_tab_is_current(&self, id: &WorkbenchTabIdentity, cx: &App) -> bool {
         match id {
             WorkbenchTabIdentity::Host(target) => {
-                !self.host_tab_is_detached(target) && self.terminals.index_for_context(target).is_some()
+                !self.host_tab_is_detached(target)
+                    && self.terminals.index_for_context(target).is_some()
             }
             WorkbenchTabIdentity::GitHistory => self.git_history_tab_open,
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.git_compare_tabs.get(*instance).is_some()
             }
-            WorkbenchTabIdentity::GitWorkingDiff(instance) => self.working_diffs.get(*instance).is_some(),
-            WorkbenchTabIdentity::GitBranchCompare(instance) => self.git_branch_range_tabs.iter().any(|tab| tab.instance == *instance),
+            WorkbenchTabIdentity::GitWorkingDiff(instance) => {
+                self.working_diffs.get(*instance).is_some()
+            }
+            WorkbenchTabIdentity::GitBranchCompare(instance) => self
+                .git_branch_range_tabs
+                .iter()
+                .any(|tab| tab.instance == *instance),
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
                 self.pinned_conflict_tabs.get(*instance).is_some()
             }
-            WorkbenchTabIdentity::MarkdownPreview(instance) => self.markdown_previews.get(*instance).is_some(),
+            WorkbenchTabIdentity::MarkdownPreview(instance) => {
+                self.markdown_previews.get(*instance).is_some()
+            }
             WorkbenchTabIdentity::Editor {
                 editor_epoch,
                 instance,
@@ -11247,14 +12769,20 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.mixed_panes.active_in(self.mixed_panes.focused_pane())!=Some(id)
-            && !self.allow_terminal_handoff(cx) {
+        if self.mixed_panes.active_in(self.mixed_panes.focused_pane()) != Some(id)
+            && !self.allow_terminal_handoff(cx)
+        {
             window.prevent_default();
             return;
         }
         if let WorkbenchTabIdentity::Host(target) = id {
             if self.host_tab_is_detached(target) {
-                self.focus_detached_host_triple(&target.handle, target.workspace_id(), target.tab_id(), cx);
+                self.focus_detached_host_triple(
+                    &target.handle,
+                    target.workspace_id(),
+                    target.tab_id(),
+                    cx,
+                );
                 return;
             }
         }
@@ -11266,9 +12794,12 @@ impl Workbench {
         // Validate native activation before changing the mixed-tab selection
         // or dismissing overlays. A blocked IME must keep the old owner active.
         if let WorkbenchTabIdentity::Editor { instance, .. } = id {
-            let Some((_, owner)) = self.editor_for_instance(*instance, cx) else { return; };
+            let Some((_, owner)) = self.editor_for_instance(*instance, cx) else {
+                return;
+            };
             if !owner.update(cx, |editor, cx| editor.activate_tab_instance(*instance, cx)) {
-                self.model.set_status("Finish editor composition before switching tabs");
+                self.model
+                    .set_status("Finish editor composition before switching tabs");
                 cx.notify();
                 return;
             }
@@ -11369,26 +12900,36 @@ impl Workbench {
 
     /// Pointer focus on the primary terminal must select that pane's
     /// authenticated Host target before raw keys enter TerminalDock.
-    fn focus_mixed_terminal_pane(&mut self,pane:PaneSlot,cx:&mut Context<Self>)->bool {
-        if !self.mixed_panes.has_secondary(){return pane==PaneSlot::Primary;}
-        let Some(WorkbenchTabIdentity::Host(target))=self.mixed_panes.active_in(pane).cloned()else{return false;};
-        let Some(index)=self.terminals.index_for_context(&target)else{return false;};
+    fn focus_mixed_terminal_pane(&mut self, pane: PaneSlot, cx: &mut Context<Self>) -> bool {
+        if !self.mixed_panes.has_secondary() {
+            return pane == PaneSlot::Primary;
+        }
+        let Some(WorkbenchTabIdentity::Host(target)) = self.mixed_panes.active_in(pane).cloned()
+        else {
+            return false;
+        };
+        let Some(index) = self.terminals.index_for_context(&target) else {
+            return false;
+        };
         let is_live = self.terminals.context_target_is_live(&target);
-        let changed=self.terminals.active_tab!=Some(index)||self.mixed_panes.focused_pane()!=pane;
-        if changed&&is_live&&!self.allow_terminal_handoff(cx){return false;}
+        let changed =
+            self.terminals.active_tab != Some(index) || self.mixed_panes.focused_pane() != pane;
+        if changed && is_live && !self.allow_terminal_handoff(cx) {
+            return false;
+        }
         self.mixed_panes.focus_pane(pane);
         if changed {
             self.terminal_key_release_gate.clear();
-            self.terminal_focus_lease=None;
-            self.terminal_key_queue_target=None;
+            self.terminal_focus_lease = None;
+            self.terminal_key_queue_target = None;
             self.clear_terminal_text_inputs(cx);
         }
         self.terminals.activate(index);
-        self.explorer_preview_active=false;
-        self.active_git_compare_tab=None;
-        self.active_branch_range_tab=None;
-        self.markdown_previews.active=None;
-        self.center_view=CenterView::Terminal;
+        self.explorer_preview_active = false;
+        self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
+        self.markdown_previews.active = None;
+        self.center_view = CenterView::Terminal;
         if is_live {
             self.refresh_terminal_output(cx);
         }
@@ -11399,75 +12940,147 @@ impl Workbench {
 
     /// One review covers the exact requested tabs, including Close Others
     /// and Close to Right. All process inspection is off the UI thread.
-    fn review_and_close_tabs(&mut self,ids:Vec<WorkbenchTabIdentity>,confirmed:Vec<WorkbenchTabIdentity>,window:&mut Window,cx:&mut Context<Self>){
+    fn review_and_close_tabs(
+        &mut self,
+        ids: Vec<WorkbenchTabIdentity>,
+        confirmed: Vec<WorkbenchTabIdentity>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use alera_gpui_desktop::terminal::TerminalCloseInspection;
-        if ids.is_empty() || self.host_tab_close_review_pending{return;}
-        let targets=ids.iter().filter_map(|id|if let WorkbenchTabIdentity::Host(target)=id{Some(target.clone())}else{None}).collect::<Vec<_>>();
-        if targets.is_empty() || !self.native_settings.terminal_confirm_close_running_processes {
-            for id in &ids{self.close_mixed_tab_with_discard(id,confirmed.contains(id),cx);}
+        if ids.is_empty() || self.host_tab_close_review_pending {
             return;
         }
-        if self.terminals.session_list_is_stale() || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
-            self.terminals.status="Refresh Host sessions before closing tabs".into();
-            self.refresh_terminals(cx);cx.notify();return;
+        let targets = ids
+            .iter()
+            .filter_map(|id| {
+                if let WorkbenchTabIdentity::Host(target) = id {
+                    Some(target.clone())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        if targets.is_empty()
+            || !self
+                .native_settings
+                .terminal_confirm_close_running_processes
+        {
+            for id in &ids {
+                self.close_mixed_tab_with_discard(id, confirmed.contains(id), cx);
+            }
+            return;
         }
-        let Some(bridge)=self.runtime_bridge.clone() else {
-            self.terminals.status="Host CLI unavailable; tabs were not closed".into();cx.notify();return;
+        if self.terminals.session_list_is_stale()
+            || !ids.iter().all(|id| self.mixed_tab_is_current(id, cx))
+        {
+            self.terminals.status = "Refresh Host sessions before closing tabs".into();
+            self.refresh_terminals(cx);
+            cx.notify();
+            return;
+        }
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            self.terminals.status = "Host CLI unavailable; tabs were not closed".into();
+            cx.notify();
+            return;
         };
-        let window_handle=window.window_handle();
-        self.host_tab_close_review_pending=true;
-        self.terminals.status="Checking running terminal processes...".into();
-        cx.spawn(async move|owner,cx|{
-            let reports=cx.background_spawn(async move{
-                targets.into_iter().map(|target|{
-                    let report=bridge.inspect_verified_terminal_close(&target).unwrap_or(TerminalCloseInspection::Unknown);
-                    (target,report)
-                }).collect::<Vec<_>>()
-            }).await;
-            let _=owner.update(cx,|view,cx|{
+        let window_handle = window.window_handle();
+        self.host_tab_close_review_pending = true;
+        self.terminals.status = "Checking running terminal processes...".into();
+        cx.spawn(async move |owner, cx| {
+            let reports = cx
+                .background_spawn(async move {
+                    targets
+                        .into_iter()
+                        .map(|target| {
+                            let report = bridge
+                                .inspect_verified_terminal_close(&target)
+                                .unwrap_or(TerminalCloseInspection::Unknown);
+                            (target, report)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
                 // Release the Workbench entity borrow before opening a
                 // dialog on its original window.
-                view.host_tab_close_review_pending=false;
+                view.host_tab_close_review_pending = false;
                 cx.notify();
-                let owner=cx.entity().downgrade();
-                cx.defer(move|cx|{
-                    let _=window_handle.update(cx,|_,window,cx|{
-                        let _=owner.update(cx,|view,cx|{
-                            view.finish_terminal_close_review(ids,confirmed,reports,window,cx);
+                let owner = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    let _ = window_handle.update(cx, |_, window, cx| {
+                        let _ = owner.update(cx, |view, cx| {
+                            view.finish_terminal_close_review(ids, confirmed, reports, window, cx);
                         });
                     });
                 });
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
-    fn finish_terminal_close_review(&mut self,ids:Vec<WorkbenchTabIdentity>,confirmed:Vec<WorkbenchTabIdentity>,reports:Vec<(TerminalTabContextTarget,alera_gpui_desktop::terminal::TerminalCloseInspection)>,window:&mut Window,cx:&mut Context<Self>){
+    fn finish_terminal_close_review(
+        &mut self,
+        ids: Vec<WorkbenchTabIdentity>,
+        confirmed: Vec<WorkbenchTabIdentity>,
+        reports: Vec<(
+            TerminalTabContextTarget,
+            alera_gpui_desktop::terminal::TerminalCloseInspection,
+        )>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use alera_gpui_desktop::terminal::TerminalCloseInspection;
-        if !self.shortcut_ready_beside_bots(window,cx) || self.terminals.session_list_is_stale()
-            || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
-            self.terminals.status="Close review expired; retry from the current tabs".into();cx.notify();return;
+        if !self.shortcut_ready_beside_bots(window, cx)
+            || self.terminals.session_list_is_stale()
+            || !ids.iter().all(|id| self.mixed_tab_is_current(id, cx))
+        {
+            self.terminals.status = "Close review expired; retry from the current tabs".into();
+            cx.notify();
+            return;
         }
-        let locale=self.settings_menu_locale;
-        let mut warnings=Vec::new();
-        for (target,report) in reports{
-            let active=self.terminals.sessions.iter().any(|session|session.running
-                && session.handle==target.handle && session.workspace_id==target.workspace_id()
-                && session.tab_id==target.tab_id()
-                && session.agent_state==Some(alera_gpui_desktop::terminal::AgentActivityState::Working));
-            let description=if active{Some("Agent is actively working".to_owned())}else{
-                match report{
-                    TerminalCloseInspection::Idle=>None,
-                    TerminalCloseInspection::BusyAgent=>Some("Agent is actively working".into()),
-                    TerminalCloseInspection::BusyProcesses(names)=>Some(if names.is_empty(){"A command is still running".into()}else{format!("Running processes: {}",names.join(", "))}),
-                    TerminalCloseInspection::Unknown=>Some("Running processes could not be verified".into()),
+        let locale = self.settings_menu_locale;
+        let mut warnings = Vec::new();
+        for (target, report) in reports {
+            let active = self.terminals.sessions.iter().any(|session| {
+                session.running
+                    && session.handle == target.handle
+                    && session.workspace_id == target.workspace_id()
+                    && session.tab_id == target.tab_id()
+                    && session.agent_state
+                        == Some(alera_gpui_desktop::terminal::AgentActivityState::Working)
+            });
+            let description = if active {
+                Some("Agent is actively working".to_owned())
+            } else {
+                match report {
+                    TerminalCloseInspection::Idle => None,
+                    TerminalCloseInspection::BusyAgent => Some("Agent is actively working".into()),
+                    TerminalCloseInspection::BusyProcesses(names) => Some(if names.is_empty() {
+                        "A command is still running".into()
+                    } else {
+                        format!("Running processes: {}", names.join(", "))
+                    }),
+                    TerminalCloseInspection::Unknown => {
+                        Some("Running processes could not be verified".into())
+                    }
                 }
             };
-            if let Some(description)=description{warnings.push(format!("{}: {}",target.handle,tr_message(locale,&description)));}
+            if let Some(description) = description {
+                warnings.push(format!(
+                    "{}: {}",
+                    target.handle,
+                    tr_message(locale, &description)
+                ));
+            }
         }
-        if warnings.is_empty(){self.close_reviewed_tabs(&ids,&confirmed,cx);return;}
-        let owner=cx.entity().downgrade();
-        self.terminals.status="Waiting for busy terminal close confirmation".into();
+        if warnings.is_empty() {
+            self.close_reviewed_tabs(&ids, &confirmed, cx);
+            return;
+        }
+        let owner = cx.entity().downgrade();
+        self.terminals.status = "Waiting for busy terminal close confirmation".into();
         window.open_alert_dialog(cx,move|dialog,_,_|{
             let owner=owner.clone();
             let ids=ids.clone();
@@ -11486,16 +13099,25 @@ impl Workbench {
         cx.notify();
     }
 
-    fn close_reviewed_tabs(&mut self,ids:&[WorkbenchTabIdentity],confirmed:&[WorkbenchTabIdentity],cx:&mut Context<Self>){
-        if self.terminals.session_list_is_stale() || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
-            self.terminals.status="Close review no longer matches the current tabs".into();cx.notify();return;
+    fn close_reviewed_tabs(
+        &mut self,
+        ids: &[WorkbenchTabIdentity],
+        confirmed: &[WorkbenchTabIdentity],
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminals.session_list_is_stale()
+            || !ids.iter().all(|id| self.mixed_tab_is_current(id, cx))
+        {
+            self.terminals.status = "Close review no longer matches the current tabs".into();
+            cx.notify();
+            return;
         }
-        for id in ids{
-            if let WorkbenchTabIdentity::Host(target)=id{
-                self.close_verified_host_tab(target.clone(),true,cx);
-            }else{
+        for id in ids {
+            if let WorkbenchTabIdentity::Host(target) = id {
+                self.close_verified_host_tab(target.clone(), true, cx);
+            } else {
                 // An editor edited after the confirmation still refuses to close.
-                self.close_mixed_tab_with_discard(id,confirmed.contains(id),cx);
+                self.close_mixed_tab_with_discard(id, confirmed.contains(id), cx);
             }
         }
     }
@@ -11523,7 +13145,12 @@ impl Workbench {
     ) {
         if let WorkbenchTabIdentity::Host(target) = id {
             if self.host_tab_is_detached(target) {
-                self.focus_detached_host_triple(&target.handle, target.workspace_id(), target.tab_id(), cx);
+                self.focus_detached_host_triple(
+                    &target.handle,
+                    target.workspace_id(),
+                    target.tab_id(),
+                    cx,
+                );
                 return;
             }
         }
@@ -11557,9 +13184,12 @@ impl Workbench {
             }
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.git_compare_tabs.close(*instance);
-                self.git_compare_find.remove(&native_git_compare_viewport::CompareViewportOwner::Pinned(*instance));
+                self.git_compare_find.remove(
+                    &native_git_compare_viewport::CompareViewportOwner::Pinned(*instance),
+                );
                 self.git_compare_viewports.retain(|key, _| {
-                    key.owner != native_git_compare_viewport::CompareViewportOwner::Pinned(*instance)
+                    key.owner
+                        != native_git_compare_viewport::CompareViewportOwner::Pinned(*instance)
                 });
                 if self.active_git_compare_tab == Some(*instance) {
                     self.active_git_compare_tab = None;
@@ -11571,10 +13201,15 @@ impl Workbench {
             WorkbenchTabIdentity::GitWorkingDiff(instance) => self.close_working_diff(*instance),
             WorkbenchTabIdentity::GitBranchCompare(instance) => {
                 self.retire_branch_range_viewports(*instance);
-                self.git_branch_range_tabs.retain(|tab| tab.instance != *instance);
-                if self.active_branch_range_tab == Some(*instance) { self.active_branch_range_tab = None; }
+                self.git_branch_range_tabs
+                    .retain(|tab| tab.instance != *instance);
+                if self.active_branch_range_tab == Some(*instance) {
+                    self.active_branch_range_tab = None;
+                }
             }
-            WorkbenchTabIdentity::MarkdownPreview(instance) => self.markdown_previews.close(*instance),
+            WorkbenchTabIdentity::MarkdownPreview(instance) => {
+                self.markdown_previews.close(*instance)
+            }
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
                 self.pinned_conflict_tabs.close(*instance);
                 if self.active_pinned_conflict == Some(*instance) {
@@ -11680,7 +13315,8 @@ impl Workbench {
                     | WorkbenchTabIdentity::GitFileCompare(_)
                     | WorkbenchTabIdentity::GitWorkingDiff(_)
                     | WorkbenchTabIdentity::GitBranchCompare(_)
-                    | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_)
+                    | WorkbenchTabIdentity::GitConflictCompare(_)
+                    | WorkbenchTabIdentity::MarkdownPreview(_)
             ) {
                 self.mixed_panes.move_to(&drag.identity, destination)
             } else {
@@ -11764,8 +13400,10 @@ impl Workbench {
                 self.run_mixed_tab_file_action(&id, action, window, cx);
                 return;
             }
-            MixedContextAction::SplitRight | MixedContextAction::SplitDown
-            | MixedContextAction::SplitLeft | MixedContextAction::SplitUp => {
+            MixedContextAction::SplitRight
+            | MixedContextAction::SplitDown
+            | MixedContextAction::SplitLeft
+            | MixedContextAction::SplitUp => {
                 let direction = match action {
                     MixedContextAction::SplitRight => PaneDirection::Right,
                     MixedContextAction::SplitDown => PaneDirection::Down,
@@ -11786,9 +13424,12 @@ impl Workbench {
                 | WorkbenchTabIdentity::GitFileCompare(_)
                 | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
-                | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_) => {
+                | WorkbenchTabIdentity::GitConflictCompare(_)
+                | WorkbenchTabIdentity::MarkdownPreview(_) => {
                     let next = !self.mixed_tabs.is_pinned(&id);
-                    if next { self.keep_preview_tab(&id, cx); }
+                    if next {
+                        self.keep_preview_tab(&id, cx);
+                    }
                     if self.mixed_tabs.set_pinned(&id, next) {
                         self.save_mixed_pane_layout(cx);
                     }
@@ -11796,9 +13437,12 @@ impl Workbench {
             },
             MixedContextAction::Close => self.request_close_mixed_tab(&id, window, cx),
             MixedContextAction::CloseOthers | MixedContextAction::CloseToRight => {
-                let targets=self.mixed_panes.close_unpinned_candidates(
-                    &id,matches!(action,MixedContextAction::CloseToRight),self.mixed_tabs.pinned());
-                self.request_close_tabs(targets,window,cx);
+                let targets = self.mixed_panes.close_unpinned_candidates(
+                    &id,
+                    matches!(action, MixedContextAction::CloseToRight),
+                    self.mixed_tabs.pinned(),
+                );
+                self.request_close_tabs(targets, window, cx);
             }
             MixedContextAction::MoveLeft | MixedContextAction::MoveRight => {
                 if let Some(other) = self
@@ -11818,7 +13462,8 @@ impl Workbench {
                         | WorkbenchTabIdentity::GitFileCompare(_)
                         | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
-                        | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_)
+                        | WorkbenchTabIdentity::GitConflictCompare(_)
+                        | WorkbenchTabIdentity::MarkdownPreview(_)
                 ) {
                     self.mixed_panes.move_to(&id, PaneSlot::Secondary)
                 } else {
@@ -11836,7 +13481,8 @@ impl Workbench {
                         | WorkbenchTabIdentity::GitFileCompare(_)
                         | WorkbenchTabIdentity::GitWorkingDiff(_)
                         | WorkbenchTabIdentity::GitBranchCompare(_)
-                        | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_)
+                        | WorkbenchTabIdentity::GitConflictCompare(_)
+                        | WorkbenchTabIdentity::MarkdownPreview(_)
                 ) {
                     self.mixed_panes.move_to(&id, PaneSlot::Primary)
                 } else {
@@ -11854,22 +13500,38 @@ impl Workbench {
 
     fn toggle_terminal_split(&mut self, cx: &mut Context<Self>) {
         if self.mixed_panes.has_secondary() {
-            self.terminals.status="Close the Workbench split before opening a legacy Terminal preview".into();
+            self.terminals.status =
+                "Close the Workbench split before opening a legacy Terminal preview".into();
             cx.notify();
             return;
         }
         if self.detached_host_window.is_some() {
             // The legacy Terminal-only split chooses arbitrary Dock entries.
             // Mixed Workbench splits already exclude detached identities.
-            self.model.set_info_status(tr(self.settings_menu_locale, "Return the detached terminal before using the legacy Terminal split"));
+            self.model.set_info_status(tr(
+                self.settings_menu_locale,
+                "Return the detached terminal before using the legacy Terminal split",
+            ));
             cx.notify();
             return;
         }
         if self.terminal_panes.secondary.is_some() {
-            if let Some(target)=self.terminal_panes.secondary_index(&self.terminals).and_then(|i|self.terminals.context_target_at(i)){
-                if self.terminal_line_selection.as_ref().is_some_and(|s|s.belongs_to_target(&target)){self.terminal_line_selection=None;}
+            if let Some(target) = self
+                .terminal_panes
+                .secondary_index(&self.terminals)
+                .and_then(|i| self.terminals.context_target_at(i))
+            {
+                if self
+                    .terminal_line_selection
+                    .as_ref()
+                    .is_some_and(|s| s.belongs_to_target(&target))
+                {
+                    self.terminal_line_selection = None;
+                }
             }
-            if self.terminal_drag_edge_pane==Some(PaneSlot::Secondary){self.terminal_drag_edge_pane=None;}
+            if self.terminal_drag_edge_pane == Some(PaneSlot::Secondary) {
+                self.terminal_drag_edge_pane = None;
+            }
             self.terminal_panes.close_secondary();
             self.terminals.status =
                 "Second terminal preview pane closed; Host sessions remain alive".into();
@@ -11885,20 +13547,24 @@ impl Workbench {
     }
 
     fn switch_terminal_split_focus(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.detached_host_window.is_some()||self.mixed_panes.has_secondary(){
+        if self.detached_host_window.is_some() || self.mixed_panes.has_secondary() {
             return false;
         }
         // Preserve the existing focus-swap semantics. Never move a queued
         // key, an IME composition or an unreleased TUI button to another PTY.
-        if !self.allow_terminal_handoff(cx){return false;}
-        let switched=self.terminal_panes.switch_focus(&mut self.terminals);
+        if !self.allow_terminal_handoff(cx) {
+            return false;
+        }
+        let switched = self.terminal_panes.switch_focus(&mut self.terminals);
         if switched {
-            self.terminal_drag_edge_pane=None;
-            if let Some(selection)=self.terminal_line_selection.as_mut(){selection.finish();}
+            self.terminal_drag_edge_pane = None;
+            if let Some(selection) = self.terminal_line_selection.as_mut() {
+                selection.finish();
+            }
             self.terminal_key_release_gate.clear();
-            self.terminal_focus_lease=None;
+            self.terminal_focus_lease = None;
             self.clear_terminal_text_inputs(cx);
-            self.terminal_key_queue_target=None;
+            self.terminal_key_queue_target = None;
             self.save_terminal_layout();
             self.refresh_terminal_output(cx);
             self.refresh_terminal_split_output(cx);
@@ -11929,9 +13595,11 @@ impl Workbench {
             return;
         };
         if let Some(tab) = self.terminals.tabs.get(index) {
-            if tab.defer_stream_fallback() || self.terminal_stream.as_ref().is_some_and(|bridge| {
-                bridge.is_observing(&tab.handle, &tab.workspace_id, &tab.tab_id)
-            }) {
+            if tab.defer_stream_fallback()
+                || self.terminal_stream.as_ref().is_some_and(|bridge| {
+                    bridge.is_observing(&tab.handle, &tab.workspace_id, &tab.tab_id)
+                })
+            {
                 return;
             }
         }
@@ -12072,7 +13740,9 @@ impl Workbench {
         enabled: bool,
         cx: &mut Context<Self>,
     ) {
-        if !alera_gpui_desktop::settings_menu_catalog::agent_hook_setting_id_supported(agent) || self.agent_hook_write_loading {
+        if !alera_gpui_desktop::settings_menu_catalog::agent_hook_setting_id_supported(agent)
+            || self.agent_hook_write_loading
+        {
             return;
         }
         let Some(observed) = self.agent_hook_switches.clone() else {
@@ -12170,11 +13840,17 @@ impl Workbench {
     fn observe_agent_notification_status(&mut self) {
         #[cfg(windows)]
         {
-            let count=alera_gpui_desktop::agent_status_visual::desktop_attention_count(
-                &self.terminals.sessions,!self.terminals.session_list_is_stale());
-            let show_badge=self.settings_shared_error.is_none()
-                &&self.settings_extra_values.get("general.showDockBadge").and_then(serde_json::Value::as_bool)==Some(true);
-            crate::native_tray::set_presence(count,show_badge);
+            let count = alera_gpui_desktop::agent_status_visual::desktop_attention_count(
+                &self.terminals.sessions,
+                !self.terminals.session_list_is_stale(),
+            );
+            let show_badge = self.settings_shared_error.is_none()
+                && self
+                    .settings_extra_values
+                    .get("general.showDockBadge")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true);
+            crate::native_tray::set_presence(count, show_badge);
         }
         let policy = self.native_agent_notification_policy();
         let now_ms = self.agent_notification_clock.elapsed().as_millis() as u64;
@@ -12204,7 +13880,10 @@ impl Workbench {
             .drain(&enabled_sessions, now_ms, policy);
         if !notices.is_empty() {
             #[cfg(windows)]
-            if let Err(error) = self.agent_windows_toast.show(self.settings_menu_locale, &notices) {
+            if let Err(error) = self
+                .agent_windows_toast
+                .show(self.settings_menu_locale, &notices)
+            {
                 // Do not report a toast as delivered when Windows rejects
                 // Native AUMID registration/notification permission.
                 self.agent_status = format!("Windows Agent notice unavailable: {error}");
@@ -12256,7 +13935,10 @@ impl Workbench {
             return;
         }
         let verified = if source == AgentNavigationSource::Sidebar {
-            alera_gpui_desktop::agent_status_notifications::validated_sidebar_navigation_target(&notice, &self.terminals.sessions)
+            alera_gpui_desktop::agent_status_notifications::validated_sidebar_navigation_target(
+                &notice,
+                &self.terminals.sessions,
+            )
         } else {
             validated_agent_navigation_target(&notice, &self.terminals.sessions)
         };
@@ -12268,7 +13950,12 @@ impl Workbench {
             return;
         }
 
-        if self.focus_detached_host_triple(&notice.session_id, &notice.workspace_id, &notice.tab_id, cx) {
+        if self.focus_detached_host_triple(
+            &notice.session_id,
+            &notice.workspace_id,
+            &notice.tab_id,
+            cx,
+        ) {
             self.agent_navigation.cancel();
             self.clear_dashboard_popup_state();
             self.global_agent_maximized = false;
@@ -12346,9 +14033,16 @@ impl Workbench {
         // Plain Terminal rows use exactly the same workspace navigation,
         // without treating a shell as an Agent notification/history target.
         if source == AgentNavigationSource::Sidebar && notice.agent_type == "terminal" {
-            if let Some(identity) = self.terminals.tabs.iter().enumerate()
-                .find(|(_, tab)| tab.handle == notice.session_id
-                    && tab.workspace_id == notice.workspace_id && tab.tab_id == notice.tab_id)
+            if let Some(identity) = self
+                .terminals
+                .tabs
+                .iter()
+                .enumerate()
+                .find(|(_, tab)| {
+                    tab.handle == notice.session_id
+                        && tab.workspace_id == notice.workspace_id
+                        && tab.tab_id == notice.tab_id
+                })
                 .and_then(|(index, _)| self.terminals.context_target_at(index))
                 .map(WorkbenchTabIdentity::Host)
             {
@@ -12413,20 +14107,40 @@ impl Workbench {
     }
     fn pump_native_terminal_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let osc52_target = if self.native_settings.terminal_allow_osc52_clipboard
-            && !self.native_osc52_busy && self.native_settings_error.is_none()
-            && window.is_window_active() && self.workbench_shortcut_ready(window, cx)
+            && !self.native_osc52_busy
+            && self.native_settings_error.is_none()
+            && window.is_window_active()
+            && self.workbench_shortcut_ready(window, cx)
             && self.terminals.view_mode == TerminalViewMode::Screen
         {
             let pane = self.mixed_panes.focused_pane();
             let focused = match pane {
-                PaneSlot::Primary => self.terminal_input.read(cx).focus_handle(cx).is_focused(window)
-                    || self.terminal_keyboard_focus.is_focused(window),
-                PaneSlot::Secondary => self.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window)
-                    || self.secondary_terminal_keyboard_focus.is_focused(window),
+                PaneSlot::Primary => {
+                    self.terminal_input
+                        .read(cx)
+                        .focus_handle(cx)
+                        .is_focused(window)
+                        || self.terminal_keyboard_focus.is_focused(window)
+                }
+                PaneSlot::Secondary => {
+                    self.secondary_terminal_input
+                        .read(cx)
+                        .focus_handle(cx)
+                        .is_focused(window)
+                        || self.secondary_terminal_keyboard_focus.is_focused(window)
+                }
             };
-            if focused { self.terminal_tool_target(pane) } else { None }
-        } else { None };
-        let osc52_index = osc52_target.as_ref().and_then(|target| self.terminals.index_for_context(target));
+            if focused {
+                self.terminal_tool_target(pane)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let osc52_index = osc52_target
+            .as_ref()
+            .and_then(|target| self.terminals.index_for_context(target));
         self.terminals.invalidate_osc52_except(osc52_index);
         let live_views: Vec<_> = self
             .terminals
@@ -12435,10 +14149,8 @@ impl Workbench {
             .map(|tab| (tab.handle.clone(), tab.view_generation()))
             .collect();
         if live_views != self.terminal_stream_view_snapshot {
-            if terminal_stream_views_need_restart(
-                &self.terminal_stream_view_snapshot,
-                &live_views,
-            ) {
+            if terminal_stream_views_need_restart(&self.terminal_stream_view_snapshot, &live_views)
+            {
                 // A tab was closed or its Host identity was recycled. Drop
                 // stale leases before reopening. Merely adding/reordering
                 // tabs must NOT replay every other Agent's history.
@@ -12481,32 +14193,64 @@ impl Workbench {
         if let Some(index) = self.detached_index() {
             if let Some(tab) = self.terminals.tabs.get(index).filter(|tab| tab.running) {
                 if !visible.iter().any(|(id, _, _)| id == &tab.handle) {
-                    visible.push((tab.handle.clone(), tab.workspace_id.clone(), tab.tab_id.clone()));
+                    visible.push((
+                        tab.handle.clone(),
+                        tab.workspace_id.clone(),
+                        tab.tab_id.clone(),
+                    ));
                 }
             }
         }
         // Protect every displayed view, even if its worker stopped while
         // hidden. The shared stream is recycled as one batch only after
         // pending interactive receipts have drained.
-        let mut protected=visible.iter().map(|(handle,_,_)|handle.clone()).collect::<Vec<_>>();
-        for index in [self.terminals.active_tab,split_index,self.detached_index()].into_iter().flatten(){
-            if let Some(tab)=self.terminals.tabs.get(index){
-                if !protected.contains(&tab.handle){protected.push(tab.handle.clone());}
+        let mut protected = visible
+            .iter()
+            .map(|(handle, _, _)| handle.clone())
+            .collect::<Vec<_>>();
+        for index in [
+            self.terminals.active_tab,
+            split_index,
+            self.detached_index(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(tab) = self.terminals.tabs.get(index) {
+                if !protected.contains(&tab.handle) {
+                    protected.push(tab.handle.clone());
+                }
             }
         }
-        if self.terminals.prepare_visible_buffers(&protected,Instant::now()){cx.notify();}
-        let memory_mb=self.settings_extra_values.get("terminal.bufferBudgetMegabytes")
+        if self
+            .terminals
+            .prepare_visible_buffers(&protected, Instant::now())
+        {
+            cx.notify();
+        }
+        let memory_mb = self
+            .settings_extra_values
+            .get("terminal.bufferBudgetMegabytes")
             .and_then(serde_json::Value::as_u64)
-            .unwrap_or(alera_core::desktop_settings_contract::DEFAULT_TERMINAL_MEMORY_BUDGET_MB).min(4096);
-        let budget_bytes=memory_mb.saturating_mul(1024*1024).min(usize::MAX as u64) as usize;
-        if !self.terminal_key_sending && self.terminal_key_queue.is_empty()
+            .unwrap_or(alera_core::desktop_settings_contract::DEFAULT_TERMINAL_MEMORY_BUDGET_MB)
+            .min(4096);
+        let budget_bytes = memory_mb.saturating_mul(1024 * 1024).min(usize::MAX as u64) as usize;
+        if !self.terminal_key_sending
+            && self.terminal_key_queue.is_empty()
             && self.main_terminal_resize_inflight.is_empty()
-            && self.terminal_stream.as_ref().is_none_or(|stream|stream.can_recycle_for_buffer_budget())
-            && self.terminals.enforce_buffer_budget(budget_bytes,&protected)>0 {
+            && self
+                .terminal_stream
+                .as_ref()
+                .is_none_or(|stream| stream.can_recycle_for_buffer_budget())
+            && self
+                .terminals
+                .enforce_buffer_budget(budget_bytes, &protected)
+                > 0
+        {
             // The CLI sidecar has no per-lease unobserve command. Drop the
             // old observer connection, never terminate its Host PTYs.
             // Intact visible grids keep their validated resume cursors.
-            self.terminal_stream=None;
+            self.terminal_stream = None;
             self.terminals.prepare_stream_reconnect();
             self.terminal_stream_retry.recovered(Instant::now());
             self.detached_resize_stream_lost();
@@ -12525,7 +14269,10 @@ impl Workbench {
             && self.terminal_stream_retry.can_attempt(Instant::now())
         {
             if let Some(cli) = self.runtime_bridge.as_ref() {
-                match NativeTerminalStreamBridge::start_with_signal(cli, self.terminal_output_signal.clone()) {
+                match NativeTerminalStreamBridge::start_with_signal(
+                    cli,
+                    self.terminal_output_signal.clone(),
+                ) {
                     Ok(bridge) => self.terminal_stream = Some(bridge),
                     Err(_) => self.terminal_stream_retry.failed(Instant::now()),
                 }
@@ -12543,9 +14290,16 @@ impl Workbench {
             }
         }
         for (session_id, workspace_id, tab_id) in &visible {
-            let cursor = self.terminals.tabs.iter().find(|tab|
-                &tab.handle == session_id && &tab.workspace_id == workspace_id && &tab.tab_id == tab_id
-            ).and_then(|tab| tab.retained_stream_resume_cursor());
+            let cursor = self
+                .terminals
+                .tabs
+                .iter()
+                .find(|tab| {
+                    &tab.handle == session_id
+                        && &tab.workspace_id == workspace_id
+                        && &tab.tab_id == tab_id
+                })
+                .and_then(|tab| tab.retained_stream_resume_cursor());
             stream.ensure_observing_with_cursor(session_id, workspace_id, tab_id, cursor);
         }
         let updates = stream.poll_updates();
@@ -12606,10 +14360,20 @@ impl Workbench {
                         repaint = true;
                     }
                 }
-                StreamViewUpdate::Resumed { identity, from_cursor, rows, cols } => {
-                    if !self.terminals.resume_stream_delta(&identity.session_id, &identity.workspace_id,
-                        &identity.tab_id, from_cursor, rows, cols)
-                    {
+                StreamViewUpdate::Resumed {
+                    identity,
+                    from_cursor,
+                    rows,
+                    cols,
+                } => {
+                    if !self.terminals.resume_stream_delta(
+                        &identity.session_id,
+                        &identity.workspace_id,
+                        &identity.tab_id,
+                        from_cursor,
+                        rows,
+                        cols,
+                    ) {
                         // No queued delta bytes may touch a changed emulator.
                         unsafe_delta = true;
                         disconnected = true;
@@ -12618,14 +14382,24 @@ impl Workbench {
                     self.terminal_stream_retry.recovered(Instant::now());
                     repaint = true;
                 }
-                StreamViewUpdate::Output { identity, bytes, clipboard_live } => {
-                    let allow = clipboard_live && osc52_target.as_ref().is_some_and(|target|
-                        target.handle == identity.session_id
-                            && target.workspace_id() == identity.workspace_id
-                            && target.tab_id() == identity.tab_id
-                            && self.terminals.context_target_is_live(target));
+                StreamViewUpdate::Output {
+                    identity,
+                    bytes,
+                    clipboard_live,
+                } => {
+                    let allow = clipboard_live
+                        && osc52_target.as_ref().is_some_and(|target| {
+                            target.handle == identity.session_id
+                                && target.workspace_id() == identity.workspace_id
+                                && target.tab_id() == identity.tab_id
+                                && self.terminals.context_target_is_live(target)
+                        });
                     let (applied, clipboard) = self.terminals.apply_stream_output_with_clipboard(
-                        &identity.session_id, &identity.workspace_id, &identity.tab_id, &bytes, allow,
+                        &identity.session_id,
+                        &identity.workspace_id,
+                        &identity.tab_id,
+                        &bytes,
+                        allow,
                     );
                     if applied {
                         if let Some(text) = clipboard {
@@ -12636,7 +14410,8 @@ impl Workbench {
                         // Output behind an Editor tab changes nothing on
                         // screen; opening the terminal draws its latest grid.
                         if self.terminal_view_in_front() {
-                            self.terminal_poll_cadence.record_visible_output(Instant::now());
+                            self.terminal_poll_cadence
+                                .record_visible_output(Instant::now());
                         }
                     }
                 }
@@ -12678,14 +14453,26 @@ impl Workbench {
                         self.refresh_terminals(cx);
                     }
                 }
-                StreamViewUpdate::ComposerReceipt { request_id, identity, accepted } => {
+                StreamViewUpdate::ComposerReceipt {
+                    request_id,
+                    identity,
+                    accepted,
+                } => {
                     self.apply_composer_receipt(request_id, &identity, accepted, cx);
                     repaint = true;
                 }
-                StreamViewUpdate::ViewportResize { request_id, identity, outcome } => {
+                StreamViewUpdate::ViewportResize {
+                    request_id,
+                    identity,
+                    outcome,
+                } => {
                     repaint |= self.apply_detached_viewport_receipt(request_id, &identity, outcome);
                 }
-                StreamViewUpdate::DriverChanged { session_id, mobile_device, dims } => {
+                StreamViewUpdate::DriverChanged {
+                    session_id,
+                    mobile_device,
+                    dims,
+                } => {
                     self.apply_terminal_driver_change(&session_id, mobile_device, dims);
                     repaint = true;
                 }
@@ -12693,7 +14480,10 @@ impl Workbench {
                     self.terminal_drivers.replace_all(drivers);
                     repaint = true;
                 }
-                StreamViewUpdate::ReclaimReceipt { session_id, accepted } => {
+                StreamViewUpdate::ReclaimReceipt {
+                    session_id,
+                    accepted,
+                } => {
                     if !accepted && self.terminal_drivers.is_mobile_driven(&session_id) {
                         self.report_reclaim_failure(cx);
                     }
@@ -12727,7 +14517,8 @@ impl Workbench {
             self.terminal_drivers.clear();
             if unsafe_delta {
                 self.terminals.invalidate_stream_observers();
-                self.terminals.status = "Terminal stream could not safely resume; using existing CLI polling".into();
+                self.terminals.status =
+                    "Terminal stream could not safely resume; using existing CLI polling".into();
                 repaint = true;
             } else {
                 self.terminals.prepare_stream_reconnect();
@@ -12759,27 +14550,45 @@ impl Workbench {
                     self.terminal_stream.is_some(), isolated_update_count,
                     parsed_bytes, queued, active, pending,
                 );
-
             }
         }
         // The local optimized candidate can prove that a real themed
         // native frame reached the grid, not merely that the DLL loaded.
         // Release acceptance requires an explicit bounded fixture marker
         // and emits only numeric counters and a Boolean marker match.
-        #[cfg(all(feature="ghostty-vt-experiment",any(debug_assertions,feature="ghostty-vt-default-preview")))]
+        #[cfg(all(
+            feature = "ghostty-vt-experiment",
+            any(debug_assertions, feature = "ghostty-vt-default-preview")
+        ))]
         if std::env::var_os("ALERA_GPUI_ISOLATED_STREAM_DIAGNOSTICS").is_some() {
-            use std::sync::atomic::{AtomicU64,Ordering};
-            static LAST_GHOSTTY_REPORT:AtomicU64=AtomicU64::new(0);
-            let marker=std::env::var("ALERA_GPUI_ISOLATED_GHOSTTY_MARKER").ok().filter(|s|s.starts_with("GHOSTTY_PROBE_")&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'));
-            if cfg!(debug_assertions)||marker.is_some(){
-                let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                if LAST_GHOSTTY_REPORT.fetch_max(now,Ordering::Relaxed)<now{
-                    if let Some(index)=self.terminal_index_in_pane(PaneSlot::Primary){
-                        if let Some(tab)=self.terminals.tabs.get(index){
-                            let ready=self.terminals.context_target_at(index).is_some_and(|target|self.terminals.observed_screen_ready(&target));
-                            let frames=tab.screen.ghostty_projected_frames();
-                            let visible_marker=marker.as_ref().is_some_and(|s|tab.screen.contents().contains(s));
-                            let native=tab.screen.ghostty_input_epoch().is_some();
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static LAST_GHOSTTY_REPORT: AtomicU64 = AtomicU64::new(0);
+            let marker = std::env::var("ALERA_GPUI_ISOLATED_GHOSTTY_MARKER")
+                .ok()
+                .filter(|s| {
+                    s.starts_with("GHOSTTY_PROBE_")
+                        && s.len() <= 64
+                        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                });
+            if cfg!(debug_assertions) || marker.is_some() {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                if LAST_GHOSTTY_REPORT.fetch_max(now, Ordering::Relaxed) < now {
+                    if let Some(index) = self.terminal_index_in_pane(PaneSlot::Primary) {
+                        if let Some(tab) = self.terminals.tabs.get(index) {
+                            let ready =
+                                self.terminals
+                                    .context_target_at(index)
+                                    .is_some_and(|target| {
+                                        self.terminals.observed_screen_ready(&target)
+                                    });
+                            let frames = tab.screen.ghostty_projected_frames();
+                            let visible_marker = marker
+                                .as_ref()
+                                .is_some_and(|s| tab.screen.contents().contains(s));
+                            let native = tab.screen.ghostty_input_epoch().is_some();
                             eprintln!("GPUI_GHOSTTY_DIAG cursor={} native={} ready={} frames={} marker={} alternate={}",tab.next_cursor.unwrap_or(0),u8::from(native),u8::from(ready),frames,u8::from(visible_marker),u8::from(tab.screen.alternate_screen()));
                         }
                     }
@@ -12789,7 +14598,8 @@ impl Workbench {
                     // the actual PTY content or Host identity.
                     #[cfg(debug_assertions)]
                     if std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_GHOSTTY").is_some()
-                        && self.center_view == CenterView::Terminal && self.mixed_panes.has_secondary()
+                        && self.center_view == CenterView::Terminal
+                        && self.mixed_panes.has_secondary()
                     {
                         if let (Some(a), Some(b), Some(marker)) = (
                             self.terminal_index_in_pane(PaneSlot::Primary),
@@ -12799,16 +14609,28 @@ impl Workbench {
                             if a != b {
                                 let pane = |index: usize, own: &str, other: &str| {
                                     let tab = &self.terminals.tabs[index];
-                                    let ready = self.terminals.context_target_at(index)
-                                        .is_some_and(|target| self.terminals.observed_screen_ready(&target));
+                                    let ready =
+                                        self.terminals.context_target_at(index).is_some_and(
+                                            |target| self.terminals.observed_screen_ready(&target),
+                                        );
                                     let contents = tab.screen.contents();
-                                    (tab.next_cursor.unwrap_or(0), tab.screen.ghostty_input_epoch().is_some(),
-                                        ready, tab.screen.ghostty_projected_frames(), contents.contains(own),
-                                        contents.contains(other), tab.screen.alternate_screen())
+                                    (
+                                        tab.next_cursor.unwrap_or(0),
+                                        tab.screen.ghostty_input_epoch().is_some(),
+                                        ready,
+                                        tab.screen.ghostty_projected_frames(),
+                                        contents.contains(own),
+                                        contents.contains(other),
+                                        tab.screen.alternate_screen(),
+                                    )
                                 };
                                 let first = format!("{marker}_P0");
                                 let second = format!("{marker}_P1");
-                                eprintln!("GPUI_GHOSTTY_DUAL primary={:?} secondary={:?}", pane(a, first.as_str(), second.as_str()), pane(b, second.as_str(), first.as_str()));
+                                eprintln!(
+                                    "GPUI_GHOSTTY_DUAL primary={:?} secondary={:?}",
+                                    pane(a, first.as_str(), second.as_str()),
+                                    pane(b, second.as_str(), first.as_str())
+                                );
                             }
                         }
                     }
@@ -12821,8 +14643,13 @@ impl Workbench {
             waits_for_update |= tab.screen.synchronized_update_pending(now);
         }
         waits_for_update &= self.terminal_poll_cadence.may_wait_for_screen_update(now);
-        if repaint || !waits_for_update
-            && self.terminal_poll_cadence.output_paint_wait(now, self.terminal_output_fps()).is_some_and(|wait| wait.is_zero()) {
+        if repaint
+            || !waits_for_update
+                && self
+                    .terminal_poll_cadence
+                    .output_paint_wait(now, self.terminal_output_fps())
+                    .is_some_and(|wait| wait.is_zero())
+        {
             self.terminal_poll_cadence.record_paint(now);
             cx.notify();
         }
@@ -12832,7 +14659,8 @@ impl Workbench {
     }
 
     fn terminal_output_fps(&self) -> u64 {
-        self.settings_extra_values.get("terminal.outputRefreshFps")
+        self.settings_extra_values
+            .get("terminal.outputRefreshFps")
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS)
     }
@@ -12840,12 +14668,23 @@ impl Workbench {
     /// Any pane, split or detached window that can show live terminal output.
     fn terminal_view_in_front(&self) -> bool {
         self.center_view == CenterView::Terminal
-            || self.mixed_panes.has_secondary() && [PaneSlot::Primary, PaneSlot::Secondary].into_iter()
-                .any(|pane| matches!(self.mixed_panes.active_in(pane), Some(WorkbenchTabIdentity::Host(_))))
+            || self.mixed_panes.has_secondary()
+                && [PaneSlot::Primary, PaneSlot::Secondary]
+                    .into_iter()
+                    .any(|pane| {
+                        matches!(
+                            self.mixed_panes.active_in(pane),
+                            Some(WorkbenchTabIdentity::Host(_))
+                        )
+                    })
             || self.detached_index().is_some()
     }
 
-    fn start_terminal_polling(&mut self, terminal_window: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
+    fn start_terminal_polling(
+        &mut self,
+        terminal_window: gpui::AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
         // One bounded Git invalidation timer for the entire Workbench,
         // independent of Terminal sessions and invisible when idle.
         cx.spawn(async move |view, cx| loop {
@@ -12860,11 +14699,17 @@ impl Workbench {
         // A single dormant-when-closed timer streams the exact Inspector
         // session into an independent VT grid without stealing Pane focus.
         cx.spawn(async move |view, cx| loop {
-            cx.background_executor().timer(Duration::from_millis(650)).await;
-            if view.update(cx, |view, cx| view.refresh_global_agent_inspector(cx)).is_err() {
+            cx.background_executor()
+                .timer(Duration::from_millis(650))
+                .await;
+            if view
+                .update(cx, |view, cx| view.refresh_global_agent_inspector(cx))
+                .is_err()
+            {
                 break;
             }
-        }).detach();
+        })
+        .detach();
         // Native Host push uses the local Output Refresh FPS during activity.
         // Idle and hidden views back off; legacy reads keep their adaptive
         // 100/350/1500ms request gate.
@@ -12875,42 +14720,56 @@ impl Workbench {
             let mut last_pump = Instant::now();
             loop {
                 let timer = cx.background_executor().timer(wake.0);
-                if wake.1 { output.raised_or(timer).await } else { timer.await }
+                if wake.1 {
+                    output.raised_or(timer).await
+                } else {
+                    timer.await
+                }
                 // Leave the UI thread time for input and drawing in a flood.
                 let gap = TerminalPollCadence::BACKLOG_INTERVAL.saturating_sub(last_pump.elapsed());
-                if !gap.is_zero() { cx.background_executor().timer(gap).await; }
-                let next = terminal_window.update(cx, |_, window, cx| view.update(cx, |view, cx| {
-                    view.pump_native_terminal_stream(window, cx);
-                    let foreground = view.terminal_view_in_front();
-                    let fps = view.terminal_output_fps();
-                    let now = Instant::now();
-                    let mut next_wake = view.terminal_poll_cadence.workbench_wake_interval(
-                        now,
-                        view.terminal_stream.is_some(),
-                        foreground,
-                        !view.terminals.tabs.is_empty(),
-                        fps,
-                    );
-                    let backlog = view.terminal_stream.as_ref().is_some_and(NativeTerminalStreamBridge::has_backlog);
-                    if backlog {
-                        next_wake = TerminalPollCadence::BACKLOG_INTERVAL;
-                    } else if let Some(wait) = view.terminal_poll_cadence.output_paint_wait(now, fps) {
-                        next_wake = next_wake.min(wait.max(TerminalPollCadence::BACKLOG_INTERVAL));
-                    }
-                    let next_wake = (next_wake, foreground && !backlog);
-                    if (view.terminals.active_ticket().is_none()
-                        && view.mixed_panes.background_host_target().is_none())
-                        || !view
-                            .terminal_poll_cadence
-                            .is_due(Instant::now(), foreground)
-                        || !view.terminal_poll.tick()
-                    {
-                        return next_wake;
-                    }
-                    view.refresh_terminal_output(cx);
-                    view.refresh_terminal_split_output(cx);
-                    next_wake
-                }));
+                if !gap.is_zero() {
+                    cx.background_executor().timer(gap).await;
+                }
+                let next = terminal_window.update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| {
+                        view.pump_native_terminal_stream(window, cx);
+                        let foreground = view.terminal_view_in_front();
+                        let fps = view.terminal_output_fps();
+                        let now = Instant::now();
+                        let mut next_wake = view.terminal_poll_cadence.workbench_wake_interval(
+                            now,
+                            view.terminal_stream.is_some(),
+                            foreground,
+                            !view.terminals.tabs.is_empty(),
+                            fps,
+                        );
+                        let backlog = view
+                            .terminal_stream
+                            .as_ref()
+                            .is_some_and(NativeTerminalStreamBridge::has_backlog);
+                        if backlog {
+                            next_wake = TerminalPollCadence::BACKLOG_INTERVAL;
+                        } else if let Some(wait) =
+                            view.terminal_poll_cadence.output_paint_wait(now, fps)
+                        {
+                            next_wake =
+                                next_wake.min(wait.max(TerminalPollCadence::BACKLOG_INTERVAL));
+                        }
+                        let next_wake = (next_wake, foreground && !backlog);
+                        if (view.terminals.active_ticket().is_none()
+                            && view.mixed_panes.background_host_target().is_none())
+                            || !view
+                                .terminal_poll_cadence
+                                .is_due(Instant::now(), foreground)
+                            || !view.terminal_poll.tick()
+                        {
+                            return next_wake;
+                        }
+                        view.refresh_terminal_output(cx);
+                        view.refresh_terminal_split_output(cx);
+                        next_wake
+                    })
+                });
                 last_pump = Instant::now();
                 match next {
                     Ok(Ok(next)) => wake = next,
@@ -13030,7 +14889,8 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let locale = crate::native_ui_language::ui_locale(cx);
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-        let _render_timer = native_render_metrics::timer(native_render_metrics::Cost::WorkbenchRender);
+        let _render_timer =
+            native_render_metrics::timer(native_render_metrics::Cost::WorkbenchRender);
         self.watch_management_windows(window, cx);
         self.ensure_management_panel(cx);
         self.sync_mixed_tabs(cx);
@@ -13043,7 +14903,10 @@ impl Render for Workbench {
             let owner = cx.entity().downgrade();
             window.defer(cx, move |window, cx| {
                 let _ = owner.update(cx, |view, cx| {
-                    let target = view.git_snapshot.as_ref().map(|snapshot| snapshot.branch.clone());
+                    let target = view
+                        .git_snapshot
+                        .as_ref()
+                        .map(|snapshot| snapshot.branch.clone());
                     view.open_merge_conflict_resolution_dialog(None, target, window, cx);
                 });
             });
@@ -13086,7 +14949,8 @@ impl Render for Workbench {
         }
         // Classic and GPUI read the same Host preference. Repaint the
         // existing screen with its palette; never reset PTY/VT state here.
-        let terminal_theme = alera_gpui_desktop::terminal::terminal_theme_from_shared(&self.settings_extra_values);
+        let terminal_theme =
+            alera_gpui_desktop::terminal::terminal_theme_from_shared(&self.settings_extra_values);
         let terminal_theme_bg = terminal_theme.background;
         let terminal_theme_fg = terminal_theme.foreground;
         let terminal_theme_selection = terminal_theme.selection;
@@ -13102,20 +14966,43 @@ impl Render for Workbench {
             .get("terminal.lineHeight")
             .and_then(serde_json::Value::as_f64)
             .unwrap_or(1.3) as f32;
-        let terminal_appearance = alera_gpui_desktop::terminal::TerminalGridAppearance::from_shared(&self.settings_extra_values);
-        let can_blink = terminal_appearance.cursor_blink && terminal_appearance.cursor_opacity > 0.0
-            && window.is_window_active() && self.center_view == CenterView::Terminal
-            && self.terminals.view_mode == TerminalViewMode::Screen && !self.global_agent_maximized && !self.bot_chat_visible()
+        let terminal_appearance = alera_gpui_desktop::terminal::TerminalGridAppearance::from_shared(
+            &self.settings_extra_values,
+        );
+        let can_blink = terminal_appearance.cursor_blink
+            && terminal_appearance.cursor_opacity > 0.0
+            && window.is_window_active()
+            && self.center_view == CenterView::Terminal
+            && self.terminals.view_mode == TerminalViewMode::Screen
+            && !self.global_agent_maximized
+            && !self.bot_chat_visible()
             && self.workbench_shortcut_ready(window, cx);
-        let primary_blinks = can_blink && (self.terminal_input.read(cx).focus_handle(cx).is_focused(window)
-            || self.terminal_keyboard_focus.is_focused(window));
-        let secondary_blinks = can_blink && (self.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window)
-            || self.secondary_terminal_keyboard_focus.is_focused(window));
-        let blink_phase = self.terminal_cursor_blink.phase(primary_blinks || secondary_blinks, cx, |view| &mut view.terminal_cursor_blink);
+        let primary_blinks = can_blink
+            && (self
+                .terminal_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+                || self.terminal_keyboard_focus.is_focused(window));
+        let secondary_blinks = can_blink
+            && (self
+                .secondary_terminal_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+                || self.secondary_terminal_keyboard_focus.is_focused(window));
+        let blink_phase =
+            self.terminal_cursor_blink
+                .phase(primary_blinks || secondary_blinks, cx, |view| {
+                    &mut view.terminal_cursor_blink
+                });
         let primary_cursor = terminal_appearance.cursor(!primary_blinks || blink_phase);
         let secondary_cursor = terminal_appearance.cursor(!secondary_blinks || blink_phase);
         let terminal_cell_width_px = native_terminal_grid_ui::cell_width(
-            window, &terminal_font_family, terminal_font_size, terminal_appearance,
+            window,
+            &terminal_font_family,
+            terminal_font_size,
+            terminal_appearance,
         );
         let terminal_row_height_px = terminal_font_size * terminal_line_height;
         let mixed_tabs = self.mixed_tabs.entries().to_vec();
@@ -13132,11 +15019,18 @@ impl Render for Workbench {
         // A selected mixed tab remains intact underneath and is revealed
         // again when the original closes.
         // A selected Explorer preview covers the Git tab underneath it.
-        let preview_in_primary = self.explorer_preview_active && self.model.active_document().is_some();
-        let graph_in_primary = !preview_in_primary && !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
+        let preview_in_primary =
+            self.explorer_preview_active && self.model.active_document().is_some();
+        let graph_in_primary = !preview_in_primary
+            && !git_original_is_active
+            && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
         let graph_in_secondary = mixed_secondary_active == Some(WorkbenchTabIdentity::GitHistory);
         let compare_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active && !preview_in_primary => Some(*instance),
+            Some(WorkbenchTabIdentity::GitFileCompare(instance))
+                if !git_original_is_active && !preview_in_primary =>
+            {
+                Some(*instance)
+            }
             _ => None,
         };
         let compare_in_secondary = match &mixed_secondary_active {
@@ -13150,10 +15044,24 @@ impl Render for Workbench {
         let working_diff_in_primary = working_diff_in(&mixed_primary_active)
             .filter(|_| !git_original_is_active && !preview_in_primary);
         let working_diff_in_secondary = working_diff_in(&mixed_secondary_active);
-        let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active && !preview_in_primary => Some(*instance), _ => None };
-        let branch_range_in_secondary = match &mixed_secondary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) => Some(*instance), _ => None };
+        let branch_range_in_primary = match &mixed_primary_active {
+            Some(WorkbenchTabIdentity::GitBranchCompare(instance))
+                if !git_original_is_active && !preview_in_primary =>
+            {
+                Some(*instance)
+            }
+            _ => None,
+        };
+        let branch_range_in_secondary = match &mixed_secondary_active {
+            Some(WorkbenchTabIdentity::GitBranchCompare(instance)) => Some(*instance),
+            _ => None,
+        };
         let conflict_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active && !preview_in_primary => Some(*instance),
+            Some(WorkbenchTabIdentity::GitConflictCompare(instance))
+                if !git_original_is_active && !preview_in_primary =>
+            {
+                Some(*instance)
+            }
             _ => None,
         };
         let conflict_in_secondary = match &mixed_secondary_active {
@@ -13161,7 +15069,9 @@ impl Render for Workbench {
             _ => None,
         };
         let markdown_in = |active: &Option<WorkbenchTabIdentity>| match active {
-            Some(WorkbenchTabIdentity::MarkdownPreview(instance)) => self.markdown_previews.get(*instance).cloned(),
+            Some(WorkbenchTabIdentity::MarkdownPreview(instance)) => {
+                self.markdown_previews.get(*instance).cloned()
+            }
             _ => None,
         };
         let markdown_in_primary = markdown_in(&mixed_primary_active)
@@ -13222,10 +15132,14 @@ impl Render for Workbench {
         ]) {
             let width = strip.0.bounds().size.width;
             let shown = active.as_ref().and_then(|active| {
-                tabs.iter().position(|tab| tab.identity == *active).map(|index| (active.clone(), index, width))
+                tabs.iter()
+                    .position(|tab| tab.identity == *active)
+                    .map(|index| (active.clone(), index, width))
             });
             if strip.1 != shown {
-                if let Some((_, index, _)) = &shown { strip.0.scroll_to_item(*index); }
+                if let Some((_, index, _)) = &shown {
+                    strip.0.scroll_to_item(*index);
+                }
                 strip.1 = shown;
             }
         }
@@ -13239,17 +15153,26 @@ impl Render for Workbench {
             | WorkbenchTabIdentity::GitFileCompare(_)
             | WorkbenchTabIdentity::GitWorkingDiff(_)
             | WorkbenchTabIdentity::GitBranchCompare(_)
-            | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_) => None,
+            | WorkbenchTabIdentity::GitConflictCompare(_)
+            | WorkbenchTabIdentity::MarkdownPreview(_) => None,
         });
         let mixed_secondary_key_target = mixed_secondary_host.clone();
-        let mixed_secondary_transcript_target = mixed_secondary_host.clone().filter(|_| self.terminals.view_mode == TerminalViewMode::Transcript);
+        let mixed_secondary_transcript_target = mixed_secondary_host
+            .clone()
+            .filter(|_| self.terminals.view_mode == TerminalViewMode::Transcript);
         let mixed_secondary_vt_rows: Option<Vec<StyledRow>> =
             if self.terminals.view_mode == TerminalViewMode::Screen {
                 mixed_secondary_host
                     .as_ref()
                     .and_then(|target| self.terminals.index_for_context(target))
                     .and_then(|index| self.terminals.tabs.get(index))
-                    .map(|terminal| terminal.screen.styled_rows_with_cursor(&terminal_theme, secondary_cursor, self.native_settings.terminal_show_code_block_copy_button))
+                    .map(|terminal| {
+                        terminal.screen.styled_rows_with_cursor(
+                            &terminal_theme,
+                            secondary_cursor,
+                            self.native_settings.terminal_show_code_block_copy_button,
+                        )
+                    })
                     .map(|rows| self.underline_terminal_link(PaneSlot::Secondary, rows))
             } else {
                 None
@@ -13274,7 +15197,8 @@ impl Render for Workbench {
                 | WorkbenchTabIdentity::GitFileCompare(_)
                 | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
-                | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_) => String::new(),
+                | WorkbenchTabIdentity::GitConflictCompare(_)
+                | WorkbenchTabIdentity::MarkdownPreview(_) => String::new(),
                 WorkbenchTabIdentity::Editor {
                     editor_epoch,
                     instance,
@@ -13323,11 +15247,18 @@ impl Render for Workbench {
         let explorer_git_badges = ExplorerGitBadges::from_snapshot(self.git_snapshot.as_ref());
         let tree_mode = self.tree_mode && self.tree.is_some();
         let tree_rows = if tree_mode && !explorer_filter_active {
-            self.tree.as_ref().map(|tree| tree.rows().to_vec()).unwrap_or_default()
-        } else { Vec::new() };
+            self.tree
+                .as_ref()
+                .map(|tree| tree.rows().to_vec())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let entries = if !tree_mode && !explorer_filter_active {
             self.model.entries().to_vec()
-        } else { Vec::new() };
+        } else {
+            Vec::new()
+        };
         let tree_truncated = self.tree.as_ref().is_some_and(WorkspaceTree::truncated);
         let explorer_multi_selection = self.explorer_multi_selection.clone();
         let explorer_drag_selection: Arc<Vec<PathBuf>> =
@@ -13356,9 +15287,9 @@ impl Render for Workbench {
             .iter()
             .enumerate()
             .filter_map(|(index, tab)| {
-                self.model.preview_tab_ticket(index).map(|ticket| {
-                    (index, tab.title.clone(), ticket, tab.transient)
-                })
+                self.model
+                    .preview_tab_ticket(index)
+                    .map(|ticket| (index, tab.title.clone(), ticket, tab.transient))
             })
             .collect();
         let active_tab = self.model.active_tab();
@@ -13380,8 +15311,14 @@ impl Render for Workbench {
         let showing_explorer_preview = !git_original_is_active
             && (self.explorer_preview_active || self.mixed_tabs.entries().is_empty())
             && self.model.active_document().is_some();
-        let native_document_selected = cfg!(windows) && showing_explorer_preview && self.model.active_native_document().is_some();
-        let center_is_editor = if compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() {
+        let native_document_selected = cfg!(windows)
+            && showing_explorer_preview
+            && self.model.active_native_document().is_some();
+        let center_is_editor = if compare_in_primary.is_some()
+            || branch_range_in_primary.is_some()
+            || working_diff_in_primary.is_some()
+            || markdown_in_primary.is_some()
+        {
             false
         } else if git_original_is_active {
             true
@@ -13395,7 +15332,8 @@ impl Render for Workbench {
         };
         let editor = self.editor.clone();
         // A native editor draws its own file bar, in either pane.
-        let show_editor_toolbar = center_is_editor && !git_original_is_active
+        let show_editor_toolbar = center_is_editor
+            && !git_original_is_active
             && (editor.is_none() || showing_explorer_preview);
         let secondary_native_editor = if mixed_editor_in_secondary {
             self.secondary_editor.clone()
@@ -13404,7 +15342,6 @@ impl Render for Workbench {
         };
         let branch = self.model.branch().to_owned();
         let workspace_root = self.model.root().to_path_buf();
-
 
         let agent_inventory_current = !self.terminals.session_list_is_stale();
         // Full identity checks prevent one pane or recycled Host handle from
@@ -13424,11 +15361,22 @@ impl Render for Workbench {
                 }
                 _ => None,
             })
-            .and_then(|session| session.agent_context.as_ref().map(|context| {
-                ((session.handle.clone(), session.workspace_id.clone(), session.tab_id.clone(),
-                    context.conversation_id.clone()), context.clone())
-            }));
-        let selection = agent_context_selected.as_ref().map(|(identity, _)| identity.clone());
+            .and_then(|session| {
+                session.agent_context.as_ref().map(|context| {
+                    (
+                        (
+                            session.handle.clone(),
+                            session.workspace_id.clone(),
+                            session.tab_id.clone(),
+                            context.conversation_id.clone(),
+                        ),
+                        context.clone(),
+                    )
+                })
+            });
+        let selection = agent_context_selected
+            .as_ref()
+            .map(|(identity, _)| identity.clone());
         if self.agent_context_selection != selection {
             self.agent_context_selection = selection;
             self.agent_context_expanded.clear();
@@ -13445,11 +15393,21 @@ impl Render for Workbench {
         // render a second global list of sessions.
         let show_agent_task_summaries = native_agent_context_ui::task_summary_sidebar_enabled(
             self.settings_native_profile_migrated && self.settings_shared_error.is_none(),
-            self.settings_extra_values.get("agents.showTaskSummariesInSidebar"),
+            self.settings_extra_values
+                .get("agents.showTaskSummariesInSidebar"),
         );
-        let active_sidebar_session = if self.center_view == CenterView::Terminal && !self.global_agent_maximized {
-            self.terminals.active().map(|tab| (tab.handle.clone(), tab.workspace_id.clone(), tab.tab_id.clone()))
-        } else { None };
+        let active_sidebar_session =
+            if self.center_view == CenterView::Terminal && !self.global_agent_maximized {
+                self.terminals.active().map(|tab| {
+                    (
+                        tab.handle.clone(),
+                        tab.workspace_id.clone(),
+                        tab.tab_id.clone(),
+                    )
+                })
+            } else {
+                None
+            };
         self.sync_visible_agent_completion(active_sidebar_session.as_ref());
         self.sync_agent_activity_receipts(cx);
 
@@ -13468,32 +15426,50 @@ impl Render for Workbench {
                     | WorkbenchTabIdentity::GitFileCompare(_)
                     | WorkbenchTabIdentity::GitWorkingDiff(_)
                     | WorkbenchTabIdentity::GitBranchCompare(_)
-                    | WorkbenchTabIdentity::GitConflictCompare(_) | WorkbenchTabIdentity::MarkdownPreview(_) => None,
+                    | WorkbenchTabIdentity::GitConflictCompare(_)
+                    | WorkbenchTabIdentity::MarkdownPreview(_) => None,
                 })
         } else {
             self.terminals.active_tab
         };
-        let primary_terminal_index = primary_terminal_index.filter(|index| self.detached_index() != Some(*index));
+        let primary_terminal_index =
+            primary_terminal_index.filter(|index| self.detached_index() != Some(*index));
         let primary_terminal =
             primary_terminal_index.and_then(|index| self.terminals.tabs.get(index));
-        let primary_transcript_target = primary_terminal_index.and_then(|i| self.terminals.context_target_at(i));
+        let primary_transcript_target =
+            primary_terminal_index.and_then(|i| self.terminals.context_target_at(i));
         let terminal_secondary_output = self
             .terminal_panes
             .secondary_index(&self.terminals)
             .filter(|_| !mixed_has_secondary && self.detached_host_window.is_none())
-            .and_then(|index| self.terminals.tabs.get(index).zip(self.terminals.context_target_at(index)))
+            .and_then(|index| {
+                self.terminals
+                    .tabs
+                    .get(index)
+                    .zip(self.terminals.context_target_at(index))
+            })
             .map(|(tab, target)| {
                 (
                     tab.title.clone(),
                     target.clone(),
                     tab.screen.dimensions(),
-                    self.terminal_line_selection.as_ref().filter(|selection|selection.is_current_on_screen(&target, &tab.screen))
-                        .map(|selection|(0..usize::from(tab.screen.dimensions().0)).map(|row|(selection.includes_row(row),selection.word_columns(row))).collect::<Vec<_>>())
+                    self.terminal_line_selection
+                        .as_ref()
+                        .filter(|selection| selection.is_current_on_screen(&target, &tab.screen))
+                        .map(|selection| {
+                            (0..usize::from(tab.screen.dimensions().0))
+                                .map(|row| {
+                                    (selection.includes_row(row), selection.word_columns(row))
+                                })
+                                .collect::<Vec<_>>()
+                        })
                         .unwrap_or_default(),
                     match self.terminals.view_mode {
-                        TerminalViewMode::Screen => {
-                            Some(tab.screen.styled_rows_with_cursor(&terminal_theme, secondary_cursor, self.native_settings.terminal_show_code_block_copy_button))
-                        }
+                        TerminalViewMode::Screen => Some(tab.screen.styled_rows_with_cursor(
+                            &terminal_theme,
+                            secondary_cursor,
+                            self.native_settings.terminal_show_code_block_copy_button,
+                        )),
                         TerminalViewMode::Transcript => None,
                     },
                 )
@@ -13508,10 +15484,17 @@ impl Render for Workbench {
         let secondary_terminal_keyboard_focus = self.secondary_terminal_keyboard_focus.clone();
         let terminal_is_vt = self.terminals.view_mode == TerminalViewMode::Screen;
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-        let terminal_rows_timer = native_render_metrics::timer(native_render_metrics::Cost::TerminalRows);
+        let terminal_rows_timer =
+            native_render_metrics::timer(native_render_metrics::Cost::TerminalRows);
         let terminal_screen_rows = if terminal_is_vt {
             primary_terminal
-                .map(|tab| tab.screen.styled_rows_with_cursor(&terminal_theme, primary_cursor, self.native_settings.terminal_show_code_block_copy_button))
+                .map(|tab| {
+                    tab.screen.styled_rows_with_cursor(
+                        &terminal_theme,
+                        primary_cursor,
+                        self.native_settings.terminal_show_code_block_copy_button,
+                    )
+                })
                 .map(|rows| self.underline_terminal_link(PaneSlot::Primary, rows))
                 .unwrap_or_default()
         } else {
@@ -13522,7 +15505,8 @@ impl Render for Workbench {
         let current_primary_host =
             primary_terminal_index.and_then(|index| self.terminals.context_target_at(index));
         let terminal_search_primary_rows = self.terminal_search_highlights(PaneSlot::Primary, cx);
-        let terminal_search_secondary_rows = self.terminal_search_highlights(PaneSlot::Secondary, cx);
+        let terminal_search_secondary_rows =
+            self.terminal_search_highlights(PaneSlot::Secondary, cx);
         let terminal_search_current = terminal_theme.search_current();
         let terminal_selected_rows = current_primary_host
             .as_ref()
@@ -13534,7 +15518,7 @@ impl Render for Workbench {
             })
             .map(|selection| {
                 (0..terminal_screen_rows.len())
-                    .map(|row| (selection.includes_row(row),selection.word_columns(row)))
+                    .map(|row| (selection.includes_row(row), selection.word_columns(row)))
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
@@ -13553,7 +15537,7 @@ impl Render for Workbench {
             .map(|selection| {
                 let count = mixed_secondary_vt_rows.as_ref().map(Vec::len).unwrap_or(0);
                 (0..count)
-                    .map(|row| (selection.includes_row(row),selection.word_columns(row)))
+                    .map(|row| (selection.includes_row(row), selection.word_columns(row)))
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
@@ -13586,23 +15570,53 @@ impl Render for Workbench {
         let split_width = mixed_has_secondary && mixed_split_horizontal;
         let split_height = mixed_has_secondary && !mixed_split_horizontal;
         let primary_width = content_width / if split_width { 2.0 } else { 1.0 };
-        let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
-        let primary_covers_terminal = graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict;
+        let show_center_git_conflict =
+            !git_original_is_active && self.center_git_conflict_visible();
+        let primary_covers_terminal = graph_in_primary
+            || compare_in_primary.is_some()
+            || branch_range_in_primary.is_some()
+            || working_diff_in_primary.is_some()
+            || markdown_in_primary.is_some()
+            || conflict_in_primary.is_some()
+            || center_is_editor
+            || show_center_git_conflict;
         // A terminal takes the paths of dropped files itself.
         let primary_opens_files = primary_covers_terminal || !has_terminal_preview;
-        let secondary_opens_files = graph_in_secondary || conflict_in_secondary.is_some()
-            || markdown_in_secondary.is_some() || working_diff_in_secondary.is_some()
-            || branch_range_in_secondary.is_some() || compare_in_secondary.is_some()
+        let secondary_opens_files = graph_in_secondary
+            || conflict_in_secondary.is_some()
+            || markdown_in_secondary.is_some()
+            || working_diff_in_secondary.is_some()
+            || branch_range_in_secondary.is_some()
+            || compare_in_secondary.is_some()
             || secondary_native_editor.is_some();
         #[cfg(windows)]
-        self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized && !self.bot_chat_visible()
-            && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && markdown_in_primary.is_none()
-            && conflict_in_primary.is_none() && !show_center_git_conflict, window, cx);
-        let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
-            && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && markdown_in_primary.is_none() && conflict_in_primary.is_none()
+        self.prepare_native_document_preview(
+            native_document_selected
+                && !self.global_agent_maximized
+                && !self.bot_chat_visible()
+                && !graph_in_primary
+                && compare_in_primary.is_none()
+                && branch_range_in_primary.is_none()
+                && working_diff_in_primary.is_none()
+                && markdown_in_primary.is_none()
+                && conflict_in_primary.is_none()
+                && !show_center_git_conflict,
+            window,
+            cx,
+        );
+        let editor_toolbar_visible = show_editor_toolbar
+            && !graph_in_primary
+            && compare_in_primary.is_none()
+            && branch_range_in_primary.is_none()
+            && working_diff_in_primary.is_none()
+            && markdown_in_primary.is_none()
+            && conflict_in_primary.is_none()
             && !show_center_git_conflict;
         let (primary_height, secondary_workbench_height) = mixed_pane_content_heights(
-            f32::from(viewport.height), split_height, shared_pinned_row, secondary_two_rows,
+            f32::from(viewport.height),
+            split_height,
+            shared_pinned_row,
+            secondary_two_rows,
             editor_toolbar_visible,
         );
         // The inner Terminal split further reduces the primary VT viewport.
@@ -13649,21 +15663,44 @@ impl Render for Workbench {
         let viewport_observations = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         self.terminal_viewport_observations = viewport_observations.clone();
         let primary_fit_visible = self.settings_section.is_none()
-            && !center_is_editor && !graph_in_primary && compare_in_primary.is_none()
-            && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && markdown_in_primary.is_none() && conflict_in_primary.is_none()
+            && !center_is_editor
+            && !graph_in_primary
+            && compare_in_primary.is_none()
+            && branch_range_in_primary.is_none()
+            && working_diff_in_primary.is_none()
+            && markdown_in_primary.is_none()
+            && conflict_in_primary.is_none()
             && !show_center_git_conflict;
-        let primary_fit_target = current_primary_host.as_ref().zip(primary_terminal)
-            .filter(|(target, tab)| primary_fit_visible && tab.running && self.terminals.context_target_is_live(target))
+        let primary_fit_target = current_primary_host
+            .as_ref()
+            .zip(primary_terminal)
+            .filter(|(target, tab)| {
+                primary_fit_visible && tab.running && self.terminals.context_target_is_live(target)
+            })
             .map(|(target, _)| target.clone());
-        let inner_fit_target = self.terminal_panes.secondary_index(&self.terminals)
+        let inner_fit_target = self
+            .terminal_panes
+            .secondary_index(&self.terminals)
             .filter(|_| !mixed_has_secondary && self.detached_host_window.is_none())
-            .and_then(|index| self.terminals.tabs.get(index).filter(|tab| tab.running)
-                .and_then(|_| self.terminals.context_target_at(index)))
+            .and_then(|index| {
+                self.terminals
+                    .tabs
+                    .get(index)
+                    .filter(|tab| tab.running)
+                    .and_then(|_| self.terminals.context_target_at(index))
+            })
             .filter(|target| primary_fit_visible && self.terminals.context_target_is_live(target));
-        let mixed_fit_target = mixed_secondary_host.as_ref()
-            .filter(|target| self.settings_section.is_none() && self.terminals.context_target_is_live(target))
-            .filter(|target| self.terminals.index_for_context(target)
-                .and_then(|index| self.terminals.tabs.get(index)).is_some_and(|tab| tab.running))
+        let mixed_fit_target = mixed_secondary_host
+            .as_ref()
+            .filter(|target| {
+                self.settings_section.is_none() && self.terminals.context_target_is_live(target)
+            })
+            .filter(|target| {
+                self.terminals
+                    .index_for_context(target)
+                    .and_then(|index| self.terminals.tabs.get(index))
+                    .is_some_and(|tab| tab.running)
+            })
             .cloned();
         let index_loading = self.file_index_loading;
         let reference_count = self.references_matches.len();
@@ -13687,7 +15724,6 @@ impl Render for Workbench {
                 } else {
                     ""
                 },
-
             )
         };
         let reference_rows = Arc::clone(&self.references_matches);
@@ -13743,20 +15779,33 @@ impl Render for Workbench {
         };
         // Branch comparison remains an explicit action, not part of the
         // Classic-style commit history footer.
-        let git_branch_compare = self.git_branch_comparison.clone().filter(|_| !self.git_graph_compare_center);
-        let git_branch_compare_loading = self.git_branch_compare_loading && !self.git_graph_compare_center;
-        let git_visible = self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git;
-        if git_visible { self.ensure_git_repositories(cx); }
+        let git_branch_compare = self
+            .git_branch_comparison
+            .clone()
+            .filter(|_| !self.git_graph_compare_center);
+        let git_branch_compare_loading =
+            self.git_branch_compare_loading && !self.git_graph_compare_center;
+        let git_visible =
+            self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git;
+        if git_visible {
+            self.ensure_git_repositories(cx);
+        }
         // A restored graph tab is shown before the Host has confirmed the saved
         // layout, or without a Host at all, and still needs its commits.
-        if !self.git_history_open && [PaneSlot::Primary, PaneSlot::Secondary].into_iter()
-            .any(|pane| self.mixed_panes.active_in(pane) == Some(&WorkbenchTabIdentity::GitHistory)) {
+        if !self.git_history_open
+            && [PaneSlot::Primary, PaneSlot::Secondary]
+                .into_iter()
+                .any(|pane| {
+                    self.mixed_panes.active_in(pane) == Some(&WorkbenchTabIdentity::GitHistory)
+                })
+        {
             self.git_history_open = true;
             self.refresh_git_history(cx);
         }
         let git_active = self.has_git_repository();
-        let sidebar_history = (git_visible && git_active)
-            .then(|| self.render_sidebar_history_section((context_width - 16.).max(0.), window, cx));
+        let sidebar_history = (git_visible && git_active).then(|| {
+            self.render_sidebar_history_section((context_width - 16.).max(0.), window, cx)
+        });
 
         div()
             .size_full()
@@ -15847,14 +17896,23 @@ fn main() {
         std::process::exit(code);
     }
     let startup_started = Instant::now();
-    let native_preview_smoke = cfg!(all(windows, feature = "workbench-graph-smoke", debug_assertions))
-        && std::env::var("ALERA_GPUI_NATIVE_PREVIEW_SMOKE").as_deref() == Ok("1");
-    let graph_smoke = native_preview_smoke || (cfg!(all(feature = "workbench-graph-smoke", debug_assertions))
-        && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1"));
+    let native_preview_smoke = cfg!(all(
+        windows,
+        feature = "workbench-graph-smoke",
+        debug_assertions
+    )) && std::env::var("ALERA_GPUI_NATIVE_PREVIEW_SMOKE").as_deref()
+        == Ok("1");
+    let graph_smoke = native_preview_smoke
+        || (cfg!(all(feature = "workbench-graph-smoke", debug_assertions))
+            && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1"));
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     let graph_fixture = if graph_smoke {
-        Some(Arc::new(native_git_graph_workbench_smoke::Fixture::new().expect("create isolated Git fixture")))
-    } else { None };
+        Some(Arc::new(
+            native_git_graph_workbench_smoke::Fixture::new().expect("create isolated Git fixture"),
+        ))
+    } else {
+        None
+    };
     // Workspace switches look for a CLI next to this program, which would
     // serve the user's own running Host. Suites that need one name it.
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
@@ -15868,11 +17926,15 @@ fn main() {
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     let smoke_fixture = graph_fixture.clone();
     #[cfg(windows)]
-    if !graph_smoke { install_native_windows_app_identity(); }
+    if !graph_smoke {
+        install_native_windows_app_identity();
+    }
     // Only this process registers its ephemeral class factory. Persistent
     // registry/Start Menu registration remains an explicit Native-only action.
     #[cfg(windows)]
-    let _native_toast_com = if graph_smoke { None } else {
+    let _native_toast_com = if graph_smoke {
+        None
+    } else {
         match alera_gpui_desktop::native_toast_activation::NativeToastComRegistration::register() {
             Ok(registration) => Some(registration),
             Err(error) => {
@@ -15881,7 +17943,11 @@ fn main() {
             }
         }
     };
-    let session_store = if graph_smoke { None } else { PreviewSessionStore::platform_default() };
+    let session_store = if graph_smoke {
+        None
+    } else {
+        PreviewSessionStore::platform_default()
+    };
     // Windows COM LocalServer32 may launch with -Embedding instead of a
     // workspace argument. It must not be opened as a relative project path.
     let launch_arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
@@ -15911,7 +17977,8 @@ fn main() {
         });
     // A fallback cwd or notification launch is not an explicit Workspace.
     let open_initial_terminal = !graph_smoke && selected_root.is_some() && !toast_activated_launch;
-    let root = selected_root.or_else(|| {
+    let root = selected_root
+        .or_else(|| {
             if toast_activated_launch {
                 std::env::var_os("USERPROFILE").map(std::path::PathBuf::from)
             } else {
@@ -15920,7 +17987,10 @@ fn main() {
         })
         .unwrap_or_else(|| std::env::current_dir().expect("current working directory"));
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-    let root = graph_fixture.as_ref().map(|fixture| fixture.root.clone()).unwrap_or(root);
+    let root = graph_fixture
+        .as_ref()
+        .map(|fixture| fixture.root.clone())
+        .unwrap_or(root);
     let model = match WorkbenchModel::new(root) {
         Ok(model) => model,
         Err(error) => {
@@ -15934,7 +18004,11 @@ fn main() {
     // starts after the window is created. A malformed snapshot is still left
     // on disk: the deferred path saves only after a successful restore.
     trace_native_startup(startup_started, "preview_session_deferred");
-    let runtime_bridge = if graph_smoke { None } else { RuntimeCliBridge::discover().ok() };
+    let runtime_bridge = if graph_smoke {
+        None
+    } else {
+        RuntimeCliBridge::discover().ok()
+    };
     let recent_workspaces = session_store
         .as_ref()
         .and_then(|store| store.recent_workspaces().ok())
@@ -15959,13 +18033,22 @@ fn main() {
     };
     if !graph_smoke {
         if let Some(store) = session_store.as_ref() {
-            native_diagnostics::init(store.state_dir().join("logs"), native_settings.diagnostics_log_level);
+            native_diagnostics::init(
+                store.state_dir().join("logs"),
+                native_settings.diagnostics_log_level,
+            );
             native_diagnostics::record(native_diagnostics::Level::Info, "app.started");
             if native_settings_error.is_some() {
-                native_diagnostics::record(native_diagnostics::Level::Warning, "settings.load_failed");
+                native_diagnostics::record(
+                    native_diagnostics::Level::Warning,
+                    "settings.load_failed",
+                );
             }
             if runtime_bridge.is_none() {
-                native_diagnostics::record(native_diagnostics::Level::Warning, "runtime.cli_missing");
+                native_diagnostics::record(
+                    native_diagnostics::Level::Warning,
+                    "runtime.cli_missing",
+                );
             }
         }
     }
@@ -15978,10 +18061,12 @@ fn main() {
     };
 
     let initial_native_scrollback_lines = native_settings.terminal_scrollback_lines as usize;
-    let terminal_engine_ui = native_terminal_engine_ui::TerminalEngineUi::new(
-        session_store.as_ref().map(|store|
-            alera_gpui_desktop::terminal_engine_preference::TerminalEngineStore::new(store.state_dir())),
-    );
+    let terminal_engine_ui =
+        native_terminal_engine_ui::TerminalEngineUi::new(session_store.as_ref().map(|store| {
+            alera_gpui_desktop::terminal_engine_preference::TerminalEngineStore::new(
+                store.state_dir(),
+            )
+        }));
     let initial_terminal_backend = terminal_engine_ui.startup_policy();
     trace_native_startup(startup_started, "settings_and_cli_discovered");
 
@@ -15991,140 +18076,159 @@ fn main() {
         .run(move |cx: &mut App| {
             native_workbench_window_setup::initialize_application(cx, startup_started);
             let options = native_workbench_window_setup::initial_window_options(
-                cx, graph_smoke, native_preview_smoke,
-            );
-            let (_handle, _view) = gpui_kit::open_window(
-                options,
                 cx,
-                |window, cx| {
-                    let start = WorkbenchStart {
-                        quiet: graph_smoke,
-                        model,
-                        session_store,
-                        runtime_bridge,
-                        recent_workspaces,
-                        saved_projects,
-                        native_settings_store,
-                        native_settings,
-                        native_settings_error,
-                        initial_review_url,
-                        initial_visibility,
-                        initial_native_scrollback_lines,
-                        terminal_engine_ui,
-                        initial_terminal_backend,
-                        open_initial_terminal,
-                        startup_started,
+                graph_smoke,
+                native_preview_smoke,
+            );
+            let (_handle, _view) = gpui_kit::open_window(options, cx, |window, cx| {
+                let start = WorkbenchStart {
+                    quiet: graph_smoke,
+                    model,
+                    session_store,
+                    runtime_bridge,
+                    recent_workspaces,
+                    saved_projects,
+                    native_settings_store,
+                    native_settings,
+                    native_settings_error,
+                    initial_review_url,
+                    initial_visibility,
+                    initial_native_scrollback_lines,
+                    terminal_engine_ui,
+                    initial_terminal_backend,
+                    open_initial_terminal,
+                    startup_started,
+                };
+                let view = cx.new(|cx| workbench_state(start, window, cx));
+                // Only the settings recorder and the focused search modal's
+                // bare navigation keys run before Kit's versioned keymap.
+                // Detached windows and normal editing keep native dispatch.
+                let recorder = view.downgrade();
+                let recorder_window = window.window_handle();
+                cx.intercept_keystrokes(move |event, window, cx| {
+                    if window.window_handle() != recorder_window {
+                        return;
+                    }
+                    let Some(owner) = recorder.upgrade() else {
+                        return;
                     };
-                    let view = cx.new(|cx| workbench_state(start, window, cx));
-                    // Only the settings recorder and the focused search modal's
-                    // bare navigation keys run before Kit's versioned keymap.
-                    // Detached windows and normal editing keep native dispatch.
-                    let recorder = view.downgrade();
-                    let recorder_window = window.window_handle();
-                    cx.intercept_keystrokes(move |event, window, cx| {
-                        if window.window_handle() != recorder_window {
-                            return;
-                        }
-                        let Some(owner) = recorder.upgrade() else { return; };
-                        let recording = owner.read(cx).keyboard_recording.is_some();
-                        let handled = if recording {
-                            owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
-                        } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke) {
-                            owner.update(cx, |view, cx| {
-                                view.handle_committed_file_picker_navigation(key, window, cx)
-                                    || view.handle_palette_navigation(key, window, cx)
-                                    || view.handle_quick_open_navigation(key, window, cx)
-                            })
-                        } else if quick_open_ui::quick_open_beside_key(&event.keystroke) {
-                            owner.update(cx, |view, cx| {
-                                view.handle_quick_open_beside_enter(window, cx)
-                            })
-                        } else {
-                            false
-                        };
-                        if handled {
-                            cx.stop_propagation();
-                        }
-                    }).detach();
-                    view.update(cx, |view, cx| {
-                        // Each GPUI input surface shares one Windows HWND; a
-                        // logical focus switch does not emit WM_KILLFOCUS.
-                        for (pane,input) in [
-                            (PaneSlot::Primary,view.terminal_input.clone()),
-                            (PaneSlot::Secondary,view.secondary_terminal_input.clone()),
-                        ] {
-                            let focus = input.read(cx).focus_handle(cx);
-                            cx.on_focus_in(&focus,window,move|view,window,cx|{
-                                if window.is_window_active(){view.terminal_focus_changed(pane,true,cx);}
-                            }).detach();
-                            cx.on_blur(&focus, window, move|view, _, cx| {
-                                view.terminal_focus_changed(pane,false,cx);
-                                let input=match pane{PaneSlot::Primary=>&view.terminal_input,PaneSlot::Secondary=>&view.secondary_terminal_input};
-                                if input.read(cx).composing(){
-                                    let result=win_ime::cancel_focused_composition();
-                                    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some(){
-                                        eprintln!("Alera GPUI TSF: blur cancel={result:?}");
-                                    }
+                    let recording = owner.read(cx).keyboard_recording.is_some();
+                    let handled = if recording {
+                        owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
+                    } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke)
+                    {
+                        owner.update(cx, |view, cx| {
+                            view.handle_committed_file_picker_navigation(key, window, cx)
+                                || view.handle_palette_navigation(key, window, cx)
+                                || view.handle_quick_open_navigation(key, window, cx)
+                        })
+                    } else if quick_open_ui::quick_open_beside_key(&event.keystroke) {
+                        owner.update(cx, |view, cx| {
+                            view.handle_quick_open_beside_enter(window, cx)
+                        })
+                    } else {
+                        false
+                    };
+                    if handled {
+                        cx.stop_propagation();
+                    }
+                })
+                .detach();
+                view.update(cx, |view, cx| {
+                    // Each GPUI input surface shares one Windows HWND; a
+                    // logical focus switch does not emit WM_KILLFOCUS.
+                    for (pane, input) in [
+                        (PaneSlot::Primary, view.terminal_input.clone()),
+                        (PaneSlot::Secondary, view.secondary_terminal_input.clone()),
+                    ] {
+                        let focus = input.read(cx).focus_handle(cx);
+                        cx.on_focus_in(&focus, window, move |view, window, cx| {
+                            if window.is_window_active() {
+                                view.terminal_focus_changed(pane, true, cx);
+                            }
+                        })
+                        .detach();
+                        cx.on_blur(&focus, window, move |view, _, cx| {
+                            view.terminal_focus_changed(pane, false, cx);
+                            let input = match pane {
+                                PaneSlot::Primary => &view.terminal_input,
+                                PaneSlot::Secondary => &view.secondary_terminal_input,
+                            };
+                            if input.read(cx).composing() {
+                                let result = win_ime::cancel_focused_composition();
+                                if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
+                                    eprintln!("Alera GPUI TSF: blur cancel={result:?}");
                                 }
-                                // A late blur for A must not clear B's new preedit.
-                                input.update(cx,|input,cx|input.clear(cx));
-                            })
-                            .detach();
-                        }
-                        // All visible form controls now own their composition
-                        // cancellation through the standard Input / Textarea adapter.
-                        if graph_smoke { return; }
-                        view.restore_git_repository(cx);
-                        view.restore_keep_alive(cx);
-                        view.start_terminal_polling(window.window_handle(), cx);
-                        view.start_pull_request_monitor(cx);
-                        view.start_archive_sweep(cx);
-                        view.start_remote_hosts_polling(cx);
-                        view.start_agent_activity_polling(cx);
-                        view.refresh_resources(cx);
-                        // Restore saved Host tab previews immediately after
-                        // Native window startup, rather than waiting for the
-                        // first 1.5s housekeeping session-list tick.
-                        // Uses authenticated CLI --no-start; no PTY is minted.
-                        view.refresh_terminals(cx);
-                        // Terminal inventory is the only startup request
-                        // needed immediately to reconnect visible Host tabs.
-                        // Let the initial window paint before launching several
-                        // independent Git/Host CLI jobs on Windows.
-                        let generation = view.workspace_generation;
-                        cx.spawn(async move |view, cx| {
-                            cx.background_executor()
-                                .timer(Duration::from_millis(180))
-                                .await;
-                            if view.update(cx, |view, cx| {
-                                if view.workspace_generation != generation { return; }
+                            }
+                            // A late blur for A must not clear B's new preedit.
+                            input.update(cx, |input, cx| input.clear(cx));
+                        })
+                        .detach();
+                    }
+                    // All visible form controls now own their composition
+                    // cancellation through the standard Input / Textarea adapter.
+                    if graph_smoke {
+                        return;
+                    }
+                    view.restore_git_repository(cx);
+                    view.restore_keep_alive(cx);
+                    view.start_terminal_polling(window.window_handle(), cx);
+                    view.start_pull_request_monitor(cx);
+                    view.start_archive_sweep(cx);
+                    view.start_remote_hosts_polling(cx);
+                    view.start_agent_activity_polling(cx);
+                    view.refresh_resources(cx);
+                    // Restore saved Host tab previews immediately after
+                    // Native window startup, rather than waiting for the
+                    // first 1.5s housekeeping session-list tick.
+                    // Uses authenticated CLI --no-start; no PTY is minted.
+                    view.refresh_terminals(cx);
+                    // Terminal inventory is the only startup request
+                    // needed immediately to reconnect visible Host tabs.
+                    // Let the initial window paint before launching several
+                    // independent Git/Host CLI jobs on Windows.
+                    let generation = view.workspace_generation;
+                    cx.spawn(async move |view, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(180))
+                            .await;
+                        if view
+                            .update(cx, |view, cx| {
+                                if view.workspace_generation != generation {
+                                    return;
+                                }
                                 view.refresh_project_tree(cx);
                                 view.refresh_worktrees(cx);
                                 view.start_git_watch(cx);
                                 view.refresh_git(cx);
                                 view.discover_review_url_in_background(cx);
-                            }).is_err() { return; }
-                            // Less-visible optional metadata must not compete
-                            // with the first Terminal reconnect and editor
-                            // restoration for startup CPU, disk and memory.
-                            cx.background_executor()
-                                .timer(Duration::from_millis(220))
-                                .await;
-                            view.update(cx, |view, cx| {
-                                if view.workspace_generation == generation {
-                                    view.refresh_shared_git_favorites(cx);
-                                    view.refresh_agent_profiles(cx);
-                                }
-                                // Window-global discovery and MCP bridge startup must
-                                // survive an early workspace switch.
-                                view.refresh_installed_agent_clis(cx);
-                                view.connect_mcp_ui_bridge(cx);
-                            }).ok();
-                        }).detach();
-                    });
-                    view
-                },
-            )
+                            })
+                            .is_err()
+                        {
+                            return;
+                        }
+                        // Less-visible optional metadata must not compete
+                        // with the first Terminal reconnect and editor
+                        // restoration for startup CPU, disk and memory.
+                        cx.background_executor()
+                            .timer(Duration::from_millis(220))
+                            .await;
+                        view.update(cx, |view, cx| {
+                            if view.workspace_generation == generation {
+                                view.refresh_shared_git_favorites(cx);
+                                view.refresh_agent_profiles(cx);
+                            }
+                            // Window-global discovery and MCP bridge startup must
+                            // survive an early workspace switch.
+                            view.refresh_installed_agent_clis(cx);
+                            view.connect_mcp_ui_bridge(cx);
+                        })
+                        .ok();
+                    })
+                    .detach();
+                });
+                view
+            })
             .expect("create native GPUI desktop window");
             trace_native_startup(startup_started, "native_window_created");
             if !graph_smoke {
@@ -16147,7 +18251,11 @@ fn main() {
                             return owner.update(cx, |view, cx| {
                                 view.persist_session();
                                 view.save_mixed_pane_layout(cx);
-                                if hide { false } else { view.request_runtime_quit(window, cx) }
+                                if hide {
+                                    false
+                                } else {
+                                    view.request_runtime_quit(window, cx)
+                                }
                             });
                         }
                         !hide
@@ -16158,19 +18266,27 @@ fn main() {
                 cx.on_app_quit(|_| {
                     native_tray::shutdown();
                     async {}
-                }).detach();
+                })
+                .detach();
             }
             #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
             if let Some(fixture) = smoke_fixture {
-                _handle.update(cx, |_, window, _| window.resize(size(px(1200.), px(800.))))
+                _handle
+                    .update(cx, |_, window, _| window.resize(size(px(1200.), px(800.))))
                     .expect("resize isolated Graph smoke window");
                 cx.spawn(async move |cx| {
                     let mut scenario = native_git_graph_workbench_smoke::Scenario::new();
                     #[cfg(windows)]
                     let mut preview_scenario = native_document_preview_ui::PreviewSmoke::new();
-                    let label = if native_preview_smoke { "WORKBENCH_NATIVE_PREVIEW_SMOKE" } else { "WORKBENCH_GRAPH_SMOKE" };
+                    let label = if native_preview_smoke {
+                        "WORKBENCH_NATIVE_PREVIEW_SMOKE"
+                    } else {
+                        "WORKBENCH_GRAPH_SMOKE"
+                    };
                     loop {
-                        cx.background_executor().timer(Duration::from_millis(80)).await;
+                        cx.background_executor()
+                            .timer(Duration::from_millis(80))
+                            .await;
                         match _handle.update(cx, |_, window, cx| {
                             native_components::clear_review_probes();
                             native_git_graph_workbench_smoke::clear_sidebar_badges();
@@ -16188,14 +18304,28 @@ fn main() {
                                 break;
                             }
                             Ok(Ok(false)) => {}
-                            Ok(Err(error)) => { eprintln!("{label} FAIL: {error}"); break; }
-                            Err(error) => { eprintln!("{label} window error: {error}"); break; }
+                            Ok(Err(error)) => {
+                                eprintln!("{label} FAIL: {error}");
+                                break;
+                            }
+                            Err(error) => {
+                                eprintln!("{label} window error: {error}");
+                                break;
+                            }
                         }
                     }
                     let _ = cx.update(|cx| cx.quit());
-                }).detach();
+                })
+                .detach();
             }
-            if !graph_smoke || matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) { cx.activate(true); }
+            if !graph_smoke
+                || matches!(
+                    std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),
+                    Ok("ghostty-legacy-preview" | "ghostty-ime")
+                )
+            {
+                cx.activate(true);
+            }
         });
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     if graph_smoke {
@@ -16225,7 +18355,11 @@ struct WorkbenchStart {
     startup_started: Instant,
 }
 
-fn workbench_state(start: WorkbenchStart, window: &mut Window, cx: &mut Context<Workbench>) -> Workbench {
+fn workbench_state(
+    start: WorkbenchStart,
+    window: &mut Window,
+    cx: &mut Context<Workbench>,
+) -> Workbench {
     let WorkbenchStart {
         quiet,
         model,
@@ -16244,875 +18378,850 @@ fn workbench_state(start: WorkbenchStart, window: &mut Window, cx: &mut Context<
         open_initial_terminal,
         startup_started,
     } = start;
-                        let terminal_input = cx.new(QuickOpenInput::terminal);
-                        let secondary_terminal_input = cx.new(QuickOpenInput::terminal);
-                        let global_agent_inspector_input = cx.new(QuickOpenInput::terminal);
-                        cx.observe_in(
-                            &global_agent_inspector_input,
-                            window,
-                            |view: &mut Workbench, input, window, cx| {
-                                let focused =
-                                    input.read(cx).focus_handle(cx).is_focused(window);
-                                let committed = input.update(cx, |input, _| {
-                                    input.take_terminal_committed()
-                                });
-                                if focused && view.global_agent_inspector.is_some() {
-                                    for text in committed {
-                                        view.enqueue_global_agent_inspector_key(text, cx);
-                                    }
-                                }
-                            },
-                        )
-                        .detach();
-                        cx.observe_in(
-                            &terminal_input,
-                            window,
-                            |view: &mut Workbench, input, window, cx| {
-                                // GPUI TextInput delivers ASCII and finalized IME
-                                // characters here. Composing text never enters a
-                                // Host until its native input has committed while
-                                // still owning the actual window keyboard focus.
-                                let has_os_focus =
-                                    window.is_window_active()&&input.read(cx).focus_handle(cx).is_focused(window);
-                                let committed =
-                                    input.update(cx, |input, _| input.take_terminal_committed());
-                                for text in committed {
-                                    view.enqueue_terminal_ime_text_for_pane(
-                                        PaneSlot::Primary,
-                                        has_os_focus,
-                                        text,
-                                        cx,
-                                    );
-                                }
-                            },
-                        )
-                        .detach();
-                        cx.observe_in(
-                            &secondary_terminal_input,
-                            window,
-                            |view: &mut Workbench, input, window, cx| {
-                                let has_os_focus =
-                                    window.is_window_active()&&input.read(cx).focus_handle(cx).is_focused(window);
-                                let committed =
-                                    input.update(cx, |input, _| input.take_terminal_committed());
-                                for text in committed {
-                                    view.enqueue_terminal_ime_text_for_pane(
-                                        PaneSlot::Secondary,
-                                        has_os_focus,
-                                        text,
-                                        cx,
-                                    );
-                                }
-                            },
-                        )
-                        .detach();
-                        // React to each Git filter keystroke, as Explorer does:
-                        // otherwise the source-control file list never repaints.
-                        let git_filter_input =
-                            cx.new(|cx| QuickOpenInput::with_placeholder("Filter files...", cx));
-                        cx.observe(&git_filter_input, |view: &mut Workbench, input, cx| {
-                            let query = input.read(cx).query().to_owned();
-                            // Focus and caret changes are not filter changes.
-                            // Keep selection and viewport stable until the logical set changes.
-                            if query != view.git_sidebar_scroll_filter {
-                                view.git_sidebar_scroll_filter = query;
-                                view.clear_git_change_selection();
-                                view.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-                            }
-                            cx.notify();
-                        })
-                        .detach();                        let explorer_filter_input =
-                            cx.new(|cx| QuickOpenInput::with_placeholder("Filter files…", cx));
-                        cx.observe(&explorer_filter_input, |view: &mut Workbench, _, cx| {
-                            // The visual result set has changed; never let hidden
-                            // stale selections enter a later batch mutation.
-                            view.explorer_multi_selection.clear();
-                            view.explorer_selection = None;
-                            if !view
-                                .explorer_filter_input
-                                .read(cx)
-                                .query()
-                                .trim()
-                                .is_empty()
-                            {
-                                view.ensure_file_index(cx);
-                            }
-                            cx.notify();
-                        })
-                        .detach();
-                        let git_graph_search_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder(
-                                "Search Commits",
-                                cx,
-                            )
-                        });
-                        cx.observe(&git_graph_search_input, |view: &mut Workbench, input, cx| {
-                            let filter=input.read(cx).query().to_owned();
-                            view.cancel_obsolete_git_graph_filter(&filter);
-                            if view.git_graph_range_anchor.as_ref().is_some_and(|anchor|anchor.filter != filter) {
-                                view.git_graph_range_anchor = None;
-                            }
-                            cx.notify();
-                        })
-                        .detach();
-                        let git_branch_picker_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Search Branches...", cx)
-                        });
-                        cx.observe(&git_branch_picker_input, |_: &mut Workbench, _, cx| cx.notify())
-                            .detach();
-                        let sidebar_search_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Search workspaces", cx)
-                        });
-                        cx.observe(&sidebar_search_input, |view: &mut Workbench, input, cx| {
-                            let query = input.read(cx).query().trim().to_owned();
-                            if query != view.sidebar_tree_scroll_query {
-                                view.sidebar_tree_scroll_query = query;
-                                view.sidebar_tree_scroll.set_offset(gpui::point(px(0.), px(0.)));
-                            }
-                            cx.notify();
-                        })
-                            .detach();
-                        let global_agent_search_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Search Agents", cx)
-                        });
-                        cx.observe(&global_agent_search_input, |_, _, cx| cx.notify())
-                            .detach();
-                        let global_agent_create_filter_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Filter choices", cx)
-                        });
-                        cx.observe(&global_agent_create_filter_input, |_, _, cx| cx.notify())
-                            .detach();
-                        let settings_menu_search =
-                            cx.new(|cx| QuickOpenInput::with_placeholder("Search settings", cx));
-                        cx.observe(&settings_menu_search, |view: &mut Workbench, _, cx| {
-                            let query = view.settings_menu_search.read(cx).query().to_owned();
-                            // Updating the localized placeholder notifies observers too.
-                            // Only an actual query edit may reposition the settings list.
-                            if view.settings_menu_last_query == query {
-                                cx.notify();
-                                return;
-                            }
-                            view.settings_menu_last_query = query.clone();
-                            let visible = alera_gpui_desktop::settings_menu_catalog::matching_sections_localized(
-                                &query,
-                                view.settings_menu_locale,
-                            );
-                            let selected = view
-                                .settings_section
-                                .as_deref()
-                                .and_then(alera_gpui_desktop::settings_menu_catalog::section)
-                                .filter(|entry| visible.iter().any(|item| item.id == entry.id))
-                                .or_else(|| visible.first().copied());
-                            let shown = view.settings_section.as_deref();
-                            if let Some(next) = selected
-                                .map(|entry| entry.id)
-                                .filter(|id| shown.is_some_and(|shown| shown != *id))
-                            {
-                                // The search moved to another page: load its data too.
-                                let _ = view.show_native_settings_section(next, cx);
-                            }
-                            let target = selected
-                                .and_then(|entry| {
-                                    alera_gpui_desktop::settings_menu_catalog::first_matching_group_index_localized(
-                                        entry,
-                                        &query,
-                                        view.settings_menu_locale,
-                                    )
-                                })
-                                .unwrap_or(0);
-                            view.settings_catalog_scroll.scroll_to_item(target);
-                            cx.notify();
-                        })
-                        .detach();
-                        let settings_shortcut_search = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Search shortcut or key…", cx)
-                        });
-                        cx.observe(&settings_shortcut_search, |_, _, cx| cx.notify())
-                            .detach();
-                        let settings_exclusion_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder(
-                                "Add directory name (e.g. generated)",
-                                cx,
-                            )
-                        });
-                        cx.observe(&settings_exclusion_input, |_, _, cx| cx.notify())
-                            .detach();
-                        let settings_font_family_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Font family name…", cx)
-                        });
-                        cx.observe(&settings_font_family_input, |_, _, cx| cx.notify())
-                            .detach();
-                        let settings_dictation_language_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("en-US · blank = automatic", cx)
-                        });
-                        cx.observe(&settings_dictation_language_input, |_, _, cx| cx.notify()).detach();
-                        // GPUI only repaints an observed child by default. The
-                        // Classic primary action label depends on message text:
-                        // refresh the parent whenever the commit input changes.
-                        let git_commit_input = cx.new(|cx| {
-                            QuickOpenInput::git_commit_message(cx)
-                        });
-                        cx.observe(&git_commit_input, |_: &mut Workbench, _, cx| cx.notify())
-                            .detach();
-                        let mut workbench = Workbench {
-                            management_panel: None,
-                            management_window: Default::default(),
-                            bot_tabs: Default::default(),
-                            chat_files: Default::default(),
-                            read_only_view: false,
-                            shown_places: Default::default(),
-                            tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
-                                .ok(),
-                            explorer_warm_cache: Default::default(),
-                            explorer_cache_identity: alera_gpui_desktop::workspace_warm_cache::WorkspaceCacheIdentity::capture(model.root()),
-                            explorer_watch_loading: false,
-                            explorer_watch_pending: false,
-                            tree_mode: true,
-                            explorer_visibility: initial_visibility,
-                            explorer_selection: None,
-                            explorer_multi_selection: ExplorerMultiSelection::new(model.root()),
-                            explorer_preview_active: false,
-                            #[cfg(windows)]
-                            native_document_preview: Default::default(),
-                            explorer_keyboard_focus: cx.focus_handle(),
-                            explorer_scroll: UniformListScrollHandle::new(),
-                            explorer_filter_scroll: UniformListScrollHandle::new(),
-                            explorer_clipboard: None,
-                            explorer_drop_busy: false,
-                            explorer_drop_request: 0,
-                            explorer_action: None,
-                            explorer_action_input: None,
-                            explorer_action_modal_focus: cx.focus_handle(),
-                            git_repository: native_git_repository_ui::GitRepositorySelection::new(model.root()),
-                            model,
-                            agent_context_selection: None,
-                            agent_context_expanded: HashSet::new(),
-                            agent_context_pending: HashSet::new(),
-                            agent_context_feedback: None,
-                            center_view: CenterView::Terminal,
-                            right_sidebar_view: if native_settings.sidebar_layout.context_is_agent_context {
-                                RightSidebarView::AgentContext
-                            } else if native_settings.sidebar_layout.context_is_pull_requests {
-                                RightSidebarView::PullRequests
-                            } else if native_settings.sidebar_layout.context_is_references {
-                                RightSidebarView::References
-                            } else if native_settings.sidebar_layout.context_is_search {
-                                RightSidebarView::Search
-                            } else if native_settings.sidebar_layout.context_is_git {
-                                RightSidebarView::Git
-                            } else {
-                                RightSidebarView::Explorer
-                            },
-                            projects_sidebar_collapsed: native_settings.sidebar_layout.projects_collapsed,
-                            projects_sidebar_width: native_settings.sidebar_layout.projects_width,
-                            right_sidebar_visible: native_settings.sidebar_layout.context_visible,
-                            right_sidebar_width: native_settings.sidebar_layout.context_width,
-                            sidebar_resize_drag: None,
-                            sidebar_save_busy: false,
-                            explorer_context_menu: None,
-                            show_project_management: false,
-                            host_tab_closing: HashSet::new(),
-                            host_tab_close_review_pending: false,
-                            editor: None,
-                            secondary_editor: None,
-                            detached_editor_window: None,
-                            detached_editor_ticket: 0,
-                            editor_transfer_in_progress: false,
-                            editor_file_layout_snapshot: Vec::new(),
-                            editor_active_layout_snapshot: None,
-                            session_store: session_store.clone(),
-                            recent_workspaces,
-                            saved_projects,
-                            project_tree_groups: Vec::new(),
-                            runtime_catalog: None,
-                            sidebar_order_prefs: None,
-                            sidebar_order_busy: false,
-                            sidebar_sort_error: None,
-                            sidebar_reorder_hold: Arc::new(Mutex::new(SidebarReorderHoldGate::default())),
-                            sidebar_tree_scroll: gpui_kit::base::VirtualListScrollHandle::new(),
-                            sidebar_tree_scroll_query: String::new(),
-                            runtime_catalog_error: None,
-                            project_settings_project_id: None,
-                            project_settings_selected_project_id: None,
-                            project_settings_loading: false,
-                            project_settings_error: None,
-                            project_settings_request: 0,
-                            project_settings_config: None,
-                            project_settings_source: None,
-                            project_settings_repo_error: false,
-                            project_settings_editing: false,
-                            project_settings_draft_provider: None,
-                            project_settings_prompt_input: cx.new(|cx| QuickOpenInput::profile_multiline(cx)),
-                            project_settings_copy_inputs: Vec::new(),
-                            project_settings_setup_inputs: Vec::new(),
-                            project_settings_save_busy: false,
-                            project_settings_save_status: String::new(),
-                            project_settings_mutation_request: 0,
-                            sidebar_pending_action: None,
-                            sidebar_rename_target: None,
-                            sidebar_rename_input: None,
-                            sidebar_selected_parent: None,
-                            sidebar_project_remove_pending: None,
-                            sidebar_create_target: None,
-                            sidebar_create_input: None,
-                            sidebar_options_modal_focus: cx.focus_handle(),
-                            sidebar_options_modal_open: false,
-                            project_tree_loading: false,
-                            project_tree_request: 0,
-                            collapsed_project_roots: HashSet::new(),
-                            collapsed_worktree_paths: HashSet::new(),
-                            expanded_sidebar_folds: HashSet::new(),
-                            sidebar_view_options: native_sidebar_view_options::SidebarViewOptions::new(
-                                native_settings.sidebar_layout.agents_as_list,
-                            ),
-                            sidebar_back: VecDeque::new(),
-                            sidebar_forward: VecDeque::new(),
-                            show_recent_workspaces: false,
-                            sidebar_search_input,
-                            worktrees: Vec::new(),
-                            worktree_error: None,
-                            worktree_loading: false,
-                            worktree_busy: false,
-                            worktree_progress: HashMap::new(),
-                            worktree_create_input: None,
-                            worktree_create_root: None,
-                            worktree_create_from_existing: false,
-                            picking_workspace: false,
-                            external_workspace_launch_busy: false,
-                            quick_open: None,
-                            command_palette: None,
-                            command_palette_ticket: 0,
-                            quick_open_selected_index: 0,
-                            quick_open_selection_query: String::new(),
-                            quick_open_results_scroll: UniformListScrollHandle::new(),
-                            quick_open_include_ignored: native_settings.sidebar_layout.quick_open_include_ignored,
-                            quick_open_index: Default::default(),
-                            quick_open_path: Default::default(),
-                            explorer_filter_input,
-                            file_index: None,
-                            file_index_loading: false,
-                            file_index_dirty: false,
-                            file_index_request: 0,
-                            content_query: Some(cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Search in files…", cx)
-                            })),
-                            content_include_input: cx.new(|cx| QuickOpenInput::with_placeholder("Files to include", cx)),
-                            content_exclude_input: cx.new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx)),
-                            content_search_subscriptions: Vec::new(),
-                            content_input_snapshot: Default::default(),
-                            content_search_cancel: None,
-                            content_details_visible: false,
-                            content_include_ignored: false,
-                            workspace_replace: None,
-                            workspace_replace_ticket: 0,
-                            content_search_scope: WorktreeContentScope::Current,
-                            content_search_options: ContentSearchOptions::classic(),
-                            content_collapsed_files: std::collections::HashSet::new(),
-                            content_collapsed_dirs: std::collections::HashSet::new(),
-                            content_view_as_tree: false,
-                            content_worktrees_searched: 0,
-                            content_worktrees_skipped: 0,
-                            content_loading: false,
-                            content_watch_pending: false,
-                            open_file_refresh: Default::default(),
-                            content_matches: Arc::default(),
-                            content_results_scroll: UniformListScrollHandle::new(),
-                            content_truncated: false,
-                            content_error: None,
-                            content_searched_query: String::new(),
-                            content_request: 0,
-                            references_symbol: None,
-                            references_matches: Arc::default(),
-                            references_results_scroll: gpui_kit::base::VirtualListScrollHandle::new(),
-                            references_loading: false,
-                            references_error: None,
-                            references_truncated: false,
-                            references_request: 0,
-                            semantic_navigation: native_semantic_navigation_ui::SemanticNavigationUi::new(cx),
-                            external_editor_ui: native_external_editor_ui::ExternalEditorUi::new(cx),
-                            powershell_ui: native_powershell_ui::PowerShellUi::new(cx),
-                            review_browser_url: initial_review_url,
-                            review_browser_error: None,
-                            git_snapshot: None,
-                            git_local_branches: Vec::new(),
-                            git_graph_selected_commit: None,
-                            git_graph_range_anchor: None,
-                            git_original_tabs: GitOriginalTabs::default(),
-                            git_original_active: false,
-                            git_original_request: 0,
-                            git_selected_changes: HashSet::new(),
-                            git_selected_folders: HashSet::new(),
-                            git_keyboard_focus: cx.focus_handle(),
-                            git_selection_anchor: None,
-                            git_sidebar_options: GitSidebarOptions::default(),
-                            git_sidebar_scroll: UniformListScrollHandle::new(),
-                            git_sidebar_scroll_filter: String::new(),
+    let terminal_input = cx.new(QuickOpenInput::terminal);
+    let secondary_terminal_input = cx.new(QuickOpenInput::terminal);
+    let global_agent_inspector_input = cx.new(QuickOpenInput::terminal);
+    cx.observe_in(
+        &global_agent_inspector_input,
+        window,
+        |view: &mut Workbench, input, window, cx| {
+            let focused = input.read(cx).focus_handle(cx).is_focused(window);
+            let committed = input.update(cx, |input, _| input.take_terminal_committed());
+            if focused && view.global_agent_inspector.is_some() {
+                for text in committed {
+                    view.enqueue_global_agent_inspector_key(text, cx);
+                }
+            }
+        },
+    )
+    .detach();
+    cx.observe_in(
+        &terminal_input,
+        window,
+        |view: &mut Workbench, input, window, cx| {
+            // GPUI TextInput delivers ASCII and finalized IME
+            // characters here. Composing text never enters a
+            // Host until its native input has committed while
+            // still owning the actual window keyboard focus.
+            let has_os_focus =
+                window.is_window_active() && input.read(cx).focus_handle(cx).is_focused(window);
+            let committed = input.update(cx, |input, _| input.take_terminal_committed());
+            for text in committed {
+                view.enqueue_terminal_ime_text_for_pane(PaneSlot::Primary, has_os_focus, text, cx);
+            }
+        },
+    )
+    .detach();
+    cx.observe_in(
+        &secondary_terminal_input,
+        window,
+        |view: &mut Workbench, input, window, cx| {
+            let has_os_focus =
+                window.is_window_active() && input.read(cx).focus_handle(cx).is_focused(window);
+            let committed = input.update(cx, |input, _| input.take_terminal_committed());
+            for text in committed {
+                view.enqueue_terminal_ime_text_for_pane(
+                    PaneSlot::Secondary,
+                    has_os_focus,
+                    text,
+                    cx,
+                );
+            }
+        },
+    )
+    .detach();
+    // React to each Git filter keystroke, as Explorer does:
+    // otherwise the source-control file list never repaints.
+    let git_filter_input = cx.new(|cx| QuickOpenInput::with_placeholder("Filter files...", cx));
+    cx.observe(&git_filter_input, |view: &mut Workbench, input, cx| {
+        let query = input.read(cx).query().to_owned();
+        // Focus and caret changes are not filter changes.
+        // Keep selection and viewport stable until the logical set changes.
+        if query != view.git_sidebar_scroll_filter {
+            view.git_sidebar_scroll_filter = query;
+            view.clear_git_change_selection();
+            view.git_sidebar_scroll
+                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        }
+        cx.notify();
+    })
+    .detach();
+    let explorer_filter_input = cx.new(|cx| QuickOpenInput::with_placeholder("Filter files…", cx));
+    cx.observe(&explorer_filter_input, |view: &mut Workbench, _, cx| {
+        // The visual result set has changed; never let hidden
+        // stale selections enter a later batch mutation.
+        view.explorer_multi_selection.clear();
+        view.explorer_selection = None;
+        if !view
+            .explorer_filter_input
+            .read(cx)
+            .query()
+            .trim()
+            .is_empty()
+        {
+            view.ensure_file_index(cx);
+        }
+        cx.notify();
+    })
+    .detach();
+    let git_graph_search_input =
+        cx.new(|cx| QuickOpenInput::with_placeholder("Search Commits", cx));
+    cx.observe(
+        &git_graph_search_input,
+        |view: &mut Workbench, input, cx| {
+            let filter = input.read(cx).query().to_owned();
+            view.cancel_obsolete_git_graph_filter(&filter);
+            if view
+                .git_graph_range_anchor
+                .as_ref()
+                .is_some_and(|anchor| anchor.filter != filter)
+            {
+                view.git_graph_range_anchor = None;
+            }
+            cx.notify();
+        },
+    )
+    .detach();
+    let git_branch_picker_input =
+        cx.new(|cx| QuickOpenInput::with_placeholder("Search Branches...", cx));
+    cx.observe(&git_branch_picker_input, |_: &mut Workbench, _, cx| {
+        cx.notify()
+    })
+    .detach();
+    let sidebar_search_input =
+        cx.new(|cx| QuickOpenInput::with_placeholder("Search workspaces", cx));
+    cx.observe(&sidebar_search_input, |view: &mut Workbench, input, cx| {
+        let query = input.read(cx).query().trim().to_owned();
+        if query != view.sidebar_tree_scroll_query {
+            view.sidebar_tree_scroll_query = query;
+            view.sidebar_tree_scroll
+                .set_offset(gpui::point(px(0.), px(0.)));
+        }
+        cx.notify();
+    })
+    .detach();
+    let global_agent_search_input =
+        cx.new(|cx| QuickOpenInput::with_placeholder("Search Agents", cx));
+    cx.observe(&global_agent_search_input, |_, _, cx| cx.notify())
+        .detach();
+    let global_agent_create_filter_input =
+        cx.new(|cx| QuickOpenInput::with_placeholder("Filter choices", cx));
+    cx.observe(&global_agent_create_filter_input, |_, _, cx| cx.notify())
+        .detach();
+    let settings_menu_search = cx.new(|cx| QuickOpenInput::with_placeholder("Search settings", cx));
+    cx.observe(&settings_menu_search, |view: &mut Workbench, _, cx| {
+        let query = view.settings_menu_search.read(cx).query().to_owned();
+        // Updating the localized placeholder notifies observers too.
+        // Only an actual query edit may reposition the settings list.
+        if view.settings_menu_last_query == query {
+            cx.notify();
+            return;
+        }
+        view.settings_menu_last_query = query.clone();
+        let visible = alera_gpui_desktop::settings_menu_catalog::matching_sections_localized(
+            &query,
+            view.settings_menu_locale,
+        );
+        let selected = view
+            .settings_section
+            .as_deref()
+            .and_then(alera_gpui_desktop::settings_menu_catalog::section)
+            .filter(|entry| visible.iter().any(|item| item.id == entry.id))
+            .or_else(|| visible.first().copied());
+        let shown = view.settings_section.as_deref();
+        if let Some(next) = selected
+            .map(|entry| entry.id)
+            .filter(|id| shown.is_some_and(|shown| shown != *id))
+        {
+            // The search moved to another page: load its data too.
+            let _ = view.show_native_settings_section(next, cx);
+        }
+        let target = selected
+            .and_then(|entry| {
+                alera_gpui_desktop::settings_menu_catalog::first_matching_group_index_localized(
+                    entry,
+                    &query,
+                    view.settings_menu_locale,
+                )
+            })
+            .unwrap_or(0);
+        view.settings_catalog_scroll.scroll_to_item(target);
+        cx.notify();
+    })
+    .detach();
+    let settings_shortcut_search =
+        cx.new(|cx| QuickOpenInput::with_placeholder("Search shortcut or key…", cx));
+    cx.observe(&settings_shortcut_search, |_, _, cx| cx.notify())
+        .detach();
+    let settings_exclusion_input =
+        cx.new(|cx| QuickOpenInput::with_placeholder("Add directory name (e.g. generated)", cx));
+    cx.observe(&settings_exclusion_input, |_, _, cx| cx.notify())
+        .detach();
+    let settings_font_family_input =
+        cx.new(|cx| QuickOpenInput::with_placeholder("Font family name…", cx));
+    cx.observe(&settings_font_family_input, |_, _, cx| cx.notify())
+        .detach();
+    let settings_dictation_language_input =
+        cx.new(|cx| QuickOpenInput::with_placeholder("en-US · blank = automatic", cx));
+    cx.observe(&settings_dictation_language_input, |_, _, cx| cx.notify())
+        .detach();
+    // GPUI only repaints an observed child by default. The
+    // Classic primary action label depends on message text:
+    // refresh the parent whenever the commit input changes.
+    let git_commit_input = cx.new(|cx| QuickOpenInput::git_commit_message(cx));
+    cx.observe(&git_commit_input, |_: &mut Workbench, _, cx| cx.notify())
+        .detach();
+    let mut workbench = Workbench {
+        management_panel: None,
+        management_window: Default::default(),
+        bot_tabs: Default::default(),
+        chat_files: Default::default(),
+        read_only_view: false,
+        shown_places: Default::default(),
+        tree: WorkspaceTree::new_with_persisted_expansion(
+            model.root(),
+            initial_visibility,
+            session_store.as_ref(),
+        )
+        .ok(),
+        explorer_warm_cache: Default::default(),
+        explorer_cache_identity:
+            alera_gpui_desktop::workspace_warm_cache::WorkspaceCacheIdentity::capture(model.root()),
+        explorer_watch_loading: false,
+        explorer_watch_pending: false,
+        tree_mode: true,
+        explorer_visibility: initial_visibility,
+        explorer_selection: None,
+        explorer_multi_selection: ExplorerMultiSelection::new(model.root()),
+        explorer_preview_active: false,
+        #[cfg(windows)]
+        native_document_preview: Default::default(),
+        explorer_keyboard_focus: cx.focus_handle(),
+        explorer_scroll: UniformListScrollHandle::new(),
+        explorer_filter_scroll: UniformListScrollHandle::new(),
+        explorer_clipboard: None,
+        explorer_drop_busy: false,
+        explorer_drop_request: 0,
+        explorer_action: None,
+        explorer_action_input: None,
+        explorer_action_modal_focus: cx.focus_handle(),
+        git_repository: native_git_repository_ui::GitRepositorySelection::new(model.root()),
+        model,
+        agent_context_selection: None,
+        agent_context_expanded: HashSet::new(),
+        agent_context_pending: HashSet::new(),
+        agent_context_feedback: None,
+        center_view: CenterView::Terminal,
+        right_sidebar_view: if native_settings.sidebar_layout.context_is_agent_context {
+            RightSidebarView::AgentContext
+        } else if native_settings.sidebar_layout.context_is_pull_requests {
+            RightSidebarView::PullRequests
+        } else if native_settings.sidebar_layout.context_is_references {
+            RightSidebarView::References
+        } else if native_settings.sidebar_layout.context_is_search {
+            RightSidebarView::Search
+        } else if native_settings.sidebar_layout.context_is_git {
+            RightSidebarView::Git
+        } else {
+            RightSidebarView::Explorer
+        },
+        projects_sidebar_collapsed: native_settings.sidebar_layout.projects_collapsed,
+        projects_sidebar_width: native_settings.sidebar_layout.projects_width,
+        right_sidebar_visible: native_settings.sidebar_layout.context_visible,
+        right_sidebar_width: native_settings.sidebar_layout.context_width,
+        sidebar_resize_drag: None,
+        sidebar_save_busy: false,
+        explorer_context_menu: None,
+        show_project_management: false,
+        host_tab_closing: HashSet::new(),
+        host_tab_close_review_pending: false,
+        editor: None,
+        secondary_editor: None,
+        detached_editor_window: None,
+        detached_editor_ticket: 0,
+        editor_transfer_in_progress: false,
+        editor_file_layout_snapshot: Vec::new(),
+        editor_active_layout_snapshot: None,
+        session_store: session_store.clone(),
+        recent_workspaces,
+        saved_projects,
+        project_tree_groups: Vec::new(),
+        runtime_catalog: None,
+        sidebar_order_prefs: None,
+        sidebar_order_busy: false,
+        sidebar_sort_error: None,
+        sidebar_reorder_hold: Arc::new(Mutex::new(SidebarReorderHoldGate::default())),
+        sidebar_tree_scroll: gpui_kit::base::VirtualListScrollHandle::new(),
+        sidebar_tree_scroll_query: String::new(),
+        runtime_catalog_error: None,
+        project_settings_project_id: None,
+        project_settings_selected_project_id: None,
+        project_settings_loading: false,
+        project_settings_error: None,
+        project_settings_request: 0,
+        project_settings_config: None,
+        project_settings_source: None,
+        project_settings_repo_error: false,
+        project_settings_editing: false,
+        project_settings_draft_provider: None,
+        project_settings_prompt_input: cx.new(|cx| QuickOpenInput::profile_multiline(cx)),
+        project_settings_copy_inputs: Vec::new(),
+        project_settings_setup_inputs: Vec::new(),
+        project_settings_save_busy: false,
+        project_settings_save_status: String::new(),
+        project_settings_mutation_request: 0,
+        sidebar_pending_action: None,
+        sidebar_rename_target: None,
+        sidebar_rename_input: None,
+        sidebar_selected_parent: None,
+        sidebar_project_remove_pending: None,
+        sidebar_create_target: None,
+        sidebar_create_input: None,
+        sidebar_options_modal_focus: cx.focus_handle(),
+        sidebar_options_modal_open: false,
+        project_tree_loading: false,
+        project_tree_request: 0,
+        collapsed_project_roots: HashSet::new(),
+        collapsed_worktree_paths: HashSet::new(),
+        expanded_sidebar_folds: HashSet::new(),
+        sidebar_view_options: native_sidebar_view_options::SidebarViewOptions::new(
+            native_settings.sidebar_layout.agents_as_list,
+        ),
+        sidebar_back: VecDeque::new(),
+        sidebar_forward: VecDeque::new(),
+        show_recent_workspaces: false,
+        sidebar_search_input,
+        worktrees: Vec::new(),
+        worktree_error: None,
+        worktree_loading: false,
+        worktree_busy: false,
+        worktree_progress: HashMap::new(),
+        worktree_create_input: None,
+        worktree_create_root: None,
+        worktree_create_from_existing: false,
+        picking_workspace: false,
+        external_workspace_launch_busy: false,
+        quick_open: None,
+        command_palette: None,
+        command_palette_ticket: 0,
+        quick_open_selected_index: 0,
+        quick_open_selection_query: String::new(),
+        quick_open_results_scroll: UniformListScrollHandle::new(),
+        quick_open_include_ignored: native_settings.sidebar_layout.quick_open_include_ignored,
+        quick_open_index: Default::default(),
+        quick_open_path: Default::default(),
+        explorer_filter_input,
+        file_index: None,
+        file_index_loading: false,
+        file_index_dirty: false,
+        file_index_request: 0,
+        content_query: Some(cx.new(|cx| QuickOpenInput::with_placeholder("Search in files…", cx))),
+        content_include_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Files to include", cx)),
+        content_exclude_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx)),
+        content_search_subscriptions: Vec::new(),
+        content_input_snapshot: Default::default(),
+        content_search_cancel: None,
+        content_details_visible: false,
+        content_include_ignored: false,
+        workspace_replace: None,
+        workspace_replace_ticket: 0,
+        content_search_scope: WorktreeContentScope::Current,
+        content_search_options: ContentSearchOptions::classic(),
+        content_collapsed_files: std::collections::HashSet::new(),
+        content_collapsed_dirs: std::collections::HashSet::new(),
+        content_view_as_tree: false,
+        content_worktrees_searched: 0,
+        content_worktrees_skipped: 0,
+        content_loading: false,
+        content_watch_pending: false,
+        open_file_refresh: Default::default(),
+        content_matches: Arc::default(),
+        content_results_scroll: UniformListScrollHandle::new(),
+        content_truncated: false,
+        content_error: None,
+        content_searched_query: String::new(),
+        content_request: 0,
+        references_symbol: None,
+        references_matches: Arc::default(),
+        references_results_scroll: gpui_kit::base::VirtualListScrollHandle::new(),
+        references_loading: false,
+        references_error: None,
+        references_truncated: false,
+        references_request: 0,
+        semantic_navigation: native_semantic_navigation_ui::SemanticNavigationUi::new(cx),
+        external_editor_ui: native_external_editor_ui::ExternalEditorUi::new(cx),
+        powershell_ui: native_powershell_ui::PowerShellUi::new(cx),
+        review_browser_url: initial_review_url,
+        review_browser_error: None,
+        git_snapshot: None,
+        git_local_branches: Vec::new(),
+        git_graph_selected_commit: None,
+        git_graph_range_anchor: None,
+        git_original_tabs: GitOriginalTabs::default(),
+        git_original_active: false,
+        git_original_request: 0,
+        git_selected_changes: HashSet::new(),
+        git_selected_folders: HashSet::new(),
+        git_keyboard_focus: cx.focus_handle(),
+        git_selection_anchor: None,
+        git_sidebar_options: GitSidebarOptions::default(),
+        git_sidebar_scroll: UniformListScrollHandle::new(),
+        git_sidebar_scroll_filter: String::new(),
 
-                            git_history: None,
-                            git_graph_render_cache: None,
-                            git_center_graph_scroll: UniformListScrollHandle::new(),
-                            git_graph_rail_navigation: Default::default(),
-                            git_sidebar_history: Default::default(),
-                            git_sidebar_commit_inspector: Default::default(),
-                            git_center_graph_filter: String::new(),
-                            git_history_open: false,
-                            git_graph_focus_pending: false,
-                            git_graph_search_open: false,
-                            git_history_sidebar_open: false,
-                            git_history_tab_open: false,
-                            mcp_git_history_instance: Default::default(),
-                            git_graph_center_open: false,
-                            git_history_options: GitHistoryOptions {
-                                ..Default::default()
-                            },
-                            git_favorites_busy: false,
-                            git_favorites_scope: None,
-                            git_favorites_last_directory: None,
-                            git_favorites_request: 0,
-                            git_favorites_last_refresh: Instant::now()
-                                .checked_sub(Duration::from_secs(20))
-                                .unwrap_or_else(Instant::now),
-                            git_history_loading: false,
-                            git_history_watch_pending: false,
-                            git_history_error: None,
-                            git_history_request: 0,
-                            git_history_cancel: Arc::new(AtomicBool::new(false)),
-                            git_merge_message_prefilled: false,
-                            git_line_stats: Default::default(),
-                            git_line_stats_request: 0,
-                            git_action_progress: None,
-                            git_open_resolver_pending: false,
-                            git_force_delete_pending: None,
-                            git_context_item: None,
-                            git_clicked_diff: None,
-                            tab_strips: Default::default(),
-                            git_filter_input,
-                            git_graph_search_input,
-                            git_branch_picker_input,
-                            git_branch_picker_mode: None,
-                            git_branch_picker_ticket: 0,
-                            git_status_branch_picker_viewport: None,
-                            git_commit_input,
-                            git_commit_draft_loading: false,
-                            git_commit_draft_request: 0,
-                            git_ai_prompt_preview: None,
-                            git_ai_prompt_loading: false,
-                            git_ai_auto_generate_after_preview: false,
-                            git_ai_prompt_request: 0,
-                            git_ai_generate_loading: false,
-                            git_ai_generate_request: 0,
-                            git_ai_generate_cancel: Arc::new(AtomicBool::new(false)),
-                            git_branch_input: cx
-                                .new(|cx| QuickOpenInput::with_placeholder("Existing branch", cx)),
-                            git_action_busy: false,
-                            git_action_request: 0,
-                            git_action_status: String::new(),
-                            toasted_git_status: String::new(),
-                            toasts: cx.new(|_| native_toast_ui::ToastHost::default()),
-                            status_branch_row_menu: None,
-                            git_loading: false,
-                            git_refresh_gate: GitRefreshGate::default(),
-                            git_metadata_queue: GitMetadataQueue::default(),
-                            git_metadata_error: None,
-                            git_watch_service: None,
-                            git_error: None,
-                            git_diff: None,
-                            git_branch_comparison: None,
-                            git_branch_comparison_root: None,
-                            git_branch_compare_loading: false,
-                            git_graph_compare_center: false,
-                            git_graph_compare_scope: None,
-                            git_graph_compact_history_only: false,
-                            git_graph_compare_all: false,
-                            git_graph_compare_selected: None,
-                            git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
-                            git_graph_preview_cache: Default::default(),
-                            git_graph_preview_queue: Default::default(),
-                            git_comparison_discovery: Default::default(),
-                            git_graph_compare_full: false,
-                            git_graph_compare_split: false,
-                            git_graph_compare_hunk: None,
-                            git_graph_compare_scroll: UniformListScrollHandle::new(),
-                            git_graph_compare_files_scroll: UniformListScrollHandle::new(),
-                            git_sidebar_compare_files_scroll: UniformListScrollHandle::new(),
-                            git_ref_lookup: std::cell::RefCell::new(None),
-                            git_diff_loading: false,
-                            git_diff_request: 0,
-                            git_reading: Default::default(),
-                            git_reading_reopen: Default::default(),
-                            git_file_compare_ticket: 0,
-                            git_file_compare_result: None,
-                            git_file_compare_split: true,
-                            git_file_compare_full: true,
-                            git_file_compare_rows: Arc::new(Vec::new()),
-                            git_file_compare_full_rows: Arc::new(Vec::new()),
-                            git_file_compare_patch_rows: None,
-                            git_file_compare_full_unified_rows: Arc::new(Vec::new()),
-                            git_file_compare_full_error: None,
-                            git_file_compare_additions: 0,
-                            git_file_compare_deletions: 0,
-                            git_file_compare_clipped: false,
-                            git_compare_tabs: GitFileCompareTabs::default(),
-                            working_diffs: WorkingDiffTabs::default(),
-                            markdown_previews: Default::default(),
-                            active_working_diff: None,
-                            working_diff_request: 0,
-                            git_compare_viewports: HashMap::new(),
-                            git_compare_page_restore: HashMap::new(),
-                            git_compare_find: HashMap::new(),
-                            active_git_compare_tab: None,
-                            git_branch_range_tabs: Vec::new(),
-                            preview_editors: Default::default(),
-                            active_branch_range_tab: None,
-                            next_branch_range_id: 0,
-                            git_branch_range_draft: None,
-                            git_committed_file_picker: None,
-                            center_git_conflict: None,
-                            center_git_conflict_request: 0,
-                            center_git_conflict_scroll: [
-                                UniformListScrollHandle::new(),
-                                UniformListScrollHandle::new(),
-                                UniformListScrollHandle::new(),
-                            ],
-                            pinned_conflict_tabs: native_git_conflict_ui::PinnedConflictTabs::default(),
-                            active_pinned_conflict: None,
-                            workspace_generation: 0,
-                            editor_epoch: 0,
-                            mixed_tabs: WorkbenchTabs::for_workspace(0),
-                            host_pin_snapshots: HashMap::new(),
-                            host_pins_loading: false,
-                            host_pins_busy: false,
-                            host_pins_request: 0,
-                            host_pins_error: None,
-                            mixed_panes: WorkbenchPaneLayout::default(),
-                            mixed_layout_restore: None,
-                            sidebar_tab_orders: Default::default(),
-                            startup_editor_restore_pending: false,
-                            startup_preview_restore_pending: false,
-                            mixed_layout_read_only: false,
-                            mixed_tab_context: None,
-                            detached_host_window: None,
-                            detached_host_ticket: 0,
-                            runtime_bridge,
-                            // Tests of the input share the desktop of the user.
-                            runtime_host_ui: if quiet
-                                || std::env::var_os("ALERA_GPUI_ISOLATED_INPUT_MARKER").is_some()
-                            {
-                                Default::default()
-                            } else {
-                                native_runtime_host_ui::RuntimeHostUi::starting_the_host()
-                            },
-                            quota_snapshots: Vec::new(),
-                            quota_loading: false,
-                            quota_error: None,
-                            quota_last_refresh: Instant::now()
-                                .checked_sub(Duration::from_secs(
-                                    alera_gpui_desktop::agent_quota::REFRESH_INTERVAL_SECS,
-                                ))
-                                .unwrap_or_else(Instant::now),
-                            quota_request: 0,
-                            quota_enabled_order: None,
-                            // Test-only: show a *live Host* overview on launch
-                            // when the Windows remote mouse cannot reach the
-                            // small status-bar target. No effect in release.
-                            quota_popover_open: cfg!(all(
-                                feature = "quota-visual-fixture",
-                                debug_assertions
-                            )) && std::env::var(
-                                "ALERA_GPUI_QUOTA_LIVE_PREVIEW_OPEN",
-                            )
-                            .as_deref()
-                                == Ok("1"),
-                            quota_popover_account: None,
-                            quota_hover_target: None,
-                            quota_usage_open: false,
-                            quota_usage_days: 7,
-                            quota_usage_loading: false,
-                            quota_usage_error: None,
-                            monitor: Default::default(),
-                            quota_usage_summary: None,
-                            quota_usage_request: 0,
-                            quota_usage_profiles: Default::default(),
-                            mcp_ui_bridge: None,
-                            mcp_ui_window_id: NativeMcpUiBridge::new_window_id(),
-                            mcp_ui_status: "Waiting for existing Runtime Host".into(),
-                            mcp_ui_ready: false,
-                            mcp_pending_terminal_focus: Vec::new(),
-                            mcp_host_workspaces: Vec::new(),
-                            mcp_host_workspaces_loading: false,
-                            mcp_host_workspaces_request: 0,
-                            mcp_compare_busy: false,
-                            mcp_compare_request: 0,
-                            mcp_workspace_create_busy: false,
-                            mcp_workspace_create_request: 0,
-                            native_settings_store,
-                            native_settings,
-                            terminal_engine_ui,
-                            native_settings_error,
-                            keep_alive_busy: false,
-                            keep_alive_active: false,
-                            keep_alive_status: String::new(),
-                            runtime_quit: Default::default(),
-                            diagnostics_ui: Default::default(),
-                            native_updates_ui: Default::default(),
-                            pull_request_ui: Default::default(),
-                            archive_sweep_ui: Default::default(),
-                            account_mobile_ui: native_account_mobile_ui::AccountMobileUi::new(cx),
-                            peer_access_ui: native_peer_access_ui::PeerAccessUi::new(cx),
-                            remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi::new(cx),
-                            quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi::new(cx),
-                            skill_install_ui: Default::default(),
-                            privacy_support_ui: Default::default(),
-                            execution_plans: Default::default(),
-                            automations_ui: native_automations_ui::AutomationsUi::new(cx),
-                            native_scrollback_busy: false,
-                            native_scrollback_status: String::new(),
-                            native_code_copy_busy: false,
-                            native_code_copy_status: String::new(),
-                            native_osc52_busy: false,
-                            native_osc52_status: String::new(),
-                            native_close_confirmation_busy: false,
-                            native_close_confirmation_status: String::new(),
-                            shell_environment_reload_busy: false,
-                            shell_environment_reload_status: String::new(),
-                            private_cloud_snapshot: None,
-                            private_cloud_busy: false,
-                            private_cloud_status: String::new(),
-                            private_cloud_request: 0,
-                            private_cloud_input: cx.new(|cx| QuickOpenInput::with_placeholder("https://alera.example.com", cx)),
-                            private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState::default(),
-                            lead_settings: Default::default(),
-                            history_sync_snapshot: None,
-                            history_sync_loading: false,
-                            history_sync_busy: false,
-                            history_sync_request: 0,
-                            history_sync_status: String::new(),
-                            history_sync_edit: None,
-                            history_sync_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Group (empty = independent)", cx)
-                            }),
-                            agy_accounts_snapshot: None,
-                            agy_account_edit: None,
-                            agy_account_remove_confirm: None,
-                            agy_account_id_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder(
-                                    "Local account ID (not an email)",
-                                    cx,
-                                )
-                            }),
-                            agy_account_name_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Google account label", cx)
-                            }),
-                            settings_section: None,
-                            settings_modal_focus: cx.focus_handle(),
-                            settings_catalog_scroll: ScrollHandle::new(),
-                            settings_nav_scroll: ScrollHandle::new(),
-                            settings_projects_scroll: ScrollHandle::new(),
-                            settings_kit_dialog_open: false,
-                            settings_menu_locale: UiLocale::from_preference("system"),
-                            settings_menu_language: "system".into(),
-                            settings_extra_values: serde_json::Map::new(),
-                            settings_shared_busy: false,
-                            settings_native_profile_migrated: false,
-                            settings_shared_request: 0,
-                            settings_shared_last_refresh: Instant::now()
-                                .checked_sub(Duration::from_secs(10))
-                                .unwrap_or_else(Instant::now),
-                            settings_shared_error: None,
-                            settings_menu_search,
-                            text_action_settings: native_text_action_settings_ui::TextActionSettingsUi::new(cx),
-                            ai_assist_settings: native_ai_assist_settings_ui::AiAssistSettingsUi::new(cx),
-                            settings_menu_last_query: String::new(),
-                            settings_shortcut_search,
-                            keyboard_settings: Default::default(),
-                            keyboard_recording: None,
-                            keyboard_recording_error: None,
-                            settings_exclusion_input,
-                            settings_font_family_input,
-                            settings_font_family_last_synced: String::new(),
-                            settings_dictation_language_input,
-                            settings_dictation_language_base: None,
-                            settings_reset: Default::default(),
-                            workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi::new(cx),
-                            remote_dictation:native_remote_dictation_ui::RemoteDictationUi::new(cx),
-                            whisper_models: Default::default(),
-                            settings_terminal_fonts: None,
-                            last_auto_git_fetch: Instant::now(),
-                            agent_profiles: Vec::new(),
-                            installed_agent_clis: Vec::new(),
-                            installed_agent_clis_loading: false,
-                            installed_agent_clis_request: 0,
-                            agent_profiles_loading: false,
-                            agent_profiles_request: 0,
-                            agent_selected_profile: None,
-                            agent_profiles_ui: Default::default(),
-                            agents_settings_ui: Default::default(),
-                            agent_prompt_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Task for selected Agent…", cx)
-                            }),
-                            agent_launch_busy: false,
-                            agent_launch_request: 0,
-                            agent_pending_tab: None,
-                            agent_launch_pane: None,
-                            agent_status: "Select an Agent Profile and enter a task".into(),
-                            global_agent_history_open: false,
-                            global_agent_history_consent: false,
-                            global_agent_history_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Find a previous Agent session…", cx)
-                            }),
-                            global_agent_history_account_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Account ID (optional)", cx)
-                            }),
-                            global_agent_history_project_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Project ID (optional)", cx)
-                            }),
-                            global_agent_history_workspace_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Worktree ID (optional)", cx)
-                            }),
-                            global_agent_history_resume_profile_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("Official Claude/Codex Profile ID to resume…", cx)
-                            }),
-                            global_agent_history_resume_armed: None,
-                            global_agent_history_pending_mutations: std::collections::HashMap::new(),
-                            global_agent_history_located: std::collections::HashMap::new(),
-                            global_agent_history_provider: None,
-                            global_agent_history_filters_expanded: false,
-                            global_agent_history_resume_expanded: None,
-                            global_agent_history_clear_armed: false,
-                            global_agent_history_busy: false,
-                            global_agent_history_request: 0,
-                            global_agent_history_status: "Native history search is off until you explicitly opt in".into(),
-                            global_agent_history_results: Vec::new(),
-                            global_agent_history_results_revision: 0,
-                            global_agent_history_results_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(48.0)),
-                            global_agent_history_resume_dialog_ticket: 0,
-                            global_agent_transcript_target: None,
-                            global_agent_transcript_messages: Vec::new(),
-                            global_agent_transcript_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(64.0)),
-                            global_agent_transcript_message_origin: 0,
-                            global_agent_transcript_dialog_ticket: 0,
-                            global_agent_transcript_before: None,
-                            global_agent_transcript_busy: false,
-                            global_agent_transcript_request: 0,
-                            global_agent_transcript_status: String::new(),
-                            global_agent_target: None,
-                            global_agent_inspector: None,
-                            global_agent_inspector_epoch: 0,
-                            global_agent_inspector_input,
-                            global_agent_inspector_focus: cx.focus_handle(),
-                            global_agent_submit_busy: false,
-                            global_agent_submit_status: String::new(),
-                            global_agent_control_armed: None,
-                            global_agent_control_busy: false,
-                            global_agent_control_status: String::new(),
-                            global_agent_pin_feedback: None,
-                            global_agent_pin_pending: None,
-                            global_agent_hidden: HashSet::new(),
-                            global_agent_show_hidden: false,
-                            global_agent_maximized: false,
-                            global_agent_collapsed_groups: HashSet::new(),
-                            global_agent_dashboard_lanes: std::cell::RefCell::new(native_global_agents_ui::DashboardLaneBoard::new()),
-                            global_agent_needs_review_only: false,
-                            global_agent_expanded_timeline: None,
-                            agent_completion_acknowledgements: HashMap::new(),
-                            agent_activity: native_global_agents_ui::AgentActivityUi::new_with_store(session_store),
-                            global_agent_search_input,
-                            global_agent_create_filter_input,
-                            global_agent_create_project: None,
-                            global_agent_create_picker: None,
-                            global_agent_create_open: false,
-                            global_agent_create_workspace: None,
-                            global_agent_create_profile: None,
-                            global_agent_create_agent: None,
-                            global_agent_create_prompt_input: cx.new(|cx| {
-                                QuickOpenInput::profile_command(cx)
-                            }),
-                            global_agent_create_busy: false,
-                            global_agent_create_request: 0,
-                            global_agent_create_pending: None,
-                            global_agent_create_expected_agent: None,
-                            global_agent_create_journal: None,
-                            global_agent_create_inventory_verified: false,
-                            global_agent_create_ack_armed: false,
-                            global_agent_create_status: String::new(),
-                            terminals: {
-                                let mut dock = TerminalDock::for_workspace_with_backend(0, initial_terminal_backend);
-                                dock.set_scrollback_lines(initial_native_scrollback_lines);
-                                dock
-                            },
-                            terminal_panes: TerminalPaneLayout::default(),
-                            terminal_input,
-                            terminal_tool: None,
-                            terminal_composer_tool: None,
-                            terminal_links: Default::default(),
-                            terminal_session_state: Default::default(),
-                            local_dictation: Default::default(),
-                            terminal_tool_ticket: 0,
-                            terminal_toolbar_moving: None,
-                            terminal_model_menu: Default::default(),
-                            terminal_cursor_blink: Default::default(),
-                            composer_drafts: Vec::new(),
-                            secondary_terminal_input,
-                            terminal_keyboard_focus: cx.focus_handle(),
-                            secondary_terminal_keyboard_focus: cx.focus_handle(),
-                            terminal_key_queue: VecDeque::new(),
-                            terminal_key_queue_target: None,
-                            terminal_key_sending: false,
-                            terminal_key_release_gate: Default::default(),
-                            terminal_focus_lease: None,
-                            terminal_auto_resize: TerminalAutoResizeGate::default(),
-                            terminal_viewport_observations: Default::default(),
-                            main_terminal_resize_inflight: Vec::new(),
-                            terminal_line_selection: None,
-                            terminal_pointer_capture: None,
-                            terminal_drag_edge_pane: None,
-                            terminal_drag_edge_clock: Default::default(),
-                            terminal_create_flow: TerminalCreateFlow::default(),
-                            initial_terminal_pending: open_initial_terminal,
-                            terminal_create_journal: None,
-                            terminal_create_inventory_verified: false,
-                            terminal_create_pane: None,
-                            queued_terminal_creates: VecDeque::new(),
-                            unsaved_workspace_files: HashMap::new(),
-                            terminal_layout_restore: None,
-                            terminal_restore_loading: false,
-                            terminal_list_loading: false,
-                            agent_presence_event_generation: 0,
-                            agent_notification_delivery: AgentNotificationDelivery::new(),
-                            agent_notification_clock: Instant::now(),
-                            agent_hook_switches: None,
-                            agent_hook_write_loading: false,
-                            agent_hook_ui_status: String::new(),
-                            agent_hook_switches_loading: false,
-                            agent_hook_switches_request: 0,
-                            agent_hook_switches_last_refresh: Instant::now()
-                                .checked_sub(Duration::from_secs(30))
-                                .unwrap_or_else(Instant::now),
-                            #[cfg(windows)]
-                            agent_windows_toast: WindowsAgentToastPresenter::new(),
-                            agent_navigation: AgentNavigationQueue::default(),
-                            terminal_read_loading: None,
-                            terminal_split_read_loading: false,
-                            terminal_poll: TerminalPollGate::default(),
-                            terminal_poll_cadence: TerminalPollCadence::default(),
-                            terminal_output_signal: Arc::default(),
-                            terminal_stream: None,
-                            terminal_stream_retry: TerminalStreamRetryGate::default(),
-                            terminal_drivers: Default::default(),
-                            terminal_stream_view_snapshot: Vec::new(),
-                            terminal_tick: 0,
-                        };
-                        workbench.install_content_search_observers(cx);
-                        if !quiet {
-                            workbench.install_ui_language(cx);
-                            workbench.restore_scratch_tabs(cx);
-                            workbench.load_terminal_layout();
-                            workbench.load_mixed_pane_layout(cx);
-                            workbench.restore_file_tabs_after_first_paint(cx);
-                            workbench.defer_preview_session_restore(startup_started, cx);
-                            workbench.restore_host_create_journal();
-                            workbench.refresh_shared_desktop_settings(cx);
-                            workbench.refresh_agent_quotas(false, None, cx);
-                        }
-                        workbench
+        git_history: None,
+        git_graph_render_cache: None,
+        git_center_graph_scroll: UniformListScrollHandle::new(),
+        git_graph_rail_navigation: Default::default(),
+        git_sidebar_history: Default::default(),
+        git_sidebar_commit_inspector: Default::default(),
+        git_center_graph_filter: String::new(),
+        git_history_open: false,
+        git_graph_focus_pending: false,
+        git_graph_search_open: false,
+        git_history_sidebar_open: false,
+        git_history_tab_open: false,
+        mcp_git_history_instance: Default::default(),
+        git_graph_center_open: false,
+        git_history_options: GitHistoryOptions {
+            ..Default::default()
+        },
+        git_favorites_busy: false,
+        git_favorites_scope: None,
+        git_favorites_last_directory: None,
+        git_favorites_request: 0,
+        git_favorites_last_refresh: Instant::now()
+            .checked_sub(Duration::from_secs(20))
+            .unwrap_or_else(Instant::now),
+        git_history_loading: false,
+        git_history_watch_pending: false,
+        git_history_error: None,
+        git_history_request: 0,
+        git_history_cancel: Arc::new(AtomicBool::new(false)),
+        git_merge_message_prefilled: false,
+        git_line_stats: Default::default(),
+        git_line_stats_request: 0,
+        git_action_progress: None,
+        git_open_resolver_pending: false,
+        git_force_delete_pending: None,
+        git_context_item: None,
+        git_clicked_diff: None,
+        tab_strips: Default::default(),
+        git_filter_input,
+        git_graph_search_input,
+        git_branch_picker_input,
+        git_branch_picker_mode: None,
+        git_branch_picker_ticket: 0,
+        git_status_branch_picker_viewport: None,
+        git_commit_input,
+        git_commit_draft_loading: false,
+        git_commit_draft_request: 0,
+        git_ai_prompt_preview: None,
+        git_ai_prompt_loading: false,
+        git_ai_auto_generate_after_preview: false,
+        git_ai_prompt_request: 0,
+        git_ai_generate_loading: false,
+        git_ai_generate_request: 0,
+        git_ai_generate_cancel: Arc::new(AtomicBool::new(false)),
+        git_branch_input: cx.new(|cx| QuickOpenInput::with_placeholder("Existing branch", cx)),
+        git_action_busy: false,
+        git_action_request: 0,
+        git_action_status: String::new(),
+        toasted_git_status: String::new(),
+        toasts: cx.new(|_| native_toast_ui::ToastHost::default()),
+        status_branch_row_menu: None,
+        git_loading: false,
+        git_refresh_gate: GitRefreshGate::default(),
+        git_metadata_queue: GitMetadataQueue::default(),
+        git_metadata_error: None,
+        git_watch_service: None,
+        git_error: None,
+        git_diff: None,
+        git_branch_comparison: None,
+        git_branch_comparison_root: None,
+        git_branch_compare_loading: false,
+        git_graph_compare_center: false,
+        git_graph_compare_scope: None,
+        git_graph_compact_history_only: false,
+        git_graph_compare_all: false,
+        git_graph_compare_selected: None,
+        git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
+        git_graph_preview_cache: Default::default(),
+        git_graph_preview_queue: Default::default(),
+        git_comparison_discovery: Default::default(),
+        git_graph_compare_full: false,
+        git_graph_compare_split: false,
+        git_graph_compare_hunk: None,
+        git_graph_compare_scroll: UniformListScrollHandle::new(),
+        git_graph_compare_files_scroll: UniformListScrollHandle::new(),
+        git_sidebar_compare_files_scroll: UniformListScrollHandle::new(),
+        git_ref_lookup: std::cell::RefCell::new(None),
+        git_diff_loading: false,
+        git_diff_request: 0,
+        git_reading: Default::default(),
+        git_reading_reopen: Default::default(),
+        git_file_compare_ticket: 0,
+        git_file_compare_result: None,
+        git_file_compare_split: true,
+        git_file_compare_full: true,
+        git_file_compare_rows: Arc::new(Vec::new()),
+        git_file_compare_full_rows: Arc::new(Vec::new()),
+        git_file_compare_patch_rows: None,
+        git_file_compare_full_unified_rows: Arc::new(Vec::new()),
+        git_file_compare_full_error: None,
+        git_file_compare_additions: 0,
+        git_file_compare_deletions: 0,
+        git_file_compare_clipped: false,
+        git_compare_tabs: GitFileCompareTabs::default(),
+        working_diffs: WorkingDiffTabs::default(),
+        markdown_previews: Default::default(),
+        active_working_diff: None,
+        working_diff_request: 0,
+        git_compare_viewports: HashMap::new(),
+        git_compare_page_restore: HashMap::new(),
+        git_compare_find: HashMap::new(),
+        active_git_compare_tab: None,
+        git_branch_range_tabs: Vec::new(),
+        preview_editors: Default::default(),
+        active_branch_range_tab: None,
+        next_branch_range_id: 0,
+        git_branch_range_draft: None,
+        git_committed_file_picker: None,
+        center_git_conflict: None,
+        center_git_conflict_request: 0,
+        center_git_conflict_scroll: [
+            UniformListScrollHandle::new(),
+            UniformListScrollHandle::new(),
+            UniformListScrollHandle::new(),
+        ],
+        pinned_conflict_tabs: native_git_conflict_ui::PinnedConflictTabs::default(),
+        active_pinned_conflict: None,
+        workspace_generation: 0,
+        editor_epoch: 0,
+        mixed_tabs: WorkbenchTabs::for_workspace(0),
+        host_pin_snapshots: HashMap::new(),
+        host_pins_loading: false,
+        host_pins_busy: false,
+        host_pins_request: 0,
+        host_pins_error: None,
+        mixed_panes: WorkbenchPaneLayout::default(),
+        mixed_layout_restore: None,
+        sidebar_tab_orders: Default::default(),
+        startup_editor_restore_pending: false,
+        startup_preview_restore_pending: false,
+        mixed_layout_read_only: false,
+        mixed_tab_context: None,
+        detached_host_window: None,
+        detached_host_ticket: 0,
+        runtime_bridge,
+        // Tests of the input share the desktop of the user.
+        runtime_host_ui: if quiet || std::env::var_os("ALERA_GPUI_ISOLATED_INPUT_MARKER").is_some()
+        {
+            Default::default()
+        } else {
+            native_runtime_host_ui::RuntimeHostUi::starting_the_host()
+        },
+        quota_snapshots: Vec::new(),
+        quota_loading: false,
+        quota_error: None,
+        quota_last_refresh: Instant::now()
+            .checked_sub(Duration::from_secs(
+                alera_gpui_desktop::agent_quota::REFRESH_INTERVAL_SECS,
+            ))
+            .unwrap_or_else(Instant::now),
+        quota_request: 0,
+        quota_enabled_order: None,
+        // Test-only: show a *live Host* overview on launch
+        // when the Windows remote mouse cannot reach the
+        // small status-bar target. No effect in release.
+        quota_popover_open: cfg!(all(feature = "quota-visual-fixture", debug_assertions))
+            && std::env::var("ALERA_GPUI_QUOTA_LIVE_PREVIEW_OPEN").as_deref() == Ok("1"),
+        quota_popover_account: None,
+        quota_hover_target: None,
+        quota_usage_open: false,
+        quota_usage_days: 7,
+        quota_usage_loading: false,
+        quota_usage_error: None,
+        monitor: Default::default(),
+        quota_usage_summary: None,
+        quota_usage_request: 0,
+        quota_usage_profiles: Default::default(),
+        mcp_ui_bridge: None,
+        mcp_ui_window_id: NativeMcpUiBridge::new_window_id(),
+        mcp_ui_status: "Waiting for existing Runtime Host".into(),
+        mcp_ui_ready: false,
+        mcp_pending_terminal_focus: Vec::new(),
+        mcp_host_workspaces: Vec::new(),
+        mcp_host_workspaces_loading: false,
+        mcp_host_workspaces_request: 0,
+        mcp_compare_busy: false,
+        mcp_compare_request: 0,
+        mcp_workspace_create_busy: false,
+        mcp_workspace_create_request: 0,
+        native_settings_store,
+        native_settings,
+        terminal_engine_ui,
+        native_settings_error,
+        keep_alive_busy: false,
+        keep_alive_active: false,
+        keep_alive_status: String::new(),
+        runtime_quit: Default::default(),
+        diagnostics_ui: Default::default(),
+        native_updates_ui: Default::default(),
+        pull_request_ui: Default::default(),
+        archive_sweep_ui: Default::default(),
+        account_mobile_ui: native_account_mobile_ui::AccountMobileUi::new(cx),
+        peer_access_ui: native_peer_access_ui::PeerAccessUi::new(cx),
+        remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi::new(cx),
+        quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi::new(cx),
+        skill_install_ui: Default::default(),
+        privacy_support_ui: Default::default(),
+        execution_plans: Default::default(),
+        automations_ui: native_automations_ui::AutomationsUi::new(cx),
+        native_scrollback_busy: false,
+        native_scrollback_status: String::new(),
+        native_code_copy_busy: false,
+        native_code_copy_status: String::new(),
+        native_osc52_busy: false,
+        native_osc52_status: String::new(),
+        native_close_confirmation_busy: false,
+        native_close_confirmation_status: String::new(),
+        shell_environment_reload_busy: false,
+        shell_environment_reload_status: String::new(),
+        private_cloud_snapshot: None,
+        private_cloud_busy: false,
+        private_cloud_status: String::new(),
+        private_cloud_request: 0,
+        private_cloud_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("https://alera.example.com", cx)),
+        private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState::default(),
+        lead_settings: Default::default(),
+        history_sync_snapshot: None,
+        history_sync_loading: false,
+        history_sync_busy: false,
+        history_sync_request: 0,
+        history_sync_status: String::new(),
+        history_sync_edit: None,
+        history_sync_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Group (empty = independent)", cx)),
+        agy_accounts_snapshot: None,
+        agy_account_edit: None,
+        agy_account_remove_confirm: None,
+        agy_account_id_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Local account ID (not an email)", cx)),
+        agy_account_name_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Google account label", cx)),
+        settings_section: None,
+        settings_modal_focus: cx.focus_handle(),
+        settings_catalog_scroll: ScrollHandle::new(),
+        settings_nav_scroll: ScrollHandle::new(),
+        settings_projects_scroll: ScrollHandle::new(),
+        settings_kit_dialog_open: false,
+        settings_menu_locale: UiLocale::from_preference("system"),
+        settings_menu_language: "system".into(),
+        settings_extra_values: serde_json::Map::new(),
+        settings_shared_busy: false,
+        settings_native_profile_migrated: false,
+        settings_shared_request: 0,
+        settings_shared_last_refresh: Instant::now()
+            .checked_sub(Duration::from_secs(10))
+            .unwrap_or_else(Instant::now),
+        settings_shared_error: None,
+        settings_menu_search,
+        text_action_settings: native_text_action_settings_ui::TextActionSettingsUi::new(cx),
+        ai_assist_settings: native_ai_assist_settings_ui::AiAssistSettingsUi::new(cx),
+        settings_menu_last_query: String::new(),
+        settings_shortcut_search,
+        keyboard_settings: Default::default(),
+        keyboard_recording: None,
+        keyboard_recording_error: None,
+        settings_exclusion_input,
+        settings_font_family_input,
+        settings_font_family_last_synced: String::new(),
+        settings_dictation_language_input,
+        settings_dictation_language_base: None,
+        settings_reset: Default::default(),
+        workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi::new(cx),
+        remote_dictation: native_remote_dictation_ui::RemoteDictationUi::new(cx),
+        whisper_models: Default::default(),
+        settings_terminal_fonts: None,
+        last_auto_git_fetch: Instant::now(),
+        agent_profiles: Vec::new(),
+        installed_agent_clis: Vec::new(),
+        installed_agent_clis_loading: false,
+        installed_agent_clis_request: 0,
+        agent_profiles_loading: false,
+        agent_profiles_request: 0,
+        agent_selected_profile: None,
+        agent_profiles_ui: Default::default(),
+        agents_settings_ui: Default::default(),
+        agent_prompt_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Task for selected Agent…", cx)),
+        agent_launch_busy: false,
+        agent_launch_request: 0,
+        agent_pending_tab: None,
+        agent_launch_pane: None,
+        agent_status: "Select an Agent Profile and enter a task".into(),
+        global_agent_history_open: false,
+        global_agent_history_consent: false,
+        global_agent_history_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Find a previous Agent session…", cx)),
+        global_agent_history_account_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Account ID (optional)", cx)),
+        global_agent_history_project_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Project ID (optional)", cx)),
+        global_agent_history_workspace_input: cx
+            .new(|cx| QuickOpenInput::with_placeholder("Worktree ID (optional)", cx)),
+        global_agent_history_resume_profile_input: cx.new(|cx| {
+            QuickOpenInput::with_placeholder("Official Claude/Codex Profile ID to resume…", cx)
+        }),
+        global_agent_history_resume_armed: None,
+        global_agent_history_pending_mutations: std::collections::HashMap::new(),
+        global_agent_history_located: std::collections::HashMap::new(),
+        global_agent_history_provider: None,
+        global_agent_history_filters_expanded: false,
+        global_agent_history_resume_expanded: None,
+        global_agent_history_clear_armed: false,
+        global_agent_history_busy: false,
+        global_agent_history_request: 0,
+        global_agent_history_status: "Native history search is off until you explicitly opt in"
+            .into(),
+        global_agent_history_results: Vec::new(),
+        global_agent_history_results_revision: 0,
+        global_agent_history_results_list: gpui::ListState::new(
+            0,
+            gpui::ListAlignment::Top,
+            px(48.0),
+        ),
+        global_agent_history_resume_dialog_ticket: 0,
+        global_agent_transcript_target: None,
+        global_agent_transcript_messages: Vec::new(),
+        global_agent_transcript_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(64.0)),
+        global_agent_transcript_message_origin: 0,
+        global_agent_transcript_dialog_ticket: 0,
+        global_agent_transcript_before: None,
+        global_agent_transcript_busy: false,
+        global_agent_transcript_request: 0,
+        global_agent_transcript_status: String::new(),
+        global_agent_target: None,
+        global_agent_inspector: None,
+        global_agent_inspector_epoch: 0,
+        global_agent_inspector_input,
+        global_agent_inspector_focus: cx.focus_handle(),
+        global_agent_submit_busy: false,
+        global_agent_submit_status: String::new(),
+        global_agent_control_armed: None,
+        global_agent_control_busy: false,
+        global_agent_control_status: String::new(),
+        global_agent_pin_feedback: None,
+        global_agent_pin_pending: None,
+        global_agent_hidden: HashSet::new(),
+        global_agent_show_hidden: false,
+        global_agent_maximized: false,
+        global_agent_collapsed_groups: HashSet::new(),
+        global_agent_dashboard_lanes: std::cell::RefCell::new(
+            native_global_agents_ui::DashboardLaneBoard::new(),
+        ),
+        global_agent_needs_review_only: false,
+        global_agent_expanded_timeline: None,
+        agent_completion_acknowledgements: HashMap::new(),
+        agent_activity: native_global_agents_ui::AgentActivityUi::new_with_store(session_store),
+        global_agent_search_input,
+        global_agent_create_filter_input,
+        global_agent_create_project: None,
+        global_agent_create_picker: None,
+        global_agent_create_open: false,
+        global_agent_create_workspace: None,
+        global_agent_create_profile: None,
+        global_agent_create_agent: None,
+        global_agent_create_prompt_input: cx.new(|cx| QuickOpenInput::profile_command(cx)),
+        global_agent_create_busy: false,
+        global_agent_create_request: 0,
+        global_agent_create_pending: None,
+        global_agent_create_expected_agent: None,
+        global_agent_create_journal: None,
+        global_agent_create_inventory_verified: false,
+        global_agent_create_ack_armed: false,
+        global_agent_create_status: String::new(),
+        terminals: {
+            let mut dock = TerminalDock::for_workspace_with_backend(0, initial_terminal_backend);
+            dock.set_scrollback_lines(initial_native_scrollback_lines);
+            dock
+        },
+        terminal_panes: TerminalPaneLayout::default(),
+        terminal_input,
+        terminal_tool: None,
+        terminal_composer_tool: None,
+        terminal_links: Default::default(),
+        terminal_session_state: Default::default(),
+        local_dictation: Default::default(),
+        terminal_tool_ticket: 0,
+        terminal_toolbar_moving: None,
+        terminal_model_menu: Default::default(),
+        terminal_cursor_blink: Default::default(),
+        composer_drafts: Vec::new(),
+        secondary_terminal_input,
+        terminal_keyboard_focus: cx.focus_handle(),
+        secondary_terminal_keyboard_focus: cx.focus_handle(),
+        terminal_key_queue: VecDeque::new(),
+        terminal_key_queue_target: None,
+        terminal_key_sending: false,
+        terminal_key_release_gate: Default::default(),
+        terminal_focus_lease: None,
+        terminal_auto_resize: TerminalAutoResizeGate::default(),
+        terminal_viewport_observations: Default::default(),
+        main_terminal_resize_inflight: Vec::new(),
+        terminal_line_selection: None,
+        terminal_pointer_capture: None,
+        terminal_drag_edge_pane: None,
+        terminal_drag_edge_clock: Default::default(),
+        terminal_create_flow: TerminalCreateFlow::default(),
+        initial_terminal_pending: open_initial_terminal,
+        terminal_create_journal: None,
+        terminal_create_inventory_verified: false,
+        terminal_create_pane: None,
+        queued_terminal_creates: VecDeque::new(),
+        unsaved_workspace_files: HashMap::new(),
+        terminal_layout_restore: None,
+        terminal_restore_loading: false,
+        terminal_list_loading: false,
+        agent_presence_event_generation: 0,
+        agent_notification_delivery: AgentNotificationDelivery::new(),
+        agent_notification_clock: Instant::now(),
+        agent_hook_switches: None,
+        agent_hook_write_loading: false,
+        agent_hook_ui_status: String::new(),
+        agent_hook_switches_loading: false,
+        agent_hook_switches_request: 0,
+        agent_hook_switches_last_refresh: Instant::now()
+            .checked_sub(Duration::from_secs(30))
+            .unwrap_or_else(Instant::now),
+        #[cfg(windows)]
+        agent_windows_toast: WindowsAgentToastPresenter::new(),
+        agent_navigation: AgentNavigationQueue::default(),
+        terminal_read_loading: None,
+        terminal_split_read_loading: false,
+        terminal_poll: TerminalPollGate::default(),
+        terminal_poll_cadence: TerminalPollCadence::default(),
+        terminal_output_signal: Arc::default(),
+        terminal_stream: None,
+        terminal_stream_retry: TerminalStreamRetryGate::default(),
+        terminal_drivers: Default::default(),
+        terminal_stream_view_snapshot: Vec::new(),
+        terminal_tick: 0,
+    };
+    workbench.install_content_search_observers(cx);
+    if !quiet {
+        workbench.install_ui_language(cx);
+        workbench.restore_scratch_tabs(cx);
+        workbench.load_terminal_layout();
+        workbench.load_mixed_pane_layout(cx);
+        workbench.restore_file_tabs_after_first_paint(cx);
+        workbench.defer_preview_session_restore(startup_started, cx);
+        workbench.restore_host_create_journal();
+        workbench.refresh_shared_desktop_settings(cx);
+        workbench.refresh_agent_quotas(false, None, cx);
+    }
+    workbench
 }

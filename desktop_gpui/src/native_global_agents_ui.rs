@@ -4,8 +4,8 @@
 //! It neither starts a Host nor attaches to idle Terminal output. Navigation
 //! reuses the existing verified Agent notice / draft-safe workspace switch.
 use super::*;
-use gpui_kit::component::checkbox::Checkbox;
 use crate::dashboard_lane_ui::{LaneRow, MeasuredLane};
+use gpui_kit::component::checkbox::Checkbox;
 use std::borrow::Borrow;
 
 pub(crate) mod activity_feed;
@@ -44,7 +44,9 @@ struct HistoryResultTarget {
 impl HistoryResultTarget {
     fn matches(&self, revision: u64, hits: &[GlobalHistoryPreview]) -> bool {
         self.revision == revision
-            && hits.get(self.index).is_some_and(|hit| history_source_identity(hit) == self.source)
+            && hits
+                .get(self.index)
+                .is_some_and(|hit| history_source_identity(hit) == self.source)
     }
 }
 
@@ -272,7 +274,11 @@ mod exact_history_resume_retry_tests {
         let first = sample();
         let mut second = sample();
         second.account = "different-account".into();
-        let target = HistoryResultTarget { revision: 41, index: 1, source: history_source_identity(&first) };
+        let target = HistoryResultTarget {
+            revision: 41,
+            index: 1,
+            source: history_source_identity(&first),
+        };
         let rows = vec![second.clone(), first.clone()];
         assert!(target.matches(41, &rows));
         assert!(!target.matches(42, &rows));
@@ -543,7 +549,10 @@ mod gpui_dashboard_parity_tests {
         let projects = vec![("project".into(), "Project".into())];
         let workspaces = vec![("workspace".into(), "Workspace".into())];
         let agents = vec![("codex".into(), "Codex".into())];
-        let profiles = vec![(String::new(), "Default".into()), ("profile".into(), "Profile".into())];
+        let profiles = vec![
+            (String::new(), "Default".into()),
+            ("profile".into(), "Profile".into()),
+        ];
         let choices = [&projects, &workspaces, &agents, &profiles];
         let selected = [Some("project"), Some("workspace"), Some("codex"), Some("")];
         assert!(dashboard_create_choices_ready(&choices, &selected));
@@ -634,33 +643,70 @@ mod gpui_dashboard_parity_tests {
             running("c", "work", "tab-c", "2026-11-23T06:00:00Z"),
         ];
         let mut board = DashboardLaneBoard::new();
-        let filters = (String::new(), false, false);
-        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        let filters = (String::new(), false, false, Vec::new());
+        board.reconcile(
+            UiLocale::English,
+            &sessions.iter().collect::<Vec<_>>(),
+            filters.clone(),
+            None,
+        );
         let lane = &board.lanes[5];
         assert_eq!(lane.rows.len(), 3);
         let original = lane.rows.clone();
-        lane.list.scroll_to(gpui::ListOffset { item_ix: 1, offset_in_item: px(9.) });
+        lane.list.scroll_to(gpui::ListOffset {
+            item_ix: 1,
+            offset_in_item: px(9.),
+        });
         // Same displayed content does not invalidate heights or copy sessions.
         sessions[0].agent_updated_at = Some("2026-11-23T06:01:00Z".into());
-        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        board.reconcile(
+            UiLocale::English,
+            &sessions.iter().collect::<Vec<_>>(),
+            filters.clone(),
+            None,
+        );
         assert!(std::rc::Rc::ptr_eq(&board.lanes[5].rows, &original));
         // Move preceding Agent to another status; exact anchor remains b.
         sessions[0].agent_state = Some(alera_gpui_desktop::terminal::AgentActivityState::Working);
-        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        board.reconcile(
+            UiLocale::English,
+            &sessions.iter().collect::<Vec<_>>(),
+            filters.clone(),
+            None,
+        );
         assert_eq!(board.lanes[2].rows[0].key.handle, "a");
         let lane = &board.lanes[5];
-        assert_eq!(lane.rows[lane.list.logical_scroll_top().item_ix].key.handle, "b");
+        assert_eq!(
+            lane.rows[lane.list.logical_scroll_top().item_ix].key.handle,
+            "b"
+        );
         assert_eq!(lane.list.logical_scroll_top().offset_in_item, px(9.));
         // A recycled handle with another provider must not inherit the row key.
         let old_b = lane.rows[0].key.clone();
         sessions[1].agent_type = Some("codex".into());
         assert!(!old_b.matches_session(&sessions[1]));
-        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        board.reconcile(
+            UiLocale::English,
+            &sessions.iter().collect::<Vec<_>>(),
+            filters.clone(),
+            None,
+        );
         assert_ne!(board.lanes[5].rows[0].key, old_b);
-        assert_eq!(board.lanes[5].list.logical_scroll_top().offset_in_item, px(0.));
+        assert_eq!(
+            board.lanes[5].list.logical_scroll_top().offset_in_item,
+            px(0.)
+        );
         // Filter changes reset position, even when the row set is unchanged.
-        board.lanes[5].list.scroll_to(gpui::ListOffset { item_ix: 1, offset_in_item: px(3.) });
-        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), ("query".into(), false, false), None);
+        board.lanes[5].list.scroll_to(gpui::ListOffset {
+            item_ix: 1,
+            offset_in_item: px(3.),
+        });
+        board.reconcile(
+            UiLocale::English,
+            &sessions.iter().collect::<Vec<_>>(),
+            ("query".into(), false, false, Vec::new()),
+            None,
+        );
         assert_eq!(board.lanes[5].list.logical_scroll_top().item_ix, 0);
     }
 
@@ -1148,7 +1194,8 @@ impl Workbench {
     /// A late callback must never reinterpret an old result index after the
     /// history search has replaced or reordered previews.
     fn replace_global_agent_history_results(&mut self, hits: Vec<GlobalHistoryPreview>) {
-        self.global_agent_history_results_revision = self.global_agent_history_results_revision.wrapping_add(1);
+        self.global_agent_history_results_revision =
+            self.global_agent_history_results_revision.wrapping_add(1);
         self.global_agent_history_results_list.reset(hits.len());
         self.global_agent_history_results = hits;
         self.global_agent_history_located.clear();
@@ -1159,7 +1206,10 @@ impl Workbench {
     fn history_result_is_current(&self, target: &HistoryResultTarget) -> bool {
         self.global_agent_history_open
             && self.global_agent_history_consent
-            && target.matches(self.global_agent_history_results_revision, &self.global_agent_history_results)
+            && target.matches(
+                self.global_agent_history_results_revision,
+                &self.global_agent_history_results,
+            )
     }
 
     /// A located badge adds/removes an action button, changing the card height.
@@ -1167,7 +1217,8 @@ impl Workbench {
     fn remeasure_history_source(&self, source: &str) {
         for (index, hit) in self.global_agent_history_results.iter().enumerate() {
             if history_source_identity(hit) == source {
-                self.global_agent_history_results_list.remeasure_items(index..index + 1);
+                self.global_agent_history_results_list
+                    .remeasure_items(index..index + 1);
             }
         }
     }
@@ -1189,31 +1240,49 @@ impl Workbench {
     }
 
     fn open_history_resume_dialog(
-        &mut self, target: HistoryResultTarget, window: &mut Window, cx: &mut Context<Self>,
+        &mut self,
+        target: HistoryResultTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
         let locale = self.settings_menu_locale;
         if !self.history_result_is_current(&target)
             || self.global_agent_history_busy
             || window.has_active_dialog(cx)
-            || self.global_agent_history_results[target.index].account.is_empty()
+            || self.global_agent_history_results[target.index]
+                .account
+                .is_empty()
         {
             return;
         }
-        self.global_agent_history_resume_dialog_ticket = self.global_agent_history_resume_dialog_ticket.wrapping_add(1);
+        self.global_agent_history_resume_dialog_ticket = self
+            .global_agent_history_resume_dialog_ticket
+            .wrapping_add(1);
         let ticket = self.global_agent_history_resume_dialog_ticket;
         self.global_agent_history_resume_expanded = Some(target.source.clone());
         self.global_agent_history_resume_armed = None;
         let owner = cx.entity().downgrade();
         let first_focus = std::cell::Cell::new(true);
         window.open_dialog(cx, move |dialog, window, cx| {
-            let content = owner.upgrade().map(|entity| {
-                entity.update(cx, |view, cx| {
-                    if first_focus.replace(false) && view.history_resume_dialog_is_current(&target, ticket) {
-                        window.focus(&view.global_agent_history_resume_profile_input.read(cx).focus_handle(cx), cx);
-                    }
-                    view.render_history_resume_dialog(&target, ticket, cx)
+            let content = owner
+                .upgrade()
+                .map(|entity| {
+                    entity.update(cx, |view, cx| {
+                        if first_focus.replace(false)
+                            && view.history_resume_dialog_is_current(&target, ticket)
+                        {
+                            window.focus(
+                                &view
+                                    .global_agent_history_resume_profile_input
+                                    .read(cx)
+                                    .focus_handle(cx),
+                                cx,
+                            );
+                        }
+                        view.render_history_resume_dialog(&target, ticket, cx)
+                    })
                 })
-            }).unwrap_or_else(|| div().into_any_element());
+                .unwrap_or_else(|| div().into_any_element());
             let cancel_owner = owner.clone();
             let close_owner = owner.clone();
             dialog
@@ -1226,19 +1295,26 @@ impl Workbench {
                 // an in-progress IME candidate from the Profile input.
                 .on_ok(|_, _, _| false)
                 .on_cancel(move |_, window, cx| {
-                    cancel_owner.update(cx, |view, cx| {
-                        if view.global_agent_history_resume_dialog_ticket == ticket
-                            && view.global_agent_history_resume_expanded.is_some()
-                            && !view.global_agent_history_resume_profile_input.clone().update(cx, |input, cx| input.form_action_ready(window, cx))
-                        {
-                            return false;
-                        }
-                        view.dismiss_history_resume_dialog(ticket, cx);
-                        true
-                    }).unwrap_or(true)
+                    cancel_owner
+                        .update(cx, |view, cx| {
+                            if view.global_agent_history_resume_dialog_ticket == ticket
+                                && view.global_agent_history_resume_expanded.is_some()
+                                && !view
+                                    .global_agent_history_resume_profile_input
+                                    .clone()
+                                    .update(cx, |input, cx| input.form_action_ready(window, cx))
+                            {
+                                return false;
+                            }
+                            view.dismiss_history_resume_dialog(ticket, cx);
+                            true
+                        })
+                        .unwrap_or(true)
                 })
                 .on_close(move |_, _, cx| {
-                    let _ = close_owner.update(cx, |view, cx| view.dismiss_history_resume_dialog(ticket, cx));
+                    let _ = close_owner.update(cx, |view, cx| {
+                        view.dismiss_history_resume_dialog(ticket, cx)
+                    });
                 })
                 .child(content)
         });
@@ -1246,14 +1322,22 @@ impl Workbench {
     }
 
     fn render_history_resume_dialog(
-        &self, target: &HistoryResultTarget, ticket: u64, cx: &mut Context<Self>,
+        &self,
+        target: &HistoryResultTarget,
+        ticket: u64,
+        cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let current = self.history_resume_dialog_is_current(target, ticket);
         let mut content = div().flex().flex_col().gap_2().min_w_0();
         if current {
             let hit = &self.global_agent_history_results[target.index];
-            let profile = self.global_agent_history_resume_profile_input.read(cx).query().trim().to_owned();
+            let profile = self
+                .global_agent_history_resume_profile_input
+                .read(cx)
+                .query()
+                .trim()
+                .to_owned();
             let armed = self.global_agent_history_resume_armed.as_deref()
                 == Some(history_resume_identity(hit, &profile).as_str());
             let resume_target = target.clone();
@@ -1281,15 +1365,26 @@ impl Workbench {
                     })))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &self.global_agent_history_status)));
         } else {
-            content = content.child(div().text_sm().child(tr(locale, "History result changed. Close this dialog and select a current result.")));
+            content = content.child(div().text_sm().child(tr(
+                locale,
+                "History result changed. Close this dialog and select a current result.",
+            )));
         }
-        content.child(native_components::compact_action("global-history-resume-close", tr(locale, "Close"), true)
-            .on_click(cx.listener(move |view, _, window, cx| {
-                if view.global_agent_history_resume_dialog_ticket == ticket {
-                    view.dismiss_history_resume_dialog(ticket, cx);
-                    window.close_dialog(cx);
-                }
-            }))).into_any_element()
+        content
+            .child(
+                native_components::compact_action(
+                    "global-history-resume-close",
+                    tr(locale, "Close"),
+                    true,
+                )
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    if view.global_agent_history_resume_dialog_ticket == ticket {
+                        view.dismiss_history_resume_dialog(ticket, cx);
+                        window.close_dialog(cx);
+                    }
+                })),
+            )
+            .into_any_element()
     }
 
     fn locate_global_agent_history(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -1489,7 +1584,12 @@ impl Workbench {
         .detach();
     }
 
-    fn resume_global_agent_history(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn resume_global_agent_history(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.global_agent_history_busy || !self.global_agent_history_consent {
             return;
         }
@@ -1628,9 +1728,10 @@ impl GlobalAgentPromptTarget {
 
     fn dashboard_card_id(&self) -> String {
         // JSON array is unambiguous even for identities with separators.
-        format!("global-agent-card:{}", serde_json::json!([
-            self.handle, self.workspace_id, self.tab_id, self.agent_type
-        ]))
+        format!(
+            "global-agent-card:{}",
+            serde_json::json!([self.handle, self.workspace_id, self.tab_id, self.agent_type])
+        )
     }
 }
 
@@ -1928,10 +2029,18 @@ impl Workbench {
     }
 
     fn paste_into_global_agent_inspector(&mut self, cx: &mut Context<Self>) {
-        let target = self.global_agent_inspector.as_ref().map(|state| state.target.clone());
+        let target = self
+            .global_agent_inspector
+            .as_ref()
+            .map(|state| state.target.clone());
         let text = pasted_picture::paste_into_terminal(cx, move |view, saved, cx| {
             // The inspector may show another Agent by the time it is saved.
-            if view.global_agent_inspector.as_ref().map(|state| &state.target) != target.as_ref() {
+            if view
+                .global_agent_inspector
+                .as_ref()
+                .map(|state| &state.target)
+                != target.as_ref()
+            {
                 return;
             }
             match saved {
@@ -2060,9 +2169,10 @@ fn dashboard_create_choices_ready(
     choices: &[&Vec<(String, String)>; 4],
     selected: &[Option<&str>; 4],
 ) -> bool {
-    choices.iter().zip(selected).all(|(choices, selected)| {
-        choices.iter().any(|(id, _)| Some(id.as_str()) == *selected)
-    })
+    choices
+        .iter()
+        .zip(selected)
+        .all(|(choices, selected)| choices.iter().any(|(id, _)| Some(id.as_str()) == *selected))
 }
 
 impl Workbench {
@@ -2082,7 +2192,9 @@ impl Workbench {
     }
 
     fn original_conversation_dialog_is_current(
-        &self, target: &GlobalAgentPromptTarget, ticket: u64,
+        &self,
+        target: &GlobalAgentPromptTarget,
+        ticket: u64,
     ) -> bool {
         self.global_agent_transcript_dialog_ticket == ticket
             && self.global_agent_transcript_target.as_ref() == Some(target)
@@ -2099,7 +2211,10 @@ impl Workbench {
     }
 
     fn open_original_conversation_dialog(
-        &mut self, target: GlobalAgentPromptTarget, window: &mut Window, cx: &mut Context<Self>,
+        &mut self,
+        target: GlobalAgentPromptTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
         let locale = self.settings_menu_locale;
         if window.has_active_dialog(cx)
@@ -2112,7 +2227,8 @@ impl Workbench {
         }
         self.close_original_conversation();
         self.global_agent_control_armed = None;
-        self.global_agent_transcript_dialog_ticket = self.global_agent_transcript_dialog_ticket.wrapping_add(1);
+        self.global_agent_transcript_dialog_ticket =
+            self.global_agent_transcript_dialog_ticket.wrapping_add(1);
         let ticket = self.global_agent_transcript_dialog_ticket;
         self.global_agent_transcript_target = Some(target.clone());
         self.load_original_conversation(target.clone(), false, cx);
@@ -2121,23 +2237,33 @@ impl Workbench {
             let viewport = window.viewport_size();
             let width = (f32::from(viewport.width) - 48.).clamp(280., 900.);
             let height = (f32::from(viewport.height) - 140.).clamp(200., 680.);
-            let content = owner.upgrade().map(|entity| {
-                entity.update(cx, |view, cx| view.render_original_conversation_dialog(&target, ticket, height, cx))
-            }).unwrap_or_else(|| div().into_any_element());
+            let content = owner
+                .upgrade()
+                .map(|entity| {
+                    entity.update(cx, |view, cx| {
+                        view.render_original_conversation_dialog(&target, ticket, height, cx)
+                    })
+                })
+                .unwrap_or_else(|| div().into_any_element());
             let cancel_owner = owner.clone();
             let close_owner = owner.clone();
-            dialog.title(tr(locale, "Original provider conversation · read only"))
+            dialog
+                .title(tr(locale, "Original provider conversation · read only"))
                 .w(px(width))
                 .centered()
                 .close_button(true)
                 .overlay_closable(true)
                 .on_ok(|_, _, _| false)
                 .on_cancel(move |_, _, cx| {
-                    let _ = cancel_owner.update(cx, |view, cx| view.dismiss_original_conversation_dialog(ticket, cx));
+                    let _ = cancel_owner.update(cx, |view, cx| {
+                        view.dismiss_original_conversation_dialog(ticket, cx)
+                    });
                     true
                 })
                 .on_close(move |_, _, cx| {
-                    let _ = close_owner.update(cx, |view, cx| view.dismiss_original_conversation_dialog(ticket, cx));
+                    let _ = close_owner.update(cx, |view, cx| {
+                        view.dismiss_original_conversation_dialog(ticket, cx)
+                    });
                 })
                 .child(content)
         });
@@ -2145,13 +2271,25 @@ impl Workbench {
     }
 
     fn render_original_conversation_dialog(
-        &self, target: &GlobalAgentPromptTarget, ticket: u64, height: f32, cx: &mut Context<Self>,
+        &self,
+        target: &GlobalAgentPromptTarget,
+        ticket: u64,
+        height: f32,
+        cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let current = self.original_conversation_dialog_is_current(target, ticket);
-        let mut content = div().w_full().min_w_0().h(px(height)).min_h_0().flex().flex_col().gap_2();
+        let mut content = div()
+            .w_full()
+            .min_w_0()
+            .h(px(height))
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_2();
         if current {
-            let live = !self.terminals.session_list_is_stale() && target.is_live(&self.terminals.sessions);
+            let live =
+                !self.terminals.session_list_is_stale() && target.is_live(&self.terminals.sessions);
             let ready = live && !self.global_agent_transcript_busy;
             let count = self.global_agent_transcript_messages.len();
             let request = self.global_agent_transcript_request;
@@ -2217,15 +2355,26 @@ impl Workbench {
                     ).flex_1().min_h_0().w_full().into_any_element()
                 });
         } else {
-            content = content.child(div().flex_1().text_sm().child(tr(locale, "Original conversation changed or was closed. Select an Agent again.")));
+            content = content.child(div().flex_1().text_sm().child(tr(
+                locale,
+                "Original conversation changed or was closed. Select an Agent again.",
+            )));
         }
-        content.child(native_components::compact_action("global-agent-original-close", tr(locale, "Close"), true)
-            .on_click(cx.listener(move |view, _, window, cx| {
-                if view.global_agent_transcript_dialog_ticket == ticket {
-                    view.dismiss_original_conversation_dialog(ticket, cx);
-                    window.close_dialog(cx);
-                }
-            }))).into_any_element()
+        content
+            .child(
+                native_components::compact_action(
+                    "global-agent-original-close",
+                    tr(locale, "Close"),
+                    true,
+                )
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    if view.global_agent_transcript_dialog_ticket == ticket {
+                        view.dismiss_original_conversation_dialog(ticket, cx);
+                        window.close_dialog(cx);
+                    }
+                })),
+            )
+            .into_any_element()
     }
 
     /// Explicit-click, read-only provider transcript page. This never calls
@@ -2356,7 +2505,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let locale = self.settings_menu_locale;
-        if window.has_active_dialog(cx) || !self.global_agent_maximized || self.global_agent_history_open {
+        if window.has_active_dialog(cx)
+            || !self.global_agent_maximized
+            || self.global_agent_history_open
+        {
             return;
         }
         self.global_agent_control_armed = None;
@@ -2365,7 +2517,11 @@ impl Workbench {
             return;
         }
         let owner = cx.entity().downgrade();
-        let title = if terminate { "Terminate Agent session?" } else { "Interrupt Agent turn?" };
+        let title = if terminate {
+            "Terminate Agent session?"
+        } else {
+            "Interrupt Agent turn?"
+        };
         let description = if terminate {
             "This ends the Host PTY and may erase its retained Terminal history. Use Hide to preserve it instead."
         } else {
@@ -2376,23 +2532,37 @@ impl Workbench {
             let confirm_target = target.clone();
             let close_owner = owner.clone();
             let close_target = target.clone();
-            dialog.confirm()
+            dialog
+                .confirm()
                 .title(tr(locale, title))
                 .description(tr(locale, description))
-                .ok_text(if terminate { tr(locale, "Terminate session") } else { tr(locale, "Interrupt turn") })
+                .ok_text(if terminate {
+                    tr(locale, "Terminate session")
+                } else {
+                    tr(locale, "Interrupt turn")
+                })
                 .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
                 .on_ok(move |_, _, cx| {
                     let _ = confirm_owner.update(cx, |view, cx| {
-                        if view.global_agent_maximized && !view.global_agent_history_open
-                            && view.global_agent_control_armed.as_ref() == Some(&(confirm_target.clone(), terminate)) {
-                            view.confirm_global_agent_control(confirm_target.clone(), terminate, cx);
+                        if view.global_agent_maximized
+                            && !view.global_agent_history_open
+                            && view.global_agent_control_armed.as_ref()
+                                == Some(&(confirm_target.clone(), terminate))
+                        {
+                            view.confirm_global_agent_control(
+                                confirm_target.clone(),
+                                terminate,
+                                cx,
+                            );
                         }
                     });
                     true
                 })
                 .on_close(move |_, _, cx| {
                     let _ = close_owner.update(cx, |view, cx| {
-                        if view.global_agent_control_armed.as_ref() == Some(&(close_target.clone(), terminate)) {
+                        if view.global_agent_control_armed.as_ref()
+                            == Some(&(close_target.clone(), terminate))
+                        {
                             view.global_agent_control_armed = None;
                             view.global_agent_control_status = "Agent control cancelled".into();
                             cx.notify();
@@ -2405,16 +2575,29 @@ impl Workbench {
     fn dashboard_more_menu(
         owner: gpui::WeakEntity<Self>,
         target: GlobalAgentPromptTarget,
-    ) -> impl Fn(gpui_kit::component::menu::PopupMenu, &mut Window, &mut Context<gpui_kit::component::menu::PopupMenu>) -> gpui_kit::component::menu::PopupMenu + 'static {
+    ) -> impl Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu
+           + 'static {
         move |mut menu, _, cx| {
             let locale = ui_locale(cx);
-            let Some(entity) = owner.upgrade() else { return menu; };
+            let Some(entity) = owner.upgrade() else {
+                return menu;
+            };
             let view = entity.read(cx);
-            let key = (target.handle.clone(), target.workspace_id.clone(), target.tab_id.clone());
+            let key = (
+                target.handle.clone(),
+                target.workspace_id.clone(),
+                target.tab_id.clone(),
+            );
             let current = view.terminals.sessions.iter().find(|row| {
-                dashboard_identity(row) == key && row.agent_type.as_deref() == Some(target.agent_type.as_str())
+                dashboard_identity(row) == key
+                    && row.agent_type.as_deref() == Some(target.agent_type.as_str())
             });
-            let live = !view.terminals.session_list_is_stale() && target.is_live(&view.terminals.sessions);
+            let live =
+                !view.terminals.session_list_is_stale() && target.is_live(&view.terminals.sessions);
             let busy = view.global_agent_control_busy || view.global_agent_submit_busy;
             let hidden = view.global_agent_hidden.contains(&key);
             if let Some(generation) = current.and_then(dashboard_completion).map(str::to_owned) {
@@ -2422,19 +2605,31 @@ impl Workbench {
                 let receipt_owner = owner.clone();
                 let receipt_target = target.clone();
                 let receipt_key = key.clone();
-                menu = menu.item(PopupMenuItem::new(if unread { tr(locale, "Mark as read") } else { tr(locale, "Mark as unread") })
+                menu = menu.item(
+                    PopupMenuItem::new(if unread {
+                        tr(locale, "Mark as read")
+                    } else {
+                        tr(locale, "Mark as unread")
+                    })
                     .disabled(!live)
                     .on_click(move |_, _, cx| {
                         let _ = receipt_owner.update(cx, |view, cx| {
-                            if view.terminals.session_list_is_stale() || !receipt_target.is_live(&view.terminals.sessions) {
+                            if view.terminals.session_list_is_stale()
+                                || !receipt_target.is_live(&view.terminals.sessions)
+                            {
                                 return;
                             }
-                            let current = view.terminals.sessions.iter().find(|row| dashboard_identity(row) == receipt_key);
+                            let current = view
+                                .terminals
+                                .sessions
+                                .iter()
+                                .find(|row| dashboard_identity(row) == receipt_key);
                             if current.and_then(dashboard_completion) != Some(generation.as_str()) {
                                 return;
                             }
                             if unread {
-                                view.agent_completion_acknowledgements.insert(receipt_key.clone(), generation.clone());
+                                view.agent_completion_acknowledgements
+                                    .insert(receipt_key.clone(), generation.clone());
                             } else {
                                 view.mark_dashboard_turn_unread(&receipt_key, cx);
                                 view.agent_completion_acknowledgements.remove(&receipt_key);
@@ -2442,31 +2637,41 @@ impl Workbench {
                             view.global_agent_control_armed = None;
                             cx.notify();
                         });
-                    }));
+                    }),
+                );
             }
             if matches!(target.agent_type.as_str(), "claude" | "codex") {
                 let original_owner = owner.clone();
                 let original_target = target.clone();
-                menu = menu.item(PopupMenuItem::new(tr(locale, "Original conversation · read only"))
-                    .disabled(!live || view.global_agent_transcript_busy)
-                    .on_click(move |_, window, cx| {
-                        let owner = original_owner.clone();
-                        let target = original_target.clone();
-                        // Let the dropdown restore focus before opening the independent modal.
-                        window.defer(cx, move |window, cx| {
-                            let _ = owner.update(cx, |view, cx| {
-                                view.open_original_conversation_dialog(target, window, cx);
+                menu = menu.item(
+                    PopupMenuItem::new(tr(locale, "Original conversation · read only"))
+                        .disabled(!live || view.global_agent_transcript_busy)
+                        .on_click(move |_, window, cx| {
+                            let owner = original_owner.clone();
+                            let target = original_target.clone();
+                            // Let the dropdown restore focus before opening the independent modal.
+                            window.defer(cx, move |window, cx| {
+                                let _ = owner.update(cx, |view, cx| {
+                                    view.open_original_conversation_dialog(target, window, cx);
+                                });
                             });
-                        });
-                    }));
+                        }),
+                );
             }
             let hide_owner = owner.clone();
             let hide_target = target.clone();
-            menu = menu.item(PopupMenuItem::new(if hidden { tr(locale, "Show") } else { tr(locale, "Hide") })
+            menu = menu.item(
+                PopupMenuItem::new(if hidden {
+                    tr(locale, "Show")
+                } else {
+                    tr(locale, "Hide")
+                })
                 .disabled(!live)
                 .on_click(move |_, _, cx| {
                     let _ = hide_owner.update(cx, |view, cx| {
-                        if view.terminals.session_list_is_stale() || !hide_target.is_live(&view.terminals.sessions) {
+                        if view.terminals.session_list_is_stale()
+                            || !hide_target.is_live(&view.terminals.sessions)
+                        {
                             return;
                         }
                         if view.global_agent_hidden.contains(&key) != hidden {
@@ -2478,32 +2683,41 @@ impl Workbench {
                         } else {
                             view.global_agent_hidden.insert(key.clone());
                             if view.global_agent_target.as_ref().is_some_and(|target| {
-                                target.handle == key.0 && target.workspace_id == key.1 && target.tab_id == key.2
+                                target.handle == key.0
+                                    && target.workspace_id == key.1
+                                    && target.tab_id == key.2
                             }) {
                                 view.global_agent_target = None;
-                                view.global_agent_submit_status = "Hidden card; direct input target cleared".into();
+                                view.global_agent_submit_status =
+                                    "Hidden card; direct input target cleared".into();
                             }
                         }
                         cx.notify();
                     });
-                }));
+                }),
+            );
             menu = menu.separator();
-            for (terminate, label) in [(false, "Interrupt turn…"), (true, "Terminate session…")] {
+            for (terminate, label) in [(false, "Interrupt turn…"), (true, "Terminate session…")]
+            {
                 let action_owner = owner.clone();
                 let action_target = target.clone();
-                menu = menu.item(PopupMenuItem::new(tr(locale, label))
-                    .disabled(!live || busy)
-                    .on_click(move |_, window, cx| {
-                        let owner = action_owner.clone();
-                        let target = action_target.clone();
-                        // The menu dismisses after its callback. Open the modal
-                        // only after that dismissal has restored prior focus.
-                        window.defer(cx, move |window, cx| {
-                            let _ = owner.update(cx, |view, cx| {
-                                view.open_dashboard_control_confirmation(target, terminate, window, cx);
+                menu = menu.item(
+                    PopupMenuItem::new(tr(locale, label))
+                        .disabled(!live || busy)
+                        .on_click(move |_, window, cx| {
+                            let owner = action_owner.clone();
+                            let target = action_target.clone();
+                            // The menu dismisses after its callback. Open the modal
+                            // only after that dismissal has restored prior focus.
+                            window.defer(cx, move |window, cx| {
+                                let _ = owner.update(cx, |view, cx| {
+                                    view.open_dashboard_control_confirmation(
+                                        target, terminate, window, cx,
+                                    );
+                                });
                             });
-                        });
-                    }));
+                        }),
+                );
             }
             menu
         }
@@ -2985,9 +3199,13 @@ struct DashboardCardLayout {
 impl DashboardCardLayout {
     fn from_session(locale: UiLocale, session: &TerminalSession, expanded: bool) -> Self {
         let context = session.agent_context.as_ref();
-        let goal = context.map(|c| c.goal.trim()).filter(|s| !s.is_empty())
+        let goal = context
+            .map(|c| c.goal.trim())
+            .filter(|s| !s.is_empty())
             .map_or_else(|| tr(locale, "No overall goal reported"), str::to_owned);
-        let progress = context.map(|c| c.progress.trim()).filter(|s| !s.is_empty())
+        let progress = context
+            .map(|c| c.progress.trim())
+            .filter(|s| !s.is_empty())
             .map_or_else(|| tr(locale, "No progress report"), str::to_owned);
         let timeline = context.map(|c| c.timeline.as_slice()).unwrap_or_default();
         Self {
@@ -2995,9 +3213,11 @@ impl DashboardCardLayout {
             progress: dashboard_card_preview(&progress, 520, 8),
             has_timeline: !timeline.is_empty(),
             expanded_timeline: (expanded && !timeline.is_empty()).then(|| {
-                timeline.iter().take(16).map(|event| (
-                    event.kind.clone(), event.at.clone(), event.text.clone()
-                )).collect()
+                timeline
+                    .iter()
+                    .take(16)
+                    .map(|event| (event.kind.clone(), event.at.clone(), event.text.clone()))
+                    .collect()
             }),
         }
     }
@@ -3010,18 +3230,28 @@ pub(super) struct DashboardLaneBoard {
 
 impl DashboardLaneBoard {
     pub(super) fn new() -> Self {
-        Self { lanes: std::array::from_fn(|_| MeasuredLane::new()), filters: None }
+        Self {
+            lanes: std::array::from_fn(|_| MeasuredLane::new()),
+            filters: None,
+        }
     }
 
-    fn reconcile(&mut self, locale: UiLocale, sessions: &[&TerminalSession], filters: (String, bool, bool, Vec<String>),
-        expanded: Option<&GlobalAgentPromptTarget>) {
+    fn reconcile(
+        &mut self,
+        locale: UiLocale,
+        sessions: &[&TerminalSession],
+        filters: (String, bool, bool, Vec<String>),
+        expanded: Option<&GlobalAgentPromptTarget>,
+    ) {
         let reset = self.filters.as_ref() != Some(&filters);
         self.filters = Some(filters);
         let mut rows: [_; 6] = std::array::from_fn(|_| Vec::new());
         for &session in sessions {
             let rank = alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-                session.agent_state, session.interrupted,
-            ).0;
+                session.agent_state,
+                session.interrupted,
+            )
+            .0;
             let key = GlobalAgentPromptTarget::from_session(session);
             let layout = DashboardCardLayout::from_session(locale, session, expanded == Some(&key));
             rows[usize::from(rank)].push(LaneRow { key, layout });

@@ -4,7 +4,9 @@
 use super::{ServerActor, ServerCommand};
 use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
-use alera_core::runtime::{BotAssignment, BotAssignmentEvent, BotAssignmentState, ContinuedTurn, HeldTurn, RoomQuestion};
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentEvent, BotAssignmentState, ContinuedTurn, HeldTurn, RoomQuestion,
+};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::time::Duration;
@@ -130,7 +132,8 @@ impl ServerActor {
         }
         if status.state == AgentPresenceState::Done && under_way && !status.interrupted {
             // The same end can be told again.
-            if item.background_until.is_some() && !status.was_busy && !status.background.is_empty() {
+            if item.background_until.is_some() && !status.was_busy && !status.background.is_empty()
+            {
                 return Ok(());
             }
             if (status.was_busy || status.report.is_some())
@@ -217,8 +220,7 @@ impl ServerActor {
             _ => None,
         };
         let remark = asked.is_some_and(is_background_notice)
-            && (status.began
-                || seen.is_some_and(|seen| now - seen.state_started_at < REMARK));
+            && (status.began || seen.is_some_and(|seen| now - seen.state_started_at < REMARK));
         let asked = asked.filter(|asked| !is_background_notice(asked));
         if status.state == AgentPresenceState::Working {
             // Subagent hooks and short background-work remarks do not start new work;
@@ -254,7 +256,9 @@ impl ServerActor {
         let report = status.report.as_deref();
         if remark {
             let words = report.unwrap_or_default();
-            self.runtime_store.post_accepted_words(&item.id, words, now).await?;
+            self.runtime_store
+                .post_accepted_words(&item.id, words, now)
+                .await?;
             self.notice_room(Some(&item.project_id));
             return Ok(());
         }
@@ -346,7 +350,12 @@ impl ServerActor {
             };
             let count = self
                 .runtime_store
-                .fail_unsent_assignment_messages(&item.id, queued_reason, sending_reason, Utc::now())
+                .fail_unsent_assignment_messages(
+                    &item.id,
+                    queued_reason,
+                    sending_reason,
+                    Utc::now(),
+                )
                 .await?;
             if count > 0 {
                 self.notice_room(item.project());

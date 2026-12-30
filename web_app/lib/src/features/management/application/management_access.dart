@@ -112,6 +112,7 @@ class ManagementAccess extends _$ManagementAccess {
   static const _checkTimeout = Duration(seconds: 10);
 
   final _roomChanges = StreamController<String?>.broadcast();
+  final _sessionChanges = StreamController<String?>.broadcast();
   WebAccountSession? _session;
   MobileRuntimeClient? _client;
   MobileRuntimeClient? _authorized;
@@ -120,6 +121,9 @@ class ManagementAccess extends _$ManagementAccess {
 
   /// Projects whose messages changed, and null when any may have.
   Stream<String?> get roomChanges => _roomChanges.stream;
+
+  /// Conversations that changed, and null when any may have.
+  Stream<String?> get sessionChanges => _sessionChanges.stream;
 
   bool get supportsRoom =>
       _client?.runtimeCapabilities.contains(mobileRoomsCapability) ?? false;
@@ -156,6 +160,8 @@ class ManagementAccess extends _$ManagementAccess {
       final events = client.events.listen((event) {
         if (event.name == 'roomsChanged') {
           _roomChanges.add(event.payload['projectId'] as String?);
+        } else if (event.name == 'managementSessionChanged') {
+          _sessionChanges.add(event.payload['managementSessionId'] as String?);
         }
       }, onError: (Object _) {});
       ref.onDispose(() {
@@ -206,7 +212,10 @@ class ManagementAccess extends _$ManagementAccess {
       _authorized = client;
       _publish('');
       // Whatever happened in the meantime was missed.
-      if (reconnected) _roomChanges.add(null);
+      if (reconnected) {
+        _roomChanges.add(null);
+        _sessionChanges.add(null);
+      }
     } on Object catch (error) {
       if (!ref.mounted || !identical(client, _client)) return;
       if (!client.isConnectionUsable || mobileManagementUnanswered(error)) {

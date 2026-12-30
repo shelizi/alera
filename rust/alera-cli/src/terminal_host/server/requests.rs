@@ -30,7 +30,9 @@ use super::workspace_artifact_requests::{
 };
 use super::workspace_relation_requests::WorkspaceRelationRequestHandler;
 use super::workspace_requests::WorkspaceRequestHandler;
-use super::workspace_tab_requests::{tab_title_summary, TabPinCasRequest, TabTitleCasRequest, WorkspaceTabStoreHandler};
+use super::workspace_tab_requests::{
+    tab_title_summary, TabPinCasRequest, TabTitleCasRequest, WorkspaceTabStoreHandler,
+};
 use super::{ClientKind, ServerActor, ServerCommand};
 
 use self::idempotency_receipts::{
@@ -87,7 +89,9 @@ impl ServerActor {
         payload: &Value,
     ) -> bool {
         if self.require_auth(client_id).is_err()
-            || self.require_request_allowed(client_id, request_type).is_err()
+            || self
+                .require_request_allowed(client_id, request_type)
+                .is_err()
         {
             return false;
         }
@@ -96,20 +100,25 @@ impl ServerActor {
         };
         match request_type {
             "terminal.create" | "terminal.ensureInitial" | "terminal.createDesktopShell" => {
-                self.mutation_queue.permits_workspace_execution(
-                    &self.runtime_store, workspace_id, None,
-                ).await
+                self.mutation_queue
+                    .permits_workspace_execution(&self.runtime_store, workspace_id, None)
+                    .await
             }
             "createOrAttach" => {
                 let (Some(tab_id), Some(session_id), Some(cwd)) = (
                     payload.get("tabId").and_then(Value::as_str),
                     payload.get("sessionId").and_then(Value::as_str),
                     payload.get("workingDirectory").and_then(Value::as_str),
-                ) else { return false };
-                self.permits_scoped_terminal_launch(workspace_id, tab_id, session_id, cwd).await
+                ) else {
+                    return false;
+                };
+                self.permits_scoped_terminal_launch(workspace_id, tab_id, session_id, cwd)
+                    .await
             }
             "tab.upsert" => {
-                let Ok(tab) = parse_payload::<WorkspaceTabRecord>(payload) else { return false };
+                let Ok(tab) = parse_payload::<WorkspaceTabRecord>(payload) else {
+                    return false;
+                };
                 if super::terminal_tab_transfer::has_transfer_recovery_evidence(&tab) {
                     return false;
                 }
@@ -125,26 +134,30 @@ impl ServerActor {
                 let session_id = super::terminal_startup_commands::terminal_session_id(&tab);
                 if self.sessions.values().any(|session| {
                     (session.tab_id == tab.id || session.id == session_id)
-                        && (session.workspace_id != workspace_id || session.tab_id != tab.id
+                        && (session.workspace_id != workspace_id
+                            || session.tab_id != tab.id
                             || session.id != session_id
                             || !session.moved_workspace_fence.is_empty())
                 }) {
                     return false;
                 }
-                self.mutation_queue.permits_workspace_execution(
-                    &self.runtime_store, workspace_id, None,
-                ).await
+                self.mutation_queue
+                    .permits_workspace_execution(&self.runtime_store, workspace_id, None)
+                    .await
             }
             "tab.pin.cas" | "mobile.tab.pin.cas" | "tab.title.cas" => {
-                let Some(tab_id) = payload.get("id").and_then(Value::as_str) else { return false };
+                let Some(tab_id) = payload.get("id").and_then(Value::as_str) else {
+                    return false;
+                };
                 let Ok(Some(tab)) = self.runtime_store.find_workspace_tab(tab_id).await else {
                     return false;
                 };
                 tab.workspace_id == workspace_id
                     && !super::terminal_tab_transfer::has_transfer_recovery_evidence(&tab)
-                    && self.mutation_queue.permits_workspace_execution(
-                        &self.runtime_store, workspace_id, None,
-                    ).await
+                    && self
+                        .mutation_queue
+                        .permits_workspace_execution(&self.runtime_store, workspace_id, None)
+                        .await
             }
             _ => false,
         }
@@ -223,7 +236,9 @@ impl ServerActor {
                     if self.mutation_queue.has_runtime_mutations()
                         && conflicts_with_runtime_mutation(&request_type)
                         && !self.allow_unrelated_existing_terminal_request(&request_type, &payload)
-                        && !self.allow_unrelated_workspace_request(client_id, &request_type, &payload).await
+                        && !self
+                            .allow_unrelated_workspace_request(client_id, &request_type, &payload)
+                            .await
                     {
                         self.client_write(
                             client_id,
@@ -407,20 +422,31 @@ impl ServerActor {
             RequestHandlerFamily::Core | RequestHandlerFamily::Orchestration => {}
         }
         if request_type.starts_with("mobile.management.") {
-            return self.handle_mobile_management_request(client_id, request_type, payload).await;
+            return self
+                .handle_mobile_management_request(client_id, request_type, payload)
+                .await;
         }
         if request_type == "managementAgent.actionDecision" {
-            return self.handle_management_action_decision(client_id, payload).await;
+            return self
+                .handle_management_action_decision(client_id, payload)
+                .await;
         }
         if request_type.starts_with("managementAgent.") {
-            return self.handle_management_agent_request(client_id, request_type, payload).await;
+            return self
+                .handle_management_agent_request(client_id, request_type, payload)
+                .await;
         }
         if request_type.starts_with("managementMcp.") {
-            return self.handle_management_mcp_request(client_id, request_type, payload).await;
+            return self
+                .handle_management_mcp_request(client_id, request_type, payload)
+                .await;
         }
         match request_type {
-            "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.request" | "mobile.desktopNavigation.status" => {
-                self.handle_mobile_desktop_navigation(client_id, request_type, payload).await
+            "mobile.desktopNavigation.windows"
+            | "mobile.desktopNavigation.request"
+            | "mobile.desktopNavigation.status" => {
+                self.handle_mobile_desktop_navigation(client_id, request_type, payload)
+                    .await
             }
             "uiControl.register"
             | "uiControl.unregister"
@@ -431,17 +457,31 @@ impl ServerActor {
                 self.handle_mcp_ui_request(client_id, request_type, payload)
                     .await
             }
-            "agentControl.scope" | "agentControl.send" | "agentControl.messageStatus" | "agentControl.searchTabTerminal" | "agentControl.searchTabAgentHistory" => {
+            "agentControl.scope"
+            | "agentControl.send"
+            | "agentControl.messageStatus"
+            | "agentControl.searchTabTerminal"
+            | "agentControl.searchTabAgentHistory" => {
                 self.handle_mcp_agent_request(client_id, request_type, payload)
                     .await
             }
             "mobile.workspaceQuickOpen.stop" => self.stop_mobile_workspace_quick_open(payload),
-            "mobile.workspaceContent.cancel" => self.cancel_mobile_workspace_content(client_id, payload),
-            "mobile.workspaceFilename.cancel" => self.cancel_mobile_workspace_filename(client_id, payload),
+            "mobile.workspaceContent.cancel" => {
+                self.cancel_mobile_workspace_content(client_id, payload)
+            }
+            "mobile.workspaceFilename.cancel" => {
+                self.cancel_mobile_workspace_filename(client_id, payload)
+            }
             "mobile.workspaceWatch.stop" => self.stop_mobile_workspace_watch(client_id, payload),
-            "mobile.workspaceLanguage.cancel" => self.cancel_mobile_workspace_language(client_id, payload),
-            "mobile.workspaceGit.aiReviewProgress" => self.progress_mobile_git_ai_review(client_id,payload),
-            "mobile.workspaceGit.aiReviewCancel" => self.cancel_mobile_git_ai_review(client_id,payload),
+            "mobile.workspaceLanguage.cancel" => {
+                self.cancel_mobile_workspace_language(client_id, payload)
+            }
+            "mobile.workspaceGit.aiReviewProgress" => {
+                self.progress_mobile_git_ai_review(client_id, payload)
+            }
+            "mobile.workspaceGit.aiReviewCancel" => {
+                self.cancel_mobile_git_ai_review(client_id, payload)
+            }
             "configure" => {
                 self.require_auth(client_id)?;
                 // Legacy configure flags cannot enable third-party reporting.
@@ -457,8 +497,12 @@ impl ServerActor {
                     ));
                 }
                 if let Some(expected) = payload.get("appQuitInstance") {
-                    if expected.as_str() != Some(super::host_status::app_quit_instance()) || self.config.persistent {
-                        return Err(HostError::state("App quit no longer owns this non-persistent runtime."));
+                    if expected.as_str() != Some(super::host_status::app_quit_instance())
+                        || self.config.persistent
+                    {
+                        return Err(HostError::state(
+                            "App quit no longer owns this non-persistent runtime.",
+                        ));
                     }
                 }
                 let force = payload
@@ -546,8 +590,12 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 Ok(json!({}))
             }
-            "mobile.agent.interruptVerified" => Err(HostError::state("Mobile interrupt was not queued.")),
-            "mobile.agent.steerVerified" => Err(HostError::state("Mobile Agent instruction was not queued.")),
+            "mobile.agent.interruptVerified" => {
+                Err(HostError::state("Mobile interrupt was not queued."))
+            }
+            "mobile.agent.steerVerified" => {
+                Err(HostError::state("Mobile Agent instruction was not queued."))
+            }
             "terminal.externalAttach.inspect" => self.inspect_external_attach(payload).await,
             "terminal.read" | "terminal.externalAttach.read" => {
                 self.require_auth(client_id)?;
@@ -563,7 +611,11 @@ impl ServerActor {
                     .and_then(Value::as_u64)
                     .unwrap_or(65_536)
                     .max(1) as usize;
-                let max_bytes = if external { max_bytes.min(65_536) } else { max_bytes };
+                let max_bytes = if external {
+                    max_bytes.min(65_536)
+                } else {
+                    max_bytes
+                };
                 let session = self
                     .sessions
                     .get(&session_id)
@@ -607,14 +659,24 @@ impl ServerActor {
                 } else {
                     self.require_session(payload)?
                 };
-                if observed && !(payload.get("cols").and_then(Value::as_u64).is_some_and(|n| (20..=512).contains(&n))
-                    && payload.get("rows").and_then(Value::as_u64).is_some_and(|n| (5..=200).contains(&n))) {
+                if observed
+                    && !(payload
+                        .get("cols")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|n| (20..=512).contains(&n))
+                        && payload
+                            .get("rows")
+                            .and_then(Value::as_u64)
+                            .is_some_and(|n| (5..=200).contains(&n)))
+                {
                     return Err(HostError::state("Invalid observed terminal viewport."));
                 }
                 let cols = int_or(payload, "cols", 80) as u16;
                 let rows = int_or(payload, "rows", 24) as u16;
-                if external && (!(1..=512).contains(&int_or(payload, "cols", 80))
-                    || !(1..=200).contains(&int_or(payload, "rows", 24))) {
+                if external
+                    && (!(1..=512).contains(&int_or(payload, "cols", 80))
+                        || !(1..=200).contains(&int_or(payload, "rows", 24)))
+                {
                     return Err(HostError::state("Invalid external terminal viewport."));
                 }
                 let mut applied = false;
@@ -675,22 +737,41 @@ impl ServerActor {
                 // Legacy Classic callers retain the original payload. The
                 // Native inspection requires both exact owner IDs; a missing
                 // session or a timed-out sweep cannot be mistaken for idle.
-                if payload.get("expectedWorkspaceId").is_some() || payload.get("expectedTabId").is_some(){
-                    let session=self.sessions.get(&session_id).ok_or_else(||HostError::state("Terminal no longer exists"))?;
-                    if payload.get("expectedWorkspaceId").and_then(Value::as_str)!=Some(session.workspace_id.as_str())
-                        || payload.get("expectedTabId").and_then(Value::as_str)!=Some(session.tab_id.as_str()){
+                if payload.get("expectedWorkspaceId").is_some()
+                    || payload.get("expectedTabId").is_some()
+                {
+                    let session = self
+                        .sessions
+                        .get(&session_id)
+                        .ok_or_else(|| HostError::state("Terminal no longer exists"))?;
+                    if payload.get("expectedWorkspaceId").and_then(Value::as_str)
+                        != Some(session.workspace_id.as_str())
+                        || payload.get("expectedTabId").and_then(Value::as_str)
+                            != Some(session.tab_id.as_str())
+                    {
                         return Err(HostError::state("Terminal inspection identity changed"));
                     }
-                    let workspace=session.workspace_id.clone();
-                    let tab=session.tab_id.clone();
-                    let running=session.running();
-                    let shell=session.shell();
-                    let working=running && self.agent_presence.get(&session_id).is_some_and(|presence|presence.state.as_str()=="working");
-                    let processes=if !running || working {Some(Vec::new())}
-                        else if let Some(shell)=shell {crate::terminal_host::resources::inspect_session_running_processes(shell).await}
-                        else {None};
-                    return Ok(json!({"sessionId":session_id,"workspaceId":workspace,"tabId":tab,
-                        "running":running,"agentWorking":working,"checked":processes.is_some(),"processes":processes.unwrap_or_default()}));
+                    let workspace = session.workspace_id.clone();
+                    let tab = session.tab_id.clone();
+                    let running = session.running();
+                    let shell = session.shell();
+                    let working = running
+                        && self
+                            .agent_presence
+                            .get(&session_id)
+                            .is_some_and(|presence| presence.state.as_str() == "working");
+                    let processes = if !running || working {
+                        Some(Vec::new())
+                    } else if let Some(shell) = shell {
+                        crate::terminal_host::resources::inspect_session_running_processes(shell)
+                            .await
+                    } else {
+                        None
+                    };
+                    return Ok(
+                        json!({"sessionId":session_id,"workspaceId":workspace,"tabId":tab,
+                        "running":running,"agentWorking":working,"checked":processes.is_some(),"processes":processes.unwrap_or_default()}),
+                    );
                 }
                 let shell = self.sessions.get(&session_id).and_then(|s| s.shell());
                 let processes =
@@ -891,7 +972,8 @@ impl ServerActor {
             "terminal.ensureInitial" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
-                self.ensure_initial_workspace_terminal(client_id, payload).await
+                self.ensure_initial_workspace_terminal(client_id, payload)
+                    .await
             }
             "terminal.attach" => {
                 self.require_auth(client_id)?;
@@ -901,14 +983,28 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
                 let session_id = require_string_key(payload, "sessionId")?;
-                let session = self.sessions.get(&session_id)
-                    .ok_or_else(|| HostError::state("Terminal history attachment is unavailable"))?;
+                let session = self.sessions.get(&session_id).ok_or_else(|| {
+                    HostError::state("Terminal history attachment is unavailable")
+                })?;
                 if payload.get("encoding").and_then(Value::as_str) == Some("portableCellsV1") {
-                    session.mobile_portable_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
-                } else if payload.get("encoding").and_then(Value::as_str) == Some("isolatedLinesV1") {
-                    session.mobile_line_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
+                    session.mobile_portable_history_page(
+                        client_id,
+                        self.config.restore_snapshot_bytes as usize,
+                        payload,
+                    )
+                } else if payload.get("encoding").and_then(Value::as_str) == Some("isolatedLinesV1")
+                {
+                    session.mobile_line_history_page(
+                        client_id,
+                        self.config.restore_snapshot_bytes as usize,
+                        payload,
+                    )
                 } else {
-                    session.mobile_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
+                    session.mobile_history_page(
+                        client_id,
+                        self.config.restore_snapshot_bytes as usize,
+                        payload,
+                    )
                 }
             }
             "terminal.restart" => {
@@ -925,7 +1021,10 @@ impl ServerActor {
                 Ok(self.host_status_payload())
             }
             "account.status" => self.account_status().await,
-            "privateCloud.status" | "privateCloud.setOrigin" | "privateCloud.setEnabled" => self.handle_private_cloud_request(client_id, request_type, payload).await,
+            "privateCloud.status" | "privateCloud.setOrigin" | "privateCloud.setEnabled" => {
+                self.handle_private_cloud_request(client_id, request_type, payload)
+                    .await
+            }
             "account.signIn.cancel" => {
                 self.require_auth(client_id)?;
                 Ok(self.cancel_account_sign_in())
@@ -967,7 +1066,8 @@ impl ServerActor {
                 self.runtime_settings_snapshot().await
             }
             "desktopSettings.nativeLocalBackup" => {
-                self.native_local_configuration_backup(client_id, payload).await
+                self.native_local_configuration_backup(client_id, payload)
+                    .await
             }
             "desktopSettings.get" => {
                 self.require_auth(client_id)?;
@@ -1069,14 +1169,22 @@ impl ServerActor {
                 // Phones supply only a registered project ID, never a local path
                 // or arbitrary scope. The shared store resolves the repository.
                 let project_id = require_string_key(payload, "projectId")?;
-                let project = self.runtime_store.find_project(&project_id).await
+                let project = self
+                    .runtime_store
+                    .find_project(&project_id)
+                    .await
                     .map_err(git_favorites_error)?
-                    .filter(|project| project.kind == alera_core::runtime::ProjectKind::GitRepository)
+                    .filter(|project| {
+                        project.kind == alera_core::runtime::ProjectKind::GitRepository
+                    })
                     .ok_or_else(|| HostError::state("Registered Git project not found."))?;
                 let scope = serde_json::to_string(&(&project.id, Option::<String>::None))
                     .map_err(|error| HostError::state(error.to_string()))?;
-                let current = self.runtime_store.git_favorites_for_workspace(&project.repo_path)
-                    .await.map_err(git_favorites_error)?;
+                let current = self
+                    .runtime_store
+                    .git_favorites_for_workspace(&project.repo_path)
+                    .await
+                    .map_err(git_favorites_error)?;
                 if current["scopeKey"].as_str() != Some(scope.as_str()) {
                     return Err(HostError::state("Registered Git project identity changed."));
                 }
@@ -1085,15 +1193,21 @@ impl ServerActor {
                 }
                 let reviewed_scope = require_string_key(payload, "expectedScopeKey")?;
                 if reviewed_scope != scope {
-                    return Err(HostError::conflict("git_favorites_revision_conflict",
-                        "Git favorites repository changed. Refresh and retry.", json!({})));
+                    return Err(HostError::conflict(
+                        "git_favorites_revision_conflict",
+                        "Git favorites repository changed. Refresh and retry.",
+                        json!({}),
+                    ));
                 }
                 let expected: Vec<String> = serde_json::from_value(payload["expected"].clone())
                     .map_err(|_| HostError::state("Invalid prior Git favorites"))?;
                 let next: Vec<String> = serde_json::from_value(payload["value"].clone())
                     .map_err(|_| HostError::state("Invalid next Git favorites"))?;
-                let result = self.runtime_store.git_favorites_compare_and_set(&scope, &expected, &next)
-                    .await.map_err(git_favorites_error)?;
+                let result = self
+                    .runtime_store
+                    .git_favorites_compare_and_set(&scope, &expected, &next)
+                    .await
+                    .map_err(git_favorites_error)?;
                 if result["changed"] == true {
                     self.broadcast_authenticated(event("gitFavoritesChanged", json!({})));
                 }
@@ -1118,19 +1232,40 @@ impl ServerActor {
             }
             "gitFavorites.forDirectory" => {
                 self.require_auth(client_id)?;
-                let root=payload["rootPath"].as_str().ok_or_else(||HostError::state("Missing registered workspace path"))?;
-                let directory=payload["directory"].as_str().ok_or_else(||HostError::state("Missing relative Git directory"))?;
-                self.runtime_store.git_favorites_for_directory(root,Some(directory)).await.map_err(git_favorites_error)
+                let root = payload["rootPath"]
+                    .as_str()
+                    .ok_or_else(|| HostError::state("Missing registered workspace path"))?;
+                let directory = payload["directory"]
+                    .as_str()
+                    .ok_or_else(|| HostError::state("Missing relative Git directory"))?;
+                self.runtime_store
+                    .git_favorites_for_directory(root, Some(directory))
+                    .await
+                    .map_err(git_favorites_error)
             }
             "gitFavorites.casForDirectory" => {
                 self.require_auth(client_id)?;
-                let root=payload["rootPath"].as_str().ok_or_else(||HostError::state("Missing registered workspace path"))?;
-                let directory=payload["directory"].as_str().ok_or_else(||HostError::state("Missing relative Git directory"))?;
-                let scope=payload["expectedScopeKey"].as_str().ok_or_else(||HostError::state("Missing reviewed Git favorites identity"))?;
-                let expected:Vec<String>=serde_json::from_value(payload["expected"].clone()).map_err(|_|HostError::state("Invalid prior Git favorites"))?;
-                let value:Vec<String>=serde_json::from_value(payload["value"].clone()).map_err(|_|HostError::state("Invalid next Git favorites"))?;
-                let result=self.runtime_store.git_favorites_cas_for_directory(root,directory,scope,&expected,&value).await.map_err(git_favorites_error)?;
-                if result["changed"]==true{self.broadcast_authenticated(event("gitFavoritesChanged",json!({})));}
+                let root = payload["rootPath"]
+                    .as_str()
+                    .ok_or_else(|| HostError::state("Missing registered workspace path"))?;
+                let directory = payload["directory"]
+                    .as_str()
+                    .ok_or_else(|| HostError::state("Missing relative Git directory"))?;
+                let scope = payload["expectedScopeKey"]
+                    .as_str()
+                    .ok_or_else(|| HostError::state("Missing reviewed Git favorites identity"))?;
+                let expected: Vec<String> = serde_json::from_value(payload["expected"].clone())
+                    .map_err(|_| HostError::state("Invalid prior Git favorites"))?;
+                let value: Vec<String> = serde_json::from_value(payload["value"].clone())
+                    .map_err(|_| HostError::state("Invalid next Git favorites"))?;
+                let result = self
+                    .runtime_store
+                    .git_favorites_cas_for_directory(root, directory, scope, &expected, &value)
+                    .await
+                    .map_err(git_favorites_error)?;
+                if result["changed"] == true {
+                    self.broadcast_authenticated(event("gitFavoritesChanged", json!({})));
+                }
                 Ok(result)
             }
             "gitFavorites.seedClassic" => {
@@ -1241,29 +1376,50 @@ impl ServerActor {
                 if self.is_mobile_client(client_id) {
                     return Err(HostError::unauthorized("Automatic archival is local only."));
                 }
-                let days = payload["expectedDays"].as_i64().filter(|n| (1..=36_500).contains(n))
+                let days = payload["expectedDays"]
+                    .as_i64()
+                    .filter(|n| (1..=36_500).contains(n))
                     .ok_or_else(|| HostError::format("Invalid archive threshold."))?;
                 let ids: Vec<String> = serde_json::from_value(payload["workspaceIds"].clone())
                     .map_err(|_| HostError::format("Invalid workspace ID list."))?;
-                if ids.len() > 32 || ids.iter().any(|id| id.is_empty() || id.len() > 128 || id.chars().any(char::is_control)) {
+                if ids.len() > 32
+                    || ids.iter().any(|id| {
+                        id.is_empty() || id.len() > 128 || id.chars().any(char::is_control)
+                    })
+                {
                     return Err(HostError::format("Invalid workspace ID list."));
                 }
                 let mut archived = Vec::new();
                 // Automatic archival must not join destructive workspace
                 // cleanup or terminate a running Agent/PTY.
-                if self.managed_workspace_jobs == 0 && self.mutation_queue.outstanding() == 0 && self.coordinators.is_empty() {
+                if self.managed_workspace_jobs == 0
+                    && self.mutation_queue.outstanding() == 0
+                    && self.coordinators.is_empty()
+                {
                     let now = chrono::Utc::now();
                     let mut seen = std::collections::HashSet::new();
                     for id in ids {
-                        if !seen.insert(id.clone()) || self.sessions.values().any(|session| session.workspace_id == id) {
+                        if !seen.insert(id.clone())
+                            || self
+                                .sessions
+                                .values()
+                                .any(|session| session.workspace_id == id)
+                        {
                             continue;
                         }
-                        let changed = self.runtime_store.archive_idle_workspace_if_safe(&id, days, now)
-                            .await.map_err(|error| HostError::state(error.to_string()))?;
-                        if changed { archived.push(id); }
+                        let changed = self
+                            .runtime_store
+                            .archive_idle_workspace_if_safe(&id, days, now)
+                            .await
+                            .map_err(|error| HostError::state(error.to_string()))?;
+                        if changed {
+                            archived.push(id);
+                        }
                     }
                 }
-                if !archived.is_empty() { self.broadcast_workspaces_changed(None); }
+                if !archived.is_empty() {
+                    self.broadcast_workspaces_changed(None);
+                }
                 Ok(json!({"archivedWorkspaceIds":archived}))
             }
             "agentPresence.list" => {
@@ -1360,9 +1516,16 @@ impl ServerActor {
                 self.require_request_allowed(client_id, request_type)?;
                 let workspace_id = require_string_key(payload, "workspaceId")?;
                 let handler = WorkspaceTabStoreHandler::new(&self.runtime_store);
-                if payload.get("includeTitleGeneration").and_then(Value::as_bool) == Some(true) {
-                    handler.list_title_generation_presentations(&workspace_id, |id|
-                        self.agent_title_jobs.contains_key(id)).await
+                if payload
+                    .get("includeTitleGeneration")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                {
+                    handler
+                        .list_title_generation_presentations(&workspace_id, |id| {
+                            self.agent_title_jobs.contains_key(id)
+                        })
+                        .await
                 } else if payload.get("includeTitles").and_then(Value::as_bool) == Some(true) {
                     handler.list_presentations(&workspace_id).await
                 } else {
@@ -1379,7 +1542,8 @@ impl ServerActor {
                 self.require_request_allowed(client_id, request_type)?;
                 let request: TabTitleCasRequest = parse_payload(payload)?;
                 let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
-                    .set_title(request).await?;
+                    .set_title(request)
+                    .await?;
                 self.cancel_agent_title_job(&tab.id);
                 self.keep_name_of_user(&tab);
                 self.broadcast_workspace_tabs_changed(Some(&tab.workspace_id));
@@ -1397,10 +1561,18 @@ impl ServerActor {
                 let workspace_id = request.workspace_id.clone();
                 if request_type == "mobile.tab.pin.cas" {
                     let observed = WorkspaceTabStoreHandler::new(&self.runtime_store)
-                        .find(&request.id).await?;
-                    if !observed.is_some_and(|tab| tab.kind == "terminal" && tab.workspace_id == workspace_id)
-                        || !request.expected_terminal_session_id.as_deref().is_some_and(|id| !id.is_empty()) {
-                        return Err(HostError::state("Mobile pin requires the observed Terminal Tab and session."));
+                        .find(&request.id)
+                        .await?;
+                    if !observed.is_some_and(|tab| {
+                        tab.kind == "terminal" && tab.workspace_id == workspace_id
+                    }) || !request
+                        .expected_terminal_session_id
+                        .as_deref()
+                        .is_some_and(|id| !id.is_empty())
+                    {
+                        return Err(HostError::state(
+                            "Mobile pin requires the observed Terminal Tab and session.",
+                        ));
                     }
                 }
                 let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
@@ -1412,8 +1584,14 @@ impl ServerActor {
             "tab.upsert" => {
                 self.require_auth(client_id)?;
                 let mut tab: WorkspaceTabRecord = parse_payload(payload)?;
-                if tab.payload.get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY).is_some() {
-                    return Err(HostError::state("Only the local desktop shell creation route may record a terminal shell"));
+                if tab
+                    .payload
+                    .get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY)
+                    .is_some()
+                {
+                    return Err(HostError::state(
+                        "Only the local desktop shell creation route may record a terminal shell",
+                    ));
                 }
                 if let Some(stored) = WorkspaceTabStoreHandler::new(&self.runtime_store)
                     .find(&tab.id)
@@ -1564,12 +1742,17 @@ impl ServerActor {
             "desktopAgentExecutables.publish" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
-                super::mobile_agent_terminal_requests::publish_desktop_overrides(&self.runtime_store, payload).await
+                super::mobile_agent_terminal_requests::publish_desktop_overrides(
+                    &self.runtime_store,
+                    payload,
+                )
+                .await
             }
             "mobile.agentTerminal.receipt" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
-                self.read_mobile_agent_terminal_receipt(client_id, payload).await
+                self.read_mobile_agent_terminal_receipt(client_id, payload)
+                    .await
             }
             "mobile.agentTerminal.open" => {
                 self.require_auth(client_id)?;
@@ -1679,8 +1862,12 @@ impl ServerActor {
                 self.require_authenticated_local_request(client_id, request_type)?;
                 self.native_remote_dictation_settings(None).await
             }
-            "languageNavigation.local.snapshot" => self.local_language_snapshot(client_id, payload).await,
-            "languageNavigation.local.review" => self.local_language_review(client_id, payload).await,
+            "languageNavigation.local.snapshot" => {
+                self.local_language_snapshot(client_id, payload).await
+            }
+            "languageNavigation.local.review" => {
+                self.local_language_review(client_id, payload).await
+            }
             "languageNavigation.local.apply" => self.local_language_apply(client_id, payload).await,
             "aiDictation.nativeSettings.cas" => {
                 self.require_authenticated_local_request(client_id, request_type)?;
@@ -1740,13 +1927,14 @@ impl ServerActor {
             "sshTarget.bootstrap.start" => {
                 self.require_auth(client_id)?;
                 let request: SshTargetBootstrapRequest = parse_payload(payload)?;
-                self.verify_ssh_target_revision(&request.target_id,payload,false).await?;
+                self.verify_ssh_target_revision(&request.target_id, payload, false)
+                    .await?;
                 self.start_ssh_bootstrap_job(client_id, request).await
             }
             "sshTarget.bootstrap.cancel" => {
                 self.require_auth(client_id)?;
                 let id = require_string_key(payload, "id")?;
-                self.verify_ssh_target_revision(&id,payload,false).await?;
+                self.verify_ssh_target_revision(&id, payload, false).await?;
                 self.cancel_ssh_bootstrap_job(&id).await
             }
             "sshTarget.bootstrap.jobs" => {

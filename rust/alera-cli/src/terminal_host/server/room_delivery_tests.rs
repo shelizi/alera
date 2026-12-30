@@ -35,7 +35,11 @@ pub(super) async fn room() -> Fixture {
     fixture
 }
 
-pub(super) async fn call(fixture: &mut Fixture, method: &str, payload: Value) -> Result<Value, String> {
+pub(super) async fn call(
+    fixture: &mut Fixture,
+    method: &str,
+    payload: Value,
+) -> Result<Value, String> {
     fixture
         .actor
         .handle_management_agent_request(1, &format!("managementAgent.{method}"), &payload)
@@ -360,13 +364,18 @@ async fn a_phone_holds_a_message_up_only_while_it_has_unsent_text() {
 async fn every_message_names_what_it_came_from() {
     let mut fixture = room().await;
     let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
-    let asked = post(&mut fixture, "Fix the build", bot.clone()).await.unwrap();
+    let asked = post(&mut fixture, "Fix the build", bot.clone())
+        .await
+        .unwrap();
     let chat = fixture.chat.clone();
     let behind = fixture.actor.message_behind(&chat, None).await.unwrap();
     assert_eq!(json!(behind), asked["id"]);
     answer(&mut fixture, 1, Some("room"), "I started one.").await;
     // Nothing is guessed after the turn.
-    assert_eq!(fixture.actor.message_behind(&chat, None).await.unwrap(), None);
+    assert_eq!(
+        fixture.actor.message_behind(&chat, None).await.unwrap(),
+        None
+    );
     let other = post(&mut fixture, "Hello", bot).await.unwrap();
     let answered = page(&mut fixture).await["messages"][1].clone();
     assert_eq!(answered["replyTo"], asked["id"]);
@@ -583,7 +592,12 @@ async fn send_now_interrupts_a_busy_worker_and_then_types() {
     fixture.actor.rooms.enabled = true;
     hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
     // One that does not keep what is typed while it works.
-    let mut busy = fixture.actor.agent_presence.get("recipient").unwrap().clone();
+    let mut busy = fixture
+        .actor
+        .agent_presence
+        .get("recipient")
+        .unwrap()
+        .clone();
     busy.agent_type = "agy".into();
     fixture.actor.agent_presence.update_full("recipient", busy);
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
@@ -733,12 +747,17 @@ async fn a_command_waits_for_its_own_turn_and_holds_up_nothing() {
 async fn an_agent_that_takes_nothing_while_it_works_says_so() {
     let mut fixture = room().await;
     let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
-    post(&mut fixture, "Do the work", bot.clone()).await.unwrap();
+    post(&mut fixture, "Do the work", bot.clone())
+        .await
+        .unwrap();
     let next = post(&mut fixture, "And then?", bot).await.unwrap();
     assert_eq!(state(&fixture, &next).await, Some(RoomDelivery::Queued));
     let page = call(&mut fixture, "roomMessages", json!({})).await.unwrap();
     let why = page["messages"][1]["problem"].as_str().unwrap();
-    assert!(why.starts_with("This Agent takes no message while it works"), "{why}");
+    assert!(
+        why.starts_with("This Agent takes no message while it works"),
+        "{why}"
+    );
 }
 
 #[tokio::test]
@@ -755,10 +774,16 @@ async fn a_room_message_to_a_bot_busy_with_its_own_turn_waits_with_a_reason() {
     assert_eq!(state(&fixture, &waiting).await, Some(RoomDelivery::Queued));
     let page = call(&mut fixture, "roomMessages", json!({})).await.unwrap();
     let why = page["messages"][0]["problem"].as_str().unwrap();
-    assert!(why.starts_with("This Agent takes no message while it works"), "{why}");
+    assert!(
+        why.starts_with("This Agent takes no message while it works"),
+        "{why}"
+    );
     answer(&mut fixture, 1, None, "Done direct.").await;
     fixture.actor.handle_room_tick(Utc::now()).await;
-    assert_eq!(state(&fixture, &waiting).await, Some(RoomDelivery::Answering));
+    assert_eq!(
+        state(&fixture, &waiting).await,
+        Some(RoomDelivery::Answering)
+    );
     assert_eq!(prompts(&fixture).len(), 2);
 }
 
@@ -772,7 +797,10 @@ async fn a_chat_of_a_bot_takes_what_the_user_writes_while_it_works() {
     assert!(call(&mut fixture, "prompt", request.clone()).await.is_err());
     let agents = &fixture.actor.management_agent;
     agents.test_connect_native(&fixture.generation);
-    assert_eq!(agents.named_status(&fixture.chat).unwrap()["takesMore"], true);
+    assert_eq!(
+        agents.named_status(&fixture.chat).unwrap()["takesMore"],
+        true
+    );
     let told = call(&mut fixture, "prompt", request).await.unwrap();
     assert_eq!(told["accepted"], true);
     let agents = &fixture.actor.management_agent;
@@ -780,9 +808,15 @@ async fn a_chat_of_a_bot_takes_what_the_user_writes_while_it_works() {
     assert_eq!(live["unread"][0]["text"], "Also this");
     assert_eq!(live["unread"][0]["id"], told["waitingId"]);
     agents.test_join(&fixture.generation);
-    assert_eq!(agents.named_status(&fixture.chat).unwrap()["unread"], json!([]));
+    assert_eq!(
+        agents.named_status(&fixture.chat).unwrap()["unread"],
+        json!([])
+    );
     let read = prompts(&fixture).pop().unwrap();
-    assert_eq!((&read["text"], &read["joined"]), (&json!("Also this"), &json!(true)));
+    assert_eq!(
+        (&read["text"], &read["joined"]),
+        (&json!("Also this"), &json!(true))
+    );
     assert!(read["origin"].is_null() && read["message"].is_null());
 }
 
@@ -799,5 +833,8 @@ async fn a_message_to_a_bot_can_name_its_project() {
     assert!(call(&mut fixture, "prompt", unknown).await.is_err());
     call(&mut fixture, "prompt", known).await.unwrap();
     let shown = prompts(&fixture).pop().unwrap();
-    assert_eq!((&shown["text"], &shown["project"]["id"]), (&json!("Look"), &json!("project")));
+    assert_eq!(
+        (&shown["text"], &shown["project"]["id"]),
+        (&json!("Look"), &json!("project"))
+    );
 }

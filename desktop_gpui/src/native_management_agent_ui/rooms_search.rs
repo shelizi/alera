@@ -1,14 +1,35 @@
 //! Earlier messages by their words, author, project and time, in place of the
 //! messages.
-use super::{rooms_board::RoomPanel, rooms_projects::ProjectList, *};
+use super::{
+    rooms_board::RoomPanel, rooms_close_question::host_words, rooms_projects::ProjectList, *,
+};
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
     management_room_search::{RoomQuery, SearchAuthor, SearchTime},
-    management_rooms::{RoomAuthor, RoomMessage, RoomPage},
+    management_rooms::{RoomAuthor, RoomMessage, RoomPage, RoomState},
 };
 use gpui_kit::component::{button::Button, input::Escape, menu::DropdownMenu as _};
 
 const TYPING: Duration = Duration::from_millis(250);
+
+pub(super) fn room_search_fuzzy_from_host(state: Option<&RoomState>) -> bool {
+    state.is_some_and(|state| state.fuzzy_search)
+}
+
+pub(super) fn apply_room_search_fuzzy_result(
+    state: &mut Option<RoomState>,
+    query: &mut RoomQuery,
+    enabled: bool,
+    host_saved: bool,
+) {
+    if !host_saved {
+        return;
+    }
+    query.fuzzy = enabled;
+    if let Some(state) = state {
+        state.fuzzy_search = enabled;
+    }
+}
 
 fn room_search_runs(
     locale: UiLocale,
@@ -89,7 +110,7 @@ fn filter_button(id: &'static str, kind: UiIcon, label: String) -> Button {
 impl NativeManagementPanel {
     pub(super) fn open_room_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.rooms.search.fuzzy_initialized {
-            self.rooms.search.query.fuzzy = self.rooms.fuzzy_search;
+            self.rooms.search.query.fuzzy = room_search_fuzzy_from_host(self.rooms.state.as_ref());
             self.rooms.search.fuzzy_initialized = true;
         }
         if self.rooms.search.text.is_none() {
@@ -246,9 +267,13 @@ impl NativeManagementPanel {
                 })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
+                apply_room_search_fuzzy_result(
+                    &mut panel.rooms.state,
+                    &mut panel.rooms.search.query,
+                    enabled,
+                    saved,
+                );
                 if saved {
-                    panel.rooms.search.query.fuzzy = enabled;
-                    panel.rooms.fuzzy_search = enabled;
                     panel.rooms.search.found = None;
                     panel.search_room(false, cx);
                 } else {
