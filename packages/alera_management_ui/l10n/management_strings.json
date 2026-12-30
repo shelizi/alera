@@ -4998,5 +4998,25 @@
     "其他執行中的 Agent",
     "其他运行中的 Agent",
     "他に実行中の Agent"
+  ],
+  "Agent Report Format": [
+    "Agent 回報格式",
+    "Agent 回报格式",
+    "Agent の報告形式"
+  ],
+  "Outline": [
+    "大綱",
+    "大纲",
+    "概要"
+  ],
+  "Full": [
+    "完整",
+    "完整",
+    "詳細"
+  ],
+  "Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.": [
+    "大綱（預設）會請 Agent 只回報提交編號、重點檔案、測試結果與風險，失敗、改設計或有風險才寫細節。完整會維持現狀，不附加格式說明。",
+    "大纲（默认）会请 Agent 只回报提交编号、重点文件、测试结果与风险，失败、改设计或有风险才写细节。完整会维持现状，不附加格式说明。",
+    "概要（既定）ではコミットID、主要ファイル、テスト結果、リスクのみを求め、失敗・設計変更・リスク時のみ詳細を記載します。詳細では追加指示なしで従来の形式を維持します。"
   ]
 }

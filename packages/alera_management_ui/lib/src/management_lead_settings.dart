@@ -57,6 +57,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late bool _asksFirst = _original?.asksFirst ?? false;
   late final int? _knownLimit = widget.rooms.workerLimit;
   late int? _limit = _knownLimit;
+  late final String? _knownReportFormat = widget.rooms.reportFormat;
+  late String? _reportFormat = _knownReportFormat;
   late final List<ManagementDispatchOrderEntry>? _knownOrder =
       widget.rooms.dispatchOrder;
   late final List<ManagementDispatchOrderRowDraft> _orderRows = [
@@ -166,6 +168,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       instructions: _instructions.text.trim(),
       asksFirst: _asksFirst,
       workerLimit: _limit == _knownLimit ? null : _limit,
+      reportFormat: _reportFormat == _knownReportFormat ? null : _reportFormat,
       dispatchOrder: orderUpdate,
       leadOrder: leadUpdate,
     );
@@ -263,6 +266,31 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   onChanged: _saving
                       ? null
                       : (value) => setState(() => _limit = value),
+                ),
+              ),
+            if (_knownReportFormat != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const ManagementText('Agent Report Format'),
+                subtitle: const ManagementText(
+                  'Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.',
+                ),
+                trailing: DropdownButton<String>(
+                  key: const Key('management-report-format'),
+                  value: _reportFormat,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'outline',
+                      child: ManagementText('Outline'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'full',
+                      child: ManagementText('Full'),
+                    ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _reportFormat = value),
                 ),
               ),
             if (_knownLeadOrder != null)
