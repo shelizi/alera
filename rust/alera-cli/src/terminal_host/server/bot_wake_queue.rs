@@ -478,6 +478,17 @@ impl ServerActor {
                         self.runtime_store.finish_bot_wakes(&batch, false).await?;
                         return Err(error);
                     }
+                    let agent_changes = match self.prepare_lead_agent_changes(&bot.id, &chat).await {
+                        Ok(prepared) => prepared,
+                        Err(error) => {
+                            tracing::warn!("Agent changes were not added to the Bot wake: {error}");
+                            None
+                        }
+                    };
+                    let mut text = text;
+                    if let Some(prepared) = &agent_changes {
+                        super::agent_changes_note::append(&mut text, prepared);
+                    }
                     let sent = self.management_agent.prompt_with(
                         &generation,
                         text,
@@ -492,6 +503,11 @@ impl ServerActor {
                         .finish_bot_reminders(&batch, delivered)
                         .await?;
                     if delivered {
+                        if let Some(prepared) = agent_changes {
+                            if let Err(error) = self.commit_lead_agent_changes(prepared).await {
+                                tracing::warn!("Agent changes were sent but their snapshot was not saved: {error}");
+                            }
+                        }
                         for reminder in &current_reminders {
                             if reminder.kind == BotReminderKind::Schedule {
                                 self.finish_bot_run(

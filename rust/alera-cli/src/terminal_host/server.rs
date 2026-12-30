@@ -183,6 +183,7 @@ mod bot_wake_limit;
 mod bot_wake_limit_tests;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod agent_changes_note;
 mod quota_screen;
 mod room_citations;
 #[cfg(test)]
