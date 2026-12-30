@@ -18,6 +18,7 @@ enum AgentFeedGroup(final String label) {
   needsYou('Needs You'),
   working('Working'),
   finished('Finished'),
+  unknown('Status unknown'),
 }
 
 /// One Agent tab. [entry] is what the Host keeps of its last finished turn,
@@ -96,6 +97,7 @@ List<AgentFeedRow> projectAgentFeed({
           GlobalAgentDashboardGroup.working => AgentFeedGroup.working,
           GlobalAgentDashboardGroup.interrupted ||
           GlobalAgentDashboardGroup.done => AgentFeedGroup.finished,
+          GlobalAgentDashboardGroup.unknown => AgentFeedGroup.unknown,
         };
         final finished = group == AgentFeedGroup.finished;
         // The status may be ahead of the list by a moment.

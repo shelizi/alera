@@ -633,6 +633,7 @@ class _GlobalAgentDashboardPageState
     GlobalAgentDashboardGroup.working => const Color(0xFF63C7A4),
     GlobalAgentDashboardGroup.interrupted => const Color(0xFFA99BE5),
     GlobalAgentDashboardGroup.done => const Color(0xFF89A2B7),
+    GlobalAgentDashboardGroup.unknown => AleraTokens.foregroundMuted,
   };
 
   static IconData _groupIcon(GlobalAgentDashboardGroup group) =>
@@ -642,6 +643,7 @@ class _GlobalAgentDashboardPageState
         GlobalAgentDashboardGroup.working => Icons.bolt_outlined,
         GlobalAgentDashboardGroup.interrupted => Icons.pause_circle_outline,
         GlobalAgentDashboardGroup.done => Icons.check_circle_outline,
+        GlobalAgentDashboardGroup.unknown => Icons.help_outline,
       };
 
   Widget _statusColumn(GlobalAgentDashboardSection section, double width) {
