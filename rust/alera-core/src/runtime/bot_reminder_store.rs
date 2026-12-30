@@ -37,6 +37,9 @@ pub(super) const BOT_REMINDER_SCHEMA: &[&str] = &[
 pub enum BotReminderKind {
     Schedule,
     Todo,
+    /// Open todos plus idle Agents. A new row each time, so the dedupe key
+    /// changes; the once-only todo key must not be reused for this repeat.
+    IdleDispatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -211,6 +214,38 @@ impl RuntimeStore {
             "UPDATE botReminders SET state='consumed' WHERE kind='schedule' AND refId=? AND state='queued'",
         )
         .bind(schedule_id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Queued or sending. A later reminder waits until this one has left.
+    pub async fn has_inflight_bot_reminder(
+        &self,
+        kind: BotReminderKind,
+        ref_id: &str,
+    ) -> Result<bool> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM botReminders WHERE kind=? AND refId=? AND state IN ('queued','sending')",
+        )
+        .bind(to_column(kind)?)
+        .bind(ref_id)
+        .fetch_one(self.pool())
+        .await?;
+        Ok(count > 0)
+    }
+
+    /// Drops queued reminders of this kind. `ref_id` none clears every bot.
+    pub async fn consume_queued_bot_reminders(
+        &self,
+        kind: BotReminderKind,
+        ref_id: Option<&str>,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE botReminders SET state='consumed' WHERE kind=?1 AND state='queued' AND (?2 IS NULL OR refId=?2)",
+        )
+        .bind(to_column(kind)?)
+        .bind(ref_id)
         .execute(self.pool())
         .await?;
         Ok(())

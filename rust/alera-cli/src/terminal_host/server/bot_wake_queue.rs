@@ -109,6 +109,7 @@ impl ServerActor {
         let quota = self.process_quota_pauses(now).await;
         let thresholds = self.process_quota_thresholds(now).await;
         self.queue_ready_todo_reminders(now).await;
+        let idle = self.remind_idle_dispatch(now).await;
         let hooks = self.restore_missing_hooks(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
@@ -126,6 +127,7 @@ impl ServerActor {
             .chain(thresholds)
             .chain(hooks)
             .chain(warm)
+            .chain(idle)
             .min();
         let working = self.runtime_store.has_bot_work_under_way().await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
@@ -403,6 +405,10 @@ impl ServerActor {
                     .any(|item| item.id == reminder.ref_id && item.bot_id == bot.id),
                 BotReminderKind::Todo => self
                     .is_todo_reminder_current(&reminder.ref_id, &bot.id, &reminder.dedupe_key)
+                    .await
+                    .unwrap_or(false),
+                BotReminderKind::IdleDispatch => self
+                    .idle_dispatch_pending(&reminder.bot_id)
                     .await
                     .unwrap_or(false),
             };

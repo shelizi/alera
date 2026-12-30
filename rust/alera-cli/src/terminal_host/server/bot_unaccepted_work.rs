@@ -213,7 +213,7 @@ impl ServerActor {
 
     /// Whether the chat that would get the reminder does something, or waits
     /// for the user. One that is closed is free.
-    async fn bot_is_busy(&self, bot: &str, chat: &str) -> Result<bool> {
+    pub(super) async fn bot_is_busy(&self, bot: &str, chat: &str) -> Result<bool> {
         let all = self
             .bots()
             .await

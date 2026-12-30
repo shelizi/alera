@@ -659,6 +659,20 @@ impl RuntimeStore {
             .collect()
     }
 
+    /// Every assignment that names a terminal, including ones that already
+    /// ended. The newest row for a session is the one that decides whether
+    /// that Agent is idle; an older accepted row must not hide a later run.
+    pub async fn terminal_bot_assignments(&self) -> Result<Vec<BotAssignment>> {
+        sqlx::query(
+            "SELECT * FROM botAssignments WHERE sessionId IS NOT NULL ORDER BY updatedAt DESC,rowid DESC",
+        )
+        .fetch_all(self.pool())
+        .await?
+        .iter()
+        .map(assignment)
+        .collect()
+    }
+
     /// The newest changes first, of a project or of everything.
     pub async fn latest_bot_assignments(
         &self,
