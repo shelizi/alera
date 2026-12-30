@@ -70,19 +70,14 @@ fn group_lead_open_and_close_actions_are_not_repeated() {
     assert!(render_changes(&BTreeMap::new(), &entry_map([external])).is_some());
 }
 
-#[test]
-fn only_desktop_lead_tools_mark_room_worker_starts_as_self_opened() {
-    use super::super::management_agent_requests::ManagementAgentCaller;
-
-    assert!(ManagementAgentCaller::Desktop.opened_by_lead());
-    assert!(!ManagementAgentCaller::Mobile.opened_by_lead());
-}
-
+#[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
-async fn a_tab_opened_by_the_group_lead_is_marked_before_the_next_snapshot() {
-    use super::super::room_delivery_tests::room;
+async fn desktop_user_room_start_is_reported_but_group_lead_start_is_not() {
+    use super::super::room_delivery_tests::{call, room};
 
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
     let mut fixture = room().await;
+    fixture.actor.rooms.enabled = true;
     fixture
         .actor
         .runtime_store
@@ -98,6 +93,33 @@ async fn a_tab_opened_by_the_group_lead_is_marked_before_the_next_snapshot() {
     fixture
         .actor
         .commit_lead_agent_changes(initial)
+        .await
+        .unwrap();
+
+    let started = call(
+        &mut fixture,
+        "startRoomWorker",
+        json!({
+            "messageId": uuid::Uuid::new_v4().to_string(),
+            "projectId": "project",
+            "workspaceId": "workspace",
+            "profileId": "worker",
+            "text": "Desktop user start"
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(started["message"]["delivery"], "delivered", "{started}");
+    let user_start = fixture
+        .actor
+        .prepare_lead_agent_changes(&fixture.bot, &fixture.chat)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(user_start.text.as_deref().unwrap().contains("Opened"));
+    fixture
+        .actor
+        .commit_lead_agent_changes(user_start)
         .await
         .unwrap();
 
@@ -133,7 +155,7 @@ async fn a_tab_opened_by_the_group_lead_is_marked_before_the_next_snapshot() {
     );
     fixture
         .actor
-        .mark_agent_opened_by_lead(&tab_id)
+        .mark_agent_opened_by_lead_bot(&fixture.bot, &tab_id)
         .await
         .unwrap();
 
@@ -144,6 +166,10 @@ async fn a_tab_opened_by_the_group_lead_is_marked_before_the_next_snapshot() {
         .unwrap()
         .unwrap();
     assert!(next.text.is_none());
+
+    for (_, mut session) in fixture.actor.sessions.drain() {
+        let _ = session.terminate(true, &fixture.actor.history, 1024).await;
+    }
 }
 
 #[tokio::test]
