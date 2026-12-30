@@ -308,10 +308,9 @@ fn find_focus_step(
         }
         1 => {
             window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
-            for _ in 0..2 {
-                window.draw(cx).clear(cx);
-            }
             check(page.read(cx).find.is_none(), "Escape did not close chat search");
+        }
+        2 => {
             check(
                 page.read(cx).local[CHAT]
                     .draft
@@ -320,8 +319,13 @@ fn find_focus_step(
                     .is_focused(window),
                 "Escape did not return focus to the composer",
             );
+            window.dispatch_keystroke(gpui::Keystroke::parse("x").unwrap(), cx);
         }
         _ => {
+            check(
+                page.read(cx).local[CHAT].draft.read(cx).query() == "x",
+                "Typing after Escape did not reach the composer",
+            );
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-f").unwrap(), cx);
             check(
                 page.read(cx)
@@ -338,7 +342,7 @@ fn find_focus_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_bot_chat_find_returns_focus_to_composer() {
-    run_steps("chat-find-focus", 3, view("ready"), transcript(), find_focus_step);
+    run_steps("chat-find-focus", 4, view("ready"), transcript(), find_focus_step);
 }
 
 fn picker_step(

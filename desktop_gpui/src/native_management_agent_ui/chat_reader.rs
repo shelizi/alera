@@ -49,11 +49,8 @@ impl ChatReader {
     pub fn follow(&self, list: &ListState) {
         self.state.set(Reader::End);
         self.rested.set(false);
-        list.scroll_to(gpui::ListOffset {
-            item_ix: list.item_count(),
-            offset_in_item: px(0.),
-        });
         list.set_follow_mode(FollowMode::Tail);
+        list.scroll_to_end();
     }
 
     /// Stays with what is on screen. False when the end was not followed.

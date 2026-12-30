@@ -456,6 +456,7 @@ impl Render for NativeManagementPanel {
                 self.follow = false;
                 if let Some(local) = self.selected.as_deref().and_then(|id| self.local.get(id)) {
                     local.chat.seen.reader.follow(&local.history_list);
+                    window.request_animation_frame();
                 }
             }
             if self.tend_chat() {

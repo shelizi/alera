@@ -108,6 +108,11 @@ fn filter_button(id: &'static str, kind: UiIcon, label: String) -> Button {
 }
 
 impl NativeManagementPanel {
+    #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+    pub(super) fn room_search_input(&self) -> Option<&Entity<QuickOpenInput>> {
+        self.rooms.search.text.as_ref()
+    }
+
     pub(super) fn open_room_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.rooms.search.fuzzy_initialized {
             self.rooms.search.query.fuzzy = room_search_fuzzy_from_host(self.rooms.state.as_ref());
@@ -522,7 +527,7 @@ impl NativeManagementPanel {
             "" => div()
                 .child(files.collect::<Vec<_>>().join(", "))
                 .into_any_element(),
-            text if !message.search_matches.is_empty() => {
+            _ if !message.search_matches.is_empty() => {
                 let (text, ranges) =
                     room_search_runs(self.locale, &message.text, &message.search_matches);
                 let highlighted =

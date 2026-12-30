@@ -686,10 +686,7 @@ fn search_step(
                 "the words are not taken",
             );
             let selected = panel
-                .rooms
-                .search
-                .text
-                .as_ref()
+                .room_search_input()
                 .and_then(|text| text.read(cx).smoke_single_state())
                 .map(|input| input.read(cx).selected_range());
             check(
