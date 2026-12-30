@@ -191,7 +191,8 @@ async fn what_needs_the_user_or_failed_is_told_at_once() {
     let error = "API Error: Rate limit reached";
     say(&mut fixture, "StopFailure", error, json!({"error":"rate_limit"})).await;
     assert_eq!(item(&fixture).await.state, State::Stopped);
-    assert_eq!(wakes(&fixture).await, [BotWakeCause::Interrupted]);
+    // Rate-limit failures emit QuotaPaused instead of a duplicate Interrupted wake.
+    assert_eq!(wakes(&fixture).await, [BotWakeCause::QuotaPaused]);
     assert_eq!(item(&fixture).await.report.as_deref(), Some(error));
 
     // Also without anything in the background, and without an old report.
