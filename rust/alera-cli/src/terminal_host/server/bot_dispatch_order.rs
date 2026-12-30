@@ -186,8 +186,14 @@ impl ServerActor {
                 continue;
             };
             let effective_choice = WorkerChoice {
-                model: explicit_choice.model.clone().or_else(|| entry.model.clone()),
-                effort: explicit_choice.effort.clone().or_else(|| entry.effort.clone()),
+                model: explicit_choice
+                    .model
+                    .clone()
+                    .or_else(|| entry.model.clone()),
+                effort: explicit_choice
+                    .effort
+                    .clone()
+                    .or_else(|| entry.effort.clone()),
             };
             let Some(profile) = self
                 .resolve_order_profile(&saved_profiles, canonical, &effective_choice)

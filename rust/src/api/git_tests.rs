@@ -231,7 +231,9 @@ fn merge_commit_succeeds_after_accepting_current_for_all_conflicts() {
     let merge_message = resolved.merge_message.unwrap();
     let oid = git_commit(root.clone(), merge_message).unwrap();
     let opened = git2::Repository::open(repo.path()).unwrap();
-    let commit = opened.find_commit(git2::Oid::from_str(&oid).unwrap()).unwrap();
+    let commit = opened
+        .find_commit(git2::Oid::from_str(&oid).unwrap())
+        .unwrap();
     assert_eq!(commit.parent_count(), 2);
 
     let after = git_repository_state(root).unwrap();
@@ -245,7 +247,10 @@ fn git_pull_reports_conflict_when_merge_conflicts_remain() {
     let remote = tempfile::tempdir().unwrap();
     run_git(remote.path(), &["init", "--bare", "--initial-branch=main"]);
     let repo = init_repo();
-    run_git(repo.path(), &["remote", "add", "origin", &path_str(remote.path())]);
+    run_git(
+        repo.path(),
+        &["remote", "add", "origin", &path_str(remote.path())],
+    );
     run_git(repo.path(), &["push", "-u", "origin", "main"]);
 
     let peer = tempfile::tempdir().unwrap();
