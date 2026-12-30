@@ -14,6 +14,7 @@ impl ServerActor {
         session_instance_id: u64,
         interactive_shell: String,
         command: String,
+        peer_prompt: Option<String>,
     ) -> HostResult<()> {
         let inbox = self.inbox.clone();
         self.deferred_admission.schedule_delayed(
@@ -27,6 +28,7 @@ impl ServerActor {
                     session_instance_id,
                     interactive_shell,
                     command,
+                    peer_prompt,
                 });
             },
         )
@@ -38,7 +40,12 @@ impl ServerActor {
         session_instance_id: u64,
         interactive_shell: String,
         command: String,
+        peer_prompt: Option<String>,
     ) {
+        if let Some(prompt) = peer_prompt {
+            self.send_peer_command(session_id, session_instance_id, command, prompt);
+            return;
+        }
         let Some(session) = self.sessions.get_mut(&session_id) else {
             return;
         };

@@ -221,19 +221,19 @@ fn the_feed_joins_live_agents_with_finished_turns() {
         summary,
         [
             ("asks", AgentFeedGroup::NeedsYou, false),
+            ("works", AgentFeedGroup::Working, false),
             ("done", AgentFeedGroup::Finished, true),
             ("ended", AgentFeedGroup::Finished, false),
-            ("works", AgentFeedGroup::Working, false),
         ]
     );
     assert_eq!(rows[0].text, "Fix the build");
-    assert_eq!(rows[1].text, "The build works");
-    assert_eq!(rows[1].title, "Build");
-    assert!(rows[2].handle.is_none() && rows[2].assigned);
-    assert_eq!(rows[3].title, "codex");
-    assert!(rows[1].matches("alera build") && !rows[1].matches("alera phone"));
+    assert_eq!(rows[1].title, "codex");
+    assert_eq!(rows[2].text, "The build works");
+    assert_eq!(rows[2].title, "Build");
+    assert!(rows[3].handle.is_none() && rows[3].assigned);
+    assert!(rows[2].matches("alera build") && !rows[2].matches("alera phone"));
     assert_eq!(rows.iter().filter(|row| row.wants_attention()).count(), 2);
-    assert!(rows[0].clearable().is_none() && rows[1].clearable().is_some());
+    assert!(rows[0].clearable().is_none() && rows[2].clearable().is_some());
 }
 
 #[test]

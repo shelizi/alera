@@ -50,7 +50,8 @@ use transport_metrics::{Attempt, Disconnect, Metrics, Rejection};
 #[async_trait]
 pub(crate) trait RuntimeAuthorizer: Send + Sync {
     async fn authorize(&self, identity: &RuntimeIdentity) -> Result<Option<McpAccess>, ()>;
-    async fn authorize_mobile(&self, _identity: &PeerIdentity) -> Result<bool, ()> {
+    /// A phone or another Host that connects to a Host.
+    async fn authorize_client(&self, _identity: &PeerIdentity) -> Result<bool, ()> {
         Ok(false)
     }
     /// Full verified peer identity, including the signed lease ID.
@@ -66,8 +67,8 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
                 })
                 .await
             }
-            Role::Mobile => self
-                .authorize_mobile(identity)
+            Role::Mobile | Role::Host => self
+                .authorize_client(identity)
                 .await
                 .map(|allowed| allowed.then_some(McpAccess::Off)),
         }
@@ -77,6 +78,9 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
     async fn admit_lease(&self, _identity: &PeerIdentity, _policy: McpAccess) -> Result<bool, ()> {
         Ok(true)
     }
+    /// Best-effort update of the connected device's source IP and last
+    /// connection timestamp. Implementations must never log `client_ip`.
+    async fn record_connection(&self, _identity: &PeerIdentity, _client_ip: Option<&str>) {}
 }
 
 #[derive(Clone)]
@@ -234,9 +238,14 @@ fn upgrade_credential(headers: &HeaderMap) -> Option<(&str, bool)> {
 async fn upgrade(
     State(state): State<RelayState>,
     Path(runtime): Path<String>,
+    extensions: axum::http::Extensions,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    let client_ip = extensions
+        .get::<crate::private_admission::ClientIp>()
+        .and_then(|value| value.0)
+        .map(|ip| ip.to_string());
     let attempt = state.metrics.attempt();
     let Some((token, browser)) = upgrade_credential(&headers) else {
         attempt.reject(Rejection::Credential);
@@ -288,7 +297,17 @@ async fn upgrade(
         .max_write_buffer_size(FRAME_LIMIT + 4096)
         .on_upgrade(move |socket| async move {
             let _slot = slot;
-            serve(socket, state, identity, token, policy, negotiated, attempt).await;
+            serve(
+                socket,
+                state,
+                identity,
+                token,
+                policy,
+                negotiated,
+                attempt,
+                client_ip,
+            )
+            .await;
         })
 }
 
@@ -368,6 +387,7 @@ async fn serve(
     policy: McpAccess,
     negotiated: bool,
     attempt: Attempt,
+    client_ip: Option<String>,
 ) {
     match access(&state, &identity).await {
         Ok(current) if current == policy => {}
@@ -402,7 +422,7 @@ async fn serve(
         let peer = state.mobile.register(identity.clone(), negotiated)?;
         let mcp = match identity.role {
             Role::Runtime => Some(state.relay.register(&token, policy)?),
-            Role::Mobile => None,
+            Role::Mobile | Role::Host => None,
         };
         Ok::<_, RelayError>((peer, mcp))
     })();
@@ -415,6 +435,13 @@ async fn serve(
         }
     };
     let connection = attempt.admit(identity.role);
+    let _ = tokio::time::timeout(
+        POLICY_TIMEOUT,
+        state
+            .authorizer
+            .record_connection(&identity, client_ip.as_deref()),
+    )
+    .await;
     drop(token);
     let mut guard = peer.guard();
     let mut policy_tick =

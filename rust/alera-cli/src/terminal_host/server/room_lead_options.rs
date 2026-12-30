@@ -149,6 +149,7 @@ impl ServerActor {
         self.choose_lead_option(&chat, provider, &request.config_id, &request.value)
             .await?;
         self.notice_room(None);
+        self.manual_lead_choice(&chat).await.map_err(super::room_requests::stored)?;
         self.follow_lead_change();
         Ok(self.lead_options_view(&chat, provider, true).await)
     }

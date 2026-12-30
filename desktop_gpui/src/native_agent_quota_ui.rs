@@ -259,7 +259,7 @@ fn sidebar_agent_descriptor(provider: &str) -> Option<&'static alera_core::agent
     alera_core::agent_descriptor::agent_descriptor(&provider.trim().to_ascii_lowercase())
 }
 
-pub(super) fn sidebar_agent_display_name(provider: &str) -> &str {
+pub(crate) fn sidebar_agent_display_name(provider: &str) -> &str {
     if provider.trim().eq_ignore_ascii_case("terminal") || provider.trim().is_empty() {
         "Terminal"
     } else {
@@ -272,7 +272,7 @@ pub(super) fn sidebar_agent_display_name(provider: &str) -> &str {
 /// and title. Reserve the icon's entire slot so long summaries, nesting and
 /// narrow sidebars cannot shrink it away. Explicitly tint monochrome SVGs
 /// through Kit's Icon instead of inheriting the default SVG foreground.
-pub(super) fn sidebar_agent_identity_icon(provider: &str, selected: bool) -> gpui::AnyElement {
+pub(crate) fn sidebar_agent_identity_icon(provider: &str, selected: bool) -> gpui::AnyElement {
     let size = 14.0;
     let color = if selected { TEXT } else { MUTED };
     let normalized = provider.trim().to_ascii_lowercase();

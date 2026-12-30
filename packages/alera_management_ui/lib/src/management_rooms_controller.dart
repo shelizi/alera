@@ -152,6 +152,10 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Whether the Host can do it, such as `attachments`.
   bool offers(String feature) => _state?.features.contains(feature) ?? false;
 
+  /// The remembered fuzzy-search choice on a Host that supports it.
+  bool get fuzzySearch =>
+      offers('fuzzySearch') && (_state?.fuzzySearch ?? false);
+
   /// What the Agent of a Bot takes after a `/`.
   Future<List<ManagementCommand>> commands(String bot) async =>
       managementCommands(await client.roomCommands(bot));
@@ -328,20 +332,45 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   /// The caller explains a failure, because it still holds what was entered.
+  /// [workerLimit] is null when it stays as it is, and 0 for no limit.
+  /// [dispatchOrder] is null when it stays as it is.
   Future<bool> saveLead({
     required String instructions,
     required bool asksFirst,
+    int? workerLimit,
+    String? reportFormat,
+    List<ManagementDispatchOrderEntry>? dispatchOrder,
+    List<ManagementDispatchOrderEntry>? leadOrder,
   }) async {
     final lead = this.lead;
     final provider = lead?.provider;
     if (lead == null || provider == null) return false;
+    // The lead cannot change while it answers, but the limit, format, and order can.
+    final same =
+        lead.instructions == instructions && lead.asksFirst == asksFirst;
     try {
-      await client.saveRoomLead(
-        name: lead.name,
-        instructions: instructions,
-        provider: provider,
-        asksFirst: asksFirst,
-      );
+      if ((workerLimit == null &&
+              reportFormat == null &&
+              dispatchOrder == null &&
+              leadOrder == null) ||
+          !same) {
+        await client.saveRoomLead(
+          name: lead.name,
+          instructions: instructions,
+          provider: provider,
+          asksFirst: asksFirst,
+        );
+      }
+      if (workerLimit != null) {
+        await client.setBotWorkerLimit(workerLimit == 0 ? null : workerLimit);
+      }
+      if (reportFormat != null) {
+        await client.setBotReportFormat(reportFormat);
+      }
+      if (leadOrder != null) await client.setLeadOrder(leadOrder);
+      if (dispatchOrder != null) {
+        await client.setBotDispatchOrder(dispatchOrder);
+      }
     } catch (_) {
       return false;
     }
@@ -790,6 +819,19 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// The computer whose lead settings can be reviewed on this one.
   String? get settingsNews => _state?.settingsNews;
+
+  /// Null for an older Host, and 0 for no limit.
+  int? get workerLimit =>
+      offers('workerLimit') ? (_state?.workerLimit ?? 0) : null;
+  String? get reportFormat =>
+      offers('reportFormat') ? (_state?.reportFormat ?? 'outline') : null;
+
+  /// Null for an older Host.
+  List<ManagementDispatchOrderEntry>? get leadOrder =>
+      offers('leadOrder') ? (_state?.leadOrder ?? const []) : null;
+
+  List<ManagementDispatchOrderEntry>? get dispatchOrder =>
+      offers('dispatchOrder') ? (_state?.dispatchOrder ?? const []) : null;
 
   int? get wakesADay => offers('wakesADay') ? _state?.wakesADay : null;
   int? get remindMinutes => offers('reminder') ? _state?.remindMinutes : null;
@@ -1456,6 +1498,27 @@ class ManagementRoomsController extends ChangeNotifier {
     final diff = await client.roomChangeDiff(message, file.path);
     return managementChangeDetail(file, diff.patch, diff.truncated);
   }
+
+  /// Ordered todos owned by the lead Bot, separate from `live.plan`.
+  List<ManagementLeadTodo> get todos => _state?.todos ?? const [];
+
+  Future<bool> moveTodo(String id, int order) => _act(() async {
+    await client.saveLeadTodo(id: id, order: order);
+    refresh();
+  }, 'Could not update the todo list. Try again.');
+
+  Future<bool> toggleTodoStatus(ManagementLeadTodo todo) => _act(() async {
+    final next = todo.status == ManagementLeadTodoStatus.completed
+        ? ManagementLeadTodoStatus.pending
+        : ManagementLeadTodoStatus.completed;
+    await client.saveLeadTodo(id: todo.id, status: next);
+    refresh();
+  }, 'Could not update the todo list. Try again.');
+
+  Future<bool> deleteTodo(String id) => _act(() async {
+    await client.deleteLeadTodo(id);
+    refresh();
+  }, 'Could not update the todo list. Try again.');
 
   /// Ends what the Agent of a Bot is doing for the group chat.
   Future<bool> stopAnswer(String bot) async {

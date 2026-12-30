@@ -20,6 +20,7 @@ pub(super) struct RoomBoard {
     /// None until the Host has answered.
     pub items: Option<Vec<Assignment>>,
     pub failed: bool,
+    pub(super) type_filter: crate::native_global_agents_ui::activity_feed::SharedAgentTypeFilter,
     /// Whether there was room for columns when it was last drawn.
     wide: std::rc::Rc<std::cell::Cell<bool>>,
 }
@@ -103,10 +104,66 @@ impl NativeManagementPanel {
         };
         let mut columns: [Vec<gpui::Div>; 4] = Default::default();
         let shown = self.rooms.worktree.as_ref();
-        for item in items {
-            if shown.is_none_or(|worktree| *worktree == item.workspace_id) {
+        let scoped: Vec<&Assignment> = items
+            .iter()
+            .filter(|item| shown.is_none_or(|worktree| *worktree == item.workspace_id))
+            .collect();
+        let selected_types = board.type_filter.snapshot();
+        let type_options = alera_gpui_desktop::agent_type_filter::build_agent_type_filter_options(
+            scoped.iter().map(|item| item.agent_type.as_str()),
+            &selected_types,
+            |key| crate::native_global_agents_ui::activity_feed::filter_agent_label(self.locale, key),
+        );
+        let selected_labels: Vec<String> = type_options
+            .iter()
+            .filter(|option| option.selected)
+            .map(|option| option.label.clone())
+            .collect();
+        let mut matched = 0usize;
+        for item in scoped {
+            if board.type_filter.matches(&item.agent_type) {
+                matched += 1;
                 columns[item.state.column()].push(self.work_card(item, cx));
             }
+        }
+        let type_filter_active = !selected_types.is_empty();
+        let toggle_owner = cx.entity().downgrade();
+        let clear_owner = cx.entity().downgrade();
+        let type_bar = crate::native_global_agents_ui::activity_feed::agent_type_filter_bar(
+            "management-room-agent-filter",
+            &type_options,
+            self.locale,
+            move |key, cx| {
+                let _ = toggle_owner.update(cx, |panel, cx| {
+                    panel.rooms.board.type_filter.toggle(&key);
+                    cx.notify();
+                });
+            },
+            move |cx| {
+                let _ = clear_owner.update(cx, |panel, cx| {
+                    panel.rooms.board.type_filter.clear();
+                    cx.notify();
+                });
+            },
+        );
+        if matched == 0 && type_filter_active {
+            let clear_empty_owner = cx.entity().downgrade();
+            return shell
+                .children(type_bar.map(|bar| div().px_3().pb_1().child(bar)))
+                .child(
+                    crate::native_global_agents_ui::activity_feed::filtered_agent_types_empty(
+                        "management-room-agent-filter-empty-clear",
+                        &selected_labels,
+                        self.locale,
+                        move |cx| {
+                            let _ = clear_empty_owner.update(cx, |panel, cx| {
+                                panel.rooms.board.type_filter.clear();
+                                cx.notify();
+                            });
+                        },
+                    ),
+                )
+                .into_any_element();
         }
         let title = |index: usize, count: usize| {
             div()
@@ -127,6 +184,13 @@ impl NativeManagementPanel {
         let columns = columns.into_iter().enumerate();
         let body = if board.wide.get() {
             let columns = columns.map(|(index, cards)| {
+                let empty_hint = (cards.is_empty() && type_filter_active).then(|| {
+                    div()
+                        .py_1()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(self.t("No matching items"))
+                });
                 div()
                     .flex_1()
                     .min_w_0()
@@ -144,6 +208,7 @@ impl NativeManagementPanel {
                             .flex()
                             .flex_col()
                             .gap_2()
+                            .children(empty_hint)
                             .children(cards),
                     )
             });
@@ -157,7 +222,20 @@ impl NativeManagementPanel {
         } else {
             let sections = columns.map(|(index, cards)| {
                 let head = title(index, cards.len());
-                div().flex().flex_col().gap_2().child(head).children(cards)
+                let empty_hint = (cards.is_empty() && type_filter_active).then(|| {
+                    div()
+                        .py_1()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(self.t("No matching items"))
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(head)
+                    .children(empty_hint)
+                    .children(cards)
             });
             div()
                 .id("management-room-board-sections")
@@ -183,6 +261,7 @@ impl NativeManagementPanel {
         );
         shell
             .child(measure.absolute().inset_0())
+            .children(type_bar.map(|bar| div().px_3().pb_1().child(bar)))
             .child(body)
             .into_any_element()
     }

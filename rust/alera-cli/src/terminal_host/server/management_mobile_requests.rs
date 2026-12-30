@@ -27,21 +27,47 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
         ),
         "saveBotSchedule" => (
-            &["id", "botId", "name", "prompt", "schedule", "enabled"],
+            &[
+                "id",
+                "botId",
+                "name",
+                "prompt",
+                "schedule",
+                "enabled",
+                "deliverToGroupChat",
+                "countdownSeconds",
+            ],
             false,
             false,
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
+        "leadTodos" => (&["botId"], false, false),
+        "saveLeadTodo" => (
+            &[
+                "botId",
+                "id",
+                "content",
+                "status",
+                "order",
+                "assignmentId",
+                "waitForAssignmentId",
+            ],
+            false,
+            false,
+        ),
+        "deleteLeadTodo" => (&["botId", "id"], false, false),
         "rooms" => (&["have"], false, false),
+        "roomNotices" => (&["after", "only"], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
         "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
-            &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
+            &["text", "author", "projectId", "from", "until", "beforeSequence", "fuzzy", "searchSnapshot", "searchOffset", "limit"],
             false,
             false,
         ),
+        "setRoomSearchFuzzy" => (&["enabled"], false, false),
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomReview" => (
@@ -88,7 +114,9 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomUndo" => (&["enabled"], false, false),
-        "setBotWakesADay" => (&["limit"], false, false),
+        "setBotWakesADay" | "setBotWorkerLimit" => (&["limit"], false, false),
+        "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
+        "setBotReportFormat" => (&["format"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
@@ -243,17 +271,17 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
+        | "bots" | "leadTodos" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
-        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
+        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "saveLeadTodo" | "deleteLeadTodo" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "answerRoomQuestion" | "dismissRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
         | "followRoomAgent" | "unfollowRoomAgent" | "askLeadToCheck"
         | "startRoomWorker" | "roomAgentModels" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setRoomSearchFuzzy" | "setBotWakesADay" | "setBotWorkerLimit" | "setBotDispatchOrder" | "setBotReportFormat" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }
@@ -431,6 +459,9 @@ impl ServerActor {
                 "providers":providers}),
             );
         }
+        if method == "roomNotices" {
+            return self.room_notices_for(client_id, payload).await;
+        }
         if method == "createSession"
             && payload["mcpEnabled"] == true
             && !stored.preferences.mcp_enabled
@@ -574,6 +605,7 @@ mod tests {
                 permission: MobileDevicePermission::FullControl,
                 paired_at: chrono::Utc::now(),
                 last_seen_at: None,
+                last_ip: None,
                 revoked_at: None,
             })
             .await
@@ -904,6 +936,7 @@ mod tests {
                 permission: MobileDevicePermission::FullControl,
                 paired_at: chrono::Utc::now(),
                 last_seen_at: None,
+                last_ip: None,
                 revoked_at: None,
             })
             .await

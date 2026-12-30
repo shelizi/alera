@@ -4,14 +4,18 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_check_settings.dart';
+import 'management_dispatch_order_editor.dart';
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
 const managementLeadInstructions =
-    "Answer short questions yourself. Do only quick work yourself and give everything long, also long tests, to an Agent. For work on a project, make a short plan, hand each part to an Agent that suits it and check what comes back. Use any suitable Agent that is already open. Otherwise start a new one, Claude if none is named. When you pass a message on, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know.";
+    "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Before a large task, check alera.list_agent_quotas and skip an Agent that is nearly out.";
 
 /// The Host counts UTF-16 units and refuses more.
 const _maxInstructions = 500;
+
+/// What the Host accepts. 0 is no limit.
+const managementWorkerLimits = [2, 4, 6, 8, 0];
 
 ManagementLeadDefaults managementLeadDefaults(BuildContext context) => (
   name: managementText(context, 'Lead'),
@@ -51,14 +55,78 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
     text: _original?.instructions,
   );
   late bool _asksFirst = _original?.asksFirst ?? false;
+  late final int? _knownLimit = widget.rooms.workerLimit;
+  late int? _limit = _knownLimit;
+  late final String? _knownReportFormat = widget.rooms.reportFormat;
+  late String? _reportFormat = _knownReportFormat;
+  late final List<ManagementDispatchOrderEntry>? _knownOrder =
+      widget.rooms.dispatchOrder;
+  late final List<ManagementDispatchOrderRowDraft> _orderRows = [
+    for (final entry in _knownOrder ?? const <ManagementDispatchOrderEntry>[])
+      ManagementDispatchOrderRowDraft(
+        agent: entry.agent,
+        model: entry.model,
+        effort: entry.effort,
+      ),
+  ];
+
+  late final List<ManagementDispatchOrderEntry>? _knownLeadOrder =
+      widget.rooms.leadOrder;
+  late final List<ManagementDispatchOrderRowDraft> _leadRows = [
+    for (final entry
+        in _knownLeadOrder ?? const <ManagementDispatchOrderEntry>[])
+      ManagementDispatchOrderRowDraft(
+        agent: entry.agent,
+        model: entry.model,
+        effort: entry.effort,
+      ),
+  ];
 
   bool _saving = false;
   bool _failed = false;
+  bool _invalidOrder = false;
 
   @override
   void dispose() {
     _instructions.dispose();
+    for (final row in [..._orderRows, ..._leadRows]) {
+      row.dispose();
+    }
     super.dispose();
+  }
+
+  void _addOrderRow(List<ManagementDispatchOrderRowDraft> rows, bool lead) {
+    final agents = lead ? managementLeadAgents : managementDispatchOrderAgents;
+    final used = {for (final row in rows) row.agent};
+    final agent = agents
+        .firstWhere(
+          (item) => !used.contains(item.id),
+          orElse: () => agents.first,
+        )
+        .id;
+    setState(() {
+      rows.add(ManagementDispatchOrderRowDraft(agent: agent));
+      _invalidOrder = false;
+    });
+  }
+
+  void _moveOrderRow(
+    List<ManagementDispatchOrderRowDraft> rows,
+    int from,
+    int to,
+  ) {
+    setState(() {
+      final item = rows.removeAt(from);
+      rows.insert(to, item);
+      _invalidOrder = false;
+    });
+  }
+
+  void _removeOrderRow(List<ManagementDispatchOrderRowDraft> rows, int index) {
+    setState(() {
+      rows.removeAt(index).dispose();
+      _invalidOrder = false;
+    });
   }
 
   void _close() {
@@ -67,13 +135,42 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   }
 
   Future<void> _save() async {
+    List<ManagementDispatchOrderEntry>? orderUpdate;
+    if (_knownOrder case final known?) {
+      final next = [for (final row in _orderRows) row.toEntry()];
+      if (!validLocalDispatchOrder(next)) {
+        setState(() {
+          _invalidOrder = true;
+          _failed = false;
+        });
+        return;
+      }
+      if (!sameDispatchOrder(next, known)) orderUpdate = next;
+    }
+    List<ManagementDispatchOrderEntry>? leadUpdate;
+    if (_knownLeadOrder case final known?) {
+      final next = [for (final row in _leadRows) row.toEntry()];
+      if (!validLocalDispatchOrder(next)) {
+        setState(() {
+          _invalidOrder = true;
+          _failed = false;
+        });
+        return;
+      }
+      if (!sameDispatchOrder(next, known)) leadUpdate = next;
+    }
     setState(() {
       _saving = true;
       _failed = false;
+      _invalidOrder = false;
     });
     final saved = await widget.rooms.saveLead(
       instructions: _instructions.text.trim(),
       asksFirst: _asksFirst,
+      workerLimit: _limit == _knownLimit ? null : _limit,
+      reportFormat: _reportFormat == _knownReportFormat ? null : _reportFormat,
+      dispatchOrder: orderUpdate,
+      leadOrder: leadUpdate,
     );
     if (!mounted) return;
     if (saved) return _close();
@@ -147,6 +244,85 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   ? null
                   : (value) => setState(() => _asksFirst = value),
             ),
+            if (_knownLimit != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const ManagementText('Workers at the Same Time'),
+                subtitle: const ManagementText(
+                  'How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.',
+                ),
+                trailing: DropdownButton<int>(
+                  key: const Key('management-worker-limit'),
+                  value: _limit,
+                  items: [
+                    for (final limit in managementWorkerLimits)
+                      DropdownMenuItem(
+                        value: limit,
+                        child: limit == 0
+                            ? const ManagementText('No Limit')
+                            : Text('$limit'),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _limit = value),
+                ),
+              ),
+            if (_knownReportFormat != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const ManagementText('Agent Report Format'),
+                subtitle: const ManagementText(
+                  'Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.',
+                ),
+                trailing: DropdownButton<String>(
+                  key: const Key('management-report-format'),
+                  value: _reportFormat,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'outline',
+                      child: ManagementText('Outline'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'full',
+                      child: ManagementText('Full'),
+                    ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _reportFormat = value),
+                ),
+              ),
+            if (_knownLeadOrder != null)
+              ManagementDispatchOrderEditor(
+                lead: true,
+                rows: _leadRows,
+                enabled: !_saving,
+                onAdd: () => _addOrderRow(_leadRows, true),
+                onMoveUp: (index) => _moveOrderRow(_leadRows, index, index - 1),
+                onMoveDown: (index) =>
+                    _moveOrderRow(_leadRows, index, index + 1),
+                onRemove: (index) => _removeOrderRow(_leadRows, index),
+                onAgentChanged: (index, agent) => setState(() {
+                  _leadRows[index].agent = agent;
+                  _invalidOrder = false;
+                }),
+              ),
+            if (_knownOrder != null)
+              ManagementDispatchOrderEditor(
+                rows: _orderRows,
+                enabled: !_saving,
+                onAdd: () => _addOrderRow(_orderRows, false),
+                onMoveUp: (index) =>
+                    _moveOrderRow(_orderRows, index, index - 1),
+                onMoveDown: (index) =>
+                    _moveOrderRow(_orderRows, index, index + 1),
+                onRemove: (index) => _removeOrderRow(_orderRows, index),
+                onAgentChanged: (index, agent) => setState(() {
+                  _orderRows[index].agent = agent;
+                  _invalidOrder = false;
+                }),
+              ),
             if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -158,6 +334,12 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   icon: const Icon(Icons.autorenew, size: 16),
                   label: const ManagementText('Automatic Checks'),
                 ),
+              ),
+            if (_invalidOrder)
+              ManagementText(
+                'Duplicate entries or invalid model/effort values cannot be saved.',
+                key: const Key('management-dispatch-order-error'),
+                style: TextStyle(color: theme.colorScheme.error),
               ),
             if (_failed)
               ManagementText(

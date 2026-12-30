@@ -3,9 +3,12 @@
 //! together and finished work can never be left without a notice.
 use super::{
     bot_assignment_models::*,
+    bot_assignment_report_store::{delete_orphan_reports, delete_reports_for_bot, save_report},
     bot_followed_store::FOLLOWED_AGENT,
     bot_lead_work_store::WorkChain,
+    bot_quota_pause_store::has_open_quota_pause,
     bot_requirement_store::add_requirement,
+    bot_worker_limit_store::worker_limit,
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
@@ -16,7 +19,6 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 
-pub const MAX_ACTIVE_BOT_ASSIGNMENTS: usize = 2;
 pub const MAX_BOT_FAILURES_IN_A_ROW: i64 = 3;
 /// Reasons an app or a Bot can tell apart without reading the sentence.
 pub const BOT_ASSIGNMENT_LIMIT: &str = "bot_assignment_limit_reached";
@@ -253,7 +255,7 @@ pub(super) async fn refuse_dispatch(
     .bind(bot)
     .fetch_one(&mut *connection)
     .await?;
-    if active >= MAX_ACTIVE_BOT_ASSIGNMENTS as i64 {
+    if worker_limit(connection).await?.is_some_and(|limit| active >= limit) {
         bail!(BOT_ASSIGNMENT_LIMIT);
     }
     refuse_busy_worktree(connection, workspace).await
@@ -303,7 +305,7 @@ pub(super) async fn insert(
 /// Work that holds a slot, or whose wake has not been sent, always stays.
 async fn prune(connection: &mut SqliteConnection, bot: &str, now: DateTime<Utc>) -> Result<()> {
     let removable = format!(
-        "botId=? AND state NOT IN {ACTIVE} AND id NOT IN (SELECT assignmentId FROM botWakes WHERE state IN ('queued','sending'))"
+        "botId=? AND state NOT IN {ACTIVE} AND id NOT IN (SELECT assignmentId FROM botWakes WHERE state IN ('queued','sending')) AND id NOT IN (SELECT assignmentId FROM botQuotaPauses WHERE resumedAt IS NULL)"
     );
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM botAssignments WHERE {removable} AND updatedAt<?"
@@ -324,9 +326,10 @@ async fn prune(connection: &mut SqliteConnection, bot: &str, now: DateTime<Utc>)
         )))
         .bind(bot)
         .bind(surplus)
-        .execute(connection)
+        .execute(&mut *connection)
         .await?;
     }
+    delete_orphan_reports(connection).await?;
     Ok(())
 }
 
@@ -337,8 +340,11 @@ pub(super) async fn forget_bots(
 ) -> Result<()> {
     for bot in bots {
         forget_bot(connection, bot).await?;
+        delete_reports_for_bot(connection, bot).await?;
         for statement in [
             "DELETE FROM botWakes WHERE botId=?",
+            "DELETE FROM botReminders WHERE botId=?",
+            "DELETE FROM leadTodos WHERE botId=?",
             "DELETE FROM botAssignments WHERE botId=?",
             "DELETE FROM botDispatchState WHERE botId=?",
             "DELETE FROM syncedBots WHERE botId=?",
@@ -391,7 +397,8 @@ pub(super) async fn advance(
             item.session_instance = Some(session_instance);
         }
         BotAssignmentEvent::Reported { report } => {
-            let (text, truncated) = excerpt(report.as_deref().unwrap_or_default());
+            let raw_report = report.as_deref().unwrap_or_default();
+            let (text, truncated) = excerpt(raw_report);
             // What was held back may be shortened already.
             let held = item.report_truncated && item.report.as_ref() == Some(&text);
             let truncated = truncated || held;
@@ -399,6 +406,9 @@ pub(super) async fn advance(
             item.report_truncated = truncated;
             item.reported_at = Some(now);
             item.turn_sequence += 1;
+            if !held {
+                save_report(connection, id, item.turn_sequence, raw_report, now).await?;
+            }
         }
         BotAssignmentEvent::Accepted { by, evidence } => {
             let evidence = evidence.trim();
@@ -449,7 +459,11 @@ pub(super) async fn advance(
     if let Some(cause) = BotWakeCause::after(next).filter(|_| item.bot_id != USER_ASSIGNMENTS) {
         enqueue(connection, &item, cause, now).await?;
     }
-    if next == State::Stopped && untold && item.bot_id != USER_ASSIGNMENTS {
+    if next == State::Stopped
+        && untold
+        && item.bot_id != USER_ASSIGNMENTS
+        && !has_open_quota_pause(&mut *connection, id).await?
+    {
         enqueue_interrupted(connection, &item, now).await?;
     }
     post_assignment_event(connection, &item, before, now).await?;
@@ -501,10 +515,24 @@ impl RuntimeStore {
         message: NewRoomMessage,
         now: DateTime<Utc>,
     ) -> Result<Option<BotAssignment>> {
+        self.create_scoped_assignment(new, message, now, None).await
+    }
+
+    pub async fn create_scoped_assignment(
+        &self,
+        new: NewBotAssignment,
+        message: NewRoomMessage,
+        now: DateTime<Utc>,
+        peer: Option<(&str, &str, &str)>,
+    ) -> Result<Option<BotAssignment>> {
         if new.bot_id != USER_ASSIGNMENTS {
             bail!("The assignment belongs to a Bot");
         }
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        if let Some((source, command, body)) = peer {
+            sqlx::query("INSERT INTO peerCommands(source,command,body,assignment,day) VALUES(?,?,?,?,date('now'))")
+            .bind(source).bind(command).bind(body).bind(&new.id).execute(&mut *tx).await?;
+        }
         if !post_start(&mut tx, &message, now).await? {
             return Ok(None);
         }

@@ -234,6 +234,30 @@ mod tests {
             "Connected at",
             "Last seen",
             "Unknown",
+            "Added",
+            "Last connected",
+        ] {
+            assert_eq!(tr(UiLocale::English, source), source);
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
+            }
+        }
+        assert_eq!(tr(UiLocale::English, "IP"), "IP");
+        assert_eq!(tr(UiLocale::TraditionalChinese, "IP"), "IP");
+        assert_eq!(tr(UiLocale::SimplifiedChinese, "IP"), "IP");
+        assert_eq!(tr(UiLocale::Japanese, "IP"), "IP");
+    }
+
+    #[test]
+    fn agent_type_filter_controls_translate() {
+        for source in [
+            "Clear Filter",
+            "No matching items",
+            "No Agents match the selected types",
         ] {
             assert_eq!(tr(UiLocale::English, source), source);
             for locale in [

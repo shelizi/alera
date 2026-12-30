@@ -60,6 +60,9 @@ extension ManagementRoomToolRequests on ManagementAgentClient {
     DateTime? from,
     DateTime? until,
     int? before,
+    bool fuzzy = false,
+    int? searchSnapshot,
+    int? searchOffset,
   }) async => ManagementRoomPage.fromJson(
     await request('searchRoomMessages', {
       if (text.isNotEmpty) 'text': text,
@@ -73,8 +76,14 @@ extension ManagementRoomToolRequests on ManagementAgentClient {
       'from': ?from?.toUtc().toIso8601String(),
       'until': ?until?.toUtc().toIso8601String(),
       'beforeSequence': ?before,
+      if (fuzzy) 'fuzzy': true,
+      if (fuzzy) 'searchSnapshot': ?searchSnapshot,
+      if (fuzzy) 'searchOffset': ?searchOffset,
     }),
   );
+
+  Future<void> setRoomSearchFuzzy(bool enabled) =>
+      request('setRoomSearchFuzzy', {'enabled': enabled});
 
   Future<void> pinRoomMessage(String messageId, {required bool pinned}) =>
       request('pinRoomMessage', {'messageId': messageId, 'pinned': pinned});

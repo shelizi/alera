@@ -219,12 +219,11 @@ fn hook_relay_hands_on_an_answer_only_to_claude_code() {
             let mut body = [0; 2];
             reader.read_exact(&mut body).unwrap();
             let body = if code == 200 { answer } else { "" };
-            write!(
-                reader.get_mut(),
+            let response = format!(
                 "HTTP/1.1 {code} Result\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
-            )
-            .unwrap();
+            );
+            reader.get_mut().write_all(response.as_bytes()).unwrap();
         });
         assert_eq!(
             request.deliver(b"{}"),

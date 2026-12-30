@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use std::time::Duration;
 
 /// Many approvals are answered within seconds, and each notice costs a turn.
-const ASK_AFTER: Duration = Duration::from_secs(60);
+pub(super) const ASK_AFTER: Duration = Duration::from_secs(60);
 /// Claude Code tells itself in a prompt when background work is done. What it
 /// does then is new work only when it takes longer than a closing remark.
 const REMARK: chrono::Duration = chrono::Duration::minutes(2);
@@ -83,6 +83,11 @@ impl ServerActor {
             return self.follow_accepted_work(&item, &status, now).await;
         }
         let under_way = matches!(item.state, State::Running | State::NeedsInput);
+        // Work beside the followed Agent can update its activity, but it is not
+        // the beginning or end of the parent conversation's turn.
+        if status.beside && !under_way {
+            return Ok(());
+        }
         match (&status.questions, status.state) {
             (Some(items), AgentPresenceState::Waiting | AgentPresenceState::Blocked)
                 if under_way =>
@@ -103,6 +108,27 @@ impl ServerActor {
         {
             store.release_bot_report(&item.id).await?;
         }
+        if status.state == AgentPresenceState::Working && !status.beside {
+            if store.clear_bot_quota_pause(&item.id).await? {
+                store.set_bot_assignment_last_error(&item.id, None).await?;
+            }
+        }
+        if status.state == AgentPresenceState::Done && under_way && status.failed {
+            store
+                .note_failed_turn(&item.id, status.report.as_deref())
+                .await?;
+        }
+        if status.state == AgentPresenceState::Done
+            && under_way
+            && (!status.interrupted || status.failed || self.session_has_quota_menu(status.session))
+        {
+            if self
+                .detect_and_record_quota_pause(&item, status.report.as_deref(), now)
+                .await?
+            {
+                return Ok(());
+            }
+        }
         if status.state == AgentPresenceState::Done && under_way && !status.interrupted {
             // The same end can be told again.
             if item.background_until.is_some() && !status.was_busy && !status.background.is_empty() {
@@ -113,11 +139,6 @@ impl ServerActor {
             {
                 return Ok(());
             }
-        }
-        if status.state == AgentPresenceState::Done && under_way && status.failed {
-            store
-                .note_failed_turn(&item.id, status.report.as_deref())
-                .await?;
         }
         let event = match status.state {
             AgentPresenceState::Working if item.state == State::Running => {
@@ -133,7 +154,7 @@ impl ServerActor {
                 }
                 return Ok(());
             }
-            AgentPresenceState::Done if !under_way => return Ok(()),
+            AgentPresenceState::Done if !under_way || status.beside => return Ok(()),
             AgentPresenceState::Done if status.interrupted => BotAssignmentEvent::Stopped,
             AgentPresenceState::Done if status.was_busy || status.report.is_some() => {
                 BotAssignmentEvent::Reported {
@@ -186,6 +207,9 @@ impl ServerActor {
         status: &WorkerStatus<'_>,
         now: DateTime<Utc>,
     ) -> Result<()> {
+        if status.beside {
+            return Ok(());
+        }
         let seen = self.agent_presence.get(status.session);
         // Before the end of a turn it is still known what began it.
         let asked = match (status.prompt, seen) {
@@ -198,9 +222,9 @@ impl ServerActor {
                 || seen.is_some_and(|seen| now - seen.state_started_at < REMARK));
         let asked = asked.filter(|asked| !is_background_notice(asked));
         if status.state == AgentPresenceState::Working {
-            // A subagent may still say something after its Agent has ended.
-            let begins = status.began || status.prompt.is_some() || asked.is_none();
-            if status.beside || !begins {
+            // Subagent hooks and short background-work remarks do not start new work;
+            // any other Working status on accepted work shows up right away.
+            if status.beside {
                 return Ok(());
             }
             if remark {
@@ -216,6 +240,7 @@ impl ServerActor {
             if let Some(next) = next {
                 self.remember_work_start(&next).await;
                 self.notice_bot_work(&next.bot_id);
+                self.notice_room(Some(&next.project_id));
             }
             return Ok(());
         }
@@ -304,8 +329,46 @@ impl ServerActor {
         }
     }
 
+    /// Marks queued/sending messages to this Terminal's worker as undelivered
+    /// and notifies its Bot. Skipped during Host shutdown so the queue survives
+    /// restarts.
+    pub(super) async fn fail_unsent_worker_messages(
+        &self,
+        session: &str,
+        queued_reason: &str,
+        sending_reason: &str,
+    ) {
+        if self.disposed {
+            return;
+        }
+        let result: Result<()> = async {
+            let Some(item) = self.bot_worker(session).await? else {
+                return Ok(());
+            };
+            let count = self
+                .runtime_store
+                .fail_unsent_assignment_messages(&item.id, queued_reason, sending_reason, Utc::now())
+                .await?;
+            if count > 0 {
+                self.notice_room(item.project());
+                self.notice_bot_work(&item.bot_id);
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!("unsent messages for a closed worker were not recorded: {error}");
+        }
+    }
+
     /// Call while the Terminal is still known, before it is removed.
     pub(super) async fn lose_bot_worker(&self, session: &str, reason: &str) {
+        self.fail_unsent_worker_messages(
+            session,
+            "Not sent: the Terminal closed before it could be delivered.",
+            "The Terminal closed while it was sent.",
+        )
+        .await;
         self.notice_room_agents();
         let result: Result<()> = async {
             let Some(item) = self.bot_worker(session).await? else {

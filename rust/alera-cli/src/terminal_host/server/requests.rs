@@ -1606,6 +1606,36 @@ impl ServerActor {
                 self.require_request_allowed(client_id, request_type)?;
                 self.read_agent_context_checkpoint(payload).await
             }
+            "terminalModel.get" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.handle_terminal_model_get(payload, false).await
+            }
+            "terminalModel.switch" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.handle_terminal_model_switch(payload, false).await
+            }
+            "terminalModel.cancel" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.handle_terminal_model_cancel(payload, false).await
+            }
+            "mobile.terminalModel.get" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.handle_terminal_model_get(payload, true).await
+            }
+            "mobile.terminalModel.switch" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.handle_terminal_model_switch(payload, true).await
+            }
+            "mobile.terminalModel.cancel" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.handle_terminal_model_cancel(payload, true).await
+            }
             "agentContext.summarize" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;

@@ -130,6 +130,15 @@ struct SavedGitFavorites {
     branches: Vec<String>,
 }
 
+const MAX_AGENT_TYPE_FILTER_ENTRIES: usize = 64;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedAgentTypeFilter {
+    version: u32,
+    types: Vec<String>,
+}
+
 fn validate_git_favorites(branches: &[String]) -> io::Result<()> {
     if branches.len() > MAX_GIT_FAVORITES
         || branches.iter().any(|name| {
@@ -255,6 +264,62 @@ impl PreviewSessionStore {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         self.state_dir
             .join(name.replacen("workspace-", "git-favorites-", 1))
+    }
+
+    fn agent_type_filter_path(&self) -> PathBuf {
+        self.state_dir.join("agent-type-filter.json")
+    }
+
+    pub fn load_agent_type_filter(&self) -> io::Result<Vec<String>> {
+        let Some(saved) =
+            self.read_json::<SavedAgentTypeFilter>(&self.agent_type_filter_path())?
+        else {
+            return Ok(Vec::new());
+        };
+        if saved.version != VERSION || saved.types.len() > MAX_AGENT_TYPE_FILTER_ENTRIES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid agent type filter state",
+            ));
+        }
+        let mut types = Vec::with_capacity(saved.types.len());
+        for value in saved.types {
+            let trimmed = value.trim().to_ascii_lowercase();
+            if trimmed.is_empty() || trimmed.len() > 64 || trimmed.chars().any(char::is_control) {
+                continue;
+            }
+            if !types.contains(&trimmed) {
+                types.push(trimmed);
+            }
+        }
+        types.sort();
+        Ok(types)
+    }
+
+    pub fn save_agent_type_filter(&self, types: &[String]) -> io::Result<()> {
+        if types.len() > MAX_AGENT_TYPE_FILTER_ENTRIES
+            || types.iter().any(|value| {
+                value.trim().is_empty() || value.len() > 64 || value.chars().any(char::is_control)
+            })
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid agent type filter entry",
+            ));
+        }
+        let mut normalized: Vec<String> = types
+            .iter()
+            .map(|value| value.trim().to_ascii_lowercase())
+            .collect();
+        normalized.sort();
+        normalized.dedup();
+        self.write_json(
+            &self.agent_type_filter_path(),
+            &SavedAgentTypeFilter {
+                version: VERSION,
+                types: normalized,
+            },
+        )
     }
 
     fn explorer_expansion_path(&self, root: &Path) -> PathBuf {
@@ -1392,6 +1457,33 @@ mod tests {
             path.exists(),
             "Corrupt favorite state must never be silently replaced"
         );
+    }
+
+    #[test]
+    fn agent_type_filter_roundtrips_and_normalizes() {
+        let state = tempfile::tempdir().unwrap();
+        let store = PreviewSessionStore::new(state.path());
+        assert!(store.load_agent_type_filter().unwrap().is_empty());
+
+        store
+            .save_agent_type_filter(&[
+                " Claude ".into(),
+                "agy".into(),
+                "claude".into(),
+                "unknown".into(),
+            ])
+            .unwrap();
+        let reopened = PreviewSessionStore::new(state.path());
+        assert_eq!(
+            reopened.load_agent_type_filter().unwrap(),
+            vec!["agy".to_owned(), "claude".to_owned(), "unknown".to_owned()]
+        );
+
+        assert!(store.save_agent_type_filter(&["bad\nkey".into()]).is_err());
+        assert!(store.save_agent_type_filter(&["   ".into()]).is_err());
+
+        store.save_agent_type_filter(&[]).unwrap();
+        assert!(reopened.load_agent_type_filter().unwrap().is_empty());
     }
 
     #[test]

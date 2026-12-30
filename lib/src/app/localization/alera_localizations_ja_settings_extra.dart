@@ -629,4 +629,7 @@ const Map<String, String> _japaneseSettingsExtra = <String, String>{
   'Later': '後で',
   'Online': 'オンライン',
   'Approved': '承認済み',
+  'IP': 'IP',
+  'Added': '追加日時',
+  'Last connected': '最終接続',
 };

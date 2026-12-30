@@ -27,9 +27,14 @@ const GONE: &str = "The worker is no longer there.";
 const NEVER_STARTED: &str = "This Agent did not start, so there is no conversation to go on with.";
 const ARCHIVED: &str = "The worktree of this Agent is archived.";
 const MOVED: &str = "The Terminal of this Agent was moved to another worktree.";
-const ASKS: &str = "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.";
-const CHANGING: &str = "The worktree is being changed.";
+pub(super) const ASKS: &str = "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.";
+pub(super) const CHANGING: &str = "The worktree is being changed.";
 const NOT_READY: &str = "The Terminal of this Agent is open, but the Agent has not said yet that it takes a message. It may ask something there first, or report only after its first prompt. Nothing was sent.";
+
+pub(super) fn is_temporary_bring_back_error(error: &HostError) -> bool {
+    let reason = error.to_string();
+    matches!(reason.as_str(), STARTING | CHANGING | ASKS)
+}
 
 pub(super) fn can_open_in_background(tab: &WorkspaceTabRecord) -> bool {
     spawns_on_create(tab) && goes_on(tab)

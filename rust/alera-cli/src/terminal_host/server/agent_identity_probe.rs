@@ -24,6 +24,7 @@ const WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(super) struct AgentIdentityProbe {
+    pub(super) peer_starts: std::collections::HashMap<(String, u64), super::peer_startup::Pending>,
     last_request: Option<Instant>,
     last_sweep: Option<Instant>,
     watch_until: Option<Instant>,
@@ -123,6 +124,12 @@ impl ServerActor {
             else {
                 continue;
             };
+            if session.agent_identity.detected.is_some() && session.agent_identity.detected != item.agent {
+                if session.agent_identity.first_message_sent && session.agent_identity.first_message_start.is_some() {
+                    self.agent_presence.revoke_management_input(&item.session_id);
+                }
+                session.agent_identity.first_message_start = None;
+            }
             changed |= session.agent_identity.detected != item.agent;
             session.agent_identity.detected = item.agent;
         }

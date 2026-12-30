@@ -5,6 +5,8 @@ library;
 export 'package:alera_mobile/src/app/localization/mobile_locale.dart';
 export 'package:alera_mobile/src/app/theme/alera_theme.dart';
 export 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+export 'package:alera_mobile/src/core/agent_descriptors.dart'
+    show canonicalAgentDisplayNames;
 export 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 export 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
 export 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';

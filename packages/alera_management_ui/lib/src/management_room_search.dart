@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_bot_labels.dart';
+import 'management_close_question.dart';
 import 'management_localizations.dart';
 import 'management_project_filter.dart';
 import 'management_room_board.dart';
@@ -14,6 +15,7 @@ import 'management_rooms_controller.dart';
 /// What was looked for, kept while the group chat is open.
 class ManagementRoomSearchState {
   final text = TextEditingController();
+  final focus = FocusNode(debugLabel: 'management-room-search');
   ManagementRoomSearchAuthor? author;
 
   /// Null for all projects.
@@ -24,10 +26,25 @@ class ManagementRoomSearchState {
   /// What was found, for which question, and how far it was read.
   List<ManagementRoomMessage>? found;
   bool hasMore = false;
+  bool? fuzzy;
+  int? searchSnapshot;
+  int? nextSearchOffset;
+  bool searchLimited = false;
   Object? asked;
   double offset = 0;
 
-  void dispose() => text.dispose();
+  void focusAndSelectAll() {
+    focus.requestFocus();
+    text.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: text.text.length,
+    );
+  }
+
+  void dispose() {
+    focus.dispose();
+    text.dispose();
+  }
 }
 
 enum _Time {
@@ -79,6 +96,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
   @override
   void initState() {
     super.initState();
+    _state.fuzzy ??= widget.rooms.fuzzySearch;
     // Whoever comes back from a result goes on with the others.
     if (_state.found == null || _state.asked != _question) {
       unawaited(_search());
@@ -111,8 +129,14 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     };
   }
 
-  Object get _question =>
-      (_text, _state.author, _state.project, _range.$1, _range.$2);
+  Object get _question => (
+    _text,
+    _state.author,
+    _state.project,
+    _range.$1,
+    _range.$2,
+    _state.fuzzy,
+  );
 
   void _typed(String _) {
     _typing?.cancel();
@@ -124,6 +148,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     _typing?.cancel();
     final request = ++_request;
     final (from, until) = _range;
+    final fuzzy = _state.fuzzy == true;
     if (_text.isEmpty &&
         _state.author == null &&
         _state.project == null &&
@@ -137,7 +162,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
       });
       return;
     }
-    final before = more ? _state.found?.firstOrNull?.sequence : null;
+    final before = more && !fuzzy ? _state.found?.firstOrNull?.sequence : null;
     final question = _question;
     setState(() => _loading = true);
     ManagementRoomPage? page;
@@ -149,6 +174,9 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
         from: from,
         until: until,
         before: before,
+        fuzzy: fuzzy,
+        searchSnapshot: more && fuzzy ? _state.searchSnapshot : null,
+        searchOffset: more && fuzzy ? _state.nextSearchOffset : null,
       );
     } catch (_) {
       // Said below.
@@ -161,12 +189,82 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
         _state
           ..hasMore = page.hasMore
           ..asked = question
-          ..found = [...page.messages, if (before != null) ...?_state.found];
+          ..searchSnapshot = page.searchSnapshot
+          ..nextSearchOffset = page.nextSearchOffset
+          ..searchLimited = page.searchLimited
+          ..found = [...page.messages, if (more) ...?_state.found];
       } else if (!more) {
         _state.found = null;
       }
     });
     if (!more && _results.hasClients) _results.jumpTo(0);
+  }
+
+  Future<void> _setFuzzy(bool enabled) async {
+    final previous = _state.fuzzy == true;
+    if (previous == enabled) return;
+    setState(() {
+      _state
+        ..fuzzy = enabled
+        ..searchSnapshot = null
+        ..nextSearchOffset = null;
+    });
+    try {
+      await widget.rooms.client.setRoomSearchFuzzy(enabled);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _state.fuzzy = previous);
+      return;
+    }
+    if (mounted) await _search();
+  }
+
+  Widget _matchedText(BuildContext context, ManagementRoomMessage message) {
+    final text = message.text.trim();
+    final style = Theme.of(context).textTheme.bodyMedium;
+    if (message.searchMatches.isEmpty || text.isEmpty) {
+      return Text(
+        managementHostWords(context, text),
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+    final leading = message.text.indexOf(text);
+    final leadingRunes = message.text.substring(0, leading).runes.length;
+    final runes = text.runes.toList(growable: false);
+    final spans = <TextSpan>[];
+    var cursor = 0;
+    for (final (start, end) in message.searchMatches) {
+      final from = (start - leadingRunes).clamp(0, runes.length);
+      final until = (end - leadingRunes).clamp(from, runes.length);
+      if (from > cursor) {
+        spans.add(
+          TextSpan(text: String.fromCharCodes(runes.sublist(cursor, from))),
+        );
+      }
+      if (until > from) {
+        spans.add(
+          TextSpan(
+            text: String.fromCharCodes(runes.sublist(from, until)),
+            style: TextStyle(
+              backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+              color: Theme.of(context).colorScheme.onSecondaryContainer,
+            ),
+          ),
+        );
+      }
+      cursor = until;
+    }
+    if (cursor < runes.length) {
+      spans.add(TextSpan(text: String.fromCharCodes(runes.sublist(cursor))));
+    }
+    return RichText(
+      key: const Key('management-room-search-result-text'),
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      text: TextSpan(style: style, children: spans),
+    );
   }
 
   Future<void> _chooseTime(_Time time) async {
@@ -237,7 +335,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
             child: TextField(
               key: const Key('management-room-search'),
               controller: _state.text,
-              autofocus: !widget.touch || _state.found == null,
+              focusNode: _state.focus,
               textInputAction: TextInputAction.search,
               onChanged: _typed,
               onSubmitted: (_) => _search(),
@@ -298,9 +396,24 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                   _ => null,
                 },
               ),
+              if (rooms.offers('fuzzySearch'))
+                FilterChip(
+                  key: const Key('management-room-search-fuzzy'),
+                  selected: _state.fuzzy == true,
+                  label: ManagementText('Fuzzy Search'),
+                  onSelected: _setFuzzy,
+                ),
             ],
           ),
         ),
+        if (_state.searchLimited)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: ManagementText(
+              'Search results are limited for speed. Refine your query to see older messages.',
+              style: muted,
+            ),
+          ),
         Expanded(
           child: found == null || found.isEmpty
               ? Center(
@@ -344,6 +457,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                       message: message,
                       maxLines: 3,
                       projectName: rooms.ofProject(message.projectId)?.name,
+                      body: _matchedText(context, message),
                       onTap: () => widget.onOpen(message),
                     );
                   },

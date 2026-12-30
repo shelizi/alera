@@ -24,6 +24,14 @@ fn grok_verified_home_keeps_user_hook_definitions_and_is_idempotent() {
     assert_eq!(start.len(), 2);
     assert_eq!(start[0], custom);
     assert!(start[1].to_string().contains(MANAGED_MARKER));
+    for event in ["SubagentStart", "SubagentStop"] {
+        assert!(
+            result["hooks"][event].as_array().is_some_and(|items| {
+                items.iter().any(|item| item.to_string().contains(MANAGED_MARKER))
+            }),
+            "{event} must be installed"
+        );
+    }
     std::fs::write(&target, b"[]\n").unwrap();
     assert!(install_grok(&script, Some(&home)).is_err());
     assert_eq!(std::fs::read(&target).unwrap(), b"[]\n");

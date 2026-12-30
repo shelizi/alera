@@ -287,3 +287,148 @@ async fn a_new_host_keeps_running_workers_and_reports_the_others() {
         .iter()
         .any(|wake| wake.assignment_id == done && wake.cause == BotWakeCause::Reported));
 }
+
+#[tokio::test]
+async fn long_report_keeps_full_text_for_paging_and_sends_summary_in_wake() {
+    let mut fixture = Fixture::new(true).await;
+    let bot = fixture.bot.clone();
+    let session = Session::driver_test_stub("worker", 80, 24);
+    let middle_marker = "UNIQUE_MIDDLE_DETAIL_7890";
+    let body = format!(
+        "Start section.\n{}\n{middle_marker}\n{}\nALERA_SUMMARY\n- Done: updated handler\n- Tests: cargo test passed\n- Unfinished: docs follow-up\n",
+        "detail line A\n".repeat(250),
+        "detail line B\n".repeat(250),
+    );
+    assert!(body.len() > 4096);
+    let id = work(
+        &fixture,
+        &bot,
+        vec![
+            started(&session),
+            Event::Reported {
+                report: Some(body.clone()),
+            },
+        ],
+    )
+    .await;
+    let store = fixture.actor.runtime_store.clone();
+    let stored = store.bot_assignment(&id).await.unwrap().unwrap();
+    assert!(stored.report_truncated);
+    assert!(
+        !stored.report.as_deref().unwrap().contains(middle_marker),
+        "legacy 4 KB excerpt stays unchanged for older apps"
+    );
+    let full = store.assignment_full_report(&id).await.unwrap().unwrap();
+    assert!(!full.truncated);
+    assert!(full.report.contains(middle_marker));
+
+    // Paging reads back the entire stored report including the omitted middle.
+    let mut rebuilt = String::new();
+    let mut offset = 0usize;
+    loop {
+        let res = tool(
+            &mut fixture,
+            "alera.get_assignment",
+            json!({"assignmentId":id,"reportOffset":offset,"reportLimit":2000}),
+        )
+        .await
+        .unwrap();
+        let a = &res["assignment"];
+        if offset == 0 {
+            let summary = a["reportSummary"].as_str().unwrap();
+            assert!(summary.contains("Unfinished: docs follow-up"));
+        } else {
+            assert!(a.get("reportSummary").is_none());
+        }
+        rebuilt.push_str(a["report"].as_str().unwrap());
+        let page = &a["reportPage"];
+        assert_eq!(page["fullReportSaved"], true);
+        if let Some(next) = page["nextOffset"].as_u64() {
+            offset = next as usize;
+        } else {
+            break;
+        }
+    }
+    assert_eq!(rebuilt, body.trim());
+
+    // Lead wake carries only the summary, not the full verbose body.
+    let (wake_text, used) = super::bot_wake_message::compose(
+        &[super::bot_wake_message::Update {
+            assignment: stored,
+            cause: BotWakeCause::Reported,
+            detail: String::new(),
+            continues: None,
+            from_user: Vec::new(),
+            project: "Project".into(),
+            link: None,
+            full_report: Some(full),
+        }],
+        "",
+    );
+    assert_eq!(used, 1);
+    assert!(wake_text.contains("Summary ("));
+    assert!(wake_text.contains("Unfinished: docs follow-up"));
+    assert!(!wake_text.contains(middle_marker));
+
+    // A single page containing the full report does not repeat reportSummary.
+    let single_page = tool(
+        &mut fixture,
+        "alera.get_assignment",
+        json!({"assignmentId":id,"reportOffset":0,"reportLimit":16384}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(single_page["assignment"]["reportPage"]["hasMore"], false);
+    assert!(single_page["assignment"].get("reportSummary").is_none());
+}
+
+#[tokio::test]
+async fn list_assignments_omits_ended_work_by_default_and_reports_counts() {
+    let mut fixture = Fixture::new(true).await;
+    let bot = fixture.bot.clone();
+    let session = Session::driver_test_stub("worker", 80, 24);
+    let _open = work(&fixture, &bot, vec![started(&session), reported()]).await;
+    let _accepted = work(
+        &fixture,
+        &bot,
+        vec![
+            started(&session),
+            reported(),
+            Event::Accepted {
+                by: BotAssignmentAccepter::Bot,
+                evidence: "Checked".into(),
+            },
+        ],
+    )
+    .await;
+    let _failed = work(
+        &fixture,
+        &bot,
+        vec![Event::Failed {
+            error: "Could not launch".into(),
+        }],
+    )
+    .await;
+
+    let default_list = tool(&mut fixture, "alera.list_assignments", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(default_list["total"], 3);
+    assert_eq!(default_list["items"].as_array().unwrap().len(), 1);
+    assert_eq!(default_list["includeCompleted"], false);
+    assert_eq!(default_list["omittedCount"], 2);
+    assert_eq!(default_list["omittedByState"]["accepted"], 1);
+    assert_eq!(default_list["omittedByState"]["failed"], 1);
+    assert!(default_list["note"].as_str().unwrap().contains("includeCompleted=true"));
+
+    let all_list = tool(
+        &mut fixture,
+        "alera.list_assignments",
+        json!({"includeCompleted":true}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(all_list["total"], 3);
+    assert_eq!(all_list["items"].as_array().unwrap().len(), 3);
+    assert_eq!(all_list["omittedCount"], 0);
+}

@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_agent_type_filter.dart';
 import 'management_attachments.dart';
 import 'management_cache_time.dart';
 import 'management_check_settings.dart';
@@ -35,6 +37,7 @@ import 'management_room_pins.dart';
 import 'management_room_place.dart';
 import 'management_room_relations.dart';
 import 'management_room_search.dart';
+import 'management_room_search_shortcut_scope.dart';
 import 'management_room_question.dart';
 import 'management_room_waiting.dart';
 import 'management_room_work.dart';
@@ -77,11 +80,15 @@ class ManagementRoomView extends StatefulWidget {
     this.openWorker,
     this.openReview,
     this.agentIcon,
+    this.canonicalAgentId,
+    this.agentDisplayName,
+    this.agentTypeFilter,
     this.pickFiles,
     this.pastedFiles,
     this.hasPastedFiles,
     this.composerBuilder,
     this.runCommand,
+    this.searchShortcutLabel,
   });
   final ManagementRoomsController controller;
 
@@ -109,6 +116,9 @@ class ManagementRoomView extends StatefulWidget {
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
   final ManagementReviewOpener? openReview;
   final Widget Function(String provider, double size)? agentIcon;
+  final String Function(String agentType)? canonicalAgentId;
+  final String Function(String agentType)? agentDisplayName;
+  final AgentTypeFilterController? agentTypeFilter;
   final Future<List<ManagementAttachment>> Function()? pickFiles;
   final Future<List<ManagementAttachment>> Function()? pastedFiles;
 
@@ -123,6 +133,7 @@ class ManagementRoomView extends StatefulWidget {
     String command,
   )?
   runCommand;
+  final String? searchShortcutLabel;
 
   @override
   State<ManagementRoomView> createState() => _ManagementRoomViewState();
@@ -168,6 +179,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// Whether the open Agents are followed, for the suggestions.
   bool _looksForAgents = false;
+  bool _todosOpen = false;
 
   /// The project chosen after a `#`.
   String? _about;
@@ -211,6 +223,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     });
     _lifecycle = AppLifecycleListener(onShow: _rooms.refresh);
     _enter();
+    _lookForAgents();
     _openWanted();
   }
 
@@ -246,6 +259,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _forgetAgents(old.controller);
     _rooms.addListener(_changed);
     _enter();
+    _lookForAgents();
     _offerLead();
   }
 
@@ -492,6 +506,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   void _changed() {
     if (!mounted) return;
     if (_rooms.project != _shown) _filtered();
+    _lookForAgents();
     _offer();
     setState(() {});
     _offerLead();
@@ -515,6 +530,40 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _giveUp();
     setState(() => _panel = panel);
     _messages.currentState?.attend();
+    if (panel == _Panel.search) _focusSearchAfterFrame();
+  }
+
+  void _focusSearchAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _panel == _Panel.search) _looked.focusAndSelectAll();
+    });
+  }
+
+  void _openSearch() {
+    if (_panel != _Panel.search) {
+      _show(_Panel.search);
+      return;
+    }
+    _focusSearchAfterFrame();
+  }
+
+  void _closeSearch() {
+    _show(null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  KeyEventResult _mobileAndWebRoomSearchKey(FocusNode _, KeyEvent event) {
+    if ((!kIsWeb && !widget.touch) ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.keyF ||
+        !(HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed)) {
+      return KeyEventResult.ignored;
+    }
+    _openSearch();
+    return KeyEventResult.handled;
   }
 
   void _draftChanged() {
@@ -1009,6 +1058,24 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ),
   ];
 
+  /// Running Agents that are not in the chat yet for the current filter.
+  List<ManagementRoomAgent> _otherRunning() {
+    if (!_rooms.offers('followAgents')) return const [];
+    final project = _rooms.showsAll ? null : _rooms.project;
+    final worktree = _rooms.worktree;
+    return [
+      for (final agent
+          in _rooms.openAgents.items ?? const <ManagementRoomAgent>[])
+        if (!agent.inChat &&
+            !agent.closed &&
+            (agent.state == ManagementWorkerActivity.working ||
+                agent.state == ManagementWorkerActivity.waiting) &&
+            (project == null || agent.projectId == project) &&
+            (worktree == null || agent.workspaceId == worktree))
+          agent,
+    ];
+  }
+
   /// A worker with what can be done with it, in the list and on the board.
   ManagementRoomWork _work(ManagementAssignment item) {
     final decide =
@@ -1277,11 +1344,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final reports = _reports();
     final questions = _questions();
     final approvals = _approvals();
+    final otherRunning = _otherRunning();
     final panel = switch (_covered) {
       _Panel.board => ManagementRoomBoard(
         rooms: _rooms,
         touch: widget.touch,
         work: _work,
+        agentIcon: widget.agentIcon,
+        canonicalAgentId: widget.canonicalAgentId,
+        agentDisplayName: widget.agentDisplayName,
+        agentTypeFilter: widget.agentTypeFilter,
         onClose: () => _show(null),
       ),
       _Panel.search => ManagementRoomSearch(
@@ -1289,7 +1361,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         state: _looked,
         touch: widget.touch,
         onOpen: (message) => unawaited(_find(message)),
-        onClose: () => _show(null),
+        onClose: _closeSearch,
       ),
       _Panel.relations => ManagementRoomRelations(
         key: ValueKey('management-relations-$_related'),
@@ -1354,12 +1426,23 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         if (busy.isNotEmpty ||
             reports.isNotEmpty ||
             questions.isNotEmpty ||
-            approvals.isNotEmpty)
+            approvals.isNotEmpty ||
+            otherRunning.isNotEmpty)
           ManagementRoomWorking(
             questions: questions,
             approvals: approvals,
             busy: busy,
             reports: reports,
+            otherAgentsSection: otherRunning.isEmpty
+                ? null
+                : ManagementRoomOtherAgentsSection(
+                    agents: _rooms.openAgents,
+                    items: otherRunning,
+                    touch: widget.touch,
+                    canControl: widget.canControl,
+                    agentIcon: widget.agentIcon,
+                  ),
+            hasOtherAgents: otherRunning.isNotEmpty,
             askLead: widget.canControl
                 ? (item) => unawaited(_rooms.finish(item))
                 : null,
@@ -1413,6 +1496,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
+        if (_rooms.todos.isNotEmpty) _todoTray(context),
         if (widget.canControl)
           // Without a key, a line that appears above would take its place and
           // the text field would start anew.
@@ -1428,7 +1512,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ),
       ],
     );
-    final linked = ManagementMessageLinks(onOpen: _peek, child: view);
+    final linked = Focus(
+      canRequestFocus: false,
+      onKeyEvent: _mobileAndWebRoomSearchKey,
+      child: ManagementRoomSearchShortcutScope(
+        onFind: _openSearch,
+        child: ManagementMessageLinks(onOpen: _peek, child: view),
+      ),
+    );
     if (!widget.touch) return linked;
     final onScreen =
         Visibility.of(context) && TickerMode.valuesOf(context).enabled;
@@ -1439,6 +1530,102 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         if (!popped && _covered != null) _show(null);
       },
       child: linked,
+    );
+  }
+
+  Widget _todoTray(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final todos = _rooms.todos;
+    final tasks = [
+      for (final todo in todos)
+        (content: todo.content, status: todo.status.trayStatus),
+    ];
+    Widget action(
+      String key,
+      IconData icon,
+      String tooltip,
+      VoidCallback? onPressed,
+    ) => IconButton(
+      key: Key(key),
+      tooltip: managementText(context, tooltip),
+      iconSize: 14,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: colors.onSurfaceVariant,
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: colors.outlineVariant),
+        ),
+        child: ManagementTasksTray(
+          keyPrefix: 'management-room-todos',
+          title: 'Lead Todo {done}/{count}',
+          tasks: tasks,
+          open: _todosOpen,
+          onToggle: () => setState(() => _todosOpen = !_todosOpen),
+          itemSubtitle: (index, _) {
+            final todo = todos[index];
+            final waitTitle = todo.waitTitle ?? todo.waitForAssignmentId;
+            if (waitTitle == null || todo.status == .completed) return null;
+            return managementText(
+              context,
+              todo.isWaiting ? 'Waiting for: {title}' : 'Ready: {title}',
+              {'title': waitTitle},
+            );
+          },
+          itemTrailing: widget.canControl
+              ? (index, _) {
+                  final todo = todos[index];
+                  final done = todo.status == .completed;
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      action(
+                        'management-todo-up-${todo.id}',
+                        Icons.arrow_upward,
+                        'Move Up',
+                        index > 0
+                            ? () =>
+                                  unawaited(_rooms.moveTodo(todo.id, index - 1))
+                            : null,
+                      ),
+                      action(
+                        'management-todo-down-${todo.id}',
+                        Icons.arrow_downward,
+                        'Move Down',
+                        index + 1 < todos.length
+                            ? () =>
+                                  unawaited(_rooms.moveTodo(todo.id, index + 1))
+                            : null,
+                      ),
+                      action(
+                        'management-todo-toggle-${todo.id}',
+                        done ? Icons.replay : Icons.check,
+                        done ? 'Mark as Pending' : 'Mark as Done',
+                        () => unawaited(_rooms.toggleTodoStatus(todo)),
+                      ),
+                      action(
+                        'management-todo-delete-${todo.id}',
+                        Icons.delete_outline,
+                        'Delete Todo',
+                        () => unawaited(_rooms.deleteTodo(todo.id)),
+                      ),
+                    ],
+                  );
+                }
+              : null,
+        ),
+      ),
     );
   }
 
@@ -1587,7 +1774,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final size = widget.touch ? 40.0 : 28.0;
     return IconButton(
       key: ValueKey('management-room-panel-${panel.name}'),
-      tooltip: managementText(context, label),
+      tooltip: panel == _Panel.search
+          ? '${managementText(context, label)} (${widget.searchShortcutLabel ?? (defaultTargetPlatform == TargetPlatform.macOS ? '⌘F' : 'Ctrl+F')})'
+          : managementText(context, label),
       isSelected: open,
       iconSize: 16,
       padding: EdgeInsets.zero,

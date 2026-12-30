@@ -29,6 +29,8 @@ mod cli_orchestration_runs;
 mod cli_orchestration_terminal;
 mod cli_orchestration_timeouts;
 #[cfg(test)]
+mod build_git_watch_tests;
+#[cfg(test)]
 mod cli_tests;
 mod desktop_settings_commands;
 mod host_tools;
@@ -51,6 +53,7 @@ mod management_mcp;
 mod management_mcp_errors;
 mod management_room_mcp;
 mod management_work_mcp;
+mod management_lead_tools_mcp;
 #[cfg(test)]
 mod managed_workspace_removal_tests;
 #[cfg(test)]

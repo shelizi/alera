@@ -54,3 +54,49 @@ async fn a_pin_follows_words_that_become_the_answer() {
     assert_eq!(pins[0].text, "All good");
     assert_ne!(pins[0].id, step);
 }
+
+#[tokio::test]
+async fn fuzzy_room_search_preference_is_saved_and_defaults_off() {
+    let (_dir, store) = room().await;
+    assert!(!store.room_search_fuzzy().await.unwrap());
+    store.set_room_search_fuzzy(true).await.unwrap();
+    assert!(store.room_search_fuzzy().await.unwrap());
+    store.set_room_search_fuzzy(false).await.unwrap();
+    assert!(!store.room_search_fuzzy().await.unwrap());
+}
+
+#[tokio::test]
+async fn fuzzy_room_candidates_keep_filters_and_a_fixed_snapshot() {
+    let (_dir, store) = room().await;
+    let mut exact = note(1);
+    exact.text = "release notes".into();
+    store.post_room_message(exact, start()).await.unwrap();
+    let mut typo = note(2);
+    typo.text = "relase notes".into();
+    store.post_room_message(typo, start()).await.unwrap();
+    let snapshot = store.latest_room_sequence().await.unwrap();
+    let mut later = note(3);
+    later.text = "release after snapshot".into();
+    store.post_room_message(later, start()).await.unwrap();
+    let search = RoomSearch {
+        text: Some("release".into()),
+        project: Some("project".into()),
+        ..Default::default()
+    };
+    let exact = store
+        .room_search_candidates(&search, snapshot, true, 200)
+        .await
+        .unwrap();
+    assert_eq!(exact.len(), 1);
+    assert_eq!(exact[0].id, id(1));
+    let candidates = store
+        .room_search_candidates(&search, snapshot, false, 200)
+        .await
+        .unwrap();
+    assert_eq!(candidates.len(), 2);
+    assert!(
+        candidates
+            .iter()
+            .all(|message| message.sequence <= snapshot)
+    );
+}

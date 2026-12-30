@@ -67,6 +67,19 @@ impl ServerActor {
         // Conversation IDs are provider history pointers, not live status.
         // Persist them even when presence notifications are disabled; only
         // the exact authenticated Host session/workspace/tab reaches here.
+        let resets = hook_event_resets_session(&event);
+        // Grok can report SessionStart after the first prompt, even during
+        // a turn. An unsolicited start must not retire a live conversation
+        // before its user prompt or an explicit switch identifies the new one.
+        if resets
+            && self.agent_presence.get(&event.terminal_session_id).is_some_and(|seen| {
+                seen.agent_type == "grok" && seen.state != AgentPresenceState::Done
+            })
+            && !matches!(event.payload["source"].as_str(), Some("load" | "resume" | "clear" | "new"))
+        {
+            return;
+        }
+        let beside = super::agent_title_events::child_conversation(&event);
         let binding = self.observe_hook_title(&event).await;
         let (conversation_id, switched, seed) = match &binding {
             HookContextBinding::Ignore => return,
@@ -130,7 +143,7 @@ impl ServerActor {
                     .agent_presence
                     .get(&event.terminal_session_id)
                     .is_none());
-        if hook_event_resets_session(&event) && !awaits_input {
+        if resets && !awaits_input {
             self.cancel_agent_report_for_handle(&event.terminal_session_id);
             if self.agent_presence.remove(&event.terminal_session_id) {
                 self.broadcast_agent_presence_changes(vec![json!({
@@ -139,6 +152,9 @@ impl ServerActor {
                 })]);
             }
             return;
+        }
+        if let Some(live) = self.sessions.get_mut(&event.terminal_session_id) {
+            live.agent_identity.first_message_start = None;
         }
         if hook_event_closes_session(&event) {
             let previous = self.agent_presence.get(&event.terminal_session_id);
@@ -167,6 +183,9 @@ impl ServerActor {
             return;
         }
         let previous = self.agent_presence.get(&event.terminal_session_id);
+        // A child prompt belongs to work beside the parent. The parent keeps
+        // the task it was already given.
+        let kept_prompt = beside.then(|| previous.map(|entry| entry.prompt.clone())).flatten();
         let normalized = if awaits_input {
             Some(NormalizedAgentStatus::awaits_input())
         } else {
@@ -254,7 +273,8 @@ impl ServerActor {
         let completed = identity.effective_agent_type == event.agent_type
             && normalized.state == AgentPresenceState::Done
             && normalized.interrupted != Some(true)
-            && !awaits_input;
+            && !awaits_input
+            && !beside;
         if identity.effective_agent_type == event.agent_type {
             self.observe_management_native_turn(
                 &event,
@@ -281,7 +301,6 @@ impl ServerActor {
                 .await;
         }
         if identity.effective_agent_type == event.agent_type && !only_reopened && !awaits_input {
-            let beside = event.payload["agent_id"].is_string();
             let before = self.work_before(&event.terminal_session_id).await;
             let moment = TitleMoment {
                 prompt: fresh_prompt,
@@ -324,8 +343,12 @@ impl ServerActor {
                         .as_deref()
                         .or_else(|| event.payload["hook_event_name"].as_str())
                         .is_some_and(|name| name.eq_ignore_ascii_case("StopFailure")),
-                    // Claude Code names the subagent a Hook comes from.
-                    beside,
+                    // Claude Code names the subagent a Hook comes from; tool
+                    // events stay visible to presence without starting new work.
+                    beside: beside
+                        || event.payload["agent_id"]
+                            .as_str()
+                            .is_some_and(|id| !id.trim().is_empty()),
                 },
                 now,
             )
@@ -351,7 +374,7 @@ impl ServerActor {
                         "state": normalized.state.as_str(),
                         "stateStartedAt": state_started_at,
                         "updatedAt": now,
-                        "prompt": normalized.prompt,
+                        "prompt": kept_prompt.as_deref().unwrap_or(normalized.prompt.as_str()),
                         "toolName": normalized.tool_name,
                         "toolInput": normalized.tool_input,
                         "lastAssistantMessage": normalized.last_assistant_message,

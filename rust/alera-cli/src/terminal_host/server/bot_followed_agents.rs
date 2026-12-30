@@ -2,7 +2,9 @@
 //! one of them. A followed Agent is an assignment from then on, so the Bot is
 //! told when it finishes, asks or stops.
 use super::agent_title_state::AgentTitleState;
-use super::background_agent_opening::{can_open_in_background, with_next_step};
+use super::background_agent_opening::{
+    can_open_in_background, is_temporary_bring_back_error, with_next_step,
+};
 use super::management_action_requests::action_error;
 use super::room_requests::{can_be_told, stored};
 use super::terminal_startup_commands::terminal_session_id;
@@ -67,7 +69,7 @@ impl ServerActor {
         for workspace in self
             .sessions
             .iter()
-            .filter(|(handle, _)| self.agent_presence.get(handle).is_some())
+            .filter(|(handle, session)| self.agent_presence.get(handle).is_some() || session.unreported_agent().is_some())
             .map(|(_, session)| session.workspace_id.clone())
             .collect::<HashSet<_>>()
         {
@@ -91,26 +93,29 @@ impl ServerActor {
         let mut found: Vec<(u8, DateTime<Utc>, Value)> = Vec::new();
         let mut live = HashSet::new();
         for (handle, session) in &self.sessions {
-            let Some(presence) = self.agent_presence.get(handle) else {
+            let presence = self.agent_presence.get(handle);
+            let Some(agent) = presence.map(|p| p.agent_type.as_str()).or_else(|| session.unreported_agent()) else {
                 continue;
             };
             let Some(mut item) = place(&session.workspace_id) else {
                 continue;
             };
             live.insert(session.tab_id.clone());
-            let state = presence.state.as_str();
+            let state = presence.map_or("notStarted", |p| p.state.as_str());
             item["tabId"] = json!(session.tab_id);
             item["handle"] = json!(handle);
             item["title"] = json!(titles.get(&session.tab_id));
-            item["agent"] = json!(presence.agent_type);
+            item["agent"] = json!(agent);
             item["state"] = json!(state);
-            item["interrupted"] = json!(presence.interrupted == Some(true));
-            item["since"] = json!(presence.state_started_at);
             item["running"] = json!(session.running());
-            item["prompt"] = json!(preview(&presence.prompt));
-            item["lastAnswer"] = json!(presence.last_assistant_message.as_deref().map(preview));
-            if presence.state != AgentPresenceState::Done {
-                self.show_agents_beside(&mut item, &session.workspace_id, Some(handle));
+            if let Some(presence) = presence {
+                item["interrupted"] = json!(presence.interrupted == Some(true));
+                item["since"] = json!(presence.state_started_at);
+                item["prompt"] = json!(preview(&presence.prompt));
+                item["lastAnswer"] = json!(presence.last_assistant_message.as_deref().map(preview));
+                if presence.state != AgentPresenceState::Done {
+                    self.show_agents_beside(&mut item, &session.workspace_id, Some(handle));
+                }
             }
             // The work of another Bot is only marked as taken.
             if let Some(work) = work.iter().find(|work| {
@@ -123,7 +128,7 @@ impl ServerActor {
                     item["assignedElsewhere"] = json!(true);
                 }
             }
-            found.push((rank(state), presence.state_started_at, item));
+            found.push((rank(state), presence.map(|p| p.state_started_at).unwrap_or_default(), item));
         }
         for turn in store.agent_activity().await.map_err(stored)? {
             let Some(mut item) = place(&turn.workspace_id).filter(|_| !live.contains(&turn.tab_id))
@@ -173,7 +178,9 @@ impl ServerActor {
             .mcp_session_owner(generation)
             .map_err(action_error)?
             .ok_or_else(|| HostError::state("Only a chat of a Bot can follow an Agent."))?;
-        if self.agent_presence.get(handle).is_none() {
+        if self.agent_presence.get(handle).is_none()
+            && self.sessions.get(handle).and_then(|live| live.unreported_agent()).is_none()
+        {
             return Err(HostError::state(
                 "This Terminal has not reported an Agent, so it cannot be followed.",
             ));
@@ -190,11 +197,24 @@ impl ServerActor {
     /// `bot` and `chat` say who is told, see `USER_ASSIGNMENTS`.
     pub(super) async fn follow_terminal(
         &self,
+        owner: (String, String),
+        workspace_id: &str,
+        tab_id: &str,
+        handle: &str,
+        title: Option<String>,
+    ) -> HostResult<BotAssignment> {
+        self.follow_terminal_with_activity(owner, workspace_id, tab_id, handle, title, None)
+            .await
+    }
+
+    pub(super) async fn follow_terminal_with_activity(
+        &self,
         (bot, chat): (String, String),
         workspace_id: &str,
         tab_id: &str,
         handle: &str,
         title: Option<String>,
+        forced_activity: Option<FollowedActivity>,
     ) -> HostResult<BotAssignment> {
         let workspace = self.management_workspace_target(workspace_id).await?;
         let session = self
@@ -206,8 +226,8 @@ impl ServerActor {
                     && session.tab_id == tab_id
             })
             .ok_or_else(|| HostError::state("This Terminal is not running there."))?;
-        let agent = self
-            .agent_in(handle)
+        let agent = session.unreported_agent().map(str::to_owned)
+            .or_else(|| self.agent_in(handle))
             .ok_or_else(|| HostError::state("There is no Agent in this Terminal."))?;
         let presence = self.agent_presence.get(handle);
         if !self.reports_automatically(&agent).await {
@@ -230,18 +250,19 @@ impl ServerActor {
         let known = tab
             .map_err(stored)?
             .and_then(|tab| AgentTitleState::read(&tab))
+            .filter(|_| session.unreported_agent().is_none())
             .filter(|state| state.agent.as_deref() == Some(agent.as_str()));
         // What does not follow the program says what the Agent works on.
         let fixed = self.runtime_store.fixed_tab_titles(&[tab_id]).await;
         let mut fixed = fixed.map_err(stored)?;
         let title = title.or_else(|| fixed.remove(tab_id).map(|(title, _)| title));
-        let activity = match presence {
+        let activity = forced_activity.clone().unwrap_or_else(|| match presence {
             None => FollowedActivity::Silent,
             Some(seen) if seen.state == AgentPresenceState::Done => {
                 FollowedActivity::Finished(seen.last_assistant_message.clone())
             }
             Some(_) => FollowedActivity::Working,
-        };
+        });
         let item = self
             .runtime_store
             .follow_agent(
@@ -274,7 +295,10 @@ impl ServerActor {
         if item.state == BotAssignmentState::Running {
             self.remember_work_start(&item).await;
         }
-        if waits {
+        let needs_watch = waits
+            || (forced_activity == Some(FollowedActivity::Working)
+                && presence.is_none_or(|seen| seen.state != AgentPresenceState::Working));
+        if needs_watch {
             self.expect_bot_worker(&item.id, Utc::now())
                 .await
                 .map_err(stored)?;
@@ -295,6 +319,10 @@ impl ServerActor {
         {
             return Err(HostError::state("This Bot does not follow such an Agent."));
         }
+        self.runtime_store
+            .clear_bot_quota_pause(id)
+            .await
+            .map_err(stored)?;
         self.notice_bot_work(&bot);
         self.notice_room(None);
         self.notice_room_agents();
@@ -337,7 +365,11 @@ impl ServerActor {
                     "This work of the Bot has ended. Give it new work with alera.assign_bot.",
                 ))
             }
-            false => self.bring_back_worker(item).await.map_err(with_next_step)?,
+            false => match self.bring_back_worker(item.clone()).await {
+                Ok(item) => item,
+                Err(error) if is_temporary_bring_back_error(&error) => item,
+                Err(error) => return Err(with_next_step(error)),
+            },
         };
         let chat = self.management_agent.mcp_session_owner(generation);
         let about = match chat.map_err(action_error)? {
@@ -386,24 +418,59 @@ impl ServerActor {
         }
         self.look_at_rooms();
         let now = store.room_message(&message.id).await.map_err(stored)?;
-        let waits = now.filter(|now| now.delivery == Some(RoomDelivery::Queued));
-        let (kind, note) = match waits {
-            Some(_) if item.is_of_a_bot() => (
+        let delivery = now.as_ref().and_then(|msg| msg.delivery);
+        let reason = now.as_ref().and_then(|msg| msg.problem.clone());
+        let (kind, note) = match delivery {
+            Some(RoomDelivery::Queued) if item.is_of_a_bot() => (
                 "messageQueued",
-                "The Bot gets it in a moment, or when it has finished what it does now.".to_owned(),
+                "Queued. The Bot gets it in a moment, or when it has finished what it does now."
+                    .to_owned(),
             ),
-            None => ("messageSent", "It was handed to the Agent, which reads it as soon as it can, also while it works.".to_owned()),
-            Some(waits) => ("messageQueued", format!(
-                "It was not sent yet and is sent by itself. {}",
-                waits.problem.unwrap_or_else(|| "An earlier message goes first.".into())
-            )),
+            Some(RoomDelivery::Queued) => (
+                "messageQueued",
+                format!(
+                    "Queued; it was not sent yet and is sent automatically in order once ready. {}",
+                    reason
+                        .as_deref()
+                        .unwrap_or("An earlier message goes first.")
+                ),
+            ),
+            Some(RoomDelivery::Failed) => (
+                "messageFailed",
+                format!(
+                    "Not sent: {}",
+                    reason
+                        .as_deref()
+                        .unwrap_or("The worker is no longer reachable.")
+                ),
+            ),
+            Some(RoomDelivery::Uncertain) => (
+                "messageUncertain",
+                format!(
+                    "Outcome unknown: {}",
+                    reason
+                        .as_deref()
+                        .unwrap_or("The worker changed while it was being sent. Inspect before retrying.")
+                ),
+            ),
+            _ => (
+                "messageSent",
+                "It was handed to the Agent, which reads it as soon as it can, also while it works."
+                    .to_owned(),
+            ),
         };
         let next = match accepted {
             true => " This work stays accepted. What the Agent does now is new work with an ID of its own, which alera.list_assignments shows as soon as the Agent begins.",
             false => "",
         };
-        Ok(json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
-            "note":format!("{note}{next} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")}))
+        let mut receipt = json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
+            "deliveryStatus":delivery,"note":format!("{note}{next} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")});
+        if let Some(reason) = reason {
+            receipt["reason"] = json!(reason);
+        } else if delivery == Some(RoomDelivery::Queued) && !item.is_of_a_bot() {
+            receipt["reason"] = json!("An earlier message goes first.");
+        }
+        Ok(receipt)
     }
 
     /// Whether the Terminal the assignment names is still the same process.

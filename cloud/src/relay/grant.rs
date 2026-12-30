@@ -2,7 +2,7 @@
 //! the account, session and devices are authorized, and finalize atomically.
 use crate::{
     api_models::{ClientKind, RelayGrantRequest, RelayGrantResponse},
-    auth::{AuthContext, RelayGrantInput, TokenService},
+    auth::{AuthContext, RelayGrantInput, TokenService, PEER_ROLE},
     error::ApiError,
 };
 use async_trait::async_trait;
@@ -24,6 +24,11 @@ pub(crate) struct IssuedGrant<'a> {
 
 #[async_trait]
 pub(crate) trait RelayGrantRepository: Send + Sync {
+    /// Only a self-hosted server lets the Hosts of an account connect to each
+    /// other.
+    fn connects_hosts(&self) -> bool {
+        false
+    }
     async fn keys(&self, auth: &AuthContext, runtime: &str) -> Result<GrantKeys, ApiError>;
     /// Recheck the same session and keys after signing, and record any
     /// deployment-specific admission state before returning a credential.
@@ -85,12 +90,32 @@ impl<R: RelayGrantRepository> RelayGrantService<'_, R> {
         auth.require_scope("relay:grant")?;
         let runtime = request.runtime_id;
         let relay_url = relay_url(self.base, &runtime)?;
-        if auth.client_kind == ClientKind::Runtime && auth.client_id != runtime {
+        let peer = match request.role.as_deref() {
+            None => false,
+            Some(PEER_ROLE) if self.repository.connects_hosts() => true,
+            Some(_) => {
+                return Err(ApiError::bad_request(
+                    "unsupported_relay_role",
+                    "This server does not offer that kind of connection.",
+                ))
+            }
+        };
+        let allowed = match auth.client_kind {
+            // The own Host without the role, another one only with it.
+            ClientKind::Runtime => (auth.client_id != runtime) == peer,
+            ClientKind::Mobile => !peer,
+        };
+        if !allowed {
             return Err(ApiError::forbidden(
                 "runtime_not_owned",
                 "The session cannot request a grant for another runtime.",
             ));
         }
+        let role = if peer {
+            PEER_ROLE
+        } else {
+            auth.client_kind.as_str()
+        };
         let keys = self.repository.keys(auth, &runtime).await?;
         if keys.client_key.len() != 32
             || keys.runtime_key.len() != 32
@@ -107,7 +132,7 @@ impl<R: RelayGrantRepository> RelayGrantService<'_, R> {
                 account_id: auth.account_id,
                 runtime_id: &runtime,
                 client_id: &auth.client_id,
-                role: auth.client_kind.as_str(),
+                role,
                 key_version: keys.client_version,
                 client_public_key: &client_public_key,
                 runtime_public_key: &runtime_public_key,
@@ -137,10 +162,10 @@ impl<R: RelayGrantRepository> RelayGrantService<'_, R> {
             account_id: auth.account_id,
             runtime_id: runtime,
             client_id: auth.client_id.clone(),
-            client_kind: auth.client_kind.as_str().into(),
+            client_kind: role.into(),
             client_key_version: keys.client_version,
             client_public_key,
-            runtime_public_key: (auth.client_kind == ClientKind::Mobile)
+            runtime_public_key: (peer || auth.client_kind == ClientKind::Mobile)
                 .then_some(runtime_public_key),
         })
     }
@@ -212,6 +237,7 @@ mod tests {
         };
         let make = |id: &str| RelayGrantRequest {
             runtime_id: id.into(),
+            role: None,
         };
         let mut service = RelayGrantService {
             repository: Fixture {

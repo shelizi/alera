@@ -14,17 +14,21 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         .query()
         .trim()
         .to_lowercase();
+    let selected_types = view.agent_activity.type_filter.snapshot();
     let needs_review_count = view
         .terminals
         .sessions
         .iter()
         .filter(|session| {
-            alera_gpui_desktop::agent_status_visual::AgentVisualState::needs_host_review(
-                session, fresh,
-            )
+            view.agent_activity
+                .type_filter
+                .matches(session.agent_type.as_deref().unwrap_or(""))
+                && alera_gpui_desktop::agent_status_visual::AgentVisualState::needs_host_review(
+                    session, fresh,
+                )
         })
         .count();
-    let mut sessions = view
+    let scoped = view
         .terminals
         .sessions
         .iter()
@@ -73,6 +77,26 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
             )
             .to_lowercase();
             search.split_whitespace().all(|term| text.contains(term))
+        })
+        .collect::<Vec<_>>();
+    let type_options = alera_gpui_desktop::agent_type_filter::build_agent_type_filter_options(
+        scoped
+            .iter()
+            .map(|session| session.agent_type.as_deref().unwrap_or("")),
+        &selected_types,
+        |key| activity_feed::filter_agent_label(locale, key),
+    );
+    let selected_labels: Vec<String> = type_options
+        .iter()
+        .filter(|option| option.selected)
+        .map(|option| option.label.clone())
+        .collect();
+    let mut sessions = scoped
+        .into_iter()
+        .filter(|session| {
+            view.agent_activity
+                .type_filter
+                .matches(session.agent_type.as_deref().unwrap_or(""))
         })
         .take(128)
         .collect::<Vec<_>>();
@@ -548,12 +572,59 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         return list.child(activity_feed::feed(view, &search, cx)).into_any_element();
     }
 
+    let toggle_owner = cx.entity().downgrade();
+    let clear_owner = cx.entity().downgrade();
+    let type_bar = activity_feed::agent_type_filter_bar(
+        "global-agent-type-filter",
+        &type_options,
+        locale,
+        move |key, cx| {
+            let _ = toggle_owner.update(cx, |view, cx| {
+                view.agent_activity.type_filter.toggle(&key);
+                cx.notify();
+            });
+        },
+        move |cx| {
+            let _ = clear_owner.update(cx, |view, cx| {
+                view.agent_activity.type_filter.clear();
+                cx.notify();
+            });
+        },
+    );
+    let type_filter_active = !selected_types.is_empty();
+    let type_filter_keys = view.agent_activity.type_filter.sorted_keys();
+    if sessions.is_empty() && type_filter_active {
+        let clear_empty_owner = cx.entity().downgrade();
+        return list
+            .children(type_bar)
+            .child(activity_feed::filtered_agent_types_empty(
+                "global-agent-type-filter-empty-clear",
+                &selected_labels,
+                locale,
+                move |cx| {
+                    let _ = clear_empty_owner.update(cx, |view, cx| {
+                        view.agent_activity.type_filter.clear();
+                        cx.notify();
+                    });
+                },
+            ))
+            .into_any_element();
+    }
+
     // Keep each status lane stable, even when it has no cards. Logical rows
     // are lightweight identities/layout data; build only the measured viewport.
     let mut lanes = view.global_agent_dashboard_lanes.borrow_mut();
-    lanes.reconcile(view.settings_menu_locale, &sessions,
-        (search, view.global_agent_show_hidden, view.global_agent_needs_review_only),
-        view.global_agent_expanded_timeline.as_ref());
+    lanes.reconcile(
+        view.settings_menu_locale,
+        &sessions,
+        (
+            search,
+            view.global_agent_show_hidden,
+            view.global_agent_needs_review_only,
+            type_filter_keys,
+        ),
+        view.global_agent_expanded_timeline.as_ref(),
+    );
     let sections = alera_gpui_desktop::agent_status_visual::DASHBOARD_STATUS_GROUPS
         .iter().map(|&(rank, label)| {
             let lane = &lanes.lanes[usize::from(rank)];
@@ -600,7 +671,15 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
             .border_color(rgb(BORDER))
             .bg(rgb(PANEL))
             .child(header);
-        if !collapsed && count != 0 {
+        if !collapsed && count == 0 && type_filter_active {
+            column = column.child(
+                div()
+                    .p_3()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(tr(locale, "No matching items")),
+            );
+        } else if !collapsed && count != 0 {
             column = column.child(
                 div()
                     .id(("global-agent-status-cards", rank as usize))
@@ -635,7 +714,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         }
         board = board.child(column);
     }
-    list.child(board).into_any_element()
+    list.children(type_bar).child(board).into_any_element()
 }
 
 fn render_dashboard_agent_card(

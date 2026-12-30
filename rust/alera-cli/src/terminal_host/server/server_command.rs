@@ -25,10 +25,25 @@ pub enum ServerCommand {
         generation: u64,
         payload: Value,
     },
+    /// Another computer asks to connect.
+    PeerAccessChanged,
+    PeerPoll,
+    PeerWork {
+        peer: crate::terminal_host::peer_access::PeerIdentity,
+        kind: String,
+        payload: Value,
+        reply: tokio::sync::oneshot::Sender<Result<Value, &'static str>>,
+    },
+    PeerHostAsked {
+        client_id: u64,
+        request_id: i64,
+        result: HostResult<super::peer_access_requests::OutgoingQuestion>,
+    },
     ClientConnected {
         id: u64,
         handle: ClientHandle,
         kind: ClientKind,
+        peer_ip: Option<String>,
     },
     #[allow(dead_code)]
     RelayClientConnected {
@@ -161,6 +176,13 @@ pub enum ServerCommand {
     LeadTick,
     /// A worker had a moment after its interrupt and gets this message now.
     RoomWorkerInterrupted(String),
+    TerminalModelMenuChanged {
+        workspace_id: String,
+        tab_id: String,
+        session_id: String,
+    },
+    /// The group chat changed, maybe with something a phone tells the user.
+    RoomNoticesLook,
     RoomNotice(Box<super::room_notices::RoomNotice>),
     /// The changes of a report were stored after it. Names the project.
     RoomChangesFound(String),
@@ -261,6 +283,15 @@ pub enum ServerCommand {
         partial: bool,
         result: HostResult<Value>,
     },
+    ManagementQuotasFinished {
+        client_id: u64,
+        request_id: i64,
+        environment_signature: u64,
+        enabled_providers: Vec<String>,
+        generation: String,
+        token: String,
+        result: HostResult<Value>,
+    },
     AgentQuotaClaudeTuiFinished {
         client_id: u64,
         request_id: i64,
@@ -320,11 +351,21 @@ pub enum ServerCommand {
         message_ids: Vec<String>,
         force_submit: bool,
     },
+    VerifyPeerSubmit {
+        session_id: String,
+        instance: u64,
+        agent: &'static str,
+        reply: std::sync::mpsc::Sender<bool>,
+    },
+    PeerStartupCheck { session_id: String, instance: u64 },
     TerminalStartupInput {
         session_id: String,
         session_instance_id: u64,
         interactive_shell: String,
         command: String,
+        /// Task text from another computer. It is pasted after `command`, never
+        /// typed as part of that command.
+        peer_prompt: Option<String>,
     },
     TerminalStartupSubmit {
         session_id: String,

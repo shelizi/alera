@@ -4,24 +4,24 @@ use super::*;
 use crate::relay::devices::test_proof;
 use aws_lc_rs::agreement::{PrivateKey, X25519};
 
-fn private(seed: u8) -> PrivateKey {
+pub(super) fn private(seed: u8) -> PrivateKey {
     PrivateKey::from_private_key(&X25519, &[seed; 32]).unwrap()
 }
-fn public(key: &PrivateKey) -> [u8; 32] {
+pub(super) fn public(key: &PrivateKey) -> [u8; 32] {
     key.compute_public_key()
         .unwrap()
         .as_ref()
         .try_into()
         .unwrap()
 }
-fn encoded(key: &PrivateKey) -> String {
+pub(super) fn encoded(key: &PrivateKey) -> String {
     URL_SAFE_NO_PAD.encode(public(key))
 }
 
-struct Actor<'a> {
-    id: &'a str,
-    token: String,
-    key: PrivateKey,
+pub(super) struct Actor<'a> {
+    pub(super) id: &'a str,
+    pub(super) token: String,
+    pub(super) key: PrivateKey,
 }
 impl Fixture {
     /// Signs in below the HTTP layer, whose per-source limit allows only two
@@ -47,13 +47,19 @@ impl Fixture {
             .unwrap()
             .access_token
     }
-    async fn device<'a>(&self, id: &'a str, kind: &str, seed: u8) -> Actor<'a> {
+    pub(super) async fn device<'a>(&self, id: &'a str, kind: &str, seed: u8) -> Actor<'a> {
         let token = self.session(id, kind).await;
         let key = private(seed);
         assert_eq!(self.key(&token, public(&key), 1).await.status(), 200);
         Actor { id, token, key }
     }
-    async fn approved<'a>(&self, id: &'a str, kind: &str, role: Role, seed: u8) -> Actor<'a> {
+    pub(super) async fn approved<'a>(
+        &self,
+        id: &'a str,
+        kind: &str,
+        role: Role,
+        seed: u8,
+    ) -> Actor<'a> {
         let actor = self.device(id, kind, seed).await;
         self.store
             .set_policy(self.account, role, id, true, McpAccess::Off)
@@ -71,7 +77,7 @@ impl Fixture {
             .await
             .unwrap();
     }
-    async fn read(&self, token: &str, path: &str) -> (u16, Value) {
+    pub(super) async fn read(&self, token: &str, path: &str) -> (u16, Value) {
         let response = self
             .client
             .get(format!("{}{path}", self.base))
@@ -113,7 +119,7 @@ impl Fixture {
         let body: Value = response.json().await.unwrap_or_default();
         (status, body["error"]["code"].as_str().unwrap_or("").into())
     }
-    async fn change(&self, actor: &Actor<'_>, change: [&str; 4]) -> (u16, String) {
+    pub(super) async fn change(&self, actor: &Actor<'_>, change: [&str; 4]) -> (u16, String) {
         let body = self.signed(actor, change).await;
         self.send(&actor.token, body).await
     }
@@ -133,7 +139,7 @@ impl Fixture {
 fn named<'a>(devices: &'a [Value], id: &str) -> &'a Value {
     devices.iter().find(|d| d["id"] == id).unwrap()
 }
-fn ok() -> (u16, String) {
+pub(super) fn ok() -> (u16, String) {
     (204, String::new())
 }
 fn refused(status: u16, code: &str) -> (u16, String) {

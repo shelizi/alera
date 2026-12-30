@@ -186,3 +186,66 @@ async fn an_app_that_goes_on_reads_only_what_changed() {
     let refused = call(&mut fixture, "roomBoard", json!({"have":""})).await;
     assert!(refused.is_err());
 }
+
+#[tokio::test]
+async fn running_activity_uses_waiting_deadline_without_masking_done_or_missing_status() {
+    use super::bot_worker_dispatch_tests::Fixture;
+    use super::bot_worker_tracking::ASK_AFTER;
+    use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
+
+    let mut fixture = working("claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    let now = Utc::now();
+    let expired =
+        now - chrono::Duration::from_std(ASK_AFTER).unwrap() - chrono::Duration::seconds(1);
+    async fn activity(fixture: &mut Fixture) -> Value {
+        let rooms = call(fixture, "rooms", json!({})).await.unwrap();
+        rooms["room"]["workers"][0]["activity"].clone()
+    }
+    let set_done = |fixture: &mut Fixture| {
+        fixture.actor.agent_presence.update_full(
+            "recipient",
+            AgentPresence {
+                agent_type: "claude".into(),
+                state: AgentPresenceState::Done,
+                state_started_at: now,
+                updated_at: now,
+                prompt: String::new(),
+                tool_name: None,
+                tool_input: None,
+                last_assistant_message: None,
+                interrupted: None,
+                context: Default::default(),
+                conversation_id: None,
+            },
+        );
+    };
+
+    // Within the waiting deadline: both missing status and Done show working.
+    store
+        .set_bot_assignment_waiting("assignment", Some(now))
+        .await
+        .unwrap();
+    assert_eq!(activity(&mut fixture).await["state"], "working");
+    set_done(&mut fixture);
+    assert_eq!(activity(&mut fixture).await["state"], "working");
+
+    // Once the deadline expires: Done shows done, and missing status stays null.
+    store
+        .set_bot_assignment_waiting("assignment", Some(expired))
+        .await
+        .unwrap();
+    assert_eq!(activity(&mut fixture).await["state"], "done");
+    fixture.actor.agent_presence.remove("recipient");
+    assert_eq!(activity(&mut fixture).await, Value::Null);
+
+    // Background work keeps showing working when Done, independent of waitingSince.
+    set_done(&mut fixture);
+    let until = (now + chrono::Duration::minutes(2)).to_rfc3339();
+    sqlx::query("UPDATE botAssignments SET waitingSince=NULL,backgroundUntil=? WHERE id='assignment'")
+        .bind(until)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(activity(&mut fixture).await["state"], "working");
+}

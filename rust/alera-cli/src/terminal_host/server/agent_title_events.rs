@@ -52,6 +52,46 @@ fn hook_name(event: &AgentHookEvent) -> String {
         .to_ascii_lowercase()
 }
 
+pub(super) fn child_conversation(event: &AgentHookEvent) -> bool {
+    let payload = &event.payload;
+    let named = |key: &str| payload[key].as_str().is_some_and(|id| !id.trim().is_empty());
+    if [
+        "parent_session_id", "parentSessionId", "parentSessionID", "parentThreadId",
+        "parent_thread_id", "parentConversationId", "parent_conversation_id",
+        "parent_agent_id", "parentAgentId",
+    ].into_iter().any(named)
+        || payload["is_subagent"] == true || payload["isSubagent"] == true
+        || matches!(payload["source"].as_str(), Some("subagent" | "sub_agent"))
+    {
+        return true;
+    }
+    if event.agent_type == "grok"
+        && ([
+            "subagentType",
+            "subagent_type",
+            "agent_type",
+            "agentType",
+            "subagentId",
+            "subagent_id",
+            "agent_id",
+            "agentId",
+        ]
+        .into_iter()
+        .any(named)
+            || payload["session_kind"].as_str() == Some("subagent"))
+    {
+        return true;
+    }
+    // Claude tool and permission events may name work beside the main
+    // conversation. Keep those, but never let a child start or end the tab.
+    let lifecycle = super::agent_title_state::hook_starts_conversation(event)
+        || starts_prompt(event)
+        || crate::agent_status::hook_event_closes_session(event)
+        || hook_name(event) == "stop";
+    lifecycle && matches!(event.agent_type.as_str(), "grok" | "claude" | "codex")
+        && ["agent_id", "agentId", "subagent_id", "subagentId"].into_iter().any(named)
+}
+
 fn starts_prompt(event: &AgentHookEvent) -> bool {
     matches!(
         hook_name(event).as_str(),
@@ -103,6 +143,50 @@ fn verified_codex_event(
 }
 
 impl ServerActor {
+    async fn observe_grok_child_hook_title(
+        &mut self,
+        event: &AgentHookEvent,
+    ) -> HookContextBinding {
+        // A child session must never reset or close the title conversation it
+        // happens to share a PTY with. Its working state may still reach the
+        // Host, but only the parent session owns its lifecycle.
+        if super::agent_title_state::hook_starts_conversation(event)
+            || crate::agent_status::hook_event_closes_session(event)
+        {
+            return HookContextBinding::Ignore;
+        }
+        let ends_child_turn = matches!(
+            hook_name(event).as_str(),
+            "stop" | "stopfailure" | "stopcancelled" | "subagentstop" | "subagentend"
+        );
+        if ends_child_turn {
+            return HookContextBinding::Ignore;
+        }
+        let Ok(Some(tab)) = WorkspaceTabStoreHandler::new(&self.runtime_store)
+            .find(&event.tab_id)
+            .await
+        else {
+            return HookContextBinding::Legacy;
+        };
+        let Some(state) = AgentTitleState::read(&tab) else {
+            return HookContextBinding::Legacy;
+        };
+        if state.closed || state.agent.as_deref() != Some(event.agent_type.as_str()) {
+            return HookContextBinding::Ignore;
+        }
+        HookContextBinding::Active {
+            conversation_id: state.conversation_id.clone(),
+            switched: false,
+            seed: if self.agent_presence.get(&event.terminal_session_id).is_none_or(|old| {
+                old.conversation_id.as_deref() != Some(state.conversation_id.as_str())
+            }) {
+                state.context_overview
+            } else {
+                None
+            },
+        }
+    }
+
     pub(super) async fn initialize_agent_title_if_new(
         &self,
         tab: &mut WorkspaceTabRecord,
@@ -145,17 +229,12 @@ impl ServerActor {
         // subagent: the turn hooks are installed for the main agent alone.
         let may_be_child = event.agent_type != "vibe"
             || matches!(hook_name(event).as_str(), "pretool" | "posttool");
-        if may_be_child && ["parent_session_id", "parentSessionId", "parentThreadId"]
-            .iter()
-            .any(|key| {
-                event
-                    .payload
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| !id.is_empty())
-            })
-        {
-            return HookContextBinding::Ignore;
+        if may_be_child && child_conversation(event) {
+            return if event.agent_type == "grok" {
+                self.observe_grok_child_hook_title(event).await
+            } else {
+                HookContextBinding::Ignore
+            };
         }
         if crate::agent_status::hook_event_closes_session(event) {
             return self.close_agent_title_conversation(event).await;

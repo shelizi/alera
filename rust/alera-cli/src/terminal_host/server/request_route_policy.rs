@@ -408,6 +408,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.attention"
         | "mobile.management.bots"
         | "mobile.management.rooms"
+        | "mobile.management.roomNotices"
         | "mobile.management.roomMessages"
         | "mobile.management.roomRelations"
         | "mobile.management.roomBoard"
@@ -416,12 +417,17 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.roomChangeDiff"
         | "mobile.management.roomReview"
         | "mobile.management.searchRoomMessages"
+        | "mobile.management.setRoomSearchFuzzy"
         | "mobile.management.markRoomRead"
         | "mobile.management.setRoomLiveReplies"
         | "mobile.management.setRoomUndo"
         | "mobile.management.setBotWakesADay"
         | "mobile.management.setRoomReminder"
+        | "mobile.management.setBotWorkerLimit"
+        | "mobile.management.setBotDispatchOrder"
+        | "mobile.management.setBotReportFormat"
         | "mobile.management.setRoomKeepWarm"
+        | "mobile.management.leadTodos"
         | "mobile.management.sessions"
         | "mobile.management.sessionStatus"
         | "mobile.management.sessionHistory"
@@ -460,6 +466,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.saveBotSchedule"
         | "mobile.management.deleteBotSchedule"
         | "mobile.management.runBotSchedule"
+        | "mobile.management.saveLeadTodo"
+        | "mobile.management.deleteLeadTodo"
         | "mobile.management.startSession"
         | "mobile.management.prompt"
         | "mobile.management.setConfigOption"
@@ -513,8 +521,10 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.gitFavorites.compareAndSet"
         | "mobile.tab.pin.cas"
         | "mobile.agentContext.summarize"
+        | "mobile.terminalModel.switch"
+        | "mobile.terminalModel.cancel"
         | "mobile.agentHistory.resume" => MOBILE_CONFLICT,
-        "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate" => MOBILE,
+        "mobile.agentContext.get" | "mobile.terminalModel.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate" => MOBILE,
         "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.status" | "terminal.historyPage" => MOBILE,
         "mobile.desktopNavigation.request" => MOBILE_CONFLICT,
 
@@ -533,7 +543,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "workspaceSection.list" => mobile_deferred(DeferredReadRoute::WorkspaceSectionList),
         "workspaceTag.list" => mobile_deferred(DeferredReadRoute::WorkspaceTagList),
         "agentHistory.locateExact" => LOCAL,
-        "agentHistory.messages" | "agentContext.get" | "agentContext.summarize" => LOCAL,
+        "agentHistory.messages" | "agentContext.get" | "agentContext.summarize" | "terminalModel.get" | "terminalModel.switch" | "terminalModel.cancel" => LOCAL,
         "agentHistory.resumeExact" => LOCAL_CONFLICT,
 
         "project.register" => {

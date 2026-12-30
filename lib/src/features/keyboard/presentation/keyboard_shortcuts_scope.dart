@@ -1,8 +1,9 @@
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/features/keyboard/application/keybinding_resolver.dart';
-import 'package:alera/src/features/keyboard/presentation/keyboard_command_dispatcher.dart';
 import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
+import 'package:alera/src/features/keyboard/presentation/keyboard_command_dispatcher.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +43,10 @@ class const KeyboardShortcutsScope({
     final modifiers = KeyModifierState.fromKeyboard(.instance);
     final resolved = resolver.resolveAction(event, modifiers);
     if (resolved == null || !(only?.contains(resolved.id) ?? true)) {
+      return KeyEventResult.ignored;
+    }
+    if (resolved.id == KeyboardActionId.findInRoom &&
+        !ManagementRoomSearchShortcutScope.hasFocusedWidget) {
       return KeyEventResult.ignored;
     }
     KeyboardCommandDispatcher(ref: ref, context: context).dispatch(resolved.id);

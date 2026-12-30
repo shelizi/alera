@@ -37,6 +37,7 @@ class WebAccountSession._(
     required String login,
     required String password,
     bool remember = false,
+    String deviceName = 'Alera Web',
   }) async {
     Future<WebAccountSession> open(BrowserDeviceIdentity identity) async => ._(
       api,
@@ -46,7 +47,7 @@ class WebAccountSession._(
         login: login,
         password: password,
         deviceId: identity.deviceId,
-        deviceName: 'Alera Web',
+        deviceName: deviceName,
       ),
     );
     WebAccountSession session;

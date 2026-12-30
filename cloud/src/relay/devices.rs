@@ -1,7 +1,12 @@
 //! Device management by the account owner. A password alone must never approve
 //! a device, and device ids are visible to any session of the account, so each
 //! change also needs proof of an approved device's private relay key.
-use crate::{api_models::ClientKind, auth::AuthContext, error::ApiError, mcp_relay::McpRelay};
+use crate::{
+    api_models::{ClientKind, PeerHostSummary, PeerHostsResponse},
+    auth::AuthContext,
+    error::ApiError,
+    mcp_relay::McpRelay,
+};
 use async_trait::async_trait;
 use aws_lc_rs::agreement::{agree, PrivateKey, UnparsedPublicKey, X25519};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -66,7 +71,10 @@ pub(crate) struct DeviceRecord {
     pub name: String,
     pub public_key: Option<Vec<u8>>,
     pub relay_enabled: bool,
+    pub created_at: i64,
     pub updated_at: i64,
+    pub last_connected_at: Option<i64>,
+    pub last_ip: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -79,7 +87,9 @@ struct DeviceSummary {
     public_key: Option<String>,
     approved: bool,
     online: bool,
+    created_at: DateTime<chrono::Utc>,
     last_seen_at: DateTime<chrono::Utc>,
+    last_ip: Option<String>,
 }
 #[derive(Serialize)]
 pub(crate) struct DeviceList {
@@ -323,8 +333,14 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
             .map(|r| {
                 Ok(DeviceSummary {
                     online: r.kind == ClientKind::Runtime.as_str() && online.contains(&r.id),
-                    last_seen_at: DateTime::from_timestamp(r.updated_at, 0)
+                    created_at: DateTime::from_timestamp(r.created_at, 0)
                         .ok_or_else(|| ApiError::internal(anyhow::anyhow!("invalid timestamp")))?,
+                    last_seen_at: DateTime::from_timestamp(
+                        r.last_connected_at.unwrap_or(r.updated_at),
+                        0,
+                    )
+                    .ok_or_else(|| ApiError::internal(anyhow::anyhow!("invalid timestamp")))?,
+                    last_ip: r.last_ip,
                     public_key: r.public_key.map(|key| URL_SAFE_NO_PAD.encode(key)),
                     approved: r.relay_enabled,
                     platform: device_platform(&r.kind, &r.id, &r.name),
@@ -335,6 +351,39 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
             })
             .collect::<Result<_, ApiError>>()?;
         Ok(DeviceList { devices })
+    }
+    /// The other approved Hosts of the account. Only an approved Host may ask.
+    pub(crate) async fn peer_hosts(
+        &self,
+        auth: &AuthContext,
+    ) -> Result<PeerHostsResponse, ApiError> {
+        auth.require_scope("relay:identity")?;
+        if auth.client_kind != ClientKind::Runtime {
+            return Err(ApiError::forbidden(
+                "runtime_client_required",
+                "Only a Host can look for other Hosts.",
+            ));
+        }
+        let records = self.repository.list(auth).await?;
+        let online = self.relay.online_runtimes(auth.account_id);
+        let hosts = records
+            .into_iter()
+            .filter(|r| r.kind == ClientKind::Runtime.as_str() && r.relay_enabled)
+            .filter(|r| r.id != auth.client_id)
+            .filter_map(|r| {
+                Some(PeerHostSummary {
+                    online: online.contains(&r.id),
+                    last_seen_at: DateTime::from_timestamp(
+                        r.last_connected_at.unwrap_or(r.updated_at),
+                        0,
+                    )?,
+                    relay_public_key: URL_SAFE_NO_PAD.encode(r.public_key?),
+                    id: r.id,
+                    name: r.name,
+                })
+            })
+            .collect();
+        Ok(PeerHostsResponse { hosts })
     }
     pub(crate) async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError> {
         self.repository.approved_key(auth).await.map(drop)
@@ -414,5 +463,12 @@ mod tests {
             test_proof(&device, public.as_ref(), &fields).unwrap(),
             "NQzqiWMZPEf_DESggT1OARHfjT2MlYccIULauuQM_rQ"
         );
+    }
+
+    #[test]
+    fn browser_with_model_name_keeps_web_platform() {
+        assert_eq!(device_platform("mobile", "web-123", "Chrome・Windows"), "web");
+        assert_eq!(device_platform("mobile", "inst-1", "Google Pixel 8"), "phone");
+        assert_eq!(device_platform("runtime", "rt-1", "Office"), "desktop");
     }
 }

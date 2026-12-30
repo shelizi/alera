@@ -33,6 +33,14 @@ class Agents extends Rooms {
   }
   final followed = <ManagementJson>[];
   final unfollowed = <ManagementJson>[];
+  String? activityState;
+  @override
+  List<ManagementJson> get work => [
+    {
+      ...super.work.single,
+      if (activityState != null) 'activity': {'state': activityState},
+    },
+  ];
   final agents = [
     for (final (tab, name, state, project, resumed, problem) in [
       ('one', 'Tidy the docs', 'working', 'app', false, null),
@@ -182,6 +190,120 @@ void main() {
       'id': 'added-one',
     });
     expect(rooms.posted.single['projectId'], 'app');
+    await close(tester);
+  });
+
+  testWidgets(
+    'expanded working list shows other running Agents without changing the count',
+    (tester) async {
+      rooms.agents.add({
+        'tabId': 'four',
+        'workspaceId': 'main',
+        'workspaceName': 'main',
+        'projectId': 'app',
+        'projectName': 'APP',
+        'title': 'Hooks disabled worker',
+        'agentType': 'copilot',
+        'agentName': 'Copilot',
+        'state': 'working',
+        'since': null,
+        'resumed': false,
+        'problem': 'hooksOff',
+        'link': 'none',
+        'assignmentId': null,
+        'botName': null,
+      });
+      final previousFollow = rooms.host.answers['followRoomAgent']!;
+      rooms.host.answers['followRoomAgent'] = (request) {
+        final answer = previousFollow(request);
+        rooms.state = 'running';
+        rooms.activityState = 'working';
+        rooms.changes.add(null);
+        return answer;
+      };
+      rooms.state = 'stopped';
+      await open(tester);
+      // No chat worker runs yet, only unfollowed running Agents.
+      expect(find.text('Other Running Agents'), findsOneWidget);
+      expect(find.textContaining('Working'), findsNothing);
+      await tester.tap(find.byKey(const Key('management-room-working')));
+      await settle(tester);
+      expect(
+        find.byKey(const Key('management-room-other-agents')),
+        findsOneWidget,
+      );
+      final firstOther = find.byKey(
+        const ValueKey('management-room-other-agent-one'),
+      );
+      final blockedOther = find.byKey(
+        const ValueKey('management-room-other-agent-four'),
+      );
+      expect(firstOther, findsOneWidget);
+      expect(blockedOther, findsOneWidget);
+      // Idle and statusless non-running Agents stay out of this section.
+      expect(
+        find.byKey(const ValueKey('management-room-other-agent-two')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('management-room-other-agent-three')),
+        findsNothing,
+      );
+      // Unfollowable running Agent explains why instead of showing a button.
+      expect(
+        find.descendant(
+          of: blockedOther,
+          matching: find.textContaining('Status Hooks are off'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: blockedOther, matching: find.text('Add to Chat')),
+        findsNothing,
+      );
+      await tester.tap(
+        find.descendant(of: firstOther, matching: find.text('Add to Chat')),
+      );
+      await settle(tester);
+      expect(rooms.followed, [
+        {'workspaceId': 'main', 'tabId': 'one'},
+      ]);
+      expect(firstOther, findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('management-room-working')),
+          matching: find.textContaining('Working'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('2 Working'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    },
+  );
+
+  testWidgets('read-only mode hides Add to Chat in Other Running Agents', (
+    tester,
+  ) async {
+    rooms.state = 'running';
+    rooms.activityState = 'working';
+    await open(tester, readOnly: true);
+    // Only the in-chat worker is counted in the summary line.
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('management-room-working')),
+        matching: find.textContaining('Working'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('2 Working'), findsNothing);
+    await tester.tap(find.byKey(const Key('management-room-working')));
+    await settle(tester);
+    expect(
+      find.byKey(const ValueKey('management-room-other-agent-one')),
+      findsOneWidget,
+    );
+    expect(find.text('Add to Chat'), findsNothing);
     await close(tester);
   });
 }

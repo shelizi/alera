@@ -140,6 +140,7 @@
       "mobileTabPinV1",
       "mobileAgentInterruptV1",
       "mobileAgentActivityV1",
+      "mobileRoomNoticesV1",
       "automaticTabTitleV1",
       "workspaceRemovalRequiresCleanV1",
       "workspaceRemovalBranchChoiceV1",

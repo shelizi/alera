@@ -1,13 +1,14 @@
 //! What Bots and the desktop apps can see and decide about workers.
 use super::bot_wake_queue::today;
-use super::bot_work_tools::requirements;
+use super::bot_work_tools::requirements_view;
 use super::management_action_requests::action_error;
 use super::room_worker_start::stop_key;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState, BotProgress,
-    MAX_ACTIVE_BOT_ASSIGNMENTS,
+    assignment_omission_note, extract_worker_summary, filter_assignments_by_completion,
+    page_report, BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState,
+    BotProgress,
 };
 use anyhow::Result;
 use chrono::Utc;
@@ -134,7 +135,12 @@ impl ServerActor {
             .ok_or_else(|| HostError::state("This Bot has no such assignment."))
     }
 
-    pub(super) async fn list_own_assignments(&self, generation: &str) -> HostResult<Value> {
+    pub(super) async fn list_own_assignments(
+        &self,
+        generation: &str,
+        include_completed: bool,
+        limit: usize,
+    ) -> HostResult<Value> {
         let bot = self.calling_bot(generation).await?;
         let all = self
             .runtime_store
@@ -146,33 +152,77 @@ impl ServerActor {
             .bot_progress(&bot)
             .await
             .map_err(stored)?;
+        let pauses = self
+            .runtime_store
+            .bot_quota_pauses(&bot)
+            .await
+            .map_err(stored)?;
         let reasons = self.runtime_store.open_reasons(&bot).await.map_err(stored)?;
-        let ids: Vec<&str> = all.iter().take(MAX_LISTED).map(|item| &*item.id).collect();
+        let filtered = filter_assignments_by_completion(&all, include_completed, limit);
+        let ids: Vec<&str> = filtered.items.iter().map(|item| &*item.id).collect();
         let links = self.links_of_work(&ids).await?;
-        let titles = self.shown_titles(&all).await?;
-        let items: Vec<_> = all
+        let owned: Vec<BotAssignment> = filtered.items.iter().map(|item| (*item).clone()).collect();
+        let titles = self.shown_titles(&owned).await?;
+        let items: Vec<_> = filtered
+            .items
             .iter()
-            .take(MAX_LISTED)
             .map(|item| {
                 let mut value = for_bot(item, false);
+                if let Some(map) = value.as_object_mut() {
+                    if map.get("lastError").is_some_and(Value::is_null) {
+                        map.remove("lastError");
+                    }
+                }
                 if let Some(title) = titles.get(&item.id) {
                     value["title"] = json!(title);
                 }
-                value["openReason"] = json!(reasons.get(&item.id));
-                value["progress"] = json!(progress.get(&item.id));
-                value["link"] = json!(links.get(&item.id));
+                if let Some(reason) = reasons.get(&item.id) {
+                    value["openReason"] = json!(reason);
+                }
+                if let Some(entry) = progress.get(&item.id) {
+                    value["progress"] = json!(entry);
+                }
+                if let Some(link) = links.get(&item.id) {
+                    value["link"] = json!(link);
+                }
+                if let Some(pause) = pauses.get(&item.id) {
+                    value["quotaPause"] = json!(pause);
+                }
                 self.show_neighbours(&mut value, item);
                 value
             })
             .collect();
-        Ok(json!({"kind":"assignments","items":items,"total":all.len(),
-            "openQuestions":self.asked_by(&bot).await?}))
+        let mut response = json!({
+            "kind": "assignments",
+            "items": items,
+            "total": all.len(),
+            "includeCompleted": include_completed,
+            "omittedCount": filtered.omitted_ended_count,
+            "openQuestions": self.asked_by(&bot).await?,
+        });
+        if !filtered.omitted_by_state.is_empty() {
+            response["omittedByState"] = json!(filtered.omitted_by_state);
+        }
+        if filtered.truncated_by_limit > 0 {
+            response["truncatedByLimit"] = json!(filtered.truncated_by_limit);
+        }
+        if let Some(note) = assignment_omission_note(
+            filtered.omitted_ended_count,
+            &filtered.omitted_by_state,
+            filtered.truncated_by_limit,
+        ) {
+            response["note"] = json!(note);
+        }
+        Ok(response)
     }
 
     pub(super) async fn read_own_assignment(
         &self,
         generation: &str,
         id: &str,
+        report_offset: usize,
+        report_limit: usize,
+        include_full_requirements: bool,
     ) -> HostResult<Value> {
         let item = self.own_assignment(generation, id).await?;
         // The Bot now knows, so a message about it would cost a turn.
@@ -180,7 +230,50 @@ impl ServerActor {
             .consume_bot_assignment_wakes(id)
             .await
             .map_err(stored)?;
+        let saved = self
+            .runtime_store
+            .assignment_full_report(id)
+            .await
+            .map_err(stored)?;
         let mut value = for_bot(&item, true);
+        let source = saved
+            .as_ref()
+            .map(|row| (row.report.as_str(), row.original_bytes, row.truncated, true))
+            .or_else(|| {
+                item.report
+                    .as_deref()
+                    .map(|text| (text, text.len(), item.report_truncated, false))
+            });
+        if let Some((full_text, original_bytes, storage_truncated, full_saved)) = source {
+            let page = page_report(
+                full_text,
+                original_bytes,
+                storage_truncated,
+                report_offset,
+                report_limit,
+            );
+            // Skip repeating the summary when page 1 already contains the full report.
+            if report_offset == 0 && page.has_more {
+                let extracted = extract_worker_summary(full_text);
+                if let Some(summary) = extracted.summary {
+                    value["reportSummary"] = json!(summary);
+                }
+            }
+            value["report"] = json!(page.text);
+            value["reportTruncated"] = json!(storage_truncated);
+            value["reportPage"] = json!({
+                "offset": page.offset,
+                "limit": page.limit,
+                "returnedChars": page.returned_chars,
+                "totalChars": page.total_chars,
+                "totalBytes": page.total_bytes,
+                "originalBytes": page.original_bytes,
+                "nextOffset": page.next_offset,
+                "hasMore": page.has_more,
+                "fullReportSaved": full_saved,
+                "storageTruncated": page.storage_truncated,
+            });
+        }
         if let Some(title) = self.shown_titles(std::slice::from_ref(&item)).await?.remove(id) {
             value["title"] = json!(title);
         }
@@ -191,9 +284,17 @@ impl ServerActor {
             .bot_requirements(id)
             .await
             .map_err(stored)?;
-        value["requirements"] = json!(requirements(&all));
+        value["requirements"] = json!(requirements_view(&all, include_full_requirements));
         value["link"] = json!(self.link_of_work(id).await?);
         value["progress"] = json!(self.progress(&item).await?);
+        if let Some(pause) = self
+            .runtime_store
+            .bot_quota_pause(id)
+            .await
+            .map_err(stored)?
+        {
+            value["quotaPause"] = json!(pause);
+        }
         self.show_neighbours(&mut value, &item);
         Ok(json!({"kind":"assignment","assignment":value}))
     }
@@ -215,6 +316,26 @@ impl ServerActor {
         ) {
             self.show_agents_beside(value, &item.workspace_id, item.session_id.as_deref());
         }
+    }
+
+    /// Ends one of this Bot's workers that never became reported. The slot is
+    /// freed and nothing is accepted. A busy Terminal is interrupted first.
+    pub(super) async fn stop_own_assignment(
+        &mut self,
+        generation: &str,
+        id: &str,
+    ) -> HostResult<Value> {
+        self.own_assignment(generation, id).await?;
+        self.stop_worker(id).await?;
+        let item = self.own_assignment(generation, id).await?;
+        let mut value = for_bot(&item, false);
+        value["progress"] = json!(self.progress(&item).await?);
+        value["link"] = json!(self.link_of_work(id).await?);
+        Ok(json!({
+            "kind": "assignment",
+            "assignment": value,
+            "note": "The worker was stopped and its slot is free. Nothing was accepted."
+        }))
     }
 
     pub(super) async fn accept_own_assignment(
@@ -256,6 +377,7 @@ impl ServerActor {
             .consume_bot_assignment_wakes(id)
             .await
             .map_err(stored)?;
+        store.clear_bot_quota_pause(id).await.map_err(stored)?;
         self.notice_bot_work(&item.bot_id);
         Ok(item)
     }
@@ -316,16 +438,19 @@ impl ServerActor {
             .into_iter()
             .filter(|wake| wake.bot_id == bot)
             .collect();
+        let quota_pauses = store.bot_quota_pauses(bot).await?;
         Ok(
             json!({"botId":bot,"assignments":assignments,"waitingNotices":waiting,
+            "quotaPauses":quota_pauses,
             "dispatch":store.bot_dispatch_state(bot).await?,
-            "maxWorkers":MAX_ACTIVE_BOT_ASSIGNMENTS,"maxWakesADay":store.bot_wakes_a_day().await?,
+            "maxWorkers":store.bot_worker_limit().await?,"maxWakesADay":store.bot_wakes_a_day().await?,
             "wakesToday":store.bot_wake_batches_since(bot, today(Utc::now())).await?}),
         )
     }
 
     /// Interrupts the Agent and leaves its Terminal open.
-    async fn stop_worker(&mut self, id: &str) -> HostResult<String> {
+    pub(super) async fn stop_worker(&mut self, id: &str) -> HostResult<String> {
+        self.cancel_peer_start(id).await;
         let item = self
             .runtime_store
             .bot_assignment(id)
@@ -333,6 +458,16 @@ impl ServerActor {
             .map_err(stored)?
             .ok_or_else(|| HostError::state("Assignment not found"))?;
         if !item.state.is_active() {
+            if item.state == BotAssignmentState::Stopped
+                && self
+                    .runtime_store
+                    .clear_bot_quota_pause(id)
+                    .await
+                    .map_err(stored)?
+            {
+                self.notice_bot_work(&item.bot_id);
+                return Ok(item.bot_id);
+            }
             return Err(HostError::state("This worker is not active any more."));
         }
         if item.is_of_a_bot() {
@@ -365,6 +500,10 @@ impl ServerActor {
             .consume_ended_bot_wakes(id)
             .await
             .map_err(stored)?;
+        self.runtime_store
+            .clear_bot_quota_pause(id)
+            .await
+            .map_err(stored)?;
         self.notice_bot_work(&item.bot_id);
         Ok(item.bot_id)
     }
@@ -385,6 +524,9 @@ impl ServerActor {
         use BotAssignmentState as State;
         let store = &self.runtime_store;
         store.settle_interrupted_bot_wakes().await?;
+        store.settle_interrupted_quota_threshold_alerts().await?;
+        store.settle_interrupted_bot_reminders().await?;
+        self.rebind_recovered_quota_pauses(Utc::now()).await?;
         for (id, live) in &self.sessions {
             if live.running() && (live.recovered || live.agent_identity.resumed.is_some()) {
                 store.keep_accepted_terminal(id, live.instance_id()).await?;

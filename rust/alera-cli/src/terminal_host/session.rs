@@ -104,6 +104,14 @@ pub enum PtyWriteCompletion {
         session_instance_id: u64,
         message_ids: Vec<String>,
     },
+    PeerPrompt {
+        session_instance_id: u64,
+        session_id: String,
+        inbox: tokio::sync::mpsc::WeakUnboundedSender<crate::terminal_host::server::ServerCommand>,
+        shell: ShellProcess,
+        agent: &'static str,
+        permit: crate::terminal_host::orchestration::agent_presence::ManagementInputPermit,
+    },
     StartupPlain {
         session_instance_id: u64,
     },
@@ -116,6 +124,9 @@ pub enum PtyWriteCompletion {
     TerminalPulse {
         session_instance_id: u64,
         active: Arc<AtomicBool>,
+    },
+    LeadKeyInput {
+        session_instance_id: u64,
     },
     #[cfg(windows)]
     ConPtyStartupCursorResponse {
@@ -145,6 +156,9 @@ pub struct DurableOutputBatch {
 /// Which Agent a Tab should be drawn as, known before any Hook reports.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SessionAgentIdentity {
+    /// Keep the launch visible until the first hook, even after admission.
+    pub(crate) first_message_start: Option<u64>,
+    pub(crate) first_message_sent: bool,
     /// The Agent this Tab was created to run.
     pub(crate) declared: Option<String>,
     /// The Agent process last observed below this session's shell.
@@ -173,7 +187,7 @@ pub struct Session {
     /// Provider verified against an exact, registered native history source
     /// before THIS PTY was launched. This is a Tab identity, NOT a Hook state.
     pub(crate) verified_history_provider: Option<String>,
-    /// Display-only Agent identity. Never authorizes input, steering or MCP.
+    /// Launch metadata alone never authorizes input or lifecycle control.
     pub(crate) agent_identity: SessionAgentIdentity,
     /// The process of an earlier Host, still running, and not a new one.
     pub(crate) recovered: bool,
@@ -792,6 +806,10 @@ impl Session {
 
     pub fn error_payload(&self, message: &str) -> Value {
         json!({ "sessionId": self.id, "error": message })
+    }
+
+    pub(super) fn exact_tail_bytes(&self, max_bytes: usize) -> Vec<u8> {
+        self.buffer.exact_tail(max_bytes)
     }
 
     pub(super) fn snapshot_tail_segments(&self, restore_bytes: usize) -> (Vec<u8>, &[u8], &[u8]) {

@@ -191,6 +191,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_AGENT_ACTIVITY_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_ROOM_NOTICES_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_AUTOMATIC_TAB_TITLE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_WORKSPACE_REMOVAL_REQUIRES_CLEAN_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_WORKSPACE_REMOVAL_BRANCH_CHOICE_CAPABILITY,
@@ -547,6 +548,24 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.agentContext.summarize"));
         for verb in ["agentContext.get", "agentContext.summarize", "agentHistory.search",
             "agentHistory.messages", "agentHistory.locateExact", "agentHistory.resumeExact", "agentHistory.clear"] {
+            assert!(!mobile_request_allowed(verb), "{verb}");
+        }
+    }
+
+    #[test]
+    fn mobile_terminal_model_menu_uses_dedicated_routes() {
+        for verb in [
+            "mobile.terminalModel.get",
+            "mobile.terminalModel.switch",
+            "mobile.terminalModel.cancel",
+        ] {
+            assert!(mobile_request_allowed(verb), "{verb}");
+        }
+        for verb in [
+            "terminalModel.get",
+            "terminalModel.switch",
+            "terminalModel.cancel",
+        ] {
             assert!(!mobile_request_allowed(verb), "{verb}");
         }
     }

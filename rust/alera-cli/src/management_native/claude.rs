@@ -550,7 +550,11 @@ impl Claude {
         out.refuse(
             &turn.request,
             REFUSED,
-            "Claude Code could not finish this turn",
+            if crate::management_acp_transport::quota_exhausted(result) {
+                "quota_exhausted"
+            } else {
+                "Claude Code could not finish this turn"
+            },
         );
     }
 }

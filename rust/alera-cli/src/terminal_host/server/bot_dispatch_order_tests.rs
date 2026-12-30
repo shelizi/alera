@@ -1,0 +1,471 @@
+use super::bot_dispatch_order::QuotaExhaustedLookup;
+use super::bot_worker_dispatch_tests::Fixture;
+use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, room};
+use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+use crate::terminal_host::session::Session;
+use alera_core::runtime::{AgentProfile, ManagementMobileAccess};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+struct FakeQuotaLookup(HashMap<String, String>);
+
+impl QuotaExhaustedLookup for FakeQuotaLookup {
+    fn exhausted_reason(&self, agent_type: &str) -> Option<String> {
+        self.0.get(agent_type).cloned()
+    }
+}
+
+fn fake_profile(id: &str, name: &str, agent_type: &str) -> AgentProfile {
+    let now = chrono::Utc::now();
+    serde_json::from_value(json!({
+        "id": id,
+        "name": name,
+        "agentType": agent_type,
+        "command": "echo",
+        "launchMode": "managed",
+        "managedConfig": {},
+        "createdAt": now,
+        "updatedAt": now
+    }))
+    .unwrap()
+}
+
+fn stub_session(id: &str, workspace_id: &str) -> Session {
+    let mut session = Session::driver_test_stub(id, 80, 24);
+    session.workspace_id = workspace_id.into();
+    session
+}
+
+async fn propose_raw(fixture: &mut Fixture, arguments: Value) -> Result<Value, String> {
+    let request = json!({
+        "generation": fixture.generation,
+        "capability": fixture.token,
+        "tool": "alera.propose_worker",
+        "arguments": arguments,
+    });
+    fixture
+        .actor
+        .handle_management_mcp_request(2, "managementMcp.call", &request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn mcp_call(fixture: &mut Fixture, tool: &str, arguments: Value) -> Result<Value, String> {
+    let request = json!({
+        "generation": fixture.generation,
+        "capability": fixture.token,
+        "tool": tool,
+        "arguments": arguments,
+    });
+    fixture
+        .actor
+        .handle_management_mcp_request(2, "managementMcp.call", &request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tokio::test]
+async fn omitting_profile_id_fails_when_dispatch_order_is_empty() {
+    let mut fixture = Fixture::new(false).await;
+    let error = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("agents.dispatchOrder"), "{error}");
+    assert!(error.contains("profileId"), "{error}");
+}
+
+#[tokio::test]
+async fn omitting_profile_id_picks_first_available_and_records_skip_reasons() {
+    let mut fixture = Fixture::new(false).await;
+    let profiles = HashMap::from([
+        ("agy".to_owned(), fake_profile("p-agy", "Agy", "agy")),
+        ("codex".to_owned(), fake_profile("p-codex", "Codex", "codex")),
+        ("claude".to_owned(), fake_profile("p-claude", "Claude", "claude")),
+    ]);
+    fixture.actor.rooms.dispatch_profile_lookup = Some(Arc::new(move |agent| {
+        profiles.get(agent).cloned()
+    }));
+    fixture.actor.rooms.quota_lookup = Some(Arc::new(FakeQuotaLookup(HashMap::from([(
+        "agy".to_owned(),
+        "monthly quota exhausted".to_owned(),
+    )]))));
+    fixture
+        .actor
+        .sessions
+        .insert("stuck-codex".into(), stub_session("stuck-codex", "workspace"));
+    fixture.actor.agent_presence.update(
+        "stuck-codex",
+        "codex".into(),
+        AgentPresenceState::Waiting,
+    );
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(serde_json::from_value(json!([
+            {"agent": "devin"},
+            {"agent": "agy"},
+            {"agent": "codex"},
+            {"agent": "claude", "model": "sonnet", "effort": "high"}
+        ])).unwrap())
+        .await
+        .unwrap();
+
+    let proposal = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI", "effort": "max"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(proposal["status"], "pendingApproval", "{proposal}");
+    assert_eq!(proposal["action"]["target"]["profileId"], "p-claude");
+    assert_eq!(proposal["action"]["target"]["model"], "sonnet");
+    assert_eq!(proposal["action"]["target"]["effort"], "max");
+    assert_eq!(
+        proposal["dispatchSelection"],
+        json!({
+            "fromOrder": true,
+            "selected": {
+                "agent": "claude",
+                "profileId": "p-claude",
+                "profileName": "Claude",
+                "model": "sonnet",
+                "effort": "max"
+            },
+            "skipped": [
+                {"agent": "devin", "reason": "not installed"},
+                {"agent": "agy", "reason": "monthly quota exhausted"},
+                {"agent": "codex", "reason": "waiting for confirmation"}
+            ]
+        })
+    );
+}
+
+#[tokio::test]
+async fn explicit_profile_id_is_honored_without_auto_swapping() {
+    let mut fixture = Fixture::new(false).await;
+    fixture.actor.rooms.quota_lookup = Some(Arc::new(FakeQuotaLookup(HashMap::from([(
+        "codex".to_owned(),
+        "quota exhausted".to_owned(),
+    )]))));
+    fixture
+        .actor
+        .sessions
+        .insert("stuck-codex".into(), stub_session("stuck-codex", "workspace"));
+    fixture.actor.agent_presence.update(
+        "stuck-codex",
+        "codex".into(),
+        AgentPresenceState::Blocked,
+    );
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(serde_json::from_value(json!([
+            {"agent": "claude"}
+        ])).unwrap())
+        .await
+        .unwrap();
+
+    let proposal = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "profileId": "worker", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(proposal["action"]["target"]["profileId"], "worker");
+    assert_eq!(proposal["action"]["target"]["provider"], "codex");
+    assert!(proposal.get("dispatchSelection").is_none());
+}
+
+#[tokio::test]
+async fn all_candidates_unavailable_fails_and_lists_every_reason() {
+    let mut fixture = Fixture::new(false).await;
+    let profiles = HashMap::from([
+        ("agy".to_owned(), fake_profile("p-agy", "Agy", "agy")),
+        ("codex".to_owned(), fake_profile("p-codex", "Codex", "codex")),
+    ]);
+    fixture.actor.rooms.dispatch_profile_lookup = Some(Arc::new(move |agent| {
+        profiles.get(agent).cloned()
+    }));
+    fixture.actor.rooms.quota_lookup = Some(Arc::new(FakeQuotaLookup(HashMap::from([(
+        "agy".to_owned(),
+        "quota exhausted".to_owned(),
+    )]))));
+    fixture
+        .actor
+        .sessions
+        .insert("stuck-codex".into(), stub_session("stuck-codex", "workspace"));
+    fixture.actor.agent_presence.update(
+        "stuck-codex",
+        "codex".into(),
+        AgentPresenceState::Waiting,
+    );
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(serde_json::from_value(json!([
+            {"agent": "devin"},
+            {"agent": "agy"},
+            {"agent": "codex"}
+        ])).unwrap())
+        .await
+        .unwrap();
+
+    let error = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("devin: not installed"), "{error}");
+    assert!(error.contains("agy: quota exhausted"), "{error}");
+    assert!(error.contains("codex: waiting for confirmation"), "{error}");
+    assert!(fixture
+        .actor
+        .runtime_store
+        .bot_assignments(&fixture.bot)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn lead_reads_and_proposes_dispatch_order_via_settings_tools() {
+    let mut fixture = Fixture::new(true).await;
+    let listed = mcp_call(&mut fixture, "alera.list_settings", json!({"query": "dispatch"}))
+        .await
+        .unwrap();
+    assert_eq!(listed["items"][0]["path"], "agents.dispatchOrder");
+
+    let initial = mcp_call(
+        &mut fixture,
+        "alera.get_setting",
+        json!({"path": "agents.dispatchOrder"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(initial["value"], json!([]));
+
+    let desired = json!([
+        {"agent": "claude", "model": "sonnet"},
+        {"agent": "codex", "effort": "high"}
+    ]);
+    let proposed = mcp_call(
+        &mut fixture,
+        "alera.propose_settings",
+        json!({"changes": [{"path": "agents.dispatchOrder", "value": desired}]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(proposed["status"], "applied", "{proposed}");
+
+    let updated = mcp_call(
+        &mut fixture,
+        "alera.get_setting",
+        json!({"path": "agents.dispatchOrder"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated["value"], desired);
+}
+
+#[tokio::test]
+async fn room_rpc_saves_broadcasts_and_gates_phone_access() {
+    let mut fixture = room().await;
+    let order = json!([{"agent": "claude", "model": "sonnet"}, {"agent": "codex"}]);
+    let saved = call(&mut fixture, "setBotDispatchOrder", json!({"order": order}))
+        .await
+        .unwrap();
+    assert_eq!(saved["saved"], true);
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(rooms["room"]["dispatchOrder"], order);
+    assert!(rooms["room"]["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item == "dispatchOrder"));
+    assert!(call(
+        &mut fixture,
+        "setBotDispatchOrder",
+        json!({"order": [{"agent": "claude"}, {"agent": "claude"}]})
+    )
+    .await
+    .is_err());
+
+    add_phone(&mut fixture).await;
+    for (access, allowed) in [
+        (ManagementMobileAccess::Disabled, false),
+        (ManagementMobileAccess::ReadOnly, false),
+        (ManagementMobileAccess::Control, true),
+        (ManagementMobileAccess::Review, true),
+    ] {
+        let_phone(&fixture, access).await;
+        let result = from_phone(&mut fixture, "setBotDispatchOrder", json!({"order": []})).await;
+        assert_eq!(result.is_ok(), allowed, "{access:?} {result:?}");
+    }
+}
+
+#[tokio::test]
+async fn cached_quota_verdict_skips_only_fresh_confirmed_exhaustion() {
+    use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
+    use std::time::{Duration, Instant};
+
+    let mut fixture = Fixture::new(false).await;
+    let profiles = HashMap::from([
+        ("codex".to_owned(), fake_profile("p-codex", "Codex", "codex")),
+        ("agy".to_owned(), fake_profile("p-agy", "Agy", "agy")),
+        ("claude".to_owned(), fake_profile("p-claude", "Claude", "claude")),
+    ]);
+    fixture.actor.rooms.dispatch_profile_lookup =
+        Some(Arc::new(move |agent| profiles.get(agent).cloned()));
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([
+                {"agent": "codex"},
+                {"agent": "agy"},
+                {"agent": "claude"}
+            ]))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // Unread cache is Unknown, so the first entry stays available.
+    let unread = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(unread["action"]["target"]["profileId"], "p-codex");
+
+    // Fresh snapshot: codex blocking window is 100% exhausted; agy has only
+    // model-specific buckets exhausted (Unknown); claude has room.
+    let reset_ms = 1_767_072_000_000_i64;
+    let now_ms = reset_ms - 3_600_000;
+    let fresh_snapshot = json!({
+        "snapshots": [
+            {
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now_ms,
+                "windows": [{"label": "Session", "usedPercent": 100.0, "resetsAt": reset_ms}]
+            },
+            {
+                "provider": "agy",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now_ms,
+                "buckets": [{"label": "Gemini", "usedPercent": 100.0, "resetsAt": reset_ms}]
+            },
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now_ms,
+                "windows": [{"label": "Session", "usedPercent": 10.0, "resetsAt": reset_ms}]
+            }
+        ]
+    });
+    fixture.actor.agent_quota_cache = Some((Instant::now(), 0, fresh_snapshot.clone()));
+    let chosen = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(chosen["action"]["target"]["profileId"], "p-agy");
+    let skipped = chosen["dispatchSelection"]["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0]["agent"], "codex");
+    assert!(
+        skipped[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("quota exhausted"),
+        "{skipped:?}"
+    );
+
+    // Explicit profileId is still honored even when codex is freshly exhausted.
+    let explicit = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "profileId": "worker", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(explicit["action"]["target"]["profileId"], "worker");
+
+    // Stale cache is Unknown, so codex is not skipped.
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now() - AGENT_QUOTA_CACHE_TTL - Duration::from_secs(5),
+        0,
+        fresh_snapshot,
+    ));
+    let stale = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stale["action"]["target"]["profileId"], "p-codex");
+
+    // Extra usage remaining after plan exhaustion is Unknown (not skipped).
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        json!({
+            "snapshots": [{
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now_ms,
+                "windows": [{"label": "Session", "usedPercent": 100.0, "resetsAt": reset_ms}],
+                "amounts": [{"label": "Credits", "remainingAmount": 5.0}]
+            }]
+        }),
+    ));
+    let extra = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(extra["action"]["target"]["profileId"], "p-codex");
+
+    // One available account keeps a multi-account agent usable.
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        json!({
+            "snapshots": [
+                {
+                    "provider": "codex",
+                    "accountId": "one",
+                    "status": "ok",
+                    "updatedAt": now_ms,
+                    "windows": [{"label": "Session", "usedPercent": 100.0, "resetsAt": reset_ms}]
+                },
+                {
+                    "provider": "codex",
+                    "accountId": "two",
+                    "status": "ok",
+                    "updatedAt": now_ms,
+                    "windows": [{"label": "Session", "usedPercent": 40.0, "resetsAt": reset_ms}]
+                }
+            ]
+        }),
+    ));
+    let multi = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(multi["action"]["target"]["profileId"], "p-codex");
+}

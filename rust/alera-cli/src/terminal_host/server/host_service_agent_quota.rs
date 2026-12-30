@@ -19,7 +19,7 @@ use super::host_service_requests::required_non_blank;
 use super::client_delivery::LocalClientRole;
 use super::{ClientKind, ServerActor, ServerCommand};
 
-const AGENT_QUOTA_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+pub(super) const AGENT_QUOTA_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
 struct AgentQuotaSettingsQuery {
     runtime_store: RuntimeStore,
@@ -290,10 +290,12 @@ impl ServerActor {
                             *cached_signature == environment_signature
                         })
                         .map(|(_, _, cached)| cached),
-                    snapshot,
+                    snapshot.clone(),
                 );
+                self.note_quota_pace(&json!({ "snapshots": [snapshot] }));
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
+                self.schedule_quota_threshold_check();
                 self.client_write(
                     client_id,
                     ok_response(
@@ -332,9 +334,11 @@ impl ServerActor {
                     .as_ref()
                     .filter(|(_, cached_signature, _)| *cached_signature == environment_signature)
                     .map(|(_, _, cached)| merge_quota_snapshots(cached, fresh.clone()))
-                    .unwrap_or(fresh);
+                    .unwrap_or_else(|| fresh.clone());
+                self.note_quota_pace(&fresh);
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
+                self.schedule_quota_threshold_check();
                 self.client_write(client_id, ok_response(request_id, merged));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
@@ -375,14 +379,16 @@ impl ServerActor {
                     .as_ref()
                     .filter(|(_, signature, _)| *signature == environment_signature)
                     .map(|(_, _, cached)| cached.clone());
-                let (updated, reply) = apply_partial_quota_update(cached.as_ref(), fresh);
+                let (updated, reply) = apply_partial_quota_update(cached.as_ref(), fresh.clone());
                 if let Some(updated) = updated {
-                    if let Some((fetched_at, signature, _)) = self.agent_quota_cache {
+                    if let Some((fetched_at, signature, _)) = self.agent_quota_cache.clone() {
                         if signature == environment_signature {
                             self.agent_quota_cache = Some((fetched_at, signature, updated));
                         }
                     }
                 }
+                self.note_quota_pace(&fresh);
+                self.schedule_quota_threshold_check();
                 self.client_write(client_id, ok_response(request_id, reply));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
@@ -407,10 +413,12 @@ impl ServerActor {
                             .as_ref()
                             .filter(|(_, signature, _)| *signature == environment_signature)
                             .map(|(_, _, cached)| cached),
-                        snapshot,
+                        snapshot.clone(),
                     );
+                    self.note_quota_pace(&json!({ "snapshots": [snapshot] }));
                     self.agent_quota_cache =
                         Some((Instant::now(), environment_signature, merged.clone()));
+                    self.schedule_quota_threshold_check();
                     if let Some(object) = payload.as_object_mut() {
                         object.insert(
                             "snapshots".to_string(),
@@ -429,9 +437,13 @@ impl ServerActor {
             }
         }
     }
+
+    pub(super) fn note_quota_pace(&mut self, payload: &Value) {
+        self.agent_quota_pace.record_payload(payload);
+    }
 }
 
-fn quota_environment_signature(value: &Value) -> u64 {
+pub(super) fn quota_environment_signature(value: &Value) -> u64 {
     let normalized = value
         .as_object()
         .map(|values| {

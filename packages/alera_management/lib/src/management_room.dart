@@ -3,6 +3,7 @@ import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_lead_todo.dart';
 import 'management_review.dart';
 import 'management_room_agent.dart';
 import 'management_room_updates.dart';
@@ -290,6 +291,7 @@ class ManagementRoomMessage {
     this.terminal,
     this.shows,
     this.citations = const {},
+    this.searchMatches = const [],
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -313,6 +315,15 @@ class ManagementRoomMessage {
         author: author,
         authorName: json['authorName'] as String? ?? '',
         text: text,
+        searchMatches: [
+          if (json['searchMatches'] case final List<Object?> ranges)
+            for (final range in ranges)
+              if (range is List &&
+                  range.length == 2 &&
+                  range[0] is int &&
+                  range[1] is int)
+                (range[0] as int, range[1] as int),
+        ],
         workspaceId: json['workspaceId'] as String?,
         authorId: json['authorId'] as String?,
         replyTo: json['replyTo'] as String?,
@@ -448,6 +459,9 @@ class ManagementRoomMessage {
   final ManagementRoomAuthor author;
   final String authorName;
   final String text;
+
+  /// Unicode scalar ranges matched by fuzzy room search.
+  final List<(int, int)> searchMatches;
   final String? workspaceId;
   final String? authorId;
   final String? replyTo;
@@ -637,6 +651,9 @@ class ManagementRoomPage {
   const ManagementRoomPage({
     this.messages = const [],
     this.hasMore = false,
+    this.searchSnapshot,
+    this.nextSearchOffset,
+    this.searchLimited = false,
     this.workers = const [],
     this.reachable = const {},
     this.chats = const {},
@@ -655,6 +672,9 @@ class ManagementRoomPage {
           ?ManagementRoomMessage.fromJson(item),
       ],
       hasMore: json['hasMore'] == true,
+      searchSnapshot: json['searchSnapshot'] as int?,
+      nextSearchOffset: json['nextSearchOffset'] as int?,
+      searchLimited: json['searchLimited'] == true,
       workers: [for (final item in work) ?ManagementAssignment.fromJson(item)],
       reachable: {
         for (final item in work)
@@ -696,6 +716,9 @@ class ManagementRoomPage {
   /// Oldest first.
   final List<ManagementRoomMessage> messages;
   final bool hasMore;
+  final int? searchSnapshot;
+  final int? nextSearchOffset;
+  final bool searchLimited;
 
   /// The work these messages speak of and the workers that can be written to,
   /// as they are now.
@@ -837,6 +860,47 @@ class ManagementRoomLeadOptions {
   final List<ManagementJson> configOptions;
 }
 
+/// One ordered fallback entry used when proposing a worker without profileId.
+class ManagementDispatchOrderEntry {
+  const ManagementDispatchOrderEntry({
+    required this.agent,
+    this.model,
+    this.effort,
+  });
+
+  static ManagementDispatchOrderEntry? fromJson(ManagementJson json) {
+    final agent = json['agent'];
+    if (agent is! String || agent.isEmpty) return null;
+    final model = json['model'];
+    final effort = json['effort'];
+    return ManagementDispatchOrderEntry(
+      agent: agent,
+      model: model is String && model.isNotEmpty ? model : null,
+      effort: effort is String && effort.isNotEmpty ? effort : null,
+    );
+  }
+
+  final String agent;
+  final String? model;
+  final String? effort;
+
+  ManagementJson toJson() => {
+    'agent': agent,
+    if (model case final value? when value.isNotEmpty) 'model': value,
+    if (effort case final value? when value.isNotEmpty) 'effort': value,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ManagementDispatchOrderEntry &&
+      other.agent == agent &&
+      other.model == model &&
+      other.effort == effort;
+
+  @override
+  int get hashCode => Object.hash(agent, model, effort);
+}
+
 /// The words of a Bot since its last tool, or the tool it uses.
 typedef ManagementRoomLiveReply = ({
   String botId,
@@ -859,12 +923,18 @@ class ManagementRoomState {
     this.undoSeconds = 0,
     this.wakesADay,
     this.remindMinutes,
+    this.workerLimit,
+    this.reportFormat,
+    this.leadOrder,
+    this.dispatchOrder,
     this.keepWarm,
     this.live = const [],
     this.features = const {},
+    this.fuzzySearch = false,
     this.pins = const [],
     this.questions = const [],
     this.waiting = const [],
+    this.todos = const [],
     this.settingsNews,
     this.leadMissing,
     this.source = const {},
@@ -888,6 +958,25 @@ class ManagementRoomState {
     undoSeconds: json['undoSeconds'] as int? ?? 0,
     wakesADay: json['wakesADay'] as int?,
     remindMinutes: json['remindMinutes'] as int?,
+    workerLimit: json['workerLimit'] as int?,
+    reportFormat: switch (json['reportFormat']) {
+      'outline' || 'full' => json['reportFormat'] as String,
+      _ => null,
+    },
+    leadOrder: switch (json['leadOrder']) {
+      final List<Object?> items => [
+        for (final item in managementItems(items))
+          ?ManagementDispatchOrderEntry.fromJson(item),
+      ],
+      _ => null,
+    },
+    dispatchOrder: switch (json['dispatchOrder']) {
+      final List<Object?> items => [
+        for (final item in managementItems(items))
+          ?ManagementDispatchOrderEntry.fromJson(item),
+      ],
+      _ => null,
+    },
     settingsNews: switch (json['settingsNews']) {
       {'revision': final int _, 'deviceName': final String device} => device,
       _ => null,
@@ -902,6 +991,7 @@ class ManagementRoomState {
       if (json['features'] case final List<Object?> features)
         ...features.whereType<String>(),
     },
+    fuzzySearch: json['fuzzySearch'] == true,
     pins: [
       for (final item in managementItems(json['pins'] ?? const []))
         ?ManagementRoomMessage.fromJson(item),
@@ -927,6 +1017,10 @@ class ManagementRoomState {
             chatId: chat,
             title: item['title'] as String? ?? '',
           ),
+    ],
+    todos: [
+      for (final item in managementItems(json['todos'] ?? const []))
+        ?ManagementLeadTodo.fromJson(item),
     ],
     live: [
       for (final item in managementItems(json['live'] ?? const []))
@@ -972,6 +1066,21 @@ class ManagementRoomState {
 
   /// When the lead is reminded of a report it has not checked.
   final int? remindMinutes;
+
+  /// How many Agents a Bot may have at work at once. Null is no limit, and
+  /// also what an older Host says, which lacks the feature of this name.
+  final int? workerLimit;
+
+  /// Whether dispatched Agents reply with `'outline'` or `'full'`. Null for
+  /// an older Host.
+  final String? reportFormat;
+
+  /// Independent of worker dispatch. Empty disables automatic switching.
+  final List<ManagementDispatchOrderEntry>? leadOrder;
+
+  /// Ordered fallback list used when a worker is proposed without profileId.
+  /// Null for an older Host.
+  final List<ManagementDispatchOrderEntry>? dispatchOrder;
   final ManagementKeepWarm? keepWarm;
 
   /// The computer that uploaded lead settings which were not reviewed here.
@@ -988,6 +1097,7 @@ class ManagementRoomState {
 
   /// What this Host can do, such as `attachments`. Everything else is hidden.
   final Set<String> features;
+  final bool fuzzySearch;
 
   /// The newest pin first. Long ones are cut.
   final List<ManagementRoomMessage> pins;
@@ -996,6 +1106,7 @@ class ManagementRoomState {
   /// Empty for an older Host.
   final List<ManagementRoomMessage> questions;
   final List<ManagementRoomWaitingBot> waiting;
+  final List<ManagementLeadTodo> todos;
 
   /// Without messages.
   final ManagementRoomPage people;

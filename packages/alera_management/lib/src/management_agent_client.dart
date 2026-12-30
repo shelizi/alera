@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'management_assignment.dart';
 import 'management_bot.dart';
+import 'management_lead_todo.dart';
 import 'management_session_cache.dart';
 
 export 'management_session_cache.dart';
@@ -118,6 +119,40 @@ class ManagementAgentClient {
       ManagementBots.fromJson(await request('deleteBotSchedule', {'id': id}));
   Future<ManagementBots> runBotSchedule(String id) async =>
       ManagementBots.fromJson(await request('runBotSchedule', {'id': id}));
+
+  Future<List<ManagementLeadTodo>> saveLeadTodo({
+    String? botId,
+    String? id,
+    String? content,
+    ManagementLeadTodoStatus? status,
+    int? order,
+  }) async {
+    final result = await request('saveLeadTodo', {
+      'botId': ?botId,
+      'id': ?id,
+      'content': ?content,
+      if (status != null) 'status': status.wire,
+      'order': ?order,
+    });
+    return [
+      for (final row in managementItems(result['items'] ?? const []))
+        ?ManagementLeadTodo.fromJson(row),
+    ];
+  }
+
+  Future<List<ManagementLeadTodo>> deleteLeadTodo(
+    String id, {
+    String? botId,
+  }) async {
+    final result = await request('deleteLeadTodo', {
+      'botId': ?botId,
+      'id': id,
+    });
+    return [
+      for (final row in managementItems(result['items'] ?? const []))
+        ?ManagementLeadTodo.fromJson(row),
+    ];
+  }
 
   /// Workers of a Bot. Only the desktop apps may ask for them.
   Future<ManagementBotWork> botWork(String bot) async =>

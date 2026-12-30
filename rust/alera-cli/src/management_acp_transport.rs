@@ -157,6 +157,7 @@ pub enum AcpEvent {
     },
     PromptRejected {
         code: i64,
+        quota_exhausted: bool,
     },
 }
 
@@ -791,6 +792,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     Err(error) => {
                         return Ok(Some(AcpEvent::PromptRejected {
                             code: error["code"].as_i64().unwrap_or(-32603),
+                            quota_exhausted: quota_exhausted(&error),
                         }))
                     }
                 }
@@ -809,6 +811,23 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             }
         }
     }
+}
+
+/// Only the error of the matching RPC counts. Neither an assistant's words
+/// nor HTTP 429 alone distinguish exhausted credit from transient throttling.
+pub(crate) fn quota_exhausted(error: &Value) -> bool {
+    let exhausted = |s: &str| {
+        let s = s.trim().to_ascii_lowercase();
+        matches!(s.as_str(), "quota_exhausted" | "insufficient_quota" | "usage_limit_reached"
+            | "usagelimitexceeded" | "quota_exceeded" | "billing_hard_limit_reached")
+        || ["you've hit your usage limit", "you have reached your usage limit",
+            "you have exceeded your current quota", "you exceeded your current quota",
+            "you've hit your limit", "quota exhausted", "usage limit reached",
+            "credit balance is too low"].iter().any(|prefix| s.starts_with(prefix))
+    };
+    ["/code","/type","/message","/data/code","/data/type","/data/error/code",
+        "/error/type","/codexErrorInfo","/result","/errors/0"]
+        .iter().filter_map(|path| error.pointer(path)?.as_str()).any(exhausted)
 }
 
 /// The person only reads that the reply was unexpected; the log says which rule

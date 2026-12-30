@@ -18,13 +18,21 @@ class const MobileDeviceListRow({
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final lastSeen = device.lastSeenAt;
+    final unknown = context.tr('Unknown');
+    final ip = device.lastIp ?? unknown;
+    final added = formatMobileTimestamp(device.pairedAt);
+    final lastConnected = lastSeen == null
+        ? unknown
+        : formatMobileTimestamp(lastSeen);
     final detail = remote
-        ? 'Connected through relay'
-        : device.isRevoked
-        ? 'Revoked ${formatMobileTimestamp(device.revokedAt!)}'
-        : lastSeen == null
-        ? 'Paired ${formatMobileTimestamp(device.pairedAt)}'
-        : 'Last seen ${formatMobileTimestamp(lastSeen)}';
+        ? context.tr('Connected through relay')
+        : [
+            if (device.isRevoked)
+              context.tr('Revoked ${formatMobileTimestamp(device.revokedAt!)}'),
+            '${context.tr('IP')}: $ip',
+            '${context.tr('Added')}: $added',
+            '${context.tr('Last connected')}: $lastConnected',
+          ].join(' · ');
     return Padding(
       padding: const EdgeInsets.all(AleraTokens.space12),
       child: Row(
@@ -68,8 +76,8 @@ class const MobileDeviceListRow({
                 ),
                 const SizedBox(height: AleraTokens.space4),
                 Text(
-                  context.tr(detail),
-                  maxLines: 1,
+                  detail,
+                  maxLines: 2,
                   overflow: .ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: AleraTokens.foregroundMuted,

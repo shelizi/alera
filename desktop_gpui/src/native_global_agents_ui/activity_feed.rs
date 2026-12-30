@@ -6,11 +6,168 @@ use alera_gpui_desktop::{
         mark_batches, mark_payload, project_agent_feed, AgentActivityMark, AgentActivityStore,
         AgentFeedGroup, AgentFeedRow, AgentTurn,
     },
+    agent_type_filter::{
+        build_agent_type_filter_options, matches_agent_type_filter, normalize_agent_filter_key,
+        AgentTypeFilterOption,
+    },
     management_room_agents::RoomAgentLink,
     management_runtime_bridge::ManagementRelay,
     native_i18n::management_tr,
 };
-use std::rc::Rc;
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+
+#[derive(Clone, Default)]
+pub(crate) struct SharedAgentTypeFilter {
+    selected: Rc<RefCell<BTreeSet<String>>>,
+    store: Option<crate::session::PreviewSessionStore>,
+}
+
+impl SharedAgentTypeFilter {
+    pub(crate) fn load(store: Option<crate::session::PreviewSessionStore>) -> Self {
+        let initial: BTreeSet<String> = store
+            .as_ref()
+            .and_then(|s| s.load_agent_type_filter().ok())
+            .into_iter()
+            .flatten()
+            .map(|key| normalize_agent_filter_key(&key))
+            .collect();
+        Self {
+            selected: Rc::new(RefCell::new(initial)),
+            store,
+        }
+    }
+
+    pub(crate) fn snapshot(&self) -> BTreeSet<String> {
+        self.selected.borrow().clone()
+    }
+
+    pub(crate) fn sorted_keys(&self) -> Vec<String> {
+        self.selected.borrow().iter().cloned().collect()
+    }
+
+    pub(crate) fn matches(&self, raw: &str) -> bool {
+        matches_agent_type_filter(raw, &self.selected.borrow())
+    }
+
+    pub(crate) fn toggle(&self, key: &str) {
+        let normalized = normalize_agent_filter_key(key);
+        let next = {
+            let mut selected = self.selected.borrow_mut();
+            if !selected.insert(normalized.clone()) {
+                selected.remove(&normalized);
+            }
+            selected.iter().cloned().collect::<Vec<_>>()
+        };
+        if let Some(store) = &self.store {
+            let _ = store.save_agent_type_filter(&next);
+        }
+    }
+
+    pub(crate) fn clear(&self) {
+        {
+            let mut selected = self.selected.borrow_mut();
+            if selected.is_empty() {
+                return;
+            }
+            selected.clear();
+        }
+        if let Some(store) = &self.store {
+            let _ = store.save_agent_type_filter(&[]);
+        }
+    }
+}
+
+pub(crate) fn filter_agent_label(locale: UiLocale, key: &str) -> String {
+    if key == "unknown" || key.trim().is_empty() {
+        tr(locale, "Unknown")
+    } else {
+        native_agent_quota_ui::sidebar_agent_display_name(key).to_owned()
+    }
+}
+
+pub(crate) fn agent_type_filter_bar(
+    id_prefix: &'static str,
+    options: &[AgentTypeFilterOption],
+    locale: UiLocale,
+    on_toggle: impl Fn(String, &mut gpui::App) + 'static,
+    on_clear: impl Fn(&mut gpui::App) + 'static,
+) -> Option<gpui::AnyElement> {
+    if options.is_empty() {
+        return None;
+    }
+    let has_selection = options.iter().any(|option| option.selected);
+    let on_toggle = Rc::new(on_toggle);
+    let mut row = div()
+        .id(id_prefix)
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1();
+    for (index, option) in options.iter().enumerate() {
+        let key = option.key.clone();
+        let on_toggle = on_toggle.clone();
+        let icon_key = if option.key == "unknown" {
+            "unknown"
+        } else {
+            option.key.as_str()
+        };
+        row = row.child(
+            native_components::choice_button(
+                (id_prefix, index),
+                format!("{} ({})", option.label, option.count),
+                option.selected,
+                true,
+            )
+            .child(native_agent_quota_ui::sidebar_agent_identity_icon(
+                icon_key,
+                option.selected,
+            ))
+            .on_click(move |_, _, cx| on_toggle(key.clone(), cx)),
+        );
+    }
+    if has_selection {
+        row = row.child(
+            native_components::compact_action(
+                (id_prefix, options.len()),
+                tr(locale, "Clear Filter"),
+                true,
+            )
+            .on_click(move |_, _, cx| on_clear(cx)),
+        );
+    }
+    Some(row.into_any_element())
+}
+
+pub(crate) fn filtered_agent_types_empty(
+    id: &'static str,
+    selected_labels: &[String],
+    locale: UiLocale,
+    on_clear: impl Fn(&mut gpui::App) + 'static,
+) -> gpui::AnyElement {
+    div()
+        .py_4()
+        .px_3()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(format!(
+                    "{}: {}",
+                    tr(locale, "No Agents match the selected types"),
+                    selected_labels.join(", ")
+                )),
+        )
+        .child(
+            native_components::compact_action(id, tr(locale, "Clear Filter"), true)
+                .on_click(move |_, _, cx| on_clear(cx)),
+        )
+        .into_any_element()
+}
 
 const FEED_OPEN_INTERVAL: Duration = Duration::from_secs(3);
 const FEED_CLOSED_INTERVAL: Duration = Duration::from_secs(10);
@@ -47,12 +204,13 @@ pub(crate) struct AgentActivityUi {
     show_board: bool,
     project: String,
     unread_only: bool,
+    pub(crate) type_filter: SharedAgentTypeFilter,
     lane: std::cell::RefCell<MeasuredLane<FeedKey, ()>>,
     pub(crate) rooms: crate::native_room_agents_ui::RoomAgentsUi,
 }
 
 impl AgentActivityUi {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new_with_store(store: Option<crate::session::PreviewSessionStore>) -> Self {
         Self {
             store: AgentActivityStore::default(),
             relay: None,
@@ -61,6 +219,7 @@ impl AgentActivityUi {
             show_board: false,
             project: String::new(),
             unread_only: false,
+            type_filter: SharedAgentTypeFilter::load(store),
             lane: std::cell::RefCell::new(MeasuredLane::new()),
             rooms: crate::native_room_agents_ui::RoomAgentsUi::new(),
         }
@@ -427,13 +586,28 @@ pub(super) fn feed(
     projects.sort_by_key(|(_, name)| name.to_lowercase());
     // A project whose last row went away must not leave an empty page behind.
     let project = projects.iter().find(|(id, _)| *id == ui.project).cloned();
-    let rows: Vec<AgentFeedRow> = all
+    let scoped: Vec<AgentFeedRow> = all
         .into_iter()
         .filter(|row| {
             project.as_ref().is_none_or(|(id, _)| *id == row.project_id)
                 && (!ui.unread_only || row.wants_attention())
                 && row.matches(search)
         })
+        .collect();
+    let selected_types = ui.type_filter.snapshot();
+    let type_options = build_agent_type_filter_options(
+        scoped.iter().map(|row| row.agent_type.as_str()),
+        &selected_types,
+        |key| filter_agent_label(locale, key),
+    );
+    let selected_labels: Vec<String> = type_options
+        .iter()
+        .filter(|option| option.selected)
+        .map(|option| option.label.clone())
+        .collect();
+    let rows: Vec<AgentFeedRow> = scoped
+        .into_iter()
+        .filter(|row| ui.type_filter.matches(&row.agent_type))
         .collect();
     let unread: Vec<AgentTurn> = rows
         .iter()
@@ -523,18 +697,52 @@ pub(super) fn feed(
             })),
         );
 
+    let toggle_owner = cx.entity().downgrade();
+    let clear_owner = cx.entity().downgrade();
+    let type_bar = agent_type_filter_bar(
+        "agent-feed-type-filter",
+        &type_options,
+        locale,
+        move |key, cx| {
+            let _ = toggle_owner.update(cx, |view, cx| {
+                view.agent_activity.type_filter.toggle(&key);
+                cx.notify();
+            });
+        },
+        move |cx| {
+            let _ = clear_owner.update(cx, |view, cx| {
+                view.agent_activity.type_filter.clear();
+                cx.notify();
+            });
+        },
+    );
     let body = if items.is_empty() {
-        let message = if empty {
-            "No Agent activity yet."
+        if !selected_types.is_empty() {
+            let clear_empty_owner = cx.entity().downgrade();
+            filtered_agent_types_empty(
+                "agent-feed-type-filter-empty-clear",
+                &selected_labels,
+                locale,
+                move |cx| {
+                    let _ = clear_empty_owner.update(cx, |view, cx| {
+                        view.agent_activity.type_filter.clear();
+                        cx.notify();
+                    });
+                },
+            )
         } else {
-            "No Agents match."
-        };
-        div()
-            .py_3()
-            .text_sm()
-            .text_color(rgb(MUTED))
-            .child(tr(locale, message))
-            .into_any_element()
+            let message = if empty {
+                "No Agent activity yet."
+            } else {
+                "No Agents match."
+            };
+            div()
+                .py_3()
+                .text_sm()
+                .text_color(rgb(MUTED))
+                .child(tr(locale, message))
+                .into_any_element()
+        }
     } else {
         let mut lane = ui.lane.borrow_mut();
         lane.reconcile(
@@ -583,6 +791,7 @@ pub(super) fn feed(
         .flex_col()
         .gap_2()
         .child(filters)
+        .children(type_bar)
         .child(body)
         .into_any_element()
 }

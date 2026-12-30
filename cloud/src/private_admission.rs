@@ -129,32 +129,38 @@ pub(crate) const CONFIGURATION_BODY_LIMIT: usize =
     crate::configuration::MAX_DOCUMENT_BYTES + 32 * 1024;
 const PROXY_IP: &str = "x-alera-client-ip";
 
+/// Verified source IP attached by `admit`. Never derived from untrusted headers
+/// and never logged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ClientIp(pub(crate) Option<IpAddr>);
+
 struct Source {
     buckets: [Bucket; 11],
     last_seen: Instant,
 }
 
-fn source_key(ip: IpAddr) -> IpAddr {
+fn normalize_ip(ip: IpAddr) -> IpAddr {
     match ip {
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                IpAddr::V4(v4)
-            } else {
-                IpAddr::V6(Ipv6Addr::from(u128::from(v6) & (!0u128 << 64)))
-            }
-        }
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
         v4 => v4,
     }
 }
 
-fn client_source(
+fn source_key(ip: IpAddr) -> IpAddr {
+    match normalize_ip(ip) {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & (!0u128 << 64))),
+        v4 => v4,
+    }
+}
+
+fn exact_client_ip(
     peer: Option<PrivatePeer>,
     headers: &HeaderMap,
     trust_proxy: bool,
     lane: Lane,
 ) -> Result<Option<IpAddr>, ()> {
     if !trust_proxy {
-        return Ok(peer.map(|p| source_key(p.0.ip())));
+        return Ok(peer.map(|p| normalize_ip(p.0.ip())));
     }
     let peer = peer.ok_or(())?.0.ip();
     if !peer.is_loopback() {
@@ -164,7 +170,7 @@ fn client_source(
     let Some(value) = values.next() else {
         // The container healthcheck probes the API directly.
         return if lane == Lane::Public {
-            Ok(Some(source_key(peer)))
+            Ok(Some(normalize_ip(peer)))
         } else {
             Err(())
         };
@@ -176,7 +182,17 @@ fn client_source(
     if value.len() > 45 {
         return Err(());
     }
-    Ok(Some(source_key(value.parse::<IpAddr>().map_err(|_| ())?)))
+    Ok(Some(normalize_ip(value.parse::<IpAddr>().map_err(|_| ())?)))
+}
+
+#[cfg(test)]
+fn client_source(
+    peer: Option<PrivatePeer>,
+    headers: &HeaderMap,
+    trust_proxy: bool,
+    lane: Lane,
+) -> Result<Option<IpAddr>, ()> {
+    Ok(exact_client_ip(peer, headers, trust_proxy, lane)?.map(source_key))
 }
 
 struct Sources {
@@ -277,7 +293,7 @@ fn busy() -> Response {
 /// permit is released at response/upgrade; the relay owns a separate permit.
 pub(crate) async fn admit(
     State(state): State<PrivateAdmission>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     // Match the actual route template, not arbitrary query/path components.
@@ -289,7 +305,7 @@ pub(crate) async fn admit(
             .unwrap_or(request.uri().path()),
     );
     let budget = state.budget(lane);
-    let source = match client_source(
+    let client_ip = match exact_client_ip(
         request
             .extensions()
             .get::<ConnectInfo<PrivatePeer>>()
@@ -307,6 +323,8 @@ pub(crate) async fn admit(
             .into_response()
         }
     };
+    let source = client_ip.map(source_key);
+    request.extensions_mut().insert(ClientIp(client_ip));
     let Ok(_slot) = budget.slots.try_acquire() else {
         return busy();
     };
@@ -415,6 +433,16 @@ mod tests {
         assert_eq!(
             source_key(ip("2001:db8:abcd:1::99")),
             ip("2001:db8:abcd:1::")
+        );
+        headers.insert(PROXY_IP, "2001:db8:abcd:1::99".parse().unwrap());
+        assert_eq!(
+            exact_client_ip(local, &headers, true, Lane::Start),
+            Ok(Some(ip("2001:db8:abcd:1::99")))
+        );
+        headers.insert(PROXY_IP, "::ffff:203.0.113.9".parse().unwrap());
+        assert_eq!(
+            exact_client_ip(local, &headers, true, Lane::Start),
+            Ok(Some(ip("203.0.113.9")))
         );
     }
     #[test]

@@ -141,6 +141,7 @@ mod native_workbench_shortcuts;
 mod native_keyboard_settings_ui;
 mod native_command_palette_ui;
 mod native_terminal_tools_ui;
+mod native_terminal_model_ui;
 mod native_terminal_toolbar_ui;
 mod native_terminal_paste_ui;
 mod native_terminal_attachments_ui;
@@ -1535,6 +1536,7 @@ struct Workbench {
     local_dictation: native_local_dictation_ui::LocalDictationUi,
     terminal_tool_ticket: u64,
     terminal_toolbar_moving: Option<native_terminal_toolbar_ui::ToolbarCorner>,
+    terminal_model_menu: native_terminal_model_ui::TerminalModelMenuUiState,
     terminal_cursor_blink: native_terminal_grid_ui::CursorBlinkClock,
     composer_drafts: Vec<native_terminal_tools_ui::NativeComposerDraft>,
     secondary_terminal_input: Entity<QuickOpenInput>,
@@ -15504,6 +15506,8 @@ impl Render for Workbench {
                                                 cx,
                                             ))
                                             .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx))
+                                            .children(self.render_terminal_model_chip(PaneSlot::Primary, cx))
+                                            .children(self.render_terminal_model_panel(PaneSlot::Primary, cx))
                                             .children(self.render_terminal_session_state(PaneSlot::Primary, cx))
                                             .children(self.render_mobile_driver_overlay(PaneSlot::Primary, 12.0, cx).or_else(|| self.render_lost_agent_notice(PaneSlot::Primary, 12.0, cx)).map(|overlay| {
                                                 // An inner split shares this container; stay over the first half.
@@ -15745,6 +15749,8 @@ impl Render for Workbench {
                                                     ))
                                                     .into_any_element())
                                                     .children(self.render_terminal_corner_tools(PaneSlot::Secondary, cx))
+                                                    .children(self.render_terminal_model_chip(PaneSlot::Secondary, cx))
+                                                    .children(self.render_terminal_model_panel(PaneSlot::Secondary, cx))
                                                     .children(self.render_terminal_session_state(PaneSlot::Secondary, cx))
                                                     .children(self.render_mobile_driver_overlay(PaneSlot::Secondary, 12.0, cx))
                                                     .children(self.render_lost_agent_notice(PaneSlot::Secondary, 12.0, cx))
@@ -16512,7 +16518,7 @@ fn workbench_state(start: WorkbenchStart, window: &mut Window, cx: &mut Context<
                             editor_transfer_in_progress: false,
                             editor_file_layout_snapshot: Vec::new(),
                             editor_active_layout_snapshot: None,
-                            session_store,
+                            session_store: session_store.clone(),
                             recent_workspaces,
                             saved_projects,
                             project_tree_groups: Vec::new(),
@@ -17006,7 +17012,7 @@ fn workbench_state(start: WorkbenchStart, window: &mut Window, cx: &mut Context<
                             global_agent_needs_review_only: false,
                             global_agent_expanded_timeline: None,
                             agent_completion_acknowledgements: HashMap::new(),
-                            agent_activity: native_global_agents_ui::AgentActivityUi::new(),
+                            agent_activity: native_global_agents_ui::AgentActivityUi::new_with_store(session_store),
                             global_agent_search_input,
                             global_agent_create_filter_input,
                             global_agent_create_project: None,
@@ -17040,6 +17046,7 @@ fn workbench_state(start: WorkbenchStart, window: &mut Window, cx: &mut Context<
                             local_dictation: Default::default(),
                             terminal_tool_ticket: 0,
                             terminal_toolbar_moving: None,
+                            terminal_model_menu: Default::default(),
                             terminal_cursor_blink: Default::default(),
                             composer_drafts: Vec::new(),
                             secondary_terminal_input,

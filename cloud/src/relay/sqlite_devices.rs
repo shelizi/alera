@@ -29,7 +29,7 @@ impl DeviceRepository for SqliteDevices<'_> {
     async fn list(&self, auth: &AuthContext) -> Result<Vec<DeviceRecord>, ApiError> {
         let mut tx = self.0.pool().begin().await?;
         approved(&mut tx, auth).await?;
-        Ok(sqlx::query_as("SELECT kind,id,name,public_key,relay_enabled,updated_at FROM relay_devices WHERE account_id=? AND revoked_at IS NULL ORDER BY name,id LIMIT ?")
+        Ok(sqlx::query_as("SELECT kind,id,name,public_key,relay_enabled,created_at,updated_at,last_connected_at,last_ip FROM relay_devices WHERE account_id=? AND revoked_at IS NULL ORDER BY name,id LIMIT ?")
             .bind(auth.account_id.to_string()).bind(MAX_DEVICES).fetch_all(&mut *tx).await?)
     }
     async fn apply(&self, auth: &AuthContext, change: &ProvenChange) -> Result<bool, ApiError> {

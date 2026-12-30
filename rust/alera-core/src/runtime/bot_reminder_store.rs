@@ -1,0 +1,308 @@
+//! Non-assignment reminders (scheduled group-chat timers and ordered todos)
+//! delivered through the same `BotWakeQueue` as worker notices.
+use super::{
+    bot_wake_store::{from_column, to_column, BotWakeState},
+    store::{format_timestamp, parse_timestamp},
+    RuntimeStore,
+};
+use anyhow::{bail, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
+use uuid::Uuid;
+
+pub(super) const BOT_REMINDER_SCHEMA: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS botReminders (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        refId TEXT NOT NULL,
+        dedupeKey TEXT NOT NULL,
+        botId TEXT NOT NULL,
+        chatId TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        state TEXT NOT NULL,
+        batchId TEXT,
+        blockedReason TEXT,
+        createdAt TEXT NOT NULL,
+        sentAt TEXT,
+        UNIQUE(dedupeKey)
+    );",
+    "CREATE INDEX IF NOT EXISTS botReminderStateIdx ON botReminders(state,createdAt);",
+    "CREATE INDEX IF NOT EXISTS botReminderBotIdx ON botReminders(botId,sentAt);",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BotReminderKind {
+    Schedule,
+    Todo,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotReminder {
+    pub id: String,
+    pub kind: BotReminderKind,
+    pub ref_id: String,
+    pub dedupe_key: String,
+    pub bot_id: String,
+    pub chat_id: String,
+    pub title: String,
+    pub body: String,
+    pub state: BotWakeState,
+    pub batch_id: Option<String>,
+    pub blocked_reason: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub sent_at: Option<DateTime<Utc>>,
+}
+
+fn reminder_from_row(row: &SqliteRow) -> Result<BotReminder> {
+    Ok(BotReminder {
+        id: row.try_get("id")?,
+        kind: from_column(row.try_get("kind")?)?,
+        ref_id: row.try_get("refId")?,
+        dedupe_key: row.try_get("dedupeKey")?,
+        bot_id: row.try_get("botId")?,
+        chat_id: row.try_get("chatId")?,
+        title: row.try_get("title")?,
+        body: row.try_get("body")?,
+        state: from_column(row.try_get("state")?)?,
+        batch_id: row.try_get("batchId")?,
+        blocked_reason: row.try_get("blockedReason")?,
+        created_at: parse_timestamp(&row.try_get::<String, _>("createdAt")?),
+        sent_at: row
+            .try_get::<Option<String>, _>("sentAt")?
+            .map(|value| parse_timestamp(&value)),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn insert_reminder(
+    connection: &mut SqliteConnection,
+    kind: BotReminderKind,
+    ref_id: &str,
+    dedupe_key: &str,
+    bot_id: &str,
+    chat_id: &str,
+    title: &str,
+    body: &str,
+    now: DateTime<Utc>,
+) -> Result<bool> {
+    let rows = sqlx::query(
+        "INSERT INTO botReminders(id,kind,refId,dedupeKey,botId,chatId,title,body,state,createdAt) VALUES(?,?,?,?,?,?,?,?,'queued',?) ON CONFLICT(dedupeKey) DO NOTHING",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(to_column(kind)?)
+    .bind(ref_id)
+    .bind(dedupe_key)
+    .bind(bot_id)
+    .bind(chat_id)
+    .bind(title)
+    .bind(body)
+    .bind(format_timestamp(now))
+    .execute(connection)
+    .await?
+    .rows_affected();
+    Ok(rows == 1)
+}
+
+impl RuntimeStore {
+    #[allow(clippy::too_many_arguments)]
+    pub async fn enqueue_bot_reminder(
+        &self,
+        kind: BotReminderKind,
+        ref_id: &str,
+        dedupe_key: &str,
+        bot_id: &str,
+        chat_id: &str,
+        title: &str,
+        body: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let inserted = insert_reminder(
+            &mut tx, kind, ref_id, dedupe_key, bot_id, chat_id, title, body, now,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(inserted)
+    }
+
+    pub async fn queued_bot_reminders(&self) -> Result<Vec<BotReminder>> {
+        sqlx::query("SELECT * FROM botReminders WHERE state='queued' ORDER BY createdAt,rowid")
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(reminder_from_row)
+            .collect()
+    }
+
+    pub async fn has_queued_schedule_reminder(&self, schedule_id: &str) -> Result<bool> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM botReminders WHERE kind='schedule' AND refId=? AND state='queued'",
+        )
+        .bind(schedule_id)
+        .fetch_one(self.pool())
+        .await?;
+        Ok(count > 0)
+    }
+
+    pub async fn claim_bot_reminders(
+        &self,
+        ids: &[String],
+        batch: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        for id in ids {
+            let changed = sqlx::query(
+                "UPDATE botReminders SET state='sending',batchId=?,sentAt=?,blockedReason=NULL WHERE id=? AND state='queued'",
+            )
+            .bind(batch)
+            .bind(format_timestamp(now))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if changed != 1 {
+                bail!("A reminder was already handled");
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn finish_bot_reminders(&self, batch: &str, delivered: bool) -> Result<()> {
+        let change = if delivered {
+            "state='delivered'"
+        } else {
+            "state='queued',batchId=NULL,sentAt=NULL"
+        };
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE botReminders SET {change} WHERE batchId=? AND state='sending'"
+        )))
+        .bind(batch)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn settle_interrupted_bot_reminders(&self) -> Result<()> {
+        sqlx::query("UPDATE botReminders SET state='uncertain' WHERE state='sending'")
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn consume_bot_reminder(&self, id: &str) -> Result<()> {
+        sqlx::query("UPDATE botReminders SET state='consumed' WHERE id=? AND state='queued'")
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn consume_schedule_reminders(&self, schedule_id: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE botReminders SET state='consumed' WHERE kind='schedule' AND refId=? AND state='queued'",
+        )
+        .bind(schedule_id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn block_bot_reminders(&self, chat_id: &str, reason: &str) -> Result<()> {
+        sqlx::query("UPDATE botReminders SET blockedReason=? WHERE chatId=? AND state='queued'")
+            .bind(reason)
+            .bind(chat_id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Counts wake and reminder batches together so a coalesced message counts once.
+    pub async fn bot_wake_and_reminder_batches_since(
+        &self,
+        bot_id: &str,
+        since: DateTime<Utc>,
+    ) -> Result<i64> {
+        let since = format_timestamp(since);
+        Ok(sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT batchId) FROM (
+                SELECT batchId FROM botWakes WHERE botId=?1 AND sentAt>=?2 AND batchId IS NOT NULL
+                UNION
+                SELECT batchId FROM botReminders WHERE botId=?1 AND sentAt>=?2 AND batchId IS NOT NULL
+            )",
+        )
+        .bind(bot_id)
+        .bind(since)
+        .fetch_one(self.pool())
+        .await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::bot_assignment_store_tests::{id, store};
+    use super::*;
+
+    #[tokio::test]
+    async fn reminders_dedupe_coalesce_with_batches_and_settle_after_restart() {
+        let (_dir, store) = store().await;
+        let bot = id(1);
+        let now = Utc::now();
+        assert!(store
+            .enqueue_bot_reminder(
+                BotReminderKind::Schedule,
+                "sched-1",
+                "schedule:sched-1:t1",
+                &bot,
+                "chat-1",
+                "Check build",
+                "Look at CI",
+                now,
+            )
+            .await
+            .unwrap());
+        assert!(!store
+            .enqueue_bot_reminder(
+                BotReminderKind::Schedule,
+                "sched-1",
+                "schedule:sched-1:t1",
+                &bot,
+                "chat-1",
+                "Check build",
+                "Look at CI",
+                now,
+            )
+            .await
+            .unwrap());
+        let queued = store.queued_bot_reminders().await.unwrap();
+        assert_eq!(queued.len(), 1);
+        assert!(store.has_queued_schedule_reminder("sched-1").await.unwrap());
+        store
+            .claim_bot_reminders(&[queued[0].id.clone()], "batch-1", now)
+            .await
+            .unwrap();
+        store.finish_bot_reminders("batch-1", false).await.unwrap();
+        assert_eq!(store.queued_bot_reminders().await.unwrap().len(), 1);
+        store
+            .claim_bot_reminders(&[queued[0].id.clone()], "batch-1", now)
+            .await
+            .unwrap();
+        store.settle_interrupted_bot_reminders().await.unwrap();
+        assert!(store.queued_bot_reminders().await.unwrap().is_empty());
+        assert_eq!(
+            store
+                .bot_wake_and_reminder_batches_since(&bot, now - chrono::Duration::minutes(1))
+                .await
+                .unwrap(),
+            1
+        );
+    }
+}

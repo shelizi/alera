@@ -147,8 +147,14 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
     final own =
         !device.isHost &&
         device.id == ref.read(webAccountControllerProvider)?.identity.deviceId;
-    final seen = MaterialLocalizations.of(context)
-        .formatShortDate(device.lastSeenAt.toLocal());
+    final unknown = context.tr('Unknown');
+    final ip = device.lastIp ?? unknown;
+    final added = device.createdAt == null
+        ? unknown
+        : _formatDeviceTimestamp(device.createdAt!);
+    final lastConnected = device.lastSeenAt == null
+        ? unknown
+        : _formatDeviceTimestamp(device.lastSeenAt!);
     final actions = <(CloudDeviceAction, String)>[
       (.rename, 'Rename'),
       if (!own && device.approved) (.disable, 'Turn Off Access'),
@@ -167,7 +173,11 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
         ? 'Has not finished signing in'
         : !device.approved
         ? 'Approve it in the Alera desktop app'
-        : context.tr('Last used {seen}', {'seen': seen});
+        : 'Approved';
+    final metadata =
+        '${context.tr('IP')}: $ip · '
+        '${context.tr('Added')}: $added · '
+        '${context.tr('Last connected')}: $lastConnected';
     return Card(
       child: ListTile(
         leading: Icon(
@@ -178,7 +188,8 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
               : LucideIcons.smartphone,
         ),
         title: Text(device.name),
-        subtitle: Text('${context.tr(type)} · ${context.tr(state)}'),
+        subtitle: Text('${context.tr(type)} · ${context.tr(state)}\n$metadata'),
+        isThreeLine: true,
         trailing: PopupMenuButton<CloudDeviceAction>(
           tooltip: context.tr('Device Actions'),
           enabled: !_busy,
@@ -192,4 +203,15 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
       ),
     );
   }
+}
+
+String _formatDeviceTimestamp(DateTime value) {
+  final local = value.toLocal();
+  final date =
+      '${local.year}-${local.month.toString().padLeft(2, '0')}-'
+      '${local.day.toString().padLeft(2, '0')}';
+  final time =
+      '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
+  return '$date $time';
 }

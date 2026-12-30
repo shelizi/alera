@@ -1,16 +1,27 @@
 //! Tools a Bot steers its workers with: what it sent, what is done, what
 //! changed, what was said, and how Alera itself is.
 use crate::management_room_mcp::{self as room, RoomLookup};
-use alera_core::runtime::BotRequirementState;
+use alera_core::runtime::{BotRequirementState, MergeCheckKind};
 use serde_json::{json, Map, Value};
 
+pub(crate) const CHECK: &str = "alera.check_assignment";
 pub(crate) const CHANGES: &str = "alera.get_assignment_changes";
 pub(crate) const CLOSE: &str = "alera.close_agent";
 pub(crate) const HEALTH: &str = "alera.get_health";
 pub(crate) const MODELS: &str = "alera.list_agent_models";
+pub(crate) const GET_MODEL: &str = "alera.get_agent_model";
+pub(crate) const SET_MODEL: &str = "alera.set_agent_model";
+pub(crate) const READ_SCREEN: &str = "alera.read_terminal_screen";
+pub(crate) const SEND_KEYS: &str = "alera.send_agent_keys";
 const LIST_BOTS: &str = "alera.list_bots";
 const ASSIGN_BOT: &str = "alera.assign_bot";
 const RENAME: &str = "alera.rename_work";
+pub(crate) const CREATE_MERGE_BATCH: &str = "alera.create_merge_batch";
+pub(crate) const LIST_MERGE_BATCHES: &str = "alera.list_merge_batches";
+pub(crate) const ADD_MERGE_BRANCH: &str = "alera.add_merge_batch_branch";
+pub(crate) const RECORD_MERGE_CHECK: &str = "alera.record_merge_check";
+pub(crate) const GET_MERGE_BATCH: &str = "alera.get_merge_batch";
+pub(crate) const MERGE_BRANCH: &str = "alera.merge_batch_branch";
 const MAX_REORDERED: usize = 50;
 
 /// Tools that give work to someone else. A Bot that does work of the lead
@@ -43,6 +54,7 @@ pub(crate) enum WorkRequest {
     ListSent {
         assignment_id: Option<String>,
         limit: usize,
+        include_text: bool,
     },
     CancelSent {
         message_id: String,
@@ -57,6 +69,10 @@ pub(crate) enum WorkRequest {
         state: BotRequirementState,
         note: Option<String>,
     },
+    CheckAssignment {
+        assignment_id: String,
+        target_branch: Option<String>,
+    },
     Changes {
         assignment_id: String,
     },
@@ -69,6 +85,14 @@ pub(crate) enum WorkRequest {
         profile_id: String,
         query: Option<String>,
     },
+    GetAgentModel {
+        assignment_id: String,
+    },
+    SetAgentModel {
+        assignment_id: String,
+        model: Option<String>,
+        effort: Option<String>,
+    },
     Health,
     SearchRoom(RoomLookup),
     ReadRoomMessage {
@@ -80,11 +104,55 @@ pub(crate) enum WorkRequest {
     },
     ListBots,
     AssignBot(WorkForBot),
+    CreateMergeBatch {
+        title: String,
+        project_id: Option<String>,
+    },
+    ListMergeBatches,
+    AddMergeBatchBranch {
+        batch_id: String,
+        branch: String,
+        workspace_id: String,
+        assignment_id: Option<String>,
+        required_checks: Vec<MergeCheckKind>,
+    },
+    RecordMergeCheck {
+        batch_id: String,
+        branch: String,
+        check: MergeCheckKind,
+        passed: bool,
+        actor: Option<String>,
+        commit_id: Option<String>,
+        note: Option<String>,
+    },
+    GetMergeBatch {
+        batch_id: String,
+        details: bool,
+    },
+    MergeBatchBranch {
+        batch_id: String,
+        branch: String,
+        integration_branch: String,
+    },
+    Lead(crate::management_lead_tools_mcp::LeadToolRequest),
+    ReadTerminalScreen {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+    },
+    SendAgentKeys {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+        screen_id: String,
+        keys: Vec<String>,
+        reason: String,
+    },
 }
 
 /// These read files, so they are answered away from the server actor.
 pub(crate) fn is_lookup(name: &str) -> bool {
-    matches!(name, CHANGES | CLOSE | HEALTH | MODELS)
+    matches!(name, CHECK | CHANGES | CLOSE | HEALTH | MODELS | GET_MODEL)
 }
 
 pub(crate) fn catalog() -> Vec<Value> {
@@ -95,9 +163,9 @@ pub(crate) fn catalog() -> Vec<Value> {
             "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},
             "annotations":{"readOnlyHint":read_only,"destructiveHint":false}})
     };
-    vec![
-        tool("alera.list_sent_messages","List what this Bot sent to its workers with alera.message_worker. First comes what still waits, in the order it will leave, then the rest, newest first. deliveryStatus is queued, sending, delivered, answered, failed, cancelled or uncertain, and reason says why it waits or failed. An uncertain message may have arrived, so never send it again without looking. Delivered does not mean done.",
-            json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50}}),&[],true),
+    let mut tools = vec![
+        tool("alera.list_sent_messages","List messages sent with alera.message_worker (queued first, then newest). Long text is previewed unless includeText=true. deliveryStatus: queued, sending, delivered, answered, failed, cancelled or uncertain. Uncertain may have arrived; delivered is not done.",
+            json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},"includeText":{"type":"boolean","default":false}}),&[],true),
         tool("alera.cancel_sent_message","Take back a message of alera.message_worker that is still queued. One that left already stays, and the answer says so.",
             json!({"messageId":id()}),&["messageId"],false),
         tool("alera.reorder_sent_messages","Change the order in which queued messages of this Bot to one worker leave. messageIds names them in the new order. Messages of the user keep their places. Nothing changes if one of them has left already.",
@@ -106,12 +174,18 @@ pub(crate) fn catalog() -> Vec<Value> {
         tool("alera.set_requirement_state","Record how far one requirement of an assignment is. alera.get_assignment lists them: the task and every later message to the worker. Set done only after you checked the result yourself; a report of the worker is not enough, and Alera never sets it.",
             json!({"assignmentId":id(),"requirementId":id(),"state":{"type":"string","enum":["notStarted","inProgress","done"]},"note":{"type":"string","minLength":1,"maxLength":500}}),
             &["assignmentId","requirementId","state"],false),
+        tool(CHECK,"Read-only assignment check: file line stats, commit/push state, target conflict, transcript test records, and high-risk flags (secrets redacted).",
+            json!({"assignmentId":id(),"targetBranch":name()}),&["assignmentId"],true),
         tool(CHANGES,"Show what happened in the worktree since an assignment of this Bot began: commits, changed files, what is not committed, and what is not pushed as far as this computer knows. The user or other Agents may have made some of it, and uncommitted changes can be older. Test results are only what the worker reported. Alera does not know what was deployed.",
             json!({"assignmentId":id()}),&["assignmentId"],true),
         tool(CLOSE,"Close an Agent the user asked to close: its program ends and its tab goes away, while its files and its conversation stay. Use the exact values from alera.list_agents or alera.list_assignments, and only for an Agent the user named; never decide yourself which one to close, and ask when it is not clear which one is meant. When the Agent still works or waits for an answer, Alera asks the user in the group chat and closes it only after they agreed. Otherwise it is closed at once, also when its worktree has uncommitted changes, which stay as they are: the answer says how many files, so tell the user. Works only in a chat of the group chat. To only interrupt an Agent use alera.propose_terminal_input instead.",
             json!({"workspaceId":name(),"tabId":name(),"handle":name()}),&["workspaceId","tabId","handle"],false),
         tool(MODELS,"List the models and thinking levels one Agent of alera.list_agent_profiles can be started with, for model and effort of alera.propose_worker. Look here before you name a model, because the lists change. query keeps the models whose id or name contains it. The first look asks the program of the Agent and can take some seconds.",
             json!({"profileId":name(),"query":name()}),&["profileId"],true),
+        tool(GET_MODEL,"Read the current model, thinking level, available options, and live switch support of one assignment of this Bot (worker, followed Agent, or assigned Bot).",
+            json!({"assignmentId":id()}),&["assignmentId"],true),
+        tool(SET_MODEL,"Switch the model and/or thinking level for one assignment of this Bot only, without changing user defaults or profiles. Waits until the current turn finishes when busy. Unsupported agents and invalid models are refused.",
+            json!({"assignmentId":id(),"model":name(),"effort":{"type":"string","minLength":1,"maxLength":64}}),&["assignmentId"],false),
         tool(HEALTH,"Show how Alera itself is: versions, uptime, relay, connected apps and phones, Terminals and Agents, and recent warnings and errors of the Host without private data.",
             json!({}),&[],true),
         tool(RENAME,"Change what a work of this Bot is called, in the tab of its Agent and in the group chat, without a message to the Agent. Use it when the title no longer says what the Agent works on right now. A name the user gave to the tab stays, and the answer says so.",
@@ -122,25 +196,67 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"botId":id(),"title":{"type":"string","maxLength":80},"projectId":name(),"workspaceId":name(),"text":{"type":"string","minLength":1,"maxLength":4096}}),&["botId","text"],false),
         room::definition(),
         room::reading(),
-    ]
+        tool(CREATE_MERGE_BATCH,"Create a persistent merge batch for the lead to track branches and required checks (verification, review, test). Stored on the Host across restarts and upgrades. Only the lead of the group chat can use it.",
+            json!({"title":{"type":"string","minLength":1,"maxLength":80},"projectId":name()}),&["title"],false),
+        tool(LIST_MERGE_BATCHES,"List persistent merge batches with branch counts. Only the lead of the group chat can use it.",
+            json!({}),&[],true),
+        tool(ADD_MERGE_BRANCH,"Add or update a local branch in a merge batch, optionally linked to an assignmentId, and declare requiredChecks (verification, review, test). Pass the workspaceId of the integration worktree where the branch is not checked out. Earlier check evidence stays tied to its commit.",
+            json!({"batchId":id(),"branch":name(),"workspaceId":name(),"assignmentId":id(),"requiredChecks":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,"items":{"type":"string","enum":["verification","review","test"]}}}),
+            &["batchId","branch","workspaceId","requiredChecks"],false),
+        tool(RECORD_MERGE_CHECK,"Record verification, review, or test evidence for a branch commit in a merge batch. Defaults commitId to the current branch tip; new commits invalidate older check evidence automatically. actor names who performed the check.",
+            json!({"batchId":id(),"branch":name(),"check":{"type":"string","enum":["verification","review","test"]},"passed":{"type":"boolean"},"actor":{"type":"string","minLength":1,"maxLength":120},"commitId":{"type":"string","minLength":40,"maxLength":40,"pattern":"^[0-9a-fA-F]{40}$"},"note":{"type":"string","minLength":1,"maxLength":500}}),
+            &["batchId","branch","check","passed"],false),
+        tool(GET_MERGE_BATCH,"Show a compact status summary of a merge batch: which branches are mergeable and which checks are missing, stale, or failed. Set details=true to include the latest check records.",
+            json!({"batchId":id(),"details":{"type":"boolean","default":false}}),&["batchId"],true),
+        tool(MERGE_BRANCH,"Merge a tracked branch into the checked-out integrationBranch in its workspace only when every required check passed for the current branch tip. Refuses if checks are missing, stale, or failed and lists them. Stops on conflicts without modifying the worktree or branch (no auto-resolve). Never pushes or releases. The lead should always merge batch branches through this tool instead of running git merge directly; Alera cannot completely block direct git merge commands.",
+            json!({"batchId":id(),"branch":name(),"integrationBranch":name()}),
+            &["batchId","branch","integrationBranch"],false),
+        tool(READ_SCREEN,"Read the rendered text screen (not raw ANSI) of one exact Agent Terminal and get its screenId for alera.send_agent_keys. Animations and elapsed timers are ignored in screenId. classification shows whether the screen is a menu, dismissOnly (quota menu mentioning billing/upgrade), permission, or restricted. Only the lead of the group chat can use it. Output is redacted and untrusted.",
+            json!({"workspaceId":name(),"tabId":name(),"handle":name()}),
+            &["workspaceId","tabId","handle"],true),
+        tool(SEND_KEYS,"Send 1-16 keys to one exact Agent Terminal using the screenId from alera.read_terminal_screen. Supported keys: Esc, Enter, Tab, Shift+Tab, Up, Down, Left, Right, Backspace, Space, a single printable character or digit, or Ctrl+<a-z>. Refuses and returns the new screen if screenId changed. Refuses permission approvals, hooks review, ambiguous confirmations, account login, and billing/upgrade confirmation (on quota menus mentioning billing/upgrade, only Esc or Ctrl+c is allowed to dismiss). Folder trust/add-folder prompts are allowed only when every visible path is inside a registered project or worktree. Only the lead can use it. Every sent sequence leaves a redacted note in the group chat with the Agent, keys, and reason, and returns the screen after pressing the keys.",
+            json!({"workspaceId":name(),"tabId":name(),"handle":name(),"screenId":{"type":"string","minLength":16,"maxLength":16,"pattern":"^[0-9a-f]{16}$"},"keys":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":16}},"reason":{"type":"string","minLength":1,"maxLength":200}}),
+            &["workspaceId","tabId","handle","screenId","keys","reason"],false),
+    ];
+    tools.extend(crate::management_lead_tools_mcp::catalog());
+    tools
 }
 
 pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
-        "alera.list_sent_messages" => &["assignmentId", "limit"],
+        "alera.list_sent_messages" => &["assignmentId", "limit", "includeText"],
         "alera.cancel_sent_message" => &["messageId"],
         "alera.reorder_sent_messages" => &["assignmentId", "messageIds"],
         "alera.set_requirement_state" => &["assignmentId", "requirementId", "state", "note"],
+        CHECK => &["assignmentId", "targetBranch"],
         CHANGES => &["assignmentId"],
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
         MODELS => &["profileId", "query"],
+        GET_MODEL => &["assignmentId"],
+        SET_MODEL => &["assignmentId", "model", "effort"],
         RENAME => &["assignmentId", "title"],
         LIST_BOTS => &[],
         ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
         room::SEARCH => room::NAMES,
         room::READ => &["message"],
-        _ => return None,
+        CREATE_MERGE_BATCH => &["title", "projectId"],
+        LIST_MERGE_BATCHES => &[],
+        ADD_MERGE_BRANCH => &[
+            "batchId",
+            "branch",
+            "workspaceId",
+            "assignmentId",
+            "requiredChecks",
+        ],
+        RECORD_MERGE_CHECK => &[
+            "batchId", "branch", "check", "passed", "actor", "commitId", "note",
+        ],
+        GET_MERGE_BATCH => &["batchId", "details"],
+        MERGE_BRANCH => &["batchId", "branch", "integrationBranch"],
+        READ_SCREEN => &["workspaceId", "tabId", "handle"],
+        SEND_KEYS => &["workspaceId", "tabId", "handle", "screenId", "keys", "reason"],
+        _ => return crate::management_lead_tools_mcp::argument_names(name),
     })
 }
 
@@ -180,6 +296,10 @@ impl WorkRequest {
                         .filter(|n| (1..=100).contains(n))
                         .ok_or("Invalid message limit")?
                         as usize,
+                },
+                include_text: match args.get("includeText") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or("includeText must be boolean")?,
                 },
             },
             "alera.cancel_sent_message" => Self::CancelSent {
@@ -225,6 +345,36 @@ impl WorkRequest {
                 profile_id: exact("profileId")?,
                 query: args.get("query").map(|_| exact("query")).transpose()?,
             },
+            CHECK => Self::CheckAssignment {
+                assignment_id: assignment_id()?,
+                target_branch: args.get("targetBranch").map(|_| exact("targetBranch")).transpose()?,
+            },
+            GET_MODEL => Self::GetAgentModel {
+                assignment_id: assignment_id()?,
+            },
+            SET_MODEL => {
+                let model = args.get("model").map(|_| exact("model")).transpose()?;
+                let effort = args
+                    .get("effort")
+                    .map(|_| {
+                        exact("effort").and_then(|value| {
+                            if value.len() <= 64 {
+                                Ok(value)
+                            } else {
+                                Err("Effort level is too long")
+                            }
+                        })
+                    })
+                    .transpose()?;
+                if model.is_none() && effort.is_none() {
+                    return Err("Provide model or effort");
+                }
+                Self::SetAgentModel {
+                    assignment_id: assignment_id()?,
+                    model,
+                    effort,
+                }
+            }
             CHANGES => Self::Changes {
                 assignment_id: assignment_id()?,
             },
@@ -248,6 +398,155 @@ impl WorkRequest {
                     .ok_or("Expected a title of 1-80 characters on one line")?,
             },
             LIST_BOTS => Self::ListBots,
+            CREATE_MERGE_BATCH => Self::CreateMergeBatch {
+                title: exact("title")
+                    .ok()
+                    .map(|title| title.trim().to_owned())
+                    .filter(|title| !title.is_empty() && title.chars().count() <= 80)
+                    .ok_or("Expected a title of 1-80 characters on one line")?,
+                project_id: args
+                    .get("projectId")
+                    .map(|_| exact("projectId"))
+                    .transpose()?,
+            },
+            LIST_MERGE_BATCHES => Self::ListMergeBatches,
+            ADD_MERGE_BRANCH => {
+                let raw_checks = args
+                    .get("requiredChecks")
+                    .and_then(Value::as_array)
+                    .filter(|items| (1..=3).contains(&items.len()))
+                    .ok_or("Expected 1-3 required checks")?;
+                let mut required_checks = Vec::with_capacity(raw_checks.len());
+                for item in raw_checks {
+                    let kind = item
+                        .as_str()
+                        .and_then(MergeCheckKind::parse)
+                        .ok_or("Expected verification, review or test")?;
+                    if required_checks.contains(&kind) {
+                        return Err("Duplicate required check");
+                    }
+                    required_checks.push(kind);
+                }
+                Self::AddMergeBatchBranch {
+                    batch_id: uuid(args.get("batchId"))?,
+                    branch: exact("branch")?,
+                    workspace_id: exact("workspaceId")?,
+                    assignment_id: args
+                        .get("assignmentId")
+                        .map(|value| uuid(Some(value)))
+                        .transpose()?,
+                    required_checks,
+                }
+            }
+            RECORD_MERGE_CHECK => {
+                let check = args
+                    .get("check")
+                    .and_then(Value::as_str)
+                    .and_then(MergeCheckKind::parse)
+                    .ok_or("Expected verification, review or test")?;
+                let passed = args
+                    .get("passed")
+                    .and_then(Value::as_bool)
+                    .ok_or("Expected boolean passed")?;
+                let actor = args
+                    .get("actor")
+                    .map(|_| {
+                        exact("actor")
+                            .ok()
+                            .map(|value| value.trim().to_owned())
+                            .filter(|value| !value.is_empty() && value.chars().count() <= 120)
+                            .ok_or("Expected an actor of 1-120 characters on one line")
+                    })
+                    .transpose()?;
+                let commit_id = args
+                    .get("commitId")
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|hex| {
+                                hex.len() == 40 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                            })
+                            .map(|hex| hex.to_ascii_lowercase())
+                            .ok_or("Expected a 40-character hex commit ID")
+                    })
+                    .transpose()?;
+                let note = args
+                    .get("note")
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|text| {
+                                !text.is_empty()
+                                    && text.chars().count() <= 500
+                                    && !text.chars().any(char::is_control)
+                            })
+                            .map(str::to_owned)
+                            .ok_or("Expected a note of 1-500 characters on one line")
+                    })
+                    .transpose()?;
+                Self::RecordMergeCheck {
+                    batch_id: uuid(args.get("batchId"))?,
+                    branch: exact("branch")?,
+                    check,
+                    passed,
+                    actor,
+                    commit_id,
+                    note,
+                }
+            }
+            GET_MERGE_BATCH => Self::GetMergeBatch {
+                batch_id: uuid(args.get("batchId"))?,
+                details: match args.get("details") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or("details must be boolean")?,
+                },
+            },
+            MERGE_BRANCH => Self::MergeBatchBranch {
+                batch_id: uuid(args.get("batchId"))?,
+                branch: exact("branch")?,
+                integration_branch: exact("integrationBranch")?,
+            },
+            READ_SCREEN => Self::ReadTerminalScreen {
+                workspace_id: exact("workspaceId")?,
+                tab_id: exact("tabId")?,
+                handle: exact("handle")?,
+            },
+            SEND_KEYS => {
+                let screen_id = args
+                    .get("screenId")
+                    .and_then(Value::as_str)
+                    .filter(|value| value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .map(|value| value.to_ascii_lowercase())
+                    .ok_or("Expected a 16-character hex screenId from alera.read_terminal_screen")?;
+                let raw_keys = args
+                    .get("keys")
+                    .and_then(Value::as_array)
+                    .filter(|items| (1..=16).contains(&items.len()))
+                    .ok_or("Expected 1-16 keys")?;
+                let mut keys = Vec::with_capacity(raw_keys.len());
+                for item in raw_keys {
+                    let key = item
+                        .as_str()
+                        .filter(|value| !value.is_empty() && value.chars().count() <= 16 && !value.chars().any(char::is_control))
+                        .ok_or("Expected a valid key name")?;
+                    keys.push(key.to_owned());
+                }
+                let reason = exact("reason")
+                    .ok()
+                    .map(|value| value.trim().to_owned())
+                    .filter(|value| !value.is_empty() && value.chars().count() <= 200)
+                    .ok_or("Expected a reason of 1-200 characters on one line")?;
+                Self::SendAgentKeys {
+                    workspace_id: exact("workspaceId")?,
+                    tab_id: exact("tabId")?,
+                    handle: exact("handle")?,
+                    screen_id,
+                    keys,
+                    reason,
+                }
+            }
             ASSIGN_BOT => {
                 let some = |key: &str| args.get(key).map(|_| exact(key)).transpose();
                 let title = some("title")?.map(|title| title.trim().to_owned());
@@ -277,7 +576,7 @@ impl WorkRequest {
                         )?,
                 })
             }
-            _ => return Err("Unknown management tool"),
+            _ => Self::Lead(crate::management_lead_tools_mcp::LeadToolRequest::parse(name, args)?),
         })
     }
 }
@@ -304,6 +603,12 @@ mod tests {
         assert!(ok(MODELS, json!({"profileId":"p","query":"gpt"})));
         assert!(!ok(MODELS, json!({"query":"gpt"})));
         assert!(!ok(MODELS, json!({"profileId":"p","query":""})));
+        assert!(ok(GET_MODEL, json!({"assignmentId":ID})));
+        assert!(!ok(GET_MODEL, json!({"assignmentId":"bad"})));
+        assert!(ok(SET_MODEL, json!({"assignmentId":ID,"model":"sonnet"})));
+        assert!(ok(SET_MODEL, json!({"assignmentId":ID,"effort":"high"})));
+        assert!(!ok(SET_MODEL, json!({"assignmentId":ID})));
+        assert!(!ok(SET_MODEL, json!({"assignmentId":ID,"model":" "})));
         assert!(ok(CHANGES, json!({"assignmentId":ID})));
         assert!(!ok(room::SEARCH, json!({})));
         assert!(!ok(room::SEARCH, json!({"limit":5})));
@@ -338,6 +643,49 @@ mod tests {
         assert!(!ok(RENAME, named(&"a".repeat(81))));
         assert!(ok(LIST_BOTS, json!({})));
         assert!(ok(
+            CREATE_MERGE_BATCH,
+            json!({"title":"Batch 3","projectId":"p"})
+        ));
+        assert!(!ok(CREATE_MERGE_BATCH, json!({"title":" "})));
+        assert!(ok(LIST_MERGE_BATCHES, json!({})));
+        assert!(ok(
+            ADD_MERGE_BRANCH,
+            json!({"batchId":ID,"branch":"feat/a","workspaceId":"w","assignmentId":ID,"requiredChecks":["verification","review","test"]})
+        ));
+        assert!(!ok(
+            ADD_MERGE_BRANCH,
+            json!({"batchId":ID,"branch":"feat/a","workspaceId":"w","requiredChecks":["test","test"]})
+        ));
+        assert!(ok(
+            RECORD_MERGE_CHECK,
+            json!({"batchId":ID,"branch":"feat/a","check":"test","passed":true,"commitId":"A".repeat(40)})
+        ));
+        assert!(!ok(
+            RECORD_MERGE_CHECK,
+            json!({"batchId":ID,"branch":"feat/a","check":"test","passed":true,"commitId":"short"})
+        ));
+        assert!(ok(GET_MERGE_BATCH, json!({"batchId":ID,"details":true})));
+        assert!(ok(
+            MERGE_BRANCH,
+            json!({"batchId":ID,"branch":"feat/a","integrationBranch":"main"})
+        ));
+        assert!(ok(
+            READ_SCREEN,
+            json!({"workspaceId":"w","tabId":"t","handle":"h"})
+        ));
+        assert!(ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"0123456789abcdef","keys":["Down","Enter"],"reason":"Dismiss menu"})
+        ));
+        assert!(!ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"short","keys":["Esc"],"reason":"Close"})
+        ));
+        assert!(!ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"0123456789abcdef","keys":[],"reason":"Close"})
+        ));
+        assert!(ok(
             ASSIGN_BOT,
             json!({"botId":ID,"text":"Look at CI","title":"CI"})
         ));
@@ -366,6 +714,7 @@ mod tests {
             "alera.read_terminal_output",
             "alera.get_action_status",
             "alera.list_agents",
+            "alera.list_agent_quotas",
             "alera.unfollow_agent",
             "alera.show_terminal",
             "alera.show_changes",
@@ -374,17 +723,29 @@ mod tests {
             "alera.list_assignments",
             "alera.get_assignment",
             "alera.accept_assignment",
+            "alera.stop_assignment",
             "alera.keep_assignment_open",
             "alera.list_sent_messages",
             "alera.cancel_sent_message",
             "alera.reorder_sent_messages",
             "alera.set_requirement_state",
+            CHECK,
             CHANGES,
             CLOSE,
             MODELS,
+            GET_MODEL,
+            SET_MODEL,
             HEALTH,
             RENAME,
             LIST_BOTS,
+            LIST_MERGE_BATCHES,
+            GET_MERGE_BATCH,
+            CREATE_MERGE_BATCH,
+            ADD_MERGE_BRANCH,
+            RECORD_MERGE_CHECK,
+            MERGE_BRANCH,
+            READ_SCREEN,
+            SEND_KEYS,
             room::SEARCH,
             room::READ,
             "alera.get_context",
@@ -405,6 +766,12 @@ mod tests {
             "alera.get_agent_message_status",
             "alera.update_setting",
             "alera.open_settings",
+            "alera.list_schedules",
+            "alera.set_schedule",
+            "alera.delete_schedule",
+            "alera.list_todos",
+            "alera.upsert_todo",
+            "alera.delete_todo",
         ];
         for tool in crate::management_mcp::catalog()["tools"]
             .as_array()

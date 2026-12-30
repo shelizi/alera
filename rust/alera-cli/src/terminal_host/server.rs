@@ -60,6 +60,10 @@ mod agent_hook_watch;
 mod agent_hook_settings;
 mod agent_identity_probe;
 mod agent_models;
+mod agent_model_switch;
+mod agent_model_switch_plan;
+mod terminal_model_menu;
+mod terminal_model_menu_plan;
 mod claude_interrupt;
 mod agent_profile_catalog_requests;
 mod agent_profile_launch_requests;
@@ -170,11 +174,18 @@ mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;
 mod bot_chat_delivery;
+mod bot_quota_recovery;
+#[cfg(test)]
+mod bot_quota_recovery_tests;
+mod bot_quota_thresholds;
+#[cfg(test)]
+mod bot_quota_thresholds_tests;
 mod bot_wake_limit;
 #[cfg(test)]
 mod bot_wake_limit_tests;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod quota_screen;
 mod room_citations;
 #[cfg(test)]
 mod room_citations_tests;
@@ -185,8 +196,15 @@ mod room_delivery;
 #[cfg(test)]
 mod room_delivery_tests;
 mod room_lead;
+mod lead_rotation;
+mod lead_quota_reading;
 mod room_lead_changes;
 mod lead_settings_requests;
+mod peer_access_requests;
+mod peer_work;
+mod remote_work;
+#[cfg(test)]
+mod peer_access_interop_tests;
 #[cfg(test)]
 mod lead_settings_requests_tests;
 mod room_lead_options;
@@ -210,6 +228,9 @@ mod room_changes_tests;
 mod room_closing;
 #[cfg(test)]
 mod room_closing_tests;
+mod room_notice_feed;
+#[cfg(test)]
+mod room_notice_feed_tests;
 mod room_notices;
 #[cfg(test)]
 mod room_notices_tests;
@@ -271,9 +292,22 @@ mod bot_wake_queue_tests;
 mod bot_takeover;
 #[cfg(test)]
 mod bot_takeover_tests;
+mod bot_dispatch_order;
+#[cfg(test)]
+mod bot_dispatch_order_tests;
 mod bot_worker_dispatch;
+mod bot_worker_limit;
+#[cfg(test)]
+mod bot_worker_limit_tests;
+mod bot_report_format;
+#[cfg(test)]
+mod bot_report_format_tests;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
+mod agent_key_screen;
+mod agent_keys;
+#[cfg(test)]
+mod agent_keys_tests;
 mod work_titles;
 mod bot_unaccepted_work;
 mod lead_check;
@@ -285,16 +319,30 @@ mod bot_worker_background_tests;
 mod bot_worker_watch;
 #[cfg(test)]
 mod bot_worker_watch_tests;
+mod bot_merge_batches;
+#[cfg(test)]
+mod bot_merge_batches_tests;
 mod bot_work_tools;
 #[cfg(test)]
 mod bot_work_tools_tests;
+mod bot_reminder_message;
+mod lead_schedule_tools;
+mod lead_todo_requests;
+#[cfg(test)]
+mod lead_todo_and_timer_tests;
+#[cfg(test)]
+mod agent_model_switch_tests;
+#[cfg(test)]
+mod terminal_model_menu_tests;
 mod host_problems;
+mod acceptance_check_lookup;
 mod management_lookups;
 #[cfg(test)]
 mod bot_worker_tracking_tests;
 #[cfg(test)]
 mod bot_worker_dispatch_tests;
 mod management_mcp_requests;
+mod management_quota_requests;
 #[cfg(test)]
 mod mcp_cross_project_navigation_tests;
 #[cfg(test)]
@@ -398,6 +446,7 @@ mod terminal_contract_tests;
 mod terminal_driver;
 mod terminal_input_requests;
 mod external_attach_requests;
+mod peer_dispatch_shell;
 mod terminal_launch_defaults;
 mod terminal_prompt_rearm;
 mod terminal_pulse;
@@ -422,6 +471,8 @@ mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
 mod reconnected_agents;
+mod first_agent_message;
+mod peer_startup;
 mod resumed_agent_ready;
 mod background_agent_opening;
 mod vibe_title_interrupt;
@@ -477,8 +528,12 @@ struct ClientState {
     mobile_device_name: Option<String>,
     cloud_device_id: Option<String>,
     relay_client_id: Option<String>,
+    /// Verified peer IP of a direct mobile gateway socket. Never logged.
+    peer_ip: Option<String>,
     /// What a desktop app calls itself, when it says so.
     app_version: Option<String>,
+    /// Set for a phone that wants to hear about notices of the group chat.
+    follows_notices: Option<room_notice_feed::NoticeFollower>,
 }
 
 struct SshBootstrapJobState {
@@ -520,6 +575,9 @@ struct ServerActor {
     managed_workspace_jobs: usize,
     mutation_queue: runtime_mutation_queue::RuntimeMutationQueue,
     agent_quota_cache: Option<(Instant, u64, Value)>,
+    /// Bounded recent readings per quota period used to estimate remaining
+    /// time. This never leaves the Host.
+    agent_quota_pace: crate::agent_quota::QuotaPaceHistory,
     configuration_transfers: configuration_transfers::ConfigurationTransfers,
     account_push: account_push_state::AccountPushState,
     clients: HashMap<u64, ClientState>,
@@ -565,7 +623,29 @@ impl ServerActor {
             | ServerCommand::RelayStatus { .. }
             | ServerCommand::RelayClientConnected { .. }
             | ServerCommand::RelayClientLine { .. }) => self.handle_relay_command(command).await,
-            ServerCommand::ClientConnected { id, handle, kind } => {
+            ServerCommand::PeerWork {
+                peer,
+                kind,
+                payload,
+                reply,
+            } => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.peer_work(peer, &kind, payload).await);
+                }
+            }
+            ServerCommand::PeerPoll => self.poll_peer_work(),
+            ServerCommand::PeerAccessChanged => self.peer_access_changed(),
+            ServerCommand::PeerHostAsked {
+                client_id,
+                request_id,
+                result,
+            } => self.peer_host_asked(client_id, request_id, result),
+            ServerCommand::ClientConnected {
+                id,
+                handle,
+                kind,
+                peer_ip,
+            } => {
                 self.clients.insert(
                     id,
                     ClientState {
@@ -578,7 +658,9 @@ impl ServerActor {
                         mobile_device_name: None,
                         cloud_device_id: None,
                         relay_client_id: None,
+                        peer_ip,
                         app_version: None,
+                        follows_notices: None,
                     },
                 );
             }
@@ -600,6 +682,12 @@ impl ServerActor {
             ServerCommand::RoomWorkerInterrupted(id) => {
                 self.handle_room_worker_interrupted(&id).await
             }
+            ServerCommand::TerminalModelMenuChanged {
+                workspace_id,
+                tab_id,
+                session_id,
+            } => self.notify_terminal_model_changed(&workspace_id, &tab_id, &session_id),
+            ServerCommand::RoomNoticesLook => self.tell_notice_followers().await,
             ServerCommand::RoomNotice(notice) => self.handle_room_notice(*notice).await,
             ServerCommand::RoomFilesFound => self.show_found_files(),
             ServerCommand::RoomChangesFound(project) => self.notice_room(Some(&project)),
@@ -837,6 +925,23 @@ impl ServerActor {
                 partial,
                 result,
             ),
+            ServerCommand::ManagementQuotasFinished {
+                client_id,
+                request_id,
+                environment_signature,
+                enabled_providers,
+                generation,
+                token,
+                result,
+            } => self.handle_management_quotas_finished(
+                client_id,
+                request_id,
+                environment_signature,
+                enabled_providers,
+                &generation,
+                &token,
+                result,
+            ),
             ServerCommand::AgentQuotaClaudeTuiFinished {
                 client_id,
                 request_id,
@@ -918,16 +1023,24 @@ impl ServerActor {
                 )
                 .await
             }
+            ServerCommand::VerifyPeerSubmit { session_id, instance, agent, reply } => {
+                let _ = reply.send(self.peer_submit_ready(session_id, instance, agent));
+            }
+            ServerCommand::PeerStartupCheck { session_id, instance } => {
+                self.check_peer_startup(session_id, instance).await;
+            }
             ServerCommand::TerminalStartupInput {
                 session_id,
                 session_instance_id,
                 interactive_shell,
                 command,
+                peer_prompt,
             } => self.handle_terminal_startup_input(
                 session_id,
                 session_instance_id,
                 interactive_shell,
                 command,
+                peer_prompt,
             ),
             ServerCommand::TerminalStartupSubmit {
                 session_id,

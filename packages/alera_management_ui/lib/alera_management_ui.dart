@@ -57,6 +57,7 @@ import 'src/management_transcript_view.dart';
 import 'src/management_turn_bar.dart';
 import 'src/management_turn_status.dart';
 
+export 'src/management_agent_type_filter.dart';
 export 'src/management_bot_labels.dart'
     show managementBotIcons, managementBotProviderName;
 export 'src/management_bot_work_controller.dart';
@@ -73,6 +74,7 @@ export 'src/management_lead_starter.dart';
 export 'src/management_room_agents_controller.dart';
 export 'src/management_room_agents_panel.dart' show managementRoomAgentProblem;
 export 'src/management_place_line.dart';
+export 'src/management_room_search_shortcut_scope.dart';
 export 'src/management_review_buttons.dart'
     show ManagementReviewOpener, ManagementReviewView;
 export 'src/management_review_page.dart';
@@ -89,6 +91,7 @@ export 'src/management_localizations.dart'
         ManagementLocaleScope,
         managementText,
         managementTranslate;
+export 'src/terminal_model_menu.dart';
 
 String _phaseLabel(String? phase) => switch (phase) {
   'starting' => 'Starting',
@@ -3680,11 +3683,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     openWorker: widget.platform.openWorker,
     openReview: widget.platform.openReview,
     agentIcon: widget.platform.agentIcon,
+    canonicalAgentId: widget.platform.canonicalAgentId,
+    agentDisplayName: widget.platform.agentDisplayName,
+    agentTypeFilter: widget.platform.agentTypeFilter,
     pickFiles: widget.platform.pickFiles,
     pastedFiles: widget.platform.pastedFiles,
     hasPastedFiles: widget.platform.hasPastedFiles,
     composerBuilder: widget.composerBuilder,
     runCommand: widget.platform.runCommand,
+    searchShortcutLabel: widget.platform.roomSearchShortcutLabel,
   );
 
   /// How a link leads from a chat to a message of the group chat. Null where

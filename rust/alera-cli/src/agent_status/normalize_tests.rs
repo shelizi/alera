@@ -379,6 +379,53 @@ fn grok_stop_cancelled_is_marked_interrupted() {
 }
 
 #[test]
+fn grok_end_turn_reads_the_snake_case_final_reply() {
+    let status = normalize_hook_event(
+        &event(
+            "grok",
+            "Stop",
+            json!({"reason":"end_turn","last_assistant_message":"Committed"}),
+        ),
+        None,
+    )
+    .expect("Grok end-of-turn Stop");
+    assert_eq!(status.state, AgentPresenceState::Done);
+    assert_eq!(status.last_assistant_message.as_deref(), Some("Committed"));
+}
+
+#[test]
+fn grok_session_end_stop_is_not_a_turn_completion() {
+    for reason in ["channel_closed", "shutdown"] {
+        assert!(
+            normalize_hook_event(&event("grok", "Stop", json!({"reason":reason})), None).is_none(),
+            "{reason}"
+        );
+    }
+    let completed = normalize_hook_event(&event("grok", "Stop", json!({"reason":"end_turn"})), None)
+        .expect("Grok end-of-turn Stop");
+    assert_eq!(completed.state, AgentPresenceState::Done);
+}
+
+#[test]
+fn grok_subagent_hooks_have_turn_boundaries() {
+    let started = normalize_hook_event(&event("grok", "subagent_start", json!({})), None)
+        .expect("Grok SubagentStart status");
+    assert_eq!(started.state, AgentPresenceState::Working);
+
+    let stopped = normalize_hook_event(
+        &event(
+            "grok",
+            "subagent_end",
+            json!({"lastAssistantMessage":"Child report"}),
+        ),
+        None,
+    )
+    .expect("Grok SubagentStop status");
+    assert_eq!(stopped.state, AgentPresenceState::Done);
+    assert_eq!(stopped.last_assistant_message.as_deref(), Some("Child report"));
+}
+
+#[test]
 fn agy_stop_is_interrupted_only_when_the_user_cancelled() {
     let cancelled = normalize_hook_event(
         &event(

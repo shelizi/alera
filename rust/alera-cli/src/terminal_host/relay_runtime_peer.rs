@@ -1,6 +1,7 @@
 use super::client_budget::{ClientBudget, FrameReservation};
 use super::relay_runtime_auth::{decode_fixed, decode_nonce, GrantClaims, GrantVerifier};
 use super::*;
+use crate::terminal_host::peer_access::PeerIdentity;
 use crate::terminal_host::server::DisconnectReason;
 use std::sync::atomic::AtomicBool;
 use tokio::sync::mpsc::Receiver;
@@ -25,8 +26,10 @@ impl Drop for Peer {
 }
 
 pub(super) struct PeerContext {
+    pub audience: RelayAudience,
     pub generation: u64,
     pub control_protocol: bool,
+    /// The name in the outer header.
     pub client_id: String,
     pub numeric_id: u64,
     pub identity: Arc<IdentityKeyPair>,
@@ -97,6 +100,12 @@ impl PeerContext {
             if let Some(id) = grant_connection_id(&hello.grant) {
                 *lifetime.connection_id.lock().unwrap() = Some(id);
             }
+            if self.host_id().is_some() && !self.audience.hosts.is_open().await {
+                lifetime
+                    .close_code
+                    .store(host::NOT_ACCEPTING, Ordering::Release);
+                anyhow::bail!("this Host accepts no work from other computers");
+            }
             let claims = self
                 .verifier
                 .verify(&hello.grant)
@@ -111,20 +120,35 @@ impl PeerContext {
             })?;
             let ephemeral = IdentityKeyPair::generate();
             let nonce = decode_nonce(&hello.nonce)?;
-            let (receive, send) = relay_wire::derive_sessions(
-                &self.identity,
-                &ephemeral,
-                decode_fixed(&hello.identity_public_key)?,
-                decode_fixed(&hello.ephemeral_public_key)?,
-                &self.runtime_id,
-                &self.client_id,
-                &nonce,
-            )
+            let client_static = decode_fixed(&hello.identity_public_key)?;
+            let client_ephemeral = decode_fixed(&hello.ephemeral_public_key)?;
+            let (receive, send) = match self.host_id() {
+                Some(host) => relay_wire::derive_peer_sessions(
+                    &self.account_id,
+                    false,
+                    &self.identity,
+                    &ephemeral,
+                    client_static,
+                    client_ephemeral,
+                    &self.runtime_id,
+                    host,
+                    &nonce,
+                ),
+                None => relay_wire::derive_sessions(
+                    &self.identity,
+                    &ephemeral,
+                    client_static,
+                    client_ephemeral,
+                    &self.runtime_id,
+                    &self.client_id,
+                    &nonce,
+                ),
+            }
             .map_err(|_| anyhow::anyhow!("relay key derivation failed"))?;
             let ack = relay_wire::RelayHelloAck {
                 version: relay_wire::RELAY_HELLO_VERSION,
                 runtime_id: self.runtime_id.clone(),
-                client_id: self.client_id.clone(),
+                client_id: hello.client_id.clone(),
                 identity_public_key: encode(self.identity.public_bytes()),
                 ephemeral_public_key: encode(ephemeral.public_bytes()),
                 nonce: encode(nonce),
@@ -161,6 +185,22 @@ impl PeerContext {
             anyhow::bail!("relay handshake expired");
         }
         lifetime.expires_at.store(claims.exp, Ordering::Release);
+        if self.host_id().is_some() {
+            let host = host::HostPeer {
+                access: self.audience.hosts.clone(),
+                peer: PeerIdentity {
+                    account_id: claims.account_id,
+                    runtime_id: claims.client_id,
+                    public_key: claims.client_public_key,
+                },
+                route: self.client_id,
+                public_key: encode(self.identity.public_bytes()),
+                runtime_id: self.runtime_id,
+                output: self.output,
+                inbox: self.inbox,
+            };
+            return host.serve(incoming, lifetime, receive, send).await;
+        }
         let (control_tx, control_rx) = mpsc::unbounded_channel();
         let (terminal_tx, terminal_rx) = mpsc::channel(MOBILE_CLIENT_TERMINAL_OUT_QUEUE_CAPACITY);
         let handle = ClientHandle::new(control_tx, terminal_tx).with_budget(self.budget.clone());
@@ -262,16 +302,34 @@ impl PeerContext {
         }
     }
 
+    /// The ID of a connecting Host, or None for a phone.
+    fn host_id(&self) -> Option<&str> {
+        self.client_id.strip_prefix(relay_wire::HOST_ROUTE_PREFIX)
+    }
+
     fn validate_hello(
         &self,
         hello: &relay_wire::RelayHello,
         claims: &GrantClaims,
     ) -> anyhow::Result<()> {
+        // The route decides which kind of peer this is, and the signed grant
+        // has to be of the same kind.
+        let (role, client_id) = match self.host_id() {
+            Some(host) => ("peer", host),
+            None => ("mobile", self.client_id.as_str()),
+        };
+        if (role == "mobile" && !self.audience.phones)
+            || (role == "peer"
+                && (client_id == self.runtime_id
+                    || claims.client_public_key == claims.runtime_public_key))
+        {
+            anyhow::bail!("this Host is not open for the peer");
+        }
         if hello.version != relay_wire::RELAY_HELLO_VERSION
-            || claims.role != "mobile"
+            || claims.role != role
             || claims.runtime_id != self.runtime_id
-            || claims.client_id != self.client_id
-            || hello.client_id != self.client_id
+            || claims.client_id != client_id
+            || hello.client_id != client_id
             || hello.runtime_id != self.runtime_id
             || hello.account_id != claims.account_id
             || claims.account_id != self.account_id
@@ -279,7 +337,7 @@ impl PeerContext {
             || hello.identity_public_key != claims.client_public_key
             || claims.runtime_public_key != encode(self.identity.public_bytes())
         {
-            anyhow::bail!("relay mobile grant is out of scope");
+            anyhow::bail!("relay grant is out of scope");
         }
         Ok(())
     }
@@ -309,5 +367,72 @@ mod tests {
         ));
         tokio::task::yield_now().await;
         assert!(abort.is_finished());
+    }
+
+    fn claims(role: &str, client: &str, key: &str, runtime_key: &str) -> GrantClaims {
+        serde_json::from_value(
+            serde_json::json!({"iss":"i","aud":"a","exp":2,"iat":1,"nbf":1,
+            "jti":"j","accountId":"account","runtimeId":"studio","clientId":client,"role":role,
+            "keyVersion":1,"clientPublicKey":key,"runtimePublicKey":runtime_key}),
+        )
+        .unwrap()
+    }
+
+    /// The route, the signed role, the ID and the switches have to agree.
+    #[tokio::test]
+    async fn a_grant_counts_only_for_its_kind_of_peer() {
+        let dir = tempfile::tempdir().unwrap();
+        let phones = RelayAudience::phones_only(dir.path()).await;
+        let identity = Arc::new(IdentityKeyPair::from_private([2; 32]));
+        let own_key = encode(identity.public_bytes());
+        let accepts = |phones_on: bool, route: &str, role: &str, client: &str, key: &str| {
+            let context = PeerContext {
+                audience: RelayAudience {
+                    phones: phones_on,
+                    ..phones.clone()
+                },
+                generation: 1,
+                control_protocol: true,
+                client_id: route.into(),
+                numeric_id: 1,
+                identity: identity.clone(),
+                runtime_id: "studio".into(),
+                account_id: "account".into(),
+                verifier: GrantVerifier::with_url(
+                    "https://fixture.test".into(),
+                    "http://127.0.0.1:9/jwks".into(),
+                )
+                .unwrap(),
+                output: mpsc::channel(1).0,
+                inbox: mpsc::unbounded_channel().0,
+                budget: ClientBudget::new(Arc::new(Semaphore::new(1024))),
+            };
+            let hello = relay_wire::RelayHello {
+                version: relay_wire::RELAY_HELLO_VERSION,
+                account_id: "account".into(),
+                runtime_id: "studio".into(),
+                client_id: client.into(),
+                key_version: 1,
+                identity_public_key: key.into(),
+                ephemeral_public_key: key.into(),
+                nonce: "n".into(),
+                grant: "g".into(),
+            };
+            let claims = claims(role, client, key, &own_key);
+            context.validate_hello(&hello, &claims).is_ok()
+        };
+        assert!(accepts(true, "phone", "mobile", "phone", "k"));
+        assert!(accepts(true, "~host/laptop", "peer", "laptop", "k"));
+        // Phone access is off, and only other computers may connect.
+        assert!(!accepts(false, "phone", "mobile", "phone", "k"));
+        assert!(accepts(false, "~host/laptop", "peer", "laptop", "k"));
+
+        assert!(!accepts(true, "laptop", "peer", "laptop", "k"));
+        assert!(!accepts(true, "~host/phone", "mobile", "phone", "k"));
+        assert!(!accepts(true, "~host/phone", "mobile", "~host/phone", "k"));
+        assert!(!accepts(true, "~host/laptop", "runtime", "laptop", "k"));
+        assert!(!accepts(true, "~host/laptop", "peer", "desk", "k"));
+        assert!(!accepts(true, "~host/studio", "peer", "studio", "k"));
+        assert!(!accepts(true, "~host/laptop", "peer", "laptop", &own_key));
     }
 }

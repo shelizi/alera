@@ -85,6 +85,32 @@ impl ServerActor {
         same.then_some(last)
     }
 
+    /// When this turn started running (bounded by Host start time so a restart
+    /// does not burst reminders), or None if not actively working in a live
+    /// Terminal.
+    pub(super) fn running_since(&self, item: &BotAssignment) -> Option<DateTime<Utc>> {
+        if item.state != BotAssignmentState::Running
+            || item.waiting_since.is_some()
+            || item.bot_id == USER_ASSIGNMENTS
+            || item.is_of_a_bot()
+        {
+            return None;
+        }
+        let handle = item.session_id.as_deref()?;
+        let same = self.sessions.get(handle).is_some_and(|live| {
+            live.running() && Some(live.instance_id()) == item.session_instance
+        });
+        if !same {
+            return None;
+        }
+        if let Some(seen) = self.agent_presence.get(handle) {
+            if seen.state != AgentPresenceState::Working {
+                return None;
+            }
+        }
+        Some(item.updated_at.max(super::host_status::host_started_at()))
+    }
+
     /// Returns when to look again. Without work under way nothing is timed.
     pub(super) async fn notice_stalled_workers(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         match self.find_stalled_workers(now).await {
@@ -220,6 +246,19 @@ impl ServerActor {
             BotWakeCause::Unaccepted => {
                 Ok(Some(super::bot_unaccepted_work::reported_ago(item, now)))
             }
+            BotWakeCause::LongRunning => {
+                let active = self
+                    .running_since(item)
+                    .filter(|since| *since <= wake.created_at);
+                if active.is_none() {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                }
+                Ok(Some(super::bot_unaccepted_work::elapsed_text(
+                    item.updated_at,
+                    now,
+                )))
+            }
             BotWakeCause::Answered => {
                 let answer = match &wake.message_id {
                     Some(id) => store.room_message(id).await?,
@@ -229,6 +268,55 @@ impl ServerActor {
                     store.consume_bot_wake(&wake.id).await?;
                 }
                 Ok(answer.map(|answer| answer.text))
+            }
+            BotWakeCause::Undelivered => {
+                let message = match &wake.message_id {
+                    Some(id) => store.room_message(id).await?,
+                    None => None,
+                };
+                let Some(message) = message else {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                };
+                let state = match message.delivery {
+                    Some(alera_core::runtime::RoomDelivery::Uncertain) => "unknown",
+                    _ => "not sent",
+                };
+                let reason = message
+                    .problem
+                    .as_deref()
+                    .unwrap_or("The worker became unavailable.");
+                let preview: String = message.text.chars().take(300).collect();
+                Ok(Some(format!(
+                    "Message {} ({state}): {reason}\nText: {preview}",
+                    message.id
+                )))
+            }
+            BotWakeCause::QuotaPaused => {
+                let Some(pause) = store.bot_quota_pause(&item.id).await? else {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                };
+                if pause.resumed_at.is_some() {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                }
+                Ok(Some(super::bot_quota_recovery::quota_wake_detail(
+                    &pause, false,
+                )))
+            }
+            BotWakeCause::QuotaMenuOpen => {
+                let Some(pause) = store.bot_quota_pause(&item.id).await? else {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                };
+                if pause.resumed_at.is_some() || !pause.menu_open {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                }
+                Ok(Some(super::bot_quota_recovery::quota_wake_detail(
+                    &pause, true,
+                )))
             }
             _ => Ok(Some(String::new())),
         }

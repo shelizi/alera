@@ -92,6 +92,16 @@ pub fn normalize_hook_event(
     previous: Option<&AgentPresence>,
 ) -> Option<NormalizedAgentStatus> {
     let event_name = normalized_event_name(event)?;
+    // Grok emits an observe-only Stop beside SessionEnd. It proves no turn
+    // completion and must not reuse its last assistant text as a report.
+    if event.agent_type == "grok"
+        && event_name == "Stop"
+        && event.payload["reason"]
+            .as_str()
+            .is_some_and(|reason| reason != "end_turn")
+    {
+        return None;
+    }
     let tool_name = tool_name(&event.payload);
     let state = dispatch::normalize_state(event, &event_name, tool_name.as_deref(), previous)?;
     let starts_turn = starts_new_turn(event, &event_name);
@@ -213,10 +223,11 @@ fn normalize_grok(event: &AgentHookEvent, name: &str) -> Option<AgentPresenceSta
         return None;
     }
     match name {
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
-            Some(AgentPresenceState::Working)
+        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
+        | "SubagentStart" => Some(AgentPresenceState::Working),
+        "SubagentStop" | "Stop" | "StopFailure" | "StopCancelled" | "SessionEnd" => {
+            Some(AgentPresenceState::Done)
         }
-        "Stop" | "StopFailure" | "StopCancelled" | "SessionEnd" => Some(AgentPresenceState::Done),
         _ => None,
     }
 }
@@ -293,6 +304,8 @@ fn normalized_event_name(event: &AgentHookEvent) -> Option<String> {
                 "posttooluse" => "PostToolUse",
                 "posttoolusefailure" => "PostToolUseFailure",
                 "notification" => "Notification",
+                "subagentstart" => "SubagentStart",
+                "subagentstop" | "subagentend" => "SubagentStop",
                 "stop" => "Stop",
                 "stopfailure" => "StopFailure",
                 "stopcancelled" => "StopCancelled",
@@ -341,10 +354,13 @@ fn assistant_message(event: &AgentHookEvent, name: &str) -> Option<String> {
             ],
         );
     }
+    // Grok's Stop envelope sends Claude's `last_assistant_message` beside
+    // `lastAssistantMessage`. Either spelling is the final reply.
     first_string(
         &event.payload,
         &[
             "lastAssistantMessage",
+            "last_assistant_message",
             "assistant_message",
             "assistantMessage",
         ],

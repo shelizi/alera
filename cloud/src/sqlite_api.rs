@@ -77,6 +77,36 @@ impl RuntimeAuthorizer for PrivateAuthorizer {
             .await
             .map_err(|_| ())
     }
+    async fn record_connection(&self, identity: &PeerIdentity, client_ip: Option<&str>) {
+        let (kind, id) = match identity.role {
+            crate::mobile_relay::Role::Runtime => ("runtime", identity.runtime.as_str()),
+            crate::mobile_relay::Role::Host => ("runtime", identity.client.as_str()),
+            crate::mobile_relay::Role::Mobile => ("mobile", identity.client.as_str()),
+        };
+        record_device_seen(&self.0, &identity.account.to_string(), kind, id, client_ip).await;
+    }
+}
+
+async fn record_device_seen(
+    store: &SqliteStore,
+    account_id: &str,
+    kind: &str,
+    device_id: &str,
+    client_ip: Option<&str>,
+) {
+    let result = sqlx::query(
+        "UPDATE relay_devices SET last_ip=COALESCE(?,last_ip),last_connected_at=? WHERE account_id=? AND kind=? AND id=? AND revoked_at IS NULL",
+    )
+    .bind(client_ip)
+    .bind(Utc::now().timestamp())
+    .bind(account_id)
+    .bind(kind)
+    .bind(device_id)
+    .execute(store.pool())
+    .await;
+    if result.is_err() {
+        tracing::warn!("failed to record device connection metadata");
+    }
 }
 
 struct SqliteBackend {
@@ -114,8 +144,13 @@ impl PrivateBackend for SqliteBackend {
     ) -> Result<AuthTransactionResponse, ApiError> {
         self.auth.create_transaction(request).await
     }
-    async fn local_login(&self, request: LocalLoginRequest) -> Result<TokenEnvelope, ApiError> {
-        self.auth
+    async fn local_login(
+        &self,
+        request: LocalLoginRequest,
+        client_ip: Option<&str>,
+    ) -> Result<TokenEnvelope, ApiError> {
+        let envelope = self
+            .auth
             .local_login(
                 &request.login,
                 request.password,
@@ -123,13 +158,48 @@ impl PrivateBackend for SqliteBackend {
                 request.client_kind,
                 &request.device_name,
             )
-            .await
+            .await?;
+        record_device_seen(
+            &self.store,
+            &envelope.account.id.to_string(),
+            &envelope.client.kind,
+            &envelope.client.id,
+            client_ip,
+        )
+        .await;
+        Ok(envelope)
     }
-    async fn exchange(&self, request: ExchangeAuthRequest) -> Result<TokenEnvelope, ApiError> {
-        self.auth.exchange(request).await
+    async fn exchange(
+        &self,
+        request: ExchangeAuthRequest,
+        client_ip: Option<&str>,
+    ) -> Result<TokenEnvelope, ApiError> {
+        let envelope = self.auth.exchange(request).await?;
+        record_device_seen(
+            &self.store,
+            &envelope.account.id.to_string(),
+            &envelope.client.kind,
+            &envelope.client.id,
+            client_ip,
+        )
+        .await;
+        Ok(envelope)
     }
-    async fn refresh(&self, request: RefreshRequest) -> Result<TokenEnvelope, ApiError> {
-        self.auth.rotate(&request.refresh_token).await
+    async fn refresh(
+        &self,
+        request: RefreshRequest,
+        client_ip: Option<&str>,
+    ) -> Result<TokenEnvelope, ApiError> {
+        let envelope = self.auth.rotate(&request.refresh_token).await?;
+        record_device_seen(
+            &self.store,
+            &envelope.account.id.to_string(),
+            &envelope.client.kind,
+            &envelope.client.id,
+            client_ip,
+        )
+        .await;
+        Ok(envelope)
     }
     async fn revoke(&self, request: RefreshRequest) -> Result<(), ApiError> {
         self.auth.revoke_refresh(&request.refresh_token).await
@@ -143,29 +213,52 @@ impl PrivateBackend for SqliteBackend {
         &self,
         auth: &AuthContext,
         request: RegisterRelayIdentityRequest,
+        client_ip: Option<&str>,
     ) -> Result<RelayIdentityResponse, ApiError> {
-        DeviceIdentityService(SqliteIdentity {
+        let response = DeviceIdentityService(SqliteIdentity {
             store: &self.store,
             relay: &self.relay,
         })
         .register(auth, request)
-        .await
+        .await?;
+        record_device_seen(
+            &self.store,
+            &auth.account_id.to_string(),
+            auth.client_kind.as_str(),
+            &auth.client_id,
+            client_ip,
+        )
+        .await;
+        Ok(response)
     }
     async fn grant(
         &self,
         auth: &AuthContext,
         request: RelayGrantRequest,
+        client_ip: Option<&str>,
     ) -> Result<RelayGrantResponse, ApiError> {
-        RelayGrantService {
+        let response = RelayGrantService {
             repository: SqliteGrant(&self.store),
             tokens: &self.tokens,
             base: &self.relay_base,
         }
         .issue(auth, request)
-        .await
+        .await?;
+        record_device_seen(
+            &self.store,
+            &auth.account_id.to_string(),
+            auth.client_kind.as_str(),
+            &auth.client_id,
+            client_ip,
+        )
+        .await;
+        Ok(response)
     }
     async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError> {
         self.device_service().list(auth).await
+    }
+    async fn peer_hosts(&self, auth: &AuthContext) -> Result<PeerHostsResponse, ApiError> {
+        self.device_service().peer_hosts(auth).await
     }
     async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
         self.device_service().challenge(auth).await
@@ -195,8 +288,18 @@ impl PrivateBackend for SqliteBackend {
     async fn redeem_enrollment(
         &self,
         request: RedeemEnrollmentRequest,
+        client_ip: Option<&str>,
     ) -> Result<MobileEnrollmentTokenResponse, ApiError> {
-        self.auth.redeem_enrollment(request).await
+        let response = self.auth.redeem_enrollment(request).await?;
+        record_device_seen(
+            &self.store,
+            &response.tokens.account.id.to_string(),
+            &response.tokens.client.kind,
+            &response.tokens.client.id,
+            client_ip,
+        )
+        .await;
+        Ok(response)
     }
     async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError> {
         self.device_service().require_approved(auth).await

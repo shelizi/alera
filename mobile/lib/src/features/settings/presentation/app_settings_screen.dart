@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/settings/presentation/mobile_language_tile.dart';
+import 'package:alera_mobile/src/features/background_notices/presentation/background_notices_screen.dart';
 import 'package:alera_mobile/src/features/configuration_sync/presentation/configuration_sync_screen.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/features/accounts/presentation/accounts_screen.dart';
@@ -12,6 +13,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_
 import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_settings_tile.dart';
 import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_autosave_tile.dart';
 import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_theme_tile.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// App-scoped settings (this phone). Host-portable settings stay under
@@ -58,6 +60,27 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
                 ),
               ),
             ),
+            if (defaultTargetPlatform == TargetPlatform.android) ...[
+              const SizedBox(height: AleraTokens.spaceSm),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.notifications_none),
+                  title: const MobileText('Background Notifications'),
+                  subtitle: const MobileText(
+                    'Stay connected and hear from the group chat',
+                  ),
+                  trailing: const Icon(
+                    AleraIcons.chevronRight,
+                    size: AleraTokens.space16,
+                  ),
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const BackgroundNoticesScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: AleraTokens.spaceXl),
             MobileText(
               'Terminal',

@@ -1,0 +1,286 @@
+{
+  "cases": [
+    {
+      "id": "alera-small-edit",
+      "kind": "small_edit",
+      "title": "Trim trailing whitespace in rename_work title validation",
+      "provider": "claude",
+      "nativeSessionId": "550e8400-e29b-41d4-a716-446655440101",
+      "since": "2026-12-30T01:00:00Z",
+      "report": "Updated `WorkRequest::parse` for `alera.rename_work` so whitespace-only titles are rejected before checking character count.\n\nChanged file:\n- `rust/alera-cli/src/management_work_mcp.rs`\n\nRan `cargo test -p alera-cli --bin alera management_work_mcp::tests`, both tests passed.\n\nALERA_SUMMARY\n- Done: trimmed title validation in `alera.rename_work` (commit 1111aaaa)\n- Tests: `management_work_mcp::tests` passed (2/2)\n- Open/failing: none\n- Decisions needed: none",
+      "assignments": [
+        { "id": "a-small-1", "title": "Trim rename_work title", "state": "reported" },
+        { "id": "a-small-2", "title": "Fix clipboard empty check", "state": "accepted" },
+        { "id": "a-small-3", "title": "Adjust room search limit", "state": "accepted" }
+      ],
+      "actionReceipt": {
+        "actionId": "act-small-1",
+        "status": "applied",
+        "action": {
+          "kind": "agentMessage",
+          "text": "Please trim title whitespace before checking max length in alera.rename_work and re-run management_work_mcp::tests."
+        }
+      },
+      "sentMessages": [
+        {
+          "messageId": "msg-small-1",
+          "assignmentId": "a-small-1",
+          "deliveryStatus": "delivered",
+          "text": "Please trim title whitespace before checking max length in alera.rename_work and re-run management_work_mcp::tests."
+        }
+      ],
+      "cancelledMessage": {
+        "messageId": "msg-small-2",
+        "assignmentId": "a-small-1",
+        "deliveryStatus": "cancelled",
+        "text": "Ignore the previous note about keeping trailing spaces."
+      },
+      "requirements": [
+        {
+          "requirementId": "req-small-1",
+          "messageId": null,
+          "state": "done",
+          "text": "Reject whitespace-only titles in alera.rename_work."
+        }
+      ],
+      "changedFiles": [
+        {
+          "path": "rust/alera-cli/src/management_work_mcp.rs",
+          "change": "modified",
+          "added": 2,
+          "removed": 1,
+          "patchText": "@@ -220,3 +220,4 @@\n- title: exact(\"title\")?\n+ title: exact(\"title\")?.trim().to_owned()\n"
+        }
+      ],
+      "transcriptJsonl": [
+        {
+          "type": "assistant",
+          "sessionId": "550e8400-e29b-41d4-a716-446655440101",
+          "timestamp": "2026-12-30T01:05:00Z",
+          "message": {
+            "role": "assistant",
+            "content": [
+              { "type": "tool_use", "id": "tu-s1", "name": "Read", "input": { "file_path": "rust/alera-cli/src/management_work_mcp.rs" } },
+              { "type": "tool_use", "id": "tu-s2", "name": "Bash", "input": { "command": "cargo test -p alera-cli --bin alera management_work_mcp::tests" } }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "sessionId": "550e8400-e29b-41d4-a716-446655440101",
+          "timestamp": "2026-12-30T01:05:12Z",
+          "message": {
+            "role": "user",
+            "content": [
+              { "type": "tool_result", "tool_use_id": "tu-s2", "is_error": false, "content": "running 2 tests\ntest management_work_mcp::tests::every_tool_checks_its_arguments ... ok\ntest management_work_mcp::tests::every_tool_is_known_to_hand_work_on_or_not ... ok\ntest result: ok. 2 passed; 0 failed" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "alera-large-edit",
+      "kind": "large_edit",
+      "title": "Store full worker reports and add paged get_assignment",
+      "provider": "claude",
+      "nativeSessionId": "550e8400-e29b-41d4-a716-446655440102",
+      "since": "2026-12-30T01:10:00Z",
+      "report": "Completed batch 1 report storage and summary extraction for Alera Host.\n\nDetailed step log:\n- Added botAssignmentReports table in alera-core with assignmentId and turnSequence primary key.\n- Added clip_full_report keeping head and tail up to 64 KB so ALERA_SUMMARY survives clipping.\n- Added extract_worker_summary ignoring fenced code blocks and preserving failure, unfinished, and decision lines when bounding to 1500 chars.\n- Kept botAssignments.report at 4 KB excerpt so older desktop and mobile apps remain unchanged.\n- Added reportOffset and reportLimit paging in alera.get_assignment.\n- Added unit test verifying middle content beyond 4 KB is retrievable through paging.\n- Detailed verification notes: checked bot_assignment_store_tests migrations on legacy schema without botAssignmentReports table.\n- Detailed verification notes: checked hold_bot_report saves full text before promotion so report_held_workers does not overwrite it with 4 KB excerpt.\n- Detailed verification notes: checked prune, forget_bots, and unfollow_agent delete report rows explicitly because SQLite foreign_keys is off by default.\n- Detailed verification notes: checked Unicode character slicing in page_report with Traditional Chinese test fixture.\n- Detailed verification notes: checked escaped worker-report closing tags inside summaries.\n- Detailed verification notes: checked fallback wording when an older worker emits no ALERA_SUMMARY marker.\n- Detailed verification notes: checked Answered, Interrupted, and direct user messages remain un-shrunk.\n- Detailed verification notes: reviewed room_store::post_assignment_event continues posting legacy excerpt.\n- Detailed verification notes: reviewed bot_wake_queue fetches full report only for Reported and CheckRequested wakes.\n- Detailed verification notes: reviewed management_bot_instructions warns the lead never to accept from summary alone.\n- Detailed verification notes: reviewed room_prompt WORK text includes ALERA_SUMMARY request.\n- Detailed verification notes: reviewed bot_worker_dispatch FOR_YOU text includes ALERA_SUMMARY request.\n- Extra log line 01: checked migration idempotency across repeated Host starts.\n- Extra log line 02: checked repeated Stop hook keeps single turn row.\n- Extra log line 03: checked empty report skips inserting blank row.\n- Extra log line 04: checked offset past end returns empty slice with hasMore=false.\n- Extra log line 05: checked limit is clamped between 1 and 16384 characters.\n- Extra log line 06: checked originalBytes reflects UTF-8 byte count before clipping.\n- Extra log line 07: checked reportSummary is returned only on page offset 0.\n- Extra log line 08: checked legacy assignment without botAssignmentReports row falls back to botAssignments.report.\n- Extra log line 09: checked continued assignment saves full report on Ended and Held transitions.\n- Extra log line 10: checked followed assignment saves full report at turnSequence 0.\n- Extra log line 11: checked existing bot_wake_queue_tests pass without marker.\n- Extra log line 12: checked existing bot_worker_background_tests pass.\n- Extra log line 13: checked existing bot_unaccepted_work tests pass.\n- Extra log line 14: checked existing bot_worker_dispatch_tests pass.\n- Extra log line 15: checked existing bot_work_requests_tests pass.\n- Extra log line 16: checked cargo warnings remained unchanged from baseline.\n- Extra log line 17: checked no Host version bump was made.\n- Extra log line 18: checked no protocol version bump was made.\n- Extra log line 19: checked no em-dash characters exist in added files.\n- Extra log line 20: checked comments remain concise and in English.\n- Extra log line 21: checked prepare_windows_build_storage junctions stayed valid.\n- Extra log line 22: checked rust target directory points outside Dropbox.\n- Extra log line 23: checked memory usage stayed within budget during test run.\n- Extra log line 24: checked all commits stay local on branch feat/context-saving-20261230.\n\nALERA_SUMMARY\n- Done: added 64 KB botAssignmentReports storage, ALERA_SUMMARY extraction (1500 char cap), and reportOffset/reportLimit paging on alera.get_assignment (commit d72906ad9)\n- Tests: alera-core worker_report_summary (7/7), bot_assignment_store_tests (15/15), and alera-cli bot_work tests (33/33) passed\n- Open/failing: Host version in rust/alera-cli/Cargo.toml still needs a minor bump before merge\n- Decisions needed: none",
+      "assignments": [
+        { "id": "a-large-1", "title": "Full report storage", "state": "reported" },
+        { "id": "a-large-2", "title": "Tool response slimming", "state": "running" },
+        { "id": "a-large-3", "title": "Acceptance check tool", "state": "preparing" },
+        { "id": "a-large-4", "title": "Room search pagination", "state": "accepted" },
+        { "id": "a-large-5", "title": "Worker title tracking", "state": "accepted" },
+        { "id": "a-large-6", "title": "Report reminder cooldown", "state": "accepted" },
+        { "id": "a-large-7", "title": "Room citations links", "state": "accepted" },
+        { "id": "a-large-8", "title": "Bot wake daily limit", "state": "accepted" },
+        { "id": "a-large-9", "title": "Keep warm polling", "state": "accepted" },
+        { "id": "a-large-10", "title": "Follow existing agent", "state": "accepted" },
+        { "id": "a-large-11", "title": "Legacy launch probe", "state": "failed" },
+        { "id": "a-large-12", "title": "Interrupted migration", "state": "stopped" },
+        { "id": "a-large-13", "title": "Closed terminal run", "state": "lost" },
+        { "id": "a-large-14", "title": "Duplicate proposal check", "state": "accepted" }
+      ],
+      "actionReceipt": {
+        "actionId": "act-large-1",
+        "status": "applied",
+        "action": {
+          "kind": "startWorker",
+          "text": "Implement batch 1 of work-channels-spec-20261230.md: store full worker reports up to 64 KB in a new SQLite table botAssignmentReports before excerpting to 4 KB, extract ALERA_SUMMARY up to 1500 chars for Bot wake notifications while keeping failures and decisions, preserve legacy 4 KB excerpts for existing apps, and add reportOffset/reportLimit paging to alera.get_assignment. Follow all repository rules: keep edits scoped to the Host, run only relevant tests with ALERA_TEST_ISOLATED_HOST=1, do not bump the Host version number, keep comments in English, avoid em-dashes, and report commit hashes and exact test results."
+        }
+      },
+      "sentMessages": [
+        {
+          "messageId": "msg-large-1",
+          "assignmentId": "a-large-1",
+          "deliveryStatus": "delivered",
+          "text": "Please double-check that prune, forget_bots, and unfollow_agent also delete rows from botAssignmentReports because SQLite foreign_keys is not enabled on pooled connections, and make sure continued assignments and held background reports preserve the full 64 KB report before promotion."
+        },
+        {
+          "messageId": "msg-large-2",
+          "assignmentId": "a-large-1",
+          "deliveryStatus": "delivered",
+          "text": "Also verify that Unicode characters in Traditional Chinese summaries are counted by chars() rather than bytes and that page_report slices strictly on char boundaries so callers never get split UTF-8 sequences during pagination across multi-kilobyte reports."
+        }
+      ],
+      "cancelledMessage": {
+        "messageId": "msg-large-3",
+        "assignmentId": "a-large-1",
+        "deliveryStatus": "cancelled",
+        "text": "Actually skip updating the desktop Dart client for this batch; keep everything Host-only so older desktop and mobile apps continue working with zero protocol version bump."
+      },
+      "requirements": [
+        {
+          "requirementId": "req-large-1",
+          "messageId": "msg-large-1",
+          "state": "done",
+          "text": "Please double-check that prune, forget_bots, and unfollow_agent also delete rows from botAssignmentReports because SQLite foreign_keys is not enabled on pooled connections, and make sure continued assignments and held background reports preserve the full 64 KB report before promotion."
+        },
+        {
+          "requirementId": "req-large-2",
+          "messageId": "msg-large-2",
+          "state": "done",
+          "text": "Also verify that Unicode characters in Traditional Chinese summaries are counted by chars() rather than bytes and that page_report slices strictly on char boundaries so callers never get split UTF-8 sequences during pagination across multi-kilobyte reports."
+        }
+      ],
+      "changedFiles": [
+        {
+          "path": "rust/alera-core/src/runtime/bot_assignment_report_store.rs",
+          "change": "added",
+          "added": 128,
+          "removed": 0,
+          "patchText": "+CREATE TABLE IF NOT EXISTS botAssignmentReports (\n+  assignmentId TEXT NOT NULL,\n+  turnSequence INTEGER NOT NULL,\n+  report TEXT NOT NULL\n+);\n"
+        },
+        {
+          "path": "rust/alera-core/src/runtime/worker_report_summary.rs",
+          "change": "added",
+          "added": 320,
+          "removed": 0,
+          "patchText": "+pub fn extract_worker_summary(report: &str) -> ExtractedSummary { ... }\n"
+        },
+        {
+          "path": "rust/alera-cli/src/terminal_host/server/bot_work_requests.rs",
+          "change": "modified",
+          "added": 46,
+          "removed": 2,
+          "patchText": "+let page = page_report(full_text, original_bytes, storage_truncated, report_offset, report_limit);\n"
+        }
+      ],
+      "transcriptJsonl": [
+        {
+          "type": "assistant",
+          "sessionId": "550e8400-e29b-41d4-a716-446655440102",
+          "timestamp": "2026-12-30T01:25:00Z",
+          "message": {
+            "role": "assistant",
+            "content": [
+              { "type": "tool_use", "id": "tu-l1", "name": "Bash", "input": { "command": "git status --short" } },
+              { "type": "tool_use", "id": "tu-l2", "name": "Bash", "input": { "command": "cargo test --manifest-path rust/Cargo.toml -p alera-core --features runtime --lib worker_report_summary" } }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "sessionId": "550e8400-e29b-41d4-a716-446655440102",
+          "timestamp": "2026-12-30T01:25:40Z",
+          "message": {
+            "role": "user",
+            "content": [
+              { "type": "tool_result", "tool_use_id": "tu-l1", "is_error": false, "content": "M rust/alera-core/src/runtime/mod.rs\nM rust/alera-core/src/runtime/store.rs" },
+              { "type": "tool_result", "tool_use_id": "tu-l2", "is_error": false, "content": "running 7 tests\ntest result: ok. 7 passed; 0 failed; 0 ignored" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "alera-test-failure",
+      "kind": "test_failure",
+      "title": "Refactor room delivery schema and verify tests",
+      "provider": "codex",
+      "nativeSessionId": "550e8400-e29b-41d4-a716-446655440103",
+      "since": "2026-12-30T01:30:00Z",
+      "report": "Attempted to refactor room delivery migration checks.\n\nEncountered a test failure while running cargo test on alera-core:\n- room_store_tests::prunes_old_room_messages failed because a row remained after pruning.\n- Also removed an outdated migration test file that conflicted with the new schema table.\n\nDiagnostic notes:\n- Checked SQLite query plan for roomMessages deletion.\n- Checked room_store.rs prune boundary condition.\n- Verified transaction rollback on error.\n- Did not modify desktop client code.\n\nALERA_SUMMARY\n- Done: updated room delivery schema query in `rust/alera-core/src/runtime/room_store.rs` (uncommitted)\n- Tests: FAILED - `cargo test -p alera-core --features runtime room_store_tests` (1 failed: `prunes_old_room_messages`)\n- Open/failing: `prunes_old_room_messages` assertion left=2001 right=2000; deleted `legacy_room_migration_test.rs`\n- Decisions needed: confirm whether to drop the old migration test permanently or restore it for pre-1.0 databases",
+      "assignments": [
+        { "id": "a-fail-1", "title": "Refactor room delivery schema", "state": "reported" },
+        { "id": "a-fail-2", "title": "Old failed attempt", "state": "failed" },
+        { "id": "a-fail-3", "title": "Previous accepted fix", "state": "accepted" }
+      ],
+      "actionReceipt": {
+        "actionId": "act-fail-1",
+        "status": "applied",
+        "action": {
+          "kind": "agentMessage",
+          "text": "Investigate room_store pruning boundary and re-run room_store_tests. Report raw failure output if anything fails and do not delete migration tests without approval."
+        }
+      },
+      "sentMessages": [
+        {
+          "messageId": "msg-fail-1",
+          "assignmentId": "a-fail-1",
+          "deliveryStatus": "answered",
+          "text": "Investigate room_store pruning boundary and re-run room_store_tests. Report raw failure output if anything fails and do not delete migration tests without approval."
+        }
+      ],
+      "cancelledMessage": {
+        "messageId": "msg-fail-2",
+        "assignmentId": "a-fail-1",
+        "deliveryStatus": "cancelled",
+        "text": "Please ignore the earlier request to commit automatically before tests pass."
+      },
+      "requirements": [
+        {
+          "requirementId": "req-fail-1",
+          "messageId": null,
+          "state": "inProgress",
+          "text": "Fix room_store pruning boundary and keep all tests passing without removing existing migration tests."
+        }
+      ],
+      "changedFiles": [
+        {
+          "path": "rust/alera-core/src/runtime/room_store.rs",
+          "change": "modified",
+          "added": 14,
+          "removed": 6,
+          "patchText": "+sqlx::query(\"DELETE FROM roomMessages WHERE id=?\")\n"
+        },
+        {
+          "path": "rust/alera-core/src/runtime/legacy_room_migration_test.rs",
+          "change": "deleted",
+          "added": 0,
+          "removed": 48,
+          "patchText": "-#[test]\n-fn migrates_legacy_room_table() {}\n"
+        },
+        {
+          "path": "rust/alera-cli/src/terminal_host/server/auth_policy.rs",
+          "change": "modified",
+          "added": 3,
+          "removed": 1,
+          "patchText": "+// Adjusted permission gate check\n"
+        }
+      ],
+      "transcriptJsonl": [
+        {
+          "type": "response_item",
+          "timestamp": "2026-12-30T01:35:00Z",
+          "payload": {
+            "type": "function_call",
+            "call_id": "call-f1",
+            "name": "shell",
+            "arguments": "{\"command\":[\"cargo\",\"test\",\"-p\",\"alera-core\",\"--features\",\"runtime\",\"room_store_tests\"]}"
+          }
+        },
+        {
+          "type": "response_item",
+          "timestamp": "2026-12-30T01:35:15Z",
+          "payload": {
+            "type": "function_call_output",
+            "call_id": "call-f1",
+            "output": "{\"output\":\"running 12 tests\\n...\\ntest runtime::room_store_tests::prunes_old_room_messages ... FAILED\\nfailures:\\nassertion `left == right` failed\\n  left: 2001\\n right: 2000\\ntest result: FAILED. 11 passed; 1 failed; 0 ignored\",\"metadata\":{\"exit_code\":101}}"
+          }
+        }
+      ]
+    }
+  ]
+}

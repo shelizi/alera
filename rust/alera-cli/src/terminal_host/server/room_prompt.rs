@@ -42,7 +42,7 @@ pub(super) struct Place<'a> {
 }
 
 /// How work of the lead is done. Alera enforces the second sentence.
-const WORK: &str = " Do it yourself. You cannot hand it on through Alera, neither to an Agent nor to another Bot, and Alera refuses the tools for that. This does not concern the subagents built into your own program, such as the Agent tool of Claude Code: use them as you like, and wait for them before you end your turn. If someone else has to do a part, name it in your report. Your last answer in this turn is the report, which the lead checks and the user reads: say what you did, what you checked and what is open. If only the user can decide something, ask with alera.ask_user and end your turn.";
+const WORK: &str = " Do it yourself. You cannot hand it on through Alera, neither to an Agent nor to another Bot, and Alera refuses the tools for that. This does not concern the subagents built into your own program, such as the Agent tool of Claude Code: use them as you like, and wait for them before you end your turn. If someone else has to do a part, name it in your report. Your last answer in this turn is the report, which the lead checks and the user reads: say what you did, what you checked and what is open. End your report with a summary block starting on its own line with ALERA_SUMMARY (outside any code block), at most 1500 characters, covering what you did, test results (or that tests were not run), anything unfinished/failing/uncertain, and decisions needed. If only the user can decide something, ask with alera.ask_user and end your turn.";
 
 /// `thread` ends with the message itself. `working` is an Agent that did not
 /// finish its turn yet.

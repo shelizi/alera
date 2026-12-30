@@ -22,6 +22,48 @@ pub struct Room {
     pub last_sequence: i64,
 }
 
+/// One ordered todo owned by the lead Bot, persisted on the Host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeadTodo {
+    pub id: String,
+    pub order: i64,
+    pub content: String,
+    pub status: String,
+    pub wait_for_assignment_id: Option<String>,
+    pub wait_title: Option<String>,
+    pub wait_state: Option<String>,
+}
+
+impl LeadTodo {
+    pub fn read(value: &Value) -> Option<Self> {
+        Some(Self {
+            id: known(value, "id")?,
+            order: value["order"].as_i64().unwrap_or(0),
+            content: known(value, "content")?,
+            status: known(value, "status").unwrap_or_else(|| "pending".into()),
+            wait_for_assignment_id: known(value, "waitForAssignmentId"),
+            wait_title: known(value, "waitTitle"),
+            wait_state: known(value, "waitState"),
+        })
+    }
+
+    pub fn tray_status(&self) -> &'static str {
+        match self.status.as_str() {
+            "inProgress" => "in_progress",
+            "completed" => "completed",
+            _ => "pending",
+        }
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.wait_for_assignment_id.is_some()
+            && matches!(
+                self.wait_state.as_deref(),
+                Some("preparing" | "running" | "needsInput")
+            )
+    }
+}
+
 /// The chat as a whole, with everyone who can be written to in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomState {
@@ -48,12 +90,23 @@ pub struct RoomState {
     pub live: Vec<RoomLive>,
     /// What this Host can do that not every one can.
     pub features: Vec<String>,
+    pub fuzzy_search: bool,
     /// How long a message waits before it leaves, or 0.
     pub undo_seconds: u64,
     /// How often a Bot may be told about its Agents in one day.
     pub wakes_a_day: Option<u64>,
     /// When the lead is reminded of a report it has not checked.
     pub remind_minutes: Option<u64>,
+    /// How many Agents a Bot may have at work at once. 0 is no limit, and an
+    /// older Host says nothing.
+    pub worker_limit: Option<u64>,
+    /// `"outline"` or `"full"`. None from an older Host.
+    pub report_format: Option<String>,
+    /// An empty list disables lead failover. Older Hosts omit this field.
+    pub lead_order: Option<Vec<alera_core::agent_order::AgentOrderEntry>>,
+    /// Ordered fallback list when a worker is proposed without profileId.
+    /// None from an older Host.
+    pub dispatch_order: Option<Vec<alera_core::agent_order::AgentOrderEntry>>,
     /// The computer that uploaded lead settings which were not reviewed here.
     pub settings_news: Option<String>,
     pub keep_warm: Option<KeepWarm>,
@@ -63,6 +116,8 @@ pub struct RoomState {
     pub questions: Vec<RoomMessage>,
     /// Bots that wait for an approval in their own chat.
     pub waiting: Vec<RoomWaitingBot>,
+    /// Ordered todo items owned by the lead Bot.
+    pub todos: Vec<LeadTodo>,
 }
 
 /// The words of a Bot since its last tool, or the tool it uses.
@@ -101,6 +156,20 @@ impl RoomState {
             undo_seconds: room["undoSeconds"].as_u64().unwrap_or(0),
             wakes_a_day: room["wakesADay"].as_u64(),
             remind_minutes: room["remindMinutes"].as_u64(),
+            worker_limit: room
+                .get("workerLimit")
+                .map(|limit| limit.as_u64().unwrap_or(0)),
+            report_format: room
+                .get("reportFormat")
+                .and_then(Value::as_str)
+                .filter(|value| matches!(*value, "outline" | "full"))
+                .map(str::to_owned),
+            lead_order: room
+                .get("leadOrder")
+                .and_then(|value| alera_core::agent_order::parse_agent_order(value).ok()),
+            dispatch_order: room
+                .get("dispatchOrder")
+                .and_then(|value| alera_core::agent_order::parse_agent_order(value).ok()),
             settings_news: known(&room["settingsNews"], "deviceName"),
             keep_warm: KeepWarm::read(&room["keepWarm"]),
             live: room["live"]
@@ -136,12 +205,19 @@ impl RoomState {
                 .flatten()
                 .filter_map(RoomWaitingBot::read)
                 .collect(),
+            todos: room["todos"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(LeadTodo::read)
+                .collect(),
             features: room["features"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(|name| name.as_str().map(str::to_owned))
                 .collect(),
+            fuzzy_search: room["fuzzySearch"] == true,
         })
     }
 }
@@ -236,6 +312,7 @@ pub struct RoomMessage {
     pub author_id: Option<String>,
     pub author_name: String,
     pub text: String,
+    pub search_matches: Vec<(usize, usize)>,
     pub reply_to: Option<String>,
     /// What happened to a worker. It may be in another state by now.
     pub event: Option<AssignmentState>,
@@ -533,6 +610,14 @@ impl RoomMessage {
             author_id: known(value, "authorId"),
             author_name: known(value, "authorName").unwrap_or_default(),
             text: known(value, "text").unwrap_or_default(),
+            search_matches: value["searchMatches"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|range| {
+                    Some((range[0].as_u64()? as usize, range[1].as_u64()? as usize))
+                })
+                .collect(),
             reply_to: known(value, "replyTo"),
             event: (value["event"].is_string() && wakes(value).is_none())
                 .then(|| AssignmentState::read(&value["event"])),
@@ -761,6 +846,9 @@ pub struct RoomPage {
     /// Oldest first.
     pub messages: Vec<RoomMessage>,
     pub has_more: bool,
+    pub search_snapshot: Option<i64>,
+    pub next_search_offset: Option<usize>,
+    pub search_limited: bool,
     pub workers: HashMap<String, Assignment>,
     /// Workers that take another instruction.
     pub reachable: Vec<String>,
@@ -780,6 +868,11 @@ impl RoomPage {
                 .filter_map(RoomMessage::read)
                 .collect(),
             has_more: value["hasMore"] == true,
+            search_snapshot: value["searchSnapshot"].as_i64(),
+            next_search_offset: value["nextSearchOffset"]
+                .as_u64()
+                .map(|offset| offset as usize),
+            search_limited: value["searchLimited"] == true,
             workers: work
                 .iter()
                 .filter_map(Assignment::read)
@@ -977,6 +1070,7 @@ impl RoomDraft {
             author_id: None,
             author_name: "You".into(),
             text: self.text.clone(),
+            search_matches: Vec::new(),
             reply_to: self.reply_to.clone(),
             event: None,
             assignment_id: None,

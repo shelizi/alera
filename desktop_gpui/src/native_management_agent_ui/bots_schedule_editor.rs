@@ -3,15 +3,19 @@ use super::schedules::NOT_SAVED;
 use super::*;
 use alera_gpui_desktop::management_bot_schedules::{Frequency, ScheduleForm, DAYS};
 use chrono::{Local, Utc};
+use gpui_kit::component::switch::Switch;
 
 pub(super) struct ScheduleEditor {
     item: BotSchedule,
     pub(super) creating: bool,
     form: ScheduleForm,
+    deliver_to_group_chat: bool,
+    deliver_touched: bool,
     pub(super) name: Entity<QuickOpenInput>,
     task: Entity<QuickOpenInput>,
     time: Entity<QuickOpenInput>,
     date: Entity<QuickOpenInput>,
+    countdown: Entity<QuickOpenInput>,
     cron: Entity<QuickOpenInput>,
 }
 
@@ -51,7 +55,10 @@ impl NativeManagementPanel {
             task: field("What should the Bot do each time?", &item.prompt, true),
             time: field("09:00", &form.time, false),
             date: field("2026-12-31", &form.date, false),
+            countdown: field("15", &form.countdown, false),
             cron: field("0 9 * * *", &form.cron, false),
+            deliver_to_group_chat: item.deliver_to_group_chat,
+            deliver_touched: false,
             item,
             creating,
             form,
@@ -69,12 +76,26 @@ impl NativeManagementPanel {
         let form = ScheduleForm {
             time: text(&editor.time),
             date: text(&editor.date),
+            countdown: text(&editor.countdown),
             cron: text(&editor.cron),
             ..editor.form.clone()
+        };
+        let countdown_seconds = if form.frequency == Frequency::Countdown {
+            match form.countdown_seconds() {
+                Ok(seconds) => Some(seconds),
+                Err(error) => {
+                    self.bots.error = Some(error);
+                    return cx.notify();
+                }
+            }
+        } else {
+            None
         };
         let mut item = BotSchedule {
             name: text(&editor.name),
             prompt: text(&editor.task),
+            deliver_to_group_chat: editor.deliver_to_group_chat,
+            countdown_seconds,
             ..editor.item.clone()
         };
         let request = form.build(item.zone(), Utc::now()).and_then(|schedule| {
@@ -107,6 +128,12 @@ impl NativeManagementPanel {
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if let Some(editor) = view.bots.schedule_editor.as_mut() {
                             editor.form.frequency = frequency;
+                            if editor.creating
+                                && !editor.deliver_touched
+                                && frequency == Frequency::Countdown
+                            {
+                                editor.deliver_to_group_chat = true;
+                            }
                         }
                         cx.notify();
                     })),
@@ -138,20 +165,61 @@ impl NativeManagementPanel {
             .when(chosen == Frequency::Weekly, |form| {
                 form.child(caption("Day")).child(days)
             })
+            .when(chosen == Frequency::Countdown, |form| {
+                let unit = editor.form.countdown_unit;
+                let mut units = div().flex().gap_1();
+                for (seconds, label) in [(1_u64, "Seconds"), (60, "Minutes"), (3600, "Hours")] {
+                    units = units.child(
+                        bot_button(format!("bots-countdown-unit-{seconds}"), t(label), false)
+                            .selected(unit == seconds)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if let Some(editor) = view.bots.schedule_editor.as_mut() {
+                                    editor.form.countdown_unit = seconds;
+                                }
+                                cx.notify();
+                            })),
+                    );
+                }
+                form.child(caption("Duration"))
+                    .child(editor.countdown.clone())
+                    .child(units)
+            })
             .when(chosen == Frequency::Once, |form| {
                 form.child(caption("Date")).child(editor.date.clone())
             })
             .when(chosen == Frequency::Custom, |form| {
                 form.child(editor.cron.clone())
             })
-            .when(chosen != Frequency::Custom, |form| {
-                form.child(caption("Time")).child(editor.time.clone())
-            })
+            .when(
+                !matches!(chosen, Frequency::Custom | Frequency::Countdown),
+                |form| form.child(caption("Time")).child(editor.time.clone()),
+            )
             .when(chosen == Frequency::Hourly, |form| {
                 form.child(caption("Only the minutes are used."))
             })
-            .child(caption(
-                "Runs while the Alera Host is running and continues in one chat.",
-            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_xs().child(t("Send to Group Chat")))
+                    .child(
+                        Switch::new("bots-schedule-group-chat")
+                            .checked(editor.deliver_to_group_chat)
+                            .on_change(cx.listener(|view, on: &bool, _, cx| {
+                                if let Some(editor) = view.bots.schedule_editor.as_mut() {
+                                    editor.deliver_touched = true;
+                                    editor.deliver_to_group_chat = *on;
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(caption(if editor.deliver_to_group_chat {
+                "Timer reminders arrive in the group chat when the lead is free. Simultaneous ones are combined."
+            } else {
+                "Runs while the Alera Host is running and continues in one chat."
+            }))
     }
 }

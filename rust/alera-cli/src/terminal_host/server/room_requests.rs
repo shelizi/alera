@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "fuzzySearch", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "leadOrder", "reportFormat", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting", "todos"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -52,11 +52,15 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.roomCommands"
             | "managementAgent.roomChangeDiff"
             | "managementAgent.searchRoomMessages"
+            | "managementAgent.setRoomSearchFuzzy"
             | "managementAgent.pinRoomMessage"
             | "managementAgent.stopRoomAnswer"
             | "managementAgent.setRoomUndo"
             | "managementAgent.setBotWakesADay"
             | "managementAgent.setRoomReminder"
+            | "managementAgent.setBotWorkerLimit"
+            | "managementAgent.setBotDispatchOrder"
+            | "managementAgent.setBotReportFormat"
             | "managementAgent.setRoomKeepWarm"
             | "managementAgent.recallRoomMessage"
     )
@@ -119,6 +123,11 @@ struct Live {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RoomSearchFuzzy {
+    enabled: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Lead {
     /// Sent by apps from when each project had its own group.
     #[serde(rename = "projectId")]
@@ -153,6 +162,19 @@ pub(super) fn check_text(id: &str, text: &str) -> HostResult<String> {
     Ok(text.to_owned())
 }
 
+/// Peer task text may contain controls. The paste path renders them inert.
+/// Local room text stays on [`check_text`].
+pub(super) fn check_peer_task_text(id: &str, text: &str) -> HostResult<String> {
+    let text = text.trim();
+    if !uuid::Uuid::parse_str(id).is_ok_and(|known| known.to_string() == id)
+        || text.is_empty()
+        || text.len() > MAX_ROOM_TEXT_BYTES
+    {
+        return Err(HostError::format("Invalid room message."));
+    }
+    Ok(text.to_owned())
+}
+
 /// Whether the worker can still be given another instruction.
 pub(super) fn can_be_told(item: &BotAssignment) -> bool {
     use BotAssignmentState as State;
@@ -175,6 +197,7 @@ impl ServerActor {
         let changed = event("roomsChanged", payload);
         self.broadcast_authenticated_local(changed.clone());
         self.broadcast_authenticated_mobile(changed);
+        self.look_for_notices();
     }
 
     pub(super) async fn handle_room_request(
@@ -206,12 +229,19 @@ impl ServerActor {
                 room["pins"] = json!(self.room_pins().await?);
                 room["questions"] = json!(self.waiting_questions().await?);
                 room["waiting"] = json!(self.waiting_bots().await?);
+                room["todos"] = json!(self.room_todos_json().await?);
                 room["keepWarm"] = self.show_keep_warm().await?;
                 self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
                 room["remindMinutes"] = json!(store.remind_after_minutes().await.map_err(stored)?);
+                // Null is no limit.
+                room["workerLimit"] = json!(store.bot_worker_limit().await.map_err(stored)?);
+                room["dispatchOrder"] = json!(store.bot_dispatch_order().await.map_err(stored)?);
+                room["leadOrder"] = json!(self.lead_rotation().await.map_err(stored)?.order);
+                room["reportFormat"] = json!(store.bot_report_format().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
+                room["fuzzySearch"] = json!(store.room_search_fuzzy().await.map_err(stored)?);
                 self.look_for_lead_settings();
                 room["settingsNews"] = self.rooms.settings_news.found.clone();
                 if room["liveReplies"] == true {
@@ -338,6 +368,9 @@ impl ServerActor {
             "managementAgent.setRoomKeepWarm" => self.set_keep_warm(payload).await,
             "managementAgent.setBotWakesADay" => self.set_bot_wakes_a_day(payload).await,
             "managementAgent.setRoomReminder" => self.set_report_reminder(payload).await,
+            "managementAgent.setBotWorkerLimit" => self.set_bot_worker_limit(payload).await,
+            "managementAgent.setBotDispatchOrder" => self.set_bot_dispatch_order(payload).await,
+            "managementAgent.setBotReportFormat" => self.set_bot_report_format(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.recallRoomMessage" => {
                 let request: OfMessage = parse(payload)?;
@@ -356,6 +389,15 @@ impl ServerActor {
             "managementAgent.unfollowRoomAgent" => self.unfollow_room_agent(payload).await,
             "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,
             "managementAgent.searchRoomMessages" => self.search_room(payload).await,
+            "managementAgent.setRoomSearchFuzzy" => {
+                let request: RoomSearchFuzzy = parse(payload)?;
+                self.runtime_store
+                    .set_room_search_fuzzy(request.enabled)
+                    .await
+                    .map_err(stored)?;
+                self.notice_room(None);
+                Ok(json!({"enabled": request.enabled}))
+            }
             "managementAgent.pinRoomMessage" => self.pin_room_message(payload).await,
             _ => Err(HostError::format("Unknown room request.")),
         }

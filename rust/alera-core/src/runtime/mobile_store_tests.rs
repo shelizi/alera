@@ -17,6 +17,7 @@ fn mobile_device(id: &str, token_hash: &str) -> MobileDevice {
         permission: MobileDevicePermission::FullControl,
         paired_at: Utc::now(),
         last_seen_at: Some(Utc::now()),
+        last_ip: None,
         revoked_at: None,
     }
 }
@@ -325,4 +326,77 @@ async fn mobile_device_seen_update_does_not_revive_revoked_device() {
         .unwrap();
     assert!(active.is_none());
     assert!(store.list_mobile_devices(false).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn mobile_device_seen_records_and_preserves_last_ip() {
+    let (_dir, store) = store().await;
+    store
+        .upsert_mobile_device(mobile_device("phone", "hash"))
+        .await
+        .unwrap();
+
+    let first = store
+        .mark_mobile_device_seen_with_ip("phone", Utc::now(), Some("203.0.113.10"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.last_ip.as_deref(), Some("203.0.113.10"));
+
+    // Missing peer IP preserves the previously recorded address.
+    let second = store
+        .mark_mobile_device_seen_with_ip("phone", Utc::now(), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.last_ip.as_deref(), Some("203.0.113.10"));
+
+    let updated = store
+        .mark_mobile_device_seen_with_ip("phone", Utc::now(), Some("2001:db8::42"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.last_ip.as_deref(), Some("2001:db8::42"));
+}
+
+#[tokio::test]
+async fn mobile_device_last_ip_column_is_added_to_legacy_runtime_databases() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(RUNTIME_DATABASE_FILE_NAME);
+    let pool = SqlitePoolOptions::new()
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE TABLE mobileDevices (
+            id TEXT PRIMARY KEY,
+            displayName TEXT NOT NULL,
+            tokenHash TEXT NOT NULL,
+            publicKeyB64 TEXT,
+            permission TEXT NOT NULL,
+            pairedAt TEXT NOT NULL,
+            lastSeenAt TEXT,
+            revokedAt TEXT
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO mobileDevices (id, displayName, tokenHash, permission, pairedAt) \
+         VALUES ('legacy', 'Legacy Phone', 'hash', 'fullControl', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let device = store.find_mobile_device("legacy").await.unwrap().unwrap();
+    assert_eq!(device.display_name, "Legacy Phone");
+    assert_eq!(device.last_ip, None);
 }

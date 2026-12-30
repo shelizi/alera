@@ -1500,6 +1500,12 @@ const managementStrings = <String, List<String>>{
         '简单的问题自己回答，只有简单、很快能完成的事才自己做。项目的工作先列出简短计划，把每一部分派给合适的 Agent，并检查交回来的结果。长时间的任务（包括长时间测试）都交给 Agent。已经打开合适的 Agent 就派给它，不限哪一种；没有合适的才另开新的，没有特别指名时使用 Claude。转达消息时附上用户原话，再加一段简短汇总：要做什么、已做的决定、Agent 需要知道的现状。',
         '簡単な質問には自分で答え、自分で行うのは簡単ですぐ終わる作業だけにします。プロジェクトの作業は短い計画を立て、各部分を適した Agent に渡し、結果を確認します。長いテストを含む時間のかかる作業は Agent に任せます。適した Agent がすでに開いていれば、種類を問わずそれに渡します。なければ新しく開き、指名がなければ Claude を使います。メッセージを伝えるときは、ユーザーの言葉をそのまま載せ、短い要約を添えます: やること、決まったこと、Agent に必要な現状。',
       ],
+  'Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Before a large task, check alera.list_agent_quotas and skip an Agent that is nearly out.':
+      [
+        '簡單的問題自己回答，只有很快能完成的事才自己做，較長的工作（包括測試）都交給 Agent。專案先簡短計畫，把每一部分派給合適的 Agent 並檢查結果。已經開啟合適的 Agent 就用它，否則另開，沒有指名時用 Claude。轉達時附上使用者原話，並寫要做什麼、已做的決定、Agent 需要知道的現況。派大工作前先用 alera.list_agent_quotas 看額度，快用完的 Agent 不派。',
+        '简单的问题自己回答，只有很快能完成的事才自己做，较长的工作（包括测试）都交给 Agent。项目先简短计划，把每一部分派给合适的 Agent 并检查结果。已经打开合适的 Agent 就用它，否则另开，没有指名时用 Claude。转达时附上用户原话，并写要做什么、已做的决定、Agent 需要知道的现状。派大工作前先用 alera.list_agent_quotas 看额度，快用完的 Agent 不派。',
+        '短い質問には自分で答え、自分で行うのはすぐ終わる作業だけにして、テストを含む長い作業は Agent に任せます。プロジェクトは短い計画を立て、各部分を適した Agent に渡して結果を確認します。適した Agent が開いていればそれを使い、なければ新しく開き、指名がなければ Claude を使います。伝えるときはユーザーの言葉をそのまま載せ、やること、決まったこと、Agent に必要な現状を添えます。大きな作業の前に alera.list_agent_quotas で残量を見て、残りが少ない Agent には渡しません。',
+      ],
   'Recommended': ['推薦', '推荐', 'おすすめ'],
   'Not Fully Tested': ['尚未完整測試', '尚未完整测试', '検証は一部のみ'],
   'Model': ['模型', '模型', 'モデル'],
@@ -1887,6 +1893,13 @@ const managementStrings = <String, List<String>>{
   'Anyone': ['所有人', '所有人', '全員'],
   'All Workers': ['所有工作 Agent', '所有工作 Agent', 'すべての作業 Agent'],
   'Search Messages': ['搜尋訊息', '搜索消息', 'メッセージを検索'],
+  'Fuzzy Search': ['模糊搜尋', '模糊搜索', 'あいまい検索'],
+  'Search results are limited for speed. Refine your query to see older messages.':
+      [
+        '為了維持搜尋速度，結果數量有限。請縮小搜尋範圍以查看更早的訊息。',
+        '为保持搜索速度，结果数量有限。请缩小搜索范围以查看更早的消息。',
+        '検索速度を保つため、結果数を制限しています。条件を絞ると、より古いメッセージを確認できます。',
+      ],
   'Words in a message': ['訊息中的文字', '消息中的文字', 'メッセージ内の言葉'],
   'The search did not work. Try again.': [
     '搜尋失敗，請再試一次。',
@@ -2699,4 +2712,208 @@ const managementStrings = <String, List<String>>{
         '报告还在等组长检查时就提醒，仍未处理会每隔同样时间再提醒。组长正在忙时延后 10 分钟。',
         '報告がまだリーダーの確認待ちのとき知らせ、同じ間隔で繰り返します。リーダーが作業中のときは10分延ばします。',
       ],
+  'Workers at the Same Time': [
+    '同時工作的 Agent 數量',
+    '同时工作的 Agent 数量',
+    '同時に作業する Agent の数',
+  ],
+  'No Limit': ['不限制', '不限制', '制限なし'],
+  'How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.':
+      [
+        '組長最多可以讓幾個 Agent 同時工作，只計算它自己新開的。其他每個 Bot 也各自適用這個上限。記憶體不足時，它會先問你再開新的。',
+        '组长最多可以让几个 Agent 同时工作，只计算它自己新开的。其他每个 Bot 也各自适用这个上限。内存不足时，它会先问你再开新的。',
+        'リーダーが同時に作業させられる Agent の数です。自分で起動したものだけを数えます。ほかの各 Bot にも同じ上限が適用されます。メモリが少ないときは、新しく起動する前に確認します。',
+      ],
+  'Lead Agent Order': ['組長 Agent 順序', '组长 Agent 顺序', 'リーダーのエージェント順序'],
+  'When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching.':
+      [
+        '額度用完時，依序切換至下一個可用的組長 Agent。留空即可關閉自動切換。',
+        '额度用完时，依次切换至下一个可用的组长 Agent。留空即可关闭自动切换。',
+        '利用枠を使い切ると、次に利用可能なリーダーのエージェントに切り替えます。空欄にすると自動切り替えを無効にします。',
+      ],
+  'Automatic switching is off.': ['自動切換已關閉。', '自动切换已关闭。', '自動切り替えはオフです。'],
+  'The lead switched because its quota ran out.': [
+    '組長額度已用完，已切換 Agent。',
+    '组长额度已用完，已切换 Agent。',
+    '利用枠を使い切ったためリーダーのエージェントを切り替えました。',
+  ],
+  'The lead returned to its first choice after quota recovery.': [
+    '額度已恢復，組長已切回第一順位。',
+    '额度已恢复，组长已切回第一顺位。',
+    '利用枠が回復したためリーダーを第一候補に戻しました。',
+  ],
+  'No lead Agent is available. Messages are queued until quota recovers.': [
+    '目前沒有可用的組長 Agent。訊息已排隊，等待額度恢復。',
+    '目前没有可用的组长 Agent。消息已排队，等待额度恢复。',
+    '利用可能なリーダーのエージェントがありません。利用枠が回復するまでメッセージを保留します。',
+  ],
+  'Dispatch Order': ['派工順序', '派工顺序', 'ディスパッチ順'],
+  'When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.': [
+    '未指定 Agent 時，Alera 會照這個順序挑第一個可用的 Agent，跳過未安裝、卡在確認畫面或已知額度用完的項目。留空時維持原本做法。',
+    '未指定 Agent 时，Alera 会按这个顺序挑第一个可用的 Agent，跳过未安装、卡在确认画面或已知额度用完的项目。留空时维持原本做法。',
+    'Agent が指定されていない場合、Alera はこの順で最初に使える Agent を選び、未インストール、確認画面で停止中、または割り当て上限が確認済みの項目をスキップします。空のままにすると従来の動作になります。',
+  ],
+  'No dispatch order configured. The lead picks an Agent as before.': [
+    '尚未設定派工順序。組長會照原本方式選擇 Agent。',
+    '尚未设置派工顺序。组长会按原本方式选择 Agent。',
+    'ディスパッチ順は未設定です。リーダーは従来どおり Agent を選びます。',
+  ],
+  'Add Agent': ['新增 Agent', '新增 Agent', 'Agent を追加'],
+  'Model (Optional)': ['模型（選填）', '模型（选填）', 'モデル（任意）'],
+  'Effort (Optional)': ['思考程度（選填）', '思考程度（选填）', '思考レベル（任意）'],
+  'Countdown': ['倒數', '倒计时', 'カウントダウン'],
+  'Duration': ['時間長度', '时长', '時間'],
+  'Seconds': ['秒', '秒', '秒'],
+  'Minutes': ['分鐘', '分钟', '分'],
+  'Hours': ['小時', '小时', '時間'],
+  'Send to Group Chat': ['送到群組對話', '发送到群组对话', 'グループチャットに送信'],
+  'Group Chat Reminder': ['群組對話提醒', '群组对话提醒', 'グループチャット通知'],
+  'Countdown · {duration}': [
+    '倒數 · {duration}',
+    '倒计时 · {duration}',
+    'カウントダウン · {duration}',
+  ],
+  'Enter a countdown between 1 second and 30 days.': [
+    '請輸入 1 秒到 30 天之間的倒數時間。',
+    '请输入 1 秒到 30 天之间的倒计时。',
+    '1 秒から 30 日の間で指定してください。',
+  ],
+  'Timer reminders arrive in the group chat when the lead is free. Simultaneous ones are combined.':
+      [
+        '計時提醒會在組長有空時送進群組對話，同時到期的會合併成一則。',
+        '定时提醒会在组长空闲时发送到群组对话，同时到期的会合并为一条。',
+        'タイマー通知はリーダーが空いたときにグループチャットへ送られ、同時のものは 1 つにまとめられます。',
+      ],
+  'Lead Todo {done}/{count}': [
+    '組長待辦 {done}/{count}',
+    '组长待办 {done}/{count}',
+    'リーダーのToDo {done}/{count}',
+  ],
+  'Lead Todo {progress}': [
+    '組長待辦 {progress}',
+    '组长待办 {progress}',
+    'リーダーのToDo {progress}',
+  ],
+  'Move Up': ['上移', '上移', '上へ移動'],
+  'Move Down': ['下移', '下移', '下へ移動'],
+  'Remove': ['移除', '移除', '削除'],
+  'Duplicate entries or invalid model/effort values cannot be saved.': [
+    '重複項目或無效的模型／思考程度無法儲存。',
+    '重复项目或无效的模型／思考程度无法保存。',
+    '重複した項目や無効なモデル／思考レベルは保存できません。',
+  ],
+  'Not sent yet: the Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.':
+      [
+        '尚未送出：Agent 停在額度選單。請在它的終端機關閉選單；Alera 不會自動選擇升級或換模型選項。',
+        '尚未发送：Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。',
+        '未送信：Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。',
+      ],
+  'Not sent yet: the Agent is paused because its quota or rate limit was reached. Waiting until it resets or you continue it in its Terminal.':
+      [
+        '尚未送出：Agent 因額度用完或限流已暫停。等待額度恢復，或由你在它的終端機繼續。',
+        '尚未发送：Agent 因额度用完或限流已暂停。等待额度恢复，或由你在它的终端继续。',
+        '未送信：クォータ超過またはレート制限のため Agent は一時停止中です。リセットまで待つか、ターミナルで続行してください。',
+      ],
+  'The Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.':
+      [
+        'Agent 停在額度選單。請在它的終端機關閉選單；Alera 不會自動選擇升級或換模型選項。',
+        'Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。',
+        'Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。',
+      ],
+  'Waiting for: {title}': ['等待中：{title}', '等待中：{title}', '待機中：{title}'],
+  'Ready: {title}': ['已就緒：{title}', '已就绪：{title}', '準備完了：{title}'],
+  'Mark as Pending': ['標為待做', '标为待办', '未完了に戻す'],
+  'Delete Todo': ['刪除待辦', '删除待办', 'ToDo を削除'],
+  'Could not update the todo list. Try again.': [
+    '無法更新待辦清單，請再試一次。',
+    '无法更新待办清单，请重试。',
+    'ToDo リストを更新できませんでした。再試行してください。',
+  ],
+  'Model change for {title}: {changes} ({outcome}).': [
+    '已調整「{title}」：{changes}（{outcome}）。',
+    '已调整“{title}”：{changes}（{outcome}）。',
+    '「{title}」を変更：{changes}（{outcome}）。',
+  ],
+  'model {model}': ['模型 {model}', '模型 {model}', 'モデル {model}'],
+  'effort {effort}': ['思考程度 {effort}', '思考程度 {effort}', '思考レベル {effort}'],
+  'confirmed': ['已確認', '已确认', '確認済み'],
+  'sent, unconfirmed': ['已送出，未確認', '已发送，未确认', '送信済み（未確認）'],
+  'saved for next start': ['已存供下次啟動使用', '已存供下次启动使用', '次回起動用に保存済み'],
+  'failed: {reason}': ['失敗：{reason}', '失败：{reason}', '失敗：{reason}'],
+  'Other Running Agents': ['其他執行中的 Agent', '其他运行中的 Agent', '他に実行中の Agent'],
+  'Agent Report Format': ['Agent 回報格式', 'Agent 回报格式', 'Agent の報告形式'],
+  'Outline': ['大綱', '大纲', '概要'],
+  'Full': ['完整', '完整', '詳細'],
+  'Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.':
+      [
+        '大綱（預設）會請 Agent 只回報提交編號、重點檔案、測試結果與風險，失敗、改設計或有風險才寫細節。完整會維持現狀，不附加格式說明。',
+        '大纲（默认）会请 Agent 只回报提交编号、重点文件、测试结果与风险，失败、改设计或有风险才写细节。完整会维持现状，不附加格式说明。',
+        '概要（既定）ではコミットID、主要ファイル、テスト結果、リスクのみを求め、失敗・設計変更・リスク時のみ詳細を記載します。詳細では追加指示なしで従来の形式を維持します。',
+      ],
+  'Model and Thinking Level': ['模型與思考程度', '模型与思考程度', 'モデルと思考レベル'],
+  'Thinking Level': ['思考程度', '思考程度', '思考レベル'],
+  'Select Model': ['選擇模型', '选择模型', 'モデルを選択'],
+  'Confirmed': ['已確認', '已确认', '確認済み'],
+  'Sent, Unconfirmed': ['已送出（未確認）', '已发送（未确认）', '送信済み（未確認）'],
+  'Unknown error': ['未知錯誤', '未知错误', '不明なエラー'],
+  'Switch failed: {reason}': [
+    '切換失敗：{reason}',
+    '切换失败：{reason}',
+    '切り替え失敗: {reason}',
+  ],
+  'Future new sessions will also use this setting.': [
+    '之後新開的對話也會沿用這個設定。',
+    '之后新开的对话也会沿用这个设置。',
+    '以降に新規開始するセッションでもこの設定が使われます。',
+  ],
+  'Live model switching is not supported for this Agent.': [
+    '此 Agent 不支援即時切換模型。',
+    '此 Agent 不支持即时切换模型。',
+    'この Agent は実行中のモデル切り替えに対応していません。',
+  ],
+  'No model list is available for this Agent.': [
+    '目前無法取得此 Agent 的模型清單。',
+    '目前无法获取此 Agent 的模型列表。',
+    'この Agent のモデル一覧を取得できません。',
+  ],
+  'Loading models...': ['正在讀取模型清單...', '正在读取模型列表...', 'モデル一覧を読み込み中...'],
+  'Waiting: clear text in the Terminal input line first.': [
+    '等待中：請先清空終端機輸入列文字。',
+    '等待中：请先清空终端输入行文字。',
+    '待機中: 先にターミナル入力行の文字を消してください。',
+  ],
+  'Waiting: close the prompt or menu in the Terminal first.': [
+    '等待中：請先關閉終端機中的提示或選單。',
+    '等待中：请先关闭终端中的提示或菜单。',
+    '待機中: 先にターミナル内のプロンプトやメニューを閉じてください。',
+  ],
+  'Waiting: finish typing in the Terminal first.': [
+    '等待中：請先完成終端機輸入。',
+    '等待中：请先完成终端输入。',
+    '待機中: 先にターミナルでの入力を終えてください。',
+  ],
+  'Queued until the current turn ends.': [
+    '已排隊，將在本輪結束後套用。',
+    '已排队，将在本轮结束后应用。',
+    '待機列に追加しました。現在のターン終了後に適用します。',
+  ],
+  'Selecting from the Agent menu...': [
+    '正在 Agent 選單中選擇...',
+    '正在 Agent 菜单中选择...',
+    'Agent メニューで選択中...',
+  ],
+  'Sending switch command...': [
+    '正在送出切換指令...',
+    '正在发送切换指令...',
+    '切り替えコマンドを送信中...',
+  ],
+  'Waiting for confirmation...': ['正在等待確認結果...', '正在等待确认结果...', '確認結果を待機中...'],
+  'Clear Filter': ['清除篩選', '清除筛选', 'フィルターをクリア'],
+  'No matching items': ['沒有符合的項目', '没有匹配的项', '一致する項目はありません'],
+  'No items match the selected Agent types: {types}.': [
+    '沒有符合所選 Agent 類型的項目：{types}。',
+    '没有符合所选 Agent 类型的项目：{types}。',
+    '選択した Agent の種類に一致する項目はありません: {types}。',
+  ],
+  'Unknown': ['未知', '未知', '不明'],
 };

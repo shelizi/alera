@@ -5,6 +5,7 @@ import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_type_filter_provider.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_connection.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
@@ -175,6 +176,9 @@ class _MobileManagementPageState extends ConsumerState<MobileManagementPage> {
                           openWorker: _openWorker,
                           hostId: host.id,
                           openWorktree: _openWorktree,
+                          agentTypeFilter: ref.read(
+                            mobileAgentTypeFilterProvider,
+                          ),
                         ),
                         onClose: () => Navigator.of(context).maybePop(),
                       );

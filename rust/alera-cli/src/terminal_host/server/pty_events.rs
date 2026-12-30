@@ -106,6 +106,10 @@ impl ServerActor {
             return;
         }
 
+        let saw_osc = data.windows(7).any(|w| w == b"\x1b]7501;")
+            || data.contains(&b'\x07')
+            || data.windows(2).any(|w| w == b"\x1b\\");
+        let chunk_len = data.len();
         let mut title_settled = false;
         let mut title_changed = false;
         let state = self.sessions.get_mut(&session_id).map(|session| {
@@ -145,6 +149,19 @@ impl ServerActor {
         else {
             return;
         };
+        if self.agent_presence.management_input_pending(&session_id)
+            && self.sessions.get(&session_id).is_some_and(|live| {
+                live.first_message_blocked() || self.session_has_quota_menu(&session_id)
+            })
+        {
+            self.agent_presence.revoke_management_input(&session_id);
+        }
+        if saw_osc {
+            if let Some(status) = self.recent_osc_7501_error(&session_id, chunk_len) {
+                self.handle_osc_7501_error(&session_id, status, chrono::Utc::now())
+                    .await;
+            }
+        }
         if let Some(title_event) = title_event {
             self.broadcast_authenticated_mobile(title_event);
         }
@@ -279,6 +296,9 @@ impl ServerActor {
                     self.deliver_pending_messages(&session_id).await;
                 }
             }
+            PtyWriteCompletion::PeerPrompt { session_instance_id, .. } => {
+                self.finish_peer_start((session_id, session_instance_id), error.is_none()).await;
+            }
             PtyWriteCompletion::StartupPlain {
                 session_instance_id,
             }
@@ -288,6 +308,9 @@ impl ServerActor {
             | PtyWriteCompletion::TerminalPulse {
                 session_instance_id,
                 ..
+            }
+            | PtyWriteCompletion::LeadKeyInput {
+                session_instance_id,
             } => {
                 // Internal writes only report errors; they never trigger startup submission.
                 let current = self.sessions.get(&session_id).map(Session::instance_id);

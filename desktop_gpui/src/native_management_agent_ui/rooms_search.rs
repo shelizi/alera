@@ -10,6 +10,51 @@ use gpui_kit::component::{button::Button, input::Escape, menu::DropdownMenu as _
 
 const TYPING: Duration = Duration::from_millis(250);
 
+fn room_search_runs(
+    locale: UiLocale,
+    text: &str,
+    matches: &[(usize, usize)],
+) -> (String, Vec<std::ops::Range<usize>>) {
+    let visible = text.trim();
+    let leading_bytes = text.len() - text.trim_start().len();
+    let leading_chars = text[..leading_bytes].chars().count();
+    let char_byte = |index: usize| {
+        visible
+            .char_indices()
+            .nth(index)
+            .map_or(visible.len(), |(byte, _)| byte)
+    };
+    let mut ranges = matches
+        .iter()
+        .filter_map(|(start, end)| {
+            let start = start.saturating_sub(leading_chars);
+            let end = end.saturating_sub(leading_chars);
+            (end > start && start < visible.chars().count())
+                .then(|| char_byte(start)..char_byte(end.min(visible.chars().count())))
+        })
+        .collect::<Vec<_>>();
+    ranges.sort_unstable_by_key(|range| (range.start, range.end));
+
+    let mut rendered = String::new();
+    let mut highlights = Vec::new();
+    let mut cursor = 0;
+    for range in ranges {
+        let start = range.start.max(cursor);
+        let end = range.end;
+        if end <= start {
+            continue;
+        }
+        rendered.push_str(&host_words(locale, &visible[cursor..start]));
+        let matched = host_words(locale, &visible[start..end]);
+        let highlighted_start = rendered.len();
+        rendered.push_str(&matched);
+        highlights.push(highlighted_start..rendered.len());
+        cursor = end;
+    }
+    rendered.push_str(&host_words(locale, &visible[cursor..]));
+    (rendered, highlights)
+}
+
 /// What was looked for, kept while the group chat is open.
 #[derive(Default)]
 pub(super) struct RoomSearch {
@@ -24,6 +69,8 @@ pub(super) struct RoomSearch {
     scroll: gpui::ScrollHandle,
     failed: bool,
     loading: bool,
+    fuzzy_initialized: bool,
+    search_limited: bool,
     /// Only the answer to the last question counts.
     asked: u64,
 }
@@ -41,21 +88,34 @@ fn filter_button(id: &'static str, kind: UiIcon, label: String) -> Button {
 
 impl NativeManagementPanel {
     pub(super) fn open_room_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rooms.search.fuzzy_initialized {
+            self.rooms.search.query.fuzzy = self.rooms.fuzzy_search;
+            self.rooms.search.fuzzy_initialized = true;
+        }
         if self.rooms.search.text.is_none() {
             let mut field = |label: &str| {
                 let label = chat_text(self.locale, label);
                 let input = cx.new(|cx| QuickOpenInput::automation_input(label, false, cx));
-                cx.observe(&input, |panel, _, cx| panel.search_typed(cx)).detach();
+                cx.observe(&input, |panel, _, cx| panel.search_typed(cx))
+                    .detach();
                 Some(input)
             };
-            let fields = (field("Words in a message"), field("From (YYYY-MM-DD)"), field("Until (YYYY-MM-DD)"));
+            let fields = (
+                field("Words in a message"),
+                field("From (YYYY-MM-DD)"),
+                field("Until (YYYY-MM-DD)"),
+            );
             let search = &mut self.rooms.search;
             (search.text, search.from, search.until) = fields;
         }
         let before = self.rooms.search.query.clone();
         if self.rooms.search.query.text.is_empty() {
             // What is shown is where one looks first.
-            let shown = self.rooms.open.clone().filter(|project| !project.is_empty());
+            let shown = self
+                .rooms
+                .open
+                .clone()
+                .filter(|project| !project.is_empty());
             self.rooms.search.query.project = shown;
         }
         self.show_room_panel(RoomPanel::Search, cx);
@@ -69,8 +129,13 @@ impl NativeManagementPanel {
 
     pub(super) fn focus_room_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = &self.rooms.search.text {
-            let focus = text.read(cx).focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+            let text = text.clone();
+            window.defer(cx, move |window, cx| {
+                text.update(cx, |input, cx| {
+                    input.focus_native_form(window, cx);
+                    input.select_all(cx);
+                });
+            });
         }
     }
 
@@ -78,7 +143,9 @@ impl NativeManagementPanel {
     fn search_typed(&mut self, cx: &mut Context<Self>) {
         let search = &mut self.rooms.search;
         let read = |field: &Option<Entity<QuickOpenInput>>| {
-            let field = field.as_ref().map(|field| field.read(cx).query().to_owned());
+            let field = field
+                .as_ref()
+                .map(|field| field.read(cx).query().to_owned());
             field.unwrap_or_default()
         };
         let next = RoomQuery {
@@ -108,8 +175,15 @@ impl NativeManagementPanel {
         let search = &mut self.rooms.search;
         search.asked += 1;
         let asked = search.asked;
+        if !more {
+            search.query.search_snapshot = None;
+            search.query.search_offset = None;
+        }
         let first = search.found.as_ref().and_then(|found| found.first());
-        let before = first.map(|message| message.sequence).filter(|_| more);
+        let fuzzy = search.query.fuzzy && !search.query.text.trim().is_empty();
+        let before = first
+            .map(|message| message.sequence)
+            .filter(|_| more && !fuzzy);
         cx.notify();
         let Some(request) = search.query.request(chrono::Local::now(), before) else {
             search.found = None;
@@ -127,7 +201,7 @@ impl NativeManagementPanel {
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 if panel.rooms.search.asked == asked {
-                    panel.take_found(page, before.is_some());
+                    panel.take_found(page, more);
                     cx.notify();
                 }
             });
@@ -145,12 +219,45 @@ impl NativeManagementPanel {
         match page {
             Some(page) => {
                 search.more = page.has_more;
+                search.query.search_snapshot = page.search_snapshot;
+                search.query.search_offset = page.next_search_offset;
+                search.search_limited = page.search_limited;
                 let known = search.found.take().filter(|_| older).unwrap_or_default();
                 search.found = Some(page.messages.into_iter().chain(known).collect());
             }
             None if !older => search.found = None,
             None => {}
         }
+    }
+
+    fn toggle_room_search_fuzzy(&mut self, cx: &mut Context<Self>) {
+        let enabled = !self.rooms.search.query.fuzzy;
+        let relay = self.relay.clone();
+        let owner = cx.entity().downgrade();
+        cx.spawn(async move |_, cx| {
+            let saved = cx
+                .background_spawn(async move {
+                    relay
+                        .request(
+                            "setRoomSearchFuzzy",
+                            serde_json::json!({"enabled": enabled}),
+                        )
+                        .is_ok()
+                })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                if saved {
+                    panel.rooms.search.query.fuzzy = enabled;
+                    panel.rooms.fuzzy_search = enabled;
+                    panel.rooms.search.found = None;
+                    panel.search_room(false, cx);
+                } else {
+                    panel.rooms.search.failed = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn search_filter(
@@ -164,9 +271,11 @@ impl NativeManagementPanel {
     ) -> impl gpui::IntoElement {
         let owner = cx.entity().downgrade();
         let label = choices.get(chosen).cloned().unwrap_or_default();
-        filter_button(id, kind, label)
-            .dropdown_menu(move |menu, _, _| {
-                choices.iter().enumerate().fold(menu, |menu, (index, label)| {
+        filter_button(id, kind, label).dropdown_menu(move |menu, _, _| {
+            choices
+                .iter()
+                .enumerate()
+                .fold(menu, |menu, (index, label)| {
                     let (owner, choose) = (owner.clone(), choose.clone());
                     menu.item(
                         PopupMenuItem::new(label.clone())
@@ -179,7 +288,7 @@ impl NativeManagementPanel {
                             }),
                     )
                 })
-            })
+        })
     }
 
     /// Everyone who can have written something, with the names they show.
@@ -189,8 +298,8 @@ impl NativeManagementPanel {
         let agents = workers.map(|worker| worker.agent_type.clone());
         let agents = agents.filter(|agent| !agent.is_empty());
         let agents = agents.collect::<std::collections::BTreeSet<_>>();
-        let all = (!agents.is_empty())
-            .then(|| (self.t("All Workers"), Some(SearchAuthor::Worker(None))));
+        let all =
+            (!agents.is_empty()).then(|| (self.t("All Workers"), Some(SearchAuthor::Worker(None))));
         let bots = self.room_bots();
         let bots = bots.map(|(id, name)| (name.to_owned(), Some(SearchAuthor::Bot(id.to_owned()))));
         let agents = agents.into_iter().map(|agent| {
@@ -212,7 +321,9 @@ impl NativeManagementPanel {
         let search = &self.rooms.search;
         let query = &search.query;
         let authors = self.search_authors();
-        let at = authors.iter().position(|(_, author)| *author == query.author);
+        let at = authors
+            .iter()
+            .position(|(_, author)| *author == query.author);
         let (names, values): (Vec<_>, Vec<_>) = authors.into_iter().unzip();
         let author = self.search_filter(
             "management-room-search-author",
@@ -230,11 +341,22 @@ impl NativeManagementPanel {
         let time = self.search_filter(
             "management-room-search-time",
             UiIcon::CalendarClock,
-            SearchTime::ALL.iter().map(|time| self.t(time.label())).collect(),
+            SearchTime::ALL
+                .iter()
+                .map(|time| self.t(time.label()))
+                .collect(),
             at.unwrap_or(0),
             |panel, index| panel.rooms.search.query.time = SearchTime::ALL[index],
             cx,
         );
+        let fuzzy = self.room_can("fuzzySearch").then(|| {
+            Button::new("management-room-search-fuzzy")
+                .ghost()
+                .xsmall()
+                .label(self.t("Fuzzy Search"))
+                .selected(query.fuzzy)
+                .on_click(cx.listener(|panel, _, _, cx| panel.toggle_room_search_fuzzy(cx)))
+        });
         let field = |input: &Option<Entity<QuickOpenInput>>| {
             let input = input.clone();
             input.map(|input| div().flex_1().min_w_0().child(input))
@@ -250,7 +372,12 @@ impl NativeManagementPanel {
         });
         let note = |text: &str| {
             let text = self.t(text);
-            div().p_4().text_xs().text_color(rgb(MUTED)).text_center().child(text)
+            div()
+                .p_4()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .text_center()
+                .child(text)
         };
         let found = search.found.as_deref().unwrap_or_default();
         let body = if found.is_empty() {
@@ -274,12 +401,27 @@ impl NativeManagementPanel {
             });
             let lines = lines.collect::<Vec<_>>();
             let older = (search.more || search.failed).then(|| {
-                let label = if search.loading { "Loading…" } else { "Show Older" };
-                action("management-room-search-more", self.t(label), !search.loading)
-                    .xsmall()
-                    .on_click(cx.listener(|panel, _, _, cx| panel.search_room(true, cx)))
+                let label = if search.loading {
+                    "Loading…"
+                } else {
+                    "Show Older"
+                };
+                action(
+                    "management-room-search-more",
+                    self.t(label),
+                    !search.loading,
+                )
+                .xsmall()
+                .on_click(cx.listener(|panel, _, _, cx| panel.search_room(true, cx)))
             });
-            div().px_3().py_1().flex().flex_col().gap_1().children(lines).children(older)
+            div()
+                .px_3()
+                .py_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(lines)
+                .children(older)
         };
         div()
             .id("management-room-search-panel")
@@ -309,7 +451,11 @@ impl NativeManagementPanel {
                     .child(project)
                     .child(time),
             )
+            .children(fuzzy)
             .children(dates)
+            .when(search.search_limited, |panel| {
+                panel.child(note("Search results are limited for speed. Refine your query to see older messages."))
+            })
             .child(
                 div()
                     .id("management-room-search-results")
@@ -337,13 +483,42 @@ impl NativeManagementPanel {
         let to = message.target.as_ref();
         let to = to.map(|to| self.tf("To: {name}", &[("name", &to.name)]));
         let event = message.event_label().map(|label| self.t(label));
-        let project = self.room_name(&message.project_id).map(|name| format!("# {name}"));
+        let project = self
+            .room_name(&message.project_id)
+            .map(|name| format!("# {name}"));
         let when = local_time(message.created_at.as_deref());
-        let about = std::iter::once(author).chain(to).chain(event).chain(project).chain(when);
+        let about = std::iter::once(author)
+            .chain(to)
+            .chain(event)
+            .chain(project)
+            .chain(when);
         let files = message.attachments.iter().map(|file| file.name.as_str());
-        let text = match message.text.trim() {
-            "" => files.collect::<Vec<_>>().join(", "),
-            text => super::rooms_close_question::host_words(self.locale, text),
+        let text: gpui::AnyElement = match message.text.trim() {
+            "" => div()
+                .child(files.collect::<Vec<_>>().join(", "))
+                .into_any_element(),
+            text if !message.search_matches.is_empty() => {
+                let (text, ranges) =
+                    room_search_runs(self.locale, &message.text, &message.search_matches);
+                let highlighted =
+                    gpui::StyledText::new(text).with_highlights(ranges.into_iter().map(|range| {
+                        (
+                            range,
+                            gpui::HighlightStyle {
+                                background_color: Some(
+                                    rgb(alera_gpui_desktop::visual_tokens::ACCENT).into(),
+                                ),
+                                color: Some(rgb(BG).into()),
+                                font_weight: Some(gpui::FontWeight::SEMIBOLD),
+                                ..Default::default()
+                            },
+                        )
+                    }));
+                highlighted.into_any_element()
+            }
+            text => div()
+                .child(super::rooms_close_question::host_words(self.locale, text))
+                .into_any_element(),
         };
         div()
             .id(id)
@@ -365,4 +540,19 @@ impl NativeManagementPanel {
             )
             .child(div().min_w_0().text_sm().line_clamp(lines).child(text))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn management_room_search_highlights_unicode_after_trimming() {
+    let (text, highlights) =
+        room_search_runs(UiLocale::English, "  🦀 中文 login  ", &[(4, 6), (7, 12)]);
+    assert_eq!(text, "🦀 中文 login");
+    assert_eq!(
+        highlights
+            .iter()
+            .map(|range| &text[range.clone()])
+            .collect::<Vec<_>>(),
+        ["中文", "login"]
+    );
 }

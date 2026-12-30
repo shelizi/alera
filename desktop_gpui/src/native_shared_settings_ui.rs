@@ -19,7 +19,8 @@ fn shared_setting_expected(
     if let Some(value) = values.get(path) {
         return Some(value.clone());
     }
-    (path == "agents.quotaUnpinnedKeys").then(|| serde_json::json!([]))
+    (path == "agents.quotaUnpinnedKeys" || path == alera_core::agent_order::DISPATCH_ORDER_PATH)
+        .then(|| serde_json::json!([]))
 }
 
 #[cfg(test)]
@@ -195,6 +196,7 @@ impl Workbench {
                     || matches!(
                         path.as_str(),
                         "agents.quotaUnpinnedKeys"
+                            | alera_core::agent_order::DISPATCH_ORDER_PATH
                             | "editor.externalEditor"
                             | "agents.builtinMcpEnabled"
                             | "terminal.loginShell"
@@ -434,6 +436,7 @@ impl Workbench {
         } else if alera_core::desktop_settings_contract::extended_portable(path)
             || path == alera_core::whisper_models::LOCAL_MODEL_PATH
             || path == "agents.quotaUnpinnedKeys"
+            || path == alera_core::agent_order::DISPATCH_ORDER_PATH
             || path == "agents.builtinMcpEnabled"
             || path == "terminal.loginShell"
             || alera_core::desktop_settings_contract::terminal_runtime_preference(path)
@@ -448,6 +451,8 @@ impl Workbench {
                 value.is_null() || value.is_boolean()
             } else if path == "agents.quotaUnpinnedKeys" {
                 alera_core::desktop_settings_contract::valid_quota_unpinned_keys(&value)
+            } else if path == alera_core::agent_order::DISPATCH_ORDER_PATH {
+                alera_core::agent_order::validate_agent_order_json(&value)
             } else {
                 alera_core::desktop_settings_contract::valid_extended_portable(path, &value)
             };

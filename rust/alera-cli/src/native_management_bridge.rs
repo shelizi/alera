@@ -128,10 +128,11 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "roomBoard" => (&["projectId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
-            &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
+            &["text", "author", "projectId", "from", "until", "beforeSequence", "fuzzy", "searchSnapshot", "searchOffset", "limit"],
             false,
             false,
         ),
+        "setRoomSearchFuzzy" => (&["enabled"], false, false),
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomReview" => (
@@ -164,7 +165,9 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomUndo" => (&["enabled"], false, false),
-        "setBotWakesADay" => (&["limit"], false, false),
+        "setBotWakesADay" | "setBotWorkerLimit" => (&["limit"], false, false),
+        "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
+        "setBotReportFormat" => (&["format"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
@@ -438,13 +441,14 @@ mod tests {
         use crate::terminal_host::mobile_management_fields;
         let methods = [
             "rooms", "roomMessages", "roomBoard", "roomAgents", "roomRelations", "roomCommands",
-            "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
+            "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages", "setRoomSearchFuzzy",
             "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "dismissRoomQuestion", "startRoomWorker",
             "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
             "followRoomAgent", "unfollowRoomAgent", "askLeadToCheck",
             "markRoomRead", "stopRoomAnswer", "acceptAssignment", "stopAssignment",
             "setRoomLead", "ensureRoomLead", "saveRoomLead", "setRoomLeadOption",
-            "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay", "setRoomReminder",
+            "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay",
+            "setBotWorkerLimit", "setBotDispatchOrder", "setBotReportFormat", "setRoomReminder",
         ];
         for method in methods {
             let fields = mobile_management_fields(method).map(|known| known.0);

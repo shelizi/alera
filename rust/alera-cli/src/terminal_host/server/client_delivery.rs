@@ -177,7 +177,7 @@ impl ServerActor {
         self.broadcast_to(
             self.clients
                 .iter()
-                .filter(|(_, client)| client.authenticated)
+                .filter(|(_, client)| client.authenticated && !client.hears_only_notices())
                 .map(|(id, client)| (*id, client)),
             message,
         );
@@ -202,6 +202,7 @@ impl ServerActor {
             self.clients
                 .iter()
                 .filter(|(id, client)| !covered.contains(*id) && client.authenticated && client.kind == ClientKind::Mobile)
+                .filter(|(_, client)| !client.hears_only_notices())
                 .map(|(id, client)| (*id, client)),
             message,
         );
@@ -376,6 +377,7 @@ mod tests {
             managed_workspace_jobs: 0,
             mutation_queue: Default::default(),
             agent_quota_cache: None,
+            agent_quota_pace: Default::default(),
             configuration_transfers: Default::default(),
             account_push,
             clients: HashMap::from([(
@@ -390,7 +392,9 @@ mod tests {
                     mobile_device_name: None,
                     cloud_device_id: None,
                     relay_client_id: None,
+                    peer_ip: None,
                     app_version: None,
+                    follows_notices: None,
                 },
             )]),
             mobile_prompt_file_uploads: HashMap::new(),

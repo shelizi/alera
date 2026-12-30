@@ -5,12 +5,14 @@ import 'dart:math';
 
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+import 'package:alera_mobile/src/features/accounts/infra/mobile_device_name.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class const MobileCloudSignIn({
   required final AleraMobileAuthApi api,
   required final String installationId,
+  final Future<String> Function()? readDeviceName,
 }) {
   Future<CloudAccountSession> signIn(String provider) async {
     final listener = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -25,12 +27,13 @@ class const MobileCloudSignIn({
       (await Sha256().hash(utf8.encode(verifier))).bytes,
     ).replaceAll('=', '');
     try {
+      final deviceName = await (readDeviceName ?? readMobileDeviceName)();
       final transaction = await api.createMobileAuthTransaction(
         provider: provider,
         redirectUri: redirectUri.toString(),
         codeChallenge: challenge,
         clientId: installationId,
-        deviceName: 'Alera Mobile',
+        deviceName: deviceName,
       );
       if (!await launchUrl(
         transaction.authorizationUrl,

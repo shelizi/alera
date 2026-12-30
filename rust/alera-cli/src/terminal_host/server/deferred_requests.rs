@@ -104,7 +104,16 @@ impl ServerActor {
             }
             None => {}
         }
+        if super::peer_access_requests::is_peer_request(request_type) {
+            Box::pin(self.handle_peer_request(client_id, request_id, request_type, payload))
+                .await?;
+            return Ok(true);
+        }
         let route_policy = request_route_policy(request_type);
+        if request_type == "managementMcp.call" && payload["tool"] == "alera.list_agent_quotas" {
+            self.start_list_agent_quotas(client_id, request_id, payload).await?;
+            return Ok(true);
+        }
         if request_type == "managementMcp.call" && payload["tool"] == "alera.search_agent_sessions" {
             self.start_management_history_search(client_id, request_id, payload).await?;
             return Ok(true);
@@ -121,13 +130,47 @@ impl ServerActor {
                 Some("alera.propose_agent_message" | "alera.propose_terminal_input")
             )
         {
-            let until = tokio::time::Instant::now() + super::background_agent_opening::HOLD;
-            self.send_or_hold_agent_message(client_id, request_id, payload.clone(), until)
-                .await;
-            return Ok(true);
+            // In direct mode, a Bot queues `alera.propose_agent_message`
+            // immediately through the shared room queue instead of blocking
+            // for up to 45 seconds.
+            let queue_now = payload["tool"] == "alera.propose_agent_message"
+                && match (
+                    payload["generation"].as_str(),
+                    payload["capability"].as_str(),
+                ) {
+                    (Some(generation), Some(token)) => {
+                        self.management_agent.authorize_mcp(generation, token, false)
+                            && self.calling_bot(generation).await.is_ok()
+                            && self
+                                .runtime_store
+                                .management_preferences()
+                                .await
+                                .is_ok_and(|prefs| prefs.preferences.mcp_auto_approve)
+                            && payload["arguments"]["handle"]
+                                .as_str()
+                                .is_some_and(|handle| {
+                                    self.sessions
+                                        .get(handle)
+                                        .is_some_and(crate::terminal_host::session::Session::running)
+                                })
+                    }
+                    _ => false,
+                };
+            if !queue_now {
+                let until = tokio::time::Instant::now() + super::background_agent_opening::HOLD;
+                self.send_or_hold_agent_message(client_id, request_id, payload.clone(), until)
+                    .await;
+                return Ok(true);
+            }
         }
         if self
             .hold_worker_start(client_id, request_id, request_type, payload)
+            .await?
+        {
+            return Ok(true);
+        }
+        if self
+            .hold_model_switch(client_id, request_id, request_type, payload)
             .await?
         {
             return Ok(true);

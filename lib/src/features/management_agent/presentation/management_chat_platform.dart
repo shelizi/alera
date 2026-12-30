@@ -1,6 +1,8 @@
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/features/command_terminal/domain/command_terminal_request.dart';
 import 'package:alera/src/features/command_terminal/presentation/command_terminal_launcher.dart';
+import 'package:alera/src/features/keyboard/application/keybinding_resolver.dart';
+import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/agent_status/presentation/agent_identity_icon.dart';
@@ -12,6 +14,8 @@ import 'package:alera/src/features/management_agent/presentation/management_file
 import 'package:alera/src/features/management_agent/presentation/management_review_view.dart';
 import 'package:alera/src/features/projects/application/project_providers.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_registry.dart';
+import 'package:alera/src/features/workbench/application/agent_type_filter_provider.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
@@ -60,6 +64,9 @@ ManagementChatPlatform managementDesktopChatPlatform(
   openChat: openChat,
   identity: identity,
   agentIcon: managementAgentIcon,
+  canonicalAgentId: canonicalAgentKey,
+  agentDisplayName: (key) => agentDescriptorForKey(key)?.displayName ?? key,
+  agentTypeFilter: ref.read(agentTypeFilterProvider),
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
   agentChanges: managementAgentChanges(ref.read(runtimeHostClientProvider)),
@@ -106,6 +113,15 @@ ManagementChatPlatform managementDesktopChatPlatform(
     ref,
     CommandTerminalRequest(title: title, command: command),
   ),
+  roomSearchShortcutLabel:
+      KeybindingResolver(
+            settings: ref.read(settingsControllerProvider).keyboard,
+          )
+          .effectiveChords(KeyboardActionId.findInRoom)
+          .map(
+            (chord) => chord.format(isMacOS: KeyboardPlatform.current.isMacOS),
+          )
+          .join(', '),
 );
 
 /// Opens [path] in the worktree it belongs to. False when it belongs to none
@@ -212,7 +228,8 @@ Future<bool> openManagementWorker(
 }
 
 Widget managementAgentIcon(String provider, double size) {
-  final type = AgentType.values.where((t) => t.key == provider).firstOrNull;
+  final canonical = canonicalAgentKey(provider);
+  final type = AgentType.values.where((t) => t.key == canonical).firstOrNull;
   return type == null
       ? Icon(Icons.smart_toy_outlined, size: size)
       : AgentIdentityIcon(agentType: type, size: size, showTooltip: false);
