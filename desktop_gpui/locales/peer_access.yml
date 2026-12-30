@@ -167,17 +167,17 @@ _version: 2
   ja: "未保存の変更があります"
 "Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk.":
   en: "Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk."
-  zh-TW: "選擇允許其他電腦執行的 Agent 設定檔。會跳過權限提示的設定檔必須逐一確認所有風險。"
+  zh-TW: "選擇允許其他電腦執行的 Agent Profiles。會跳過權限提示的 Profiles 必須逐一確認所有風險。"
   zh-CN: "选择允许其他电脑运行的 Agent 配置文件。会跳过权限提示的配置文件必须逐一确认所有风险。"
   ja: "ほかのコンピューターが実行できる Agent プロファイルを選択します。権限プロンプトを省略するプロファイルは、すべてのリスクの確認が必要です。"
 "Choose which agent profiles other computers can run.":
   en: "Choose which agent profiles other computers can run."
-  zh-TW: "選擇允許其他電腦執行的 Agent 設定檔。"
+  zh-TW: "選擇允許其他電腦執行的 Agent Profiles。"
   zh-CN: "选择允许其他电脑运行的 Agent 配置文件。"
   ja: "ほかのコンピューターが実行できる Agent プロファイルを選択します。"
 "No agent profiles found.":
   en: "No agent profiles found."
-  zh-TW: "找不到 Agent 設定檔。"
+  zh-TW: "找不到 Agent Profiles。"
   zh-CN: "找不到 Agent 配置文件。"
   ja: "Agent プロファイルが見つかりません。"
 "No Risks Reported":
@@ -202,7 +202,7 @@ _version: 2
   ja: "リスクを確認"
 "Confirm Agent Profile Risks":
   en: "Confirm Agent Profile Risks"
-  zh-TW: "確認 Agent 設定檔風險"
+  zh-TW: "確認 Agent Profile 風險"
   zh-CN: "确认 Agent 配置文件风险"
   ja: "Agent プロファイルのリスク確認"
 "\"{name}\" reports the following permissions or risks. Only allow it if you trust approved computers to run it without these safeguards:":
@@ -372,7 +372,7 @@ _version: 2
   ja: "承認済みコンピューターを管理します。"
 "Restrict this computer to a subset of the projects and agent profiles allowed above. It can never exceed global limits.":
   en: "Restrict this computer to a subset of the projects and agent profiles allowed above. It can never exceed global limits."
-  zh-TW: "將這台電腦限制在上述已允許的專案與 Agent 設定檔子集合內，不可超過全域上限。"
+  zh-TW: "將這台電腦限制在上述已允許的專案與 Agent Profiles 子集合內，不可超過全域上限。"
   zh-CN: "将这台电脑限制在上述已允许的项目与 Agent 配置文件子集内，不可超过全局上限。"
   ja: "このコンピューターを上で許可されたプロジェクトと Agent プロファイルの一部に制限します。全体の上限は超えられません。"
 "All Allowed Projects":
@@ -567,12 +567,12 @@ _version: 2
   ja: "選択したプロジェクトが見つかりません。"
 "A selected agent profile is no longer available.":
   en: "A selected agent profile is no longer available."
-  zh-TW: "所選 Agent 設定檔已不存在。"
+  zh-TW: "所選 Agent Profile 已不存在。"
   zh-CN: "所选 Agent 配置文件已不存在。"
   ja: "選択した Agent プロファイルが見つかりません。"
 "Confirm every risk for each selected agent profile before saving.":
   en: "Confirm every risk for each selected agent profile before saving."
-  zh-TW: "儲存前請先確認每個所選 Agent 設定檔的全部風險。"
+  zh-TW: "儲存前請先確認每個所選 Agent Profile 的全部風險。"
   zh-CN: "保存前请先确认每个所选 Agent 配置文件的全部风险。"
   ja: "保存する前に、選択した各 Agent プロファイルのすべてのリスクを確認してください。"
 "This pairing request has expired. Start again on the other computer.":

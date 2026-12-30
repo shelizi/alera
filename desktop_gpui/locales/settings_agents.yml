@@ -97,22 +97,22 @@ _version: 2
   ja: "使用中のエージェントプロファイル"
 "Agent profile cloned":
   en: "Agent profile cloned"
-  zh-TW: "Agent 設定檔已複製"
+  zh-TW: "Agent Profile 已複製"
   zh-CN: "Agent 配置文件已复制"
   ja: "Agent プロファイルを複製しました"
 "Agent profile deleted":
   en: "Agent profile deleted"
-  zh-TW: "已刪除 Agent 設定檔"
+  zh-TW: "已刪除 Agent Profile"
   zh-CN: "已删除 Agent 配置"
   ja: "Agent プロファイルを削除しました"
 "Agent profile saved":
   en: "Agent profile saved"
-  zh-TW: "Agent 設定檔已儲存"
+  zh-TW: "Agent Profile 已儲存"
   zh-CN: "Agent 配置文件已保存"
   ja: "Agent プロファイルを保存しました"
 "Alera CLI Command":
   en: "Alera CLI Command"
-  zh-TW: "Alera CLI 命令"
+  zh-TW: "Alera CLI 指令"
   zh-CN: "Alera CLI 命令"
   ja: "Alera CLI コマンド"
 "Alera Orchestration Skill":
@@ -137,7 +137,7 @@ _version: 2
   ja: "Alera は送信するプロンプトを引用符で囲み、1 つの引数としてこのコマンドに追加します。この Agent はオプションの終端記号を受け付けないため、ダッシュで始まるプロンプトには先頭に空白を付けます。ここにはフラグだけを記入してください。"
 "Alera builds the interactive command from these agent-specific settings.":
   en: "Alera builds the interactive command from these agent-specific settings."
-  zh-TW: "Alera 會依這些 Agent 專屬設定組合互動式命令。"
+  zh-TW: "Alera 會依這些 Agent 專屬設定組合互動式指令。"
   zh-CN: "Alera 会按这些 Agent 专属设置组合互动式命令。"
   ja: "Alera はこれらの Agent 固有の設定から対話型コマンドを組み立てます。"
 "Alera launches this command, waits for the agent to report that its interactive interface is ready, then pastes and submits the dispatched prompt. Write only the flags here.":
@@ -292,7 +292,7 @@ _version: 2
   ja: "CCS インスタンスまたは設定ディレクトリ"
 "CCS Profile":
   en: "CCS Profile"
-  zh-TW: "CCS 設定檔"
+  zh-TW: "CCS Profile"
   zh-CN: "CCS 配置文件"
   ja: "CCS プロファイル"
 "CLI registration is not supported on this platform.":
@@ -362,7 +362,7 @@ _version: 2
   ja: "既定を解除"
 "Clone Profile":
   en: "Clone Profile"
-  zh-TW: "複製設定檔"
+  zh-TW: "複製 Profile"
   zh-CN: "复制配置文件"
   ja: "プロファイルを複製"
 "Codex Accounts":
@@ -377,7 +377,7 @@ _version: 2
   ja: "Codex アカウントの追加と削除は Alera Classic でのみ行えます。"
 "Command Preview":
   en: "Command Preview"
-  zh-TW: "命令預覽"
+  zh-TW: "指令預覽"
   zh-CN: "命令预览"
   ja: "コマンドのプレビュー"
 "Command is required.":
@@ -392,7 +392,7 @@ _version: 2
   ja: "Command モードは、高度な設定や未対応の CLI オプション向けです。ディスパッチを受け取り、完了を報告できる対話型コマンドを指定してください。"
 "Commands run from the new linked workspace.":
   en: "Commands run from the new linked workspace."
-  zh-TW: "在新建立的連結工作區中執行的命令。"
+  zh-TW: "在新建立的連結工作區中執行的指令。"
   zh-CN: "在新建的关联工作区中执行的命令。"
   ja: "新しく作成されたリンク済みワークスペースで実行されるコマンドです。"
 "Config Source":
@@ -452,27 +452,27 @@ _version: 2
   ja: "コピールール"
 "Could not change the profile order.":
   en: "Could not change the profile order."
-  zh-TW: "無法變更設定檔順序。"
+  zh-TW: "無法變更 Profile 順序。"
   zh-CN: "无法更改配置顺序。"
   ja: "プロファイルの順序を変更できませんでした。"
 "Could not clone the agent profile.":
   en: "Could not clone the agent profile."
-  zh-TW: "無法複製 Agent 設定檔。"
+  zh-TW: "無法複製 Agent Profile。"
   zh-CN: "无法复制 Agent 配置。"
   ja: "Agent プロファイルを複製できませんでした。"
 "Could not delete the agent profile.":
   en: "Could not delete the agent profile."
-  zh-TW: "無法刪除 Agent 設定檔。"
+  zh-TW: "無法刪除 Agent Profile。"
   zh-CN: "无法删除 Agent 配置。"
   ja: "Agent プロファイルを削除できませんでした。"
 "Could not load the agent profile.":
   en: "Could not load the agent profile."
-  zh-TW: "無法載入此 Agent 設定檔。"
+  zh-TW: "無法載入此 Agent Profile。"
   zh-CN: "无法加载此 Agent 配置。"
   ja: "この Agent プロファイルを読み込めませんでした。"
 "Could not load the agent profiles.":
   en: "Could not load the agent profiles."
-  zh-TW: "無法載入 Agent 設定檔。"
+  zh-TW: "無法載入 Agent Profiles。"
   zh-CN: "无法加载 Agent 配置。"
   ja: "Agent プロファイルを読み込めませんでした。"
 "Could not load the project settings.":
@@ -507,7 +507,7 @@ _version: 2
   ja: "コマンドを実行できませんでした。"
 "Could not save the agent profile.":
   en: "Could not save the agent profile."
-  zh-TW: "無法儲存 Agent 設定檔。"
+  zh-TW: "無法儲存 Agent Profile。"
   zh-CN: "无法保存 Agent 配置。"
   ja: "Agent プロファイルを保存できませんでした。"
 "Create an action to replace selected text with AI.":
@@ -547,12 +547,12 @@ _version: 2
   ja: "危険"
 "Declare a profile to let a run dispatch work to it.":
   en: "Declare a profile to let a run dispatch work to it."
-  zh-TW: "建立設定檔，讓執行工作可以派送給它。"
+  zh-TW: "建立 Profile，讓執行工作可以派送給它。"
   zh-CN: "创建配置文件，让执行工作可以派送给它。"
   ja: "プロファイルを定義すると、実行時にそこへ処理をディスパッチできます。"
 "Default Agent Profile":
   en: "Default Agent Profile"
-  zh-TW: "預設 Agent 設定檔"
+  zh-TW: "預設 Agent Profile"
   zh-CN: "默认 Agent 配置"
   ja: "既定の Agent プロファイル"
 "Default Context":
@@ -992,7 +992,7 @@ _version: 2
   ja: "既定値のままにするとエージェントの設定が使われます。"
 "Leave empty to run Claude directly. A profile launches ccs with the profile first and the same flags after it. CCS points CLAUDE_CONFIG_DIR at its instance directory. Alera writes Claude status hooks into that instance settings.local.json.":
   en: "Leave empty to run Claude directly. A profile launches ccs with the profile first and the same flags after it. CCS points CLAUDE_CONFIG_DIR at its instance directory. Alera writes Claude status hooks into that instance settings.local.json."
-  zh-TW: "留空則直接執行 Claude。設定後會以 ccs 加上該設定檔啟動，後面接相同旗標。CCS 會將 CLAUDE_CONFIG_DIR 指向其執行個體目錄，Alera 會把 Claude 狀態 Hook 寫入該執行個體的 settings.local.json。"
+  zh-TW: "留空則直接執行 Claude。設定後會以 ccs 加上該 Profile 啟動，後面接相同旗標。CCS 會將 CLAUDE_CONFIG_DIR 指向其執行個體目錄，Alera 會把 Claude 狀態 Hook 寫入該執行個體的 settings.local.json。"
   zh-CN: "留空则直接运行 Claude。设置后会以 ccs 加上该配置启动，后面接相同标志。CCS 会将 CLAUDE_CONFIG_DIR 指向其实例目录，Alera 会把 Claude 状态 Hook 写入该实例的 settings.local.json。"
   ja: "空欄の場合は Claude を直接実行します。指定すると ccs にプロファイルを渡し、同じフラグを続けて起動します。CCS は CLAUDE_CONFIG_DIR をインスタンスのディレクトリに向け、Alera はそのインスタンスの settings.local.json に Claude のステータス Hook を書き込みます。"
 "Leave empty to use the agent default.":
@@ -1117,7 +1117,7 @@ _version: 2
   ja: "新規 Host"
 "New Profile":
   en: "New Profile"
-  zh-TW: "新增設定檔"
+  zh-TW: "新增 Profile"
   zh-CN: "新建配置文件"
   ja: "新規プロファイル"
 "No Ask User":
@@ -1132,7 +1132,7 @@ _version: 2
   ja: "有効なペアリング招待はありません"
 "No agent profiles":
   en: "No agent profiles"
-  zh-TW: "沒有 Agent 設定檔"
+  zh-TW: "尚無 Agent Profile"
   zh-CN: "没有 Agent 配置文件"
   ja: "Agent プロファイルがありません"
 "No copy rules":
@@ -1242,7 +1242,7 @@ _version: 2
   ja: "スマートフォンが接続する wss://host:port（任意）。空欄の場合はバインドホストを使います。"
 "Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.":
   en: "Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH."
-  zh-TW: "覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設命令。"
+  zh-TW: "覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設指令。"
   zh-CN: "覆盖此设备上支持的 Agent CLI 可执行文件。路径留空则使用 PATH 中的默认命令。"
   ja: "このデバイスで、対応している Agent CLI の実行ファイルを上書きします。パスを空欄にすると PATH 上の既定のコマンドを使用します。"
 "Overwrite existing destination":
@@ -1332,7 +1332,7 @@ _version: 2
   ja: "プライベートネットワークインターフェイス"
 "Profiles sharing a quota group drain the same usage bucket. Alera never measures this; it only avoids falling back inside the same group. Leave empty if unsure.":
   en: "Profiles sharing a quota group drain the same usage bucket. Alera never measures this; it only avoids falling back inside the same group. Leave empty if unsure."
-  zh-TW: "共用同一配額群組的設定檔會消耗相同的用量額度。Alera 不會量測額度，只會避免在同群組內進行 fallback；若不確定請留空。"
+  zh-TW: "共用同一配額群組的 Profiles 會消耗相同的用量額度。Alera 不會量測額度，只會避免在同群組內進行 fallback；若不確定請留空。"
   zh-CN: "共享同一配额组的配置文件会消耗相同的用量额度。Alera 不会测量额度，只会避免在同组内进行 fallback；若不确定请留空。"
   ja: "同じ使用枠グループを共有するプロファイルは、同じ枠を消費します。Alera がこれを計測することはなく、同じグループ内でのフォールバックを避けるだけです。不明な場合は空欄のままにしてください。"
 "Project Trust":
@@ -1362,7 +1362,7 @@ _version: 2
   ja: "プロバイダーとその順序は Alera Classic でのみ変更できます。ピン留めはここで変更できます。"
 "Query the default Claude account separately from configured CCS profiles.":
   en: "Query the default Claude account separately from configured CCS profiles."
-  zh-TW: "將預設 Claude 帳號與已設定的 CCS Profiles 分開查詢。"
+  zh-TW: "將預設 Claude 帳號與已設定的 CCS Profile 分開查詢。"
   zh-CN: "将默认 Claude 账号与已设置的 CCS Profiles 分开查询。"
   ja: "既定の Claude アカウントを、設定済みの CCS Profiles とは別に照会します。"
 "Quota Display Order":
@@ -1432,7 +1432,7 @@ _version: 2
   ja: "Host 環境の API キーで Z.ai の上限を読み取ります。"
 "Read default Claude Code usage and any configured CCS profiles.":
   en: "Read default Claude Code usage and any configured CCS profiles."
-  zh-TW: "讀取預設 Claude Code 用量與已設定的 CCS 設定檔。"
+  zh-TW: "讀取預設 Claude Code 用量與已設定的 CCS Profiles。"
   zh-CN: "读取默认 Claude Code 用量与已配置的 CCS 配置。"
   ja: "既定の Claude Code の使用量と、設定済みの CCS プロファイルを読み取ります。"
 "Reasoning Effort":
@@ -1462,7 +1462,7 @@ _version: 2
   ja: "登録"
 "Register the Alera command on PATH for terminals and agents.":
   en: "Register the Alera command on PATH for terminals and agents."
-  zh-TW: "將 Alera 命令註冊到 PATH，供終端機與 Agent 使用。"
+  zh-TW: "將 Alera 指令註冊到 PATH，供終端機與 Agent 使用。"
   zh-CN: "将 Alera 命令注册到 PATH，供终端与 Agent 使用。"
   ja: "ターミナルや Agent から使えるよう、Alera コマンドを PATH に登録します。"
 "Register the Alera command to use it from terminals and agents.":
@@ -1612,7 +1612,7 @@ _version: 2
   ja: "ルーティング"
 "Run quota commands locally or through the installed Alera runtime for this workspace.":
   en: "Run quota commands locally or through the installed Alera runtime for this workspace."
-  zh-TW: "在本機或透過此工作區已安裝的 Alera Runtime 執行配額命令。"
+  zh-TW: "在本機或透過此工作區已安裝的 Alera Runtime 執行配額指令。"
   zh-CN: "在本地或通过此工作区已安装的 Alera Runtime 执行配额命令。"
   ja: "使用枠のコマンドをローカルで実行するか、このワークスペース用にインストールされた Alera Runtime 経由で実行します。"
 "Run without Antigravity permission checks.":
@@ -1662,7 +1662,7 @@ _version: 2
   ja: "上書き設定を保存"
 "Save Profile":
   en: "Save Profile"
-  zh-TW: "儲存設定檔"
+  zh-TW: "儲存 Profile"
   zh-CN: "保存配置文件"
   ja: "プロファイルを保存"
 "Saving":
@@ -1707,7 +1707,7 @@ _version: 2
   ja: "設定が利用できないか変更されています。更新してから再試行してください。"
 "Setup Commands":
   en: "Setup Commands"
-  zh-TW: "設定命令"
+  zh-TW: "設定指令"
   zh-CN: "设置命令"
   ja: "セットアップコマンド"
 "Show in Usage":
@@ -1772,7 +1772,7 @@ _version: 2
   ja: "Agent から選択肢が返されませんでした。"
 "The changes to this agent profile have not been saved.":
   en: "The changes to this agent profile have not been saved."
-  zh-TW: "此 Agent 設定檔的變更尚未儲存。"
+  zh-TW: "此 Agent Profile 的變更尚未儲存。"
   zh-CN: "此 Agent 配置的更改尚未保存。"
   ja: "この Agent プロファイルの変更は保存されていません。"
 "The changes to this host have not been saved.":
@@ -1797,12 +1797,12 @@ _version: 2
   ja: "コマンドとカスタムプロンプトは保存されませんでした。"
 "The default agent profile no longer exists.":
   en: "The default agent profile no longer exists."
-  zh-TW: "預設 Agent 設定檔已不存在。"
+  zh-TW: "預設 Agent Profile 已不存在。"
   zh-CN: "默认 Agent 配置已不存在。"
   ja: "既定の Agent プロファイルはもう存在しません。"
 "The default agent profile will be cleared.":
   en: "The default agent profile will be cleared."
-  zh-TW: "預設 Agent 設定檔將被清除。"
+  zh-TW: "預設 Agent Profile 將被清除。"
   zh-CN: "默认 Agent 配置将被清除。"
   ja: "既定の Agent プロファイルは解除されます。"
 "The device loses access and active sessions disconnect immediately. This cannot be undone.":
@@ -1887,7 +1887,7 @@ _version: 2
   ja: "この Agent には初期プロンプト用のオプションがないため、Alera は生成したスクリプトでコマンドを実行し、送信するプロンプトを標準入力から渡します。ここにはフラグだけを記入してください。"
 "This profile has text that is too long for this editor. Use the Alera CLI to change it.":
   en: "This profile has text that is too long for this editor. Use the Alera CLI to change it."
-  zh-TW: "此設定檔的文字超過編輯器上限。請使用 Alera CLI 修改。"
+  zh-TW: "此 Profile 的文字超過編輯器上限。請使用 Alera CLI 修改。"
   zh-CN: "此配置的文本超过编辑器上限。请使用 Alera CLI 修改。"
   ja: "このプロファイルのテキストは長すぎるため、ここでは編集できません。Alera CLI で変更してください。"
 "This profile lets Antigravity skip permission checks.":

@@ -32,5 +32,37 @@
       "recommended": "取消釘選分頁",
       "reason": "同一個工作區的分頁操作，統一使用分頁。"
     }
+  },
+  "vocabulary": {
+    "Agent": {
+      "source_pattern": "\\bagents?\\b",
+      "canonical": "Agent",
+      "alternate_pattern": "代理",
+      "reason": "經典版多數保留 Agent；一般 Alera AI 工作角色統一使用 Agent，功能專名另列例外。"
+    },
+    "Branch": {
+      "source_pattern": "\\bbranch(?:es)?\\b",
+      "canonical": "分支",
+      "alternate_pattern": "(?<!\\{)\\bbranch(?:es)?\\b(?!\\})",
+      "reason": "Git 分支概念在各版本統一譯為分支；格式佔位符如 {branch} 維持原樣。"
+    },
+    "Tag": {
+      "source_pattern": "\\btags?\\b",
+      "canonical": "Tag",
+      "alternate_pattern": "標籤",
+      "reason": "經典版 Git Tag 操作多數保留 Tag；工作區與自動化標籤另列語境例外。"
+    },
+    "Command": {
+      "source_pattern": "\\bcommands?\\b",
+      "canonical": "指令",
+      "alternate_pattern": "命令",
+      "reason": "經典版多數使用指令；一般 command 統一譯為指令。"
+    },
+    "Profile": {
+      "source_pattern": "\\bprofiles?\\b",
+      "canonical": "Profile",
+      "alternate_pattern": "設定檔",
+      "reason": "經典版多數保留 Profile；Alera Profile 統一保留英文，Shell 設定檔另列語境例外。"
+    }
   }
 }

@@ -42,7 +42,7 @@ _version: 2
   ja: "Commit の件名をコピー"
 "Add Tag…":
   en: "Add Tag…"
-  zh-TW: "新增標籤…"
+  zh-TW: "新增 Tag…"
   zh-CN: "添加标签…"
   ja: "タグを追加…"
 "Create Branch Here…":
@@ -112,7 +112,7 @@ _version: 2
   ja: "アーカイブを作成…"
 "Push Tag":
   en: "Push Tag"
-  zh-TW: "推送標籤"
+  zh-TW: "推送 Tag"
   zh-CN: "Push 标签"
   ja: "タグを Push"
 "Delete Tag":
@@ -162,7 +162,7 @@ _version: 2
   ja: "お気に入りに追加"
 "Copy Tag Name":
   en: "Copy Tag Name"
-  zh-TW: "複製標籤名稱"
+  zh-TW: "複製 Tag 名稱"
   zh-CN: "复制标签名称"
   ja: "タグ名をコピー"
 "Tag Name":
@@ -232,7 +232,7 @@ _version: 2
   ja: "ブランチを作成"
 "Add Tag":
   en: "Add Tag"
-  zh-TW: "新增標籤"
+  zh-TW: "新增 Tag"
   zh-CN: "添加标签"
   ja: "タグを追加"
 "Create Worktree":
@@ -527,12 +527,12 @@ _version: 2
   ja: "リモートブランチを削除します。この操作は元に戻せません。"
 "Delete Tag?":
   en: "Delete Tag?"
-  zh-TW: "要刪除標籤嗎？"
+  zh-TW: "要刪除 Tag 嗎？"
   zh-CN: "要删除标签吗？"
   ja: "タグを削除しますか？"
 "Delete the local tag \"{tag}\"?":
   en: "Delete the local tag \"{tag}\"?"
-  zh-TW: "要刪除本機標籤「{tag}」嗎？"
+  zh-TW: "要刪除本機 Tag「{tag}」嗎？"
   zh-CN: "要删除本地标签“{tag}”吗？"
   ja: "ローカルタグ「{tag}」を削除しますか？"
 "This permanently discards all staged, unstaged and untracked changes in this workspace.":
@@ -822,7 +822,7 @@ _version: 2
   ja: "すべての変更を破棄しました"
 "Added tag {0}":
   en: "Added tag {0}"
-  zh-TW: "已新增標籤 {0}"
+  zh-TW: "已新增 Tag {0}"
   zh-CN: "已添加标签 {0}"
   ja: "タグ {0} を追加しました"
 "Created branch {0} at {1}":
@@ -877,7 +877,7 @@ _version: 2
   ja: "ブランチ {0} を削除しました"
 "Deleted tag {0}":
   en: "Deleted tag {0}"
-  zh-TW: "已刪除標籤 {0}"
+  zh-TW: "已刪除 Tag {0}"
   zh-CN: "已删除标签 {0}"
   ja: "タグ {0} を削除しました"
 "Pulled {0}":
@@ -892,7 +892,7 @@ _version: 2
   ja: "{0} をプッシュしました"
 "Pushed tag {0}":
   en: "Pushed tag {0}"
-  zh-TW: "已推送標籤 {0}"
+  zh-TW: "已推送 Tag {0}"
   zh-CN: "已推送标签 {0}"
   ja: "タグ {0} をプッシュしました"
 "Search workspaces":

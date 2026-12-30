@@ -160,6 +160,6 @@ _version: 2
   ja: "タブが選択されていません"
 "Current Branch":
   en: "Current Branch"
-  zh-TW: "目前 Branch"
+  zh-TW: "目前分支"
   zh-CN: "当前分支"
   ja: "現在のブランチ"

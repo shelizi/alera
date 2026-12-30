@@ -82,7 +82,7 @@ _version: 2
   ja: "このブランチを Push"
 "Copy Branch Name":
   en: "Copy Branch Name"
-  zh-TW: "複製 Branch 名稱"
+  zh-TW: "複製分支名稱"
   zh-CN: "复制分支名称"
   ja: "ブランチ名をコピー"
 "Keeping this computer and display awake":

@@ -16,6 +16,11 @@
 | Pinned Tab | 已釘選分頁 | 手機、網頁 | 同一個工作區的分頁狀態，統一使用分頁。 |
 | Tabs | 分頁 | 經典版、手機、GPUI | 此處指工作區中的 UI 分頁，不是文字縮排用的 Tab。 |
 | Unpin Tab | 取消釘選分頁 | 經典版、手機、網頁、GPUI | 同一個工作區的分頁操作，統一使用分頁。 |
+| Agent | Agent | 經典版、手機、網頁、GPUI | 經典版多數保留 Agent；一般 Alera AI 工作角色統一使用 Agent，功能專名另列例外。 |
+| Branch | 分支 | 經典版、手機、網頁、GPUI | Git 分支概念在各版本統一譯為分支；格式佔位符如 {branch} 維持原樣。 |
+| Command | 指令 | 經典版、手機、網頁、GPUI | 經典版多數使用指令；一般 command 統一譯為指令。 |
+| Profile | Profile | 經典版、手機、網頁、GPUI | 經典版多數保留 Profile；Alera Profile 統一保留英文，Shell 設定檔另列語境例外。 |
+| Tag | Tag | 經典版、手機、網頁、GPUI | 經典版 Git Tag 操作多數保留 Tag；工作區與自動化標籤另列語境例外。 |
 
 ## 繁中譯法不同的原文
 
@@ -33,24 +38,14 @@
 | Active Workspaces Only | （未收錄） | 僅顯示作用中的工作區 | 僅顯示作用中的工作區 | 僅顯示活躍的工作區 | 建議參考：僅顯示作用中的工作區 | 待確認 |
 | Add a project before configuring workspace setup. | 請先新增專案，再設定工作區。 | （未收錄） | （未收錄） | 請先新增專案，再設定工作區初始化。 | 暫不統一，待人工確認 | 待確認 |
 | Add project-specific agent instructions | 新增專案專屬的 Agent 指示 | 新增專案專用的 Agent 指示 | （未收錄） | 新增專案專屬的 Agent 指示 | 建議參考：新增專案專屬的 Agent 指示 | 待確認 |
-| Add Tag | 新增 Tag | （未收錄） | （未收錄） | 新增標籤 | 暫不統一，待人工確認 | 待確認 |
-| Add Tag… | 新增 Tag… | （未收錄） | （未收錄） | 新增標籤… | 暫不統一，待人工確認 | 待確認 |
 | Added | 新增時間 | 新增 | 新增時間 | 新增時間 | 建議參考：新增時間 | 待確認 |
-| Agent | Agent | 代理 | Agent | Agent | 建議參考：Agent | 待確認 |
-| Agent Default | Agent 預設值 | 代理預設 | 代理預設 | Agent 預設值 | 暫不統一，待人工確認 | 待確認 |
-| Agent default | Agent 預設值 | 代理預設值 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
-| Agent profile cloned | Agent Profile 已複製 | （未收錄） | （未收錄） | Agent 設定檔已複製 | 暫不統一，待人工確認 | 待確認 |
-| Agent profile saved | Agent Profile 已儲存 | （未收錄） | （未收錄） | Agent 設定檔已儲存 | 暫不統一，待人工確認 | 待確認 |
 | Agent Profiles Skill | Agent Profiles 技能 | （未收錄） | （未收錄） | Agent Profiles Skill | 暫不統一，待人工確認 | 待確認 |
-| Agents | 代理程式 | Agents | Agent | 代理程式 | 建議參考：代理程式 | 待確認 |
 | AI Dictation | AI 聽寫 | AI 語音輸入 | （未收錄） | AI 聽寫 | 建議參考：AI 聽寫 | 待確認 |
-| Alera builds the interactive command from these agent-specific settings. | Alera 會依這些 Agent 專屬設定建立互動式指令。 | （未收錄） | （未收錄） | Alera 會依這些 Agent 專屬設定組合互動式命令。 | 暫不統一，待人工確認 | 待確認 |
-| Alera CLI Command | Alera CLI 指令 | Alera CLI 指令 | （未收錄） | Alera CLI 命令 | 建議參考：Alera CLI 指令 | 待確認 |
+| Alera builds the interactive command from these agent-specific settings. | Alera 會依這些 Agent 專屬設定建立互動式指令。 | （未收錄） | （未收錄） | Alera 會依這些 Agent 專屬設定組合互動式指令。 | 暫不統一，待人工確認 | 待確認 |
 | Alera CLI Skill | Alera CLI 技能 | Alera CLI Skill | （未收錄） | Alera CLI Skill | 建議參考：Alera CLI Skill | 待確認 |
 | Alera Orchestration Skill | Alera 協調技能 | Alera 協調 Skill | （未收錄） | Alera Orchestration Skill | 暫不統一，待人工確認 | 待確認 |
-| Alias and profile are required. | 別名與 Profile 為必填。 | 必須輸入別名及設定檔。 | （未收錄） | 別名與 Profile 為必填。 | 建議參考：別名與 Profile 為必填。 | 待確認 |
-| Alias and profile must be unique. | 別名與 Profile 不可重複。 | 別名及設定檔不可重複。 | （未收錄） | 別名與 Profile 不可重複。 | 建議參考：別名與 Profile 不可重複。 | 待確認 |
-| All Branches | 所有 Branch | （未收錄） | 所有分支 | 所有分支 | 建議參考：所有分支 | 待確認 |
+| Alias and profile are required. | 別名與 Profile 為必填。 | 必須輸入別名及 Profile。 | （未收錄） | 別名與 Profile 為必填。 | 建議參考：別名與 Profile 為必填。 | 待確認 |
+| Alias and profile must be unique. | 別名與 Profile 不可重複。 | 別名及 Profile 不可重複。 | （未收錄） | 別名與 Profile 不可重複。 | 建議參考：別名與 Profile 不可重複。 | 待確認 |
 | All changed files | 所有變更檔案 | 所有變更的檔案 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | All changes | 全部 | （未收錄） | 全部變更 | 全部 | 建議參考：全部 | 待確認 |
 | Allow Codex to search the web. | 允許 Codex 搜尋網頁。 | （未收錄） | （未收錄） | 允許 Codex 搜尋網路。 | 暫不統一，待人工確認 | 待確認 |
@@ -82,7 +77,6 @@
 | Bottom Left | 左下 | （未收錄） | （未收錄） | 左下角 | 暫不統一，待人工確認 | 待確認 |
 | Bottom Right | 右下 | （未收錄） | （未收錄） | 右下角 | 暫不統一，待人工確認 | 待確認 |
 | Branch "{branch}" was not fully merged. Force deletion removes the branch reference and cannot be undone. | 分支「{branch}」尚未完全合併。強制刪除會移除分支參照，且無法復原。 | （未收錄） | （未收錄） | 分支「{branch}」尚未完全合併。強制刪除會移除此分支，且無法復原。 | 暫不統一，待人工確認 | 待確認 |
-| Branch Name | Branch 名稱 | 分支名稱 | 分支名稱 | 分支名稱 | 建議參考：分支名稱 | 待確認 |
 | Bypass both approval prompts and sandbox isolation. | 同時略過核准提示與沙盒隔離。 | （未收錄） | （未收錄） | 同時略過核准提示與 Sandbox 隔離。 | 暫不統一，待人工確認 | 待確認 |
 | Cache Savings | 快取節省 | （未收錄） | （未收錄） | 快取節省金額 | 暫不統一，待人工確認 | 待確認 |
 | Cancel Active | 取消目前執行 | 取消執行中的作業 | （未收錄） | 取消目前執行 | 建議參考：取消目前執行 | 待確認 |
@@ -99,7 +93,7 @@
 | Checking... | 檢查中… | 檢查中… | 檢查中… | 檢查中... | 建議參考：檢查中… | 待確認 |
 | Checkout Commit | Checkout 此 Commit | （未收錄） | （未收錄） | 簽出此提交 | 暫不統一，待人工確認 | 待確認 |
 | Checkout Commit? | 要簽出此 Commit 嗎？ | （未收錄） | （未收錄） | 要簽出此提交嗎？ | 暫不統一，待人工確認 | 待確認 |
-| Checkout Remote Branch | Checkout 遠端 Branch | 簽出遠端分支 | （未收錄） | 簽出遠端分支 | 建議參考：簽出遠端分支 | 待確認 |
+| Checkout Remote Branch | Checkout 遠端分支 | 簽出遠端分支 | （未收錄） | 簽出遠端分支 | 建議參考：簽出遠端分支 | 待確認 |
 | Cherry pick was aborted because of conflicts. | Cherry-pick 因衝突而中止。 | （未收錄） | （未收錄） | 因發生衝突，已中止 Cherry pick。 | 暫不統一，待人工確認 | 待確認 |
 | Choose A Value | 選擇一個值 | 選擇值 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Choose what to do with active runs. | 選擇如何處理目前執行中的工作。 | 選擇如何處理執行中的作業。 | （未收錄） | 選擇如何處理目前執行中的工作。 | 建議參考：選擇如何處理目前執行中的工作。 | 待確認 |
@@ -117,10 +111,7 @@
 | Close Unsaved Editor? | 關閉未儲存的編輯器？ | （未收錄） | （未收錄） | 要關閉未儲存的編輯器嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Close Unsaved Editors? | 關閉未儲存的編輯器分頁？ | （未收錄） | （未收錄） | 要關閉未儲存的編輯器嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Codex Hooks | Codex 狀態 Hook | （未收錄） | （未收錄） | Codex Hooks | 暫不統一，待人工確認 | 待確認 |
-| Command | 指令 | （未收錄） | （未收錄） | 命令 | 暫不統一，待人工確認 | 待確認 |
-| Command Palette | 指令面板 | （未收錄） | 指令面板 | 命令面板 | 建議參考：指令面板 | 待確認 |
-| Command Preview | 指令預覽 | （未收錄） | （未收錄） | 命令預覽 | 暫不統一，待人工確認 | 待確認 |
-| Commands run from the new linked workspace. | 從新的 linked workspace 執行的指令。 | （未收錄） | （未收錄） | 在新建立的連結工作區中執行的命令。 | 暫不統一，待人工確認 | 待確認 |
+| Commands run from the new linked workspace. | 從新的 linked workspace 執行的指令。 | （未收錄） | （未收錄） | 在新建立的連結工作區中執行的指令。 | 暫不統一，待人工確認 | 待確認 |
 | Commit | Commit | 提交 | Commit | 提交 | 暫不統一，待人工確認 | 待確認 |
 | Commit &amp; Push | Commit 並 Push | （未收錄） | Commit 並 Push | 提交並推送 | 建議參考：Commit 並 Push | 待確認 |
 | Commit &amp; Sync | Commit 並同步 | （未收錄） | Commit 並同步 | 提交並同步 | 建議參考：Commit 並同步 | 待確認 |
@@ -146,32 +137,20 @@
 | Connected through your Alera account. Disable Remote Access to disconnect these devices. | 這些裝置透過你的 Alera 帳號連線；停用遠端存取即可中斷連線。 | （未收錄） | （未收錄） | 透過你的 Alera 帳號連線。停用「遠端存取」即可中斷這些裝置。 | 暫不統一，待人工確認 | 待確認 |
 | Context | Context | 上下文 | （未收錄） | Context | 建議參考：Context | 待確認 |
 | Continue Active | 繼續目前執行 | 讓執行中的作業繼續 | （未收錄） | 繼續目前執行 | 建議參考：繼續目前執行 | 待確認 |
-| Copy Branch Name | 複製 Branch 名稱 | （未收錄） | 複製分支名稱 | 複製 Branch 名稱 | 建議參考：複製 Branch 名稱 | 待確認 |
 | Copy Commit Hash | 複製 Commit Hash | （未收錄） | （未收錄） | 複製提交雜湊 | 暫不統一，待人工確認 | 待確認 |
 | Copy Commit Subject | 複製 Commit 主旨 | （未收錄） | （未收錄） | 複製提交主旨 | 暫不統一，待人工確認 | 待確認 |
-| Copy Tag Name | 複製 Tag 名稱 | （未收錄） | （未收錄） | 複製標籤名稱 | 暫不統一，待人工確認 | 待確認 |
 | Could not paste clipboard image. | 無法貼上剪貼簿圖片。 | （未收錄） | （未收錄） | 無法貼上剪貼簿中的圖片。 | 暫不統一，待人工確認 | 待確認 |
-| Create Branch | 建立 Branch | （未收錄） | （未收錄） | 建立分支 | 暫不統一，待人工確認 | 待確認 |
-| Create Branch Here | 在此建立 Branch | （未收錄） | 在此建立分支 | 在此建立分支 | 建議參考：在此建立分支 | 待確認 |
-| Create Branch Here… | 在此建立 Branch… | （未收錄） | （未收錄） | 在此建立分支… | 暫不統一，待人工確認 | 待確認 |
 | Create Local Branch | 新增本機分支 | （未收錄） | 新增本機分支 | 新增分支 | 建議參考：新增本機分支 | 待確認 |
 | Creates a new commit that reverts the changes in {commit} "{subject}". | 將建立新的 Commit，還原 {commit}「{subject}」造成的變更。 | （未收錄） | （未收錄） | 會建立一個新提交，還原 {commit}「{subject}」的變更。 | 暫不統一，待人工確認 | 待確認 |
 | Creating... | （未收錄） | （未收錄） | 建立中... | 正在建立… | 暫不統一，待人工確認 | 待確認 |
 | Credential Availability | 憑證可用狀態 | （未收錄） | （未收錄） | 憑證可用性 | 暫不統一，待人工確認 | 待確認 |
 | Credential Environment | 憑證環境 | 憑證環境變數 | （未收錄） | 憑證環境變數 | 建議參考：憑證環境變數 | 待確認 |
-| Current Branch | 目前 Branch | 目前分支 | 目前分支 | 目前 Branch | 暫不統一，待人工確認 | 待確認 |
-| Current branch | （未收錄） | 目前分支 | （未收錄） | 目前 Branch | 暫不統一，待人工確認 | 待確認 |
 | Cursor Hooks | Cursor 狀態 Hook | （未收錄） | （未收錄） | Cursor Hooks | 暫不統一，待人工確認 | 待確認 |
 | Cursor Opacity | 游標不透明度 | （未收錄） | （未收錄） | 游標透明度 | 暫不統一，待人工確認 | 待確認 |
 | Daily Activity | 每日活動 | （未收錄） | （未收錄） | 每日用量 | 暫不統一，待人工確認 | 待確認 |
 | Days without activity before a workspace moves to the Archived section. Set to 0 to keep workspaces listed. | 工作區連續未活動達指定天數後移至「已封存」區段。設為 0 可讓工作區持續顯示。 | （未收錄） | （未收錄） | 工作區多久未活動後移至「已封存」區段。設為 0 可讓工作區持續顯示。 | 暫不統一，待人工確認 | 待確認 |
-| Declare a profile to let a run dispatch work to it. | 建立 Profile，讓執行工作可以派送給它。 | （未收錄） | （未收錄） | 建立設定檔，讓執行工作可以派送給它。 | 暫不統一，待人工確認 | 待確認 |
 | Default terminal typography for new sessions. | 新工作階段的預設終端機字型設定。 | （未收錄） | （未收錄） | 新終端機工作階段的預設字型設定。 | 暫不統一，待人工確認 | 待確認 |
-| Delete Branch | 刪除 Branch | （未收錄） | 刪除分支 | 刪除分支 | 建議參考：刪除分支 | 待確認 |
 | Delete Branch? | 要刪除此分支嗎？ | （未收錄） | （未收錄） | 要刪除分支嗎？ | 暫不統一，待人工確認 | 待確認 |
-| Delete Remote Branch | 刪除遠端 Branch | （未收錄） | （未收錄） | 刪除遠端分支 | 暫不統一，待人工確認 | 待確認 |
-| Delete Tag? | 要刪除 Tag 嗎？ | （未收錄） | （未收錄） | 要刪除標籤嗎？ | 暫不統一，待人工確認 | 待確認 |
-| Delete the local tag "{tag}"? | 要刪除本機 Tag「{tag}」嗎？ | （未收錄） | （未收錄） | 要刪除本機標籤「{tag}」嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Delete {branch} on {remote}? | 要從 {remote} 刪除分支 {branch} 嗎？ | （未收錄） | （未收錄） | 要刪除 {remote} 上的 {branch} 嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Deleted | 已刪除 | 刪除 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Description | 說明 | 描述 | 說明 | 說明 | 建議參考：說明 | 待確認 |
@@ -276,11 +255,9 @@
 | Maximum Autopilot Continues | Autopilot 繼續次數上限 | （未收錄） | （未收錄） | Autopilot 自動繼續上限 | 暫不統一，待人工確認 | 待確認 |
 | Maximum Scheduled Runs (Optional) | 最大排程執行次數（選填） | 最多排程執行次數（選填） | （未收錄） | 最大排程執行次數（選填） | 建議參考：最大排程執行次數（選填） | 待確認 |
 | Merge Commit? | 要合併此 Commit 嗎？ | （未收錄） | （未收錄） | 要合併此提交嗎？ | 暫不統一，待人工確認 | 待確認 |
-| Merge Into Current Branch | 合併到目前 Branch | （未收錄） | 合併到目前分支 | 合併到目前分支 | 建議參考：合併到目前分支 | 待確認 |
-| Merge into Current Branch | 合併到目前 Branch | （未收錄） | （未收錄） | 合併到目前分支 | 暫不統一，待人工確認 | 待確認 |
 | Merge {branch} into {current}? | 要將 {branch} 合併至 {current} 嗎？ | （未收錄） | （未收錄） | 要將 {branch} 合併到 {current} 嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Merge {commit} into {branch}? | 要將 {commit} 合併至 {branch} 嗎？ | （未收錄） | （未收錄） | 要將 {commit} 合併到 {branch} 嗎？ | 暫不統一，待人工確認 | 待確認 |
-| Merged Branch Visibility | 已合併 Branch 顯示 | （未收錄） | 已合併分支的顯示方式 | 已合併分支顯示 | 暫不統一，待人工確認 | 待確認 |
+| Merged Branch Visibility | 已合併分支顯示 | （未收錄） | 已合併分支的顯示方式 | 已合併分支顯示 | 建議參考：已合併分支顯示 | 待確認 |
 | MiniMax API Host Variable | MiniMax API Host 環境變數 | MiniMax API 主機變數 | （未收錄） | MiniMax API Host 變數 | 暫不統一，待人工確認 | 待確認 |
 | MiniMax API Key Variable | MiniMax API Key 環境變數 | MiniMax API 金鑰變數 | （未收錄） | MiniMax API Key 變數 | 暫不統一，待人工確認 | 待確認 |
 | Misfire | 錯過排程 | 錯過排程時 | （未收錄） | 錯過排程 | 建議參考：錯過排程 | 待確認 |
@@ -301,7 +278,6 @@
 | Next Match | 下一個符合項目 | 下一個結果 | 下一個結果 | 下一個符合項目 | 暫不統一，待人工確認 | 待確認 |
 | Next match | 下一個符合項目 | 下一個符合項目 | （未收錄） | 下一個結果 | 建議參考：下一個符合項目 | 待確認 |
 | No active offers | 目前沒有有效邀請 | （未收錄） | （未收錄） | 沒有作用中的配對邀請 | 暫不統一，待人工確認 | 待確認 |
-| No agent profiles | 尚無 Agent Profile | （未收錄） | （未收錄） | 沒有 Agent 設定檔 | 暫不統一，待人工確認 | 待確認 |
 | No changes | （未收錄） | 沒有異動 | （未收錄） | 沒有變更 | 暫不統一，待人工確認 | 待確認 |
 | No commands match | 沒有符合的指令： | （未收錄） | （未收錄） | 沒有符合的指令 | 暫不統一，待人工確認 | 待確認 |
 | No commits yet | 尚無 Commit | （未收錄） | （未收錄） | 尚無提交 | 暫不統一，待人工確認 | 待確認 |
@@ -328,7 +304,7 @@
 | Optional expected name for the new device. | 新裝置的選用預期名稱。 | （未收錄） | （未收錄） | 新裝置的預期名稱（選填）。 | 暫不統一，待人工確認 | 待確認 |
 | Optional prompt guidance. | 選用的 Prompt 指引。 | （未收錄） | （未收錄） | 選用的提示詞指引。 | 暫不統一，待人工確認 | 待確認 |
 | Overlap | 重疊處理 | 執行重疊時 | （未收錄） | 重疊處理 | 建議參考：重疊處理 | 待確認 |
-| Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH. | 覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空會使用 PATH 中的預設指令。 | （未收錄） | （未收錄） | 覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設命令。 | 暫不統一，待人工確認 | 待確認 |
+| Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH. | 覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空會使用 PATH 中的預設指令。 | （未收錄） | （未收錄） | 覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設指令。 | 暫不統一，待人工確認 | 待確認 |
 | Override the global agent for this prompt. | 為此 Prompt 覆寫全域 Agent。 | （未收錄） | （未收錄） | 針對此提示詞覆寫全域 Agent。 | 暫不統一，待人工確認 | 待確認 |
 | Parallel | （未收錄） | 並行 | （未收錄） | 平行 | 暫不統一，待人工確認 | 待確認 |
 | Parent Workspace | 父工作區 | 上層工作區 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
@@ -353,13 +329,12 @@
 | Publish Branch | 發佈分支 | （未收錄） | 發佈分支 | 發布分支 | 建議參考：發佈分支 | 待確認 |
 | Pull | Pull | 拉取 | Pull | 拉取 | 暫不統一，待人工確認 | 待確認 |
 | Pull Branch | 拉取此分支 | （未收錄） | Pull 分支 | 拉取此分支 | 建議參考：拉取此分支 | 待確認 |
-| Pull into Current Branch | Pull 到目前 Branch | 拉取至目前分支 | （未收錄） | 拉取到目前分支 | 暫不統一，待人工確認 | 待確認 |
+| Pull into Current Branch | Pull 到目前分支 | 拉取至目前分支 | （未收錄） | 拉取到目前分支 | 暫不統一，待人工確認 | 待確認 |
 | Pull Requests | Pull Requests | Pull Request | Pull Requests | Pull Requests | 建議參考：Pull Requests | 待確認 |
 | Pull stopped with merge conflicts. Resolve them to finish the merge. | Pull 發生合併衝突，請解決衝突以完成合併。 | （未收錄） | （未收錄） | 拉取時發生合併衝突。請解決衝突以完成合併。 | 暫不統一，待人工確認 | 待確認 |
 | Push | Push | 推送 | Push | 推送 | 暫不統一，待人工確認 | 待確認 |
 | Push Branch | 推送此分支 | （未收錄） | Push 分支 | 推送此分支 | 建議參考：推送此分支 | 待確認 |
-| Push Tag | Push Tag | （未收錄） | （未收錄） | 推送標籤 | 暫不統一，待人工確認 | 待確認 |
-| Query the default Claude account separately from configured CCS profiles. | 將預設 Claude 帳號與已設定的 CCS Profile 分開查詢。 | （未收錄） | （未收錄） | 將預設 Claude 帳號與已設定的 CCS Profiles 分開查詢。 | 暫不統一，待人工確認 | 待確認 |
+| Push Tag | Push Tag | （未收錄） | （未收錄） | 推送 Tag | 暫不統一，待人工確認 | 待確認 |
 | Queue | 排入佇列 | 加入佇列 | （未收錄） | 排入佇列 | 建議參考：排入佇列 | 待確認 |
 | Queue Cap (Maximum 10) | 佇列上限（最多 10） | 佇列容量（最多 10） | （未收錄） | 佇列上限（最多 10） | 建議參考：佇列上限（最多 10） | 待確認 |
 | Queued | 已排入佇列 | 已排入佇列 | 排隊中 | 排隊中 | 暫不統一，待人工確認 | 待確認 |
@@ -368,25 +343,22 @@
 | Re-read the login shell PATH so tools installed since the runtime started resolve in new terminals. | 重新讀取 Login Shell 的 PATH，讓 Runtime 啟動後新安裝的工具可在新終端機中解析。 | （未收錄） | （未收錄） | 重新讀取 Login Shell 的 PATH，讓 Runtime 啟動後新安裝的工具可在新終端機中找到。 | 暫不統一，待人工確認 | 待確認 |
 | Realtime Model | Realtime 模型 | 即時模型 | （未收錄） | Realtime 模型 | 建議參考：Realtime 模型 | 待確認 |
 | Rebase | Rebase | 重定基底 | Rebase | Rebase | 建議參考：Rebase | 待確認 |
-| Rebase Current Branch Onto This Commit | 將目前 Branch Rebase 到此 Commit | （未收錄） | （未收錄） | 將目前分支 Rebase 到此提交 | 暫不統一，待人工確認 | 待確認 |
+| Rebase Current Branch Onto This Commit | 將目前分支 Rebase 到此 Commit | （未收錄） | （未收錄） | 將目前分支 Rebase 到此提交 | 暫不統一，待人工確認 | 待確認 |
 | Rebase was aborted because of conflicts. | Rebase 因衝突而中止。 | （未收錄） | （未收錄） | 因發生衝突，已中止 Rebase。 | 暫不統一，待人工確認 | 待確認 |
 | Rebase {branch} onto {commit} "{subject}". This rewrites the current branch history. | 要將 {branch} Rebase 到 {commit}「{subject}」。這會重寫目前分支的歷史紀錄。 | （未收錄） | （未收錄） | 會將 {branch} Rebase 到 {commit}「{subject}」。這會改寫目前分支的歷史。 | 暫不統一，待人工確認 | 待確認 |
 | Recent | （未收錄） | 最近使用 | 最近使用 | 最近活動 | 建議參考：最近使用 | 待確認 |
 | Refresh Commits | 重新整理 Commits | （未收錄） | 重新整理 Commits | 重新整理提交 | 建議參考：重新整理 Commits | 待確認 |
 | Refresh Worktrees | 重新整理工作樹 | （未收錄） | （未收錄） | 重新整理 Worktree | 暫不統一，待人工確認 | 待確認 |
 | Refreshing quotas | （未收錄） | （未收錄） | 正在重新整理額度 | 正在重新整理配額 | 暫不統一，待人工確認 | 待確認 |
-| Register the Alera command on PATH for terminals and agents. | 將 Alera 指令註冊到 PATH，供終端機與 Agent 使用。 | （未收錄） | （未收錄） | 將 Alera 命令註冊到 PATH，供終端機與 Agent 使用。 | 暫不統一，待人工確認 | 待確認 |
-| Register the CLI command and install agent instructions. | 註冊 CLI 指令並安裝 Agent 指示。 | （未收錄） | （未收錄） | 註冊 CLI 命令並安裝 Agent 操作指引。 | 暫不統一，待人工確認 | 待確認 |
+| Register the CLI command and install agent instructions. | 註冊 CLI 指令並安裝 Agent 指示。 | （未收錄） | （未收錄） | 註冊 CLI 指令並安裝 Agent 操作指引。 | 暫不統一，待人工確認 | 待確認 |
 | Remove Queued Message | 移除佇列訊息 | 移除排隊訊息 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Remove Token | 移除 Token | 移除權杖 | （未收錄） | 移除 Token | 建議參考：移除 Token | 待確認 |
 | Removes {commit} "{subject}" from the current branch. This cannot be undone. | 這會從目前分支移除 {commit}「{subject}」，且無法復原。 | （未收錄） | （未收錄） | 會從目前分支移除 {commit}「{subject}」。此操作無法復原。 | 暫不統一，待人工確認 | 待確認 |
-| Rename Branch... | 重新命名 Branch... | （未收錄） | （未收錄） | 重新命名分支... | 暫不統一，待人工確認 | 待確認 |
 | Replace in file | 在檔案中取代 | （未收錄） | （未收錄） | 取代檔案內全部符合項目 | 暫不統一，待人工確認 | 待確認 |
 | Replace match | 取代符合項目 | （未收錄） | （未收錄） | 取代此項目 | 暫不統一，待人工確認 | 待確認 |
 | Replace saved token | 替換已儲存的 Token | 取代已儲存的權杖 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Replace Token | 替換 Token | 取代權杖 | （未收錄） | 替換 Token | 建議參考：替換 Token | 待確認 |
 | Research models and design, manage, and validate quota-aware Agent Profiles. | 研究模型，並設計、管理及驗證具配額感知能力的 Agent Profiles。 | （未收錄） | （未收錄） | 研究模型，並設計、管理與驗證具配額感知能力的 Agent Profiles。 | 暫不統一，待人工確認 | 待確認 |
-| Reset Current Branch Here | 在此重設目前 Branch | （未收錄） | （未收錄） | 在此重設目前分支 | 暫不統一，待人工確認 | 待確認 |
 | Reset to Default | 重設為預設值 | （未收錄） | （未收錄） | 還原預設 | 暫不統一，待人工確認 | 待確認 |
 | Restore Defaults | 還原預設值 | （未收錄） | （未收錄） | 恢復預設值 | 暫不統一，待人工確認 | 待確認 |
 | Resume | 繼續執行 | 繼續 | 繼續 | 繼續執行 | 暫不統一，待人工確認 | 待確認 |
@@ -402,7 +374,7 @@
 | Review Mode | 審查模式 | （未收錄） | （未收錄） | 檢閱模式 | 暫不統一，待人工確認 | 待確認 |
 | Run Latest Once | 執行最新版本一次 | 只執行最新的一次 | （未收錄） | 執行最新版本一次 | 建議參考：執行最新版本一次 | 待確認 |
 | Run Precheck | 執行前置檢查 | 先執行預檢 | （未收錄） | 執行前置檢查 | 建議參考：執行前置檢查 | 待確認 |
-| Run quota commands locally or through the installed Alera runtime for this workspace. | 在本機或透過此工作區已安裝的 Alera 執行環境執行配額指令。 | （未收錄） | （未收錄） | 在本機或透過此工作區已安裝的 Alera Runtime 執行配額命令。 | 暫不統一，待人工確認 | 待確認 |
+| Run quota commands locally or through the installed Alera runtime for this workspace. | 在本機或透過此工作區已安裝的 Alera 執行環境執行配額指令。 | （未收錄） | （未收錄） | 在本機或透過此工作區已安裝的 Alera Runtime 執行配額指令。 | 暫不統一，待人工確認 | 待確認 |
 | Runtime | 執行環境 | Runtime | （未收錄） | 執行環境 | 建議參考：執行環境 | 待確認 |
 | Sandbox | 沙盒 | （未收錄） | （未收錄） | Sandbox | 暫不統一，待人工確認 | 待確認 |
 | Sandbox Devin exec-tool processes where supported. | 在支援的平台上，將 Devin exec-tool 程序置於沙盒中執行。 | （未收錄） | （未收錄） | 在支援的平台上將 Devin exec-tool 程序置於 Sandbox。 | 暫不統一，待人工確認 | 待確認 |
@@ -416,7 +388,6 @@
 | Seconds to keep the host alive after the app closes with no running sessions. | 應用程式關閉且沒有執行中工作階段後，Host 保持存活的秒數。 | （未收錄） | （未收錄） | 應用程式關閉且沒有執行中工作階段時，Host 繼續存活的秒數。 | 暫不統一，待人工確認 | 待確認 |
 | Select | 選擇 | 選取 | （未收錄） | 請選擇 | 暫不統一，待人工確認 | 待確認 |
 | Select a known agent persona or enter an exact name. | 選擇已知的 Agent Persona，或輸入精確名稱。 | （未收錄） | （未收錄） | 選擇已知的 Agent Persona，或輸入確切名稱。 | 暫不統一，待人工確認 | 待確認 |
-| Select Branch | 選擇 Branch | 選擇分支 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Select the eighth tab in the active pane. | 選取目前窗格中的第八個分頁。 | （未收錄） | （未收錄） | 選取目前窗格中的第 8 個分頁。 | 暫不統一，待人工確認 | 待確認 |
 | Select the fifth tab in the active pane. | 選取目前窗格中的第五個分頁。 | （未收錄） | （未收錄） | 選取目前窗格中的第 5 個分頁。 | 暫不統一，待人工確認 | 待確認 |
 | Select the first tab in the active pane. | 選取目前窗格中的第一個分頁。 | （未收錄） | （未收錄） | 選取目前窗格中的第 1 個分頁。 | 暫不統一，待人工確認 | 待確認 |
@@ -432,7 +403,7 @@
 | Set the left-to-right order of enabled providers in the status bar. | 設定狀態列中已啟用 Provider 由左到右的顯示順序。 | （未收錄） | （未收錄） | 設定已啟用 Provider 在狀態列由左至右的順序。 | 暫不統一，待人工確認 | 待確認 |
 | Settings unavailable | （未收錄） | 無法取得設定 | （未收錄） | 無法使用設定 | 暫不統一，待人工確認 | 待確認 |
 | Setup | 設定 | 前置作業 | （未收錄） | 設定 | 建議參考：設定 | 待確認 |
-| Setup Commands | Setup 指令 | 設定指令 | （未收錄） | 設定命令 | 暫不統一，待人工確認 | 待確認 |
+| Setup Commands | Setup 指令 | 設定指令 | （未收錄） | 設定指令 | 建議參考：設定指令 | 待確認 |
 | Show Dock Badge | 顯示 Dock 徽章 | （未收錄） | （未收錄） | 顯示 Dock／工作列徽章 | 暫不統一，待人工確認 | 待確認 |
 | Show draft, ready, running, failed, merged, and closed state beside each workspace. Alera batches GitHub workspaces into one refresh per repository. | 在各工作區旁顯示草稿、就緒、執行中、失敗、已合併與已關閉狀態。Alera 會依 Repository 批次重新整理 GitHub 工作區。 | （未收錄） | （未收錄） | 在每個工作區旁顯示草稿、就緒、執行中、失敗、已合併與已關閉狀態。Alera 會依 Repository 合併 GitHub 工作區的重新整理。 | 暫不統一，待人工確認 | 待確認 |
 | Show how many agents are waiting for review on the Dock, taskbar, or Ubuntu Dock. | 在 Dock、工作列或 Ubuntu Dock 顯示等待審查的 Agent 數量。 | （未收錄） | （未收錄） | 在 Dock、工作列或 Ubuntu Dock 顯示等待檢閱的 Agent 數量。 | 暫不統一，待人工確認 | 待確認 |
@@ -448,7 +419,6 @@
 | Slug | Slug | 代稱 | （未收錄） | Slug | 建議參考：Slug | 待確認 |
 | Soft | Soft | （未收錄） | Soft | Soft（保留所有變更） | 建議參考：Soft | 待確認 |
 | Sort Projects By | （未收錄） | 專案排序依據 | 專案排序依據 | 專案排序方式 | 建議參考：專案排序依據 | 待確認 |
-| Source Branch | 來源 Branch | 來源分支 | （未收錄） | 來源 Branch | 建議參考：來源 Branch | 待確認 |
 | Source Control | 原始碼控制 | 原始碼控制 | 原始碼控制 | 版本控制 | 建議參考：原始碼控制 | 待確認 |
 | Source Key To Local Id JSON | 來源 Key 到本機 ID 的 JSON | 來源鍵對應本機 ID 的 JSON | （未收錄） | 來源 Key 到本機 ID 的 JSON | 建議參考：來源 Key 到本機 ID 的 JSON | 待確認 |
 | Speech Processing | 語音處理 | 語音文字處理 | （未收錄） | 語音處理 | 建議參考：語音處理 | 待確認 |
@@ -461,12 +431,10 @@
 | Stop Recording | 停止錄製 | 停止錄音 | （未收錄） | 停止錄製 | 建議參考：停止錄製 | 待確認 |
 | Stopping… | 停止中… | 正在停止… | 停止中… | 正在停止… | 暫不統一，待人工確認 | 待確認 |
 | Subscription default | 訂閱預設值 | 訂閱預設 | （未收錄） | 訂閱預設值 | 建議參考：訂閱預設值 | 待確認 |
-| Switch to Branch | 切換到 Branch | （未收錄） | 切換到分支 | 切換到分支 | 建議參考：切換到分支 | 待確認 |
 | Switched to {branch} | 已切換至 {branch} | 已切換到 {branch} | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | System On-Device | 系統裝置端 | 系統裝置端辨識 | （未收錄） | 系統裝置端 | 建議參考：系統裝置端 | 待確認 |
 | Tab Size | Tab 寬度 | 縮排寬度 | （未收錄） | Tab 寬度 | 建議參考：Tab 寬度 | 待確認 |
 | Tag Name | Tag 名稱 | 標籤名稱 | （未收錄） | 標籤名稱 | 建議參考：標籤名稱 | 待確認 |
-| Tag name | Tag 名稱 | 標籤名稱 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Take Back | 取回 | 收回 | 收回 | 取回 | 暫不統一，待人工確認 | 待確認 |
 | Target | 目標 | 執行目標 | （未收錄） | 目標 | 建議參考：目標 | 待確認 |
 | Thanks for starring Alera | 感謝你為 Alera 加星 | （未收錄） | （未收錄） | 感謝你在 GitHub 為 Alera 加星 | 暫不統一，待人工確認 | 待確認 |
@@ -514,8 +482,45 @@
 | {count} queued | {count} 則排隊中 | {count} 則待傳送 | {count} 則排隊中 | {count} 則排隊中 | 建議參考：{count} 則排隊中 | 待確認 |
 | {provider} Quotas | （未收錄） | {provider} 額度 | （未收錄） | {provider} 配額 | 暫不統一，待人工確認 | 待確認 |
 
+## 詞彙語境例外
+
+| 詞彙 | 英文原文／比對樣式 | 保留理由 |
+| --- | --- | --- |
+| Agent | 符合樣式 `\bmanagement\s+agent\b` | Management Agent 是管理聊天功能的專名；此功能沿用既有譯名「管理代理」，不套用一般 Agent 詞彙。 |
+| Branch | Search Graph · author:, sha:, message:, branch:, tag: | branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。 |
+| Tag | Add tag: | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Add tag… | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | All Tag | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | All tags selected | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Apply Tags | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Automation Tags | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Confirm delete assigned tag globally | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Delete assigned tag globally (confirm) | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Deleting this shared tag affects all assigned Workspaces. Right-click to confirm. | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Manage Tags | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | New Classic tag / workspace section | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | New shared tag | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | New Tag | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | No tags match "{query}" | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | No tags yet | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Remove tag: | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tag Id | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tag IDs | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tag Ids (Comma-separated) | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tags &amp; sections | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tags of {workspace} | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Use comma-separated existing tag IDs. | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Workspace Tags | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Delete Tag | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Tag | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Tag Name | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Tag name is required | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Tags | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Search Graph · author:, sha:, message:, branch:, tag: | branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。 |
+| Profile | Start shells as login shells so profile files such as ~/.zprofile and ~/.profile are loaded. | 此處指 Shell 啟動設定檔與實際檔名，不是 Alera 的 Profile 項目；保留「設定檔」。 |
+
 ## 檢查規則
 
-檢查會阻擋已統一詞彙的譯文偏離、既有差異內容改變或新增差異。確認差異確實來自不同語境時，才在 `tool/quality/zh_tw_wording_exceptions.json` 加入逐項原因；修正或審核後以 `--update` 更新基準與本清單。
+檢查會掃描各版本所有含詞彙原文的繁中目錄，阻擋同義詞偏離、無理由的語境例外、既有差異內容改變或新增差異。確認差異確實來自不同語境時，才在 `tool/quality/zh_tw_wording_exceptions.json` 加入逐項原因；修正或審核後以 `--update` 更新基準與本清單。
 
 本次沒有執行 Flutter、Dart 或 Cargo 測試；此清單只反映靜態目錄比對結果。

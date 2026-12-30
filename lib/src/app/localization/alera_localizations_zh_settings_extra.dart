@@ -179,7 +179,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Update handoff complete. Alera will restart shortly.':
       '更新交接完成，Alera 即將重新啟動。',
   'Restart Alera to load any update installed by the command.':
-      '重新啟動 Alera 以載入由命令安裝的更新。',
+      '重新啟動 Alera 以載入由指令安裝的更新。',
   'Restarting Alera.': '正在重新啟動 Alera。',
   'No update index is published yet.': '尚未發布更新索引。',
   'Alera is up to date.': 'Alera 已是最新版本。',
@@ -188,7 +188,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'How this agent is launched for a dispatched task.':
       '設定此 Agent 接收到派送工作時的啟動方式。',
   'Adapter Type': 'Adapter 類型',
-  'Command Preview': '命令預覽',
+  'Command Preview': '指令預覽',
   'The host quotes these arguments for the actual platform shell.':
       'Host 會依實際平台 Shell 正確引用這些參數。',
   'Routing': '路由',
@@ -197,7 +197,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Prompt Delivery': '提示詞傳遞方式',
   'Launch Mode': '啟動模式',
   'Managed': '受管理',
-  'Command': '命令',
+  'Command': '指令',
   'Exact Model ID': '指定模型 ID',
   'Use a model ID that is not in the discovered list.': '使用不在已偵測清單中的模型 ID。',
   'Persona': 'Persona',
@@ -208,7 +208,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
       '使用不在已偵測清單中的 Persona 名稱。',
   'Managed Options': '受管理選項',
   'Alera builds the interactive command from these agent-specific settings.':
-      'Alera 會依這些 Agent 專屬設定組合互動式命令。',
+      'Alera 會依這些 Agent 專屬設定組合互動式指令。',
   'Leave empty to use the agent default.': '留空以使用 Agent 預設值。',
   'Reasoning Effort': '推理強度',
   'Plan Mode Reasoning Effort': 'Plan Mode 推理強度',
@@ -252,25 +252,25 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Ignore Additional Directories': '忽略額外目錄',
   'Do not load additional directories configured by fx.': '不要載入 fx 設定的額外目錄。',
   'Record Session': '記錄工作階段',
-  'Agent profiles unavailable': '無法取得 Agent 設定檔',
-  'No agent profiles': '沒有 Agent 設定檔',
-  'Declare a profile to let a run dispatch work to it.': '建立設定檔，讓執行工作可以派送給它。',
-  'Agent profile order could not be saved': '無法儲存 Agent 設定檔順序',
+  'Agent profiles unavailable': '無法取得 Agent Profiles',
+  'No agent profiles': '沒有 Agent Profiles',
+  'Declare a profile to let a run dispatch work to it.': '建立 Profile，讓執行工作可以派送給它。',
+  'Agent profile order could not be saved': '無法儲存 Agent Profile 順序',
   'Confirm Reduced Protections': '確認降低保護',
-  'Agent profile saved': 'Agent 設定檔已儲存',
-  'Test Agent Profile': '測試 Agent 設定檔',
+  'Agent profile saved': 'Agent Profile 已儲存',
+  'Test Agent Profile': '測試 Agent Profile',
   'The profile command runs here. It does not receive a dispatched task.':
-      '設定檔命令會在這裡執行，但不會收到派送工作。',
-  'Default agent profile updated': '預設 Agent 設定檔已更新',
-  'Agent profile cloned': 'Agent 設定檔已複製',
+      'Profile 指令會在這裡執行，但不會收到派送工作。',
+  'Default agent profile updated': '預設 Agent Profile 已更新',
+  'Agent profile cloned': 'Agent Profile 已複製',
 
   // Agent integration settings.
   'Alera CLI And Skills': 'Alera CLI 與 Skills',
   'Register the CLI command and install agent instructions.':
-      '註冊 CLI 命令並安裝 Agent 操作指引。',
-  'Alera CLI Command': 'Alera CLI 命令',
+      '註冊 CLI 指令並安裝 Agent 操作指引。',
+  'Alera CLI Command': 'Alera CLI 指令',
   'Register the Alera command on PATH for terminals and agents.':
-      '將 Alera 命令註冊到 PATH，供終端機與 Agent 使用。',
+      '將 Alera 指令註冊到 PATH，供終端機與 Agent 使用。',
   'All Alera Skills': '所有 Alera Skills',
   'Install or update CLI and orchestration skills. Reapplies selected status hooks.':
       '安裝或更新 CLI 與 Orchestration Skills，並重新套用已選擇的狀態 Hooks。',
@@ -287,7 +287,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
       '研究模型，並設計、管理與驗證具配額感知能力的 Agent Profiles。',
   'Agent Executables': 'Agent 執行檔',
   'Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.':
-      '覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設命令。',
+      '覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設指令。',
   'Git Bash Executable': 'Git Bash 執行檔',
   'Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows.':
       'Windows Terminal 無法使用時所使用的 git-bash.exe 完整路徑。留空會自動偵測 Git for Windows。',
@@ -344,12 +344,12 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
       '選擇作用中工作區 Host 要顯示哪些用量來源。',
   'Active Quota Host': '作用中的配額 Host',
   'Run quota commands locally or through the installed Alera runtime for this workspace.':
-      '在本機或透過此工作區已安裝的 Alera Runtime 執行配額命令。',
+      '在本機或透過此工作區已安裝的 Alera Runtime 執行配額指令。',
   'Quota Display Order': '配額顯示順序',
   'Set the left-to-right order of enabled providers in the status bar.':
       '設定已啟用 Provider 在狀態列由左至右的順序。',
   'Configure the default Claude account and every CCS profile together.':
-      '一起設定預設 Claude 帳號與所有 CCS 設定檔。',
+      '一起設定預設 Claude 帳號與所有 CCS Profile。',
   'Claude Code Quotas': 'Claude Code 配額',
   'Claude Default Quotas': 'Claude 預設帳號配額',
   'Query the default Claude account separately from configured CCS profiles.':
@@ -388,7 +388,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Remove Account': '移除帳號',
   'work or an absolute directory': '工作目錄或絕對路徑',
   'Configure the default Claude account, CCS profiles, and independent account directories.':
-      '設定預設 Claude 帳號、CCS 設定檔與獨立帳號目錄。',
+      '設定預設 Claude 帳號、CCS Profiles 與獨立帳號目錄。',
   'Add a CCS instance name or an absolute CLAUDE_CONFIG_DIR. Switch accounts from the quota card.':
       '新增 CCS 實例名稱或絕對 CLAUDE_CONFIG_DIR 路徑，並從配額卡片切換帳號。',
   'Add signed-in CODEX_HOME directories. Choose the active account from its quota card.':
@@ -408,9 +408,9 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Show in Usage': '顯示於 Usage',
 
   // AI Assist.
-  'Custom Command': '自訂命令',
+  'Custom Command': '自訂指令',
   'Enter a command before selecting this agent. Use {prompt} to pass the prompt as an argument; otherwise Alera sends it on stdin.':
-      '選擇此 Agent 前先輸入命令。使用 {prompt} 將提示詞當作參數傳入；否則 Alera 會透過 stdin 傳送。',
+      '選擇此 Agent 前先輸入指令。使用 {prompt} 將提示詞當作參數傳入；否則 Alera 會透過 stdin 傳送。',
   'Local agent CLIs run short background jobs from source control and workspace context.':
       '本機 Agent CLI 會利用版本控制與工作區 Context 執行短時間背景工作。',
   'Enable AI Assist': '啟用 AI Assist',
@@ -422,7 +422,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Use {prompt} to pass the prompt as an argument; otherwise Alera sends it on stdin.':
       '使用 {prompt} 將提示詞當作參數傳入；否則 Alera 會透過 stdin 傳送。',
   'Used by prompts that override the global agent with custom command.':
-      '供以自訂命令覆寫全域 Agent 的提示詞使用。',
+      '供以自訂指令覆寫全域 Agent 的提示詞使用。',
   'Configure the agent, model, reasoning and instructions for this prompt.':
       '設定此提示詞使用的 Agent、模型、推理與指示。',
   'Instructions': '指示',
@@ -495,8 +495,8 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Copy Rules': '複製規則',
   'Files copied from the main worktree. Gitignored matches from .worktreeinclude are copied too.':
       '從主要 Worktree 複製檔案；`.worktreeinclude` 中符合但被 Gitignore 的檔案也會複製。',
-  'Setup Commands': '設定命令',
-  'Commands run from the new linked workspace.': '在新建立的連結工作區中執行的命令。',
+  'Setup Commands': '設定指令',
+  'Commands run from the new linked workspace.': '在新建立的連結工作區中執行的指令。',
   'No projects': '沒有專案',
   'Add a project before configuring workspace setup.': '請先新增專案，再設定工作區初始化。',
 

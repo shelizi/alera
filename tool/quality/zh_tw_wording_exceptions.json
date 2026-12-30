@@ -4,5 +4,67 @@
       "source": "Review",
       "reason": "此原文跨越檢視頁面、變更審查和確認操作；不同畫面的動作不完全相同，先保留現有譯法，待各處能用更具體的英文原文區分後再統一。"
     }
+  ],
+  "term_exceptions": [
+    {
+      "term": "Agent",
+      "source_pattern": "\\bmanagement\\s+agent\\b",
+      "reason": "Management Agent 是管理聊天功能的專名；此功能沿用既有譯名「管理代理」，不套用一般 Agent 詞彙。"
+    },
+    {
+      "term": "Branch",
+      "source": "Search Graph · author:, sha:, message:, branch:, tag:",
+      "reason": "branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。"
+    },
+    {
+      "term": "Tag",
+      "sources": [
+        "Add tag:",
+        "Add tag…",
+        "All Tag",
+        "All tags selected",
+        "Apply Tags",
+        "Automation Tags",
+        "Confirm delete assigned tag globally",
+        "Delete assigned tag globally (confirm)",
+        "Deleting this shared tag affects all assigned Workspaces. Right-click to confirm.",
+        "Manage Tags",
+        "New Classic tag / workspace section",
+        "New shared tag",
+        "New Tag",
+        "No tags match \"{query}\"",
+        "No tags yet",
+        "Remove tag:",
+        "Tag Id",
+        "Tag IDs",
+        "Tag Ids (Comma-separated)",
+        "Tags & sections",
+        "Tags of {workspace}",
+        "Use comma-separated existing tag IDs.",
+        "Workspace Tags"
+      ],
+      "reason": "這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。"
+    },
+    {
+      "term": "Tag",
+      "sources": [
+        "Delete Tag",
+        "Tag",
+        "Tag Name",
+        "Tag name is required",
+        "Tags"
+      ],
+      "reason": "相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。"
+    },
+    {
+      "term": "Tag",
+      "source": "Search Graph · author:, sha:, message:, branch:, tag:",
+      "reason": "branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。"
+    },
+    {
+      "term": "Profile",
+      "source": "Start shells as login shells so profile files such as ~/.zprofile and ~/.profile are loaded.",
+      "reason": "此處指 Shell 啟動設定檔與實際檔名，不是 Alera 的 Profile 項目；保留「設定檔」。"
+    }
   ]
 }

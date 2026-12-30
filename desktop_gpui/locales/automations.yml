@@ -22,12 +22,12 @@ _version: 2
   ja: "Agent の会話 ID"
 "Agent Profile":
   en: "Agent Profile"
-  zh-TW: "Agent 設定檔"
+  zh-TW: "Agent Profile"
   zh-CN: "Agent 配置文件"
   ja: "Agent プロファイル"
 "All Profile":
   en: "All Profile"
-  zh-TW: "所有設定檔"
+  zh-TW: "所有 Profile"
   zh-CN: "所有配置文件"
   ja: "すべてのプロファイル"
 "All Project":
@@ -47,7 +47,7 @@ _version: 2
   ja: "すべてのタグ"
 "Allow a managed agent using this profile to activate or edit an active definition.":
   en: "Allow a managed agent using this profile to activate or edit an active definition."
-  zh-TW: "允許使用此設定檔的受管理 Agent 啟用或編輯作用中的自動化定義。"
+  zh-TW: "允許使用此 Profile 的受管理 Agent 啟用或編輯作用中的自動化定義。"
   zh-CN: "允许使用此配置文件的受管理 Agent 启用或编辑作用中的自动化定义。"
   ja: "このプロファイルを使う管理対象 Agent に、有効な定義の有効化と編集を許可します。"
 "Approve Exact Revision":
@@ -187,7 +187,7 @@ _version: 2
   ja: "実行中のジョブの扱いを選択してください。"
 "Choose whether this profile may administer active definitions and whether it may execute them.":
   en: "Choose whether this profile may administer active definitions and whether it may execute them."
-  zh-TW: "選擇此設定檔是否可管理作用中的自動化定義，以及是否可執行它們。"
+  zh-TW: "選擇此 Profile 是否可管理作用中的自動化定義，以及是否可執行它們。"
   zh-CN: "选择此配置文件是否可管理作用中的自动化定义，以及是否可执行它们。"
   ja: "このプロファイルが有効な定義を管理できるか、また実行できるかを選択します。"
 "Circuit Failure Threshold":
@@ -452,7 +452,7 @@ _version: 2
   ja: "1 回のみ"
 "Opt this profile into scheduled and manual automation execution.":
   en: "Opt this profile into scheduled and manual automation execution."
-  zh-TW: "允許此設定檔執行排程與手動自動化。"
+  zh-TW: "允許此 Profile 執行排程與手動自動化。"
   zh-CN: "允许此配置文件执行计划与手动自动化。"
   ja: "このプロファイルでスケジュール実行と手動実行を許可します。"
 "Overlap":
@@ -507,7 +507,7 @@ _version: 2
   ja: "保持"
 "Profile":
   en: "Profile"
-  zh-TW: "設定檔"
+  zh-TW: "Profile"
   zh-CN: "配置文件"
   ja: "プロファイル"
 "Project":
@@ -722,7 +722,7 @@ _version: 2
   ja: "Slug"
 "Source Branch":
   en: "Source Branch"
-  zh-TW: "來源 Branch"
+  zh-TW: "來源分支"
   zh-CN: "来源 Branch"
   ja: "ソース Branch"
 "Source Key To Local Id JSON":

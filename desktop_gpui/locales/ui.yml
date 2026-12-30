@@ -47,12 +47,12 @@ _version: 2
   ja: "Agent 履歴の同期"
 "Agent hooks, notifications and Alera skills.":
   en: "Agent hooks, notifications and Alera skills."
-  zh-TW: "代理程式 Hook、通知與 Alera 技能。"
+  zh-TW: "Agent Hook、通知與 Alera 技能。"
   zh-CN: "代理 Hook、通知与 Alera 技能。"
   ja: "Agent の Hook、通知、Alera Skills。"
 "Agent Profiles":
   en: "Agent Profiles"
-  zh-TW: "代理程式設定檔"
+  zh-TW: "Agent Profiles"
   zh-CN: "代理配置文件"
   ja: "Agent プロファイル"
 "Agent Profiles Skill":
@@ -82,7 +82,7 @@ _version: 2
   ja: "Agent 作業レポート"
 "Agents":
   en: "Agents"
-  zh-TW: "代理程式"
+  zh-TW: "Agents"
   zh-CN: "代理"
   ja: "Agent"
 "AI Assist":
@@ -172,7 +172,7 @@ _version: 2
   ja: "プロジェクトの登録を解除し、そのワークスペースのメタデータを削除する前に確認します。"
 "Ask for confirmation before closing tabs with running processes or active agents.":
   en: "Ask for confirmation before closing tabs with running processes or active agents."
-  zh-TW: "關閉仍有執行中程序或作用中代理程式的分頁前先要求確認。"
+  zh-TW: "關閉仍有執行中程序或作用中 Agents 的分頁前先要求確認。"
   zh-CN: "关闭仍有运行中程序或作用中代理的标签页前先要求确认。"
   ja: "実行中のプロセスやアクティブな Agent があるタブを閉じる前に確認します。"
 "Audit Retention":
@@ -327,7 +327,7 @@ _version: 2
   ja: "Claude Code Hooks"
 "Claude Profiles":
   en: "Claude Profiles"
-  zh-TW: "Claude 設定檔"
+  zh-TW: "Claude Profiles"
   zh-CN: "Claude 配置文件"
   ja: "Claude プロファイル"
 "CLI And Skills":
@@ -352,7 +352,7 @@ _version: 2
   ja: "色の上書き"
 "Command":
   en: "Command"
-  zh-TW: "命令"
+  zh-TW: "指令"
   zh-CN: "命令"
   ja: "コマンド"
 "Commit Messages":
@@ -382,7 +382,7 @@ _version: 2
   ja: "このプロンプトで使う Agent、モデル、推論、指示を設定します。"
 "Configure the default Claude account, CCS profiles, and independent account directories.":
   en: "Configure the default Claude account, CCS profiles, and independent account directories."
-  zh-TW: "設定預設 Claude 帳號、CCS 設定檔與獨立帳號目錄。"
+  zh-TW: "設定預設 Claude 帳號、CCS Profiles 與獨立帳號目錄。"
   zh-CN: "设置默认 Claude 账号、CCS 配置文件及独立账号目录。"
   ja: "既定の Claude アカウント、CCS プロファイル、独立したアカウントディレクトリを設定します。"
 "Configure the shared endpoint and model; review saved credential status. Remote audio consent is separate.":
@@ -607,7 +607,7 @@ _version: 2
   ja: "追加の Skills"
 "Find command bindings.":
   en: "Find command bindings."
-  zh-TW: "尋找命令的快捷鍵綁定。"
+  zh-TW: "尋找指令的快捷鍵綁定。"
   zh-CN: "查找命令的快捷键绑定。"
   ja: "コマンドのキー割り当てを検索します。"
 "Follow the system language or choose a language for Alera.":
@@ -692,7 +692,7 @@ _version: 2
   ja: "ターミナルグリッドの左右の余白です。"
 "Host Agent Profiles":
   en: "Host Agent Profiles"
-  zh-TW: "Host Agent 設定檔"
+  zh-TW: "Host Agent Profiles"
   zh-CN: "Host Agent 配置文件"
   ja: "Host Agent プロファイル"
 "Host Scrollback Size":
@@ -877,7 +877,7 @@ _version: 2
   ja: "読み込み中..."
 "Local agent assistance for commits, pull requests, diffs, workspace identity, and speech.":
   en: "Local agent assistance for commits, pull requests, diffs, workspace identity, and speech."
-  zh-TW: "用於 Commit、Pull Request、差異、工作區識別與語音的本機代理程式輔助。"
+  zh-TW: "用於 Commit、Pull Request、差異、工作區識別與語音的本機 Agent 輔助。"
   zh-CN: "用于 Commit、Pull Request、差异、工作区标识与语音的本地代理辅助。"
   ja: "Commit、Pull Request、Diff、ワークスペース識別子、音声のためのローカル Agent 支援。"
 "Local agent CLIs run short background jobs from source control and workspace context.":
@@ -1202,7 +1202,7 @@ _version: 2
   ja: "プロバイダーの使用枠"
 "Provider usage, Claude profiles and credential environment.":
   en: "Provider usage, Claude profiles and credential environment."
-  zh-TW: "供應商用量、Claude 設定檔與憑證環境。"
+  zh-TW: "供應商用量、Claude Profiles 與憑證環境。"
   zh-CN: "供应商用量、Claude 配置文件与凭据环境。"
   ja: "プロバイダーの使用量、Claude プロファイル、認証情報の環境変数。"
 "Providers":
@@ -1272,7 +1272,7 @@ _version: 2
   ja: "新規 Managed Codex と Claude セッションに alera-workbench を登録します。既存セッションは再起動が必要です。他の Agent は未対応です。"
 "Register the CLI command and install agent instructions.":
   en: "Register the CLI command and install agent instructions."
-  zh-TW: "註冊 CLI 命令並安裝 Agent 操作指引。"
+  zh-TW: "註冊 CLI 指令並安裝 Agent 操作指引。"
   zh-CN: "注册 CLI 命令并安装 Agent 操作指引。"
   ja: "CLI コマンドを登録し、Agent 向けの手引きをインストールします。"
 "Reload":

@@ -1,7 +1,17 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from zh_tw_wording import _baseline_issues
+from zh_tw_wording import (
+    _baseline_issues,
+    _validate_term_exceptions,
+    _validate_vocabulary,
+)
 from zh_tw_wording_catalogs import (
+    CatalogError,
+    _gpui_translations,
     _yaml_scalar,
     extract_dart_string_arrays,
     find_mismatches,
@@ -86,6 +96,108 @@ const strings = <String, List<String>>{
                 "Changed surface translations for 'Changed'",
             ],
         )
+
+    def test_vocabulary_rejects_unapproved_synonym_drift(self):
+        catalogs = {
+            "classic": {"Agent": "Agent"},
+            "mobile": {"Agent": "代理"},
+            "web": {},
+            "gpui": {},
+        }
+        vocabulary = {
+            "Agent": {
+                "source_pattern": r"\bagents?\b",
+                "canonical": "Agent",
+                "alternate_pattern": "代理",
+                "reason": "Use the canonical Agent term.",
+            }
+        }
+
+        issues = _validate_vocabulary(catalogs, vocabulary, [])
+
+        self.assertEqual(len(issues), 1)
+        self.assertIn("手機", issues[0])
+        self.assertIn("代理", issues[0])
+
+    def test_vocabulary_allows_reasoned_context_exception(self):
+        catalogs = {
+            "classic": {"Management Agent": "管理代理"},
+            "mobile": {},
+            "web": {},
+            "gpui": {},
+        }
+        vocabulary = {
+            "Agent": {
+                "source_pattern": r"\bagents?\b",
+                "canonical": "Agent",
+                "alternate_pattern": "代理",
+                "reason": "Use the canonical Agent term.",
+            }
+        }
+        exceptions = [
+            {
+                "term": "Agent",
+                "source_pattern": r"\bmanagement\s+agent\b",
+                "reason": "Preserve the localized feature name.",
+            }
+        ]
+
+        self.assertEqual(_validate_vocabulary(catalogs, vocabulary, exceptions), [])
+        self.assertEqual(_validate_term_exceptions(catalogs, vocabulary, exceptions), [])
+
+    def test_branch_rule_covers_singular_words_without_matching_placeholders(self):
+        vocabulary = {
+            "Branch": {
+                "source_pattern": r"\bbranch(?:es)?\b",
+                "canonical": "分支",
+                "alternate_pattern": r"(?<!\{)\bbranch(?:es)?\b(?!\})",
+                "reason": "Use the canonical branch term.",
+            }
+        }
+        catalogs = {
+            "classic": {
+                "Current Branch": "目前 Branch",
+                "Current branch is {branch}": "目前 {branch}",
+                "All branches {branches}": "所有分支 {branches}",
+            },
+            "mobile": {},
+            "web": {},
+            "gpui": {},
+        }
+
+        issues = _validate_vocabulary(catalogs, vocabulary, [])
+
+        self.assertEqual(len(issues), 1)
+        self.assertIn("Current Branch", issues[0])
+
+    def test_gpui_overrides_must_match_the_generated_settings_catalog(self):
+        source = "Find command bindings."
+        translation = "尋找指令的快捷鍵綁定。"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "ui.yml").write_text(
+                f'"{source}":\n  en: "{source}"\n  zh-TW: "{translation}"\n',
+                encoding="utf-8",
+            )
+            overrides_path = root / "settings_overrides.json"
+            locale_root_patch = patch("zh_tw_wording_catalogs.GPUI_LOCALE_ROOT", root)
+            overrides_path_patch = patch(
+                "zh_tw_wording_catalogs.GPUI_SETTINGS_OVERRIDES", overrides_path
+            )
+            with locale_root_patch, overrides_path_patch:
+                overrides_path.write_text(
+                    json.dumps({source: {"zh-TW": translation}}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                self.assertEqual(_gpui_translations()[source], translation)
+
+                outdated = json.dumps(
+                    {source: {"zh-TW": "尋找命令的快捷鍵綁定。"}},
+                    ensure_ascii=False,
+                )
+                overrides_path.write_text(outdated, encoding="utf-8")
+                with self.assertRaises(CatalogError):
+                    _gpui_translations()
 
 
 if __name__ == "__main__":
