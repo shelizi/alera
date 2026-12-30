@@ -353,14 +353,32 @@ impl ServerActor {
             .as_deref()
             .filter(|_| self.can_reach(item))
             .and_then(|session| self.agent_presence.get(session));
-        // An app knows only these states, and its work is not done.
-        let goes_on = |state| state == AgentPresenceState::Done && item.background_until.is_some();
-        seen.map_or(Value::Null, |seen| {
-            let state = match goes_on(seen.state) {
-                true => AgentPresenceState::Working,
-                false => seen.state,
-            };
-            json!({"state":state.as_str(),"since":seen.state_started_at})
-        })
+        // An app knows only these states, and its work is not done while the
+        // assignment is still running (including right after a message is delivered
+        // or while background work continues).
+        let goes_on = |state| {
+            state == AgentPresenceState::Done
+                && (item.background_until.is_some() || item.state == BotAssignmentState::Running)
+        };
+        match seen {
+            Some(seen) => {
+                let ongoing = goes_on(seen.state);
+                let state = if ongoing {
+                    AgentPresenceState::Working
+                } else {
+                    seen.state
+                };
+                let since = if ongoing && item.background_until.is_none() {
+                    item.updated_at
+                } else {
+                    seen.state_started_at
+                };
+                json!({"state":state.as_str(),"since":since})
+            }
+            None if item.state == BotAssignmentState::Running => {
+                json!({"state":AgentPresenceState::Working.as_str(),"since":item.updated_at})
+            }
+            None => Value::Null,
+        }
     }
 }

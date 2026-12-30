@@ -4978,5 +4978,10 @@
     "失敗：{reason}",
     "失败：{reason}",
     "失敗：{reason}"
+  ],
+  "Other Running Agents": [
+    "其他執行中的 Agent",
+    "其他运行中的 Agent",
+    "他に実行中の Agent"
   ]
 }

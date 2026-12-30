@@ -1102,6 +1102,65 @@ impl ServerActor {
         ) {
             self.persist_management_task_observation(update).await;
         }
+        if status == "delivered" && persisted["action"]["kind"].as_str() == Some("agentMessage") {
+            self.follow_delivered_agent_message(
+                generation,
+                session_id,
+                session_instance_id,
+                &persisted,
+            )
+            .await;
+        }
+    }
+
+    /// Follows an unfollowed Agent immediately once a Bot message is delivered,
+    /// so it appears in progress without waiting for the turn to end.
+    async fn follow_delivered_agent_message(
+        &self,
+        generation: &str,
+        session_id: &str,
+        session_instance_id: u64,
+        receipt: &Value,
+    ) {
+        let Ok(bot) = self.calling_bot(generation).await else {
+            return;
+        };
+        let Ok(Some(chat)) = self.management_agent.mcp_session_owner(generation) else {
+            return;
+        };
+        let Some((workspace_id, tab_id)) = self
+            .sessions
+            .get(session_id)
+            .filter(|session| session.running() && session.instance_id() == session_instance_id)
+            .map(|session| (session.workspace_id.clone(), session.tab_id.clone()))
+        else {
+            return;
+        };
+        if !matches!(self.bot_worker(session_id).await, Ok(None)) {
+            return;
+        }
+        let waits = matches!(
+            self.agent_presence.get(session_id).map(|seen| seen.state),
+            Some(
+                crate::terminal_host::orchestration::agent_presence::AgentPresenceState::Waiting
+                    | crate::terminal_host::orchestration::agent_presence::AgentPresenceState::Blocked
+            )
+        );
+        let forced = (!waits).then_some(alera_core::runtime::FollowedActivity::Working);
+        let title = receipt["action"]["title"].as_str().map(str::to_owned);
+        if let Err(error) = self
+            .follow_terminal_with_activity(
+                (bot, chat),
+                &workspace_id,
+                &tab_id,
+                session_id,
+                title,
+                forced,
+            )
+            .await
+        {
+            tracing::debug!("delivered agent message was not followed: {error}");
+        }
     }
 
     async fn persist_management_task_observation(

@@ -69,6 +69,19 @@ fn agents_step(
                     names("login") == ["Fix the login"],
                     "an Agent is not found by its name",
                 );
+                let other_running = panel
+                    .other_running_agents()
+                    .into_iter()
+                    .map(|agent| agent.tab_id)
+                    .collect::<Vec<_>>();
+                check(
+                    other_running == ["a"],
+                    "other running agents include idle or already-included agents",
+                );
+                check(
+                    panel.working_summary(&[]).is_empty(),
+                    "working summary counts agents outside the chat",
+                );
                 panel.show_room_panel(RoomPanel::Messages, cx);
                 let draft = panel.room_draft().unwrap().clone();
                 draft.update(cx, |draft, cx| { draft.set_query("@", cx); window.focus(&draft.focus_handle(cx), cx); });

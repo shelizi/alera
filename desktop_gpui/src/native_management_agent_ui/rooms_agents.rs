@@ -52,9 +52,10 @@ impl NativeManagementPanel {
         };
         let agents = &self.rooms.agents;
         let recent = agents.asked.is_some_and(|at| at.elapsed() < INTERVAL);
+        let shown = self.mode == Mode::Chat && self.room_window_visible();
         if agents.asking
             || recent
-            || self.room_panel() != RoomPanel::Agents && naming().is_none()
+            || !shown && self.room_panel() != RoomPanel::Agents && naming().is_none()
         {
             return;
         }
@@ -183,7 +184,7 @@ impl NativeManagementPanel {
         for (label, agents) in [("Not in the Chat", outside), ("In the Chat", inside)] {
             if !agents.is_empty() {
                 let label = div().pt_2().font_weight(gpui::FontWeight::MEDIUM).child(self.t(label));
-                let rows = agents.into_iter().map(|agent| self.room_agent_row(agent, cx));
+                let rows = agents.into_iter().map(|agent| self.room_agent_row(agent, "room-agent", cx));
                 list = list.child(label).children(rows.collect::<Vec<_>>());
             }
         }
@@ -197,7 +198,35 @@ impl NativeManagementPanel {
         shell.children(problem).child(list).into_any_element()
     }
 
-    fn room_agent_row(&self, agent: &RoomAgent, cx: &mut Context<Self>) -> gpui::Div {
+    /// Running Agents that are not in the chat yet for the current filter.
+    pub(super) fn other_running_agents(&self) -> Vec<RoomAgent> {
+        if !self.room_can("followAgents") {
+            return Vec::new();
+        }
+        let project = self.rooms.open.as_deref().filter(|open| !open.is_empty());
+        let worktree = self.rooms.worktree.as_deref();
+        self.rooms
+            .agents
+            .items
+            .iter()
+            .flatten()
+            .filter(|agent| {
+                !agent.in_chat()
+                    && !agent.closed
+                    && matches!(agent.state, WorkerActivity::Working | WorkerActivity::Waiting)
+                    && project.is_none_or(|project| agent.project_id == project)
+                    && worktree.is_none_or(|worktree| agent.workspace_id == worktree)
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub(super) fn room_agent_row(
+        &self,
+        agent: &RoomAgent,
+        id_prefix: &str,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let muted = || div().min_w_0().truncate().text_xs().text_color(rgb(MUTED));
         let busy = match agent.state {
             WorkerActivity::Working => Some(false),
@@ -220,7 +249,7 @@ impl NativeManagementPanel {
         let place = [agent.agent.clone(), agent.place()].into_iter();
         let place = place.filter(|part| !part.is_empty()).collect::<Vec<_>>();
         let button = agent.change().map(|(label, ..)| {
-            let id = gpui::SharedString::from(format!("room-agent-{}", agent.tab_id));
+            let id = gpui::SharedString::from(format!("{id_prefix}-{}", agent.tab_id));
             let free = !self.rooms.agents.changing.contains(&agent.tab_id);
             let agent = agent.clone();
             action(id, self.t(label), free)

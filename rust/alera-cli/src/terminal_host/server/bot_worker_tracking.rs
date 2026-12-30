@@ -199,8 +199,7 @@ impl ServerActor {
         let asked = asked.filter(|asked| !is_background_notice(asked));
         if status.state == AgentPresenceState::Working {
             // A subagent may still say something after its Agent has ended.
-            let begins = status.began || status.prompt.is_some() || asked.is_none();
-            if status.beside || !begins {
+            if status.beside {
                 return Ok(());
             }
             if remark {
@@ -216,6 +215,7 @@ impl ServerActor {
             if let Some(next) = next {
                 self.remember_work_start(&next).await;
                 self.notice_bot_work(&next.bot_id);
+                self.notice_room(Some(&next.project_id));
             }
             return Ok(());
         }

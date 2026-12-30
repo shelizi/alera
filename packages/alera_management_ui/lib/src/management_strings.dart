@@ -2815,4 +2815,5 @@ const managementStrings = <String, List<String>>{
   'sent, unconfirmed': ['已送出，未確認', '已发送，未确认', '送信済み（未確認）'],
   'saved for next start': ['已存供下次啟動使用', '已存供下次启动使用', '次回起動用に保存済み'],
   'failed: {reason}': ['失敗：{reason}', '失败：{reason}', '失敗：{reason}'],
+  'Other Running Agents': ['其他執行中的 Agent', '其他运行中的 Agent', '他に実行中の Agent'],
 };
