@@ -304,7 +304,7 @@ pub(super) async fn insert(
 /// Work that holds a slot, or whose wake has not been sent, always stays.
 async fn prune(connection: &mut SqliteConnection, bot: &str, now: DateTime<Utc>) -> Result<()> {
     let removable = format!(
-        "botId=? AND state NOT IN {ACTIVE} AND id NOT IN (SELECT assignmentId FROM botWakes WHERE state IN ('queued','sending'))"
+        "botId=? AND state NOT IN {ACTIVE} AND id NOT IN (SELECT assignmentId FROM botWakes WHERE state IN ('queued','sending')) AND id NOT IN (SELECT assignmentId FROM botQuotaPauses WHERE resumedAt IS NULL)"
     );
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM botAssignments WHERE {removable} AND updatedAt<?"

@@ -112,6 +112,7 @@ impl ServerActor {
                 self.note_quota_pace(&fresh);
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged));
+                self.schedule_quota_threshold_check();
                 self.broadcast_authenticated(crate::terminal_host::protocol::event(
                     "agentQuotasChanged",
                     json!({}),

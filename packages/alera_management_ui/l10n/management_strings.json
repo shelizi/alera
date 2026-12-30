@@ -4919,6 +4919,21 @@
     "重复项目或无效的模型／思考程度无法保存。",
     "重複した項目や無効なモデル／思考レベルは保存できません。"
   ],
+  "Not sent yet: the Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.": [
+    "尚未送出：Agent 停在額度選單。請在它的終端機關閉選單；Alera 不會自動選擇升級或換模型選項。",
+    "尚未发送：Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。",
+    "未送信：Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。"
+  ],
+  "Not sent yet: the Agent is paused because its quota or rate limit was reached. Waiting until it resets or you continue it in its Terminal.": [
+    "尚未送出：Agent 因額度用完或限流已暫停。等待額度恢復，或由你在它的終端機繼續。",
+    "尚未发送：Agent 因额度用完或限流已暂停。等待额度恢复，或由你在它的终端继续。",
+    "未送信：クォータ超過またはレート制限のため Agent は一時停止中です。リセットまで待つか、ターミナルで続行してください。"
+  ],
+  "The Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.": [
+    "Agent 停在額度選單。請在它的終端機關閉選單；Alera 不會自動選擇升級或換模型選項。",
+    "Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。",
+    "Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。"
+  ],
   "Waiting for: {title}": [
     "等待中：{title}",
     "等待中：{title}",

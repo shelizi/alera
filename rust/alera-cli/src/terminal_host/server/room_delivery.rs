@@ -842,17 +842,26 @@ impl ServerActor {
         if self.may_be_a_plain_shell(session) {
             return self.explain_room_message(message, UNHEARD_WORKER).await;
         }
+        if let Some(why) = self
+            .quota_block_reason(session, &item, Some(&message.id))
+            .await
+        {
+            return self.explain_room_message(message, why).await;
+        }
+        let is_resume = self.is_claimed_quota_resume(&item.id, &message.id).await;
         // Not every Agent reports that it was stopped. Only bypass the idle
-        // gate once an Agent has reported and is not waiting on the user,
-        // a phone draft, or another write.
+        // gate once an Agent has reported (or this is a claimed quota resume
+        // with a clean screen) and is not waiting on the user, a phone draft,
+        // or another write.
         if item.state == BotAssignmentState::Stopped
-            && self.agent_presence.get(session).is_some()
+            && (self.agent_presence.get(session).is_some()
+                || (is_resume && self.session_screen_safe_to_resume(session)))
             && !self.agent_presence.asks_the_user(session)
             && !self.phone_is_writing(session)
             && !self.is_being_typed_into(session)
         {
             let since = (Utc::now() - item.updated_at).to_std().unwrap_or_default();
-            if since < AFTER_INTERRUPT {
+            if !is_resume && since < AFTER_INTERRUPT {
                 return self.explain_room_message(message, INTERRUPTED_WORKER).await;
             }
             if store
@@ -910,6 +919,8 @@ impl ServerActor {
             PHONE_WRITES
         } else if self.agent_presence.asks_the_user(session) {
             ASKING_WORKER
+        } else if self.session_has_quota_menu(session) {
+            super::bot_quota_recovery::QUOTA_MENU_WORKER
         } else if self.is_being_typed_into(session) {
             TYPING_WORKER
         } else if presence.is_some_and(|seen| seen.interrupted == Some(true)) {
