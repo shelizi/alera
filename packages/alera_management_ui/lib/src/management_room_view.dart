@@ -1029,7 +1029,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 ownAnswers: _rooms.offers('ownAnswers'),
                 touch: widget.touch,
                 onAnswer: (choices, own) => _answer(message, choices, own),
-                onDismiss: _rooms.canDismiss(message)
+                onResolveBotCreation: message.question!.botCreation == null
+                    ? null
+                    : (approved) =>
+                          _rooms.resolveBotCreation(message, approved),
+                onDismiss:
+                    message.question!.botCreation == null &&
+                        _rooms.canDismiss(message)
                     ? (text) => _rooms.dismiss(message, text)
                     : null,
               )
@@ -1320,7 +1326,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           : null,
       showProject: () => _rooms.open(message.projectId),
       answer: control ? (choices, own) => _answer(message, choices, own) : null,
-      dismiss: control && _rooms.canDismiss(message)
+      resolveBotCreation: control && message.question?.botCreation != null
+          ? (approved) => _rooms.resolveBotCreation(message, approved)
+          : null,
+      dismiss:
+          control &&
+              message.question?.botCreation == null &&
+              _rooms.canDismiss(message)
           ? (text) => _rooms.dismiss(message, text)
           : null,
       showQuoted: switch (message.replyTo) {

@@ -440,6 +440,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.saveBots"
         | "mobile.management.postRoomMessage"
         | "mobile.management.answerRoomQuestion"
+        | "mobile.management.resolveBotCreationQuestion"
         | "mobile.management.dismissRoomQuestion"
         | "mobile.management.pinRoomMessage"
         | "mobile.management.acceptAssignment"

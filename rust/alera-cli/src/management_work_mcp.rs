@@ -1,7 +1,10 @@
 //! Tools a Bot steers its workers with: what it sent, what is done, what
 //! changed, what was said, and how Alera itself is.
 use crate::management_room_mcp::{self as room, RoomLookup};
-use alera_core::runtime::{BotRequirementState, MergeCheckKind};
+use alera_core::{
+    management_acp::ManagementProvider,
+    runtime::{BotRequirementState, MergeCheckKind},
+};
 use serde_json::{json, Map, Value};
 
 pub(crate) const CHECK: &str = "alera.check_assignment";
@@ -13,6 +16,7 @@ pub(crate) const GET_MODEL: &str = "alera.get_agent_model";
 pub(crate) const SET_MODEL: &str = "alera.set_agent_model";
 pub(crate) const READ_SCREEN: &str = "alera.read_terminal_screen";
 pub(crate) const SEND_KEYS: &str = "alera.send_agent_keys";
+pub(crate) const PROPOSE_BOT_CREATION: &str = "alera.propose_bot_creation";
 const LIST_BOTS: &str = "alera.list_bots";
 const ASSIGN_BOT: &str = "alera.assign_bot";
 const RENAME: &str = "alera.rename_work";
@@ -47,6 +51,16 @@ pub(crate) struct WorkForBot {
     pub project_id: Option<String>,
     pub workspace_id: Option<String>,
     pub text: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct BotCreationDraft {
+    pub name: String,
+    pub purpose: String,
+    pub avatar: String,
+    pub provider: Option<ManagementProvider>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -104,6 +118,7 @@ pub(crate) enum WorkRequest {
     },
     ListBots,
     AssignBot(WorkForBot),
+    ProposeBotCreation(BotCreationDraft),
     CreateMergeBatch {
         title: String,
         project_id: Option<String>,
@@ -194,6 +209,8 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({}),&[],true),
         tool(ASSIGN_BOT,"Give work to another Bot. Only the lead of the group chat can, and one work at a time to each Bot. It does the work in its own chat, with its own instructions, memory and conversation, and its last answer comes back to you as the report, like that of an Agent: check it, then use alera.accept_assignment. Write to it meanwhile with alera.message_worker. Choose a Bot over a new Agent when the user names it or when its purpose or memory fits. It counts among your workers and cannot hand the work on through Alera, so give it only what it can do itself. projectId or workspaceId say what the work is about and may be left out. text has everything it needs.",
             json!({"botId":id(),"title":{"type":"string","maxLength":80},"projectId":name(),"workspaceId":name(),"text":{"type":"string","minLength":1,"maxLength":4096}}),&["botId","text"],false),
+        tool(PROPOSE_BOT_CREATION,"Ask the user of the group chat to review a frozen Bot setup in the existing room confirmation card. This always needs an explicit click in a supported app, in direct and manual mode alike. It does not create anything until the user confirms. Only the current group-chat lead can use it. purpose becomes the Bot's instructions; omitted Agent, model, thinking level, and avatar use the Host's selected/default values, which the card shows.",
+            json!({"name":{"type":"string","minLength":1,"maxLength":80},"purpose":{"type":"string","maxLength":500},"avatar":{"type":"string","enum":["bot","rocket","review","bug","test","docs","search","shield","chart","idea","owl","pet"]},"provider":{"type":"string","enum":["claude","codex","agy","devin","grok","pi","vibe"]},"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":256}}),&["name"],false),
         room::definition(),
         room::reading(),
         tool(CREATE_MERGE_BATCH,"Create a persistent merge batch for the lead to track branches and required checks (verification, review, test). Stored on the Host across restarts and upgrades. Only the lead of the group chat can use it.",
@@ -263,6 +280,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
             "keys",
             "reason",
         ],
+        PROPOSE_BOT_CREATION => &["name", "purpose", "avatar", "provider", "model", "effort"],
         _ => return crate::management_lead_tools_mcp::argument_names(name),
     })
 }
@@ -594,6 +612,63 @@ impl WorkRequest {
                         )?,
                 })
             }
+            PROPOSE_BOT_CREATION => {
+                let one_line = |key: &str, max: usize| -> Result<Option<String>, &'static str> {
+                    args.get(key)
+                        .map(|value| {
+                            value
+                                .as_str()
+                                .map(str::trim)
+                                .filter(|text| {
+                                    !text.is_empty()
+                                        && text.chars().count() <= max
+                                        && !text.chars().any(char::is_control)
+                                })
+                                .map(str::to_owned)
+                                .ok_or("Expected a non-empty, single-line setting")
+                        })
+                        .transpose()
+                };
+                let name = one_line("name", 80)?.ok_or("Bot name is required")?;
+                let purpose = match args.get("purpose") {
+                    None => String::new(),
+                    Some(value) => value
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|text| {
+                            text.chars().count() <= 500
+                                && !text
+                                    .chars()
+                                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                        })
+                        .map(str::to_owned)
+                        .ok_or("Purpose must be at most 500 characters")?,
+                };
+                let avatar = one_line("avatar", 64)?.unwrap_or_else(|| "bot".into());
+                if ![
+                    "bot", "rocket", "review", "bug", "test", "docs", "search", "shield", "chart",
+                    "idea", "owl", "pet",
+                ]
+                .contains(&avatar.as_str())
+                {
+                    return Err("Choose a known Bot avatar");
+                }
+                let provider = args
+                    .get("provider")
+                    .map(|value| {
+                        serde_json::from_value::<ManagementProvider>(value.clone())
+                            .map_err(|_| "Choose a known Agent")
+                    })
+                    .transpose()?;
+                Self::ProposeBotCreation(BotCreationDraft {
+                    name,
+                    purpose,
+                    avatar,
+                    provider,
+                    model: one_line("model", 256)?,
+                    effort: one_line("effort", 256)?,
+                })
+            }
             _ => Self::Lead(crate::management_lead_tools_mcp::LeadToolRequest::parse(
                 name, args,
             )?),
@@ -714,6 +789,16 @@ mod tests {
             ASSIGN_BOT,
             json!({"botId":"Scout","text":"Look at CI"})
         ));
+        assert!(ok(PROPOSE_BOT_CREATION, json!({"name":"Helper"})));
+        assert!(!ok(PROPOSE_BOT_CREATION, json!({"name":"  "})));
+        assert!(!ok(
+            PROPOSE_BOT_CREATION,
+            json!({"name":"Helper","avatar":"unknown"})
+        ));
+        assert!(!ok(
+            PROPOSE_BOT_CREATION,
+            json!({"name":"Helper","model":"m\n2"})
+        ));
     }
 
     /// A new tool has to be decided here: does it give work to someone else?
@@ -758,6 +843,7 @@ mod tests {
             HEALTH,
             RENAME,
             LIST_BOTS,
+            PROPOSE_BOT_CREATION,
             LIST_MERGE_BATCHES,
             GET_MERGE_BATCH,
             CREATE_MERGE_BATCH,

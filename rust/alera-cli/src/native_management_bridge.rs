@@ -206,6 +206,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         ),
         "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
+        "resolveBotCreationQuestion" => (&["messageId", "questionId", "approved"], false, false),
         "startRoomWorker" => (
             &[
                 "messageId",
@@ -536,6 +537,7 @@ mod tests {
             "pinRoomMessage",
             "postRoomMessage",
             "answerRoomQuestion",
+            "resolveBotCreationQuestion",
             "dismissRoomQuestion",
             "startRoomWorker",
             "cancelRoomMessage",

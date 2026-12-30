@@ -53,6 +53,8 @@ final class ManagementBot {
     this.worktreesBySession = const {},
     this.avatar,
     this.provider,
+    this.model,
+    this.effort,
     this.pinned = false,
     this.ownSessionIds = const [],
     this.sharesPurpose,
@@ -71,6 +73,8 @@ final class ManagementBot {
 
   /// The Agent used for new chats. Existing chats keep their own.
   final String? provider;
+  final String? model;
+  final String? effort;
   final bool pinned;
 
   /// The conversations created for this Bot. Earlier versions also linked
@@ -107,6 +111,8 @@ final class ManagementBot {
     Map<String, ManagementBotWorktree>? worktreesBySession,
     String? avatar,
     String? provider,
+    String? model,
+    String? effort,
     bool? pinned,
     List<String>? ownSessionIds,
     bool? sharesPurpose,
@@ -119,6 +125,8 @@ final class ManagementBot {
     worktreesBySession: worktreesBySession ?? this.worktreesBySession,
     avatar: avatar ?? this.avatar,
     provider: provider ?? this.provider,
+    model: model ?? this.model,
+    effort: effort ?? this.effort,
     pinned: pinned ?? this.pinned,
     ownSessionIds: ownSessionIds ?? this.ownSessionIds,
     sharesPurpose: sharesPurpose ?? this.sharesPurpose,
@@ -137,6 +145,8 @@ final class ManagementBot {
       ),
     'avatar': ?avatar,
     'provider': ?provider,
+    'model': ?model,
+    'effort': ?effort,
     if (pinned) 'pinned': true,
     if (ownSessionIds.isNotEmpty) 'ownSessionIds': ownSessionIds,
     'sharesPurpose': ?sharesPurpose,
@@ -160,6 +170,13 @@ final class ManagementBot {
     String? optional(String key) {
       final value = input[key];
       return value is String && value.isNotEmpty && value.length <= 64
+          ? value
+          : null;
+    }
+
+    String? longOptional(String key) {
+      final value = input[key];
+      return value is String && value.isNotEmpty && value.length <= 256
           ? value
           : null;
     }
@@ -188,6 +205,8 @@ final class ManagementBot {
       worktreesBySession: Map.unmodifiable(targets),
       avatar: optional('avatar'),
       provider: optional('provider'),
+      model: longOptional('model'),
+      effort: longOptional('effort'),
       pinned: input['pinned'] == true,
       ownSessionIds: [
         if (input['ownSessionIds'] case final List own)

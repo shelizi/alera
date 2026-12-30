@@ -1276,6 +1276,19 @@ class ManagementRoomsController extends ChangeNotifier {
     'The question could not be closed. It may be closed already.',
     reasons: true,
   );
+
+  Future<bool> resolveBotCreation(
+    ManagementRoomMessage message,
+    bool approved,
+  ) => _act(
+    () => client.resolveBotCreationQuestion(
+      id: const Uuid().v4(),
+      questionId: message.id,
+      approved: approved,
+    ),
+    'The Bot preview could not be resolved. Check the settings and try again.',
+    reasons: true,
+  );
   Future<bool> retry(ManagementRoomMessage message) async {
     for (final outgoing in _outgoing) {
       if (outgoing.id != message.id) continue;

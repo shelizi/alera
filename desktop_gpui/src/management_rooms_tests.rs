@@ -167,12 +167,42 @@ fn management_rooms_know_the_lead_and_whether_it_can_be_set() {
 }
 
 #[test]
+fn management_rooms_read_a_frozen_bot_creation_preview_without_guessing_old_questions() {
+    let preview = json!({"items":[{"question":"Create Helper?","multiple":false,
+        "options":[{"label":"Agree","description":""},{"label":"Don't","description":""}]}],
+        "answers":null,"open":true,"confirm":{"affects":"Model: model-two",
+        "botCreation":{"botId":"b","homeSessionId":"c","name":"Helper",
+        "purpose":"Review changes","avatar":"review","provider":"codex",
+        "model":"model-two","effort":"high"}}});
+    let asked = RoomQuestions::read(&preview).unwrap();
+    let bot = asked.bot_creation.unwrap();
+    assert_eq!(
+        (&bot.name, &bot.purpose, &bot.avatar, &bot.provider),
+        (
+            &"Helper".to_owned(),
+            &"Review changes".to_owned(),
+            &"review".to_owned(),
+            &"codex".to_owned()
+        )
+    );
+    assert_eq!(bot.model.as_deref(), Some("model-two"));
+    assert_eq!(bot.effort.as_deref(), Some("high"));
+
+    let older = json!({"items":preview["items"],"answers":null,"open":true,
+        "confirm":{"affects":"Model: model-two"}});
+    assert!(RoomQuestions::read(&older).unwrap().bot_creation.is_none());
+}
+
+#[test]
 fn management_rooms_name_the_computer_with_newer_lead_settings() {
     let news = |value: Value| {
         let state = json!({"rooms":[],"room":{"workers":[],"settingsNews":value}});
         RoomState::read(&state).unwrap().settings_news
     };
-    assert_eq!(news(json!({"revision":4,"deviceName":"Laptop"})).as_deref(), Some("Laptop"));
+    assert_eq!(
+        news(json!({"revision":4,"deviceName":"Laptop"})).as_deref(),
+        Some("Laptop")
+    );
     assert!(news(Value::Null).is_none());
 }
 
@@ -197,16 +227,23 @@ fn management_rooms_choose_a_worktree_only_when_one_is_free() {
 #[test]
 fn management_rooms_read_what_a_work_changed() {
     let report = |changes: Value| {
-        RoomMessage::read(&json!({"sequence":1,"id":"1","author":"worker","text":"Done",
-            "event":"reported","assignmentId":"a","changes":changes}))
+        RoomMessage::read(
+            &json!({"sequence":1,"id":"1","author":"worker","text":"Done",
+            "event":"reported","assignmentId":"a","changes":changes}),
+        )
         .unwrap()
         .changes
     };
-    let found = report(json!({"files":[{"path":"src/a.rs","added":3,"removed":1},{}],
-        "more":2,"shared":true}));
+    let found = report(
+        json!({"files":[{"path":"src/a.rs","added":3,"removed":1},{}],
+        "more":2,"shared":true}),
+    );
     let found = found.unwrap();
     assert_eq!(found.files.len(), 1);
-    assert_eq!((found.files[0].added, found.more, found.shared), (3, 2, true));
+    assert_eq!(
+        (found.files[0].added, found.more, found.shared),
+        (3, 2, true)
+    );
     assert!(report(Value::Null).is_none());
     assert!(report(json!({"files":[],"more":0,"shared":false})).is_none());
 }
@@ -283,7 +320,11 @@ fn management_rooms_ask_to_wait_only_for_messages() {
         workspace_id: None,
         text: "Go".into(),
         reply_to: None,
-        target: Some(RoomTarget { bot: true, id: "b".into(), name: "Scout".into() }),
+        target: Some(RoomTarget {
+            bot: true,
+            id: "b".into(),
+            name: "Scout".into(),
+        }),
         also_to: Vec::new(),
         start_in: None,
         choice: Default::default(),

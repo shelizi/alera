@@ -3,13 +3,15 @@
 use super::bot_chat_delivery::{ChatDelivery, DeliveryProgress};
 use super::{ServerActor, ServerCommand};
 use crate::management_agent::keeping::Heard;
+use crate::management_bot_instructions::conversation_folder;
 use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::{
     validate_schedule, AutomationSchedule, BotScheduleResult, ManagementBot, ManagementBotSchedule,
-    ManagementBots, ManagementSessionRecord, BOTS_REVISION_CONFLICT, MAX_COUNTDOWN_SECONDS,
+    ManagementBots, ManagementSessionRecord, RoomAsk, RoomBotCreationProposal, RoomConfirm,
+    RoomOption, RoomQuestion, BOTS_REVISION_CONFLICT, MAX_COUNTDOWN_SECONDS, MAX_MANAGEMENT_BOTS,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -166,6 +168,191 @@ pub(super) fn can_continue(record: &ManagementSessionRecord) -> bool {
 }
 
 impl ServerActor {
+    pub(super) async fn propose_bot_creation(
+        &self,
+        generation: &str,
+        draft: crate::management_work_mcp::BotCreationDraft,
+    ) -> HostResult<Value> {
+        let session = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(crate::terminal_host::server::management_action_requests::action_error)?
+            .ok_or_else(|| HostError::state("Only the group-chat lead can propose a Bot."))?;
+        let rooms = self.runtime_store.room_chats().await.map_err(store_error)?;
+        let room = rooms
+            .iter()
+            .find(|room| room.chat_id == session)
+            .ok_or_else(|| HostError::state("Only the group-chat lead can propose a Bot."))?;
+        let state = self.runtime_store.room_state().await.map_err(store_error)?;
+        if state.lead_bot_id.as_deref() != Some(room.bot_id.as_str()) {
+            return Err(HostError::unauthorized(
+                "Only the current group-chat lead can propose a Bot.",
+            ));
+        }
+
+        let all = self.bots().await?;
+        let normalized = draft.name.trim().to_lowercase();
+        if all
+            .bots
+            .iter()
+            .any(|bot| bot.name.trim().to_lowercase() == normalized)
+        {
+            return Err(HostError::state("A Bot with this name already exists."));
+        }
+        if all.bots.len() >= MAX_MANAGEMENT_BOTS {
+            return Err(HostError::state("The Bot limit has been reached."));
+        }
+        let lead_name = all
+            .bot(&room.bot_id)
+            .map(|bot| bot.name.clone())
+            .ok_or_else(|| HostError::state("The group-chat lead Bot was removed."))?;
+
+        let bot_id = uuid::Uuid::new_v4().to_string();
+        let home_session_id = uuid::Uuid::new_v4().to_string();
+        let provisional = ManagementBot {
+            id: bot_id.clone(),
+            name: draft.name.trim().to_owned(),
+            purpose: draft.purpose.trim().to_owned(),
+            avatar: Some(draft.avatar.clone()),
+            provider: draft
+                .provider
+                .map(|provider| serde_json::to_value(provider).ok())
+                .flatten()
+                .and_then(|provider| provider.as_str().map(str::to_owned)),
+            ..Default::default()
+        };
+        let provider = self.agent_for(&provisional, &home_session_id).await?;
+        let preferences = self
+            .runtime_store
+            .management_preferences()
+            .await
+            .map_err(store_error)?
+            .preferences;
+        let configured = preferences.adapter_paths.get(&provider).map(PathBuf::from);
+        let ready = tokio::task::spawn_blocking(move || {
+            resolve_launch(provider, configured, None).is_some()
+        })
+        .await
+        .map_err(|_| HostError::state("Agent availability could not be checked."))?;
+        if !ready {
+            return Err(HostError::state(
+                "The selected Agent is not available on this computer.",
+            ));
+        }
+
+        let option_folder = conversation_folder(&self.runtime_dir, &home_session_id);
+        let options = crate::management_agent::known_options::read(&option_folder, provider);
+        let model_option = options
+            .iter()
+            .find(|option| crate::management_agent::known_options::is_model(option));
+        let effort_option = options
+            .iter()
+            .find(|option| option.category == "thought_level");
+        let model_was_requested = draft.model.is_some();
+        let model = match draft.model {
+            Some(model) => {
+                let offered = model_option.is_some_and(|option| {
+                    option.options.iter().any(|choice| choice.value == model)
+                });
+                if !offered {
+                    return Err(HostError::state(
+                        "The Agent's model choices are not available or no longer include this model.",
+                    ));
+                }
+                Some(model)
+            }
+            None => model_option.and_then(|option| {
+                option
+                    .options
+                    .iter()
+                    .any(|choice| choice.value == option.current_value)
+                    .then(|| option.current_value.clone())
+            }),
+        };
+        let effort = match draft.effort {
+            Some(effort) => {
+                let offered = effort_option.is_some_and(|option| {
+                    option.options.iter().any(|choice| choice.value == effort)
+                });
+                if !offered {
+                    return Err(HostError::state(
+                        "The Agent's thinking levels are not available or no longer include this level.",
+                    ));
+                }
+                Some(effort)
+            }
+            None if !model_was_requested => effort_option.and_then(|option| {
+                option
+                    .options
+                    .iter()
+                    .any(|choice| choice.value == option.current_value)
+                    .then(|| option.current_value.clone())
+            }),
+            None => None,
+        };
+        let provider_name = serde_json::to_value(provider)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .ok_or_else(|| HostError::state("The selected Agent is invalid."))?;
+        let proposal = RoomBotCreationProposal {
+            bot_id,
+            home_session_id,
+            name: draft.name.trim().to_owned(),
+            purpose: draft.purpose.trim().to_owned(),
+            avatar: draft.avatar,
+            provider: provider_name.clone(),
+            model: model.clone(),
+            effort: effort.clone(),
+        };
+        let detail =
+            |value: Option<&String>| value.map_or_else(|| "Agent default".to_owned(), Clone::clone);
+        let purpose = if proposal.purpose.is_empty() {
+            "No purpose or instructions.".to_owned()
+        } else {
+            proposal.purpose.clone()
+        };
+        let question = format!(
+            "Create Bot \"{}\"?\nPurpose / instructions: {}\nAgent: {}",
+            proposal.name, purpose, provider_name
+        );
+        let affects = format!(
+            "Model: {}; Thinking level: {}; Avatar: {}. The Bot's purpose is shared with its Agent.",
+            detail(proposal.model.as_ref()),
+            detail(proposal.effort.as_ref()),
+            proposal.avatar
+        );
+        let ask = RoomAsk {
+            items: vec![RoomQuestion {
+                question,
+                multiple: false,
+                options: vec![
+                    RoomOption {
+                        label: "Agree".into(),
+                        description: String::new(),
+                    },
+                    RoomOption {
+                        label: "Don't".into(),
+                        description: String::new(),
+                    },
+                ],
+            }],
+            confirm: Some(RoomConfirm {
+                affects,
+                bot_creation: Some(proposal.clone()),
+            }),
+            replaces: None,
+        };
+        let id = self
+            .runtime_store
+            .ask_the_user(room, &lead_name, &ask, Utc::now())
+            .await
+            .map_err(store_error)?;
+        self.announce_question(&id).await;
+        self.notice_room(None);
+        Ok(json!({"kind":"botCreationQuestionAsked","questionId":id,
+            "note":"The Bot is not created yet. It will be created only after the user confirms in the room card."}))
+    }
+
     pub(super) async fn bots(&self) -> HostResult<ManagementBots> {
         let all = self
             .runtime_store
@@ -422,7 +609,9 @@ impl ServerActor {
                     .countdown_seconds
                     .is_some_and(|seconds| !(1..=MAX_COUNTDOWN_SECONDS).contains(&seconds))
                 {
-                    return Err(HostError::format("Choose a countdown between 1 second and 30 days."));
+                    return Err(HostError::format(
+                        "Choose a countdown between 1 second and 30 days.",
+                    ));
                 }
                 let mut item = ManagementBotSchedule {
                     id: request.id,
@@ -485,7 +674,10 @@ impl ServerActor {
                     })
                     .await?;
                 if cancel_queued.load(std::sync::atomic::Ordering::Relaxed) {
-                    let _ = self.runtime_store.consume_schedule_reminders(&saved_id).await;
+                    let _ = self
+                        .runtime_store
+                        .consume_schedule_reminders(&saved_id)
+                        .await;
                 }
                 self.wake_bot_schedules();
                 Ok(json!(saved))
@@ -495,7 +687,10 @@ impl ServerActor {
                 self.bot_schedules
                     .runs
                     .retain(|run| run.schedule != request.id);
-                let _ = self.runtime_store.consume_schedule_reminders(&request.id).await;
+                let _ = self
+                    .runtime_store
+                    .consume_schedule_reminders(&request.id)
+                    .await;
                 let saved = self
                     .edit_bots(None, |all| {
                         all.schedules.retain(|item| item.id != request.id);
@@ -1082,12 +1277,20 @@ mod tests {
                 began: 1,
                 read: json!({"kind":"userPrompt","text":prompt}),
             };
-            let heard = Heard { messages: Default::default(), turn: Some(turn) };
-            actor.start_bot_schedules(&HashMap::from([(id(9), heard)])).await;
+            let heard = Heard {
+                messages: Default::default(),
+                turn: Some(turn),
+            };
+            actor
+                .start_bot_schedules(&HashMap::from([(id(9), heard)]))
+                .await;
             let all = actor.bots().await.unwrap();
             assert_eq!(all.schedules[0].last_result, Some(result));
             let runs = std::mem::take(&mut actor.bot_schedules.runs);
-            assert_eq!(runs.len(), usize::from(result == BotScheduleResult::Running));
+            assert_eq!(
+                runs.len(),
+                usize::from(result == BotScheduleResult::Running)
+            );
         }
         actor
             .finish_bot_run_in(&id(50), None, BotScheduleResult::Running, None)

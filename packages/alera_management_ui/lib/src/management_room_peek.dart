@@ -430,6 +430,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         answer: widget.canControl
             ? (choices, own) => _answer(message, choices, own)
             : null,
+        resolveBotCreation: null,
         dismiss: widget.canControl && _rooms.canDismiss(message)
             ? (text) => _dismiss(message, text)
             : null,

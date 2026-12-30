@@ -34,6 +34,7 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? stop,
   VoidCallback? showProject,
   Future<bool> Function(List<List<int>> choices, List<String?> own)? answer,
+  Future<bool> Function(bool approved)? resolveBotCreation,
 
   /// Closes a question without an answer.
   Future<bool> Function(String text)? dismiss,
@@ -497,6 +498,7 @@ class ManagementRoomEntry extends StatelessWidget {
               choices: choices ?? ManagementRoomChoices(asked.items.length),
               ownAnswers: ownAnswers,
               onAnswer: actions.answer,
+              onResolveBotCreation: actions.resolveBotCreation,
               onDismiss: actions.dismiss,
               touch: touch,
             )

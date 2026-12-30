@@ -207,7 +207,7 @@ pub use lead_todo_store::{
 };
 pub use management_bot_store::{
     group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots,
-    BOTS_REVISION_CONFLICT, MAX_BOT_NAME, MAX_COUNTDOWN_SECONDS,
+    BOTS_REVISION_CONFLICT, MAX_BOT_NAME, MAX_COUNTDOWN_SECONDS, MAX_MANAGEMENT_BOTS,
 };
 pub use management_preferences::{
     ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot,
@@ -245,7 +245,8 @@ pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_notice_store::{RoomNotice, RoomNotices};
 pub use room_outline_store::RoomOutline;
 pub use room_question_end_store::{
-    RoomAsk, RoomConfirm, RoomQuestionEnd, RoomQuestionEnded, MAX_WITHDRAW_REASON_CHARS,
+    RoomAsk, RoomBotCreationProposal, RoomConfirm, RoomQuestionEnd, RoomQuestionEnded,
+    MAX_WITHDRAW_REASON_CHARS,
 };
 pub use room_question_store::{
     check_room_ask, check_room_questions, RoomOption, RoomQuestion, RoomQuestions,

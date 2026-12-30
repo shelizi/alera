@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_close_question.dart';
+import 'management_bot_labels.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
@@ -21,6 +22,7 @@ class ManagementRoomQuestionCard extends StatefulWidget {
     required this.choices,
     this.ownAnswers = false,
     this.onAnswer,
+    this.onResolveBotCreation,
     this.onDismiss,
     this.touch = false,
   });
@@ -34,6 +36,9 @@ class ManagementRoomQuestionCard extends StatefulWidget {
   final bool ownAnswers;
   final Future<bool> Function(List<List<int>> choices, List<String?> own)?
   onAnswer;
+
+  /// Applies a frozen Bot draft after the user clicks one of its two buttons.
+  final Future<bool> Function(bool approved)? onResolveBotCreation;
 
   /// Closes it without an answer. Gets the words for a Bot that waits for it.
   final Future<bool> Function(String text)? onDismiss;
@@ -119,6 +124,14 @@ class _ManagementRoomQuestionCardState
     if (mounted) setState(() => _sending = false);
   }
 
+  Future<void> _resolveBotCreation(bool approved) async {
+    final resolve = widget.onResolveBotCreation;
+    if (resolve == null) return;
+    setState(() => _sending = true);
+    await resolve(approved);
+    if (mounted) setState(() => _sending = false);
+  }
+
   Future<void> _decide(int option) {
     _choose(0, option);
     return _send();
@@ -142,19 +155,35 @@ class _ManagementRoomQuestionCardState
       color: colors.onSurfaceVariant,
     );
     final asked = widget.asked;
-    final open = asked.open && widget.onAnswer != null && !_sending;
+    final botCreation = asked.botCreation;
+    final canResolveBotCreation =
+        botCreation != null && widget.onResolveBotCreation != null;
+    final canAnswer = botCreation == null
+        ? widget.onAnswer != null
+        : canResolveBotCreation;
+    final open = asked.open && canAnswer && !_sending;
     final paged = _count > 1;
     final reviews = paged && (!asked.open || _page >= _count);
     final confirms = asked.affects != null;
-    final button = !asked.open || widget.onAnswer == null
+    final button = !asked.open || !canAnswer
         ? null
         : confirms && !widget.choices.other[0]
         ? ManagementConfirmButtons(
             sending: _sending,
             touch: widget.touch,
-            onAgree: open ? () => _decide(0) : null,
-            onRefuse: open ? () => _decide(1) : null,
-            onWrite: _takesOwn(0) ? () => _chooseOther(0) : null,
+            onAgree: open
+                ? botCreation == null
+                      ? () => _decide(0)
+                      : () => _resolveBotCreation(true)
+                : null,
+            onRefuse: open
+                ? botCreation == null
+                      ? () => _decide(1)
+                      : () => _resolveBotCreation(false)
+                : null,
+            onWrite: botCreation == null && _takesOwn(0)
+                ? () => _chooseOther(0)
+                : null,
           )
         : paged && !reviews
         ? ManagementMainButton(
@@ -199,6 +228,14 @@ class _ManagementRoomQuestionCardState
             for (var at = 0; at < _count; at++) _answer(context, at, muted),
           ] else if (_count > 0)
             ..._question(context, paged ? _page : 0, muted, open),
+          if (botCreation != null && !canResolveBotCreation)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: ManagementText(
+                'A user with room control must confirm this Bot setup.',
+                style: muted,
+              ),
+            ),
           if (button != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -214,7 +251,7 @@ class _ManagementRoomQuestionCardState
                       'Back',
                       () => setState(() => widget.choices.other[0] = false),
                     ),
-                  if (widget.onDismiss != null)
+                  if (widget.onDismiss != null && botCreation == null)
                     _quiet('management-room-dismiss', 'Not Needed', _dismiss),
                 ],
               ),
@@ -249,8 +286,38 @@ class _ManagementRoomQuestionCardState
   ) {
     final item = widget.asked.items[at];
     final affects = widget.asked.affects;
+    final bot = widget.asked.botCreation;
     // Buttons take the place of the two choices.
     final asks = affects != null && widget.asked.open;
+    if (bot != null) {
+      final model = bot.model ?? managementText(context, 'Agent Default');
+      final effort = bot.effort ?? managementText(context, 'Agent Default');
+      final answers = widget.asked.answers?.firstOrNull;
+      return [
+        ManagementText(
+          'Bot Setup Preview',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        ManagementText('Name: {value}', values: {'value': bot.name}),
+        ManagementText(
+          bot.purpose.isEmpty
+              ? 'Purpose / Instructions: None.'
+              : 'Purpose / Instructions: {value}',
+          values: {'value': bot.purpose},
+        ),
+        ManagementText(
+          'Agent: {value}',
+          values: {'value': managementBotProviderName(bot.provider)},
+        ),
+        ManagementText('Model: {value}', values: {'value': model}),
+        ManagementText('Thinking Level: {value}', values: {'value': effort}),
+        ManagementText('Avatar: {value}', values: {'value': bot.avatar}),
+        if (answers?.contains(0) == true)
+          const ManagementText('Bot Created.')
+        else if (answers?.contains(1) == true)
+          const ManagementText('Bot Creation Cancelled.'),
+      ];
+    }
     return [
       Text(
         managementCloseQuestion(context, item.question),

@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 const KEY: &str = "management.bots.v1";
 /// Two apps kept up to 100 each before the Host owned the list.
-const MAX_BOTS: usize = 200;
+pub const MAX_MANAGEMENT_BOTS: usize = 200;
 const MAX_SCHEDULES: usize = 200;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PROMPT: usize = 8000;
@@ -47,6 +47,11 @@ pub struct ManagementBot {
     pub avatar: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    /// Model and thinking level chosen for every new chat of this Bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
     /// Chats created for this Bot. Earlier versions also linked others.
@@ -215,7 +220,7 @@ impl ManagementBots {
         let mut ids = HashSet::new();
         let mut sessions = HashSet::new();
         let key = |value: &str| text(value, 256);
-        let bots = self.bots.len() <= MAX_BOTS
+        let bots = self.bots.len() <= MAX_MANAGEMENT_BOTS
             && self.bots.iter().all(|bot| {
                 canonical(&bot.id)
                     && ids.insert(bot.id.as_str())
@@ -234,6 +239,8 @@ impl ManagementBots {
                         .all(|id| bot.session_ids.contains(id))
                     && bot.avatar.as_deref().is_none_or(key)
                     && bot.provider.as_deref().is_none_or(key)
+                    && bot.model.as_deref().is_none_or(key)
+                    && bot.effort.as_deref().is_none_or(key)
                     && bot.worktrees_by_session.values().all(|target| {
                         key(&target.project_id)
                             && key(&target.workspace_id)

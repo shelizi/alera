@@ -15,7 +15,11 @@ fn id() -> String {
 
 /// A Bot whose room chat is free for its next message.
 pub(super) async fn room() -> Fixture {
-    let mut fixture = Fixture::new(true).await;
+    room_with(true).await
+}
+
+pub(super) async fn room_with(auto_approve: bool) -> Fixture {
+    let mut fixture = Fixture::new(auto_approve).await;
     fixture.actor.rooms.enabled = true;
     let chat = fixture.chat.clone();
     let store = fixture.actor.runtime_store.clone();

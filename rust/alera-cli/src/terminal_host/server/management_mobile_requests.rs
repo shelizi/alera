@@ -125,6 +125,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         ),
         "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
+        "resolveBotCreationQuestion" => (&["messageId", "questionId", "approved"], false, false),
         "startRoomWorker" => (
             &[
                 "messageId",
@@ -342,6 +343,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "uploadAttachment"
         | "postRoomMessage"
         | "answerRoomQuestion"
+        | "resolveBotCreationQuestion"
         | "dismissRoomQuestion"
         | "pinRoomMessage"
         | "acceptAssignment"

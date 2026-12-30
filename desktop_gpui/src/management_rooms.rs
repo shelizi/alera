@@ -439,6 +439,16 @@ pub struct RoomQuestion {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoomBotCreationPreview {
+    pub name: String,
+    pub purpose: String,
+    pub avatar: String,
+    pub provider: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RoomQuestions {
     pub items: Vec<RoomQuestion>,
     /// The chosen positions of each question.
@@ -448,6 +458,8 @@ pub struct RoomQuestions {
     pub open: bool,
     /// What agreeing to it changes, when it only asks for that.
     pub affects: Option<String>,
+    /// Frozen Bot settings rendered by a Host confirmation card.
+    pub bot_creation: Option<RoomBotCreationPreview>,
     /// Why it was closed without an answer.
     pub ended: Option<RoomQuestionEnd>,
 }
@@ -473,6 +485,24 @@ impl RoomQuestions {
             own: serde_json::from_value(value["own"].clone()).ok()?,
             open: value["open"] == true,
             affects: known(&value["confirm"], "affects"),
+            bot_creation: if value["confirm"]["botCreation"].is_object() {
+                let preview = &value["confirm"]["botCreation"];
+                if (!preview["model"].is_null() && !preview["model"].is_string())
+                    || (!preview["effort"].is_null() && !preview["effort"].is_string())
+                {
+                    return None;
+                }
+                Some(RoomBotCreationPreview {
+                    name: known(preview, "name")?,
+                    purpose: known(preview, "purpose")?,
+                    avatar: known(preview, "avatar")?,
+                    provider: known(preview, "provider")?,
+                    model: known(preview, "model"),
+                    effort: known(preview, "effort"),
+                })
+            } else {
+                None
+            },
             ended: RoomQuestionEnd::read(&value["ended"]),
         })
     }

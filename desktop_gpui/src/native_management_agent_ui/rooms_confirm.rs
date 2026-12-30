@@ -120,7 +120,7 @@ impl NativeManagementPanel {
                 row = row.child(card.placed("back", back));
             }
         }
-        if self.can_dismiss(card.message) {
+        if card.asked.bot_creation.is_none() && self.can_dismiss(card.message) {
             let dismiss = action(card.key("dismiss"), self.t("Not Needed"), free)
                 .text_color(rgb(MUTED))
                 .on_click(cx.listener(move |panel, _, _, cx| panel.dismiss_question(&id, cx)));

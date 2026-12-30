@@ -4,6 +4,7 @@ use super::{
     bot_assignment_models::BotAssignment,
     bot_assignment_store::find as assignment_in,
     bot_lead_work_store::works_of,
+    management_bot_store::{bots_in, save_bots, ManagementBot, MAX_MANAGEMENT_BOTS},
     room_notice_store::{note, RoomNoticeKind},
     room_question_end_store::{
         replace_earlier, replace_of_work, RoomAsk, RoomConfirm, RoomQuestionEnded,
@@ -441,9 +442,24 @@ impl RuntimeStore {
     /// same message ID is stored once, and a question is answered once.
     pub async fn answer_room_question(
         &self,
-        mut new: NewRoomMessage,
+        new: NewRoomMessage,
         answers: &[Vec<usize>],
         own: &[Option<String>],
+        now: DateTime<Utc>,
+    ) -> Result<(RoomMessage, bool)> {
+        let mut tx = self.pool().begin().await?;
+        let stored = answer_room_question_in(&mut tx, new, answers, own, now).await?;
+        tx.commit().await?;
+        Ok(stored)
+    }
+
+    /// Applies the exact Bot draft stored on a confirmation card and records
+    /// the user's answer in the same transaction. A closed card can never add
+    /// a second Bot, even if a client retries with a different message ID.
+    pub async fn answer_bot_creation_question(
+        &self,
+        new: NewRoomMessage,
+        approved: bool,
         now: DateTime<Utc>,
     ) -> Result<(RoomMessage, bool)> {
         let question = new.reply_to.clone().context("Question not found")?;
@@ -451,22 +467,110 @@ impl RuntimeStore {
         let asked = read(&mut tx, &question)
             .await?
             .context("Question not found")?;
-        let own = written_by_user(asked.items.len(), own)?;
-        new.text = chosen(&asked.items, answers, &own)?;
-        let own = own.iter().any(Option::is_some).then_some(own);
-        let own = own.map(|own| serde_json::to_string(&own)).transpose()?;
-        if find(&mut tx, &new.id).await?.is_none() {
-            let closed = sqlx::query("UPDATE roomQuestions SET answers=?,own=?,closedAt=? WHERE messageId=? AND closedAt IS NULL")
-                .bind(serde_json::to_string(answers)?).bind(own).bind(format_timestamp(now)).bind(&question)
-                .execute(&mut *tx).await?;
-            if closed.rows_affected() != 1 {
-                bail!("The question is no longer open");
+        let proposal = asked
+            .confirm
+            .as_ref()
+            .and_then(|confirm| confirm.bot_creation.as_ref())
+            .context("This is not a Bot creation question")?;
+        if !asked.open {
+            if let Some(id) = sqlx::query_scalar::<_, String>(
+                "SELECT id FROM roomMessages WHERE replyTo=? ORDER BY sequence LIMIT 1",
+            )
+            .bind(&question)
+            .fetch_optional(&mut *tx)
+            .await?
+            {
+                let previous = find(&mut tx, &id).await?.context("Answer not found")?;
+                return Ok((previous, false));
             }
+            bail!("The Bot creation question is no longer open");
         }
-        // Without a target it is only written down.
-        let delivery = new.target.as_ref().map(|_| RoomDelivery::Queued);
-        let stored = post(&mut tx, &new, delivery, now).await?;
+        if find(&mut tx, &new.id).await?.is_some() {
+            bail!("The answer message ID is already in use");
+        }
+
+        if approved {
+            let current = bots_in(&mut tx).await?;
+            let normalized = proposal.name.trim().to_lowercase();
+            if current
+                .bots
+                .iter()
+                .any(|bot| bot.name.trim().to_lowercase() == normalized)
+            {
+                bail!("A Bot with this name already exists");
+            }
+            if current.bots.len() >= MAX_MANAGEMENT_BOTS {
+                bail!("The Bot limit has been reached");
+            }
+            if current.bot(&proposal.bot_id).is_some() {
+                bail!("This Bot creation proposal was already applied");
+            }
+            let mut next = current.clone();
+            next.bots.push(ManagementBot {
+                id: proposal.bot_id.clone(),
+                name: proposal.name.clone(),
+                purpose: proposal.purpose.clone(),
+                session_ids: vec![proposal.home_session_id.clone()],
+                home_session_id: Some(proposal.home_session_id.clone()),
+                avatar: Some(proposal.avatar.clone()),
+                provider: Some(proposal.provider.clone()),
+                model: proposal.model.clone(),
+                effort: proposal.effort.clone(),
+                own_session_ids: vec![proposal.home_session_id.clone()],
+                shares_purpose: Some(true),
+                ..Default::default()
+            });
+            save_bots(&mut tx, &current, next).await?;
+        }
+
+        let choices = if approved {
+            vec![vec![0]]
+        } else {
+            vec![vec![1]]
+        };
+        let (mut result, inserted) =
+            answer_room_question_in(&mut tx, new, &choices, &[], now).await?;
+        if inserted {
+            result.text = if approved {
+                format!("Bot \"{}\" was created.", proposal.name)
+            } else {
+                format!("Bot creation for \"{}\" was cancelled.", proposal.name)
+            };
+            sqlx::query("UPDATE roomMessages SET text=? WHERE id=?")
+                .bind(&result.text)
+                .bind(&result.id)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
-        Ok(stored)
+        Ok((result, inserted))
     }
+}
+
+async fn answer_room_question_in(
+    tx: &mut SqliteConnection,
+    mut new: NewRoomMessage,
+    answers: &[Vec<usize>],
+    own: &[Option<String>],
+    now: DateTime<Utc>,
+) -> Result<(RoomMessage, bool)> {
+    let question = new.reply_to.clone().context("Question not found")?;
+    let asked = read(&mut *tx, &question)
+        .await?
+        .context("Question not found")?;
+    let own = written_by_user(asked.items.len(), own)?;
+    new.text = chosen(&asked.items, answers, &own)?;
+    let own = own.iter().any(Option::is_some).then_some(own);
+    let own = own.map(|own| serde_json::to_string(&own)).transpose()?;
+    if find(&mut *tx, &new.id).await?.is_none() {
+        let closed = sqlx::query("UPDATE roomQuestions SET answers=?,own=?,closedAt=? WHERE messageId=? AND closedAt IS NULL")
+            .bind(serde_json::to_string(answers)?).bind(own).bind(format_timestamp(now)).bind(&question)
+            .execute(&mut *tx).await?;
+        if closed.rows_affected() != 1 {
+            bail!("The question is no longer open");
+        }
+    }
+    let delivery = new.target.as_ref().map(|_| RoomDelivery::Queued);
+    let stored = post(tx, &new, delivery, now).await?;
+    Ok(stored)
 }

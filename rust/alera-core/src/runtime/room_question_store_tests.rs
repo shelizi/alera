@@ -1,6 +1,7 @@
 use super::bot_assignment_store_tests::{id, reach, start, store};
 use super::room_store_tests::room;
 use super::*;
+use crate::management_acp::ManagementProvider;
 use BotAssignmentState as State;
 
 fn question(multiple: bool, labels: &[&str]) -> RoomQuestion {
@@ -226,4 +227,238 @@ async fn questions_from_before_own_answers_are_still_read() {
         .unwrap();
     let kept = store.room_questions(&id).await.unwrap().unwrap();
     assert_eq!((kept.open, kept.own), (true, None));
+}
+
+#[tokio::test]
+async fn a_bot_creation_is_applied_with_its_answer_once_even_after_restart() {
+    let (directory, store) = room().await;
+    let lead_id = id(8100);
+    let lead_chat = id(8101);
+    store
+        .create_management_session(&lead_chat, ManagementProvider::Codex, "Lead", true)
+        .await
+        .unwrap();
+    store
+        .edit_management_bots(None, |all| {
+            all.bots.push(ManagementBot {
+                id: lead_id.clone(),
+                name: "Lead".into(),
+                session_ids: vec![lead_chat.clone()],
+                own_session_ids: vec![lead_chat.clone()],
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store.set_room_chat(&lead_id, &lead_chat).await.unwrap();
+    let chat = store.room_chats().await.unwrap().remove(0);
+    let proposal = RoomBotCreationProposal {
+        bot_id: id(8102),
+        home_session_id: id(8103),
+        name: "Helper".into(),
+        purpose: "Review changes".into(),
+        avatar: "review".into(),
+        provider: "codex".into(),
+        model: Some("model-two".into()),
+        effort: Some("high".into()),
+    };
+    let mut ask = RoomAsk::confirmation("Create Helper?", "It will review changes.");
+    ask.confirm.as_mut().unwrap().bot_creation = Some(proposal.clone());
+    let question = store
+        .ask_the_user(&chat, "Lead", &ask, start())
+        .await
+        .unwrap();
+
+    assert_eq!(store.management_bots().await.unwrap().bots.len(), 1);
+    let make_answer = |n| NewRoomMessage {
+        id: id(n),
+        project_id: Some("project".into()),
+        text: String::new(),
+        reply_to: Some(question.clone()),
+        ..Default::default()
+    };
+    let (first, inserted) = store
+        .answer_bot_creation_question(make_answer(8104), true, start())
+        .await
+        .unwrap();
+    assert!(inserted);
+    assert_eq!(first.text, "Bot \"Helper\" was created.");
+    let all = store.management_bots().await.unwrap();
+    assert_eq!(all.bots.len(), 2);
+    let created = all.bot(&proposal.bot_id).unwrap();
+    assert_eq!(created.name, proposal.name);
+    assert_eq!(created.purpose, proposal.purpose);
+    assert_eq!(created.avatar.as_deref(), Some(proposal.avatar.as_str()));
+    assert_eq!(
+        created.provider.as_deref(),
+        Some(proposal.provider.as_str())
+    );
+    assert_eq!(
+        (&created.model, &created.effort),
+        (&proposal.model, &proposal.effort)
+    );
+
+    let (again, inserted) = store
+        .answer_bot_creation_question(make_answer(8105), true, start())
+        .await
+        .unwrap();
+    assert_eq!((again.id, inserted), (first.id.clone(), false));
+    drop(store);
+    let restarted = RuntimeStore::open(directory.path()).await.unwrap();
+    let (after_restart, inserted) = restarted
+        .answer_bot_creation_question(make_answer(8106), true, start())
+        .await
+        .unwrap();
+    assert_eq!((after_restart.id, inserted), (first.id, false));
+    assert_eq!(restarted.management_bots().await.unwrap().bots.len(), 2);
+}
+
+#[tokio::test]
+async fn cancelling_a_bot_creation_never_saves_the_frozen_draft() {
+    let (_directory, store) = room().await;
+    let lead_id = id(8200);
+    let lead_chat = id(8201);
+    store
+        .create_management_session(&lead_chat, ManagementProvider::Codex, "Lead", true)
+        .await
+        .unwrap();
+    store
+        .edit_management_bots(None, |all| {
+            all.bots.push(ManagementBot {
+                id: lead_id.clone(),
+                name: "Lead".into(),
+                session_ids: vec![lead_chat.clone()],
+                own_session_ids: vec![lead_chat.clone()],
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store.set_room_chat(&lead_id, &lead_chat).await.unwrap();
+    let chat = store.room_chats().await.unwrap().remove(0);
+    let proposal = RoomBotCreationProposal {
+        bot_id: id(8202),
+        home_session_id: id(8203),
+        name: "Cancelled".into(),
+        purpose: String::new(),
+        avatar: "bot".into(),
+        provider: "codex".into(),
+        model: None,
+        effort: None,
+    };
+    let mut ask = RoomAsk::confirmation("Create Cancelled?", "The Bot will be saved.");
+    ask.confirm.as_mut().unwrap().bot_creation = Some(proposal);
+    let question = store
+        .ask_the_user(&chat, "Lead", &ask, start())
+        .await
+        .unwrap();
+    let answer = NewRoomMessage {
+        id: id(8204),
+        project_id: Some("project".into()),
+        text: String::new(),
+        reply_to: Some(question.clone()),
+        ..Default::default()
+    };
+    let (cancelled, _) = store
+        .answer_bot_creation_question(answer, false, start())
+        .await
+        .unwrap();
+    assert_eq!(
+        cancelled.text,
+        "Bot creation for \"Cancelled\" was cancelled."
+    );
+    assert_eq!(store.management_bots().await.unwrap().bots.len(), 1);
+    let asked = store.room_questions(&question).await.unwrap().unwrap();
+    assert_eq!((asked.open, asked.answers), (false, Some(vec![vec![1]])));
+}
+
+#[tokio::test]
+async fn a_stale_bot_name_or_limit_refuses_the_frozen_creation_atomically() {
+    let (_directory, store) = room().await;
+    let lead_id = id(8300);
+    let lead_chat = id(8301);
+    store
+        .create_management_session(&lead_chat, ManagementProvider::Codex, "Lead", true)
+        .await
+        .unwrap();
+    store
+        .edit_management_bots(None, |all| {
+            all.bots.push(ManagementBot {
+                id: lead_id.clone(),
+                name: "Lead".into(),
+                session_ids: vec![lead_chat.clone()],
+                own_session_ids: vec![lead_chat.clone()],
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store.set_room_chat(&lead_id, &lead_chat).await.unwrap();
+    let chat = store.room_chats().await.unwrap().remove(0);
+    let proposal = RoomBotCreationProposal {
+        bot_id: id(8302),
+        home_session_id: id(8303),
+        name: "Helper".into(),
+        purpose: String::new(),
+        avatar: "bot".into(),
+        provider: "codex".into(),
+        model: None,
+        effort: None,
+    };
+    let mut ask = RoomAsk::confirmation("Create Helper?", "The Bot will be saved.");
+    ask.confirm.as_mut().unwrap().bot_creation = Some(proposal.clone());
+    let question = store
+        .ask_the_user(&chat, "Lead", &ask, start())
+        .await
+        .unwrap();
+    let answer = |n| NewRoomMessage {
+        id: id(n),
+        project_id: Some("project".into()),
+        text: String::new(),
+        reply_to: Some(question.clone()),
+        ..Default::default()
+    };
+
+    store
+        .edit_management_bots(None, |all| {
+            all.bots.push(ManagementBot {
+                id: id(8304),
+                name: "helper".into(),
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(store
+        .answer_bot_creation_question(answer(8305), true, start())
+        .await
+        .is_err());
+    assert!(store.room_questions(&question).await.unwrap().unwrap().open);
+    store
+        .edit_management_bots(None, |all| {
+            all.bots.retain(|bot| bot.id != id(8304));
+            for n in 0..(MAX_MANAGEMENT_BOTS - 1) {
+                all.bots.push(ManagementBot {
+                    id: id(8400 + n as u32),
+                    name: format!("Filler {n}"),
+                    ..Default::default()
+                });
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store.management_bots().await.unwrap().bots.len(),
+        MAX_MANAGEMENT_BOTS
+    );
+    assert!(store
+        .answer_bot_creation_question(answer(8306), true, start())
+        .await
+        .is_err());
+    assert!(store.room_questions(&question).await.unwrap().unwrap().open);
 }

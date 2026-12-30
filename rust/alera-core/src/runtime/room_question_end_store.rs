@@ -23,6 +23,26 @@ const REFUSE: &str = "Don't";
 pub struct RoomConfirm {
     /// What it changes, or who notices it.
     pub affects: String,
+    /// Present only when the Host must apply a Bot creation after an explicit
+    /// user action in a supported room card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_creation: Option<RoomBotCreationProposal>,
+}
+
+/// A frozen Bot draft and the two IDs used to make its confirmation retryable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoomBotCreationProposal {
+    pub bot_id: String,
+    pub home_session_id: String,
+    pub name: String,
+    pub purpose: String,
+    pub avatar: String,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +92,7 @@ impl RoomAsk {
             }],
             confirm: Some(RoomConfirm {
                 affects: affects.trim().to_owned(),
+                bot_creation: None,
             }),
             replaces: None,
         }

@@ -10,7 +10,11 @@ const NOT_ANSWERED: &str = "The answer could not be sent. The question may be cl
 
 impl NativeManagementPanel {
     /// What is marked: the answer, or what is chosen so far.
-    pub(super) fn room_choices(&self, message: &str, asked: &RoomQuestions) -> Vec<BTreeSet<usize>> {
+    pub(super) fn room_choices(
+        &self,
+        message: &str,
+        asked: &RoomQuestions,
+    ) -> Vec<BTreeSet<usize>> {
         let sent = asked.answers.as_ref();
         sent.or_else(|| self.rooms.choices.get(message).filter(|_| asked.open))
             .cloned()
@@ -81,16 +85,29 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) {
         let id = message.to_owned();
+        let bot_creation = self
+            .asked_message(message)
+            .and_then(|message| message.question.as_ref())
+            .and_then(|asked| asked.bot_creation.as_ref())
+            .is_some();
         // The chat stays where it is when the list of what waits is used.
         let listed = self.listed_card() == Some(message);
-        let mut request =
-            json!({"messageId":uuid::Uuid::new_v4().to_string(),"questionId":id,"choices":chosen});
+        let message_id = uuid::Uuid::new_v4().to_string();
+        let mut request = if bot_creation {
+            json!({"messageId":message_id,"questionId":id,"approved":chosen.first().is_some_and(|set| set.contains(&0))})
+        } else {
+            json!({"messageId":message_id,"questionId":id,"choices":chosen})
+        };
         // An older Host refuses what it does not know.
-        if own.iter().any(Option::is_some) {
+        if !bot_creation && own.iter().any(Option::is_some) {
             request["own"] = json!(own);
         }
         self.change_room(
-            "answerRoomQuestion",
+            if bot_creation {
+                "resolveBotCreationQuestion"
+            } else {
+                "answerRoomQuestion"
+            },
             request,
             NOT_ANSWERED,
             move |panel, sent, _| {
@@ -141,10 +158,14 @@ impl NativeManagementPanel {
                 .rounded_full()
                 .border_1()
                 .border_color(rgb(if answered { AGENT_DONE } else { MUTED }))
-                .when(answered, |mark| mark.child(icon(UiIcon::Check, 10., AGENT_DONE)));
+                .when(answered, |mark| {
+                    mark.child(icon(UiIcon::Check, 10., AGENT_DONE))
+                });
             let id = message.id.clone();
             div()
-                .id(gpui::SharedString::from(format!("room-question-{id}-{page}")))
+                .id(gpui::SharedString::from(format!(
+                    "room-question-{id}-{page}"
+                )))
                 .flex()
                 .items_center()
                 .gap_1()
@@ -188,21 +209,26 @@ impl NativeManagementPanel {
             .chain(written.map(|text| format!("{}: {text}", self.t("Other"))))
             .collect::<Vec<_>>();
         let id = message.id.clone();
-        let answer = match (labels.is_empty() || missing, asked.open) {
-            (false, _) => Some(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(labels.join(", ")),
-            ),
-            (true, true) => Some(
-                div()
-                    .text_color(rgb(AGENT_WAITING))
-                    .child(self.t(if missing { NOT_WRITTEN } else { "Not answered yet" })),
-            ),
-            (true, false) => None,
-        };
+        let answer =
+            match (labels.is_empty() || missing, asked.open) {
+                (false, _) => Some(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(labels.join(", ")),
+                ),
+                (true, true) => Some(div().text_color(rgb(AGENT_WAITING)).child(self.t(
+                    if missing {
+                        NOT_WRITTEN
+                    } else {
+                        "Not answered yet"
+                    },
+                ))),
+                (true, false) => None,
+            };
         div()
-            .id(gpui::SharedString::from(format!("room-question-answer-{id}-{at}")))
+            .id(gpui::SharedString::from(format!(
+                "room-question-answer-{id}-{at}"
+            )))
             .px_2()
             .py_1()
             .rounded_md()
@@ -256,92 +282,141 @@ impl NativeManagementPanel {
         }
         if reviews {
             if asked.open {
-                card = card.child(muted().child(self.t("Check your answers before you send them.")));
+                card =
+                    card.child(muted().child(self.t("Check your answers before you send them.")));
             }
             for at in 0..asked.items.len() {
                 card = card.child(self.question_answer(message, asked, &chosen, &own, at, cx));
             }
         }
-        for (at, item) in asked.items.iter().enumerate() {
-            if reviews || at != page {
-                continue;
-            }
-            // Only the Host writes these. Words of an Agent stay as they are.
-            let hosts = confirms || asks_to_close(&item.question);
-            let shown = |text: &String| if hosts { self.t(text) } else { text.clone() };
-            let words = close_question(self.locale, &item.question);
-            card = card.child(match message.file_links.is_empty() {
-                true => div().child(words),
-                false => {
-                    let key = format!("room-question-words-{}-{at}", message.id);
-                    div().child(self.words_with_files(key, words, None, &message.file_links, cx))
-                }
-            });
-            if let Some(affects) = asked.affects.as_ref().filter(|_| confirms) {
-                let affects = self.tf("Affects: {text}", &[("text", affects)]);
-                card = card.child(muted().child(affects));
-            }
-            if confirms && asked.open {
-                // Buttons take the place of the two choices.
-                let own = own.get(at).and_then(Option::as_ref);
-                let field = own.and_then(|own| self.own_field(&message.id, at, own, listed));
-                card = card.children(field);
-                continue;
-            }
-            if asked.open {
-                card = card.child(muted().child(self.t(if item.multiple {
-                    "Choose one or more"
-                } else {
-                    "Choose one"
-                })));
-            }
-            for (option, (label, description)) in item.options.iter().enumerate() {
-                let marked = chosen
-                    .get(at)
-                    .is_some_and(|marked| marked.contains(&option));
-                let mark = choice_mark(marked, item.multiple);
-                let id = message.id.clone();
-                let place = if listed { "list" } else { "chat" };
-                let spot = spot(format!("{place}:choice:{id}:{at}:{option}"));
-                card = card.child(
+        if let Some(bot) = asked.bot_creation.as_ref() {
+            let value = |label, value: &str| self.tf(label, &[("value", value)]);
+            let default = self.t("Agent Default");
+            let model = bot.model.as_deref().unwrap_or(&default);
+            let effort = bot.effort.as_deref().unwrap_or(&default);
+            card = card
+                .child(
                     div()
-                        .relative()
-                        .children(spot)
-                        .when(unanswered, |row| row.opacity(0.5))
-                        .id(gpui::SharedString::from(format!(
-                            "room-choice-{id}-{at}-{option}"
-                        )))
-                        .flex()
-                        .items_start()
-                        .gap_2()
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .when(marked, |row| row.bg(rgb(ELEVATED)))
-                        .child(mark)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().child(shown(label)))
-                                .when(!description.is_empty(), |text| {
-                                    text.child(muted().child(shown(description)))
-                                }),
-                        )
-                        .when(asked.open, |row| {
-                            row.cursor_pointer()
-                                .hover(|style| style.bg(rgb(ELEVATED)))
-                                .on_click(cx.listener(move |panel, _, _, cx| {
-                                    panel.choose_in_room(&id, at, option, cx)
-                                }))
-                        }),
-                );
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(self.t("Bot Setup Preview")),
+                )
+                .child(value("Name: {value}", &bot.name))
+                .child(value(
+                    if bot.purpose.is_empty() {
+                        "Purpose / Instructions: None."
+                    } else {
+                        "Purpose / Instructions: {value}"
+                    },
+                    &bot.purpose,
+                ))
+                .child(value(
+                    "Agent: {value}",
+                    crate::native_agent_quota_ui::sidebar_agent_display_name(&bot.provider),
+                ))
+                .child(value("Model: {value}", model))
+                .child(value("Thinking Level: {value}", effort))
+                .child(value("Avatar: {value}", &bot.avatar));
+            if let Some(answers) = asked.answers.as_ref().and_then(|answers| answers.first()) {
+                if answers.contains(&0) {
+                    card = card.child(self.t("Bot Created."));
+                } else if answers.contains(&1) {
+                    card = card.child(self.t("Bot Creation Cancelled."));
+                }
             }
-            card = card.children(self.own_answer(message, asked, at, own.get(at), listed, cx));
+        } else {
+            for (at, item) in asked.items.iter().enumerate() {
+                if reviews || at != page {
+                    continue;
+                }
+                // Only the Host writes these. Words of an Agent stay as they are.
+                let hosts = confirms || asks_to_close(&item.question);
+                let shown = |text: &String| if hosts { self.t(text) } else { text.clone() };
+                let words = close_question(self.locale, &item.question);
+                card = card.child(match message.file_links.is_empty() {
+                    true => div().child(words),
+                    false => {
+                        let key = format!("room-question-words-{}-{at}", message.id);
+                        div().child(self.words_with_files(
+                            key,
+                            words,
+                            None,
+                            &message.file_links,
+                            cx,
+                        ))
+                    }
+                });
+                if let Some(affects) = asked.affects.as_ref().filter(|_| confirms) {
+                    let affects = self.tf("Affects: {text}", &[("text", affects)]);
+                    card = card.child(muted().child(affects));
+                }
+                if confirms && asked.open {
+                    // Buttons take the place of the two choices.
+                    let own = own.get(at).and_then(Option::as_ref);
+                    let field = own.and_then(|own| self.own_field(&message.id, at, own, listed));
+                    card = card.children(field);
+                    continue;
+                }
+                if asked.open {
+                    card = card.child(muted().child(self.t(if item.multiple {
+                        "Choose one or more"
+                    } else {
+                        "Choose one"
+                    })));
+                }
+                for (option, (label, description)) in item.options.iter().enumerate() {
+                    let marked = chosen
+                        .get(at)
+                        .is_some_and(|marked| marked.contains(&option));
+                    let mark = choice_mark(marked, item.multiple);
+                    let id = message.id.clone();
+                    let place = if listed { "list" } else { "chat" };
+                    let spot = spot(format!("{place}:choice:{id}:{at}:{option}"));
+                    card = card.child(
+                        div()
+                            .relative()
+                            .children(spot)
+                            .when(unanswered, |row| row.opacity(0.5))
+                            .id(gpui::SharedString::from(format!(
+                                "room-choice-{id}-{at}-{option}"
+                            )))
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .when(marked, |row| row.bg(rgb(ELEVATED)))
+                            .child(mark)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().child(shown(label)))
+                                    .when(!description.is_empty(), |text| {
+                                        text.child(muted().child(shown(description)))
+                                    }),
+                            )
+                            .when(asked.open, |row| {
+                                row.cursor_pointer()
+                                    .hover(|style| style.bg(rgb(ELEVATED)))
+                                    .on_click(cx.listener(move |panel, _, _, cx| {
+                                        panel.choose_in_room(&id, at, option, cx)
+                                    }))
+                            }),
+                    );
+                }
+                card = card.children(self.own_answer(message, asked, at, own.get(at), listed, cx));
+            }
         }
         if asked.open {
             let next = (paged && !reviews).then_some(page + 1);
-            let parts = QuestionCard { message, asked, chosen: &chosen, own: &own, listed };
+            let parts = QuestionCard {
+                message,
+                asked,
+                chosen: &chosen,
+                own: &own,
+                listed,
+            };
             card = card.child(self.question_buttons(&parts, next, page, cx));
         } else if unanswered {
             card = card.child(muted().child(self.question_end(asked)));
@@ -363,8 +438,9 @@ pub(super) fn choice_mark(marked: bool, multiple: bool) -> gpui::Div {
         .border_color(rgb(if marked { AGENT_WORKING } else { BORDER_ACTIVE }))
         .map(|mark| {
             if multiple {
-                mark.rounded(px(3.))
-                    .when(marked, |mark| mark.child(icon(UiIcon::Check, 10., AGENT_WORKING)))
+                mark.rounded(px(3.)).when(marked, |mark| {
+                    mark.child(icon(UiIcon::Check, 10., AGENT_WORKING))
+                })
             } else {
                 mark.rounded_full().when(marked, |mark| {
                     mark.child(div().size(px(6.)).rounded_full().bg(rgb(AGENT_WORKING)))

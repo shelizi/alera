@@ -2001,3 +2001,58 @@ _version: 2
   zh-TW: "Worktree 資料夾已移除，但無法刪除分支「{branch}」。請再移除一次 Worktree：{error}"
   zh-CN: "Worktree 文件夹已移除，但无法删除分支“{branch}”。请再移除一次 Worktree：{error}"
   ja: "Worktree フォルダーは削除しましたが、ブランチ「{branch}」を削除できませんでした。Worktree をもう一度削除してください: {error}"
+"Bot Setup Preview":
+  en: "Bot Setup Preview"
+  zh-TW: "Bot 設定預覽"
+  zh-CN: "Bot 设置预览"
+  ja: "Bot 設定のプレビュー"
+"Name: {value}":
+  en: "Name: {value}"
+  zh-TW: "名稱：{value}"
+  zh-CN: "名称：{value}"
+  ja: "名前：{value}"
+"Purpose / Instructions: None.":
+  en: "Purpose / Instructions: None."
+  zh-TW: "用途／指令：未指定。"
+  zh-CN: "用途／指令：未指定。"
+  ja: "目的／指示：指定なし。"
+"Purpose / Instructions: {value}":
+  en: "Purpose / Instructions: {value}"
+  zh-TW: "用途／指令：{value}"
+  zh-CN: "用途／指令：{value}"
+  ja: "目的／指示：{value}"
+"Agent: {value}":
+  en: "Agent: {value}"
+  zh-TW: "Agent：{value}"
+  zh-CN: "Agent：{value}"
+  ja: "Agent：{value}"
+"Model: {value}":
+  en: "Model: {value}"
+  zh-TW: "模型：{value}"
+  zh-CN: "模型：{value}"
+  ja: "モデル：{value}"
+"Thinking Level: {value}":
+  en: "Thinking Level: {value}"
+  zh-TW: "思考程度：{value}"
+  zh-CN: "思考程度：{value}"
+  ja: "思考レベル：{value}"
+"Avatar: {value}":
+  en: "Avatar: {value}"
+  zh-TW: "頭像：{value}"
+  zh-CN: "头像：{value}"
+  ja: "アバター：{value}"
+"Bot Created.":
+  en: "Bot Created."
+  zh-TW: "Bot 已建立。"
+  zh-CN: "Bot 已创建。"
+  ja: "Bot を作成しました。"
+"Bot Creation Cancelled.":
+  en: "Bot Creation Cancelled."
+  zh-TW: "已取消建立 Bot。"
+  zh-CN: "已取消创建 Bot。"
+  ja: "Bot の作成をキャンセルしました。"
+"A user with room control must confirm this Bot setup.":
+  en: "A user with room control must confirm this Bot setup."
+  zh-TW: "這項 Bot 設定必須由具備聊天室控制權的使用者確認。"
+  zh-CN: "这项 Bot 设置必须由具备聊天室控制权的用户确认。"
+  ja: "この Bot 設定は、ルームを操作できるユーザーの確認が必要です。"
