@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:alera_management_ui/src/management_file_problem.dart';
+import 'package:alera_management_ui/src/management_host_reason.dart';
 import 'package:alera_management_ui/src/management_localizations.dart';
 import 'package:alera_management_ui/src/management_strings.dart';
 import 'package:flutter/material.dart';
@@ -41,6 +42,17 @@ void main() {
     }
     expect(managementFileProblem('It could not be read'), isNull);
     expect(managementFileProblem(' could not be read.'), isNull);
+  });
+
+  test('a refusal that begins with the name of a file is shown', () {
+    for (final (text, shown) in [
+      ('報告.pdf is empty and cannot be sent.', true),
+      ('notes.txt no longer exists.', true),
+      (r'C:\Users\me\notes.txt could not be read.', false),
+      ('/home/me/notes.txt could not be read.', false),
+    ]) {
+      expect(managementHostReason(StateError(text)), shown ? text : null);
+    }
   });
 
   test('every sentence of the Host is known and translated', () {
