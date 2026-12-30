@@ -3,6 +3,9 @@
 use super::TerminalTabContextTarget;
 use crate::vt_screen::{CursorPresentation, TerminalCursorShape};
 use serde_json::Value;
+use std::time::{Duration, Instant};
+
+const AUTO_RESIZE_DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// An auto-resize request is bound to one exact still-live Host tab, not to
 /// whichever terminal happens to be selected when the background task runs.
@@ -367,10 +370,9 @@ impl TerminalAutoResizeGate {
         now: std::time::Instant,
         inflight: &[String],
     ) -> Vec<TerminalViewportProposal> {
-        const DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
         let mut ready = Vec::new();
         self.pending.retain(|(change, since)| {
-            if now.saturating_duration_since(*since) >= DEBOUNCE
+            if now.saturating_duration_since(*since) >= AUTO_RESIZE_DEBOUNCE
                 && !inflight.contains(&change.target.handle)
             {
                 ready.push(change.clone());
@@ -385,6 +387,14 @@ impl TerminalAutoResizeGate {
             self.attempted.push(change.clone());
         }
         ready
+    }
+
+    pub fn next_wake_deadline(&self, inflight: &[String]) -> Option<Instant> {
+        self.pending
+            .iter()
+            .filter(|(change, _)| !inflight.contains(&change.target.handle))
+            .filter_map(|(_, since)| since.checked_add(AUTO_RESIZE_DEBOUNCE))
+            .min()
     }
 
     /// A resize request may return after the window has been resized again.

@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) const GIT_PUMP_MIN_INTERVAL: Duration = Duration::from_millis(250);
+
 #[derive(Default)]
 pub(super) struct IdleWakeSignal(Mutex<(bool, Option<Waker>)>);
 
@@ -104,6 +106,22 @@ pub(super) const fn git_watch_fallback_delay(semantic_stamp_active: bool) -> Dur
     }
 }
 
+pub(super) fn git_pump_wait(
+    now: Instant,
+    last_pump: Option<Instant>,
+    debounce_delay: Option<Duration>,
+) -> Option<Duration> {
+    let rate_limit = last_pump.map(|last| {
+        GIT_PUMP_MIN_INTERVAL.saturating_sub(now.saturating_duration_since(last))
+    });
+    match (debounce_delay, rate_limit) {
+        (Some(debounce), Some(rate)) => Some(debounce.max(rate)),
+        (Some(debounce), None) => Some(debounce),
+        (None, Some(rate)) => Some(rate),
+        (None, None) => None,
+    }
+}
+
 pub(super) fn same_target_multiset<T: Clone + PartialEq>(left: &[T], right: &[T]) -> bool {
     if left.len() != right.len() {
         return false;
@@ -196,6 +214,31 @@ mod tests {
         assert_eq!(
             git_watch_fallback_delay(true),
             Duration::from_millis(250),
+        );
+    }
+
+    #[test]
+    fn git_pump_wait_enforces_spacing_and_respects_later_debounce() {
+        let last = Instant::now();
+        assert_eq!(
+            git_pump_wait(last, Some(last), Some(Duration::from_millis(120))),
+            Some(Duration::from_millis(250)),
+        );
+        assert_eq!(
+            git_pump_wait(
+                last + Duration::from_millis(100),
+                Some(last),
+                Some(Duration::from_millis(40)),
+            ),
+            Some(Duration::from_millis(150)),
+        );
+        assert_eq!(
+            git_pump_wait(last, Some(last), Some(Duration::from_millis(400))),
+            Some(Duration::from_millis(400)),
+        );
+        assert_eq!(
+            git_pump_wait(last, None, Some(Duration::from_millis(120))),
+            Some(Duration::from_millis(120)),
         );
     }
 }

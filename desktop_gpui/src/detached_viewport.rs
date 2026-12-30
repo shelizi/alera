@@ -59,6 +59,20 @@ impl DetachedViewportGate {
             .and_then(|(_, since)| since.checked_add(ACK_TIMEOUT))
     }
 
+    pub fn next_wake_deadline(&self, now: Instant, retry_interval: Duration) -> Option<Instant> {
+        if let Some(deadline) = self.timeout_deadline() {
+            return Some(deadline);
+        }
+        let (dims, since) = self.desired?;
+        if self.attempted == Some(dims) {
+            return None;
+        }
+        if self.ready(now).is_some() {
+            return now.checked_add(retry_interval);
+        }
+        since.checked_add(DEBOUNCE)
+    }
+
     /// The old lease is retired when the stream disconnects. Keep the last
     /// attempted size to avoid request/reconnect loops on an older Host.
     pub fn stream_lost(&mut self) -> bool {
@@ -112,6 +126,34 @@ mod tests {
         let changed = now + Duration::from_secs(11);
         gate.observe(Some((81, 24)), changed);
         assert_eq!(gate.ready(changed + DEBOUNCE), Some((81, 24)));
+    }
+
+    #[test]
+    fn ready_resize_keeps_a_bounded_retry_deadline_until_it_can_be_sent() {
+        let mut gate = DetachedViewportGate::default();
+        let start = Instant::now();
+        assert!(gate.observe(Some((100, 32)), start));
+        assert_eq!(
+            gate.next_wake_deadline(start, Duration::from_millis(150)),
+            Some(start + DEBOUNCE),
+        );
+        let ready_at = start + DEBOUNCE;
+        assert_eq!(
+            gate.next_wake_deadline(ready_at, Duration::from_millis(150)),
+            Some(ready_at + Duration::from_millis(150)),
+        );
+        assert_eq!(
+            gate.next_wake_deadline(
+                ready_at + Duration::from_millis(150),
+                Duration::from_millis(150),
+            ),
+            Some(ready_at + Duration::from_millis(300)),
+        );
+        gate.sent(9, (100, 32), ready_at);
+        assert_eq!(
+            gate.next_wake_deadline(ready_at, Duration::from_millis(150)),
+            Some(ready_at + ACK_TIMEOUT),
+        );
     }
 
     #[test]

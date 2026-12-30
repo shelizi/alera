@@ -46,10 +46,14 @@ impl Workbench {
         self.terminals.index_for_context(&entry.placement.target)
     }
 
-    pub(super) fn detached_viewport_resize_deadline(&self) -> Option<Instant> {
+    pub(super) fn detached_viewport_resize_deadline(&self, now: Instant) -> Option<Instant> {
         self.detached_host_window
             .as_ref()
-            .and_then(|entry| entry.viewport.timeout_deadline())
+            .and_then(|entry| {
+                entry
+                    .viewport
+                    .next_wake_deadline(now, Duration::from_millis(150))
+            })
     }
 
     pub(super) fn can_detach_host_tab(&self, id: &WorkbenchTabIdentity, cx: &App) -> bool {

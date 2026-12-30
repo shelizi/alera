@@ -4484,6 +4484,30 @@ mod tests {
     }
 
     #[test]
+    fn auto_resize_deadline_dispatches_after_one_observation_without_another_event() {
+        let start = std::time::Instant::now();
+        let proposal = TerminalViewportProposal {
+            target: TerminalTabContextTarget {
+                handle: "term-once".into(),
+                workspace_id: "ws".into(),
+                tab_id: "tab".into(),
+                generation: 1,
+                workspace_generation: 2,
+            },
+            cols: 100,
+            rows: 32,
+        };
+        let mut gate = TerminalAutoResizeGate::default();
+        gate.observe(vec![proposal.clone()], start);
+        let deadline = gate.next_wake_deadline(&[]).expect("pending viewport deadline");
+        assert_eq!(deadline, start + std::time::Duration::from_millis(300));
+        assert_eq!(gate.take_ready(deadline), vec![proposal.clone()]);
+        assert!(gate
+            .take_ready(deadline + std::time::Duration::from_millis(300))
+            .is_empty());
+    }
+
+    #[test]
     fn manual_resize_preserves_preset_until_pane_geometry_changes() {
         let target = TerminalTabContextTarget {
             handle: "term".into(),

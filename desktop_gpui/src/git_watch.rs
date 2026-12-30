@@ -149,11 +149,15 @@ impl DebouncedSignal {
         )
     }
 
-    fn poll(&mut self, now: Instant, quiet: Duration, max: Duration) -> bool {
+    fn observe(&mut self, now: Instant) {
         if self.inbox.try_iter().next().is_some() {
             self.first.get_or_insert(now);
             self.last = Some(now);
         }
+    }
+
+    fn poll(&mut self, now: Instant, quiet: Duration, max: Duration) -> bool {
+        self.observe(now);
         if let (Some(first), Some(last)) = (self.first, self.last) {
             if now.saturating_duration_since(last) >= quiet
                 || now.saturating_duration_since(first) >= max
@@ -281,6 +285,13 @@ impl GitWatchService {
         &self.watched_root
     }
 
+    pub fn observe_events(&mut self, now: Instant) {
+        self.status.observe(now);
+        self.graph.observe(now);
+        self.files.observe(now);
+        self.contents.observe(now);
+    }
+
     pub fn poll(&mut self, now: Instant) -> GitWatchInvalidation {
         GitWatchInvalidation {
             status: self.status.poll(now, QUIET_PERIOD, MAX_DELAY),
@@ -326,6 +337,23 @@ mod tests {
             signal.next_wake_delay(later, Duration::from_millis(250), Duration::from_millis(700)),
             Some(Duration::from_millis(100)),
         );
+    }
+
+    #[test]
+    fn observations_merge_file_events_until_the_quiet_deadline() {
+        let (tx, mut signal) = DebouncedSignal::channel();
+        let start = Instant::now();
+        tx.try_send(()).unwrap();
+        signal.observe(start);
+        let later = start + Duration::from_millis(90);
+        tx.try_send(()).unwrap();
+        signal.observe(later);
+        assert!(!signal.poll(
+            start + Duration::from_millis(200),
+            FILE_QUIET_PERIOD,
+            FILE_MAX_DELAY,
+        ));
+        assert!(signal.poll(start + Duration::from_millis(210), FILE_QUIET_PERIOD, FILE_MAX_DELAY));
     }
 
     #[test]

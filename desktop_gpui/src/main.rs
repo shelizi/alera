@@ -10264,12 +10264,11 @@ impl Workbench {
 
     fn flush_auto_terminal_resizes(&mut self, cx: &mut Context<Self>) {
         self.flush_detached_viewport(cx);
+        self.observe_auto_terminal_viewports();
         let Some(bridge) = self.runtime_bridge.clone() else {
             return;
         };
         let now = Instant::now();
-        self.terminal_auto_resize
-            .observe(self.terminal_viewport_observations.borrow().clone(), now);
         for change in self
             .terminal_auto_resize
             .take_ready_excluding(now, &self.main_terminal_resize_inflight)
@@ -10332,6 +10331,13 @@ impl Workbench {
                 }).ok();
             }).detach();
         }
+    }
+
+    fn observe_auto_terminal_viewports(&mut self) {
+        self.terminal_auto_resize.observe(
+            self.terminal_viewport_observations.borrow().clone(),
+            Instant::now(),
+        );
     }
 
     /// Mouse selection is a bounded snapshot of primary VT screen rows;
@@ -14860,23 +14866,82 @@ impl Workbench {
         // retain their atomic check cadence and external files keep a slow
         // fallback without waking the Git scan every 250ms.
         let git_wake = self.git_watch_signal.clone();
-        cx.spawn(async move |view, cx| loop {
-            let delay = view
-                .update(cx, |view, _| {
-                    let fallback = workbench_idle_timers::git_watch_fallback_delay(
-                        view.semantic_navigation.freshness.is_some(),
-                    );
-                    view.git_watch_service
+        cx.spawn(async move |view, cx| {
+            let mut last_pump = None;
+            let mut pump_requested = false;
+            loop {
+                if !pump_requested {
+                    let delay = view
+                        .update(cx, |view, _| {
+                            workbench_idle_timers::git_watch_fallback_delay(
+                                view.semantic_navigation.freshness.is_some(),
+                            )
+                        })
+                        .unwrap_or(Duration::from_secs(2));
+                    if git_wake
+                        .raised_or(cx.background_executor().timer(delay))
+                        .await
+                    {
+                        if view
+                            .update(cx, |view, _| {
+                                if let Some(watch) = view.git_watch_service.as_mut() {
+                                    watch.observe_events(Instant::now());
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    pump_requested = true;
+                }
+                let (now, debounce_delay) = match view.update(cx, |view, _| {
+                    let now = Instant::now();
+                    let debounce_delay = view
+                        .git_watch_service
                         .as_ref()
-                        .and_then(|watch| watch.next_wake_delay(Instant::now()))
-                        .map_or(fallback, |delay| delay.min(fallback))
-                })
-                .unwrap_or(Duration::from_secs(2));
-            git_wake
-                .raised_or(cx.background_executor().timer(delay))
-                .await;
-            if view.update(cx, |view, cx| view.pump_git_watch(cx)).is_err() {
-                break;
+                        .and_then(|watch| watch.next_wake_delay(now));
+                    (now, debounce_delay)
+                }) {
+                    Ok(deadlines) => deadlines,
+                    Err(_) => break,
+                };
+                if let Some(wait) = workbench_idle_timers::git_pump_wait(
+                    now,
+                    last_pump,
+                    debounce_delay,
+                )
+                .filter(|wait| !wait.is_zero())
+                {
+                    if git_wake
+                        .raised_or(cx.background_executor().timer(wait))
+                        .await
+                    {
+                        if view
+                            .update(cx, |view, _| {
+                                if let Some(watch) = view.git_watch_service.as_mut() {
+                                    watch.observe_events(Instant::now());
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                }
+                if view.update(cx, |view, cx| view.pump_git_watch(cx)).is_err() {
+                    break;
+                }
+                last_pump = Some(Instant::now());
+                pump_requested = view
+                    .update(cx, |view, _| {
+                        view.git_watch_service
+                            .as_ref()
+                            .and_then(|watch| watch.next_wake_delay(Instant::now()))
+                            .is_some()
+                    })
+                    .unwrap_or(false);
             }
         })
         .detach();
@@ -14952,43 +15017,47 @@ impl Workbench {
         // quiet deadline preserves the resize debounce; detached requests
         // keep one bounded acknowledgement timeout while they are pending.
         let resize_wake = self.terminal_resize_signal.clone();
-        cx.spawn(async move |view, cx| {
-            let mut quiet_deadline = None;
-            loop {
-                let detached_deadline = match view
-                    .update(cx, |view, _| view.detached_viewport_resize_deadline())
-                {
-                    Ok(deadline) => deadline,
-                    Err(_) => break,
-                };
+        cx.spawn(async move |view, cx| loop {
+            let deadline = match view.update(cx, |view, _| {
                 let now = Instant::now();
-                let wait = workbench_idle_timers::next_deadline_delay(
+                let main_deadline = view
+                    .terminal_auto_resize
+                    .next_wake_deadline(&view.main_terminal_resize_inflight)
+                    .map(|deadline| {
+                        if view.runtime_bridge.is_some() || deadline > now {
+                            deadline
+                        } else {
+                            now + Duration::from_secs(1)
+                        }
+                    });
+                let detached_deadline = view.detached_viewport_resize_deadline(now);
+                workbench_idle_timers::next_deadline_delay(
                     now,
-                    [quiet_deadline, detached_deadline],
-                );
-                let signaled = if let Some(wait) = wait {
-                    resize_wake
-                        .raised_or(cx.background_executor().timer(wait))
-                        .await
-                } else {
-                    resize_wake.raised().await;
-                    true
-                };
-                let now = Instant::now();
-                if signaled {
-                    quiet_deadline = now.checked_add(Duration::from_millis(300));
-                    continue;
-                }
-                let quiet_due = quiet_deadline.is_some_and(|deadline| now >= deadline);
-                let detached_due = detached_deadline.is_some_and(|deadline| now >= deadline);
-                if quiet_due {
-                    quiet_deadline = None;
-                }
-                if (quiet_due || detached_due)
-                    && view.update(cx, |view, cx| view.flush_auto_terminal_resizes(cx)).is_err()
+                    [main_deadline, detached_deadline],
+                )
+            }) {
+                Ok(deadline) => deadline,
+                Err(_) => break,
+            };
+            let signaled = if let Some(wait) = deadline {
+                resize_wake
+                    .raised_or(cx.background_executor().timer(wait))
+                    .await
+            } else {
+                resize_wake.raised().await;
+                true
+            };
+            if signaled {
+                if view
+                    .update(cx, |view, _| view.observe_auto_terminal_viewports())
+                    .is_err()
                 {
                     break;
                 }
+                continue;
+            }
+            if view.update(cx, |view, cx| view.flush_auto_terminal_resizes(cx)).is_err() {
+                break;
             }
         })
         .detach();
