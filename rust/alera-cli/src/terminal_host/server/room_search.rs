@@ -1,21 +1,26 @@
 //! Earlier messages of the group chat: finding them, for the user and for a
 //! Bot, and keeping some of them at the top. Only the user pins, so no tool of
 //! a Bot reaches that.
-use super::room_page::{start_of, MAX_START};
-use super::room_requests::{named, parse, stored, MAX_PAGE};
 use super::ServerActor;
-use crate::management_room_mcp::{message_link, RoomLookup};
+use super::room_page::{MAX_START, start_of};
+use super::room_requests::{MAX_PAGE, named, parse, stored};
+use crate::management_room_mcp::{RoomLookup, message_link};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{RoomAuthor, RoomSearch};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 const MAX_WORDS_CHARS: usize = 200;
 /// Of one message, for a Bot.
 const MAX_SHOWN: usize = 1000;
 /// What comes before the words that were found when a message is cut.
 const BEFORE_WORDS: usize = 200;
+const MAX_FUZZY_CANDIDATES: i64 = 200;
+const MAX_FUZZY_TEXT_CHARS: usize = 1200;
+const MAX_FUZZY_TIME: Duration = Duration::from_millis(150);
 
 /// The part of a long message that has the words, and whether it was cut.
 fn around(text: &str, words: Option<&str>) -> (String, bool) {
@@ -39,6 +44,10 @@ struct Search {
     from: Option<DateTime<Utc>>,
     until: Option<DateTime<Utc>>,
     before_sequence: Option<i64>,
+    #[serde(default)]
+    fuzzy: bool,
+    search_snapshot: Option<i64>,
+    search_offset: Option<usize>,
     limit: Option<i64>,
 }
 #[derive(Deserialize)]
@@ -91,8 +100,28 @@ impl ServerActor {
             || search.before.is_some_and(|before| before <= 0)
             || search.text.as_ref().is_some_and(long)
             || search.author.is_none() && search.author_id.is_some()
+            || request
+                .search_snapshot
+                .is_some_and(|snapshot| snapshot <= 0)
+            || request.search_offset.is_some_and(|offset| offset > 400)
         {
             return Err(HostError::format("Invalid room search."));
+        }
+        if request.fuzzy && search.text.is_some() {
+            if search.before.is_some() {
+                return Err(HostError::format("Invalid room search cursor."));
+            }
+            return self
+                .search_room_fuzzy(
+                    search,
+                    limit,
+                    request.search_snapshot,
+                    request.search_offset.unwrap_or_default(),
+                )
+                .await;
+        }
+        if request.search_snapshot.is_some() || request.search_offset.is_some() {
+            return Err(HostError::format("Invalid room search cursor."));
         }
         let mut messages = self
             .runtime_store
@@ -105,6 +134,69 @@ impl ServerActor {
         }
         self.room_page(&messages, more, search.project.as_deref())
             .await
+    }
+
+    async fn search_room_fuzzy(
+        &self,
+        search: RoomSearch,
+        limit: i64,
+        snapshot: Option<i64>,
+        offset: usize,
+    ) -> HostResult<Value> {
+        let snapshot = match snapshot {
+            Some(snapshot) => snapshot,
+            None => self
+                .runtime_store
+                .latest_room_sequence()
+                .await
+                .map_err(stored)?,
+        };
+        let exact = self
+            .runtime_store
+            .room_search_candidates(&search, snapshot, true, MAX_FUZZY_CANDIDATES + 1)
+            .await
+            .map_err(stored)?;
+        let candidates = self
+            .runtime_store
+            .room_search_candidates(&search, snapshot, false, MAX_FUZZY_CANDIDATES + 1)
+            .await
+            .map_err(stored)?;
+        let limited = exact.len() as i64 > MAX_FUZZY_CANDIDATES
+            || candidates.len() as i64 > MAX_FUZZY_CANDIDATES;
+        let exact = exact
+            .into_iter()
+            .take(MAX_FUZZY_CANDIDATES as usize)
+            .collect::<Vec<_>>();
+        let candidates = candidates
+            .into_iter()
+            .take(MAX_FUZZY_CANDIDATES as usize)
+            .collect::<Vec<_>>();
+        let query = search.text.clone().unwrap_or_default();
+        let (mut ranked, timed_out) =
+            tokio::task::spawn_blocking(move || rank_room_search(&query, exact, candidates))
+                .await
+                .map_err(|error| HostError::state(format!("Room search stopped: {error}")))?;
+        let limited = limited || timed_out;
+        let end = offset.saturating_add(limit as usize).saturating_add(1);
+        let ranked_len = ranked.len();
+        let page = ranked
+            .drain(offset.min(ranked_len)..end.min(ranked_len))
+            .collect::<Vec<_>>();
+        let mut messages = page;
+        let more = messages.len() as i64 > limit;
+        if more {
+            messages.pop();
+        }
+        let next_offset = offset.saturating_add(messages.len());
+        let mut response = self
+            .room_page(&messages, more, search.project.as_deref())
+            .await?;
+        response["searchLimited"] = json!(limited);
+        if more {
+            response["searchSnapshot"] = json!(snapshot);
+            response["nextSearchOffset"] = json!(next_offset);
+        }
+        Ok(response)
     }
 
     /// Read only, and only in a chat of a Bot.
@@ -183,5 +275,261 @@ impl ServerActor {
             value["text"] = json!(start_of(&pin.text, MAX_START));
         }
         Ok(shown)
+    }
+}
+
+#[derive(Clone)]
+struct RankedRoomMessage {
+    message: alera_core::runtime::RoomMessage,
+    score: usize,
+    exact: bool,
+}
+
+#[derive(Clone, Copy)]
+struct FoldedChar {
+    value: char,
+    start: usize,
+    end: usize,
+}
+
+fn folded_chars(text: &str, max_chars: usize) -> Vec<FoldedChar> {
+    text.chars()
+        .take(max_chars)
+        .enumerate()
+        .flat_map(|(index, character)| {
+            character.to_lowercase().map(move |value| FoldedChar {
+                value,
+                start: index,
+                end: index + 1,
+            })
+        })
+        .collect()
+}
+
+fn exact_ranges(query: &str, text: &str) -> Option<Vec<(usize, usize)>> {
+    let needle = folded_chars(query, MAX_WORDS_CHARS);
+    let haystack = folded_chars(text, MAX_FUZZY_TEXT_CHARS);
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    let values = needle
+        .iter()
+        .map(|character| character.value)
+        .collect::<Vec<_>>();
+    let at = haystack.windows(values.len()).position(|window| {
+        window
+            .iter()
+            .map(|character| character.value)
+            .eq(values.iter().copied())
+    })?;
+    Some(vec![(
+        haystack[at].start,
+        haystack[at + values.len() - 1].end,
+    )])
+}
+
+#[derive(Clone, Copy)]
+struct EditCell {
+    cost: usize,
+    start: usize,
+}
+
+fn closest_term(term: &[char], text: &[FoldedChar]) -> Option<(usize, usize, usize)> {
+    if term.is_empty() || text.is_empty() {
+        return None;
+    }
+    let columns = text.len();
+    let mut previous = (0..=columns)
+        .map(|start| EditCell { cost: 0, start })
+        .collect::<Vec<_>>();
+    for (row, wanted) in term.iter().enumerate() {
+        let mut current = vec![
+            EditCell {
+                cost: row + 1,
+                start: 0
+            };
+            columns + 1
+        ];
+        for column in 1..=columns {
+            let deletion = EditCell {
+                cost: current[column - 1].cost + 1,
+                start: current[column - 1].start,
+            };
+            let insertion = EditCell {
+                cost: previous[column].cost + 1,
+                start: previous[column].start,
+            };
+            let substitution = EditCell {
+                cost: previous[column - 1].cost + usize::from(*wanted != text[column - 1].value),
+                start: previous[column - 1].start,
+            };
+            current[column] = [deletion, insertion, substitution]
+                .into_iter()
+                .min_by_key(|cell| (cell.cost, column.saturating_sub(cell.start)))
+                .unwrap();
+        }
+        previous = current;
+    }
+    (1..=columns)
+        .map(|end| {
+            let cell = previous[end];
+            (cell.cost, end.saturating_sub(cell.start), cell.start, end)
+        })
+        .min_by_key(|(cost, length, start, _)| (*cost, *length, *start))
+        .map(|(cost, _, start, end)| (cost, start, end))
+}
+
+fn fuzzy_ranges(query: &str, text: &str) -> Option<(usize, Vec<(usize, usize)>)> {
+    let haystack = folded_chars(text, MAX_FUZZY_TEXT_CHARS);
+    let mut score = 0;
+    let mut ranges = Vec::new();
+    for word in query.split_whitespace() {
+        let term = folded_chars(word, MAX_WORDS_CHARS)
+            .into_iter()
+            .map(|character| character.value)
+            .collect::<Vec<_>>();
+        let is_cjk = |character: char| {
+            matches!(
+                character,
+                '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}'
+            )
+        };
+        let allowed = if term.len() >= 2 && term.iter().copied().all(is_cjk) {
+            1
+        } else {
+            match term.len() {
+                0..=2 => 0,
+                3..=5 => 1,
+                _ => 2,
+            }
+        };
+        let (distance, start, end) = closest_term(&term, &haystack)?;
+        if distance > allowed {
+            return None;
+        }
+        score += distance;
+        let start = haystack[start].start;
+        let end = haystack[end - 1].end;
+        ranges.push((start, end));
+    }
+    ranges.sort_unstable();
+    Some((score, ranges))
+}
+
+fn rank_room_search(
+    query: &str,
+    exact: Vec<alera_core::runtime::RoomMessage>,
+    candidates: Vec<alera_core::runtime::RoomMessage>,
+) -> (Vec<alera_core::runtime::RoomMessage>, bool) {
+    let exact_ids = exact
+        .iter()
+        .map(|message| message.id.clone())
+        .collect::<HashSet<_>>();
+    let mut exact = exact
+        .into_iter()
+        .map(|mut message| {
+            message.search_matches = exact_ranges(query, &message.text).unwrap_or_default();
+            message
+        })
+        .collect::<Vec<_>>();
+    exact.sort_by_key(|message| std::cmp::Reverse(message.sequence));
+    let started = Instant::now();
+    let mut fuzzy = Vec::new();
+    let mut timed_out = false;
+    for mut message in candidates {
+        if started.elapsed() >= MAX_FUZZY_TIME {
+            timed_out = true;
+            break;
+        }
+        if exact_ids.contains(&message.id) {
+            continue;
+        }
+        let text = message
+            .text
+            .chars()
+            .take(MAX_FUZZY_TEXT_CHARS)
+            .collect::<String>();
+        if let Some((score, ranges)) = fuzzy_ranges(query, &text) {
+            message.search_matches = ranges;
+            fuzzy.push(RankedRoomMessage {
+                message,
+                score,
+                exact: false,
+            });
+        }
+    }
+    fuzzy.sort_by_key(|ranked| (ranked.score, std::cmp::Reverse(ranked.message.sequence)));
+    let mut messages = exact
+        .into_iter()
+        .map(|message| RankedRoomMessage {
+            message,
+            score: 0,
+            exact: true,
+        })
+        .collect::<Vec<_>>();
+    messages.extend(fuzzy);
+    messages.sort_by_key(|ranked| {
+        (
+            !ranked.exact,
+            ranked.score,
+            std::cmp::Reverse(ranked.message.sequence),
+        )
+    });
+    (
+        messages.into_iter().map(|ranked| ranked.message).collect(),
+        timed_out,
+    )
+}
+
+#[cfg(test)]
+mod room_search_tests {
+    use super::*;
+    use alera_core::runtime::RoomMessage;
+
+    fn message(id: &str, sequence: i64, text: &str) -> RoomMessage {
+        RoomMessage {
+            sequence,
+            id: id.into(),
+            project_id: Some("project".into()),
+            workspace_id: None,
+            author: RoomAuthor::User,
+            author_id: None,
+            author_name: "You".into(),
+            text: text.into(),
+            search_matches: Vec::new(),
+            reply_to: None,
+            event: None,
+            assignment_id: None,
+            target: None,
+            delivery: None,
+            problem: None,
+            created_at: Utc::now(),
+            chat_id: None,
+        }
+    }
+
+    #[test]
+    fn room_fuzzy_search_matches_typos_non_contiguous_words_and_cjk() {
+        assert_eq!(fuzzy_ranges("relase", "A release is ready").unwrap().0, 1);
+        let (_, ranges) = fuzzy_ranges("login works", "It now works, then login is fixed").unwrap();
+        assert_eq!(ranges, [(7, 12), (19, 24)]);
+        assert_eq!(fuzzy_ranges("登入", "登录已可用").unwrap().0, 1);
+    }
+
+    #[test]
+    fn room_fuzzy_search_keeps_exact_results_ahead_of_fuzzy_results() {
+        let exact = message("exact", 1, "The release is ready");
+        let fuzzy = message("fuzzy", 2, "The relase is ready");
+        let (found, timed_out) = rank_room_search("release", vec![exact], vec![fuzzy]);
+        assert!(!timed_out);
+        assert_eq!(
+            found
+                .iter()
+                .map(|message| message.id.as_str())
+                .collect::<Vec<_>>(),
+            ["exact", "fuzzy"]
+        );
+        assert_eq!(found[0].search_matches, [(4, 11)]);
+        assert_eq!(found[1].search_matches, [(4, 10)]);
     }
 }

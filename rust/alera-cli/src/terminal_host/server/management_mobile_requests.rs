@@ -63,10 +63,11 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
-            &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
+            &["text", "author", "projectId", "from", "until", "beforeSequence", "fuzzy", "searchSnapshot", "searchOffset", "limit"],
             false,
             false,
         ),
+        "setRoomSearchFuzzy" => (&["enabled"], false, false),
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomReview" => (
@@ -280,7 +281,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "answerRoomQuestion" | "dismissRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
         | "followRoomAgent" | "unfollowRoomAgent" | "askLeadToCheck"
         | "startRoomWorker" | "roomAgentModels" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setBotWorkerLimit" | "setBotDispatchOrder" | "setBotReportFormat" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setRoomSearchFuzzy" | "setBotWakesADay" | "setBotWorkerLimit" | "setBotDispatchOrder" | "setBotReportFormat" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }

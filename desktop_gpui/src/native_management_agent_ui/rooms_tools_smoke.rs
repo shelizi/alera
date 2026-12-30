@@ -597,10 +597,13 @@ fn search_step(
             failures.push(name);
         }
     };
-    if step == 2 {
-        for key in ["l", "o", "g"] {
-            window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+    if step == 1 || step == 2 {
+        if step == 2 {
+            for key in ["l", "o", "g"] {
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+            }
         }
+        window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-f").unwrap(), cx);
     }
     page.update(cx, |panel, cx| match step {
         0 => {
@@ -624,7 +627,6 @@ fn search_step(
         // The picture of this step shows the pins.
         1 => {
             panel.rooms.pins_open = false;
-            panel.open_room_search(window, cx);
             let names = panel.search_authors().into_iter().map(|(name, _)| name);
             check(
                 names.collect::<Vec<_>>() == ["Anyone", "You", "Scout", "All Workers", "Codex"],
@@ -634,6 +636,14 @@ fn search_step(
         2 => {}
         3 => {
             check(panel.rooms.search.query.text == "log", "the words are not taken");
+            let selected = panel
+                .rooms
+                .search
+                .text
+                .as_ref()
+                .and_then(|text| text.read(cx).smoke_single_state())
+                .map(|input| input.read(cx).selected_range());
+            check(selected == Some(0..3), "the room search query is not selected");
             panel.take_found(Some(sample_page("running")), false);
             panel.rooms.search.more = true;
             check(

@@ -1,16 +1,17 @@
 //! Finds earlier messages of the group chat, and keeps the ones the user
 //! pinned. A pinned message is never cleared away.
 use super::{
-    room_store::{message, RoomAuthor, RoomMessage},
-    store::format_timestamp,
     RuntimeStore,
+    room_store::{RoomAuthor, RoomMessage, message},
+    store::format_timestamp,
 };
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use chrono::{DateTime, Utc};
 
 pub const MAX_ROOM_PINS: usize = 20;
 /// Tells an app this reason from any other.
 pub const TOO_MANY_ROOM_PINS: &str = "Only 20 messages can be pinned. Unpin one first.";
+const ROOM_SEARCH_FUZZY_KEY: &str = "settings.roomSearch.fuzzy";
 
 pub(super) const ROOM_PIN_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomPins (
     messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
@@ -46,6 +47,71 @@ fn containing(text: &str) -> String {
 }
 
 impl RuntimeStore {
+    /// The user's last room-search choice. Older metadata means disabled.
+    pub async fn room_search_fuzzy(&self) -> Result<bool> {
+        Ok(self
+            .get_metadata(ROOM_SEARCH_FUZZY_KEY)
+            .await?
+            .as_deref()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(false))
+    }
+
+    pub async fn set_room_search_fuzzy(&self, enabled: bool) -> Result<()> {
+        self.set_metadata(
+            ROOM_SEARCH_FUZZY_KEY,
+            if enabled { "true" } else { "false" },
+        )
+        .await
+    }
+
+    pub async fn latest_room_sequence(&self) -> Result<i64> {
+        sqlx::query_scalar("SELECT COALESCE(MAX(sequence),0) FROM roomMessages")
+            .fetch_one(self.pool())
+            .await
+            .map_err(Into::into)
+    }
+
+    /// A bounded fuzzy-search candidate page, before text ranking.
+    pub async fn room_search_candidates(
+        &self,
+        search: &RoomSearch,
+        snapshot: i64,
+        exact_text: bool,
+        limit: i64,
+    ) -> Result<Vec<RoomMessage>> {
+        let author = search.author.map(super::bot_wake_store::to_column);
+        let query = if exact_text {
+            sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.text LIKE ?1 ESCAPE '\\') AND (?2 IS NULL OR m.author=?2) AND (?3 IS NULL OR m.authorId=?3) AND (?4 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?4)) AND (?5 IS NULL OR m.projectId=?5) AND (?6 IS NULL OR m.createdAt>=?6) AND (?7 IS NULL OR m.createdAt<?7) AND m.sequence<=?8 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?9")
+                .bind(search.text.as_deref().map(containing))
+                .bind(author.transpose()?)
+                .bind(&search.author_id)
+                .bind(&search.agent_type)
+                .bind(&search.project)
+                .bind(search.from.map(format_timestamp))
+                .bind(search.until.map(format_timestamp))
+                .bind(snapshot)
+                .bind(limit)
+                .fetch_all(self.pool())
+                .await?
+        } else {
+            sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.author=?1) AND (?2 IS NULL OR m.authorId=?2) AND (?3 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?3)) AND (?4 IS NULL OR m.projectId=?4) AND (?5 IS NULL OR m.createdAt>=?5) AND (?6 IS NULL OR m.createdAt<?6) AND m.sequence<=?7 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?8")
+                .bind(author.transpose()?)
+                .bind(&search.author_id)
+                .bind(&search.agent_type)
+                .bind(&search.project)
+                .bind(search.from.map(format_timestamp))
+                .bind(search.until.map(format_timestamp))
+                .bind(snapshot)
+                .bind(limit)
+                .fetch_all(self.pool())
+                .await?
+        };
+        let mut messages = query.iter().map(message).collect::<Result<Vec<_>>>()?;
+        messages.reverse();
+        Ok(messages)
+    }
+
     /// The newest matches, oldest first like a page of messages.
     pub async fn search_room_messages(&self, search: &RoomSearch) -> Result<Vec<RoomMessage>> {
         let author = search.author.map(super::bot_wake_store::to_column);

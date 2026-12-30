@@ -90,6 +90,7 @@ pub struct RoomState {
     pub live: Vec<RoomLive>,
     /// What this Host can do that not every one can.
     pub features: Vec<String>,
+    pub fuzzy_search: bool,
     /// How long a message waits before it leaves, or 0.
     pub undo_seconds: u64,
     /// How often a Bot may be told about its Agents in one day.
@@ -216,6 +217,7 @@ impl RoomState {
                 .flatten()
                 .filter_map(|name| name.as_str().map(str::to_owned))
                 .collect(),
+            fuzzy_search: room["fuzzySearch"] == true,
         })
     }
 }
@@ -310,6 +312,7 @@ pub struct RoomMessage {
     pub author_id: Option<String>,
     pub author_name: String,
     pub text: String,
+    pub search_matches: Vec<(usize, usize)>,
     pub reply_to: Option<String>,
     /// What happened to a worker. It may be in another state by now.
     pub event: Option<AssignmentState>,
@@ -607,6 +610,14 @@ impl RoomMessage {
             author_id: known(value, "authorId"),
             author_name: known(value, "authorName").unwrap_or_default(),
             text: known(value, "text").unwrap_or_default(),
+            search_matches: value["searchMatches"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|range| {
+                    Some((range[0].as_u64()? as usize, range[1].as_u64()? as usize))
+                })
+                .collect(),
             reply_to: known(value, "replyTo"),
             event: (value["event"].is_string() && wakes(value).is_none())
                 .then(|| AssignmentState::read(&value["event"])),
@@ -835,6 +846,9 @@ pub struct RoomPage {
     /// Oldest first.
     pub messages: Vec<RoomMessage>,
     pub has_more: bool,
+    pub search_snapshot: Option<i64>,
+    pub next_search_offset: Option<usize>,
+    pub search_limited: bool,
     pub workers: HashMap<String, Assignment>,
     /// Workers that take another instruction.
     pub reachable: Vec<String>,
@@ -854,6 +868,11 @@ impl RoomPage {
                 .filter_map(RoomMessage::read)
                 .collect(),
             has_more: value["hasMore"] == true,
+            search_snapshot: value["searchSnapshot"].as_i64(),
+            next_search_offset: value["nextSearchOffset"]
+                .as_u64()
+                .map(|offset| offset as usize),
+            search_limited: value["searchLimited"] == true,
             workers: work
                 .iter()
                 .filter_map(Assignment::read)
@@ -1051,6 +1070,7 @@ impl RoomDraft {
             author_id: None,
             author_name: "You".into(),
             text: self.text.clone(),
+            search_matches: Vec::new(),
             reply_to: self.reply_to.clone(),
             event: None,
             assignment_id: None,

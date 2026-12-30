@@ -1,6 +1,6 @@
 //! What the user looks for in the group chat, as the Host is asked for it.
 use chrono::{DateTime, Days, Local, NaiveDate, SecondsFormat, TimeZone, Utc};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// The Host refuses more.
 const MAX_WORDS: usize = 200;
@@ -47,6 +47,9 @@ pub struct RoomQuery {
     /// As `2026-12-27`, the last day included. Only with [SearchTime::Dates].
     pub from: String,
     pub until: String,
+    pub fuzzy: bool,
+    pub search_snapshot: Option<i64>,
+    pub search_offset: Option<usize>,
 }
 
 /// The beginning of a day here, as the Host reads it.
@@ -102,8 +105,17 @@ impl RoomQuery {
         if request == json!({}) {
             return None;
         }
-        if let Some(before) = before {
+        if let Some(before) = before.filter(|_| !self.fuzzy || text.is_empty()) {
             request["beforeSequence"] = json!(before);
+        }
+        if self.fuzzy && !text.is_empty() {
+            request["fuzzy"] = json!(true);
+            if let Some(snapshot) = self.search_snapshot {
+                request["searchSnapshot"] = json!(snapshot);
+            }
+            if let Some(offset) = self.search_offset {
+                request["searchOffset"] = json!(offset);
+            }
         }
         Some(request)
     }
@@ -145,8 +157,14 @@ fn management_room_search_asks_only_for_what_was_chosen() {
     };
     let at = |text: &str| Some(text.to_owned());
     assert_eq!(days(SearchTime::Any, "", ""), None);
-    assert_eq!(days(SearchTime::Today, "", ""), Some((at("12-27 00:00"), None)));
-    assert_eq!(days(SearchTime::Week, "", ""), Some((at("12-21 00:00"), None)));
+    assert_eq!(
+        days(SearchTime::Today, "", ""),
+        Some((at("12-27 00:00"), None))
+    );
+    assert_eq!(
+        days(SearchTime::Week, "", ""),
+        Some((at("12-21 00:00"), None))
+    );
     // The last chosen day belongs to it.
     assert_eq!(
         days(SearchTime::Dates, "2026-12-01", "2026-12-24"),
@@ -159,4 +177,31 @@ fn management_room_search_asks_only_for_what_was_chosen() {
     };
     let long = long.request(now, None).unwrap();
     assert_eq!(long["text"].as_str().unwrap().chars().count(), MAX_WORDS);
+}
+
+#[cfg(test)]
+#[test]
+fn management_room_fuzzy_search_uses_a_stable_ranked_cursor() {
+    let now = Local.with_ymd_and_hms(2026, 12, 27, 15, 30, 0).unwrap();
+    let query = RoomQuery {
+        text: "  rls  ".into(),
+        fuzzy: true,
+        search_snapshot: Some(42),
+        search_offset: Some(20),
+        ..Default::default()
+    };
+    assert_eq!(
+        query.request(now, Some(9)).unwrap(),
+        json!({"text":"rls","fuzzy":true,"searchSnapshot":42,"searchOffset":20})
+    );
+    let exact = RoomQuery {
+        fuzzy: false,
+        search_snapshot: None,
+        search_offset: None,
+        ..query
+    };
+    assert_eq!(
+        exact.request(now, Some(9)).unwrap(),
+        json!({"text":"rls","beforeSequence":9})
+    );
 }

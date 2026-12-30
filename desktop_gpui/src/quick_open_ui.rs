@@ -663,6 +663,25 @@ impl QuickOpenInput {
         true
     }
 
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        let end = self.text.len();
+        self.selection = 0..end;
+        self.marked = None;
+        self.native_composing = false;
+        if let Some(form) = self.native_form.as_ref() {
+            let range = 0..byte_to_utf16(&self.text, end);
+            match form {
+                NativeFormInput::Single(state) => {
+                    state.update(cx, |state, cx| state.set_selected_range(range, cx));
+                }
+                NativeFormInput::Multiline(state) => {
+                    state.update(cx, |state, cx| state.set_selected_range(range, cx));
+                }
+            }
+        }
+        cx.notify();
+    }
+
     fn replace(
         &mut self,
         range: Option<Range<usize>>,

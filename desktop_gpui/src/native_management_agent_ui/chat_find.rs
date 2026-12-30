@@ -1,13 +1,19 @@
 //! Find in one chat. Matches are messages, so they stay put while text grows.
 use super::{
-    transcript_rows::{transcript_rows, RowKind, TranscriptRow},
+    transcript_rows::{RowKind, TranscriptRow, transcript_rows},
     *,
 };
-use gpui::{actions, KeyBinding};
+use gpui::{KeyBinding, actions};
 
 actions!(
     alera_bot_chat,
-    [ShowChatFind, NextChatMatch, PreviousChatMatch, HideChatFind]
+    [
+        ShowChatFind,
+        ShowRoomSearch,
+        NextChatMatch,
+        PreviousChatMatch,
+        HideChatFind
+    ]
 );
 
 pub(crate) fn bind_chat_keys(cx: &mut gpui::App) {
@@ -19,6 +25,15 @@ pub(crate) fn bind_chat_keys(cx: &mut gpui::App) {
         cx.bind_keys([
             KeyBinding::new("ctrl-f", ShowChatFind, Some(context)),
             KeyBinding::new("cmd-f", ShowChatFind, Some(context)),
+        ]);
+    }
+    for context in [
+        "AleraManagementAgent > AleraManagementRoom",
+        "AleraManagementAgent > AleraManagementRoom > Input",
+    ] {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-f", ShowRoomSearch, Some(context)),
+            KeyBinding::new("cmd-f", ShowRoomSearch, Some(context)),
         ]);
     }
     let find = Some("AleraBotChatFind > Input");

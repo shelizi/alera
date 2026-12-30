@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/src/management_message_links.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,12 +26,34 @@ class _Searched extends Rooms {
                 request['text'] as String? ?? '',
               ) &&
               (before == null || (message['sequence'] as int) < before))
-            message,
+            if (request['fuzzy'] == true)
+              {
+                ...message,
+                'searchMatches': [
+                  [
+                    (message['text'] as String).indexOf(
+                      request['text'] as String? ?? '',
+                    ),
+                    (message['text'] as String).indexOf(
+                          request['text'] as String? ?? '',
+                        ) +
+                        (request['text'] as String? ?? '').length,
+                  ],
+                ],
+              }
+            else
+              message,
       ];
       return {
         'messages': found.length > 2 ? found.sublist(found.length - 2) : found,
         'hasMore': found.length > 2,
       };
+    };
+    host.answers['setRoomSearchFuzzy'] = (request) {
+      fuzzyRequests.add(request);
+      fuzzySearch = request['enabled'] == true;
+      _tell();
+      return {'enabled': fuzzySearch};
     };
     host.answers['pinRoomMessage'] = (request) {
       pinned.add(request);
@@ -50,9 +74,15 @@ class _Searched extends Rooms {
   late final List<String> _features;
   final searched = <ManagementJson>[];
   final pinned = <ManagementJson>[];
+  final fuzzyRequests = <ManagementJson>[];
+  bool fuzzySearch = false;
   List<ManagementJson> pins = [];
-  void _tell() =>
-      extra = {'features': _features, 'pins': pins, 'showsRelations': true};
+  void _tell() => extra = {
+    'features': _features,
+    'fuzzySearch': fuzzySearch,
+    'pins': pins,
+    'showsRelations': true,
+  };
 }
 
 final _field = find.byKey(const Key('management-room-search'));
@@ -537,6 +567,153 @@ void main() {
     await close(tester);
     await _open(tester, _Searched(features: [])..say('Plan'));
     expect(_button, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('Find in Room focuses and selects the query again', (
+    tester,
+  ) async {
+    final rooms = _Searched()..say('Plan the release');
+    rooms.host.memory.roomDraft = 'keep draft';
+    await _open(tester, rooms);
+    await tester.tap(find.byKey(const Key('management-room-input')));
+    expect(ManagementRoomSearchShortcutScope.hasFocusedWidget, isTrue);
+    expect(ManagementRoomSearchShortcutScope.invokeForFocusedWidget(), isTrue);
+    await settle(tester);
+    expect(_field, findsOneWidget);
+    expect(tester.widget<TextField>(_field).focusNode!.hasFocus, isTrue);
+
+    await tester.enterText(_field, 'Plan');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(ManagementRoomSearchShortcutScope.invokeForFocusedWidget(), isTrue);
+    await settle(tester);
+    expect(tester.widget<TextField>(_field).focusNode!.hasFocus, isTrue);
+    expect(
+      tester.widget<TextField>(_field).controller!.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 4),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(_field, findsNothing);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('management-room-input')))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
+    expect(rooms.host.memory.roomDraft, 'keep draft');
+    await close(tester);
+  });
+
+  testWidgets('a phone keyboard shortcut opens and focuses room search', (
+    tester,
+  ) async {
+    await _open(tester, _Searched()..say('Plan'), phone: true);
+    await tester.tap(find.byKey(const Key('management-room-input')));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(_field, findsOneWidget);
+    expect(tester.widget<TextField>(_field).focusNode!.hasFocus, isTrue);
+    await tester.enterText(_field, 'Plan');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(
+      tester.widget<TextField>(_field).controller!.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 4),
+    );
+    await close(tester);
+  });
+
+  testWidgets('fuzzy search remembers the switch and marks matching text', (
+    tester,
+  ) async {
+    final rooms = _Searched(features: ['search', 'pins', 'fuzzySearch'])
+      ..say('Plan the release');
+    await _open(tester, rooms);
+    await tester.tap(_button);
+    await settle(tester);
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.byKey(const Key('management-room-search-fuzzy')),
+          )
+          .selected,
+      isFalse,
+    );
+    await tester.enterText(_field, 'Plan');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-search-fuzzy')));
+    await settle(tester);
+    expect(rooms.fuzzyRequests, [
+      {'enabled': true},
+    ]);
+    expect(rooms.searched.last['fuzzy'], isTrue);
+    final rich = tester.widget<RichText>(
+      find.descendant(
+        of: _found(1),
+        matching: find.byKey(const Key('management-room-search-result-text')),
+      ),
+    );
+    expect(
+      (rich.text as TextSpan).children!.first.style?.backgroundColor,
+      isNotNull,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await tester.tap(_button);
+    await settle(tester);
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.byKey(const Key('management-room-search-fuzzy')),
+          )
+          .selected,
+      isTrue,
+    );
+    await close(tester);
+  });
+
+  testWidgets('an older searchable Host hides fuzzy search', (tester) async {
+    await _open(tester, _Searched(features: ['search'])..say('Plan'));
+    await tester.tap(_button);
+    await settle(tester);
+    expect(find.byKey(const Key('management-room-search-fuzzy')), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a web keyboard shortcut focuses and selects room search', (
+    tester,
+  ) async {
+    if (!kIsWeb) return;
+    await _open(tester, _Searched()..say('Plan the release'));
+    await tester.tap(find.byKey(const Key('management-room-input')));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(_field, findsOneWidget);
+    expect(tester.widget<TextField>(_field).focusNode!.hasFocus, isTrue);
+    await tester.enterText(_field, 'Plan');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(
+      tester.widget<TextField>(_field).controller!.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 4),
+    );
     await close(tester);
   });
 }

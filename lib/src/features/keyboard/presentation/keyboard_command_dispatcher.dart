@@ -17,6 +17,7 @@ import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart'
 import 'package:alera/src/features/workbench/presentation/workbench_close_confirmation.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_dialog_launchers.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_editor_reload.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -65,6 +66,10 @@ class const KeyboardCommandDispatcher({
         unawaited(ref.read(workbenchControllerProvider.notifier).goForward());
       case KeyboardActionId.findInFiles:
         _showContextPanel(.search);
+      case KeyboardActionId.findInRoom:
+        if (!ManagementRoomSearchShortcutScope.invokeForFocusedWidget()) {
+          terminalSession?.openSearch();
+        }
       case KeyboardActionId.findInTerminal:
         _openTerminalSearch();
       case KeyboardActionId.toggleTerminalComposer:

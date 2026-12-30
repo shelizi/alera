@@ -1,7 +1,7 @@
 //! Management dock shell and chat layout; Host dispatch stays in the controller.
 
 use super::{
-    chat_find::{HideChatFind, NextChatMatch, PreviousChatMatch, ShowChatFind},
+    chat_find::{HideChatFind, NextChatMatch, PreviousChatMatch, ShowChatFind, ShowRoomSearch},
     *,
 };
 
@@ -193,6 +193,9 @@ impl Render for NativeManagementPanel {
             .on_action(
                 cx.listener(|panel, _: &ShowChatFind, window, cx| panel.show_find(window, cx)),
             )
+            .on_action(cx.listener(|panel, _: &ShowRoomSearch, window, cx| {
+                panel.open_room_search(window, cx)
+            }))
             .on_action(cx.listener(|panel, _: &NextChatMatch, _, cx| panel.step_find(true, cx)))
             .on_action(
                 cx.listener(|panel, _: &PreviousChatMatch, _, cx| panel.step_find(false, cx)),

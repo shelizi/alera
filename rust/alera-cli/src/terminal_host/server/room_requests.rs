@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "leadOrder", "reportFormat", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting", "todos"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "fuzzySearch", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "leadOrder", "reportFormat", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting", "todos"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -52,6 +52,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.roomCommands"
             | "managementAgent.roomChangeDiff"
             | "managementAgent.searchRoomMessages"
+            | "managementAgent.setRoomSearchFuzzy"
             | "managementAgent.pinRoomMessage"
             | "managementAgent.stopRoomAnswer"
             | "managementAgent.setRoomUndo"
@@ -119,6 +120,11 @@ struct Read {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Live {
     live: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RoomSearchFuzzy {
+    enabled: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -235,6 +241,7 @@ impl ServerActor {
                 room["reportFormat"] = json!(store.bot_report_format().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
+                room["fuzzySearch"] = json!(store.room_search_fuzzy().await.map_err(stored)?);
                 self.look_for_lead_settings();
                 room["settingsNews"] = self.rooms.settings_news.found.clone();
                 if room["liveReplies"] == true {
@@ -382,6 +389,15 @@ impl ServerActor {
             "managementAgent.unfollowRoomAgent" => self.unfollow_room_agent(payload).await,
             "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,
             "managementAgent.searchRoomMessages" => self.search_room(payload).await,
+            "managementAgent.setRoomSearchFuzzy" => {
+                let request: RoomSearchFuzzy = parse(payload)?;
+                self.runtime_store
+                    .set_room_search_fuzzy(request.enabled)
+                    .await
+                    .map_err(stored)?;
+                self.notice_room(None);
+                Ok(json!({"enabled": request.enabled}))
+            }
             "managementAgent.pinRoomMessage" => self.pin_room_message(payload).await,
             _ => Err(HostError::format("Unknown room request.")),
         }

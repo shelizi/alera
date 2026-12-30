@@ -257,6 +257,8 @@ pub struct RoomMessage {
     pub author_id: Option<String>,
     pub author_name: String,
     pub text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub search_matches: Vec<(usize, usize)>,
     pub reply_to: Option<String>,
     /// What happened to the assignment. It may be in another state by now.
     pub event: Option<BotAssignmentState>,
@@ -364,6 +366,7 @@ pub(super) fn message(row: &SqliteRow) -> Result<RoomMessage> {
         author_id: row.try_get("authorId")?,
         author_name: row.try_get("authorName")?,
         text: row.try_get("text")?,
+        search_matches: Vec::new(),
         reply_to: row.try_get("replyTo")?,
         event: row
             .try_get::<Option<String>, _>("event")?
