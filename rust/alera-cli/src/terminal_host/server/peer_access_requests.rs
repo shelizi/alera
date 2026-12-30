@@ -794,7 +794,6 @@ mod confirm_audit_tests {
         tokio::sync::mpsc::UnboundedReceiver<crate::terminal_host::client::ClientFrame>,
     ) {
         let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
-        let _cloud = EnvGuard::set("ALERA_CLOUD_URL", ORIGIN);
         let dir = tempfile::tempdir().unwrap();
         {
             let store = RuntimeStore::open(dir.path()).await.unwrap();
@@ -817,7 +816,6 @@ mod confirm_audit_tests {
                 .unwrap();
         }
         drop(_isolated);
-        drop(_cloud);
         (dir, actor, output)
     }
 
