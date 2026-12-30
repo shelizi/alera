@@ -500,7 +500,7 @@ pub(crate) struct AdapterFileStamp {
 }
 impl AdapterFileStamp {
     pub(crate) fn read(path: &Path) -> Option<Self> {
-        let path = std::fs::canonicalize(path).ok()?;
+        let path = dunce::canonicalize(path).ok()?;
         let meta = path.metadata().ok()?;
         if !meta.is_file() {
             return None;

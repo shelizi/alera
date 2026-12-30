@@ -120,12 +120,12 @@ fn exact_transcript(roots: &[PathBuf], native: &str, claimed: Option<&Path>) -> 
         return None;
     }
     let claimed = match claimed {
-        Some(path) => Some(std::fs::canonicalize(path).ok()?),
+        Some(path) => Some(dunce::canonicalize(path).ok()?),
         None => None,
     };
     let mut accounts = Vec::new();
     for root in roots {
-        let Ok(root) = std::fs::canonicalize(root) else {
+        let Ok(root) = dunce::canonicalize(root) else {
             continue;
         };
         let logs = root
@@ -139,7 +139,7 @@ fn exact_transcript(roots: &[PathBuf], native: &str, claimed: Option<&Path>) -> 
         // two conversations, so one unclaimed UUID still has one source.
         for file in ["transcript.jsonl", "transcript_full.jsonl"] {
             let expected = logs.join(file);
-            let Ok(actual) = std::fs::canonicalize(&expected) else {
+            let Ok(actual) = dunce::canonicalize(&expected) else {
                 continue;
             };
             // A junction/symlink inside the root must not redirect to another
@@ -209,14 +209,14 @@ fn verified_hook_source(
     workspace: &Path,
     payload: &Value,
 ) -> Option<PathBuf> {
-    let workspace = std::fs::canonicalize(workspace).ok()?;
+    let workspace = dunce::canonicalize(workspace).ok()?;
     let mounted = payload["workspacePaths"]
         .as_array()
         .or_else(|| payload["workspace_paths"].as_array())?;
     if !mounted.iter().take(32).any(|path| {
         path.as_str()
             .filter(|path| Path::new(path).is_absolute())
-            .and_then(|path| std::fs::canonicalize(path).ok())
+            .and_then(|path| dunce::canonicalize(path).ok())
             .is_some_and(|path| path == workspace)
     }) {
         return None;
@@ -372,7 +372,7 @@ pub(super) async fn completed_agy_report(
     let active_source = title.agy_transcript_path;
     tokio::task::spawn_blocking(move || {
         if let Some(expected) = active_source {
-            let actual = std::fs::canonicalize(&path).ok()?;
+            let actual = dunce::canonicalize(&path).ok()?;
             if !same_transcript_stream(&actual, Path::new(&expected)) {
                 return None;
             }
@@ -515,11 +515,11 @@ mod tests {
         payload["workspacePaths"] = json!([workspace]);
         assert_eq!(
             verified_hook_source(&roots, NATIVE, &file, &workspace, &payload),
-            std::fs::canonicalize(&file).ok()
+            dunce::canonicalize(&file).ok()
         );
         assert_eq!(
             verified_hook_source(&roots, NATIVE, &other, &workspace, &payload),
-            std::fs::canonicalize(&other).ok()
+            dunce::canonicalize(&other).ok()
         );
         assert_ne!(
             verified_hook_source(&roots, NATIVE, &file, &workspace, &payload),

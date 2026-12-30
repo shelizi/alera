@@ -1273,7 +1273,7 @@ impl ServerActor {
             }
             return;
         };
-        let Ok(source) = std::fs::canonicalize(proof.transcript_path) else {
+        let Ok(source) = dunce::canonicalize(proof.transcript_path) else {
             return;
         };
         let Some(session) = self.sessions.get(&event.terminal_session_id) else {
