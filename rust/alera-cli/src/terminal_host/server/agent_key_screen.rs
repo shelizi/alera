@@ -10,7 +10,6 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 pub(super) const MAX_KEYS: usize = 16;
-pub(super) const MAX_REASON_CHARS: usize = 200;
 pub(super) const MAX_RENDER_BYTES: usize = 128 * 1024;
 const MAX_RETURNED_LINES: usize = 60;
 const MAX_RETURNED_CHARS: usize = 3500;

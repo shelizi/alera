@@ -204,19 +204,7 @@ fn local_env(name: &str) -> Option<PathBuf> {
         .filter(|path| local_absolute(path))
 }
 
-/// A blank setting means installed pwsh -> Windows PowerShell -> cmd.
-/// A missing explicit override fails rather than silently choosing another
-/// shell. Called from a background desktop action and revalidated by Host.
-pub fn resolve_windows_terminal_shell(
-    configured: Option<&str>,
-    workspace: &Path,
-) -> io::Result<WindowsTerminalShell> {
-    if !cfg!(windows) {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "PowerShell 7 override is Windows-only",
-        ));
-    }
+fn installed_pwsh_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     for name in ["ProgramFiles", "ProgramW6432"] {
         if let Some(dir) = local_env(name) {
@@ -241,8 +229,29 @@ pub fn resolve_windows_terminal_shell(
                 .map(|dir| dir.join("pwsh.exe")),
         );
     }
+    candidates
+}
+
+/// A blank setting means installed pwsh -> Windows PowerShell -> cmd.
+/// A missing explicit override fails rather than silently choosing another
+/// shell. Called from a background desktop action and revalidated by Host.
+pub fn resolve_windows_terminal_shell(
+    configured: Option<&str>,
+    workspace: &Path,
+) -> io::Result<WindowsTerminalShell> {
+    if !cfg!(windows) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "PowerShell 7 override is Windows-only",
+        ));
+    }
     let system = local_env("SystemRoot").or_else(|| local_env("WINDIR"));
-    select_from(configured, workspace, candidates, system.as_deref())
+    select_from(
+        configured,
+        workspace,
+        installed_pwsh_candidates(),
+        system.as_deref(),
+    )
 }
 
 #[cfg(test)]

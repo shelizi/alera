@@ -12,11 +12,15 @@ use crate::terminal_host::alera_account::{
     bind_callback_listener, AleraAccountService, AuthProvider, Pkce,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::peer_access::PeerAccess;
 use crate::terminal_host::push_notifications::{PushDamper, PushEvent};
 
 pub(super) struct AccountPushState {
     pub(super) service: Arc<AleraAccountService>,
     pub(super) private_cloud_enabled: bool,
+    pub(super) peer_access: Arc<PeerAccess>,
+    /// The number shown here while another computer is asked.
+    pub(super) peer_question: Option<super::peer_access_requests::OutgoingQuestion>,
     pub(super) sign_in_cancel: Option<oneshot::Sender<()>>,
     pub(super) cloud_jobs: usize,
     pub(super) subscription_sync_in_flight: bool,
@@ -57,6 +61,8 @@ impl AccountPushState {
         Ok(Self {
             service,
             private_cloud_enabled,
+            peer_access: Arc::new(PeerAccess::new(store)),
+            peer_question: None,
             sign_in_cancel: None,
             cloud_jobs: 0,
             subscription_sync_in_flight: false,

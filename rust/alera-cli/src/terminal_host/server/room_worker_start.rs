@@ -5,7 +5,7 @@ use super::bot_worker_dispatch::refusal;
 use super::dispatch_profiles::{dispatch_profile, dispatch_profiles, is_saved};
 use super::room_attachments::with_files;
 use super::room_delivery::ROOM_GENERATION;
-use super::room_requests::{check_text, stored};
+use super::room_requests::{check_peer_task_text, check_text, stored};
 use super::worker_choices::launch_choices;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::{Outcome, WorkerChoice, WorkerTarget};
@@ -92,7 +92,18 @@ impl ServerActor {
     /// The message is the task of the new worker. Sending the same request
     /// again only returns what was stored.
     pub(super) async fn start_room_worker(&mut self, request: Start) -> HostResult<RoomMessage> {
-        let text = check_text(&request.message_id, &request.text)?;
+        self.start_scoped_worker(request, None).await
+    }
+    pub(super) async fn start_scoped_worker(
+        &mut self,
+        request: Start,
+        peer: Option<(&str, &str, &str)>,
+    ) -> HostResult<RoomMessage> {
+        let text = if peer.is_some() {
+            check_peer_task_text(&request.message_id, &request.text)?
+        } else {
+            check_text(&request.message_id, &request.text)?
+        };
         let files = self.room_files(request.attachments).await?;
         let task = with_files(&text, &files);
         let store = self.runtime_store.clone();
@@ -105,6 +116,15 @@ impl ServerActor {
         let profile = dispatch_profile(&store, &request.profile_id)
             .await?
             .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+        if peer.is_some()
+            && (!is_saved(&profile)
+                || !crate::terminal_host::peer_access::scope::profile_allowed(
+                    &store.peer_access_settings().await.map_err(stored)?,
+                    &profile,
+                ))
+        {
+            return Err(HostError::state("Profile not allowed."));
+        }
         let choice = WorkerChoice {
             model: request.model,
             effort: request.effort,
@@ -147,7 +167,7 @@ impl ServerActor {
             attachments: files,
         };
         let created = store
-            .create_user_assignment(new, message, Utc::now())
+            .create_scoped_assignment(new, message, Utc::now(), peer)
             .await
             .map_err(|error| HostError::state(refusal(&error)))?;
         if created.is_some() {
@@ -161,6 +181,9 @@ impl ServerActor {
             };
             let mut launch = json!({"workspaceId":target.workspace.workspace_id,
                 "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&task)});
+            if peer.is_some() {
+                launch["peerDispatch"] = json!(true);
+            }
             target.choice.add_to(&mut launch);
             let outcome = self
                 .launch_recorded_worker(
@@ -172,6 +195,24 @@ impl ServerActor {
                     &launch,
                 )
                 .await;
+            if peer.is_some() {
+                if let Outcome::Applied(receipt) = &outcome {
+                    self.await_peer_start(&id, &request.message_id, receipt).await;
+                }
+                if let Outcome::Failed(receipt) = &outcome {
+                    if receipt["code"] == super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE {
+                        store
+                            .forget_unstarted_peer_work(&id, &request.message_id)
+                            .await
+                            .map_err(stored)?;
+                        return Err(HostError::conflict(
+                            super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE,
+                            super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE_MESSAGE,
+                            Value::Null,
+                        ));
+                    }
+                }
+            }
             let reason = |receipt: &Value| receipt["message"].as_str().map(str::to_owned);
             let (state, problem) = match &outcome {
                 Outcome::Failed(receipt) => (RoomDelivery::Failed, reason(receipt)),
@@ -183,6 +224,12 @@ impl ServerActor {
                     (receipt["reportsAutomatically"] == false).then(|| NO_REPORTS.to_owned()),
                 ),
             };
+            if peer.is_some() && matches!(outcome, Outcome::Applied(_)) {
+                let message = store.room_message(&request.message_id).await.map_err(stored)?
+                    .ok_or_else(|| HostError::state("Message not found."))?;
+                self.notice_room(message.project_id.as_deref());
+                return Ok(message);
+            }
             store
                 .move_room_message(
                     &request.message_id,

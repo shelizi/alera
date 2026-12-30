@@ -86,6 +86,35 @@ impl AleraAccountService {
         self.cloud.base_url().unwrap_or(DEFAULT_ORIGIN)
     }
 
+    /// Writes a sign-in that stays inside the test runtime directory.
+    #[cfg(test)]
+    pub(crate) async fn install_isolated_account(&self, account_id: &str) -> Result<()> {
+        if !self.credentials.is_isolated_test_file() {
+            anyhow::bail!("refusing to write account credentials outside an isolated test file");
+        }
+        let now = Utc::now();
+        let account = LocalAleraAccount {
+            account_id: account_id.to_owned(),
+            email: "peer@example.test".into(),
+            providers: Vec::new(),
+            runtime_id: self.runtime_id.clone(),
+            cloud_base_url: self.base_url().to_owned(),
+            signed_in_at: now,
+            access_token_expires_at: now + Duration::hours(1),
+            push_subscription_count: 0,
+        };
+        self.store.set_alera_account(&account).await?;
+        self.credentials
+            .save(&StoredAccountCredential {
+                account_id: Some(account_id.to_owned()),
+                refresh_token: "isolated-test-refresh".into(),
+                relay_private_key_b64: None,
+                relay_key_version: 1,
+            })
+            .await?;
+        Ok(())
+    }
+
     pub(crate) fn self_hosted_cloud_configured(&self) -> bool {
         self.cloud.base_url().is_some()
     }
@@ -477,7 +506,7 @@ impl AleraAccountService {
     pub(crate) async fn relay_grant(&self) -> Result<super::cloud_client::RelayGrant> {
         let _ = self.relay_identity().await?;
         let token = self.access_token().await?;
-        match self.cloud.relay_grant(&token, &self.runtime_id).await {
+        match self.cloud.relay_grant(&token, &self.runtime_id, None).await {
             Err(error)
                 if error
                     .downcast_ref::<CloudRequestError>()
@@ -493,10 +522,35 @@ impl AleraAccountService {
                     }
                 }
                 let refreshed = self.access_token().await?;
-                self.cloud.relay_grant(&refreshed, &self.runtime_id).await
+                self.cloud.relay_grant(&refreshed, &self.runtime_id, None).await
             }
             result => result,
         }
+    }
+
+    /// For one connection to another Host of the account.
+    pub(crate) async fn peer_grant(
+        &self,
+        target: &str,
+    ) -> Result<super::cloud_client::RelayGrant> {
+        let token = self.access_token().await?;
+        self.cloud.relay_grant(&token, target, Some("peer")).await
+    }
+
+    /// The other approved Hosts of the account, connected or not.
+    pub(crate) async fn peer_hosts(&self) -> Result<Vec<super::PeerHost>> {
+        #[derive(serde::Deserialize)]
+        struct Listed {
+            hosts: Vec<super::PeerHost>,
+        }
+        // Without a registered key nobody could approve this computer.
+        self.relay_identity().await?;
+        let token = self.access_token().await?;
+        let listed: Listed = self
+            .cloud
+            .json(reqwest::Method::GET, "/v1/runtime/peers", Some(&token), None)
+            .await?;
+        Ok(listed.hosts)
     }
 
     async fn persist_subscription_count(&self, count: i64) -> Result<usize> {

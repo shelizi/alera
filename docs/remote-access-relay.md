@@ -23,6 +23,14 @@ Encrypted relay envelopes larger than 48 KiB are split into ordered application-
 
 The first release does not provide key transparency. The account authority can maliciously substitute a registered public key, and a compromised account can authorize its own devices. Users should revoke the account or installation after suspected credential compromise. This limitation is deliberate and must not be described as protection against a malicious identity authority.
 
+## Hosts That Connect To Each Other
+
+On a private server, an approved Host can ask for a grant to another approved Host of the same account with `role: "peer"` in `POST /v1/relay/grants`. Without that role a Host still gets a grant for itself only, and the hosted cloud refuses the role. `GET /v1/runtime/peers` lists the other approved Hosts, connected or not; a phone and a Host that waits for approval cannot read it. A grant lets the frames through and says nothing about what the other Host allows: that Host decides itself and trusts no claim of the server about consent.
+
+Frames of such a connection carry `~host/<id>` in the outer header. A phone chooses its own id, so this prefix is refused in every grant of a phone, and a phone with the id of a Host can neither replace it nor receive its frames. Hosts have eight places of their own per Host and leave part of the queue free, so they cannot keep phones out. They never count as MCP clients, whatever the MCP policy of the connecting Host is. Close code `4005` means that the Host accepts no work from other computers. What the accepting Host checks is in `docs/peer-access.md`.
+
+Turning a Host off or removing it closes its connections to other Hosts with the next check, and at the latest when the grant of 120 seconds ends.
+
 ## Browser Clients
 
 A browser cannot set `Authorization` on a WebSocket. The private server also accepts a mobile grant as one extra subprotocol, `alera-relay-grant.<grant>`. It is never echoed, an upgrade carrying two credentials is refused, and runtime grants must still use the header. Reverse proxies must not log `Sec-WebSocket-Protocol`. The hosted `edge/` Worker does not accept this form.

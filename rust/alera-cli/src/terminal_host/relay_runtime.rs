@@ -1,3 +1,4 @@
+use super::peer_access::PeerAccess;
 use super::relay_connection::{relay_request, RelayRetryBackoff, CONTROL_PROTOCOL};
 use super::relay_mcp::{McpLink, McpRelayConfig, MCP_CLIENT_ID};
 use super::relay_runtime_auth::{encode, GrantVerifier};
@@ -34,6 +35,8 @@ use failure::RelayRejected;
 mod health;
 use health::RelayHealth;
 
+#[path = "relay_runtime_host.rs"]
+mod host;
 #[path = "relay_runtime_peer.rs"]
 mod peer;
 #[path = "relay_socket_writer.rs"]
@@ -42,11 +45,31 @@ mod socket_writer;
 mod writer;
 
 const MAX_MOBILE_CLIENTS: usize = 8;
+const MAX_HOST_CLIENTS: usize = 8;
 const RELAY_PRESENCE_INTERVAL: Duration = Duration::from_secs(60);
 type RelayWrite = futures_util::stream::SplitSink<
     WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>,
     Message,
 >;
+
+/// Who may come in. Both are off by default and independent of each other.
+#[derive(Clone)]
+pub struct RelayAudience {
+    pub phones: bool,
+    /// Decides for every connection and request of another Host itself.
+    pub hosts: Arc<PeerAccess>,
+}
+
+#[cfg(test)]
+impl RelayAudience {
+    async fn phones_only(dir: &std::path::Path) -> Self {
+        let store = alera_core::runtime::RuntimeStore::open(dir).await.unwrap();
+        Self {
+            phones: true,
+            hosts: Arc::new(PeerAccess::new(store)),
+        }
+    }
+}
 
 struct SocketTask(JoinHandle<anyhow::Result<()>>);
 impl Drop for SocketTask {
@@ -74,6 +97,7 @@ impl RelayAccount for AleraAccountService {
 }
 
 pub fn spawn(
+    audience: RelayAudience,
     service: Arc<AleraAccountService>,
     runtime_id: String,
     inbox: UnboundedSender<ServerCommand>,
@@ -83,6 +107,7 @@ pub fn spawn(
     let (stop_tx, stop_rx) = oneshot::channel();
     (
         tokio::spawn(run(
+            audience,
             service,
             runtime_id,
             inbox,
@@ -95,6 +120,7 @@ pub fn spawn(
 }
 
 async fn run(
+    audience: RelayAudience,
     service: Arc<AleraAccountService>,
     runtime_id: String,
     inbox: UnboundedSender<ServerCommand>,
@@ -120,7 +146,7 @@ async fn run(
         report(&inbox, generation, "connecting", None, None, &health);
         let result = tokio::select! {
             _ = &mut stop => return,
-            result = connect_and_serve(service.as_ref(), &runtime_id, &inbox, &next_client_id, &verifier, &mut backoff, generation, None, &mut health) => result,
+            result = connect_and_serve(&audience, service.as_ref(), &runtime_id, &inbox, &next_client_id, &verifier, &mut backoff, generation, None, &mut health) => result,
         };
         health.ended(tokio::time::Instant::now());
         let Err(error) = result else {
@@ -166,6 +192,7 @@ async fn run(
 }
 
 async fn connect_and_serve(
+    audience: &RelayAudience,
     service: &dyn RelayAccount,
     runtime_id: &str,
     inbox: &UnboundedSender<ServerCommand>,
@@ -338,8 +365,12 @@ async fn connect_and_serve(
                 if payload.is_empty() { peers.remove(&client_id); continue; }
                 if payload.len() > 1024 * 1024 { peers.remove(&client_id); continue; }
                 if !peers.contains_key(&client_id) {
-                    if peers.len() >= MAX_MOBILE_CLIENTS || payload.len() > 16 * 1024 { continue; }
+                    let is_host = |id: &String| id.starts_with(relay_wire::HOST_ROUTE_PREFIX);
+                    let host = is_host(&client_id);
+                    let limit = if host { MAX_HOST_CLIENTS } else { MAX_MOBILE_CLIENTS };
+                    if peers.keys().filter(|id| is_host(id) == host).count() >= limit || payload.len() > 16 * 1024 { continue; }
                     let peer = peer::PeerContext {
+                        audience: audience.clone(),
                         generation,
                         control_protocol: negotiated,
                         client_id: client_id.clone(), numeric_id: next_id.fetch_add(1, Ordering::Relaxed),

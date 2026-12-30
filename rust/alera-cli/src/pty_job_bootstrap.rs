@@ -48,6 +48,18 @@ pub(crate) fn command_builder(
     })
     .map_err(|error| format!("failed to encode PTY launch: {error}"))?;
     let mut command = CommandBuilder::new(executable);
+    // `cargo test` replaces main, so the bootstrap argument never runs and
+    // the PTY exits as an empty test process. Opt-in tests spawn the harness
+    // entry that calls this same bootstrap.
+    #[cfg(test)]
+    if std::env::var_os("ALERA_TEST_PTY_HARNESS_BOOTSTRAP").is_some() {
+        command.arg("--exact");
+        command.arg("pty_job_bootstrap::tests::harness_bootstrap");
+        command.arg("--nocapture");
+    } else {
+        command.arg(BOOTSTRAP_ARGUMENT);
+    }
+    #[cfg(not(test))]
     command.arg(BOOTSTRAP_ARGUMENT);
     command.env_clear();
     for (key, value) in environment {
@@ -159,6 +171,15 @@ pub(crate) fn wait_for_release() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Entry the test harness can reach. A normal run returns immediately.
+    #[test]
+    fn harness_bootstrap() {
+        if std::env::var_os(BOOTSTRAP_REQUEST_ENV).is_none() {
+            return;
+        }
+        std::process::exit(run());
+    }
 
     /// Helper process for the Job Object integration test. A normal test run
     /// returns without spawning anything; the parent test opts in explicitly.

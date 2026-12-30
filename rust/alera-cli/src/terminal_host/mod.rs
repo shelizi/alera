@@ -18,6 +18,7 @@ pub(crate) mod host_capabilities;
 pub mod host_error;
 pub mod mobile_gateway;
 pub mod orchestration;
+pub(crate) mod peer_access;
 pub mod protocol;
 #[path = "../push_notifications/mod.rs"]
 pub(crate) mod push_notifications;

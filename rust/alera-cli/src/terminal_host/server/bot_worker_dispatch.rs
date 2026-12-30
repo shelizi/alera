@@ -211,6 +211,15 @@ impl ServerActor {
         let before = self.workspace_tab_ids(&workspace.workspace_id).await;
         let mut outcome = match self.launch_agent_profile(client_id, request).await {
             Ok(result) => self.started_worker(&workspace.workspace_id, &result),
+            Err(error)
+                if error.error_code() == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE) =>
+            {
+                // No PTY was started. Leave the caller to drop the unused row.
+                return Outcome::Failed(json!({
+                    "code": super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE,
+                    "message": error.wire_message(),
+                }));
+            }
             // A launch stores its tab before the Agent starts and removes it
             // when that fails. Without a new tab there is no Agent either.
             Err(error) => {
@@ -226,6 +235,12 @@ impl ServerActor {
                 }
             }
         };
+        if request["peerDispatch"] == true {
+            if let Outcome::Applied(receipt) = &mut outcome {
+                receipt["initialPromptSent"] = json!(false);
+                return outcome;
+            }
+        }
         let message = |receipt: &Value| receipt["message"].as_str().unwrap_or("Unknown").to_owned();
         let event = match &outcome {
             Outcome::Applied(receipt) => match self.started_event(receipt) {

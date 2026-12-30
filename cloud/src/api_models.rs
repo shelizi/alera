@@ -316,6 +316,10 @@ pub struct RelayIdentityResponse {
 #[serde(rename_all = "camelCase")]
 pub struct RelayGrantRequest {
     pub runtime_id: String,
+    /// `peer` when a Host asks for a connection to another Host. Without it a
+    /// Host gets a grant for itself only.
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -342,6 +346,22 @@ pub struct RuntimeRelaySummary {
     pub last_seen_at: DateTime<Utc>,
     pub relay_public_key: String,
     pub relay_key_version: i32,
+}
+
+/// Another Host of the account, whether it is connected or not.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerHostSummary {
+    pub id: String,
+    pub name: String,
+    pub last_seen_at: DateTime<Utc>,
+    pub relay_public_key: String,
+    pub online: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PeerHostsResponse {
+    pub hosts: Vec<PeerHostSummary>,
 }
 
 #[derive(Clone, Debug, Serialize)]

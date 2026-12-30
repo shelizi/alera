@@ -25,6 +25,20 @@ pub enum ServerCommand {
         generation: u64,
         payload: Value,
     },
+    /// Another computer asks to connect.
+    PeerAccessChanged,
+    PeerPoll,
+    PeerWork {
+        peer: crate::terminal_host::peer_access::PeerIdentity,
+        kind: String,
+        payload: Value,
+        reply: tokio::sync::oneshot::Sender<Result<Value, &'static str>>,
+    },
+    PeerHostAsked {
+        client_id: u64,
+        request_id: i64,
+        result: HostResult<super::peer_access_requests::OutgoingQuestion>,
+    },
     ClientConnected {
         id: u64,
         handle: ClientHandle,
@@ -331,11 +345,21 @@ pub enum ServerCommand {
         message_ids: Vec<String>,
         force_submit: bool,
     },
+    VerifyPeerSubmit {
+        session_id: String,
+        instance: u64,
+        agent: &'static str,
+        reply: std::sync::mpsc::Sender<bool>,
+    },
+    PeerStartupCheck { session_id: String, instance: u64 },
     TerminalStartupInput {
         session_id: String,
         session_instance_id: u64,
         interactive_shell: String,
         command: String,
+        /// Task text from another computer. It is pasted after `command`, never
+        /// typed as part of that command.
+        peer_prompt: Option<String>,
     },
     TerminalStartupSubmit {
         session_id: String,

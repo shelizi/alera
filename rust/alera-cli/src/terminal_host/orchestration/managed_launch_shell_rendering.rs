@@ -38,11 +38,18 @@ fn shell_family(shell: &str) -> ShellFamily {
         "powershell" | "powershell.exe" | "pwsh" | "pwsh.exe"
     ) {
         ShellFamily::PowerShell
-    } else if matches!(executable, "cmd" | "cmd.exe") {
+    } else if is_cmd_shell(shell) {
         ShellFamily::Cmd
     } else {
         ShellFamily::Posix
     }
+}
+
+/// cmd expands `%VAR%` inside the double quotes its launch line uses.
+pub(crate) fn is_cmd_shell(shell: &str) -> bool {
+    let normalized = shell.replace('\\', "/").to_ascii_lowercase();
+    let executable = normalized.rsplit('/').next().unwrap_or(&normalized);
+    matches!(executable, "cmd" | "cmd.exe")
 }
 
 fn quote_argument(value: &str, family: ShellFamily) -> String {

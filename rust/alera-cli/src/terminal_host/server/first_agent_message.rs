@@ -35,8 +35,9 @@ impl Session {
         let (oldest, end) = self.output_stream_range();
         let total = end.saturating_sub(start);
         let size = total.min(65536) as usize;
-        let (_, a, b) = self.snapshot_tail_segments(size);
-        let output = [a, b].concat();
+        // Do not use line-aligned tail snapshots here: skipping to the next
+        // newline can drop row 1 of a fresh screen redraw (such as a trust prompt).
+        let output = self.exact_tail_bytes(size);
         let raw = std::str::from_utf8(&output).map_err(|_| UNKNOWN)?;
         check_prompt(agent, raw, self.current_dims, true)?;
         if (start < oldest || total > 65536) && !raw.contains("\x1b[2J") {
@@ -58,8 +59,7 @@ impl Session {
             return false;
         }
         let size = self.output_stream_range().1.saturating_sub(start).min(8192) as usize;
-        let (_, a, b) = self.snapshot_tail_segments(size);
-        let tail = [a, b].concat();
+        let tail = self.exact_tail_bytes(size);
         check_prompt(
             "",
             &String::from_utf8_lossy(&tail),
@@ -287,5 +287,15 @@ mod tests {
             check(&format!("{IDLE}\x1b[2;3HSign in\x1b[21;3H")),
             Err(LOGIN)
         );
+    }
+
+    #[test]
+    fn first_message_blocked_reads_row_one_right_after_marker() {
+        let mut session = Session::driver_test_stub("s1", 80, 24);
+        session.append_output(b"\x1b[2J\x1b[H> Ask Codex to do anything\r\n? for shortcuts\r\n");
+        session.agent_identity.first_message_start = Some(session.output_stream_range().1);
+        session.agent_identity.first_message_sent = true;
+        session.append_output(b"\x1b[2J\x1b[?25l\x1b[HTrust this folder?\x1b[K\r\n\x1b[K\r\n");
+        assert!(session.first_message_blocked());
     }
 }

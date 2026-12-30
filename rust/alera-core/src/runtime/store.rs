@@ -220,6 +220,8 @@ impl RuntimeStore {
         self.ensure_column("agentActivity", "turnOpen", "INTEGER")
             .await?;
         super::room_store::migrate_rooms(&self.pool).await?;
+        self.migrate_peer_access().await?;
+        self.migrate_peer_work().await?;
         for statement in super::bot_requirement_store::BOT_REQUIREMENT_SCHEMA
             .iter()
             .chain(super::bot_closing_store::BOT_CLOSING_SCHEMA)

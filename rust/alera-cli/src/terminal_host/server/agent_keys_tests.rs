@@ -413,3 +413,39 @@ async fn registered_trust_folder_is_allowed_and_unregistered_folder_is_blocked()
     .is_err());
     assert!(capture().is_none());
 }
+
+#[tokio::test]
+async fn permission_prompt_on_row_one_refuses_enter_with_exact_tail() {
+    let prompt = b"\x1b[2J\x1b[HPermission required: run rm -rf /tmp/x\r\n1. Option A\r\n2. Option B\r\n";
+    let mut raw = vec![b'x'; 20];
+    raw.extend_from_slice(prompt);
+    let (mut fixture, mut capture) = setup_lead_with_screen(b"").await;
+    // Wrapping past capacity makes line-aligned tail_slices drop row 1 entirely;
+    // exact_tail_bytes keeps the redraw sequence and permission prompt intact.
+    fixture.actor.sessions.get_mut("recipient").unwrap().buffer =
+        ScrollbackBuffer::new(prompt.len() + 5, &raw);
+    let view = tool(
+        &mut fixture,
+        "alera.read_terminal_screen",
+        json!({"workspaceId":"workspace","tabId":"tab-recipient","handle":"recipient"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(view["classification"], "permission");
+    assert!(view["screen"].as_str().unwrap().contains("Permission required"));
+    assert!(tool(
+        &mut fixture,
+        "alera.send_agent_keys",
+        json!({
+            "workspaceId": "workspace",
+            "tabId": "tab-recipient",
+            "handle": "recipient",
+            "screenId": view["screenId"],
+            "keys": ["Enter"],
+            "reason": "Must refuse row-one permission prompt",
+        }),
+    )
+    .await
+    .is_err());
+    assert!(capture().is_none());
+}

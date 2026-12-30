@@ -130,10 +130,12 @@ async fn relay_mcp_websocket_routes_reserved_calls_and_disconnects_live_reads() 
         client_public_key: encode(IdentityKeyPair::from_private([2; 32]).public_bytes()),
         runtime_public_key: None,
     };
+    let audience = RelayAudience::phones_only(root.path()).await;
     let (inbox, mut commands) = mpsc::unbounded_channel();
     let transport = tokio::spawn(async move {
         let mut backoff = RelayRetryBackoff::default();
         connect_and_serve(
+            &audience,
             &Account(grant),
             "fixture-runtime",
             &inbox,

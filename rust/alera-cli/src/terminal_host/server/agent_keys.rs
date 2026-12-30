@@ -55,10 +55,9 @@ impl ServerActor {
             .sessions
             .get(handle)
             .ok_or_else(|| HostError::state("Terminal no longer exists."))?;
-        let (_, a, b) = session.snapshot_tail_segments(MAX_RENDER_BYTES);
-        let mut raw = Vec::with_capacity(a.len() + b.len());
-        raw.extend_from_slice(a);
-        raw.extend_from_slice(b);
+        // Avoid line-aligned tail snapshots: skipping to the next newline can
+        // drop row 1 of a redraw where a trust or permission prompt sits.
+        let raw = session.exact_tail_bytes(MAX_RENDER_BYTES);
         render_terminal_screen(session.instance_id(), &raw, session.current_dims)
             .map_err(HostError::state)
     }

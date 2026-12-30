@@ -154,6 +154,19 @@ pub(super) fn check_text(id: &str, text: &str) -> HostResult<String> {
     Ok(text.to_owned())
 }
 
+/// Peer task text may contain controls. The paste path renders them inert.
+/// Local room text stays on [`check_text`].
+pub(super) fn check_peer_task_text(id: &str, text: &str) -> HostResult<String> {
+    let text = text.trim();
+    if !uuid::Uuid::parse_str(id).is_ok_and(|known| known.to_string() == id)
+        || text.is_empty()
+        || text.len() > MAX_ROOM_TEXT_BYTES
+    {
+        return Err(HostError::format("Invalid room message."));
+    }
+    Ok(text.to_owned())
+}
+
 /// Whether the worker can still be given another instruction.
 pub(super) fn can_be_told(item: &BotAssignment) -> bool {
     use BotAssignmentState as State;

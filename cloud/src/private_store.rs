@@ -146,7 +146,7 @@ pub(super) trait PrivateStore:
 }
 fn kind(role: Role) -> &'static str {
     match role {
-        Role::Runtime => "runtime",
+        Role::Runtime | Role::Host => "runtime",
         Role::Mobile => "mobile",
     }
 }

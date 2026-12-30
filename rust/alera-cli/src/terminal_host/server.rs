@@ -187,6 +187,11 @@ mod room_delivery_tests;
 mod room_lead;
 mod room_lead_changes;
 mod lead_settings_requests;
+mod peer_access_requests;
+mod peer_work;
+mod remote_work;
+#[cfg(test)]
+mod peer_access_interop_tests;
 #[cfg(test)]
 mod lead_settings_requests_tests;
 mod room_lead_options;
@@ -410,6 +415,7 @@ mod terminal_contract_tests;
 mod terminal_driver;
 mod terminal_input_requests;
 mod external_attach_requests;
+mod peer_dispatch_shell;
 mod terminal_launch_defaults;
 mod terminal_prompt_rearm;
 mod terminal_pulse;
@@ -435,6 +441,7 @@ mod wire_fixture_tests_requests_workspace;
 mod wire_fixture_tests_stream;
 mod reconnected_agents;
 mod first_agent_message;
+mod peer_startup;
 mod resumed_agent_ready;
 mod background_agent_opening;
 mod vibe_title_interrupt;
@@ -583,6 +590,23 @@ impl ServerActor {
             | ServerCommand::RelayStatus { .. }
             | ServerCommand::RelayClientConnected { .. }
             | ServerCommand::RelayClientLine { .. }) => self.handle_relay_command(command).await,
+            ServerCommand::PeerWork {
+                peer,
+                kind,
+                payload,
+                reply,
+            } => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.peer_work(peer, &kind, payload).await);
+                }
+            }
+            ServerCommand::PeerPoll => self.poll_peer_work(),
+            ServerCommand::PeerAccessChanged => self.peer_access_changed(),
+            ServerCommand::PeerHostAsked {
+                client_id,
+                request_id,
+                result,
+            } => self.peer_host_asked(client_id, request_id, result),
             ServerCommand::ClientConnected { id, handle, kind } => {
                 self.clients.insert(
                     id,
@@ -955,16 +979,24 @@ impl ServerActor {
                 )
                 .await
             }
+            ServerCommand::VerifyPeerSubmit { session_id, instance, agent, reply } => {
+                let _ = reply.send(self.peer_submit_ready(session_id, instance, agent));
+            }
+            ServerCommand::PeerStartupCheck { session_id, instance } => {
+                self.check_peer_startup(session_id, instance).await;
+            }
             ServerCommand::TerminalStartupInput {
                 session_id,
                 session_instance_id,
                 interactive_shell,
                 command,
+                peer_prompt,
             } => self.handle_terminal_startup_input(
                 session_id,
                 session_instance_id,
                 interactive_shell,
                 command,
+                peer_prompt,
             ),
             ServerCommand::TerminalStartupSubmit {
                 session_id,

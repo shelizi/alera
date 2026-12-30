@@ -309,7 +309,8 @@ impl Attempt {
     pub(super) fn admit(mut self, role: Role) -> Connection {
         self.metrics.update(|t| {
             increment(match role {
-                Role::Runtime => &mut t.admitted_runtimes,
+                // Both are computers; the counters are also on disk.
+                Role::Runtime | Role::Host => &mut t.admitted_runtimes,
                 Role::Mobile => &mut t.admitted_mobiles,
             })
         });

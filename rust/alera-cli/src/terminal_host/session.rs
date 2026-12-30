@@ -104,6 +104,14 @@ pub enum PtyWriteCompletion {
         session_instance_id: u64,
         message_ids: Vec<String>,
     },
+    PeerPrompt {
+        session_instance_id: u64,
+        session_id: String,
+        inbox: tokio::sync::mpsc::WeakUnboundedSender<crate::terminal_host::server::ServerCommand>,
+        shell: ShellProcess,
+        agent: &'static str,
+        permit: crate::terminal_host::orchestration::agent_presence::ManagementInputPermit,
+    },
     StartupPlain {
         session_instance_id: u64,
     },
@@ -798,6 +806,10 @@ impl Session {
 
     pub fn error_payload(&self, message: &str) -> Value {
         json!({ "sessionId": self.id, "error": message })
+    }
+
+    pub(super) fn exact_tail_bytes(&self, max_bytes: usize) -> Vec<u8> {
+        self.buffer.exact_tail(max_bytes)
     }
 
     pub(super) fn snapshot_tail_segments(&self, restore_bytes: usize) -> (Vec<u8>, &[u8], &[u8]) {
