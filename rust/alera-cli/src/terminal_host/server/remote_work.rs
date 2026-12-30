@@ -12,6 +12,34 @@ use alera_core::runtime::{PeerAuditEntry, PeerTarget, RuntimeStore};
 use chrono::Utc;
 use serde_json::{json, Value};
 
+/// A report has at most 4 KiB, which JSON may escape to six times as much.
+const MAX_EVENT_BYTES: usize = 32 * 1024;
+const MAX_STATE_BYTES: usize = 40;
+/// Everything here is stored, so one piece of work has an end.
+const MAX_EVENTS: i64 = 10_000;
+/// The rest waits for the next look, or one computer holds up all others.
+const MAX_PAGES: usize = 64;
+
+/// The events after `after` and the last one the other computer has. Nothing
+/// it sends is stored before this check.
+fn checked_page(page: &Value, after: i64) -> Option<(&Vec<Value>, i64)> {
+    let events = page["events"].as_array()?;
+    let version = page["version"].as_i64()?;
+    let end = after.checked_add(events.len() as i64)?;
+    let fits = |event: &Value| {
+        event["state"]
+            .as_str()
+            .is_some_and(|state| state.len() <= MAX_STATE_BYTES)
+            && event.to_string().len() <= MAX_EVENT_BYTES
+    };
+    (events.len() <= 8
+        && version <= MAX_EVENTS
+        && end <= version
+        && (version == after || !events.is_empty())
+        && events.iter().all(fits))
+    .then_some((events, version))
+}
+
 fn audit_work_id(id: &str) -> Option<String> {
     uuid::Uuid::parse_str(id).ok().map(|id| id.to_string())
 }
@@ -96,6 +124,7 @@ async fn exchange(
         return Err(HostError::unauthorized("Computer no longer paired."));
     }
     let mut response = peer.request(kind, body).await;
+    let mut pages = 0;
     loop {
         if matches!(&response,Err(PeerError::Told(code)) if code=="not_found") {
             store
@@ -112,30 +141,17 @@ async fn exchange(
                 .map_err(stored)?;
         }
         let page = response.map_err(|e| peer_failure(&e))?;
-        let events = page["events"]
-            .as_array()
-            .ok_or_else(|| peer_failure(&PeerError::InvalidAnswer))?;
-        let version = page["version"]
-            .as_i64()
-            .ok_or_else(|| peer_failure(&PeerError::InvalidAnswer))?;
-        if events.len() > 8
-            || version < after
-            || (version > after && events.is_empty())
-            || events.iter().any(|e| e["state"].as_str().is_none())
-            || after
-                .checked_add(events.len() as i64)
-                .is_none_or(|n| n > version)
-        {
-            return Err(peer_failure(&PeerError::InvalidAnswer));
-        }
+        let (events, version) =
+            checked_page(&page, after).ok_or_else(|| peer_failure(&PeerError::InvalidAnswer))?;
         store
             .save_remote_events(&target, &id, after, events)
             .await
             .map_err(stored)?;
         after += events.len() as i64;
-        if after == version {
+        pages += 1;
+        if after == version || pages == MAX_PAGES {
             peer.close().await;
-            return Ok(json!({"version":version}));
+            return Ok(json!({"version":after}));
         }
         response = peer
             .request("peer.events", json!({"commandId":id,"after":after}))
@@ -307,6 +323,41 @@ mod tests {
     use super::*;
     use crate::terminal_host::alera_account::AleraAccountService;
     use chrono::Duration;
+
+    #[test]
+    fn what_another_computer_reports_has_a_size() {
+        let event = |state: &str, report: String| json!({"seq":1,"state":state,"report":report});
+        let page = |event: Value, version: i64| json!({"events":[event],"version":version});
+        let accepted = |page: &Value, after: i64| checked_page(page, after).is_some();
+        // The longest report of an honest computer passes.
+        let longest = page(event("reported", "\u{1}".repeat(4096)), 1);
+        assert!(accepted(&longest, 0));
+        assert!(accepted(&json!({"events":[],"version":3}), 3));
+        assert!(accepted(
+            &page(event("running", String::new()), MAX_EVENTS),
+            0
+        ));
+
+        let running = event("running", String::new());
+        for refused in [
+            page(event("reported", "x".repeat(MAX_EVENT_BYTES)), 1),
+            page(event(&"x".repeat(MAX_STATE_BYTES + 1), String::new()), 1),
+            page(
+                json!({"seq":1,"state":"running","more":"x".repeat(MAX_EVENT_BYTES)}),
+                1,
+            ),
+            page(json!({"seq":1}), 1),
+            page(running.clone(), MAX_EVENTS + 1),
+            page(running.clone(), 0),
+            json!({"events":[],"version":1}),
+            json!({"events":vec![running.clone(); 9],"version":9}),
+        ] {
+            assert!(!accepted(&refused, 0), "{:.200}", refused.to_string());
+        }
+        // Nothing can be taken back.
+        assert!(!accepted(&json!({"events":[],"version":2}), 3));
+        assert!(!accepted(&page(running, i64::MAX), i64::MAX));
+    }
 
     #[tokio::test]
     async fn originating_peer_actions_write_metadata_only_audit_with_90_day_retention() {
