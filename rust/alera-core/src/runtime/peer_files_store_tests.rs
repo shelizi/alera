@@ -285,3 +285,29 @@ async fn cancelled_dispatches_count_for_the_daily_limit() {
         assert_eq!(store.peer_counts(source).await.unwrap(), (0, count));
     }
 }
+
+#[tokio::test]
+async fn files_of_a_cancelled_dispatch_are_shown_as_removed() {
+    let dir = tempfile::Builder::new().prefix("peer-removed-").tempdir().unwrap();
+    let store = store_with_project(&dir).await;
+    let now = Utc::now();
+    let source = r#"["account","laptop","key-1"]"#;
+    let (cmd, message) = (uuid_str(), uuid_str());
+    let new = pending(source, &cmd, &uuid_str(), &message, now + Duration::hours(24));
+    store.create_peer_pending_dispatch(&new, now).await.unwrap();
+    store
+        .mark_peer_incoming_file_ready(source, &cmd, &new.files[0].file_id, "/tmp/one.png", true, now)
+        .await
+        .unwrap();
+    store
+        .end_peer_pending_dispatch(source, &cmd, "cancelled", None, now)
+        .await
+        .unwrap()
+        .unwrap();
+    let shown = store.room_attachments(&[message.as_str()]).await.unwrap();
+    let [file] = shown[&message].as_slice() else {
+        panic!("{shown:?}");
+    };
+    assert_eq!(file.name, "one.png");
+    assert!(file.deleted && !file.image && file.path.is_empty());
+}

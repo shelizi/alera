@@ -15,7 +15,7 @@ use super::{
 use anyhow::{bail, ensure, Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{sqlite::SqliteRow, Row};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 
 pub(super) const PEER_FILES_SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS peerPendingDispatches (
@@ -250,6 +250,36 @@ fn outgoing_row(row: &SqliteRow) -> Result<RemoteOutgoingFile> {
         problem: row.try_get("problem")?,
         updated_at: parse_timestamp(&updated),
     })
+}
+
+/// The chat keeps the names and says that the files are gone.
+async fn mark_files_removed(
+    connection: &mut SqliteConnection,
+    message_id: &str,
+    file_ids: &std::collections::HashSet<String>,
+) -> Result<()> {
+    let saved: Option<String> =
+        sqlx::query_scalar("SELECT items FROM roomAttachments WHERE messageId=?")
+            .bind(message_id)
+            .fetch_optional(&mut *connection)
+            .await?;
+    let Some(saved) = saved else {
+        return Ok(());
+    };
+    let mut items: Vec<RoomAttachment> = serde_json::from_str(&saved)?;
+    for item in &mut items {
+        if item.id.as_ref().is_some_and(|id| file_ids.contains(id)) {
+            item.deleted = true;
+            item.image = false;
+            item.path.clear();
+        }
+    }
+    sqlx::query("UPDATE roomAttachments SET items=? WHERE messageId=?")
+        .bind(serde_json::to_string(&items)?)
+        .bind(message_id)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
 }
 
 impl RuntimeStore {
@@ -710,6 +740,14 @@ impl RuntimeStore {
         .bind(command)
         .execute(&mut *tx)
         .await?;
+        let files: Vec<String> = sqlx::query_scalar(
+            "SELECT fileId FROM peerIncomingFiles WHERE source=? AND command=?",
+        )
+        .bind(source)
+        .bind(command)
+        .fetch_all(&mut *tx)
+        .await?;
+        mark_files_removed(&mut tx, &message_id, &files.into_iter().collect()).await?;
         let delivery = if state == "cancelled" {
             "cancelled"
         } else {
@@ -809,30 +847,7 @@ impl RuntimeStore {
             by_message.entry(message_id).or_default().insert(file_id);
         }
         for (message_id, deleted_ids) in by_message {
-            let existing_json: Option<String> =
-                sqlx::query_scalar("SELECT items FROM roomAttachments WHERE messageId=?")
-                    .bind(&message_id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            if let Some(text) = existing_json {
-                let mut items: Vec<RoomAttachment> = serde_json::from_str(&text)?;
-                for item in &mut items {
-                    if item
-                        .id
-                        .as_deref()
-                        .is_some_and(|id| deleted_ids.contains(id))
-                    {
-                        item.deleted = true;
-                        item.image = false;
-                        item.path.clear();
-                    }
-                }
-                sqlx::query("UPDATE roomAttachments SET items=? WHERE messageId=?")
-                    .bind(serde_json::to_string(&items)?)
-                    .bind(&message_id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
+            mark_files_removed(&mut tx, &message_id, &deleted_ids).await?;
         }
         tx.commit().await?;
         Ok(assignment_ids)
