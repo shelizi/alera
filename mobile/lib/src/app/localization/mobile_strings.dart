@@ -422,7 +422,7 @@ const mobileStrings = <String, List<String>>{
     'PR レビューには接続済みの最新ホストが必要です。',
   ],
   'Host connection changed. Open the saved workspace tab again.': [
-    '主機連線已變更，請重新開啟儲存的工作區頁籤。',
+    '主機連線已變更，請重新開啟儲存的工作區分頁。',
     '主机连接已变更，请重新打开保存的工作区标签页。',
     'ホスト接続が変更されました。保存済みのワークスペースタブを開き直してください。',
   ],
@@ -463,7 +463,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Native diff not confirmed. Refresh the review or check the workspace tabs before retrying.':
       [
-        '無法確認原生差異比較是否開啟，請重新整理 PR 或檢查工作區頁籤後再試。',
+        '無法確認原生差異比較是否開啟，請重新整理 PR 或檢查工作區分頁後再試。',
         '无法确认原生差异比较是否打开，请刷新 PR 或检查工作区标签页后重试。',
         'ネイティブ差分の結果を確認できませんでした。PR を更新するか、ワークスペースタブを確認してください。',
       ],
@@ -1183,7 +1183,7 @@ const mobileStrings = <String, List<String>>{
     '変更を保存できませんでした。もう一度お試しください。',
   ],
   'Tabs': ['分頁', '标签页', 'タブ'],
-  'Find Existing Tab': ['尋找既有頁籤', '查找现有标签页', '既存のタブを探す'],
+  'Find Existing Tab': ['尋找既有分頁', '查找现有标签页', '既存のタブを探す'],
   'Quotas': ['額度', '额度', 'クォータ'],
   'Show Child Workspaces': ['顯示子工作區', '显示子工作区', '子ワークスペースを表示'],
   'Hide Child Workspaces': ['隱藏子工作區', '隐藏子工作区', '子ワークスペースを非表示'],
@@ -2261,7 +2261,7 @@ const mobileStrings = <String, List<String>>{
   'Insert': ['插入', '插入', '挿入'],
   'Edit terminal draft': ['編輯終端機草稿', '编辑终端草稿', 'ターミナルの下書きを編集'],
   'Changes stay in this tab. Return to the terminal to send.': [
-    '異動保留於此頁籤。返回終端機即可傳送。',
+    '異動保留於此分頁。返回終端機即可傳送。',
     '更改保留在此标签页。返回终端即可发送。',
     '変更はこのタブに保持されます。ターミナルに戻って送信してください。',
   ],
@@ -2275,7 +2275,7 @@ const mobileStrings = <String, List<String>>{
   'Clear sent history?': ['清除傳送紀錄？', '清除发送记录？', '送信履歴を消去しますか？'],
   'This removes local history for this tab. It does not change terminal output or shell history.':
       [
-        '僅移除此頁籤的本機紀錄，不會變更終端機輸出或 Shell 歷史。',
+        '僅移除此分頁的本機紀錄，不會變更終端機輸出或 Shell 歷史。',
         '仅移除此标签页的本地记录，不会更改终端输出或 Shell 历史。',
         'このタブのローカル履歴のみ削除します。ターミナル出力やシェル履歴は変更されません。',
       ],
@@ -2284,7 +2284,7 @@ const mobileStrings = <String, List<String>>{
   'Clear history filter': ['清除紀錄篩選', '清除记录筛选', '履歴フィルターを解除'],
   'This tab only · in memory · accepted inputs with Enter. Tap to edit, not execute. Inputs may contain secrets.':
       [
-        '僅此頁籤 · 記憶體內 · 已接受的 Enter 輸入。點選以編輯，不會執行。輸入可能包含機敏資訊。',
+        '僅此分頁 · 記憶體內 · 已接受的 Enter 輸入。點選以編輯，不會執行。輸入可能包含機敏資訊。',
         '仅此标签页 · 内存中 · 已接受的 Enter 输入。点击编辑，不会执行。输入可能包含敏感信息。',
         'このタブのみ · メモリ内 · Enter 付きの受理済み入力。タップで編集し、実行はしません。入力には機密情報が含まれる場合があります。',
       ],
@@ -2454,7 +2454,7 @@ const mobileStrings = <String, List<String>>{
     'ホストの Agent を読み込めませんでした',
   ],
   'Update the Host for Agent tabs': [
-    '請更新主機以使用 Agent 頁籤',
+    '請更新主機以使用 Agent 分頁',
     '请更新主机以使用 Agent 标签页',
     'Agent タブを使用するにはホストを更新してください',
   ],
@@ -2481,17 +2481,17 @@ const mobileStrings = <String, List<String>>{
   ],
   'The Host may already have opened this tab. Check the original request before starting another.':
       [
-        '主機可能已開啟此頁籤。啟動另一個之前請先確認原始請求。',
+        '主機可能已開啟此分頁。啟動另一個之前請先確認原始請求。',
         '主机可能已打开此标签页。启动另一个之前请先确认原始请求。',
         'ホストはすでにこのタブを開いている可能性があります。新規起動前に元のリクエストを確認してください。',
       ],
   'Checking original Agent tab…': [
-    '正在檢查原始 Agent 頁籤…',
+    '正在檢查原始 Agent 分頁…',
     '正在检查原始 Agent 标签页…',
     '元の Agent タブを確認中…',
   ],
   'Open existing Agent tab': [
-    '開啟既有 Agent 頁籤',
+    '開啟既有 Agent 分頁',
     '打开现有 Agent 标签页',
     '既存の Agent タブを開く',
   ],
@@ -2501,12 +2501,12 @@ const mobileStrings = <String, List<String>>{
     'ホストで確認済みです。新しい Agent は起動しません。',
   ],
   'Could not check original Agent tab': [
-    '無法確認原始 Agent 頁籤',
+    '無法確認原始 Agent 分頁',
     '无法确认原始 Agent 标签页',
     '元の Agent タブを確認できませんでした',
   ],
   'No confirmed Agent tab found': [
-    '找不到已確認的 Agent 頁籤',
+    '找不到已確認的 Agent 分頁',
     '找不到已确认的 Agent 标签页',
     '確認済み Agent タブが見つかりません',
   ],
@@ -2531,29 +2531,29 @@ const mobileStrings = <String, List<String>>{
   'Pinned Tab': ['已釘選分頁', '已置顶标签页', 'ピン留め済みタブ'],
   'Generating title...': ['正在產生標題…', '正在生成标题…', 'タイトルを生成中…'],
   'Close Tab': ['關閉分頁', '关闭标签页', 'タブを閉じる'],
-  'Checking workspace tabs…': ['正在檢查工作區頁籤…', '正在检查工作区标签页…', 'ワークスペースのタブを確認中…'],
+  'Checking workspace tabs…': ['正在檢查工作區分頁…', '正在检查工作区标签页…', 'ワークスペースのタブを確認中…'],
   'Cached terminal preview · read-only': [
     '終端機快取預覽 · 唯讀',
     '终端缓存预览 · 只读',
     'ターミナルのキャッシュプレビュー · 読み取り専用',
   ],
-  'No tabs yet': ['尚無頁籤', '尚无标签页', 'タブがありません'],
+  'No tabs yet': ['尚無分頁', '尚无标签页', 'タブがありません'],
   'Choose another terminal above.': [
     '請從上方選擇另一個終端機。',
     '请从上方选择另一个终端。',
     '上から別のターミナルを選択してください。',
   ],
-  'Workspace tabs': ['工作區頁籤', '工作区标签页', 'ワークスペースのタブ'],
-  'Find a tab': ['尋找頁籤', '查找标签页', 'タブを検索'],
-  'Clear tab filter': ['清除頁籤篩選', '清除标签页筛选', 'タブフィルターを解除'],
+  'Workspace tabs': ['工作區分頁', '工作区标签页', 'ワークスペースのタブ'],
+  'Find a tab': ['尋找分頁', '查找标签页', 'タブを検索'],
+  'Clear tab filter': ['清除分頁篩選', '清除标签页筛选', 'タブフィルターを解除'],
   '{visible} of {total} tabs': [
-    '{total} 個頁籤中顯示 {visible} 個',
+    '{total} 個分頁中顯示 {visible} 個',
     '{total} 个标签页中显示 {visible} 个',
     '{total} タブ中 {visible} 件',
   ],
-  'Tab list unavailable': ['無法取得頁籤清單', '无法获取标签页列表', 'タブ一覧を利用できません'],
-  'Loading tabs…': ['正在載入頁籤…', '正在加载标签页…', 'タブを読み込み中…'],
-  'No matching tabs': ['沒有符合的頁籤', '没有匹配的标签页', '一致するタブがありません'],
+  'Tab list unavailable': ['無法取得分頁清單', '无法获取标签页列表', 'タブ一覧を利用できません'],
+  'Loading tabs…': ['正在載入分頁…', '正在加载标签页…', 'タブを読み込み中…'],
+  'No matching tabs': ['沒有符合的分頁', '没有匹配的标签页', '一致するタブがありません'],
   'Markdown': ['Markdown', 'Markdown', 'Markdown'],
   'Git Diff': ['Git 差異', 'Git 差异', 'Git 差分'],
   'Git History': ['Git 歷程', 'Git 历史', 'Git 履歴'],
@@ -2578,7 +2578,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Drafts stay in memory while this workspace screen is open. Copy a draft if its desktop tab was closed or retargeted.':
       [
-        '此工作區畫面開啟時草稿保留於記憶體。若桌面頁籤已關閉或變更目標，請複製草稿。',
+        '此工作區畫面開啟時草稿保留於記憶體。若桌面分頁已關閉或變更目標，請複製草稿。',
         '此工作区界面打开时草稿保留在内存中。若桌面标签页已关闭或更改目标，请复制草稿。',
         'この画面が開いている間、下書きはメモリに保持されます。デスクトップ側のタブが閉じられたり対象が変更された場合はコピーしてください。',
       ],
@@ -2598,7 +2598,7 @@ const mobileStrings = <String, List<String>>{
   'Discard pending request?': ['捨棄待確認請求？', '放弃待确认请求？', '確認待ちリクエストを破棄しますか？'],
   'This does not close any Agent the Host may already have opened. Check the existing tabs before starting a new Agent.':
       [
-        '這不會關閉主機可能已開啟的 Agent。啟動新 Agent 前請檢查既有頁籤。',
+        '這不會關閉主機可能已開啟的 Agent。啟動新 Agent 前請檢查既有分頁。',
         '这不会关闭主机可能已打开的 Agent。启动新 Agent 前请检查现有标签页。',
         'ホストですでに開かれた Agent は閉じません。新しい Agent を起動する前に既存のタブを確認してください。',
       ],
@@ -2609,13 +2609,13 @@ const mobileStrings = <String, List<String>>{
   ],
   'The original Host receipt may have expired or been removed. Retrying can create another Agent if the old receipt is gone. Check existing tabs first.':
       [
-        '原始主機回執可能已過期或移除。若舊回執已不存在，重試可能建立另一個 Agent。請先檢查既有頁籤。',
+        '原始主機回執可能已過期或移除。若舊回執已不存在，重試可能建立另一個 Agent。請先檢查既有分頁。',
         '原始主机回执可能已过期或移除。若旧回执已不存在，重试可能创建另一个 Agent。请先检查现有标签页。',
         '元のホスト受領確認が期限切れまたは削除されている可能性があります。再試行で別の Agent が作成される場合があります。先に既存のタブを確認してください。',
       ],
   'Could not create tab. Check the Host connection and local recovery storage.':
       [
-        '無法建立頁籤，請檢查主機連線及本機復原儲存。',
+        '無法建立分頁，請檢查主機連線及本機復原儲存。',
         '无法创建标签页，请检查主机连接及本地恢复存储。',
         'タブを作成できませんでした。ホスト接続とローカル復元ストレージを確認してください。',
       ],
@@ -2624,19 +2624,19 @@ const mobileStrings = <String, List<String>>{
     'Agent 打开尚未确认，请重试相同请求。',
     'Agent の起動は未確認です。同じリクエストを再試行してください。',
   ],
-  'Rename Tab': ['重新命名頁籤', '重命名标签页', 'タブ名を変更'],
-  'Tab Title': ['頁籤標題', '标签页标题', 'タブタイトル'],
+  'Rename Tab': ['重新命名分頁', '重命名标签页', 'タブ名を変更'],
+  'Tab Title': ['分頁標題', '标签页标题', 'タブタイトル'],
   'Could not rename tab: {error}': [
-    '無法重新命名頁籤：{error}',
+    '無法重新命名分頁：{error}',
     '无法重命名标签页：{error}',
     'タブ名を変更できません: {error}',
   ],
   'Tab changed. Open the list again.': [
-    '頁籤已變更，請重新開啟清單。',
+    '分頁已變更，請重新開啟清單。',
     '标签页已更改，请重新打开列表。',
     'タブが変更されました。一覧を開き直してください。',
   ],
-  'Copy tab title': ['複製頁籤標題', '复制标签页标题', 'タブタイトルをコピー'],
+  'Copy tab title': ['複製分頁標題', '复制标签页标题', 'タブタイトルをコピー'],
   'Copy file path': ['複製檔案路徑', '复制文件路径', 'ファイルパスをコピー'],
   'View Agent Context': ['檢視 Agent 上下文', '查看 Agent 上下文', 'Agent コンテキストを表示'],
   'Unpin Tab': ['取消釘選分頁', '取消置顶标签页', 'タブのピン留めを解除'],
@@ -2668,7 +2668,7 @@ const mobileStrings = <String, List<String>>{
     'ピン留めを確認できません: {error}',
   ],
   'Invalid or unsupported Markdown tab.': [
-    '無效或不支援的 Markdown 頁籤。',
+    '無效或不支援的 Markdown 分頁。',
     '无效或不支持的 Markdown 标签页。',
     '無効または未対応の Markdown タブです。',
   ],
@@ -2677,32 +2677,32 @@ const mobileStrings = <String, List<String>>{
     '桌面端已收回终端',
     'デスクトップがターミナルを取り戻しました',
   ],
-  'All workspace tabs': ['所有工作區頁籤', '所有工作区标签页', 'すべてのワークスペースタブ'],
+  'All workspace tabs': ['所有工作區分頁', '所有工作区标签页', 'すべてのワークスペースタブ'],
   'Keep {name}. Close the following {count} shared Host tabs. Running terminal and Agent processes will stop.':
       [
-        '保留 {name}。關閉下列 {count} 個共用主機頁籤。執行中的終端機與 Agent 程序將停止。',
+        '保留 {name}。關閉下列 {count} 個共用主機分頁。執行中的終端機與 Agent 程序將停止。',
         '保留 {name}。关闭下列 {count} 个共享主机标签页。运行中的终端与 Agent 进程将停止。',
         '{name} を保持し、以下の {count} 個の共有ホストタブを閉じます。実行中のターミナルと Agent プロセスは停止します。',
       ],
   '{count} excluded · pins, unsent work, transferred or unsupported tabs are kept. Editors are kept because desktop unsaved edits cannot be verified.':
       [
-        '排除 {count} 個 · 保留釘選、未傳送工作、已移轉或不支援的頁籤。無法確認桌面未儲存編輯，因此保留編輯器。',
+        '排除 {count} 個 · 保留釘選、未傳送工作、已移轉或不支援的分頁。無法確認桌面未儲存編輯，因此保留編輯器。',
         '排除 {count} 个 · 保留置顶、未发送工作、已转移或不支持的标签页。无法确认桌面未保存编辑，因此保留编辑器。',
         '{count} 件除外 · ピン留め、未送信作業、移譲済みまたは未対応タブを保持します。デスクトップの未保存編集を検証できないためエディターも保持します。',
       ],
   'Closes are sequential. If the list changes or a reply is not confirmed, remaining closes stop.':
       [
-        '依序關閉頁籤。若清單變更或回覆未確認，將停止剩餘關閉操作。',
+        '依序關閉分頁。若清單變更或回覆未確認，將停止剩餘關閉操作。',
         '依次关闭标签页。若列表更改或回复未确认，将停止剩余关闭操作。',
         '順番に閉じます。一覧が変更された場合、または応答が未確認の場合、残りの操作は停止します。',
       ],
   'Close {count} tabs': [
-    '關閉 {count} 個頁籤',
+    '關閉 {count} 個分頁',
     '关闭 {count} 个标签页',
     '{count} 個のタブを閉じる',
   ],
   'Closed {count} tabs · {kept} kept': [
-    '已關閉 {count} 個頁籤 · 保留 {kept} 個',
+    '已關閉 {count} 個分頁 · 保留 {kept} 個',
     '已关闭 {count} 个标签页 · 保留 {kept} 个',
     '{count} 個のタブを閉じました · {kept} 件保持',
   ],
@@ -2717,12 +2717,12 @@ const mobileStrings = <String, List<String>>{
     '最後の終了操作は未確認です。',
   ],
   'Tab list changed or connection unavailable.': [
-    '頁籤清單已變更或連線無法使用。',
+    '分頁清單已變更或連線無法使用。',
     '标签页列表已更改或连接不可用。',
     'タブ一覧が変更されたか接続できません。',
   ],
   'Could not close tab: {error}': [
-    '無法關閉頁籤：{error}',
+    '無法關閉分頁：{error}',
     '无法关闭标签页：{error}',
     'タブを閉じられません: {error}',
   ],
@@ -2986,8 +2986,8 @@ const mobileStrings = <String, List<String>>{
   'No matching inputs': ['沒有符合的輸入', '没有匹配的输入', '一致する入力がありません'],
   'Searching loaded output…': ['正在搜尋已載入輸出…', '正在搜索已加载输出…', '読み込み済み出力を検索中…'],
   'No matching output': ['沒有符合的輸出', '没有匹配的输出', '一致する出力がありません'],
-  'Close other tabs?': ['關閉其他頁籤？', '关闭其他标签页？', '他のタブを閉じますか？'],
-  'Close tabs to the right?': ['關閉右側頁籤？', '关闭右侧标签页？', '右側のタブを閉じますか？'],
+  'Close other tabs?': ['關閉其他分頁？', '关闭其他标签页？', '他のタブを閉じますか？'],
+  'Close tabs to the right?': ['關閉右側分頁？', '关闭右侧标签页？', '右側のタブを閉じますか？'],
   'Current': ['目前', '当前', '現在'],
   'Unsaved or pending input': ['未儲存或待確認輸入', '未保存或待确认输入', '未保存または確認待ちの入力'],
   'Desktop-only': ['僅桌面端', '仅桌面端', 'デスクトップのみ'],
@@ -7908,7 +7908,7 @@ const mobileStrings = <String, List<String>>{
   'Group Chat': ['群組聊天室', '群组聊天室', 'グループチャット'],
   'Agents and Terminals': ['Agent 與終端機', 'Agent 与终端', 'エージェントとターミナル'],
   'Other Terminals': ['其他終端機', '其他终端', 'その他のターミナル'],
-  'Tab Actions': ['頁籤操作', '标签页操作', 'タブの操作'],
+  'Tab Actions': ['分頁操作', '标签页操作', 'タブの操作'],
   'Start Agent with Prompt': [
     '啟動 Agent 並送出指令',
     '启动 Agent 并发送指令',
@@ -7920,7 +7920,7 @@ const mobileStrings = <String, List<String>>{
     '在此 Worktree 打开 Agent',
     'この Worktree で Agent を開く',
   ],
-  'Open Tab': ['開啟頁籤', '打开标签页', 'タブを開く'],
+  'Open Tab': ['開啟分頁', '打开标签页', 'タブを開く'],
   'No active worktrees available.': [
     '沒有可用的使用中 Worktree。',
     '没有可用的活跃 Worktree。',
