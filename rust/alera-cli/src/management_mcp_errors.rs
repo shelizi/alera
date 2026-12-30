@@ -36,8 +36,7 @@ pub(crate) fn reason(message: &str) -> Option<String> {
     };
     let sentence = checked || text.starts_with(|first: char| first.is_ascii_uppercase());
     let lower = text.to_ascii_lowercase();
-    let inside = text.len() > LONGEST
-        || text.contains(['\n', '\\'])
+    let inside = text.contains(['\n', '\\'])
         || [
             "://", ":/", " /", "\"/", "'/", "(/", "::", "database", "sqlite", "os error", "(code:", "panicked",
         ]
@@ -46,12 +45,23 @@ pub(crate) fn reason(message: &str) -> Option<String> {
     if text.is_empty() || !sentence || inside {
         return None;
     }
-    let end = if text.ends_with(['.', '!', '?']) {
+    let safe = redact(text);
+    let terminated = safe.ends_with(['.', '!', '?']);
+    let limit = if terminated { LONGEST } else { LONGEST - 1 };
+    let truncated = safe.chars().count() > limit;
+    let visible = if truncated {
+        let mut visible: String = safe.chars().take(LONGEST - 1).collect();
+        visible.push('…');
+        visible
+    } else {
+        safe
+    };
+    let end = if truncated || visible.ends_with(['.', '!', '?']) {
         ""
     } else {
         "."
     };
-    Some(format!("{}{end}", redact(text)))
+    Some(format!("{visible}{end}"))
 }
 
 #[cfg(test)]
@@ -86,6 +96,36 @@ mod tests {
             let shown = refused(message);
             assert!(shown.starts_with(NO_REASON), "{message}: {shown}");
         }
+    }
+
+    #[test]
+    fn a_long_safe_reason_is_shortened_and_still_shown() {
+        let prefix = "The Agent refused this request: ";
+        let long = format!(
+            "{prefix}{}",
+            "x".repeat(LONGEST + 2 - prefix.chars().count())
+        );
+        let shown = reason(&long).unwrap();
+        assert!(shown.chars().count() <= LONGEST);
+        assert!(shown.ends_with('…'));
+        assert!(!refused(&long).starts_with(NO_REASON));
+
+        let exact = format!(
+            "{prefix}{}",
+            "x".repeat(LONGEST - prefix.chars().count())
+        );
+        let exact = reason(&exact).unwrap();
+        assert!(exact.chars().count() <= LONGEST);
+        assert!(exact.ends_with('…'));
+    }
+
+    #[test]
+    fn sensitive_content_after_the_visible_limit_stays_hidden() {
+        let long = format!(
+            "The Agent refused this request: {} database details",
+            "safe reason ".repeat(50)
+        );
+        assert!(reason(&long).is_none());
     }
 
     #[test]

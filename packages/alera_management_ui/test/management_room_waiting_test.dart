@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/src/management_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -120,9 +121,9 @@ class Waiting extends Rooms {
     publish();
   }
 
-  void askBot({bool defaults = false}) {
+  void askBot({bool defaults = false, String avatar = 'review'}) {
     say(
-      'Create Helper?',
+      'Create Bot "Helper"?\nPurpose / instructions: Review changes\nAgent: Codex',
       id: 'bot-preview',
       more: {
         'author': 'bot',
@@ -137,7 +138,7 @@ class Waiting extends Rooms {
               'homeSessionId': 'new-chat',
               'name': 'Helper',
               'purpose': defaults ? '' : 'Review changes',
-              'avatar': defaults ? 'bot' : 'review',
+              'avatar': defaults ? 'bot' : avatar,
               'provider': 'codex',
               if (!defaults) 'model': 'gpt-5.2-codex',
               if (!defaults) 'effort': 'high',
@@ -145,7 +146,7 @@ class Waiting extends Rooms {
           },
           'items': [
             {
-              'question': 'Create Helper?',
+              'question': 'Create Bot "Helper"?',
               'multiple': false,
               'options': [
                 {'label': 'Agree', 'description': ''},
@@ -174,9 +175,17 @@ void main() {
     WidgetTester tester, {
     bool phone = false,
     bool readOnly = false,
+    Locale? locale,
   }) async {
+    final panel = rooms.panel(
+      expanded: !phone,
+      phone: phone,
+      readOnly: readOnly,
+    );
     await tester.pumpWidget(
-      rooms.panel(expanded: !phone, phone: phone, readOnly: readOnly),
+      locale == null
+          ? panel
+          : ManagementLocaleScope(locale: locale, child: panel),
     );
     await settle(tester);
   }
@@ -273,7 +282,7 @@ void main() {
         await open(tester, phone: phone);
         await tester.tap(find.byKey(line));
         await settle(tester);
-        await tester.tap(find.text('Scout · Create Helper?').last);
+        await tester.tap(find.text('Scout · Create Bot "Helper"?').last);
         await settle(tester);
         expect(find.text('Bot Setup Preview'), findsOne);
         expect(find.text('Name: Helper'), findsOne);
@@ -281,7 +290,7 @@ void main() {
         expect(find.text('Agent: Codex'), findsOne);
         expect(find.text('Model: gpt-5.2-codex'), findsOne);
         expect(find.text('Thinking Level: high'), findsOne);
-        expect(find.text('Avatar: review'), findsOne);
+        expect(find.text('Avatar: Review'), findsOne);
         expect(find.byKey(dismiss), findsNothing);
         await tester.tap(find.byKey(agree));
         await settle(tester);
@@ -299,12 +308,26 @@ void main() {
     await open(tester);
     await tester.tap(find.byKey(line));
     await settle(tester);
-    await tester.tap(find.text('Scout · Create Helper?').last);
+    await tester.tap(find.text('Scout · Create Bot "Helper"?').last);
     await settle(tester);
     expect(find.text('Purpose / Instructions: None.'), findsOne);
     expect(find.text('Model: Agent Default'), findsOne);
     expect(find.text('Thinking Level: Agent Default'), findsOne);
-    expect(find.text('Avatar: bot'), findsOne);
+    expect(find.text('Avatar: Bot'), findsOne);
+    await close(tester);
+  });
+
+  testWidgets('a Bot question and avatar use the app language', (tester) async {
+    rooms.askBot(avatar: 'owl');
+    await open(tester, locale: const Locale('zh', 'TW'));
+    await tester.tap(find.byKey(line));
+    await settle(tester);
+    await tester.tap(find.text('Scout · 要建立 Bot「Helper」嗎？').last);
+    await settle(tester);
+    expect(find.text('頭像：貓頭鷹'), findsOne);
+    await tester.tap(find.byKey(agree));
+    await settle(tester);
+    expect(find.text('Bot 已建立。'), findsOne);
     await close(tester);
   });
 
@@ -313,7 +336,7 @@ void main() {
     await open(tester, phone: true, readOnly: true);
     await tester.tap(find.byKey(line));
     await settle(tester);
-    await tester.tap(find.text('Scout · Create Helper?').last);
+    await tester.tap(find.text('Scout · Create Bot "Helper"?').last);
     await settle(tester);
     expect(find.byKey(agree), findsNothing);
     expect(find.byKey(refuse), findsNothing);
