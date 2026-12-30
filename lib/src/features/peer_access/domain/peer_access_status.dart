@@ -410,6 +410,9 @@ class const PeerAccessMutationResult({
   final String? activeWorkAction,
   final List<String> stoppedAssignmentIds = const <String>[],
   final String? activeWorkQuestionId,
+
+  /// Tasks that still waited for files. They end whatever was chosen.
+  final int cancelledWaiting = 0,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final rawActive = json['activeWork'];
@@ -425,12 +428,14 @@ class const PeerAccessMutationResult({
         : const <String>[];
     final action = json['activeWorkAction'];
     final questionId = json['activeWorkQuestionId'];
+    final waiting = json['cancelledWaiting'];
     return PeerAccessMutationResult(
       status: PeerAccessStatus.fromJson(json),
       activeWork: List<PeerActiveWorkItem>.unmodifiable(activeWork),
       activeWorkAction: action is String ? action : null,
       stoppedAssignmentIds: List<String>.unmodifiable(stoppedIds),
       activeWorkQuestionId: questionId is String ? questionId : null,
+      cancelledWaiting: waiting is List ? waiting.length : 0,
     );
   }
 }

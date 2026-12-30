@@ -246,7 +246,7 @@ pub use peer_access_store::{
 };
 pub use peer_files_store::{
     NewPeerIncomingFile, NewPeerPendingDispatch, NewRemoteOutgoingFile, PeerIncomingFile,
-    PeerPendingDispatch, RemoteOutgoingFile,
+    PeerPendingDispatch, RemoteOutgoingFile, WaitingPeerWork,
 };
 pub use peer_work_store::{ActivePeerWork, PeerStopQuestion};
 pub use project_clone_models::*;

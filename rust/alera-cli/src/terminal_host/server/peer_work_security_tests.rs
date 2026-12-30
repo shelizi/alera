@@ -1013,3 +1013,63 @@ async fn the_host_goes_on_while_a_file_is_written() {
     assert_eq!(actor.sessions.len(), 1);
     drain(actor).await;
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn closing_access_cancels_tasks_that_wait_for_files_whatever_is_kept() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    for (revoke, choice) in [
+        (true, None),
+        (true, Some("keep")),
+        (true, Some("stop")),
+        (false, Some("keep")),
+    ] {
+        let mut fixture = Fixture::new(true).await;
+        let actor = &mut fixture.actor;
+        allow(actor, "key").await;
+        let store = actor.runtime_store.clone();
+        let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+        let task = with_file(&command, &file, b"hello");
+        actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", task)
+            .await
+            .unwrap();
+        let owner = json!(["account", "source", "key"]).to_string();
+        assert_eq!(store.peer_source_reserved_bytes(&owner).await.unwrap(), 5);
+        let part = chunk(&command, &file, b"hello");
+        let step = actor.begin_peer_file(peer("key"), part).await;
+        let Ok(PeerFileStep::Write(write)) = step else {
+            panic!("nothing to write");
+        };
+
+        let (request, mut payload) = if revoke {
+            ("peerAccess.revoke", json!({"runtimeId":"source"}))
+        } else {
+            let settings = store.peer_access_settings().await.unwrap();
+            let mut off = settings.clone();
+            off.enabled = false;
+            (
+                "peerAccess.update",
+                json!({"expected":settings,"settings":off}),
+            )
+        };
+        if let Some(choice) = choice {
+            payload["activeWork"] = json!(choice);
+        }
+        let status = actor.handle_peer_access(request, &payload).await.unwrap();
+        assert_eq!(status["cancelledWaiting"][0]["commandId"], json!(command));
+        assert!(!status["cancelledWaiting"].to_string().contains("key"));
+        // Nothing runs, so there is nothing to ask either.
+        assert_eq!(status["activeWorkAction"], json!(null));
+
+        let ended = store.peer_pending_dispatch(&owner, &command).await;
+        assert_eq!(ended.unwrap().unwrap().state, "cancelled");
+        assert_eq!(store.peer_source_reserved_bytes(&owner).await.unwrap(), 0);
+        let counts = store.peer_counts("account", "source").await.unwrap();
+        assert_eq!(counts, (0, 1));
+        // A part that was still being written starts nothing.
+        let written = write.run().await;
+        assert_eq!(actor.end_peer_file(written).await, Err("not_waiting"));
+        assert!(actor.sessions.is_empty());
+    }
+}

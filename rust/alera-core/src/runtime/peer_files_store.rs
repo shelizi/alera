@@ -98,6 +98,20 @@ pub struct PeerPendingDispatch {
     pub expires_at: DateTime<Utc>,
 }
 
+/// A task of another computer whose files did not all arrive yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingPeerWork {
+    #[serde(skip)]
+    pub source: String,
+    pub assignment_id: String,
+    pub command_id: String,
+    pub runtime_id: String,
+    pub project_id: String,
+    pub workspace_id: String,
+    pub title: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewPeerPendingDispatch {
     pub source: String,
@@ -798,6 +812,48 @@ impl RuntimeStore {
             .await?;
         tx.commit().await?;
         Ok(Some((assignment_id, message_id)))
+    }
+
+    /// Tasks that got no Agent yet and still hold a place and space. Also a start
+    /// that a Host which ended left behind. `None` means every account or source.
+    pub async fn waiting_peer_work(
+        &self,
+        account: Option<&str>,
+        runtime_id: Option<&str>,
+    ) -> Result<Vec<WaitingPeerWork>> {
+        let rows = sqlx::query(
+            "SELECT * FROM peerPendingDispatches p
+             WHERE state='waiting' OR (state='started'
+                 AND NOT EXISTS(SELECT 1 FROM botAssignments WHERE id=p.assignmentId))
+             ORDER BY createdAt, command",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        let mut items = Vec::new();
+        for row in &rows {
+            let row = pending_row(row)?;
+            let Ok((saved_account, saved_runtime, _)) =
+                serde_json::from_str::<(String, String, String)>(&row.source)
+            else {
+                continue;
+            };
+            if account.is_some_and(|expected| saved_account != expected)
+                || runtime_id.is_some_and(|id| saved_runtime != id)
+            {
+                continue;
+            }
+            let title = row.text.lines().next().unwrap_or_default();
+            items.push(WaitingPeerWork {
+                title: title.chars().take(80).collect(),
+                source: row.source,
+                assignment_id: row.assignment_id,
+                command_id: row.command,
+                runtime_id: saved_runtime,
+                project_id: row.project_id,
+                workspace_id: row.workspace_id,
+            });
+        }
+        Ok(items)
     }
 
     /// Expires waiting dispatches older than their deadline and returns their

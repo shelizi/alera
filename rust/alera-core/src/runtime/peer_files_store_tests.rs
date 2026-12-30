@@ -421,3 +421,45 @@ async fn files_of_a_cancelled_dispatch_are_shown_as_removed() {
     assert_eq!(file.name, "one.png");
     assert!(file.deleted && !file.image && file.path.is_empty());
 }
+
+#[tokio::test]
+async fn waiting_work_is_found_by_its_computer_whatever_its_key() {
+    let dir = tempfile::Builder::new()
+        .prefix("peer-waiting-")
+        .tempdir()
+        .unwrap();
+    let store = store_with_project(&dir).await;
+    let now = Utc::now();
+    let sources = [
+        r#"["account","laptop","key-1"]"#,
+        r#"["account","laptop","key-2"]"#,
+        r#"["account","studio","key"]"#,
+        r#"["other","laptop","key"]"#,
+    ];
+    for source in sources {
+        let until = now + Duration::hours(24);
+        let new = pending(source, &uuid_str(), &uuid_str(), &uuid_str(), until);
+        store.create_peer_pending_dispatch(&new, now).await.unwrap();
+    }
+    for (account, runtime, count) in [
+        (Some("account"), Some("laptop"), 2),
+        (Some("account"), None, 3),
+        (None, None, 4),
+    ] {
+        let found = store.waiting_peer_work(account, runtime).await.unwrap();
+        assert_eq!(found.len(), count);
+        assert_eq!(found[0].title, "Check attached file");
+    }
+    let found = store.waiting_peer_work(Some("account"), Some("studio"));
+    let found = found.await.unwrap();
+    assert_eq!(found.len(), 1);
+    let studio = &found[0];
+    let ended = Some("stopped");
+    store
+        .end_peer_pending_dispatch(&studio.source, &studio.command_id, "cancelled", ended, now)
+        .await
+        .unwrap()
+        .unwrap();
+    let left = store.waiting_peer_work(None, None).await.unwrap();
+    assert_eq!(left.len(), 3);
+}

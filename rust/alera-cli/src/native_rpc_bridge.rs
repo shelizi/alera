@@ -201,6 +201,15 @@ fn project_peer_access_status(data: &Value) -> Option<Value> {
                 .collect();
             target.insert("stoppedAssignmentIds".into(), Value::Array(ids));
         }
+        if let Some(waiting) = data.get("cancelledWaiting").and_then(Value::as_array) {
+            let items: Vec<Value> = waiting
+                .iter()
+                .filter_map(|item| {
+                    Some(json!({"assignmentId": item.get("assignmentId")?.as_str()?}))
+                })
+                .collect();
+            target.insert("cancelledWaiting".into(), Value::Array(items));
+        }
         if let Some(question_id) = data.get("activeWorkQuestionId").and_then(Value::as_str) {
             target.insert(
                 "activeWorkQuestionId".into(),
@@ -926,7 +935,8 @@ mod tests {
             "question": null,
             "activeWork": [{"assignmentId": "w1", "title": "Fix", "workspacePath": "C:/secret/ws"}],
             "activeWorkAction": "stop",
-            "stoppedAssignmentIds": ["w1"]
+            "stoppedAssignmentIds": ["w1"],
+            "cancelledWaiting": [{"assignmentId": "w2", "workspacePath": "C:/secret/ws"}]
         });
         let projected = project_response("peerAccess.status", status).unwrap();
         let text = projected.to_string();
@@ -939,6 +949,10 @@ mod tests {
         assert_eq!(projected["relay"], json!({"state": "connected"}));
         assert_eq!(projected["sources"][0]["runtimeId"], "rt-2");
         assert_eq!(projected["stoppedAssignmentIds"], json!(["w1"]));
+        assert_eq!(
+            projected["cancelledWaiting"],
+            json!([{"assignmentId": "w2"}])
+        );
 
         let audit = json!({
             "items": [{

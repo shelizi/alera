@@ -73,6 +73,7 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Ask In Group Chat': '在群組聊天室詢問',
   'Stopped {count} active task(s).': '已停止 {count} 個進行中的工作。',
   'Kept {count} active task(s) running.': '已保留 {count} 個進行中的工作繼續執行。',
+  'Cancelled {count} task(s) that waited for files.': '已取消 {count} 個還在等待檔案的工作。',
   'Asked in the group chat whether to stop or keep active work.':
       '已在群組聊天室詢問要停止或保留進行中的工作。',
   'Access was updated, but handling active work failed. Check recent activity and the group chat.':
@@ -228,6 +229,7 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
   'Ask In Group Chat': '在群组聊天室询问',
   'Stopped {count} active task(s).': '已停止 {count} 个进行中的工作。',
   'Kept {count} active task(s) running.': '已保留 {count} 个进行中的工作继续运行。',
+  'Cancelled {count} task(s) that waited for files.': '已取消 {count} 个还在等待文件的工作。',
   'Asked in the group chat whether to stop or keep active work.':
       '已在群组聊天室询问要停止或保留进行中的工作。',
   'Access was updated, but handling active work failed. Check recent activity and the group chat.':
@@ -382,6 +384,8 @@ const Map<String, String> _japanesePeerAccess = <String, String>{
   'Ask In Group Chat': 'グループチャットで確認',
   'Stopped {count} active task(s).': '実行中の作業を {count} 件停止しました。',
   'Kept {count} active task(s) running.': '実行中の作業を {count} 件継続しました。',
+  'Cancelled {count} task(s) that waited for files.':
+      'ファイル待ちの作業を {count} 件取り消しました。',
   'Asked in the group chat whether to stop or keep active work.':
       '実行中の作業を停止するか継続するかグループチャットで確認しました。',
   'Access was updated, but handling active work failed. Check recent activity and the group chat.':

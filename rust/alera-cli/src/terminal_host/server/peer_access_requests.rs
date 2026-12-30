@@ -15,7 +15,9 @@ use crate::terminal_host::peer_access::{
     shown_name,
 };
 use crate::terminal_host::protocol::{error_response, event, ok_response};
-use alera_core::runtime::{PeerAccessSettings, PeerAuditEntry, PeerTarget, RuntimeStore};
+use alera_core::runtime::{
+    PeerAccessSettings, PeerAuditEntry, PeerTarget, RuntimeStore, WaitingPeerWork,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -479,7 +481,16 @@ impl ServerActor {
         // revocation still takes effect even if active-work handling is slow or fails.
         self.follow_peer_access().await;
         self.peer_access_changed();
+        let mut cancelled_waiting = None;
         let active_result = if let Some((account_filter, runtime_filter, action)) = active_scope {
+            cancelled_waiting = Some(
+                self.cancel_waiting_peer_work(
+                    account_filter.as_deref(),
+                    runtime_filter.as_deref(),
+                    &about.1,
+                )
+                .await,
+            );
             let mut found = store
                 .active_peer_work(account_filter.as_deref(), runtime_filter.as_deref())
                 .await;
@@ -585,7 +596,83 @@ impl ServerActor {
                 }
             }
         }
+        if let Some((cancelled, had_failure)) = cancelled_waiting {
+            status["cancelledWaiting"] = json!(cancelled);
+            if had_failure {
+                status["activeWorkAction"] = json!("failed");
+            }
+        }
         Ok(status)
+    }
+
+    /// A task that still waits for its files never began, so it ends whatever
+    /// the user decides about running work, and its place and space are free.
+    async fn cancel_waiting_peer_work(
+        &mut self,
+        account: Option<&str>,
+        runtime_id: Option<&str>,
+        source_name: &str,
+    ) -> (Vec<WaitingPeerWork>, bool) {
+        let store = self.runtime_store.clone();
+        let access = self.account_push.peer_access.clone();
+        let waiting = match store.waiting_peer_work(account, runtime_id).await {
+            Ok(waiting) => waiting,
+            Err(error) => {
+                tracing::warn!(%error, "failed to list waiting peer work after closing access");
+                access
+                    .audit(PeerAuditEntry {
+                        runtime_id: runtime_id.unwrap_or_default().to_owned(),
+                        name: source_name.to_owned(),
+                        action: "peerAccess.activeWork".into(),
+                        outcome: "failed".into(),
+                        reason: Some("waiting_work_lookup_failed".into()),
+                        ..Default::default()
+                    })
+                    .await;
+                return (Vec::new(), true);
+            }
+        };
+        let mut cancelled = Vec::new();
+        let mut had_failure = false;
+        for item in waiting {
+            let (source, command) = (&item.source, &item.command_id);
+            let ended = store
+                .end_peer_pending_dispatch(
+                    source,
+                    command,
+                    "cancelled",
+                    Some("stopped"),
+                    Utc::now(),
+                )
+                .await;
+            let (outcome, reason) = match ended {
+                Ok(Some((assignment_id, _))) => {
+                    self.discard_peer_files(assignment_id);
+                    self.notice_room(Some(&item.project_id));
+                    ("ok", None)
+                }
+                Ok(None) => continue,
+                Err(error) => {
+                    tracing::warn!(%error, "failed to cancel waiting peer work");
+                    had_failure = true;
+                    ("failed", Some("waiting_work_not_cancelled".into()))
+                }
+            };
+            access
+                .audit(PeerAuditEntry {
+                    runtime_id: item.runtime_id.clone(),
+                    name: source_name.to_owned(),
+                    action: "peerAccess.stopWork".into(),
+                    work_id: Some(item.assignment_id.clone()),
+                    outcome: outcome.into(),
+                    reason,
+                })
+                .await;
+            if outcome == "ok" {
+                cancelled.push(item);
+            }
+        }
+        (cancelled, had_failure)
     }
 
     pub(super) async fn stop_peer_work_ids(
