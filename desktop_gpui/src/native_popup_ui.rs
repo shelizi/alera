@@ -643,6 +643,8 @@ impl Workbench {
                     }
                 }
                 groups.push(title_actions);
+            } else if view.can_change_scratch_title(&identity, cx) {
+                groups.push(vec![(MixedContextAction::ChangeTitle, "Change Title", true)]);
             }
             let chat = match &identity {
                 WorkbenchTabIdentity::Host(target) => view.tab_agent_item(target.tab_id(), owner.clone()),

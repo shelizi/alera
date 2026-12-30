@@ -1511,6 +1511,113 @@ impl ServerActor {
                     .and_then(|tab| self.workspace_tab_for_client(client_id, tab));
                 Ok(json!(tab))
             }
+            "tab.scratch.ensure" => {
+                self.require_auth(client_id)?;
+                if self.is_mobile_client(client_id) {
+                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                }
+                let workspace_id = require_string_key(payload, "workspaceId")?;
+                let tab_id = require_string_key(payload, "tabId")?;
+                let title = require_string_key(payload, "title")?;
+                let tab = self
+                    .runtime_store
+                    .ensure_workspace_scratch_tab(&workspace_id, &tab_id, &title)
+                    .await
+                    .map_err(|error| HostError::state(error.to_string()))?;
+                self.broadcast_workspace_tabs_changed(Some(&workspace_id));
+                Ok(json!(tab))
+            }
+            "tab.scratch.read" => {
+                self.require_auth(client_id)?;
+                if self.is_mobile_client(client_id) {
+                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                }
+                let workspace_id = require_string_key(payload, "workspaceId")?;
+                let tab_id = require_string_key(payload, "tabId")?;
+                let document = self
+                    .runtime_store
+                    .read_workspace_scratch(&workspace_id, &tab_id)
+                    .await
+                    .map_err(|error| HostError::state(error.to_string()))?;
+                Ok(json!(document))
+            }
+            "tab.scratch.write" => {
+                self.require_auth(client_id)?;
+                if self.is_mobile_client(client_id) {
+                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                }
+                let workspace_id = require_string_key(payload, "workspaceId")?;
+                let tab_id = require_string_key(payload, "tabId")?;
+                let expected_revision = payload
+                    .get("expectedRevision")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| HostError::state("Missing scratch revision."))?;
+                let content = payload
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| HostError::state("Missing scratch text."))?;
+                let document = self
+                    .runtime_store
+                    .compare_and_set_workspace_scratch(
+                        &workspace_id,
+                        &tab_id,
+                        expected_revision,
+                        content,
+                    )
+                    .await
+                    .map_err(|error| {
+                        if error.to_string().contains("workspace_scratch_revision_conflict") {
+                            HostError::conflict(
+                                "workspace_scratch_revision_conflict",
+                                "This scratch document changed in another window. Refresh before saving.",
+                                json!({"workspaceId": workspace_id, "tabId": tab_id}),
+                            )
+                        } else {
+                            HostError::state(error.to_string())
+                        }
+                    })?;
+                self.broadcast_workspace_tabs_changed(Some(&workspace_id));
+                Ok(json!(document))
+            }
+            "tab.scratch.remove" => {
+                self.require_auth(client_id)?;
+                if self.is_mobile_client(client_id) {
+                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                }
+                let workspace_id = require_string_key(payload, "workspaceId")?;
+                let tab_id = require_string_key(payload, "tabId")?;
+                let removed = self
+                    .runtime_store
+                    .remove_workspace_scratch_tab(&workspace_id, &tab_id)
+                    .await
+                    .map_err(|error| HostError::state(error.to_string()))?;
+                if removed {
+                    self.broadcast_workspace_tabs_changed(Some(&workspace_id));
+                }
+                Ok(json!(removed))
+            }
+            "tab.scratch.rename" => {
+                self.require_auth(client_id)?;
+                if self.is_mobile_client(client_id) {
+                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                }
+                let workspace_id = require_string_key(payload, "workspaceId")?;
+                let tab_id = require_string_key(payload, "tabId")?;
+                let expected_title = require_string_key(payload, "expectedTitle")?;
+                let title = require_string_key(payload, "title")?;
+                let tab = self
+                    .runtime_store
+                    .rename_workspace_scratch_tab(
+                        &workspace_id,
+                        &tab_id,
+                        &expected_title,
+                        &title,
+                    )
+                    .await
+                    .map_err(|error| HostError::state(error.to_string()))?;
+                self.broadcast_workspace_tabs_changed(Some(&workspace_id));
+                Ok(json!(tab))
+            }
             "tab.pin.list" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;

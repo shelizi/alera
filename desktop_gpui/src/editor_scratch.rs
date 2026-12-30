@@ -18,10 +18,14 @@ pub(super) fn new_identity() -> String {
 }
 
 fn valid_identity(id: &str) -> bool {
-    id.len() == 56 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+    !id.is_empty()
+        && id.len() <= 256
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
-fn invalid(message: &str) -> io::Error {
+pub(super) fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
@@ -31,6 +35,12 @@ struct SavedScratch {
     root: PathBuf,
     id: String,
     unsaved: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    revision: u64,
+    #[serde(default)]
+    synced_content: Option<String>,
 }
 
 impl EditorDraftStore {
@@ -66,7 +76,7 @@ impl EditorDraftStore {
             .join(format!("{id}.json")))
     }
 
-    fn scratch_entries(&self, root: &Path) -> io::Result<Vec<PathBuf>> {
+    pub(super) fn scratch_entries(&self, root: &Path) -> io::Result<Vec<PathBuf>> {
         let directory = self.check_scratch_directory(root)?;
         let entries = match fs::read_dir(directory) {
             Ok(entries) => entries,
@@ -95,6 +105,10 @@ impl EditorDraftStore {
     }
 
     pub(super) fn persist_scratch(&self, doc: &EditorDocument) -> io::Result<()> {
+        self.persist_local_scratch(doc)
+    }
+
+    pub(crate) fn persist_local_scratch(&self, doc: &EditorDocument) -> io::Result<()> {
         let destination = self.scratch_path(doc)?;
         let entries = self.scratch_entries(&doc.root)?;
         if !entries.contains(&destination) && entries.len() >= MAX_SCRATCH_DRAFTS {
@@ -108,6 +122,9 @@ impl EditorDraftStore {
                 .clone()
                 .ok_or_else(|| invalid("Missing scratch identity"))?,
             unsaved: doc.content.clone(),
+            title: doc.scratch_title.clone(),
+            revision: doc.scratch_revision(),
+            synced_content: doc.scratch_synced_content(),
         };
         let bytes = serde_json::to_vec(&draft).map_err(|error| invalid(&error.to_string()))?;
         if bytes.len() as u64 > MAX_DRAFT_BYTES {
@@ -116,7 +133,7 @@ impl EditorDraftStore {
         self.write_draft_bytes(&destination, &bytes)
     }
 
-    fn read_scratch(&self, root: &Path, path: &Path) -> io::Result<EditorDocument> {
+    pub(super) fn read_scratch(&self, root: &Path, path: &Path) -> io::Result<EditorDocument> {
         if !fs::symlink_metadata(path)?.file_type().is_file() {
             return Err(invalid("Invalid scratch draft file"));
         }
@@ -137,11 +154,17 @@ impl EditorDraftStore {
             || path.file_name() != Some(std::ffi::OsStr::new(&format!("{}.json", saved.id)))
             || saved.unsaved.len() > MAX_EDITOR_BYTES
             || saved.unsaved.contains('\0')
+            || saved.synced_content.as_ref().is_some_and(|content| {
+                content.len() > MAX_EDITOR_BYTES || content.contains('\0')
+            })
         {
             return Err(invalid("Invalid scratch draft identity/text"));
         }
         let mut document = EditorDocument::scratch(root)?;
         document.scratch_id = Some(saved.id);
+        document.scratch_title = saved.title;
+        document.set_scratch_revision(saved.revision);
+        document.set_scratch_synced_content(saved.synced_content.as_deref().unwrap_or(""));
         document.content = saved.unsaved;
         let cursor = document.content.len();
         document.selection = cursor..cursor;
@@ -152,11 +175,7 @@ impl EditorDraftStore {
     /// All records are validated before returning; failures leave disk untouched.
     /// Text is local plaintext, subject to the editor byte and 24 draft limits.
     pub fn restore_scratch(&self, root: &Path) -> io::Result<Vec<EditorDocument>> {
-        let root = checked_root(root)?;
-        self.scratch_entries(&root)?
-            .iter()
-            .map(|path| self.read_scratch(&root, path))
-            .collect()
+        Ok(self.restore_shared_scratch(root)?.documents)
     }
 
     pub(super) fn restore_scratch_document(&self, doc: &mut EditorDocument) -> io::Result<bool> {
@@ -171,22 +190,66 @@ impl EditorDraftStore {
         }
     }
 
-    pub(super) fn remove_scratch(&self, doc: &EditorDocument) -> io::Result<()> {
-        if doc.scratch_id.is_none() {
-            return Ok(());
-        }
+    pub(crate) fn remove_local_scratch(&self, doc: &EditorDocument) -> io::Result<()> {
         match fs::remove_file(self.scratch_path(doc)?) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
         }
     }
+
+    pub(crate) fn remove_local_scratch_if_unchanged(
+        &self,
+        expected: &EditorDocument,
+    ) -> io::Result<()> {
+        let path = self.scratch_path(expected)?;
+        let current = match self.read_scratch(&expected.root, &path) {
+            Ok(current) => current,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if current.scratch_id != expected.scratch_id
+            || current.scratch_revision() != expected.scratch_revision()
+            || current.content != expected.content
+            || current.scratch_title != expected.scratch_title
+            || current.scratch_synced_content() != expected.scratch_synced_content()
+        {
+            return Ok(());
+        }
+        self.remove_local_scratch(expected)
+    }
+
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::editor_session::{CloseEffect, EditorSession};
+
+    #[test]
+    fn classic_tab_identity_and_title_survive_local_scratch_recovery() {
+        let workspace = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let store = EditorDraftStore::new(state.path());
+        let mut doc = EditorDocument::scratch(workspace.path()).unwrap();
+        doc.scratch_id = Some("36e5ae42-15da-4ba7-8f8b-2ae019b49f1a".to_owned());
+        doc.scratch_title = Some("Shared title".to_owned());
+        doc.set_scratch_revision(3);
+        doc.set_scratch_synced_content("Previous Host text");
+        doc.replace(None, "Classic text").unwrap();
+        store.persist(&doc).unwrap();
+
+        let restored = store.restore_scratch(workspace.path()).unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].scratch_id(), doc.scratch_id());
+        assert_eq!(restored[0].scratch_title(), Some("Shared title"));
+        assert_eq!(restored[0].scratch_revision(), 3);
+        assert_eq!(
+            restored[0].scratch_synced_content().as_deref(),
+            Some("Previous Host text")
+        );
+        assert_eq!(restored[0].content(), "Classic text");
+    }
 
     #[test]
     fn invalid_scratch_records_never_change_workspace_or_existing_tabs() {

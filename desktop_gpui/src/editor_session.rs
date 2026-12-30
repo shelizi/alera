@@ -138,6 +138,10 @@ impl EditorSession {
         }
     }
 
+    pub(crate) fn set_draft_store(&mut self, drafts: Option<EditorDraftStore>) {
+        self.drafts = drafts;
+    }
+
     pub fn document(&self) -> Option<&EditorDocument> {
         self.document.as_ref()
     }

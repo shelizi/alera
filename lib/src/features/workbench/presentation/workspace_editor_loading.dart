@@ -110,6 +110,7 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
         _replaceControllerText(_document.currentText ?? '');
         _loading = false;
         _loadError = null;
+        unawaited(_primeCachedUntitledDraft(widget.tab.id));
       } else {
         unawaited(_loadUntitledDraft(widget.tab.id));
       }
@@ -148,6 +149,30 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
     unawaited(_load(restoreScrollPosition: _rememberedEditorScrollPosition()));
   }
 
+  Future<void> _primeCachedUntitledDraft(String tabId) async {
+    try {
+      final text = await _drafts.read(tabId);
+      if (!mounted || widget.tab.id != tabId) return;
+      if (text != null && text != _controller.text) {
+        if (_isDirty()) {
+          _showToast(
+            'This scratch tab changed in another window. Your text is preserved; refresh before editing again.',
+            tone: .error,
+          );
+        } else {
+          _document.acceptUntitled(text);
+          _replaceControllerText(text);
+          _scheduleOutlineRefresh(immediate: true);
+        }
+      }
+      _watchSharedDraft(tabId);
+    } catch (error) {
+      if (mounted && widget.tab.id == tabId) {
+        _showToast('Scratch refresh failed; local text is preserved: $error', tone: .error);
+      }
+    }
+  }
+
   Future<void> _loadUntitledDraft(String tabId) async {
     final requestId = ++_loadRequestId;
     _loading = true;
@@ -159,6 +184,7 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
       }
       _document.acceptUntitled(text);
       _replaceControllerText(text);
+      _watchSharedDraft(tabId);
       _setEditorState(() => _loading = false);
       _scheduleOutlineRefresh(immediate: true);
     } catch (error) {

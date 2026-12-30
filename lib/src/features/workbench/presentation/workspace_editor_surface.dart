@@ -28,6 +28,7 @@ import 'package:alera/src/features/language_intelligence/domain/source_location.
 import 'package:alera/src/features/projects/application/project_providers.dart';
 import 'package:alera/src/features/settings/domain/editor_syntax_theme_catalog.dart';
 import 'package:alera/src/features/workbench/application/untitled_draft_store.dart';
+import 'package:alera/src/features/workbench/application/workspace_scratch_drafts.dart';
 import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera/src/features/workbench/application/editor_autosave_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_preview_kind.dart';
@@ -38,6 +39,7 @@ import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
+import 'package:alera/src/features/workbench/application/workbench_repository.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_file_compare.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_editor_save_perf.dart';
@@ -93,7 +95,9 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   late final ScrollController _verticalScrollController;
   late final ScrollController _horizontalScrollController;
   late WorkspaceEditorFocusNode _focusNode;
-  late final UntitledDraftStore _drafts;
+  late WorkspaceScratchDrafts _drafts;
+  StreamSubscription<WorkspaceScratchDocument?>? _sharedDraftSubscription;
+  bool _sharedDraftConflictShown = false;
   Timer? _draftWriteTimer;
   String get _editorWorkspacePath => widget.tab.externalFilePath == null
       ? widget.workspace.path
@@ -166,7 +170,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _verticalScrollController = ScrollController();
     _horizontalScrollController = ScrollController();
     _focusNode = WorkspaceEditorFocusNode();
-    _drafts = UntitledDraftStore.shared;
+    _drafts = _createDrafts(widget.workspace.id);
     _workspaceFiles = ref.read(workspaceFileServiceProvider);
     _editorSessions = ref.read(editorSessionRegistryProvider);
     _languageIntelligence = ref.read(languageIntelligenceManagerProvider);
@@ -230,12 +234,26 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   @override
   void didUpdateWidget(covariant WorkspaceEditorSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final workspaceChanged = oldWidget.workspace.id != widget.workspace.id;
+    if (oldWidget.tab.id != widget.tab.id || workspaceChanged) {
+      unawaited(_sharedDraftSubscription?.cancel());
+      _sharedDraftSubscription = null;
+      _sharedDraftConflictShown = false;
+    }
+    if (workspaceChanged && oldWidget.tab.isUntitled) {
+      _flushDraftWrite(oldWidget.tab.id);
+    }
+    if (workspaceChanged) {
+      _drafts = _createDrafts(widget.workspace.id);
+    }
     if (oldWidget.tab.id != widget.tab.id ||
         oldWidget.workspace.path != widget.workspace.path ||
         oldWidget.tab.filePath != widget.tab.filePath ||
         oldWidget.tab.externalFilePath != widget.tab.externalFilePath) {
       // `_document` still belongs to the tab being left.
-      if (oldWidget.tab.isUntitled) _flushDraftWrite(oldWidget.tab.id);
+      if (!workspaceChanged && oldWidget.tab.isUntitled) {
+        _flushDraftWrite(oldWidget.tab.id);
+      }
       _rememberEditorViewState();
       _removeNativeSyntaxActivityForPath(oldWidget.tab.filePath);
       unawaited(_closeLanguageIntelligenceDocument());
@@ -258,6 +276,17 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     }
   }
 
+  WorkspaceScratchDrafts _createDrafts(String workspaceId) {
+    final repository = ref.read(workbenchRepositoryProvider);
+    return WorkspaceScratchDrafts(
+      workspaceId: workspaceId,
+      local: UntitledDraftStore.shared,
+      shared: repository is WorkbenchSharedScratchRepository
+          ? repository
+          : null,
+    );
+  }
+
   @override
   void deactivate() {
     // The framework unmounts children before calling dispose(), so by then the
@@ -270,6 +299,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_sharedDraftSubscription?.cancel());
     if (widget.tab.isUntitled) _flushDraftWrite(widget.tab.id);
     _draftWriteTimer?.cancel();
     _selectionOccurrenceTimer?.cancel();
@@ -294,6 +324,35 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _horizontalScrollController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _watchSharedDraft(String tabId) {
+    unawaited(_sharedDraftSubscription?.cancel());
+    _sharedDraftSubscription = _drafts.watch(tabId).listen((remote) {
+      if (!mounted || widget.tab.id != tabId || remote == null) return;
+      if (_drafts.isConfirmedLocalWrite(remote)) {
+        _drafts.acceptRemote(remote);
+        return;
+      }
+      if (remote.content == _controller.text) {
+        _drafts.acceptRemote(remote);
+        return;
+      }
+      if (_isDirty()) {
+        if (!_sharedDraftConflictShown) {
+          _sharedDraftConflictShown = true;
+          _showToast(
+            'This scratch tab changed in another window. Your text is preserved; refresh before editing again.',
+            tone: .error,
+          );
+        }
+        return;
+      }
+      _drafts.acceptRemote(remote);
+      _document.acceptUntitled(remote.content);
+      _replaceControllerText(remote.content);
+      _scheduleOutlineRefresh(immediate: true);
+    });
   }
 
   void _handleNativeSyntaxStatus() {

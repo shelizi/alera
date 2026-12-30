@@ -45,6 +45,36 @@ abstract interface class WorkbenchTabPinRepository {
   );
 }
 
+final class const WorkspaceScratchDocument({
+  required final String workspaceId,
+  required final String tabId,
+  required final int revision,
+  required final String content,
+});
+
+/// Optional Host-owned scratch storage. Older Hosts keep using the local
+/// untitled draft store through this capability being absent.
+abstract interface class WorkbenchSharedScratchRepository {
+  Future<bool> supportsSharedScratch();
+
+  Future<WorkspaceScratchDocument?> readWorkspaceScratch({
+    required String workspaceId,
+    required String tabId,
+  });
+
+  Future<WorkspaceScratchDocument> compareAndSetWorkspaceScratch({
+    required String workspaceId,
+    required String tabId,
+    required int expectedRevision,
+    required String content,
+  });
+
+  Stream<WorkspaceScratchDocument?> watchWorkspaceScratch({
+    required String workspaceId,
+    required String tabId,
+  });
+}
+
 abstract interface class WorkbenchRepository
     implements
         WorkbenchLayoutRepository,

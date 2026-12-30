@@ -78,6 +78,8 @@ mod native_global_agents_ui;
 mod native_history_sync_ui;
 mod native_host_pins_ui;
 mod native_host_title_ui;
+#[path = "native_scratch_title_ui.rs"]
+mod native_scratch_title_ui;
 mod native_keep_alive_ui;
 mod native_keyboard_settings_ui;
 mod native_lead_settings_ui;
@@ -1414,6 +1416,9 @@ struct Workbench {
     detached_host_window: Option<native_detached_terminal_ui::DetachedHostWindow>,
     detached_host_ticket: u64,
     runtime_bridge: Option<RuntimeCliBridge>,
+    scratch_tabs_refresh_loading: bool,
+    scratch_tabs_refresh_request: u64,
+    scratch_tabs_last_refresh: Instant,
     runtime_host_ui: native_runtime_host_ui::RuntimeHostUi,
     quota_snapshots: Vec<QuotaSnapshot>,
     quota_loading: bool,
@@ -6924,6 +6929,165 @@ impl Workbench {
             Err(error) => self.model.set_status(format!(
                 "Scratch recovery blocked: {error}. Local recovery files were kept."
             )),
+        }
+    }
+
+    fn refresh_shared_scratch_tabs(
+        &mut self,
+        window: gpui::AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        if self.scratch_tabs_refresh_loading || self.session_store.is_none() {
+            return;
+        }
+        if self.runtime_bridge.is_none() {
+            self.runtime_bridge = RuntimeCliBridge::discover().ok();
+        }
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            return;
+        };
+        let state_root = self
+            .session_store
+            .as_ref()
+            .map(|store| store.state_dir().to_path_buf());
+        let Some(state_root) = state_root else {
+            return;
+        };
+        let root = self.model.root().to_path_buf();
+        let workspace_generation = self.workspace_generation;
+        self.scratch_tabs_refresh_loading = true;
+        self.scratch_tabs_refresh_request = self.scratch_tabs_refresh_request.wrapping_add(1);
+        let request = self.scratch_tabs_refresh_request;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let workspaces = bridge.list_registered_workspaces()?;
+                    let workspace_id =
+                        select_registered_host_workspace(&root, &workspaces)?;
+                    let store = EditorDraftStore::with_host(
+                        &state_root,
+                        bridge,
+                        workspace_id,
+                    );
+                    if !store.shared_scratch_enabled() {
+                        return Ok::<_, std::io::Error>(None);
+                    }
+                    let refreshed = store.restore_shared_scratch(&root)?;
+                    Ok(Some((store, refreshed)))
+                })
+                .await;
+            let _ = window.update(cx, |_, window, cx| {
+                view.update(cx, |view, cx| {
+                    if view.scratch_tabs_refresh_request != request {
+                        return;
+                    }
+                    view.scratch_tabs_refresh_loading = false;
+                    if view.workspace_generation != workspace_generation {
+                        return;
+                    }
+                    match result {
+                        Ok(Some((store, refreshed))) => {
+                            view.apply_shared_scratch_documents(
+                                &root,
+                                store,
+                                refreshed,
+                                window,
+                                cx,
+                            );
+                        }
+                        Ok(None) => {}
+                        Err(error) => view.model.set_error_status(format!(
+                            "Scratch tab refresh failed; local text is preserved: {error}"
+                        )),
+                    }
+                })
+            });
+        })
+        .detach();
+    }
+
+    fn apply_shared_scratch_documents(
+        &mut self,
+        root: &Path,
+        store: EditorDraftStore,
+        refreshed: alera_gpui_desktop::editor::SharedScratchRestore,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let confirmed_local_writes = refreshed.confirmed_local_writes;
+        let documents = refreshed.documents;
+        if self.editor.is_none() && self.secondary_editor.is_none() {
+            if documents.is_empty() {
+                return;
+            }
+            let mut tabs = EditorTabs::new(Some(store));
+            match tabs.reconcile_shared_scratch_documents(
+                root,
+                documents,
+                &confirmed_local_writes,
+            ) {
+                Ok(_) => self.install_editor(tabs, cx),
+                Err(error) => self.model.set_error_status(format!(
+                    "Scratch tab refresh failed; local text is preserved: {error}"
+                )),
+            }
+            return;
+        }
+
+        let secondary_ids: std::collections::HashSet<String> = self.secondary_editor.as_ref().map_or_else(
+            Default::default,
+            |editor| {
+                editor
+                    .read(cx)
+                    .scratch_tab_instances()
+                    .into_iter()
+                    .map(|(_, id)| id)
+                    .collect::<std::collections::HashSet<_>>()
+            },
+        );
+        let mut primary_documents = Vec::new();
+        let mut secondary_documents = Vec::new();
+        for document in documents {
+            let Some(id) = document.scratch_id().map(ToOwned::to_owned) else {
+                continue;
+            };
+            if self.editor.is_none() || secondary_ids.contains(&id) {
+                secondary_documents.push(document);
+            } else {
+                primary_documents.push(document);
+            }
+        }
+        if let Some(editor) = self.editor.clone() {
+            if let Ok(Err(error)) = editor.update(cx, |editor, cx| {
+                editor.reconcile_shared_scratch_documents(
+                    root,
+                    primary_documents,
+                    &confirmed_local_writes,
+                    store.clone(),
+                    window,
+                    cx,
+                )
+            }) {
+                self.model.set_error_status(format!(
+                    "Scratch tab refresh failed; local text is preserved: {error}"
+                ));
+            }
+        }
+        if let Some(editor) = self.secondary_editor.clone() {
+            if let Ok(Err(error)) = editor.update(cx, |editor, cx| {
+                editor.reconcile_shared_scratch_documents(
+                    root,
+                    secondary_documents,
+                    &confirmed_local_writes,
+                    store,
+                    window,
+                    cx,
+                )
+            }) {
+                self.model.set_error_status(format!(
+                    "Scratch tab refresh failed; local text is preserved: {error}"
+                ));
+            }
         }
     }
 
@@ -14799,6 +14963,10 @@ impl Workbench {
                 .update(cx, |view, cx| {
                     view.terminal_tick = view.terminal_tick.wrapping_add(1);
                     view.poll_native_mcp_commands(cx);
+                    if view.scratch_tabs_last_refresh.elapsed() >= Duration::from_secs(5) {
+                        view.scratch_tabs_last_refresh = Instant::now();
+                        view.refresh_shared_scratch_tabs(terminal_window, cx);
+                    }
                     // Classic and GPUI may remain open simultaneously.
                     // Poll a narrow six-field Host snapshot off the UI
                     // thread: fast while Settings is open, bounded otherwise.
@@ -18363,6 +18531,9 @@ fn workbench_state(
         model,
         session_store,
         runtime_bridge,
+        scratch_tabs_refresh_loading: false,
+        scratch_tabs_refresh_request: 0,
+        scratch_tabs_last_refresh: Instant::now(),
         recent_workspaces,
         saved_projects,
         native_settings_store,

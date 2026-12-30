@@ -116,6 +116,18 @@ class UntitledDraftStore {
     });
   }
 
+  /// Remove a migrated local copy without tombstoning the Host-owned Tab ID.
+  Future<void> removeLocalCopy(String tabId) {
+    _checkTabId(tabId);
+    return _serialize(tabId, () async {
+      final directory = await _directory();
+      final path = p.join(directory.path, '$tabId.txt');
+      for (final file in <File>[File(path), File('$path.tmp'), File('$path.bak')]) {
+        if (await file.exists()) await file.delete();
+      }
+    });
+  }
+
   Future<Directory> _directory() async {
     final support = await _supportDirectory();
     return Directory(p.join(support.path, 'untitled-drafts'));

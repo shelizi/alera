@@ -11,7 +11,8 @@ use gpui_kit::component::{
     Disableable as _,
 };
 use alera_gpui_desktop::editor::{
-    byte_to_utf16, edge_scroll_offset, utf16_to_byte, EditorDocument, EditorLineIndex, KitLineEnding,
+    byte_to_utf16, edge_scroll_offset, utf16_to_byte, EditorDocument, EditorDraftStore,
+    EditorLineIndex, KitLineEnding,
 };
 use alera_gpui_desktop::native_i18n::{tr, tr_message};
 use alera_gpui_desktop::editor_occurrences::selected_occurrences;
@@ -973,6 +974,30 @@ impl NativeEditor {
         self.tabs.scratch_tab_instances()
     }
 
+    pub fn scratch_title_for_instance(&self, instance: u64) -> Option<String> {
+        self.tabs
+            .scratch_title_for_instance(instance)
+            .map(ToOwned::to_owned)
+    }
+
+    pub fn rename_scratch(
+        &mut self,
+        instance: u64,
+        title: &str,
+        cx: &mut Context<Self>,
+    ) -> io::Result<()> {
+        if self.active_tab_instance() == Some(instance) && self.kit_has_pending_input(cx) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Finish editor composition before renaming this tab",
+            ));
+        }
+        self.tabs.rename_scratch(instance, title)?;
+        self.status = "Scratch tab title changed".into();
+        cx.notify();
+        Ok(())
+    }
+
     /// An immutable content snapshot for a second-pane read-only projection.
     /// The returned text never becomes part of the saved pane layout.
     pub fn tab_content_snapshot(&self, instance: u64) -> Option<String> {
@@ -1073,6 +1098,31 @@ impl NativeEditor {
         self.reveal_caret();
         cx.notify();
         Ok(effect)
+    }
+
+    pub fn reconcile_shared_scratch_documents(
+        &mut self,
+        root: &Path,
+        documents: Vec<EditorDocument>,
+        confirmed_local_writes: &std::collections::HashMap<String, String>,
+        store: EditorDraftStore,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> io::Result<usize> {
+        self.tabs.attach_draft_store(store);
+        let changed = self.tabs.reconcile_shared_scratch_documents(
+            root,
+            documents,
+            confirmed_local_writes,
+        )?;
+        if changed > 0 {
+            self.workspace_root = root.to_path_buf();
+            self.line_geometry.clear();
+            self.sync_kit_after_document_action(window, cx);
+            self.reveal_caret();
+            cx.notify();
+        }
+        Ok(changed)
     }
 
     /// Explicitly make an editable scratch copy of a Git revision or other
