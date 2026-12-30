@@ -270,7 +270,8 @@ impl ServerActor {
         let completed = identity.effective_agent_type == event.agent_type
             && normalized.state == AgentPresenceState::Done
             && normalized.interrupted != Some(true)
-            && !awaits_input;
+            && !awaits_input
+            && !beside;
         if identity.effective_agent_type == event.agent_type {
             self.observe_management_native_turn(
                 &event,

@@ -103,6 +103,33 @@ pub(super) async fn hook(
         .await;
 }
 
+async fn grok_child_hook(fixture: &mut Fixture, conversation: &str, name: &str, report: &str) {
+    let mut payload = json!({
+        "hook_event_name":name,
+        "session_id":conversation,
+        "cwd":fixture.dir.path(),
+        "subagentType":"general-purpose",
+        "agent_type":"general-purpose"
+    });
+    if name == "UserPromptSubmit" {
+        payload["prompt"] = json!("Child task");
+    }
+    if !report.is_empty() {
+        payload["lastAssistantMessage"] = json!(report);
+    }
+    fixture
+        .actor
+        .handle_agent_hook_event(AgentHookEvent {
+            terminal_session_id: "recipient".into(),
+            workspace_id: "workspace".into(),
+            tab_id: "tab-recipient".into(),
+            agent_type: "grok".into(),
+            event_name: Some(name.into()),
+            payload,
+        })
+        .await;
+}
+
 async fn item(fixture: &Fixture) -> BotAssignment {
     let store = &fixture.actor.runtime_store;
     store.bot_assignment(WORKER).await.unwrap().unwrap()
@@ -135,6 +162,38 @@ async fn a_finished_turn_is_reported_once_and_new_work_continues_it() {
         hook(&mut fixture, agent, &native, "Stop", "").await;
         assert_eq!(item(&fixture).await.turn_sequence, 2, "{agent}");
     }
+}
+
+#[tokio::test]
+async fn grok_child_activity_does_not_steal_or_finish_the_parent_assignment() {
+    let parent = uuid::Uuid::new_v4().to_string();
+    let child = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("grok").await;
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .set_metadata("settings.agents.agentStatusHooks", r#"{"grok":true}"#)
+        .await
+        .unwrap();
+
+    hook(&mut fixture, "grok", &parent, "UserPromptSubmit", "").await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+    grok_child_hook(&mut fixture, &child, "UserPromptSubmit", "").await;
+    grok_child_hook(&mut fixture, &child, "PreToolUse", "").await;
+    grok_child_hook(&mut fixture, &child, "PostToolUse", "").await;
+    grok_child_hook(&mut fixture, &child, "SubagentStop", "Child part").await;
+    grok_child_hook(&mut fixture, &child, "SessionEnd", "").await;
+    assert_eq!(item(&fixture).await.state, State::Running);
+    assert_eq!(wakes(&fixture).await, 0);
+
+    hook(&mut fixture, "grok", &parent, "Stop", "All green").await;
+    hook(&mut fixture, "grok", &parent, "Stop", "All green").await;
+    let reported = item(&fixture).await;
+    assert_eq!(reported.state, State::Reported);
+    assert_eq!(reported.report.as_deref(), Some("All green"));
+    assert_eq!(wakes(&fixture).await, 1);
+
+    hook(&mut fixture, "grok", &parent, "UserPromptSubmit", "").await;
+    assert_eq!(item(&fixture).await.state, State::Running);
 }
 
 #[tokio::test]

@@ -159,22 +159,17 @@ impl ServerActor {
             hook_name(event).as_str(),
             "stop" | "stopfailure" | "stopcancelled" | "subagentstop" | "subagentend"
         );
-        if ends_child_turn
-            && self
-                .agent_presence
-                .get(&event.terminal_session_id)
-                .is_some_and(|seen| seen.state != AgentPresenceState::Done)
-        {
+        if ends_child_turn {
             return HookContextBinding::Ignore;
         }
         let Ok(Some(tab)) = WorkspaceTabStoreHandler::new(&self.runtime_store)
             .find(&event.tab_id)
             .await
         else {
-            return HookContextBinding::Ignore;
+            return HookContextBinding::Legacy;
         };
         let Some(state) = AgentTitleState::read(&tab) else {
-            return HookContextBinding::Ignore;
+            return HookContextBinding::Legacy;
         };
         if state.closed || state.agent.as_deref() != Some(event.agent_type.as_str()) {
             return HookContextBinding::Ignore;

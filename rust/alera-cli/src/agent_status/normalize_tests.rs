@@ -379,6 +379,19 @@ fn grok_stop_cancelled_is_marked_interrupted() {
 }
 
 #[test]
+fn grok_session_end_stop_is_not_a_turn_completion() {
+    for reason in ["channel_closed", "shutdown"] {
+        assert!(
+            normalize_hook_event(&event("grok", "Stop", json!({"reason":reason})), None).is_none(),
+            "{reason}"
+        );
+    }
+    let completed = normalize_hook_event(&event("grok", "Stop", json!({"reason":"end_turn"})), None)
+        .expect("Grok end-of-turn Stop");
+    assert_eq!(completed.state, AgentPresenceState::Done);
+}
+
+#[test]
 fn grok_subagent_hooks_have_turn_boundaries() {
     let started = normalize_hook_event(&event("grok", "subagent_start", json!({})), None)
         .expect("Grok SubagentStart status");

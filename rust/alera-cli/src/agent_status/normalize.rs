@@ -92,6 +92,16 @@ pub fn normalize_hook_event(
     previous: Option<&AgentPresence>,
 ) -> Option<NormalizedAgentStatus> {
     let event_name = normalized_event_name(event)?;
+    // Grok emits an observe-only Stop beside SessionEnd. It proves no turn
+    // completion and must not reuse its last assistant text as a report.
+    if event.agent_type == "grok"
+        && event_name == "Stop"
+        && event.payload["reason"]
+            .as_str()
+            .is_some_and(|reason| reason != "end_turn")
+    {
+        return None;
+    }
     let tool_name = tool_name(&event.payload);
     let state = dispatch::normalize_state(event, &event_name, tool_name.as_deref(), previous)?;
     let starts_turn = starts_new_turn(event, &event_name);
