@@ -353,6 +353,12 @@ pub(super) async fn stream_remote_files(
             notify(inbox);
             continue;
         }
+        if offset >= file.expected_size {
+            let error = PeerError::InvalidAnswer;
+            interrupted(store, &target_key, command_id, file, 0, &error, inbox).await;
+            peer.close().await;
+            return;
+        }
         if !upload_one_file(
             service,
             store,
@@ -377,6 +383,13 @@ pub(super) async fn stream_remote_files(
     }
     peer.close().await;
     notify(inbox);
+}
+
+/// An answer that goes back would have the same part sent forever, and one that
+/// goes too far would call a file sent that is not.
+fn next_offset(reply: &Value, sent: u64, size: u64) -> Option<u64> {
+    let received = reply["receivedBytes"].as_u64()?;
+    (received == sent && received < size).then_some(received)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -500,9 +513,18 @@ async fn upload_one_file(
             }
         };
         *sent_on_conn += 1;
-        let received = reply["receivedBytes"].as_u64().unwrap_or(*offset + data.len() as u64);
-        *offset = received;
-        if reply["state"] == "ready" {
+        let ready = reply["state"] == "ready";
+        if !ready {
+            match next_offset(&reply, *offset + data.len() as u64, file.expected_size) {
+                Some(next) => *offset = next,
+                None => {
+                    let error = PeerError::InvalidAnswer;
+                    interrupted(store, target_key, command_id, file, *offset, &error, inbox).await;
+                    return false;
+                }
+            }
+        }
+        if ready {
             let _ = store
                 .update_remote_outgoing_file(
                     command_id,
