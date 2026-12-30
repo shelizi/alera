@@ -6,6 +6,7 @@ use crate::{
     management_mcp_errors::reason,
     mcp::{read_mcp_line, McpLine},
     runtime_host_client::{ConnectionEvent, MultiplexError, SharedHostSession, REQUEST_TIMEOUT},
+    terminal_host::diagnostics::redaction::redact,
 };
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
@@ -383,27 +384,35 @@ pub(crate) async fn run(args: RuntimeDirArgs) -> i32 {
     }
 }
 
-/// What the Host says about a file it cannot send begins with the name of the
-/// file, so it need not look like a sentence. A name never holds a path.
-fn file_reason(message: &str) -> Option<String> {
-    const ENDINGS: [&str; 9] = [
-        " is larger than 25 MB and cannot be sent.",
-        " is empty and cannot be sent.",
-        " looks like a secret file and was not sent.",
-        " no longer exists.",
-        " changed while it was being sent. Send it again.",
-        " could not be verified after transfer.",
-        " is not a regular file that can be sent.",
-        " could not be read.",
-        " could not be sent.",
-    ];
-    let message = message.trim();
-    let name = ENDINGS.iter().find_map(|end| message.strip_suffix(end))?;
-    let plain = !name.is_empty()
-        && name.chars().count() <= 255
-        && !name.contains(['/', '\\', ':'])
-        && !name.contains(char::is_control);
-    plain.then(|| message.to_owned())
+const FILE_REASON_TEMPLATES: [&str; 10] = [
+    "{name} is larger than 25 MB and cannot be sent.",
+    "{name} is empty and cannot be sent.",
+    "{name} looks like a secret file and was not sent.",
+    "{name} no longer exists.",
+    "{name} changed while it was being sent. Send it again.",
+    "The other computer does not have enough storage space for {name}.",
+    "{name} could not be verified after transfer.",
+    "{name} is not a regular file that can be sent.",
+    "{name} could not be read.",
+    "{name} could not be sent.",
+];
+
+/// Checks filename templates before generic Host sentence checks so a
+/// relative path starting with an uppercase letter never bypasses the
+/// filename guard.
+fn host_rejection_reason(message: &str) -> Option<String> {
+    let trimmed = message.trim();
+    if let Some(name) = FILE_REASON_TEMPLATES.iter().find_map(|template| {
+        let (before, after) = template.split_once("{name}")?;
+        trimmed.strip_prefix(before)?.strip_suffix(after)
+    }) {
+        let plain = !name.is_empty()
+            && name.chars().count() <= 255
+            && !name.contains(['/', '\\', ':'])
+            && !name.contains(char::is_control);
+        return plain.then(|| redact(trimmed));
+    }
+    reason(trimmed)
 }
 
 fn refused(id: u64) -> Value {
@@ -428,9 +437,11 @@ fn route_request(method: &str) -> (String, u64) {
         "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
         "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
         "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" | "roomReview" => {
-            (format!("managementAgent.{method}"), 60_000)
-        }
+        "startRoomWorker"
+        | "startRemoteRoomWorker"
+        | "reopenRoomWorker"
+        | "roomAgentModels"
+        | "roomReview" => (format!("managementAgent.{method}"), 60_000),
         _ => (format!("managementAgent.{method}"), 15_000),
     }
 }
@@ -534,7 +545,7 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
                     // Only a sentence the Host wrote for the user passes.
                     let reason = match &error {
                         MultiplexError::HostRejected { message, .. } => {
-                            reason(message).or_else(|| file_reason(message))
+                            host_rejection_reason(message)
                         }
                         _ => None,
                     };
@@ -666,17 +677,27 @@ mod tests {
         for text in [
             "notes.txt is larger than 25 MB and cannot be sent.",
             "報告.pdf could not be read.",
+            "database_dump.sql could not be read.",
+            "The other computer does not have enough storage space for database_dump.sql.",
         ] {
-            assert_eq!(file_reason(text).as_deref(), Some(text));
+            assert_eq!(host_rejection_reason(text).as_deref(), Some(text), "{text}");
         }
         for text in [
             "C:/work/notes.txt could not be read.",
             "C:\\work\\notes.txt could not be read.",
+            "Subdir/secret.txt could not be read.",
+            "Database/dump.sql could not be sent.",
+            "The other computer does not have enough storage space for C:/work/db.sql.",
+            "notes\nbad.txt could not be read.",
             " could not be read.",
             "notes.txt: os error 5",
         ] {
-            assert_eq!(file_reason(text), None, "{text}");
+            assert_eq!(host_rejection_reason(text), None, "{text}");
         }
+        assert_eq!(
+            host_rejection_reason("The other computer is not connected.").as_deref(),
+            Some("The other computer is not connected.")
+        );
     }
 
     #[test]

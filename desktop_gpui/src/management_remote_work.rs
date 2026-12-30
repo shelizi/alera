@@ -230,7 +230,10 @@ pub fn remote_file_problem(text: &str) -> Option<(&'static str, String)> {
     FILE_PROBLEM_TEMPLATES.iter().find_map(|template| {
         let (before, after) = template.split_once("{name}")?;
         let name = text.strip_prefix(before)?.strip_suffix(after)?;
-        (!name.is_empty()).then(|| (*template, name.to_owned()))
+        let plain = !name.is_empty()
+            && !name.contains(['/', '\\', ':'])
+            && !name.contains(char::is_control);
+        plain.then(|| (*template, name.to_owned()))
     })
 }
 
@@ -391,6 +394,23 @@ mod tests {
                 "data.zip".into()
             ))
         );
+        assert_eq!(
+            remote_file_problem(
+                "The other computer does not have enough storage space for database_dump.sql."
+            ),
+            Some((
+                "The other computer does not have enough storage space for {name}.",
+                "database_dump.sql".into()
+            ))
+        );
+        for leaked in [
+            "Subdir/secret.txt could not be read.",
+            "C:\\work\\notes.txt could not be read.",
+            "notes:bad.txt could not be read.",
+            "notes\nbad.txt could not be read.",
+        ] {
+            assert_eq!(remote_file_problem(leaked), None, "{leaked}");
+        }
         assert_eq!(remote_file_problem("The transfer failed."), None);
     }
 }
