@@ -14,6 +14,9 @@ class _Client extends Fake implements MobileRuntimeClient {
   final written = StringBuffer();
 
   @override
+  Stream<MobileRuntimeEvent> get events => const .empty();
+
+  @override
   Stream<MobileTerminalOutputEvent> get terminalOutput => const .empty();
 
   @override
@@ -95,6 +98,8 @@ void main() {
                 Expanded(
                   child: TerminalPane(
                     client: client,
+                    runtimeId: 'runtime',
+                    workspaceId: 'workspace',
                     tabId: 'tab',
                     focused: false,
                     onFocus: () => focused++,

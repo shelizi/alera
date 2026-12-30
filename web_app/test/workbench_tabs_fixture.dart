@@ -48,6 +48,8 @@ class TabsClient(final List<WorkspaceTabSummary> tabs)
   @override
   bool get supportsProjectGitFavorites => false;
   @override
+  Stream<MobileRuntimeEvent> get events => const .empty();
+  @override
   Stream<MobileTerminalOutputEvent> get terminalOutput => const .empty();
 
   /// What was typed into any terminal.
