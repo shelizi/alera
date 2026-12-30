@@ -38,6 +38,16 @@ void main() {
       );
     });
 
+    test('masks the credential after an authorization scheme', () {
+      for (final scheme in ['Basic', 'basic', 'Token', 'Negotiate']) {
+        expect(
+          redactLogText('Authorization: $scheme dXNlcjpwYXNz next'),
+          'Authorization=$kRedactedPlaceholder next',
+        );
+      }
+      expect(redactLogText('a basic setup'), 'a basic setup');
+    });
+
     test('masks single-token authorization header values', () {
       final redacted = redactLogText('Authorization: dXNlcjpwYXNz');
 
