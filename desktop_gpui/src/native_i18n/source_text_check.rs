@@ -169,7 +169,10 @@ impl Exceptions {
 /// Why this literal is a gap, if it is one.
 fn gap(literal: &Literal, catalogs: &Catalogs, exceptions: &Exceptions) -> Option<&'static str> {
     let text = literal.value.as_str();
-    if literal.compared || exceptions.texts.contains(&shape(text)) {
+    if literal.compared
+        || literal.around.iter().any(|call| call == "Regex::new")
+        || exceptions.texts.contains(&shape(text))
+    {
         return None;
     }
     let (mut call, at) = literal.call();
@@ -277,6 +280,11 @@ fn a_new_text_without_translation_is_reported() {
     // A word of the chat is not known to the rest of the interface.
     assert_eq!(found(r#"fn a() { row.child(tr(locale, "Chat text")); }"#), [missing]);
     assert_eq!(found(r#"fn a() { row.child(self.t("Known text")); }"#), [missing]);
+    assert!(found(
+        r#"fn a() { Regex::new(concat!(r"New text", r"Another untranslated phrase")).unwrap(); }"#
+    )
+    .is_empty());
+    assert_eq!(found(r#"fn a() { row.child("New text"); }"#), [missing]);
     assert!(found(r#"fn a() { row.child(self.t("Chat text")).child(bot_text(locale, "Known text")); }"#).is_empty());
     // Fine, or never shown.
     assert!(found(r##"

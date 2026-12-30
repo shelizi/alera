@@ -126,6 +126,9 @@ fn call_before(code: &str) -> String {
         .map_or(0, |at| at + code[at..].chars().next().map_or(1, char::len_utf8));
     let path = &code[start..];
     let name = path.rsplit(['.', ':']).next().unwrap_or_default();
+    if name == "new" && (path == "Regex::new" || path.ends_with("::Regex::new")) {
+        return "Regex::new".into();
+    }
     // `.label(` draws, while `label(` may be a closure that translates.
     if path.len() > name.len() && path.as_bytes()[path.len() - name.len() - 1] == b'.' {
         return format!(".{name}");

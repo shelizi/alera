@@ -18,7 +18,10 @@ pub(super) struct PeerLaunchNote {
 }
 
 #[cfg(test)]
-static PEER_LAUNCH_NOTE: std::sync::Mutex<Option<PeerLaunchNote>> = std::sync::Mutex::new(None);
+thread_local! {
+    static PEER_LAUNCH_NOTE: std::cell::RefCell<Option<PeerLaunchNote>> =
+        const { std::cell::RefCell::new(None) };
+}
 
 #[cfg(test)]
 pub(super) fn note_peer_launch(
@@ -27,15 +30,17 @@ pub(super) fn note_peer_launch(
     command: &str,
     task: Option<&str>,
 ) {
-    *PEER_LAUNCH_NOTE.lock().expect("peer launch note") = Some(PeerLaunchNote {
-        shell: shell.to_string(),
-        arguments: arguments.to_vec(),
-        command: command.to_string(),
-        task: task.map(str::to_string),
+    PEER_LAUNCH_NOTE.with(|note| {
+        *note.borrow_mut() = Some(PeerLaunchNote {
+            shell: shell.to_string(),
+            arguments: arguments.to_vec(),
+            command: command.to_string(),
+            task: task.map(str::to_string),
+        })
     });
 }
 
 #[cfg(test)]
 pub(super) fn take_peer_launch_note() -> Option<PeerLaunchNote> {
-    PEER_LAUNCH_NOTE.lock().expect("peer launch note").take()
+    PEER_LAUNCH_NOTE.with(|note| note.borrow_mut().take())
 }
