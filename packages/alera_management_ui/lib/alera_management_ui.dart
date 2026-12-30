@@ -8,8 +8,6 @@ import 'package:uuid/uuid.dart';
 
 import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
-import 'src/management_agent_picker.dart';
-import 'src/management_adapter_labels.dart';
 import 'src/management_colors.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
@@ -17,7 +15,9 @@ import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_chat_agent_picker.dart';
 import 'src/management_chat_cards.dart';
+import 'src/management_chat_chrome.dart';
 import 'src/management_chat_composer.dart';
 import 'src/management_chat_draft_controller.dart';
 import 'src/management_chat_rows.dart';
@@ -31,7 +31,6 @@ import 'src/management_localizations.dart';
 import 'src/management_message_links.dart';
 import 'src/management_message_rows.dart';
 import 'src/management_permission_card.dart';
-import 'src/management_native_problem.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_recall.dart';
 import 'src/management_room_view.dart';
@@ -47,7 +46,6 @@ import 'src/management_transcript_view.dart';
 import 'src/management_turn_bar.dart';
 import 'src/management_turn_status.dart';
 
-import 'src/management_receipt_archive.dart';
 export 'src/management_attention_button.dart';
 export 'src/management_agent_type_filter.dart';
 export 'src/management_bot_labels.dart'
@@ -2043,49 +2041,38 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         toggleRow: _toggleRow,
       );
 
-  bool get _canChangeAgent =>
-      _fresh &&
-      _canControl &&
-      !_busy &&
-      _memory.pendingCreate == null &&
-      !(_single && _turn != null);
+  bool get _canChangeAgent => canChangeManagementAgent(
+    fresh: _fresh,
+    canControl: _canControl,
+    busy: _busy,
+    hasPendingCreate: _memory.pendingCreate != null,
+    single: _single,
+    turn: _turn,
+  );
 
-  void Function(ManagementAgentOption, String)? _setOption(bool archived) {
-    final scope = _scope;
-    if (!_fresh ||
-        !_canControl ||
-        _busy ||
-        _configPending ||
-        archived ||
-        _phase != 'ready' ||
-        scope == null) {
-      return null;
-    }
-    return (option, value) {
-      if (!_fresh ||
-          !_canControl ||
-          _busy ||
-          _configPending ||
-          _phase != 'ready' ||
-          _sessionId != scope.sessionId ||
-          _generation != scope.generation ||
-          value == option.value) {
-        return;
-      }
-      unawaited(
-        _run(() async {
-          final reply = await widget.client.setConfigOption(
-            scope,
-            option.id,
-            value,
-          );
-          if (reply['accepted'] != true) {
-            throw const FormatException('Configuration change not admitted');
-          }
-        }),
+  void Function(ManagementAgentOption, String)? _setOption(bool archived) =>
+      buildManagementOptionSetter(
+        scope: _scope,
+        fresh: _fresh,
+        canControl: _canControl,
+        busy: _busy,
+        configPending: _configPending,
+        archived: archived,
+        phase: _phase,
+        isStillReady: () {
+          final scope = _scope;
+          return scope != null &&
+              _fresh &&
+              _canControl &&
+              !_busy &&
+              !_configPending &&
+              _phase == 'ready' &&
+              _sessionId == scope.sessionId &&
+              _generation == scope.generation;
+        },
+        run: _run,
+        client: () => widget.client,
       );
-    };
-  }
 
   Future<void> _loadAgents() async {
     try {
@@ -2096,80 +2083,47 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (mounted) setState(() => _agentsLoaded = true);
   }
 
-  Future<void> _openPicker(BuildContext anchor, bool archived) async {
-    final id = _sessionId;
-    setState(() {
-      _pickerOpen = true;
-      _agentsLoaded = false;
-    });
-    if (_canControl) unawaited(_loadAgents());
-    await showManagementPopover(
-      anchor,
-      width: 340,
-      builder: (popover) => ValueListenableBuilder(
-        valueListenable: _pickerChanges,
-        builder: (_, _, _) {
-          final current = _record?['provider'] as String?;
-          final setOption = _setOption(archived);
-          void close() {
-            final route = ModalRoute.of(popover);
-            if (route?.isCurrent == true) Navigator.of(popover).pop();
+  Future<void> _openPicker(BuildContext anchor, bool archived) =>
+      showManagementAgentPicker(
+        context: context,
+        anchor: anchor,
+        archived: archived,
+        sessionId: _sessionId,
+        pickerChanges: _pickerChanges,
+        agentsLoaded: () => _agentsLoaded,
+        providers: () => _providers,
+        record: () => _record,
+        status: () => _status,
+        currentSessionId: () => _sessionId,
+        mobile: _mobile,
+        single: _single,
+        touch: _touch,
+        canControl: _canControl,
+        canChangeAgent: () => _canChangeAgent,
+        optionSetter: _setOption,
+        unavailable: () => _modelUnavailable,
+        agentIcon: widget.platform.agentIcon,
+        setOpen: (open) {
+          if (open) {
+            setState(() {
+              _pickerOpen = true;
+              _agentsLoaded = false;
+            });
+          } else {
+            _pickerOpen = false;
           }
-
-          return ManagementAgentPicker(
-            agents: !_agentsLoaded
-                ? null
-                : {
-                    for (final item in _providers)
-                      if (_mobile || item['available'] == true)
-                        if (item['provider'] case final String provider)
-                          provider,
-                    ?current,
-                  }.toList(),
-            agent: current,
-            icon: widget.platform.agentIcon,
-            agentName: managementProviderName,
-            agentTooltip: (agent) => _single || agent == current
-                ? managementProviderName(agent)
-                : managementText(context, 'New session with {agent}', {
-                    'agent': managementProviderName(agent),
-                  }),
-            options: ManagementAgentOption.listFrom(_status['configOptions']),
-            unavailable: _modelUnavailable,
-            touch: _touch,
-            onAgent: !_canChangeAgent || _sessionId != id
-                ? null
-                : (agent) {
-                    if (agent == current) return;
-                    close();
-                    unawaited(
-                      _run(
-                        () => _single
-                            ? _changeAgent(agent)
-                            : _create(provider: agent),
-                      ),
-                    );
-                  },
-            onOption: setOption == null || _sessionId != id
-                ? null
-                : (option, value) {
-                    if (option.isModel) close();
-                    setOption(option, value);
-                  },
-          );
         },
-      ),
-    );
-    _pickerOpen = false;
-  }
+        loadAgents: _loadAgents,
+        onSelectAgent: (agent, _) => unawaited(
+          _run(() => _single ? _changeAgent(agent) : _create(provider: agent)),
+        ),
+      );
 
-  String get _modelUnavailable => managementText(
+  String get _modelUnavailable => managementModelUnavailableLabel(
     context,
-    !_active && _fresh
-        ? 'Model: loads when you write'
-        : _fresh && _phase == 'ready'
-        ? 'Model: no options reported'
-        : 'Model: waiting for Agent',
+    active: _active,
+    fresh: _fresh,
+    phase: _phase,
   );
 
   /// Attachments and permissions at the left, who answers at the right.
@@ -2272,63 +2226,29 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     final scope = _scope;
     final cache = _cache;
     if (id == null || record == null || cache == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ManagementText(
-                _listLoaded
-                    ? 'Create a management session to get started.'
-                    : 'Loading management sessions…',
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: _busy || !_listLoaded || !_canControl
-                    ? null
-                    : () => unawaited(_run(() => _create())),
-                icon: const Icon(Icons.add),
-                label: const ManagementText('New session'),
-              ),
-            ],
-          ),
-        ),
+      return buildManagementEmptyChatState(
+        listLoaded: _listLoaded,
+        busy: _busy,
+        canControl: _canControl,
+        onCreate: () => unawaited(_run(() => _create())),
       );
     }
     if (_showReceiptArchive) {
-      return Column(
-        children: [
-          Row(
-            children: [
-              IconButton(
-                tooltip: managementText(context, 'Back to conversation'),
-                icon: const Icon(Icons.arrow_back, size: 18),
-                onPressed: () {
-                  setState(() {
-                    _showReceiptArchive = false;
-                    _place.restoring = true;
-                  });
-                  _restoreScroll();
-                },
-              ),
-              const Expanded(child: ManagementText('Operation history')),
-            ],
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: _fresh && _canRead && _view['receiptArchiveVersion'] == 1
-                ? SingleChildScrollView(
-                    padding: const EdgeInsets.all(10),
-                    child: ManagementReceiptArchive(
-                      key: ValueKey('receipt-archive-$id-$_selectionEpoch'),
-                      client: widget.client,
-                      sessionId: id,
-                    ),
-                  )
-                : const Center(child: ManagementText('Reconnecting')),
-          ),
-        ],
+      return buildManagementReceiptArchiveView(
+        context,
+        sessionId: id,
+        selectionEpoch: _selectionEpoch,
+        client: widget.client,
+        fresh: _fresh,
+        canRead: _canRead,
+        hasReceiptArchive: _view['receiptArchiveVersion'] == 1,
+        onBack: () {
+          setState(() {
+            _showReceiptArchive = false;
+            _place.restoring = true;
+          });
+          _restoreScroll();
+        },
       );
     }
     final pendingPrompt = _memory.pendingPrompt(id);
@@ -2604,50 +2524,32 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       );
     }
 
-    final tray = <Widget>[
-      if (tasks.any((task) => task.status != 'completed'))
-        ManagementTasksTray(
-          tasks: tasks,
-          open: _tasksOpen,
-          onToggle: () => setState(() => _tasksOpen = !_tasksOpen),
-        ),
-      if (_status['unread'] case final List<Object?> unread
-          when unread.isNotEmpty)
-        ManagementUnreadMessages(
-          texts: [
-            for (final item in unread.map(managementJson))
-              [
-                if (managementProjectRef(item['project']) case final about?)
-                  '# ${about.name}',
-                item['text'] ?? '',
-              ].join(' '),
-          ],
-        ),
-      if (!_memory.queue(id).isEmpty)
-        ListenableBuilder(
-          listenable: _draft,
-          builder: (context, _) => ManagementQueueCards(
-            queue: _memory.queue(id),
-            touch: _touch,
-            open: _queueOpen,
-            onToggle: () => setState(() => _queueOpen = !_queueOpen),
-            onSendNow: _canSendNow ? (index) => _sendNow(id, index) : null,
-            onEdit:
-                _draft.text.isEmpty &&
-                    _attached.isEmpty &&
-                    _memory.project(id) == null
-                ? (index) => setState(() {
-                    _setDraft(id, _memory.queue(id).removeAt(index));
-                    _draftFocus.requestFocus();
-                  })
-                : null,
-            onDelete: (index) =>
-                setState(() => _memory.queue(id).removeAt(index)),
-            onClear: () => setState(_memory.queue(id).clear),
-            onResume: _canSubmitDraft ? () => _resumeQueue(id) : null,
-          ),
-        ),
-    ];
+    final tray = buildManagementChatTray(
+      tasks: tasks,
+      tasksOpen: _tasksOpen,
+      onToggleTasks: () => setState(() => _tasksOpen = !_tasksOpen),
+      status: _status,
+      queue: _memory.queue(id),
+      draft: _draft,
+      draftEmpty:
+          _draft.text.isEmpty &&
+          _attached.isEmpty &&
+          _memory.project(id) == null,
+      touch: _touch,
+      queueOpen: _queueOpen,
+      onToggleQueue: () => setState(() => _queueOpen = !_queueOpen),
+      canSendNow: _canSendNow,
+      onSendNow: (index) => _sendNow(id, index),
+      onEditQueued: (index) => setState(() {
+        _setDraft(id, _memory.queue(id).removeAt(index));
+        _draftFocus.requestFocus();
+      }),
+      onDeleteQueued: (index) =>
+          setState(() => _memory.queue(id).removeAt(index)),
+      onClearQueue: () => setState(_memory.queue(id).clear),
+      canResume: _canSubmitDraft,
+      onResumeQueue: () => _resumeQueue(id),
+    );
     // Something that cannot be read is no reason to take the composer away.
     final asks = permissionCard is ManagementPermissionCard;
     final reviewIndices = <Key, int>{
@@ -2655,96 +2557,32 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         if (reviewWidgets[i].key case final key?)
           key: historyRows.length - split + i,
     };
-    final phaseText = managementText(
+    final statusControls = buildManagementChatStatusControls(
       context,
-      _fresh || _settling ? _phaseLabel(_phase) : 'Reconnecting',
-    );
-    final statusText =
-        "${managementProviderName(record['provider'])} · $phaseText${archived ? ' · ${managementText(context, 'archived')}' : ''}";
-    final quiet = _single || _sheet;
-    final statusControls = IconButtonTheme(
-      data: IconButtonThemeData(style: _touch ? null : _compactIconStyle),
-      child: Row(
-        mainAxisSize: inlineSessionSelector || quiet
-            ? MainAxisSize.min
-            : MainAxisSize.max,
-        children: [
-          if (quiet) ...[
-            // A chat that works as expected needs no word about it.
-            if (archived || !_fresh && !_settling || _phase == 'failed')
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  archived ? managementText(context, 'archived') : phaseText,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: _phase == 'failed' && _fresh
-                        ? Theme.of(context).colorScheme.error
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-          ] else if (inlineSessionSelector)
-            Tooltip(
-              message: statusText,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 68),
-                child: Text(
-                  archived ? managementText(context, 'archived') : phaseText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-              ),
-            )
-          else
-            Expanded(
-              child: Text(
-                statusText,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          if (!quiet && _status['mcpConnected'] == true)
-            Tooltip(
-              message: managementText(context, 'MCP connected'),
-              child: const Icon(Icons.link, size: 16),
-            ),
-          if (!quiet &&
-              _fresh &&
-              _phase == 'ready' &&
-              _status.containsKey('configOptions') &&
-              managementItems(_status['configOptions']).isEmpty &&
-              !_configPending)
-            Tooltip(
-              message: managementText(context, 'Model selection unavailable'),
-              child: const Icon(Icons.info_outline, size: 16),
-            ),
-          // The Host opens and closes Agents by itself. Only a failure needs
-          // a person, and only to ask for another attempt.
-          if (_phase == 'failed' &&
-              !archived &&
-              !recoveryRequired &&
-              (!attempted || canResume))
-            FilledButton(
-              style: _touch
-                  ? null
-                  : FilledButton.styleFrom(
-                      minimumSize: const Size(0, 28),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-              onPressed: _busy || !_fresh || !_canControl
-                  ? null
-                  : () => unawaited(
-                      _run(() async {
-                        await widget.client.start(id);
-                      }),
-                    ),
-              child: const ManagementText('Try Again'),
-            ),
-          if (!_listed) _sessionMenu(_record),
-        ],
+      record: record,
+      status: _status,
+      inlineSessionSelector: inlineSessionSelector,
+      quiet: _single || _sheet,
+      touch: _touch,
+      compactIconStyle: _compactIconStyle,
+      fresh: _fresh,
+      settling: _settling,
+      archived: archived,
+      recoveryRequired: recoveryRequired,
+      attempted: attempted,
+      canResume: canResume,
+      configPending: _configPending,
+      busy: _busy,
+      canControl: _canControl,
+      listed: _listed,
+      phase: _phase,
+      phaseLabel: _phaseLabel(_phase),
+      onRetry: () => unawaited(
+        _run(() async {
+          await widget.client.start(id);
+        }),
       ),
+      sessionMenu: () => _sessionMenu(_record),
     );
     return Focus(
       focusNode: _chatFocus,
@@ -2776,136 +2614,33 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: statusControls,
                 ),
-              if (_single && record['mcpEnabled'] == false)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: ManagementText(
-                    'This chat was created without Alera tools. Start a new chat of this Bot to use them.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+              ...buildManagementChatBanners(
+                context,
+                record: record,
+                status: _status,
+                cache: cache,
+                pendingPrompt: pendingPrompt,
+                single: _single,
+                mobile: _mobile,
+                canReview: _canReview,
+                canControl: _canControl,
+                fresh: _fresh,
+                active: _active,
+                busy: _busy,
+                archived: archived,
+                native: native,
+                attempted: attempted,
+                canResume: canResume,
+                recoveryRequired: recoveryRequired,
+                phase: _phase,
+                onDismissUnknownPrompt: () =>
+                    setState(() => _memory.acknowledgeUnknownPrompt(id)),
+                onRetrySave: () => unawaited(
+                  _run(() async {
+                    await widget.client.flushHistory(id);
+                  }),
                 ),
-              if (recoveryRequired)
-                const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: ManagementText(
-                    'The original conversation creation is uncertain. Create a separate session instead of silently starting another.',
-                  ),
-                ),
-              // Known only from the Host, not while the connection is gone.
-              if (_fresh &&
-                  native &&
-                  attempted &&
-                  !canResume &&
-                  !_active &&
-                  !archived &&
-                  !recoveryRequired)
-                const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: ManagementText(
-                    'This adapter cannot resume the original conversation. Saved history is read-only.',
-                  ),
-                ),
-              if (_mobile &&
-                  !_canReview &&
-                  (_status['pendingApprovals'] as int? ?? 0) > 0)
-                const Padding(
-                  padding: EdgeInsets.all(6),
-                  child: ManagementText('Pending review on the desktop.'),
-                ),
-              if (pendingPrompt != null && pendingPrompt.uncertain)
-                Row(
-                  children: [
-                    Expanded(
-                      child: ManagementText(
-                        'Previous prompt outcome is unknown. Inspect the conversation before retrying.',
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _fresh && !_busy
-                          ? () => setState(
-                              () => _memory.acknowledgeUnknownPrompt(id),
-                            )
-                          : null,
-                      child: const ManagementText('Dismiss warning'),
-                    ),
-                  ],
-                ),
-              if (!_active &&
-                  _status['shutdownOutcome'] is String &&
-                  _status['shutdownOutcome'] != 'graceful')
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Text(
-                    managementText(
-                      context,
-                      'Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Your next message uses the original session only.',
-                      {
-                        'outcome': managementText(
-                          context,
-                          managementAdapterExitLabel(
-                            _status['shutdownOutcome'],
-                          ),
-                        ),
-                      },
-                    ),
-                  ),
-                ),
-              if (_phase == 'failed' && native && canResume)
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: ManagementText(
-                    _status['failureStage'] == 'sessionLoad'
-                        ? 'Original session could not be loaded. Saved history is retained; Try Again retries only that conversation.'
-                        : 'The original session is retained. Try Again retries only that conversation.',
-                  ),
-                ),
-              if (ManagementNativeProblem.of(_status) case final problem?)
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: ManagementNativeProblem(
-                    problem: problem,
-                    agent: managementProviderName(_record?['provider']),
-                    usesAdapter: _status['connection'] == 'acp',
-                  ),
-                )
-              else if (_status['error'] is String)
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Text(_status['error'] as String),
-                ),
-              if (_status['historyError'] == true)
-                Row(
-                  children: [
-                    const Expanded(
-                      child: ManagementText(
-                        'Some live history has not been saved.',
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _busy || _active || !_fresh || !_canControl
-                          ? null
-                          : () => unawaited(
-                              _run(() async {
-                                await widget.client.flushHistory(id);
-                              }),
-                            ),
-                      child: const ManagementText('Retry save'),
-                    ),
-                  ],
-                ),
-              if (cache.historyGap || cache.historyPruned || cache.localLimit)
-                Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: ManagementText(
-                    cache.localLimit
-                        ? 'Local history window limit reached. Newest messages are retained.'
-                        : 'Some earlier history is unavailable or has been pruned.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
+              ),
               if (!_single) const Divider(height: 1),
               Expanded(
                 child: ManagementTranscriptView(
