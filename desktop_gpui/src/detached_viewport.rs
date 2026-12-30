@@ -54,6 +54,11 @@ impl DetachedViewportGate {
             .is_some_and(|(_, since)| now.saturating_duration_since(since) >= ACK_TIMEOUT)
     }
 
+    pub fn timeout_deadline(&self) -> Option<Instant> {
+        self.pending
+            .and_then(|(_, since)| since.checked_add(ACK_TIMEOUT))
+    }
+
     /// The old lease is retired when the stream disconnects. Keep the last
     /// attempted size to avoid request/reconnect loops on an older Host.
     pub fn stream_lost(&mut self) -> bool {
@@ -94,6 +99,10 @@ mod tests {
         let now = Instant::now();
         gate.observe(Some((80, 24)), now);
         gate.sent(7, (80, 24), now + DEBOUNCE);
+        assert_eq!(
+            gate.timeout_deadline(),
+            Some(now + DEBOUNCE + ACK_TIMEOUT),
+        );
         assert!(!gate.timed_out(now + DEBOUNCE + Duration::from_secs(4)));
         assert!(gate.timed_out(now + DEBOUNCE + ACK_TIMEOUT));
         assert!(gate.stream_lost());

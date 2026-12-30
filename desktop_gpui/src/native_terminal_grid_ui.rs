@@ -5,6 +5,7 @@ use alera_gpui_desktop::terminal::{
     estimate_terminal_viewport_with_appearance, TerminalGridAppearance, TerminalTabContextTarget, TerminalViewportProposal,
 };
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
+use crate::workbench_idle_timers::IdleWakeSignal;
 use std::{cell::{Cell, RefCell}, hash::{Hash as _, Hasher as _}, rc::Rc};
 use gpui::prelude::*;
 use gpui::{
@@ -135,13 +136,20 @@ fn estimate_terminal_viewport_with_top_inset(
 pub(super) fn probe(
     target: Option<TerminalTabContextTarget>,
     observed: ViewportObservations,
+    previous: Vec<TerminalViewportProposal>,
+    wake: std::sync::Arc<IdleWakeSignal>,
     cell_width: f32,
     row_height: f32,
     appearance: TerminalGridAppearance,
 ) -> impl IntoElement {
     viewport_probe(cell_width, row_height, appearance, move |size, _| {
         if let (Some(target), Some((cols, rows))) = (target, size) {
-            observed.borrow_mut().push(TerminalViewportProposal { target, cols, rows });
+            publish_viewport(
+                &observed,
+                &previous,
+                &wake,
+                TerminalViewportProposal { target, cols, rows },
+            );
         }
     })
 }
@@ -149,6 +157,8 @@ pub(super) fn probe(
 pub(super) fn probe_with_top_inset(
     target: Option<TerminalTabContextTarget>,
     observed: ViewportObservations,
+    previous: Vec<TerminalViewportProposal>,
+    wake: std::sync::Arc<IdleWakeSignal>,
     cell_width: f32,
     row_height: f32,
     appearance: TerminalGridAppearance,
@@ -161,10 +171,27 @@ pub(super) fn probe_with_top_inset(
         reserved_top,
         move |size, _| {
             if let (Some(target), Some((cols, rows))) = (target, size) {
-                observed.borrow_mut().push(TerminalViewportProposal { target, cols, rows });
+                publish_viewport(
+                    &observed,
+                    &previous,
+                    &wake,
+                    TerminalViewportProposal { target, cols, rows },
+                );
             }
         },
     )
+}
+
+fn publish_viewport(
+    observed: &ViewportObservations,
+    previous: &[TerminalViewportProposal],
+    wake: &IdleWakeSignal,
+    proposal: TerminalViewportProposal,
+) {
+    if !previous.iter().any(|current| current == &proposal) {
+        wake.raise();
+    }
+    observed.borrow_mut().push(proposal);
 }
 
 enum Draw {

@@ -165,6 +165,15 @@ impl DebouncedSignal {
         }
         false
     }
+
+    fn next_wake_delay(&self, now: Instant, quiet: Duration, max: Duration) -> Option<Duration> {
+        let (first, last) = (self.first?, self.last?);
+        Some(
+            quiet
+                .saturating_sub(now.saturating_duration_since(last))
+                .min(max.saturating_sub(now.saturating_duration_since(first))),
+        )
+    }
 }
 
 pub struct GitWatchService {
@@ -180,6 +189,14 @@ impl GitWatchService {
     /// `git_root` may be the workspace, a repository inside it, or the
     /// checkout around it.
     pub fn start(workspace: &Path, git_root: &Path) -> Result<Self, String> {
+        Self::start_with_wake(workspace, git_root, || {})
+    }
+
+    pub fn start_with_wake(
+        workspace: &Path,
+        git_root: &Path,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, String> {
         let root = dunce::canonicalize(workspace).map_err(|e| e.to_string())?;
         if !root.is_dir() {
             return Err("Workspace is not a directory".into());
@@ -205,6 +222,7 @@ impl GitWatchService {
         let event_root = root.clone();
         let event_gitdir = gitdir.clone();
         let event_common = common.clone();
+        let wake = std::sync::Arc::new(wake);
         let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
             let changes = classify_event(
                 result.as_ref().ok(),
@@ -223,6 +241,9 @@ impl GitWatchService {
             }
             if changes.contents {
                 let _ = contents_tx.try_send(());
+            }
+            if changes.status || changes.graph || changes.files || changes.contents {
+                wake();
             }
         })
         .map_err(|e| format!("Workspace filesystem watcher unavailable: {e}"))?;
@@ -268,11 +289,45 @@ impl GitWatchService {
             contents: self.contents.poll(now, FILE_QUIET_PERIOD, FILE_MAX_DELAY),
         }
     }
+
+    pub fn next_wake_delay(&self, now: Instant) -> Option<Duration> {
+        [
+            self.status.next_wake_delay(now, QUIET_PERIOD, MAX_DELAY),
+            self.graph.next_wake_delay(now, QUIET_PERIOD, MAX_DELAY),
+            self.files
+                .next_wake_delay(now, FILE_QUIET_PERIOD, FILE_MAX_DELAY),
+            self.contents
+                .next_wake_delay(now, FILE_QUIET_PERIOD, FILE_MAX_DELAY),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debounce_deadline_uses_quiet_period_then_caps_continuous_events() {
+        let (tx, mut signal) = DebouncedSignal::channel();
+        let start = Instant::now();
+        tx.try_send(()).unwrap();
+        assert!(!signal.poll(start, Duration::from_millis(250), Duration::from_millis(700)));
+        assert_eq!(
+            signal.next_wake_delay(start, Duration::from_millis(250), Duration::from_millis(700)),
+            Some(Duration::from_millis(250)),
+        );
+        let later = start + Duration::from_millis(600);
+        tx.try_send(()).unwrap();
+        assert!(!signal.poll(later, Duration::from_millis(250), Duration::from_millis(700)));
+        assert_eq!(
+            signal.next_wake_delay(later, Duration::from_millis(250), Duration::from_millis(700)),
+            Some(Duration::from_millis(100)),
+        );
+    }
+
     #[test]
     fn separates_content_edits_from_structure_and_git_metadata() {
         use notify::event::{CreateKind, DataChange, RenameMode};

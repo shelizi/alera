@@ -46,6 +46,12 @@ impl Workbench {
         self.terminals.index_for_context(&entry.placement.target)
     }
 
+    pub(super) fn detached_viewport_resize_deadline(&self) -> Option<Instant> {
+        self.detached_host_window
+            .as_ref()
+            .and_then(|entry| entry.viewport.timeout_deadline())
+    }
+
     pub(super) fn can_detach_host_tab(&self, id: &WorkbenchTabIdentity, cx: &App) -> bool {
         let WorkbenchTabIdentity::Host(target) = id else {
             return false;
@@ -389,6 +395,7 @@ impl Workbench {
         }
         if let Some(entry) = self.detached_host_window.as_mut() {
             if entry.viewport.observe(dims, Instant::now()) {
+                self.terminal_resize_signal.raise();
                 entry.viewport_status = None;
                 cx.notify();
             }
@@ -467,6 +474,7 @@ impl Workbench {
         {
             return false;
         }
+        self.terminal_resize_signal.raise();
         let target = entry.placement.target.clone();
         if !entry
             .placement
