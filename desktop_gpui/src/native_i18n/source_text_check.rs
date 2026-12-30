@@ -484,7 +484,7 @@ fn a_new_text_without_translation_is_reported() {
     .is_empty());
     assert_eq!(
         found(r#"fn a() { row.child("A visible label"); }"#),
-        ["is drawn without tr"]
+        [missing]
     );
     assert_eq!(
         found(r#"fn a() { Button::new("x").label(format!("Saved {a} of {}", b)); }"#),
