@@ -221,6 +221,12 @@ impl ServerActor {
                 .is_none_or(|p| p.agent_type == agent && p.state.accepts_injection())
     }
 
+    /// The Agent of this work was not given its task yet.
+    pub(super) fn waits_for_peer_task(&self, assignment: &str) -> bool {
+        let starts = &self.agent_identity_probe.peer_starts;
+        starts.values().any(|start| start.assignment == assignment)
+    }
+
     pub(super) async fn cancel_peer_start(&mut self, assignment: &str) {
         let key = self
             .agent_identity_probe

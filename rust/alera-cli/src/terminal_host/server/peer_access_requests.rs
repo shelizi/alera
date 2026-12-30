@@ -350,7 +350,11 @@ impl ServerActor {
         Ok(())
     }
 
-    async fn handle_peer_access(&mut self, request: &str, payload: &Value) -> HostResult<Value> {
+    pub(super) async fn handle_peer_access(
+        &mut self,
+        request: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
         let store = self.runtime_store.clone();
         // The name of the computer it is about, for the record.
         let mut about = (String::new(), String::new());
@@ -447,10 +451,21 @@ impl ServerActor {
         self.follow_peer_access().await;
         self.peer_access_changed();
         let active_result = if let Some((account_filter, runtime_filter, action)) = active_scope {
-            match store
+            let mut found = store
                 .active_peer_work(account_filter.as_deref(), runtime_filter.as_deref())
-                .await
-            {
+                .await;
+            // An Agent that has no task yet must not get it while the user is
+            // still asked. Only `keep` lets it go on.
+            if let (Ok(active), None) = (&mut found, &action) {
+                let waiting: Vec<String> = active
+                    .iter()
+                    .filter(|item| self.waits_for_peer_task(&item.assignment_id))
+                    .map(|item| item.assignment_id.clone())
+                    .collect();
+                let (stopped, _) = self.stop_peer_work_ids(&waiting, &about.0, &about.1).await;
+                active.retain(|item| !stopped.contains(&item.assignment_id));
+            }
+            match found {
                 Err(error) => {
                     tracing::warn!(%error, "failed to list active peer work after closing access");
                     access

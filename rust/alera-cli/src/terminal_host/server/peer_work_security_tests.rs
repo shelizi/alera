@@ -459,3 +459,40 @@ async fn peer_dispatch_approved_source_can_stop_after_scope_leaves() {
     );
     drain(actor).await;
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn closing_access_stops_a_task_the_agent_does_not_have_yet() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    for (choice, state) in [(None, "stopped"), (Some("keep"), "preparing")] {
+        let mut fixture = Fixture::new(true).await;
+        let actor = &mut fixture.actor;
+        allow(actor, "key").await;
+        let id = uuid::Uuid::new_v4().to_string();
+        actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", body(&id, "hello"))
+            .await
+            .unwrap();
+        let store = actor.runtime_store.clone();
+        let owner = json!(["account", "source", "key"]).to_string();
+        let (assignment, _) = store.peer_command(&owner, &id).await.unwrap().unwrap();
+        assert!(actor.waits_for_peer_task(&assignment));
+
+        let settings = store.peer_access_settings().await.unwrap();
+        let mut off = settings.clone();
+        off.enabled = false;
+        let mut request = json!({"expected":settings,"settings":off});
+        if let Some(choice) = choice {
+            request["activeWork"] = json!(choice);
+        }
+        let status = actor
+            .handle_peer_access("peerAccess.update", &request)
+            .await
+            .unwrap();
+        assert_eq!(status["activeWorkAction"], json!(choice));
+        assert_eq!(actor.waits_for_peer_task(&assignment), choice.is_some());
+        let item = store.bot_assignment(&assignment).await.unwrap().unwrap();
+        assert_eq!(json!(item.state), state);
+        drain(actor).await;
+    }
+}
