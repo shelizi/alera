@@ -7,6 +7,7 @@ const NOT_STOPPED: &str = "The answer could not be stopped. Try again.";
 const NOTHING_STOPPED: &str = "Nothing was stopped, because it works on something else.";
 const NOT_CLOSED: &str = "The Agent could not be closed. Open its Terminal to check it.";
 const NOT_REOPENED: &str = "The Agent could not be opened again. Its worktree may be in use.";
+pub(super) const REMOTE_CHECK_FAILED: &str = "The other computer could not be asked. Try again.";
 
 /// What the user has to know before an Agent is closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +90,20 @@ impl NativeManagementPanel {
         }
         if let Some(item) = &one.item {
             let (id, name) = (item.id.clone(), item.profile_name.clone());
+            if item.remote.as_ref().is_some_and(|remote| remote.can_check) {
+                let id = id.clone();
+                buttons.push(button("Check Again").on_click(cx.listener(
+                    move |panel, _, _, cx| {
+                        panel.change_room(
+                            "checkRemoteWork",
+                            json!({"assignmentId":id}),
+                            REMOTE_CHECK_FAILED,
+                            |_, _, _| {},
+                            cx,
+                        );
+                    },
+                )));
+            }
             // A Bot has no Terminal to close, so its work can be stopped here.
             if item.worker_bot_id.is_some() && item.state.is_active() {
                 let work = json!({"assignmentId":id});

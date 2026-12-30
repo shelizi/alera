@@ -33,6 +33,9 @@ pub struct RemoteWork {
     pub project_name: String,
     pub title: String,
     pub contact: Option<String>,
+    pub arrived: bool,
+    pub checking: bool,
+    pub can_check: bool,
     pub stopping: bool,
     pub stop_problem: Option<String>,
 }
@@ -45,6 +48,9 @@ impl RemoteWork {
             project_name: text(value, "projectName").unwrap_or_default(),
             title: text(value, "title").unwrap_or_default(),
             contact: text(value, "contact"),
+            arrived: value["arrived"] != false,
+            checking: value["checking"] == true,
+            can_check: value["canCheck"] == true,
             stopping: value["stopping"] == true,
             stop_problem: text(value, "stopProblem"),
         })
@@ -235,12 +241,17 @@ mod tests {
         assert_eq!(host.project("app").unwrap().worktrees[0].id, "main");
         assert_eq!(host.profiles[0].agent_type, "codex");
         assert!(RemoteWork::read(&json!({"runtimeId":"studio"})).is_none());
+        let older = RemoteWork::read(&json!({"runtimeId":"studio","hostName":"Studio"}))
+            .unwrap();
+        assert!(older.arrived && !older.checking && !older.can_check);
         let work = RemoteWork::read(&json!({
             "runtimeId":"studio","hostName":"Studio","contact":"offline",
+            "arrived":false,"checking":true,"canCheck":true,
             "stopping":true,"stopProblem":"Not stopped"
         }))
         .unwrap();
         assert_eq!(work.contact.as_deref(), Some("offline"));
+        assert!(!work.arrived && work.checking && work.can_check);
         assert!(work.stopping);
     }
 }

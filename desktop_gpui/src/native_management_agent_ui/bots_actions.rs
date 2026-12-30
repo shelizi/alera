@@ -268,6 +268,7 @@ impl NativeManagementPanel {
                     Err(error) => {
                         view.bots.profiles.clear();
                         view.bots.schedules.clear();
+                        view.bots.changes_announced = false;
                         // Only a Host that answers everything else is older.
                         let older =
                             chats.is_ok() && error.kind() != std::io::ErrorKind::InvalidData;
@@ -304,18 +305,9 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) {
         let active = self.bots.ready && self.bots.profiles.iter().any(|bot| !bot.archived);
-        let interval = if active {
-            PRESENCE_INTERVAL
-        } else {
-            QUIET_INTERVAL
-        };
         if self.bots.busy
             || self.bots.presence_polling
             || !self.current_bots_owner()
-            || self
-                .bots
-                .last_presence
-                .is_some_and(|at| at.elapsed() < interval)
         {
             return;
         }
@@ -327,6 +319,24 @@ impl NativeManagementPanel {
         else {
             return;
         };
+        let notice = relay.changes().bots();
+        if notice != self.bots.notice_seen {
+            self.bots.last_presence = None;
+        }
+        let interval = if self.bots.changes_announced && relay.changes().hearing() {
+            crate::management_session_changes::BACKUP_INTERVAL
+        } else if active {
+            PRESENCE_INTERVAL
+        } else {
+            QUIET_INTERVAL
+        };
+        if self
+            .bots
+            .last_presence
+            .is_some_and(|at| at.elapsed() < interval)
+        {
+            return;
+        }
         self.bots.presence_polling = true;
         let jobs = self.bots.jobs;
         let query = relay.clone();
@@ -353,12 +363,14 @@ impl NativeManagementPanel {
                 .await;
             let _ = owner.update(cx, |view, cx| {
                 view.bots.presence_polling = false;
-                view.bots.last_presence = Some(Instant::now());
+                view.bots.notice_seen = notice;
+                view.bots.last_presence = (relay.changes().bots() == notice).then(Instant::now);
                 // An edit that started meanwhile knows better than this answer.
                 if view.bots.jobs != jobs || !view.same_bots_host(&relay) {
                     return;
                 }
                 let Ok(document) = document else {
+                    view.bots.changes_announced = false;
                     return;
                 };
                 let mut changed = !view.bots.ready
@@ -556,6 +568,7 @@ impl NativeManagementPanel {
             .filter(|chat| !chats(&document.bots).any(|kept| kept == *chat))
             .cloned()
             .collect();
+        self.bots.changes_announced = document.changes_announced;
         self.bots.profiles = document.bots;
         self.bots.lead = document.lead_bot_id;
         self.bots.schedules = document.schedules;

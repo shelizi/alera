@@ -456,16 +456,18 @@ fn management_rooms_start_remote_work_with_the_same_message_id_on_retry() {
 fn management_rooms_read_remote_peers_and_scoped_project_ids() {
     let state = RoomState::read(&json!({"room":{
         "workers":[],
+        "changesAnnounced":true,
         "peers":[{"runtimeId":"studio","name":"Studio"}],
         "remoteProjects":[{"projectId":"peer:studio:app","runtimeId":"studio",
             "hostName":"Studio","name":"Website"}]
     }})).unwrap();
+    assert!(state.changes_announced);
     assert_eq!(state.peers.len(), 1);
     assert_eq!(state.peers[0].runtime_id, "studio");
     assert_eq!(state.remote_rooms[0].project_id, "peer:studio:app");
     assert_eq!(state.remote_rooms[0].host_name, "Studio");
     let older = RoomState::read(&json!({"room":{"workers":[]}})).unwrap();
-    assert!(older.peers.is_empty() && older.remote_rooms.is_empty());
+    assert!(!older.changes_announced && older.peers.is_empty() && older.remote_rooms.is_empty());
 }
 
 #[test]

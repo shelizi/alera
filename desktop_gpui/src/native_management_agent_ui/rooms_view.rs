@@ -440,6 +440,23 @@ impl NativeManagementPanel {
         let tab = self
             .worker_link(message)
             .filter(|_| peeked || worker.is_some() || own || message.terminal.is_some());
+        if let Some(id) = worker
+            .or(told)
+            .filter(|item| item.remote.as_ref().is_some_and(|remote| remote.can_check))
+            .map(|item| item.id.clone())
+        {
+            buttons.push(button("Check Again").on_click(cx.listener(
+                move |panel, _, _, cx| {
+                    panel.change_room(
+                        "checkRemoteWork",
+                        json!({"assignmentId":id}),
+                        rooms_work::REMOTE_CHECK_FAILED,
+                        |_, _, _| {},
+                        cx,
+                    );
+                },
+            )));
+        }
         let remote = worker
             .or(told)
             .filter(|item| {

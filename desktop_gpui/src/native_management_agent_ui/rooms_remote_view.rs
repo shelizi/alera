@@ -268,13 +268,28 @@ impl NativeManagementPanel {
     pub(super) fn remote_status_note(&self, item: &Assignment) -> Option<String> {
         let remote = item.remote.as_ref()?;
         let mut lines = Vec::new();
+        let maybe_lost = item.state == AssignmentState::Uncertain && !remote.arrived;
+        if maybe_lost {
+            lines.push(self.t("It is not known whether it arrived."));
+        }
         if let Some(problem) = &remote.contact {
-            if let Some(time) =
-                alera_gpui_desktop::management_bot_schedules::local_time(item.updated_at.as_deref())
-            {
-                lines.push(self.tf("This is how it stood at {time}.", &[("time", &time)]));
+            if remote.arrived {
+                if let Some(time) = alera_gpui_desktop::management_bot_schedules::local_time(
+                    item.updated_at.as_deref(),
+                ) {
+                    lines.push(self.tf("This is how it stood at {time}.", &[("time", &time)]));
+                }
             }
             lines.push(self.t(problem));
+        }
+        if maybe_lost && (remote.can_check || remote.checking || remote.contact.is_none()) {
+            lines.push(self.tf(
+                "Alera keeps asking. It can be sent again once {name} says that it never got it.",
+                &[("name", &remote.host_name)],
+            ));
+        }
+        if remote.checking && remote.arrived {
+            lines.push(self.t("Asking the Other Computer…"));
         }
         if item.state == AssignmentState::Unknown {
             lines.push(self.t("This Alera does not know this state. Update it to see more."));

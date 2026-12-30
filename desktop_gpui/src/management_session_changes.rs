@@ -20,6 +20,8 @@ struct Journal {
     link: u64,
     heard: bool,
     count: u64,
+    bots: u64,
+    rooms: u64,
     /// Up to here any conversation may have changed.
     everything: u64,
     sessions: HashMap<String, u64>,
@@ -29,7 +31,20 @@ impl Journal {
     fn note_everything(&mut self) {
         self.count += 1;
         self.everything = self.count;
+        self.bots = self.count;
+        self.rooms = self.count;
         self.sessions.clear();
+    }
+
+    fn note_bots_and_rooms(&mut self) {
+        self.count += 1;
+        self.bots = self.count;
+        self.rooms = self.count;
+    }
+
+    fn note_rooms(&mut self) {
+        self.count += 1;
+        self.rooms = self.count;
     }
 
     fn note_session(&mut self, id: &str) {
@@ -39,6 +54,7 @@ impl Journal {
         }
         self.count += 1;
         self.sessions.insert(id.to_owned(), self.count);
+        self.bots = self.count;
     }
 }
 
@@ -96,6 +112,8 @@ impl SessionChanges {
                     _ => journal.note_everything(),
                 }
             }
+            Some("managementBotsChanged") => journal.note_bots_and_rooms(),
+            Some("roomsChanged") => journal.note_rooms(),
             _ => {}
         }
     }
@@ -103,6 +121,21 @@ impl SessionChanges {
     /// Take this before asking the Host. What it tells meanwhile stays new.
     pub fn count(&self) -> u64 {
         self.journal().count
+    }
+
+    /// The latest change to the Bot list or one of its conversations.
+    pub fn bots(&self) -> u64 {
+        self.journal().bots
+    }
+
+    /// The latest change to the group chat.
+    pub fn rooms(&self) -> u64 {
+        self.journal().rooms
+    }
+
+    /// Whether this relay has promised that Host changes arrive as events.
+    pub fn hearing(&self) -> bool {
+        self.journal().heard
     }
 
     pub fn news(&self, selected: Option<&str>, chat_seen: u64, list_seen: u64) -> ChangeNews {
@@ -253,10 +286,25 @@ mod tests {
         );
         let news = changes.news(None, 0, 0);
         assert!(!news.heard);
+        assert_eq!((changes.bots(), changes.rooms()), (0, 0));
         assert_eq!(
             chat_look(true, news, Duration::ZERO, Duration::ZERO),
             ChatLook::Usual
         );
+    }
+
+    #[test]
+    fn bot_and_room_notices_advance_their_refresh_marks() {
+        let changes = SessionChanges::default();
+        let link = changes.open_link();
+        changes.note(link, &connected());
+        let (bots, rooms) = (changes.bots(), changes.rooms());
+        changes.note(link, &json!({"event":"managementBotsChanged","payload":{"revision":2}}));
+        assert!(changes.bots() > bots && changes.rooms() > rooms);
+        let (bots, rooms) = (changes.bots(), changes.rooms());
+        changes.note(link, &json!({"event":"roomsChanged","payload":{"projectId":"p"}}));
+        assert_eq!(changes.bots(), bots);
+        assert!(changes.rooms() > rooms);
     }
 
     #[test]

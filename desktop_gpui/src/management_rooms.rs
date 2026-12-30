@@ -76,6 +76,7 @@ pub struct RoomState {
     pub lead_bot: Option<String>,
     pub unread: u64,
     pub read_sequence: i64,
+    pub changes_announced: bool,
     pub workers: Vec<Assignment>,
     /// Other computers available for cross-Host dispatch. Empty on older Hosts.
     pub peers: Vec<RemotePeer>,
@@ -151,6 +152,7 @@ impl RoomState {
             lead_bot: known(room, "leadBotId"),
             unread: room["unread"].as_u64().unwrap_or(0),
             read_sequence: room["readSequence"].as_i64().unwrap_or(0),
+            changes_announced: room["changesAnnounced"] == true,
             workers: work.iter().filter_map(Assignment::read).collect(),
             peers: room["peers"]
                 .as_array()
