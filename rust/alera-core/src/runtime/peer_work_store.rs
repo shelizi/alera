@@ -1,6 +1,34 @@
-use super::RuntimeStore;
+use super::{
+    bot_assignment_models::BotAssignmentState,
+    room_question_store::{keep, written_text, RoomOption, RoomQuestion},
+    room_store::prune,
+    store::format_timestamp,
+    RuntimeStore,
+};
 use anyhow::{ensure, Result};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivePeerWork {
+    pub assignment_id: String,
+    pub command_id: String,
+    pub runtime_id: String,
+    pub project_id: String,
+    pub workspace_id: String,
+    pub title: String,
+    pub state: BotAssignmentState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerStopQuestion {
+    pub assignment_ids: Vec<String>,
+    pub runtime_id: String,
+    pub source_name: String,
+}
 
 impl RuntimeStore {
     pub(super) async fn migrate_peer_work(&self) -> Result<()> {
@@ -18,6 +46,11 @@ impl RuntimeStore {
             "CREATE TABLE IF NOT EXISTS remoteReports(
                 target TEXT NOT NULL, command TEXT NOT NULL, seq INTEGER NOT NULL,
                 event TEXT NOT NULL, PRIMARY KEY(target,command,seq))",
+            "CREATE TABLE IF NOT EXISTS roomPeerStopQuestions(
+                messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
+                assignmentIds TEXT NOT NULL,
+                runtimeId TEXT NOT NULL,
+                sourceName TEXT NOT NULL)",
             "CREATE TRIGGER IF NOT EXISTS peerStart AFTER INSERT ON botAssignments
              WHEN EXISTS(SELECT 1 FROM peerCommands WHERE assignment=new.id)
              BEGIN
@@ -98,6 +131,142 @@ impl RuntimeStore {
         Ok(sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('preparing','running','needsInput','uncertain')),count(*) FILTER(WHERE day=date('now')) FROM peerCommands LEFT JOIN botAssignments ON assignment=id WHERE source=?")
             .bind(source)
             .fetch_one(self.pool()).await?)
+    }
+    /// Active tasks dispatched by one source runtime, or all sources when None.
+    /// Pass `account: None` when closing access while signed out.
+    pub async fn active_peer_work(
+        &self,
+        account: Option<&str>,
+        runtime_id: Option<&str>,
+    ) -> Result<Vec<ActivePeerWork>> {
+        let rows: Vec<(String, String, String, String, String, String, String)> = sqlx::query_as(
+            "SELECT c.source, c.command, a.id, a.projectId, a.workspaceId, a.title, a.state
+             FROM peerCommands c
+             JOIN botAssignments a ON a.id = c.assignment
+             WHERE a.state IN ('preparing','running','needsInput','uncertain')
+             ORDER BY a.createdAt, a.id",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        let mut items = Vec::new();
+        for (source, command_id, assignment_id, project_id, workspace_id, title, raw_state) in rows
+        {
+            let Ok((saved_account, saved_runtime, _)) =
+                serde_json::from_str::<(String, String, String)>(&source)
+            else {
+                continue;
+            };
+            if account.is_some_and(|expected| saved_account != expected)
+                || runtime_id.is_some_and(|id| saved_runtime != id)
+            {
+                continue;
+            }
+            let state: BotAssignmentState = serde_json::from_value(json!(raw_state))?;
+            items.push(ActivePeerWork {
+                assignment_id,
+                command_id,
+                runtime_id: saved_runtime,
+                project_id,
+                workspace_id,
+                title,
+                state,
+            });
+        }
+        Ok(items)
+    }
+
+    /// Posts one Host-owned Stop/Keep question in the group chat for revoked
+    /// source work or turning off peer access. Works even without a lead Bot.
+    pub async fn ask_to_stop_peer_work(
+        &self,
+        assignment_ids: &[String],
+        runtime_id: &str,
+        source_name: &str,
+        now: chrono::DateTime<Utc>,
+    ) -> Result<(String, bool)> {
+        let mut ids = assignment_ids.to_vec();
+        ids.sort();
+        ids.dedup();
+        let ids_json = serde_json::to_string(&ids)?;
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let open: Option<String> = sqlx::query_scalar(
+            "SELECT p.messageId FROM roomPeerStopQuestions p
+             JOIN roomQuestions q ON q.messageId = p.messageId
+             WHERE q.closedAt IS NULL AND p.runtimeId=? AND p.assignmentIds=?
+             LIMIT 1",
+        )
+        .bind(runtime_id)
+        .bind(&ids_json)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(open) = open {
+            return Ok((open, false));
+        }
+        let count = ids.len();
+        let text = if runtime_id.is_empty() {
+            if count == 1 {
+                "Work from other computers was turned off while 1 dispatched task is still running. Stop it or keep it running?".to_owned()
+            } else {
+                format!("Work from other computers was turned off while {count} dispatched tasks are still running. Stop them or keep them running?")
+            }
+        } else if count == 1 {
+            format!("{source_name} was revoked while 1 dispatched task is still running. Stop it or keep it running?")
+        } else {
+            format!("{source_name} was revoked while {count} dispatched tasks are still running. Stop them or keep them running?")
+        };
+        let item = RoomQuestion {
+            question: text,
+            multiple: false,
+            options: vec![
+                RoomOption {
+                    label: "Stop".into(),
+                    description: if runtime_id.is_empty() {
+                        "Stops the active tasks dispatched by other computers.".into()
+                    } else {
+                        "Stops the active tasks dispatched by this computer.".into()
+                    },
+                },
+                RoomOption {
+                    label: "Keep".into(),
+                    description: "Access stays off, and these tasks keep running.".into(),
+                },
+            ],
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO roomMessages(id,author,authorId,authorName,text,createdAt) VALUES(?,'bot','','Alera',?,?)")
+            .bind(&id)
+            .bind(written_text(std::slice::from_ref(&item), None))
+            .bind(format_timestamp(now))
+            .execute(&mut *tx)
+            .await?;
+        keep(&mut tx, &id, None, std::slice::from_ref(&item), None).await?;
+        sqlx::query("INSERT INTO roomPeerStopQuestions(messageId,assignmentIds,runtimeId,sourceName) VALUES(?,?,?,?)")
+            .bind(&id)
+            .bind(&ids_json)
+            .bind(runtime_id)
+            .bind(source_name)
+            .execute(&mut *tx)
+            .await?;
+        prune(&mut tx, None).await?;
+        tx.commit().await?;
+        Ok((id, true))
+    }
+
+    pub async fn peer_stop_question(&self, question: &str) -> Result<Option<PeerStopQuestion>> {
+        let row: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT assignmentIds, runtimeId, sourceName FROM roomPeerStopQuestions WHERE messageId=?",
+        )
+        .bind(question)
+        .fetch_optional(self.pool())
+        .await?;
+        row.map(|(assignment_ids, runtime_id, source_name)| {
+            Ok(PeerStopQuestion {
+                assignment_ids: serde_json::from_str(&assignment_ids)?,
+                runtime_id,
+                source_name,
+            })
+        })
+        .transpose()
     }
     pub async fn peer_events(&self, assignment: &str, after: i64) -> Result<Value> {
         let rows: Vec<(i64, String, Option<String>, bool, String, bool)> = sqlx::query_as(

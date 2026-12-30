@@ -38,12 +38,22 @@ pub struct OutgoingQuestion {
     expires_at: DateTime<Utc>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum ActiveWorkAction {
+    Stop,
+    Keep,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Update {
     /// What the user saw before the change.
     expected: PeerAccessSettings,
     settings: PeerAccessSettings,
+    /// Optional explicit decision for running peer tasks when closing access.
+    #[serde(default)]
+    active_work: Option<ActiveWorkAction>,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +76,14 @@ struct Limit {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Which {
     runtime_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Revoke {
+    runtime_id: String,
+    #[serde(default)]
+    active_work: Option<ActiveWorkAction>,
 }
 
 pub(super) fn stored(error: anyhow::Error) -> HostError {
@@ -321,6 +339,8 @@ impl ServerActor {
         let store = self.runtime_store.clone();
         // The name of the computer it is about, for the record.
         let mut about = (String::new(), String::new());
+        let mut active_scope: Option<(Option<String>, Option<String>, Option<ActiveWorkAction>)> =
+            None;
         match request {
             "peerAccess.status" => return self.peer_access_status().await,
             "peerAccess.audit" => {
@@ -329,12 +349,15 @@ impl ServerActor {
             }
             "peerAccess.update" => {
                 let update: Update = parse_payload(payload)?;
-                if store.peer_access_settings().await.map_err(stored)? != update.expected {
+                let current = store.peer_access_settings().await.map_err(stored)?;
+                if current != update.expected {
                     return Err(refused(
                         "peer_settings_changed",
                         "The settings changed in the meantime. Check them again.",
                     ));
                 }
+                let closing = (current.enabled && !update.settings.enabled)
+                    || (current.is_open() && !update.settings.is_open());
                 // Turning it off always works, whatever became of a project.
                 if update.settings.enabled {
                     self.check_peer_settings(&update.settings).await?;
@@ -343,6 +366,11 @@ impl ServerActor {
                 }
                 let saved = store.set_peer_access_settings(&update.settings).await;
                 saved.map_err(stored)?;
+                if closing {
+                    // Check every account when closing the switch so signed-out
+                    // Hosts still find running tasks dispatched earlier.
+                    active_scope = Some((None, None, update.active_work));
+                }
             }
             "peerAccess.answer" => {
                 let reply: Reply = parse_payload(payload)?;
@@ -371,7 +399,7 @@ impl ServerActor {
                 saved.await.map_err(stored)?;
             }
             "peerAccess.revoke" | "peerAccess.forgetSource" => {
-                let which: Which = parse_payload(payload)?;
+                let which: Revoke = parse_payload(payload)?;
                 let account = self.peer_account().await?;
                 about = self.peer_source_name(&account, &which.runtime_id).await?;
                 if request == "peerAccess.revoke" {
@@ -380,6 +408,7 @@ impl ServerActor {
                     store.forget_peer_source(&account, &which.runtime_id).await
                 }
                 .map_err(stored)?;
+                active_scope = Some((Some(account), Some(which.runtime_id), which.active_work));
             }
             _ => return Err(HostError::state("Unknown request about other computers.")),
         }
@@ -391,16 +420,151 @@ impl ServerActor {
         };
         access
             .audit(PeerAuditEntry {
-                runtime_id: about.0,
-                name: about.1,
+                runtime_id: about.0.clone(),
+                name: about.1.clone(),
                 action: request.to_owned(),
                 outcome: outcome.into(),
                 ..Default::default()
             })
             .await;
+        // Cut connections and notify apps before querying or stopping work so
+        // revocation still takes effect even if active-work handling is slow or fails.
         self.follow_peer_access().await;
         self.peer_access_changed();
-        self.peer_access_status().await
+        let active_result = if let Some((account_filter, runtime_filter, action)) = active_scope {
+            match store
+                .active_peer_work(account_filter.as_deref(), runtime_filter.as_deref())
+                .await
+            {
+                Err(error) => {
+                    tracing::warn!(%error, "failed to list active peer work after closing access");
+                    access
+                        .audit(PeerAuditEntry {
+                            runtime_id: about.0.clone(),
+                            name: about.1.clone(),
+                            action: "peerAccess.activeWork".into(),
+                            outcome: "failed".into(),
+                            reason: Some("active_work_lookup_failed".into()),
+                            ..Default::default()
+                        })
+                        .await;
+                    Some(json!({"activeWork": [], "activeWorkAction": "failed"}))
+                }
+                Ok(active) if active.is_empty() => {
+                    Some(json!({"activeWork": active, "activeWorkAction": null}))
+                }
+                Ok(active) => match action {
+                    Some(ActiveWorkAction::Stop) => {
+                        let ids: Vec<String> =
+                            active.iter().map(|item| item.assignment_id.clone()).collect();
+                        let (stopped, had_failure) =
+                            self.stop_peer_work_ids(&ids, &about.0, &about.1).await;
+                        let outcome = if had_failure { "failed" } else { "stop" };
+                        Some(json!({
+                            "activeWork": active,
+                            "activeWorkAction": outcome,
+                            "stoppedAssignmentIds": stopped,
+                        }))
+                    }
+                    Some(ActiveWorkAction::Keep) => Some(json!({
+                        "activeWork": active,
+                        "activeWorkAction": "keep",
+                    })),
+                    None => {
+                        let ids: Vec<String> =
+                            active.iter().map(|item| item.assignment_id.clone()).collect();
+                        match store
+                            .ask_to_stop_peer_work(&ids, &about.0, &about.1, Utc::now())
+                            .await
+                        {
+                            Ok((question_id, is_new)) => {
+                                if is_new {
+                                    self.announce_question(&question_id).await;
+                                }
+                                self.notice_room(None);
+                                Some(json!({
+                                    "activeWork": active,
+                                    "activeWorkAction": "asked",
+                                    "activeWorkQuestionId": question_id,
+                                }))
+                            }
+                            Err(error) => {
+                                tracing::warn!(%error, "failed to ask whether to stop active peer work");
+                                access
+                                    .audit(PeerAuditEntry {
+                                        runtime_id: about.0.clone(),
+                                        name: about.1.clone(),
+                                        action: "peerAccess.activeWork".into(),
+                                        outcome: "failed".into(),
+                                        reason: Some("active_work_question_failed".into()),
+                                        ..Default::default()
+                                    })
+                                    .await;
+                                Some(json!({"activeWork": active, "activeWorkAction": "failed"}))
+                            }
+                        }
+                    }
+                },
+            }
+        } else {
+            None
+        };
+        let mut status = self.peer_access_status().await?;
+        if let (Some(extra), Some(target)) = (active_result, status.as_object_mut()) {
+            if let Some(map) = extra.as_object() {
+                for (key, value) in map {
+                    target.insert(key.clone(), value.clone());
+                }
+            }
+        }
+        Ok(status)
+    }
+
+    pub(super) async fn stop_peer_work_ids(
+        &mut self,
+        assignment_ids: &[String],
+        runtime_id: &str,
+        source_name: &str,
+    ) -> (Vec<String>, bool) {
+        let mut stopped = Vec::new();
+        let mut had_failure = false;
+        let access = self.account_push.peer_access.clone();
+        for assignment_id in assignment_ids {
+            match self.stop_worker(assignment_id).await {
+                Ok(_) => {
+                    stopped.push(assignment_id.clone());
+                    access
+                        .audit(PeerAuditEntry {
+                            runtime_id: runtime_id.to_owned(),
+                            name: source_name.to_owned(),
+                            action: "peerAccess.stopWork".into(),
+                            work_id: Some(assignment_id.clone()),
+                            outcome: "ok".into(),
+                            reason: None,
+                        })
+                        .await;
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    if message.contains("not active any more") {
+                        continue;
+                    }
+                    had_failure = true;
+                    tracing::warn!(%error, assignment_id, "failed to stop revoked peer work");
+                    access
+                        .audit(PeerAuditEntry {
+                            runtime_id: runtime_id.to_owned(),
+                            name: source_name.to_owned(),
+                            action: "peerAccess.stopWork".into(),
+                            work_id: Some(assignment_id.clone()),
+                            outcome: "failed".into(),
+                            reason: error.error_code().map(str::to_owned),
+                        })
+                        .await;
+                }
+            }
+        }
+        (stopped, had_failure)
     }
 
     async fn peer_source_name(&self, account: &str, id: &str) -> HostResult<(String, String)> {
@@ -524,8 +688,26 @@ impl ServerActor {
             }
             "peerHosts.forget" => {
                 let which: Which = parse_payload(payload)?;
+                let known_name = store
+                    .peer_targets(&account)
+                    .await
+                    .map_err(stored)?
+                    .into_iter()
+                    .find(|t| t.runtime_id == which.runtime_id)
+                    .map(|t| t.name)
+                    .unwrap_or_default();
                 let gone = store.forget_peer_target(&account, &which.runtime_id).await;
                 gone.map_err(stored)?;
+                self.account_push
+                    .peer_access
+                    .audit(PeerAuditEntry {
+                        runtime_id: which.runtime_id,
+                        name: known_name,
+                        action: "peerHosts.forget".into(),
+                        outcome: "ok".into(),
+                        ..Default::default()
+                    })
+                    .await;
                 self.client_write(client_id, ok_response(request_id, json!({})));
                 self.peer_access_changed();
                 Ok(())
@@ -600,7 +782,9 @@ mod confirm_audit_tests {
         }
     }
 
-    async fn actor() -> (
+    async fn actor_with_account(
+        signed_in: bool,
+    ) -> (
         tempfile::TempDir,
         super::super::ServerActor,
         tokio::sync::mpsc::UnboundedReceiver<crate::terminal_host::client::ClientFrame>,
@@ -620,15 +804,25 @@ mod confirm_audit_tests {
         let clients = HashMap::from([(1, ClientState::local(client, true))]);
         let actor = test_actor(&dir, clients, HashMap::new()).await;
         assert!(actor.account_push.private_cloud_enabled);
-        actor
-            .account_push
-            .service
-            .install_isolated_account("account")
-            .await
-            .unwrap();
+        if signed_in {
+            actor
+                .account_push
+                .service
+                .install_isolated_account("account")
+                .await
+                .unwrap();
+        }
         drop(_isolated);
         drop(_cloud);
         (dir, actor, output)
+    }
+
+    async fn actor() -> (
+        tempfile::TempDir,
+        super::super::ServerActor,
+        tokio::sync::mpsc::UnboundedReceiver<crate::terminal_host::client::ClientFrame>,
+    ) {
+        actor_with_account(true).await
     }
 
     #[tokio::test]
@@ -690,5 +884,204 @@ mod confirm_audit_tests {
             .unwrap_err();
         assert_eq!(expired.error_code(), Some("pairing_expired"));
         assert_eq!(actor.runtime_store.peer_audit(10).await.unwrap().len(), 2);
+
+        actor
+            .handle_peer_request(1, 4, "peerHosts.forget", &json!({"runtimeId":"other"}))
+            .await
+            .unwrap();
+        let audit = actor.runtime_store.peer_audit(10).await.unwrap();
+        assert_eq!(audit[0].entry.action, "peerHosts.forget");
+        assert_eq!(audit[0].entry.outcome, "ok");
+        assert_eq!(audit[0].entry.name, "Other");
+    }
+
+    async fn seed_peer_assignment(
+        store: &RuntimeStore,
+        account: &str,
+        runtime: &str,
+        command: &str,
+        title: &str,
+    ) -> String {
+        let now = Utc::now().to_rfc3339();
+        let id = uuid::Uuid::new_v4().to_string();
+        let source = json!([account, runtime, "key"]).to_string();
+        sqlx::query("INSERT INTO projects(id,name,repoPath,createdAt,updatedAt,kind) VALUES('project','Project','/tmp/project',?,?,'git') ON CONFLICT(id) DO NOTHING")
+            .bind(&now)
+            .bind(&now)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO workspaces(id,instanceId,hostId,projectId,name,path,createdAt,updatedAt,kind,status) VALUES('workspace','ws-inst','local','project','Main','/tmp/project',?,?,'primary','active') ON CONFLICT(id) DO NOTHING")
+            .bind(&now)
+            .bind(&now)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        // Match bot_assignment_store: insert peerCommands before botAssignments so the peerStart trigger writes seq=1.
+        sqlx::query("INSERT INTO peerCommands(source,command,body,assignment,day) VALUES(?,?, '{}', ?, date('now'))")
+            .bind(&source)
+            .bind(command)
+            .bind(&id)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,state,reportTruncated,createdAt,updatedAt) VALUES(?,'user','peer-chat',?,'task','project','workspace','ws-inst','Main','worker','Worker','codex','running',0,?,?)")
+            .bind(&id)
+            .bind(title)
+            .bind(&now)
+            .bind(&now)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn revoke_and_disable_handle_only_affected_active_peer_work() {
+        let (_dir, mut actor, _output) = actor().await;
+        let store = actor.runtime_store.clone();
+        let mut settings = PeerAccessSettings::default();
+        settings.enabled = true;
+        settings.project_ids.insert("project".into());
+        store.set_peer_access_settings(&settings).await.unwrap();
+        store
+            .approve_peer_source("account", "source-a", "Laptop A", "key")
+            .await
+            .unwrap();
+        store
+            .approve_peer_source("account", "source-b", "Desktop B", "key")
+            .await
+            .unwrap();
+        let task_a = seed_peer_assignment(&store, "account", "source-a", "cmd-a", "Task A").await;
+        let task_b = seed_peer_assignment(&store, "account", "source-b", "cmd-b", "Task B").await;
+
+        // 1) Revoking source-a without activeWork revokes immediately and posts a room question.
+        let status = actor
+            .handle_peer_access("peerAccess.revoke", &json!({"runtimeId":"source-a"}))
+            .await
+            .unwrap();
+        assert_eq!(status["activeWorkAction"], "asked");
+        assert_eq!(status["activeWork"].as_array().unwrap().len(), 1);
+        assert_eq!(status["activeWork"][0]["assignmentId"], task_a);
+        let qid = status["activeWorkQuestionId"].as_str().unwrap().to_owned();
+        let sources = store.peer_sources("account").await.unwrap();
+        assert_eq!(
+            sources.iter().find(|s| s.runtime_id == "source-a").unwrap().state,
+            alera_core::runtime::PeerSourceState::Revoked
+        );
+        // Answering Stop stops only source-a's task, leaving source-b running.
+        actor
+            .answer_room_question(serde_json::from_value(json!({
+                "messageId": uuid::Uuid::new_v4().to_string(),
+                "questionId": qid,
+                "choices": [[0]],
+            })).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            store.bot_assignment(&task_a).await.unwrap().unwrap().state,
+            alera_core::runtime::BotAssignmentState::Stopped
+        );
+        assert_eq!(
+            store.bot_assignment(&task_b).await.unwrap().unwrap().state,
+            alera_core::runtime::BotAssignmentState::Running
+        );
+
+        // 2) Explicit activeWork: "keep" removes source-b without stopping its task or asking.
+        let keep = actor
+            .handle_peer_access(
+                "peerAccess.forgetSource",
+                &json!({"runtimeId":"source-b","activeWork":"keep"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(keep["activeWorkAction"], "keep");
+        assert!(keep.get("activeWorkQuestionId").is_none());
+        assert_eq!(
+            store.bot_assignment(&task_b).await.unwrap().unwrap().state,
+            alera_core::runtime::BotAssignmentState::Running
+        );
+
+        // 3) Turning off the whole switch with activeWork: "stop" stops remaining active peer work.
+        let mut off = settings.clone();
+        off.enabled = false;
+        let disabled = actor
+            .handle_peer_access(
+                "peerAccess.update",
+                &json!({"expected": settings, "settings": off, "activeWork": "stop"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(disabled["activeWorkAction"], "stop");
+        assert_eq!(disabled["stoppedAssignmentIds"], json!([task_b]));
+        assert_eq!(
+            store.bot_assignment(&task_b).await.unwrap().unwrap().state,
+            alera_core::runtime::BotAssignmentState::Stopped
+        );
+    }
+
+    #[tokio::test]
+    async fn active_work_failure_still_cuts_connections_and_audits() {
+        let (_dir, mut actor, _output) = actor().await;
+        let store = actor.runtime_store.clone();
+        let mut settings = PeerAccessSettings::default();
+        settings.enabled = true;
+        settings.project_ids.insert("project".into());
+        store.set_peer_access_settings(&settings).await.unwrap();
+        store
+            .approve_peer_source("account", "source-a", "Laptop A", "key")
+            .await
+            .unwrap();
+        seed_peer_assignment(&store, "account", "source-a", "cmd-a", "Task A").await;
+        let mut sub = actor.account_push.peer_access.subscribe();
+        actor.account_push.relay_task = Some(tokio::spawn(std::future::pending()));
+        // Force ask_to_stop_peer_work to fail after closing access.
+        sqlx::query("DROP TABLE roomPeerStopQuestions")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        let mut off = settings.clone();
+        off.enabled = false;
+        let status = actor
+            .handle_peer_access(
+                "peerAccess.update",
+                &json!({"expected": settings, "settings": off}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status["open"], false);
+        assert_eq!(status["activeWorkAction"], "failed");
+        assert!(sub.has_changed().unwrap());
+        assert!(actor.account_push.relay_task.is_none());
+        let audit = store.peer_audit(10).await.unwrap();
+        assert!(audit
+            .iter()
+            .any(|row| row.entry.action == "peerAccess.activeWork"
+                && row.entry.outcome == "failed"
+                && row.entry.reason.as_deref() == Some("active_work_question_failed")));
+    }
+
+    #[tokio::test]
+    async fn signed_out_close_still_finds_active_peer_work() {
+        let (_dir, mut actor, _output) = actor_with_account(false).await;
+        let store = actor.runtime_store.clone();
+        let mut settings = PeerAccessSettings::default();
+        settings.enabled = true;
+        settings.project_ids.insert("project".into());
+        store.set_peer_access_settings(&settings).await.unwrap();
+        let task_a = seed_peer_assignment(&store, "account", "source-a", "cmd-a", "Task A").await;
+        let mut off = settings.clone();
+        off.enabled = false;
+        let status = actor
+            .handle_peer_access(
+                "peerAccess.update",
+                &json!({"expected": settings, "settings": off}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status["signedIn"], false);
+        assert_eq!(status["activeWorkAction"], "asked");
+        assert_eq!(status["activeWork"].as_array().unwrap().len(), 1);
+        assert_eq!(status["activeWork"][0]["assignmentId"], task_a);
     }
 }

@@ -75,6 +75,20 @@ impl ServerActor {
                 .answer_close_question(request.message_id, question, request.choices, agent)
                 .await;
         }
+        let peer_stop = store.peer_stop_question(&request.question_id).await;
+        if let Some(peer_stop) = peer_stop.map_err(stored)? {
+            if !request.own.is_empty() {
+                return Err(HostError::format("This question has fixed choices."));
+            }
+            let question = store
+                .room_message(&request.question_id)
+                .await
+                .map_err(stored)?
+                .ok_or_else(|| HostError::state("Question not found"))?;
+            return self
+                .answer_peer_stop_question(request.message_id, question, request.choices, peer_stop)
+                .await;
+        }
         let text = store
             .room_answer_text(&request.question_id, &request.choices, &request.own)
             .await
@@ -120,6 +134,49 @@ impl ServerActor {
             }
         }
         self.look_at_rooms();
+        Ok(message)
+    }
+
+    async fn answer_peer_stop_question(
+        &mut self,
+        message_id: String,
+        question: RoomMessage,
+        choices: Vec<Vec<usize>>,
+        peer_stop: alera_core::runtime::PeerStopQuestion,
+    ) -> HostResult<RoomMessage> {
+        let store = self.runtime_store.clone();
+        let text = store
+            .room_answer_text(&question.id, &choices, &[])
+            .await
+            .map_err(stored)?;
+        let text = check_text(&message_id, &text)?;
+        let stop_now = choices[0] == [0];
+        let (message, new) = store
+            .answer_room_question(
+                NewRoomMessage {
+                    id: message_id,
+                    project_id: question.project_id,
+                    workspace_id: question.workspace_id,
+                    text,
+                    reply_to: Some(question.id),
+                    target: None,
+                    ..Default::default()
+                },
+                &choices,
+                &[],
+                Utc::now(),
+            )
+            .await
+            .map_err(stored)?;
+        self.notice_room(None);
+        if new && stop_now {
+            self.stop_peer_work_ids(
+                &peer_stop.assignment_ids,
+                &peer_stop.runtime_id,
+                &peer_stop.source_name,
+            )
+            .await;
+        }
         Ok(message)
     }
 

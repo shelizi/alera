@@ -244,7 +244,11 @@ async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option
     .transpose()
 }
 
-async fn keep(
+pub(super) fn written_text(items: &[RoomQuestion], confirm: Option<&RoomConfirm>) -> String {
+    written(items, confirm)
+}
+
+pub(super) async fn keep(
     connection: &mut SqliteConnection,
     message: &str,
     assignment: Option<&str>,

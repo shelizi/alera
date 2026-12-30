@@ -24,23 +24,27 @@ pub fn shell_supports_bracketed_paste(shell: &str) -> bool {
     matches!(executable.as_str(), "bash" | "zsh" | "fish")
 }
 
+fn is_terminal_control(code_point: u32) -> bool {
+    code_point <= 0x1f || code_point == 0x7f || (0x80..=0x9f).contains(&code_point)
+}
+
 /// Multiline, control-heavy, and long startup commands need paste delivery.
 pub fn should_use_bracketed_paste_for_startup(command: &str) -> bool {
     command
         .chars()
-        .any(|character| (character as u32) < 0x20 || character as u32 == 0x7f)
+        .any(|character| is_terminal_control(character as u32))
         || command.len() > 512
 }
 
-/// Preserve printable text, LF, and tab while rendering terminal controls as
-/// inert ASCII markers.
+/// Preserve printable text, LF, and tab while rendering C0, DEL, and C1
+/// terminal controls as inert ASCII markers.
 pub fn sanitize_agent_prompt_text(text: &str) -> String {
     let mut sanitized = String::with_capacity(text.len());
     for character in text.chars() {
         let code_point = character as u32;
         if matches!(character, '\n' | '\t') {
             sanitized.push(character);
-        } else if code_point <= 0x1f || code_point == 0x7f {
+        } else if is_terminal_control(code_point) {
             sanitized.push_str(&format!("<0x{code_point:02X}>"));
         } else {
             sanitized.push(character);
@@ -93,6 +97,31 @@ mod tests {
                 assert_eq!(sanitized, format!("a<0x{code_point:02X}>b"));
             }
         }
+    }
+
+    #[test]
+    fn sanitizer_renders_c1_controls_and_preserves_cjk_and_emoji() {
+        for code_point in 0x80u32..=0x9f {
+            let ch = char::from_u32(code_point).unwrap();
+            let input = format!("中{ch}🚀");
+            assert_eq!(
+                sanitize_agent_prompt_text(&input),
+                format!("中<0x{code_point:02X}>🚀")
+            );
+            assert!(should_use_bracketed_paste_for_startup(&input));
+        }
+        let sample = "中文測試 🚀✅\n\t下一行";
+        assert_eq!(sanitize_agent_prompt_text(sample), sample);
+        let spoof = build_agent_prompt_paste_bytes("前文\u{009B}201~後文🚀");
+        let inner = &spoof[BRACKETED_PASTE_START.len()..spoof.len() - BRACKETED_PASTE_END.len()];
+        assert_eq!(
+            std::str::from_utf8(inner).unwrap(),
+            "前文<0x9B>201~後文🚀"
+        );
+        assert_eq!(
+            build_plain_startup_command_bytes("中文\u{009D}標題🚀"),
+            "中文<0x9D>標題🚀\r".as_bytes()
+        );
     }
 
     #[test]
