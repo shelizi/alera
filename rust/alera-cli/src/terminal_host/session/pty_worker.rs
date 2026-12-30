@@ -40,6 +40,9 @@ use crate::terminal_host::resources::ShellProcess;
 #[path = "pty_worker_recovery.rs"]
 mod recovery;
 
+/// How much of the saved output `try_recover_worker` can make use of.
+pub(super) const MAX_HISTORY_BYTES: usize = recovery::MAX_HISTORY_BYTES;
+
 pub(crate) const WORKER_ARGUMENT: &str = "__alera-terminal-pty-worker";
 const WORKER_ENABLED_ENV: &str = "ALERA_TERMINAL_WORKER_PROCESS";
 const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
@@ -199,6 +202,7 @@ struct WorkerConnection {
 struct WorkerMaster {
     connection: WorkerConnection,
     stdout: Mutex<Option<TcpStream>>,
+    unread_output: Mutex<Vec<u8>>,
     size: Mutex<PtySize>,
     writer_taken: AtomicBool,
 }
@@ -242,7 +246,8 @@ impl MasterPty for WorkerMaster {
             .map_err(|_| lock_error())?
             .take()
             .ok_or_else(|| anyhow::anyhow!("PTY worker reader already taken"))?;
-        Ok(Box::new(WorkerReader(stream)))
+        let unread = std::mem::take(&mut *self.unread_output.lock().map_err(|_| lock_error())?);
+        Ok(Box::new(io::Cursor::new(unread).chain(WorkerReader(stream))))
     }
 
     fn take_writer(&self) -> anyhow::Result<Box<dyn Write + Send>> {
@@ -304,7 +309,12 @@ type WorkerPtyStreams = (
     Box<dyn Write + Send>,
 );
 
-fn worker_streams(stream: TcpStream, cols: u16, rows: u16) -> HostResult<WorkerPtyStreams> {
+fn worker_streams(
+    stream: TcpStream,
+    unread_output: Vec<u8>,
+    cols: u16,
+    rows: u16,
+) -> HostResult<WorkerPtyStreams> {
     let reader = stream
         .try_clone()
         .map_err(|error| HostError::state(error.to_string()))?;
@@ -331,6 +341,7 @@ fn worker_streams(stream: TcpStream, cols: u16, rows: u16) -> HostResult<WorkerP
             resize_tx,
         },
         stdout: Mutex::new(Some(reader)),
+        unread_output: Mutex::new(unread_output),
         size: Mutex::new(PtySize {
             cols,
             rows,
@@ -487,6 +498,8 @@ fn assemble_worker(
 ) -> HostResult<SpawnedPty> {
     let recovered_cursor = attachment.replay_start_cursor;
     let working_directory = attachment.working_directory;
+    #[cfg(windows)]
+    let startup_query_settled = attachment.startup_query_settled;
     let shell_pid = attachment.shell_pid;
     #[cfg(windows)]
     let shell = match attachment.shell_creation_filetime {
@@ -507,7 +520,7 @@ fn assemble_worker(
         .stream
         .try_clone()
         .map_err(|error| HostError::state(format!("PTY Worker Host acknowledgment: {error}")))?;
-    let (master, reader, writer) = worker_streams(attachment.stream, cols, rows)?;
+    let (master, reader, writer) = worker_streams(attachment.stream, attachment.unread_output, cols, rows)?;
     let child = WorkerChild {
         child: process,
         #[cfg(windows)]
@@ -528,6 +541,8 @@ fn assemble_worker(
         process_job: None,
         #[cfg(windows)]
         worker_process: Some(handle),
+        #[cfg(windows)]
+        startup_query_settled,
         replay_start_cursor: Some(recovered_cursor),
         recovered_working_directory: Some(working_directory),
     };
@@ -549,9 +564,10 @@ pub(super) fn try_recover_worker(
     cols: u16,
     rows: u16,
     resume_cursor: u64,
+    history: &[u8],
 ) -> HostResult<Option<SpawnedPty>> {
     let Some(attachment) =
-        recovery::attach_existing(runtime_dir, session_id, tab_id, resume_cursor)?
+        recovery::attach_existing(runtime_dir, session_id, tab_id, resume_cursor, history)?
     else {
         return Ok(None);
     };
@@ -661,6 +677,7 @@ pub(super) fn spawn_worker_pty(
             &session_id,
             &tab_id,
             initial_output_stream_bytes,
+            &[],
         )?
         .ok_or_else(|| {
             HostError::state("new PTY worker did not publish a live reconnect endpoint")
@@ -701,6 +718,17 @@ pub(crate) fn run() -> i32 {
     }
 }
 
+/// On failure the query stays in the output, where a terminal can answer it.
+#[cfg(windows)]
+fn answer_startup_query(writer: &Mutex<Option<Box<dyn Write + Send>>>) -> io::Result<()> {
+    let mut writer = writer.lock().map_err(|_| lock_error())?;
+    let pty = writer
+        .as_mut()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+    pty.write_all(b"\x1b[1;1R")?;
+    pty.flush()
+}
+
 fn run_inner() -> anyhow::Result<i32> {
     let mut input = io::stdin();
     let Some((b'I', payload)) = read_frame(&mut input)? else {
@@ -727,6 +755,8 @@ fn run_inner() -> anyhow::Result<i32> {
         process_job,
         #[cfg(windows)]
             worker_process: _,
+        #[cfg(windows)]
+            startup_query_settled: _,
         replay_start_cursor: _,
         recovered_working_directory: _,
     } = spawned;
@@ -747,6 +777,12 @@ fn run_inner() -> anyhow::Result<i32> {
         Arc::clone(&master),
     )?;
     let relay = recovery.output();
+    // Answered here, before any byte is counted, so that this Worker and every
+    // Host it ever talks to agree on where the output stream is.
+    #[cfg(windows)]
+    let mut startup_query = super::conpty_cursor_query::StartupCursorQuery::default();
+    #[cfg(windows)]
+    let query_writer = Arc::clone(&writer);
     {
         let mut output = io::stdout().lock();
         output.write_all(b"R")?;
@@ -760,9 +796,21 @@ fn run_inner() -> anyhow::Result<i32> {
             let mut bytes = [0u8; MAX_WRITE_BYTES];
             loop {
                 let count = match reader.read(&mut bytes) {
-                    Ok(0) | Err(_) => return,
+                    Ok(0) | Err(_) => {
+                        #[cfg(windows)]
+                        relay.forward(&startup_query.finish());
+                        return;
+                    }
                     Ok(count) => count,
                 };
+                #[cfg(windows)]
+                if !startup_query.settled() {
+                    let (output, _) = startup_query.filter(bytes[..count].to_vec(), || {
+                        answer_startup_query(&query_writer)
+                    });
+                    relay.forward(&output);
+                    continue;
+                }
                 relay.forward(&bytes[..count]);
             }
         })?;

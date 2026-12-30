@@ -20,6 +20,10 @@ impl StartupCursorQuery {
         }
     }
 
+    pub(super) fn settled(&self) -> bool {
+        self.matched as usize == QUERY.len()
+    }
+
     pub(super) fn filter<E>(
         &mut self,
         mut data: Vec<u8>,
@@ -113,7 +117,9 @@ mod tests {
             matcher.filter(b"\x1b[".to_vec(), accept),
             (Vec::new(), None)
         );
+        assert!(!matcher.settled());
         assert_eq!(matcher.filter(b"6n".to_vec(), accept), (Vec::new(), None));
+        assert!(matcher.settled());
         assert_eq!(
             matcher.filter(QUERY.to_vec(), || panic!("second reply")),
             (QUERY.to_vec(), None::<()>)

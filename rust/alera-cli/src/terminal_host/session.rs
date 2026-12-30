@@ -328,6 +328,10 @@ impl Session {
             let worker_runtime_dir = runtime_dir.to_path_buf();
             let worker_workspace_id = workspace_id.clone();
             let worker_tab_id = tab_id.clone();
+            let recent_history = initial_scrollback[initial_scrollback
+                .len()
+                .saturating_sub(pty_worker::MAX_HISTORY_BYTES)..]
+                .to_vec();
             tokio::task::spawn_blocking(move || {
                 if recover_only {
                     // Critical no-mint boundary: observing a Worker after a
@@ -345,6 +349,7 @@ impl Session {
                         cols,
                         rows,
                         initial_output_stream_bytes,
+                        &recent_history,
                     )?
                     .map(|existing| (existing, true))
                     .ok_or_else(|| {
@@ -362,6 +367,7 @@ impl Session {
                             cols,
                             rows,
                             initial_output_stream_bytes,
+                            &recent_history,
                         )? {
                             return Ok((existing, true));
                         }
@@ -403,6 +409,8 @@ impl Session {
             process_job,
             #[cfg(windows)]
             worker_process,
+            #[cfg(windows)]
+            startup_query_settled,
             replay_start_cursor,
             recovered_working_directory,
             shell,
@@ -471,7 +479,11 @@ impl Session {
             #[cfg(windows)]
             worker_process,
             #[cfg(windows)]
-            conpty_startup_cursor_query: StartupCursorQuery::default(),
+            conpty_startup_cursor_query: if startup_query_settled {
+                StartupCursorQuery::answered()
+            } else {
+                StartupCursorQuery::default()
+            },
             terminated: false,
             checkpoint_gen: 0,
             checkpoint_armed: false,

@@ -24,6 +24,9 @@ pub(super) struct SpawnedPty {
     pub(super) process_job: Option<WindowsProcessJob>,
     #[cfg(windows)]
     pub(super) worker_process: Option<Arc<OwnedHandle>>,
+    /// ConPTY's startup cursor query was answered elsewhere or long ago.
+    #[cfg(windows)]
+    pub(super) startup_query_settled: bool,
     pub(super) replay_start_cursor: Option<u64>,
     pub(super) recovered_working_directory: Option<String>,
 }
@@ -112,6 +115,8 @@ pub(super) fn spawn_pty(
         process_job: Some(process_job),
         #[cfg(windows)]
         worker_process: None,
+        #[cfg(windows)]
+        startup_query_settled: false,
         replay_start_cursor: None,
         recovered_working_directory: None,
     })

@@ -16,6 +16,7 @@ fn worker_record_preserves_optional_precise_shell_marker_and_old_schema() {
     });
     let mut record: WorkerRecord = serde_json::from_value(old.clone()).unwrap();
     assert_eq!(record.shell_creation_filetime, None);
+    assert!(!record.answers_startup_query);
     assert_eq!(serde_json::to_value(&record).unwrap(), old);
     // Keep the entire 64-bit FILETIME, including the subsecond bits.
     record.shell_creation_filetime = Some(133_500_000_000_000_123);
@@ -47,6 +48,7 @@ fn expired_worker_identity_is_replaceable_but_a_live_worker_is_not() {
         worker_start_time: this.start_time,
         shell_pid: this.pid,
         shell_creation_filetime: None,
+        answers_startup_query: false,
         port: 1234,
         token: uuid::Uuid::new_v4().to_string(),
     };
@@ -80,6 +82,7 @@ fn an_exited_worker_that_is_not_reaped_may_be_replaced() {
         worker_start_time: sealed.start_time,
         shell_pid: sealed.pid,
         shell_creation_filetime: None,
+        answers_startup_query: false,
         port: 1234,
         token: uuid::Uuid::new_v4().to_string(),
     };
@@ -109,6 +112,7 @@ fn initial_worker_attachment_requires_authenticated_host_confirmation() {
         worker_start_time: 1,
         shell_pid: 1234,
         shell_creation_filetime: None,
+        answers_startup_query: false,
         port: 1234,
         token: uuid::Uuid::new_v4().to_string(),
     };
@@ -304,6 +308,79 @@ fn reconnect_output_tail_is_bounded_and_replays_at_absolute_cursor() {
     buffer.push(b"XY");
     assert_eq!(buffer.replay_from(106), (106, b"XY".to_vec()));
     assert_eq!(buffer.tail.len(), 5);
+}
+
+/// Reconnects like a replacement Host and returns what it would show.
+#[cfg(windows)]
+fn output_after_reconnect(
+    worker_counts_query: bool,
+    worker_output: &[u8],
+    history: &[u8],
+) -> (String, bool) {
+    let sandbox = tempfile::tempdir().unwrap();
+    let worker = WorkerRecoveryServer::start(
+        sandbox.path(),
+        "session",
+        "workspace",
+        "tab",
+        sandbox.path().to_str().unwrap(),
+        std::process::id(),
+        None,
+        0,
+        64 * 1024,
+        Arc::new(Mutex::new(None)),
+        Arc::new(Mutex::new(None)),
+    )
+    .unwrap();
+    let manifest = manifest_path(sandbox.path(), "session");
+    let mut record = read_record(&manifest).unwrap().unwrap();
+    assert!(record.answers_startup_query);
+    if worker_counts_query {
+        record.answers_startup_query = false;
+        std::fs::write(&manifest, serde_json::to_vec(&record).unwrap()).unwrap();
+    }
+    worker.output().forward(worker_output);
+
+    let cursor = history.len() as u64;
+    let mut host = attach_existing(sandbox.path(), "session", "tab", cursor, history)
+        .unwrap()
+        .expect("the test process is a live worker");
+    assert_eq!(host.replay_start_cursor, cursor);
+    write_frame(&mut host.stream, b'H', &[]).unwrap();
+    worker.wait_for_initial_host_attachment();
+    worker.finish(|| true);
+    drop(worker);
+    let mut output = host.unread_output;
+    host.stream.read_to_end(&mut output).unwrap();
+    (
+        String::from_utf8(output).unwrap(),
+        host.startup_query_settled,
+    )
+}
+
+#[cfg(windows)]
+#[test]
+fn a_replacement_host_never_repeats_the_end_of_the_screen() {
+    let screen = b"\x1b[2JPS project> \x1b[?25h";
+    let old_worker = [b"\x1b[6n".as_slice(), screen, b"later"].concat();
+    assert_eq!(
+        output_after_reconnect(true, &old_worker, screen),
+        ("later".into(), true)
+    );
+    // The Host before this one already repeated the bytes and saved them.
+    let long = "a line of output\r\n".repeat(400);
+    let old_worker = [b"\x1b[6n".as_slice(), screen, long.as_bytes(), b"later"].concat();
+    let repeated = [screen.as_slice(), b"?25h", long.as_bytes()].concat();
+    assert_eq!(
+        output_after_reconnect(true, &old_worker, &repeated),
+        ("later".into(), true)
+    );
+    // A current Worker has removed the query before it counted anything.
+    let worker = [screen.as_slice(), b"later"].concat();
+    assert_eq!(
+        output_after_reconnect(false, &worker, screen),
+        ("later".into(), true)
+    );
 }
 
 #[test]
