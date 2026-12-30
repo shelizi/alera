@@ -13,6 +13,22 @@ use gpui_kit::component::menu::DropdownMenu as _;
 /// wide sign.
 pub(super) fn project_trigger(text: &str, caret: usize) -> Option<(&str, &str)> {
     let before = text.get(..caret)?;
+    let word = before.rsplit(char::is_whitespace).next()?;
+    let name = word.strip_prefix(['#', '＃'])?;
+    (!name.contains(['#', '＃', '`'])).then_some((word, name))
+}
+
+/// A group-chat project reference may contain spaces after a known Host word.
+/// Other chat surfaces keep the single-word `project_trigger` rule.
+pub(super) fn room_project_trigger<'a>(
+    text: &'a str,
+    caret: usize,
+    hosts: impl IntoIterator<Item = &'a str>,
+) -> Option<(&'a str, &'a str)> {
+    if let Some(trigger) = project_trigger(text, caret) {
+        return Some(trigger);
+    }
+    let before = text.get(..caret)?;
     let start = before
         .char_indices()
         .rev()
@@ -22,7 +38,21 @@ pub(super) fn project_trigger(text: &str, caret: usize) -> Option<(&str, &str)> 
     }
     let word = &before[start..];
     let name = word.strip_prefix(['#', '＃'])?;
-    (!name.contains(['#', '＃', '`'])).then_some((word, name))
+    if name.is_empty() || name.contains(['\n', '\r', '#', '＃', '`']) {
+        return None;
+    }
+    let first = name
+        .split(|ch: char| ch.is_whitespace() || ch == '/')
+        .next()?;
+    if first.is_empty()
+        || !hosts.into_iter().any(|host| {
+            host.split_whitespace()
+                .any(|part| part.eq_ignore_ascii_case(first))
+        })
+    {
+        return None;
+    }
+    Some((word, name))
 }
 
 /// Someone who can be written to, with what tells them apart, or a project to
@@ -337,7 +367,15 @@ impl NativeManagementPanel {
     ) -> Option<(String, Vec<RoomOffer>, usize)> {
         let input = self.room_draft()?.read(cx);
         let (text, caret) = (input.query(), input.caret(cx)?);
-        let (query, items) = if let Some((word, name)) = project_trigger(text, caret) {
+        let hosts = self
+            .rooms
+            .state
+            .as_ref()
+            .map(|state| state.peers.iter().map(|peer| peer.name.as_str()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let (query, items) = if let Some((word, name)) =
+            room_project_trigger(text, caret, hosts.iter().copied())
+        {
             (word.to_owned(), self.project_offers(&name.to_lowercase()))
         } else {
             match trigger(text, caret)? {

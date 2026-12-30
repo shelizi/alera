@@ -1,9 +1,8 @@
 //! Remote projects, worktree choices and dispatch for the group chat.
-use super::{rooms_recipient::project_trigger, *};
+use super::{rooms_recipient::room_project_trigger, *};
 use alera_gpui_desktop::management_remote_work::{
     RemoteHost, RemoteProject, RemoteRoomStart, remote_project_matches, split_remote_room_id,
 };
-use gpui_kit::component::menu::DropdownMenu as _;
 use std::time::Duration;
 
 const REMOTE_REFRESH: Duration = Duration::from_secs(30);
@@ -78,7 +77,15 @@ impl NativeManagementPanel {
         caret: Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let active = caret.is_some_and(|caret| project_trigger(text, caret).is_some());
+        let hosts = self
+            .rooms
+            .state
+            .as_ref()
+            .map(|state| state.peers.iter().map(|peer| peer.name.as_str()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let active = caret.is_some_and(|caret| {
+            room_project_trigger(text, caret, hosts.iter().copied()).is_some()
+        });
         self.rooms.remote.query_active = active;
         if active {
             self.request_remote_projects(true, cx);
@@ -342,14 +349,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn project_completion_keeps_host_and_project_words_together() {
+    fn group_chat_project_completion_only_keeps_known_host_words_together() {
         let query = "#studio web";
         assert_eq!(
-            project_trigger(query, query.len()),
+            room_project_trigger(query, query.len(), ["Studio Mac"].iter().copied()),
             Some((query, "studio web"))
         );
         let host = "#studio/";
-        assert_eq!(project_trigger(host, host.len()), Some((host, "studio/")));
+        assert_eq!(
+            room_project_trigger(host, host.len(), ["Studio Mac"].iter().copied()),
+            Some((host, "studio/"))
+        );
+        for other in [
+            "# Plan",
+            "#123 followed by a full sentence",
+            "#studio project\ncontinued text",
+            "#studio\r\ncontinued text",
+        ] {
+            assert_eq!(
+                room_project_trigger(other, other.len(), ["Studio Mac"].iter().copied()),
+                None,
+                "{other}"
+            );
+        }
     }
 
     #[test]

@@ -252,6 +252,7 @@ impl NativeManagementPanel {
         });
         div()
             .id("management-room-mentions")
+            .track_scroll(&self.completion_scroll)
             .max_h(px(220.))
             .overflow_y_scroll()
             .p_1()
