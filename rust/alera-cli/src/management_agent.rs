@@ -116,6 +116,7 @@ struct Permission {
 struct State {
     generation: String,
     management_session_id: Option<String>,
+    on_change: Option<Arc<dyn Fn(String) + Send + Sync>>,
     saved_cursor: u64,
     history_error: bool,
     native_bound: bool,
@@ -178,6 +179,7 @@ impl State {
         Self {
             generation: uuid::Uuid::new_v4().to_string(),
             management_session_id: None,
+            on_change: None,
             saved_cursor: 0,
             history_error: false,
             native_bound: false,
@@ -308,6 +310,12 @@ impl State {
         self.turn.as_ref()?;
         let started = self.turn_started?;
         Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
+    }
+
+    fn notify_changed(&self) {
+        if let (Some(id), Some(cb)) = (&self.management_session_id, &self.on_change) {
+            cb(id.clone());
+        }
     }
 
     fn finish_turn(&mut self) {
@@ -529,11 +537,25 @@ pub struct ManagementAgent {
     probes: BTreeMap<ManagementProvider, AdapterProbe>,
     /// The conversation that stays open while nobody writes to it.
     kept: Option<String>,
+    on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
     /// Agents found on this computer, for the preferences they were found with.
     pub(crate) installed: Option<(tokio::time::Instant, u64, Vec<ManagementProvider>)>,
 }
 
 impl ManagementAgent {
+    pub(crate) fn set_on_session_changed(
+        &mut self,
+        listener: impl Fn(String) + Send + Sync + 'static,
+    ) {
+        self.on_session_changed = Some(Arc::new(listener));
+    }
+
+    pub(crate) fn session_id_of(&self, generation: &str) -> Option<String> {
+        self.named
+            .iter()
+            .find(|(_, run)| state(&run.shared).generation == generation)
+            .map(|(id, _)| id.clone())
+    }
     pub(crate) fn probe_status(
         &self,
         provider: ManagementProvider,
@@ -879,6 +901,7 @@ impl ManagementAgent {
                 choices,
                 folder,
             }),
+            self.on_session_changed.clone(),
             on_finished,
         )?;
         state(&run.shared).kept = self.kept.as_ref() == Some(&record.id);
@@ -916,6 +939,7 @@ impl ManagementAgent {
             resume.map(|id| (id, ManagementConnection::Acp)),
             enable_mcp,
             None,
+            None,
             on_finished,
         )?);
         Ok(self.status())
@@ -928,6 +952,7 @@ impl ManagementAgent {
         resume: Option<(String, ManagementConnection)>,
         enable_mcp: bool,
         persistence: Option<SessionPersistence>,
+        on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
         on_finished: impl FnOnce() + Send + 'static,
     ) -> Result<Run, ManagerError> {
         if executable
@@ -942,6 +967,7 @@ impl ManagementAgent {
         }
         let mut initial = State::new(provider);
         initial.management_session_id = persistence.as_ref().map(|p| p.id.clone());
+        initial.on_change = on_session_changed;
         if enable_mcp {
             initial.mcp_token = Some(zeroize::Zeroizing::new(format!(
                 "{}{}",
@@ -1515,6 +1541,7 @@ async fn run_process(
                 s.images = process.session.capabilities.images;
                 s.stage = "conversation";
                 s.phase = Phase::Ready;
+                s.notify_changed();
             }
             drive(
                 &shared,
@@ -1588,6 +1615,7 @@ fn revoke_run_admission(s: &mut State) {
 
 fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>) {
     let mut s = state(shared);
+    let previous_phase = s.phase;
     revoke_run_admission(&mut s);
     if s.phase == Phase::Stopping {
         s.phase = Phase::Stopped;
@@ -1605,6 +1633,9 @@ fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>) {
         } else {
             s.phase = Phase::Stopped;
         }
+    }
+    if s.phase != previous_phase {
+        s.notify_changed();
     }
 }
 
@@ -2028,6 +2059,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.finish_turn();
                         s.suggest(guess);
                         s.next_turn();
+                        s.notify_changed();
                         }
                         dispatch_next_held(shared, session, persistence).await?;
                         let asks=ended && session.suggests() && state(shared).suggests_nothing() && state(shared).phase == Phase::Ready;
@@ -2048,6 +2080,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.push(event);
                         s.finish_turn();
                         s.next_turn();
+                        s.notify_changed();
                         }
                         dispatch_next_held(shared, session, persistence).await?;
                     }
@@ -3112,5 +3145,31 @@ mod tests {
             rx.recv().await.unwrap(),
             Command::Permission { .. }
         ));
+    }
+
+    #[test]
+    fn streaming_chunks_do_not_trigger_session_change_callback() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let recorded = seen.clone();
+        let mut s = State::new(ManagementProvider::Codex);
+        s.management_session_id = Some("chat-1".into());
+        s.on_change = Some(Arc::new(move |id| recorded.lock().unwrap().push(id)));
+        let _ = s.digest(
+            json!({
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "hello chunk"}
+            }),
+            false,
+        );
+        let _ = s.digest(
+            json!({
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {"type": "text", "text": "thinking"}
+            }),
+            false,
+        );
+        assert!(seen.lock().unwrap().is_empty());
+        s.notify_changed();
+        assert_eq!(seen.lock().unwrap().as_slice(), ["chat-1"]);
     }
 }

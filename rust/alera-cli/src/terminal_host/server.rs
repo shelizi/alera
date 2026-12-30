@@ -711,6 +711,9 @@ impl ServerActor {
                 self.schedule_shutdown_if_idle();
                 self.keep_lead_online().await;
             }
+            ServerCommand::ManagementSessionChanged(session_id) => {
+                self.notice_management_session(&session_id).await;
+            }
             ServerCommand::AdmittedClientLine {
                 id,
                 line,

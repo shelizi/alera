@@ -294,6 +294,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   final _openReports = <String>{};
   ManagementBotWorkController? _work;
   ManagementRoomsController? _rooms;
+  StreamSubscription<String?>? _sessionChanges;
   bool _tasksOpen = false;
   bool _queueOpen = true;
 
@@ -522,6 +523,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _work = ManagementBotWorkController(widget.client, changes)
         ..addListener(_workChanged);
     }
+    if (widget.platform.sessionChanges case final changes?) {
+      _sessionChanges = changes.listen(
+        _onSessionChanged,
+        onError: (Object _) {},
+      );
+    }
     if (widget.platform.roomChanges case final changes? when _listed) {
       _rooms =
           ManagementRoomsController(
@@ -650,6 +657,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   void _workChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onSessionChanged(String? id) {
+    if (!mounted || _disposed || !_canRead) return;
+    if (id != null && id != _sessionId) return;
+    if (_refreshing || _loadingOlder || _busy) {
+      _refreshAgain = true;
+      return;
+    }
+    _sync.cancelPolling();
+    unawaited(_refresh());
   }
 
   void _roomsChanged() {
@@ -783,6 +801,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void dispose() {
     _disposed = true;
     _lifecycle.dispose();
+    unawaited(_sessionChanges?.cancel());
     _work?.dispose();
     _place.remember();
     _sync.dispose();

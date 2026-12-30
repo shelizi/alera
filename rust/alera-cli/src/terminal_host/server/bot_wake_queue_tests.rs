@@ -212,3 +212,81 @@ async fn nothing_is_sent_while_the_queue_is_off() {
     assert!(sent(&fixture).is_empty());
     assert_eq!(waiting(&fixture).await, [None]);
 }
+
+#[tokio::test]
+async fn timer_reminder_emits_management_session_changed_without_content() {
+    use crate::terminal_host::client::{ClientFrame, ClientHandle};
+    use crate::terminal_host::server::ClientState;
+    use alera_core::runtime::BotReminderKind;
+
+    let mut fixture = waking().await;
+    let (app, mut app_rx) = ClientHandle::test_channels();
+    fixture.actor.clients.insert(99, ClientState::local(app, true));
+    let now = Utc::now();
+    let bot_id = fixture.bot.clone();
+    let sched_id = uuid::Uuid::new_v4().to_string();
+    let sched_id_for_edit = sched_id.clone();
+    fixture
+        .actor
+        .runtime_store
+        .edit_management_bots(None, move |all| {
+            all.schedules.push(alera_core::runtime::ManagementBotSchedule {
+                id: sched_id_for_edit,
+                bot_id,
+                name: "Private reminder title".into(),
+                prompt: "Secret reminder body".into(),
+                schedule: alera_core::runtime::AutomationSchedule::OneTime {
+                    at: now,
+                    timezone: "UTC".into(),
+                },
+                enabled: false,
+                session_id: None,
+                next_run_at: None,
+                last_run_at: None,
+                last_result: None,
+                last_error: None,
+                deliver_to_group_chat: true,
+                countdown_seconds: None,
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .runtime_store
+        .enqueue_bot_reminder(
+            BotReminderKind::Schedule,
+            &sched_id,
+            "schedule:notify:1",
+            &fixture.bot,
+            &fixture.chat,
+            "Private reminder title",
+            "Secret reminder body",
+            now,
+        )
+        .await
+        .unwrap();
+    tick(&mut fixture, now + Duration::seconds(11)).await;
+    tick(&mut fixture, now + Duration::seconds(14)).await;
+    assert_eq!(sent(&fixture).len(), 1);
+    let mut seen = Vec::new();
+    while let Ok(frame) = app_rx.try_recv() {
+        let inner = match frame {
+            ClientFrame::OrderedControl { frame, .. } => *frame,
+            other => other,
+        };
+        let value = match inner {
+            ClientFrame::SharedJson(shared) => shared.value().clone(),
+            ClientFrame::Json(value) => value,
+            _ => continue,
+        };
+        if value["event"] == "managementSessionChanged" {
+            seen.push(value);
+        }
+    }
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0]["payload"], serde_json::json!({"managementSessionId": fixture.chat}));
+    assert!(!seen[0].to_string().contains("Secret reminder body"));
+    assert!(!seen[0].to_string().contains("Private reminder title"));
+}

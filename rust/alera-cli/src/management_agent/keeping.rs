@@ -98,6 +98,7 @@ impl State {
         let Self {
             generation,
             management_session_id: _,
+            on_change: _,
             native_problem: _,
             saved_cursor,
             history_error: _,
@@ -423,6 +424,7 @@ impl ManagementAgent {
     ) {
         let Survivor { mut state, process } = survivor;
         state.kept = self.kept.as_ref() == Some(&record.id);
+        state.on_change = self.on_session_changed.clone();
         // One from before this was asked for may still read it in its file.
         state.reported.reply.on |= crate::management_bot_instructions::is_of_a_bot(&folder);
         let shared = Arc::new(Mutex::new(state));

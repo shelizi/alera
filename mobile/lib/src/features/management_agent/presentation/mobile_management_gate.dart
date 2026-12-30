@@ -56,6 +56,9 @@ typedef MobileManagementScope = ({
   /// a Host without groups.
   Stream<String?>? roomChanges,
 
+  /// Conversations that changed, and null when any may have.
+  Stream<String?>? sessionChanges,
+
   /// Says that an open Agent does something else.
   Stream<Object?>? agentChanges,
   bool checking,
@@ -117,6 +120,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       _route?.isCurrent != false &&
       widget.memory.selectedRoom != null;
   final _roomChanges = StreamController<String?>.broadcast();
+  final _sessionChanges = StreamController<String?>.broadcast();
   final _agentChanges = StreamController<Object?>.broadcast();
   StreamSubscription<MobileRuntimeEvent>? _events;
   MobileRuntimeClient? _followed;
@@ -127,19 +131,25 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       unawaited(_events?.cancel());
       _events = null;
       _followed = client;
-      // An older Host has no groups to follow.
-      if (!client.runtimeCapabilities.contains(mobileRoomsCapability)) return;
+      final hasRooms = client.runtimeCapabilities.contains(
+        mobileRoomsCapability,
+      );
       _events = client.events.listen((event) {
-        if (event.name == 'roomsChanged') {
+        if (event.name == 'managementSessionChanged') {
+          _sessionChanges.add(event.payload['managementSessionId'] as String?);
+        } else if (hasRooms && event.name == 'roomsChanged') {
           _roomChanges.add(event.payload['projectId'] as String?);
-        } else if (event.name == 'roomAgentsChanged') {
+        } else if (hasRooms && event.name == 'roomAgentsChanged') {
           _agentChanges.add(null);
         }
       }, onError: (Object _) {});
     }
     // Whatever happened in the meantime was missed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _roomChanges.add(null);
+      if (mounted) {
+        _roomChanges.add(null);
+        _sessionChanges.add(null);
+      }
     });
   }
 
@@ -336,6 +346,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     _timer?.cancel();
     unawaited(_events?.cancel());
     unawaited(_roomChanges.close());
+    unawaited(_sessionChanges.close());
     unawaited(_agentChanges.close());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -388,6 +399,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
               false
           ? _roomChanges.stream
           : null,
+      sessionChanges: _sessionChanges.stream,
       agentChanges: _agentChanges.stream,
       checking: _checking,
       refused: _unsupported || _denied,

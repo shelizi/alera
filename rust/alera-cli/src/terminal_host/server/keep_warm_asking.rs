@@ -104,6 +104,7 @@ impl ServerActor {
             return Ok(false);
         }
         store.count_keep_warm_check(chat, today(now)).await?;
+        self.notice_management_session(chat).await;
         self.look_at_rooms();
         Ok(true)
     }

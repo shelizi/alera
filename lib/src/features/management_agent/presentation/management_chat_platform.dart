@@ -68,6 +68,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   agentDisplayName: (key) => agentDescriptorForKey(key)?.displayName ?? key,
   agentTypeFilter: ref.read(agentTypeFilterProvider),
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
+  sessionChanges: managementSessionChanges(ref.read(runtimeHostClientProvider)),
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
   agentChanges: managementAgentChanges(ref.read(runtimeHostClientProvider)),
   openRoom: openRoom,
@@ -186,6 +187,17 @@ Stream<String?> managementWorkChanges(RuntimeHostClient host) => host
           event.name == aleraRuntimeHostConnectedEvent,
     )
     .map((event) => event.payload['botId'] as String?);
+
+/// One-on-one conversations that changed, and null once a Host is connected
+/// again.
+Stream<String?> managementSessionChanges(RuntimeHostClient host) => host
+    .runtimeEvents
+    .where(
+      (event) =>
+          event.name == 'managementSessionChanged' ||
+          event.name == aleraRuntimeHostConnectedEvent,
+    )
+    .map((event) => event.payload['managementSessionId'] as String?);
 
 /// Projects with changed messages in the group chat, and null when any may
 /// have changed.

@@ -426,6 +426,7 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
                   onlySessionId: chat,
                   onClose: _back,
                   platform: ManagementChatPlatform(
+                    sessionChanges: scope.sessionChanges,
                     pickFiles: () => pickMobileChatFiles(context),
                     pastedFiles: supportsMobileClipboardPictures
                         ? pasteMobileClipboardPicture

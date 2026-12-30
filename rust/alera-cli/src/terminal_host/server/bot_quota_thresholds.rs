@@ -421,6 +421,7 @@ impl ServerActor {
                             .finish_quota_threshold_alerts(&ids, sent.is_ok())
                             .await?;
                         if sent.is_ok() {
+                            self.notice_management_session(&target).await;
                             self.broadcast_authenticated_local(event(
                                 "botWorkChanged",
                                 json!({"botId": bot.id}),

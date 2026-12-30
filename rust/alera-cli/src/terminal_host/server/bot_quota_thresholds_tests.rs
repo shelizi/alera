@@ -479,3 +479,46 @@ async fn threshold_alerts_do_not_duplicate_across_host_restart() {
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn quota_threshold_alert_emits_management_session_changed_without_content() {
+    use crate::terminal_host::client::ClientFrame;
+    use crate::terminal_host::server::ClientState;
+
+    let mut fixture = setup_lead(&["codex"]).await;
+    let (app, mut app_rx) = ClientHandle::test_channels();
+    fixture.actor.clients.insert(99, ClientState::local(app, true));
+    let now = Utc::now();
+    let reset_ms = (now + Duration::hours(4)).timestamp_millis();
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": now.timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": 78.0, "resetsAt": reset_ms}]
+        }]),
+    );
+    deliver_thresholds(&mut fixture, now).await;
+    assert_eq!(wake_texts(&fixture).len(), 1);
+    let mut seen = Vec::new();
+    while let Ok(frame) = app_rx.try_recv() {
+        let inner = match frame {
+            ClientFrame::OrderedControl { frame, .. } => *frame,
+            other => other,
+        };
+        let value = match inner {
+            ClientFrame::SharedJson(shared) => shared.value().clone(),
+            ClientFrame::Json(value) => value,
+            _ => continue,
+        };
+        if value["event"] == "managementSessionChanged" {
+            seen.push(value);
+        }
+    }
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0]["payload"], json!({"managementSessionId": fixture.chat}));
+    assert!(!seen[0].to_string().contains("25% threshold"));
+}

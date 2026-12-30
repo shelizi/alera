@@ -26,6 +26,23 @@ fn required<'a>(payload: &'a Value, key: &str) -> HostResult<&'a str> {
         .ok_or_else(|| HostError::format(format!("{key} is required.")))
 }
 
+fn session_id_for_change(
+    management_agent: &crate::management_agent::ManagementAgent,
+    payload: &Value,
+) -> Option<String> {
+    payload
+        .get("managementSessionId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            payload
+                .get("generation")
+                .and_then(Value::as_str)
+                .and_then(|generation| management_agent.session_id_of(generation))
+        })
+}
+
 fn optional(payload: &Value, key: &str) -> HostResult<Option<String>> {
     match payload.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -369,11 +386,17 @@ impl ServerActor {
                     ));
                 }
                 self.follow_lead_change();
-                self.management_agent.set_config_option(
+                let res = self.management_agent.set_config_option(
                     required(payload, "generation")?,
                     required(payload, "configId")?,
                     required(payload, "value")?,
-                )
+                );
+                if res.is_ok() {
+                    if let Some(id) = session_id_for_change(&self.management_agent, payload) {
+                        self.notice_management_session(&id).await;
+                    }
+                }
+                res
             }
             "managementAgent.prompt" => {
                 self.rooms.warm.user_wrote = Some(chrono::Utc::now());
@@ -383,32 +406,65 @@ impl ServerActor {
                     false => payload["text"].as_str().unwrap_or_default(),
                 };
                 let project = self.project_of_prompt(payload).await?;
-                if payload["meanwhile"] == true {
-                    return self
-                        .management_agent
-                        .tell_meanwhile(required(payload, "generation")?, text.to_owned(), attached, project)
-                        .map_err(|error| HostError::state(error.to_string()));
+                let res: HostResult<Value> = if payload["meanwhile"] == true {
+                    self.management_agent
+                        .tell_meanwhile(
+                            required(payload, "generation")?,
+                            text.to_owned(),
+                            attached,
+                            project,
+                        )
+                        .map_err(|error| HostError::state(error.to_string()))
+                } else {
+                    self.management_agent
+                        .prompt_about(
+                            required(payload, "generation")?,
+                            text.to_owned(),
+                            attached,
+                            project,
+                        )
+                        .map_err(manager_error)
+                };
+                if res.is_ok() {
+                    if let Some(id) = session_id_for_change(&self.management_agent, payload) {
+                        self.notice_management_session(&id).await;
+                    }
                 }
-                self.management_agent.prompt_about(
-                    required(payload, "generation")?,
-                    text.to_owned(),
-                    attached,
-                    project,
-                )
+                return res;
             }
-            "managementAgent.cancel" => self.management_agent.cancel(
-                required(payload, "generation")?,
-                required(payload, "turnId")?,
-            ),
-            "managementAgent.permission" => self.management_agent.permission(
-                required(payload, "generation")?,
-                required(payload, "turnId")?,
-                required(payload, "permissionKey")?,
-                optional(payload, "optionId")?,
-            ),
+            "managementAgent.cancel" => {
+                let res = self.management_agent.cancel(
+                    required(payload, "generation")?,
+                    required(payload, "turnId")?,
+                );
+                if res.is_ok() {
+                    if let Some(id) = session_id_for_change(&self.management_agent, payload) {
+                        self.notice_management_session(&id).await;
+                    }
+                }
+                res
+            }
+            "managementAgent.permission" => {
+                let res = self.management_agent.permission(
+                    required(payload, "generation")?,
+                    required(payload, "turnId")?,
+                    required(payload, "permissionKey")?,
+                    optional(payload, "optionId")?,
+                );
+                if res.is_ok() {
+                    if let Some(id) = session_id_for_change(&self.management_agent, payload) {
+                        self.notice_management_session(&id).await;
+                    }
+                }
+                res
+            }
             "managementAgent.stop" => {
+                let changed_id = session_id_for_change(&self.management_agent, payload);
                 let result = self.management_agent.stop(required(payload, "generation")?);
                 if result.is_ok() {
+                    if let Some(id) = changed_id.as_deref() {
+                        self.notice_management_session(id).await;
+                    }
                     if let Some(id) = optional(payload, "managementSessionId")? {
                         let _ = tokio::time::timeout(
                             std::time::Duration::from_secs(5),
