@@ -173,6 +173,9 @@ mod bot_chat_delivery;
 mod bot_quota_recovery;
 #[cfg(test)]
 mod bot_quota_recovery_tests;
+mod bot_quota_thresholds;
+#[cfg(test)]
+mod bot_quota_thresholds_tests;
 mod bot_wake_limit;
 #[cfg(test)]
 mod bot_wake_limit_tests;

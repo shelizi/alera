@@ -1,0 +1,454 @@
+use super::actor_test_harness::{local_client, test_actor};
+use super::bot_wake_queue_tests::{sent, tick, waking};
+use super::bot_worker_dispatch_tests::Fixture;
+use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
+use crate::terminal_host::client::ClientHandle;
+use alera_core::runtime::{ManagementBot, RuntimeAgentQuotaSettings};
+use chrono::{DateTime, Duration, Utc};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::time::Instant;
+
+async fn setup_lead(providers: &[&str]) -> Fixture {
+    let fixture = waking().await;
+    let store = &fixture.actor.runtime_store;
+    let bot_id = fixture.bot.clone();
+    let chat_id = fixture.chat.clone();
+    store
+        .edit_management_bots(None, |all| {
+            all.bots[0].home_session_id = Some(chat_id);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store.set_room_lead(Some(&bot_id)).await.unwrap();
+    store
+        .set_agent_quota_settings(RuntimeAgentQuotaSettings {
+            enabled_providers: providers.iter().map(|s| (*s).to_owned()).collect(),
+            ..RuntimeAgentQuotaSettings::default()
+        })
+        .await
+        .unwrap();
+    fixture
+}
+
+async fn deliver_thresholds(fixture: &mut Fixture, at: DateTime<Utc>) {
+    tick(fixture, at).await;
+    tick(fixture, at + Duration::seconds(3)).await;
+}
+
+fn wake_texts(fixture: &Fixture) -> Vec<String> {
+    sent(fixture)
+        .into_iter()
+        .filter(|event| event["origin"] == "wake")
+        .filter_map(|event| event["text"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn snapshot_payload(snapshots: Value) -> Value {
+    json!({ "snapshots": snapshots })
+}
+
+fn set_cache(fixture: &mut Fixture, fetched_at: Instant, snapshots: Value) {
+    fixture.actor.agent_quota_cache = Some((fetched_at, 0, snapshot_payload(snapshots)));
+}
+
+#[tokio::test]
+async fn jumping_multiple_thresholds_alerts_only_lowest_and_never_repeats() {
+    let mut fixture = setup_lead(&["codex"]).await;
+    let now = Utc::now();
+    let reset_ms = (now + Duration::hours(4)).timestamp_millis();
+
+    // Above 75%: no alert.
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": now.timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": 20.0, "resetsAt": reset_ms}]
+        }]),
+    );
+    deliver_thresholds(&mut fixture, now).await;
+    assert!(wake_texts(&fixture).is_empty());
+
+    // Jump from 80% remaining straight down to 22%: alert only 25%, never 75% or 50%.
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": (now + Duration::minutes(1)).timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": 78.0, "resetsAt": reset_ms}]
+        }]),
+    );
+    deliver_thresholds(&mut fixture, now + Duration::minutes(1)).await;
+    let messages = wake_texts(&fixture);
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].contains("22% (crossed 25% threshold)"), "{}", messages[0]);
+    assert!(!messages[0].contains("crossed 75%"));
+    assert!(!messages[0].contains("crossed 50%"));
+
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
+
+    // Staying at 24% or dropping slightly above 10% must not re-alert 25%, 50%, or 75%.
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": (now + Duration::minutes(2)).timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": 76.0, "resetsAt": reset_ms}]
+        }]),
+    );
+    deliver_thresholds(&mut fixture, now + Duration::minutes(2)).await;
+    assert_eq!(wake_texts(&fixture).len(), 1);
+
+    // Crossing 10% alerts once.
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": (now + Duration::minutes(3)).timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": 90.0, "resetsAt": reset_ms}]
+        }]),
+    );
+    deliver_thresholds(&mut fixture, now + Duration::minutes(3)).await;
+    let messages = wake_texts(&fixture);
+    assert_eq!(messages.len(), 2);
+    assert!(messages[1].contains("10% (crossed 10% threshold)"), "{}", messages[1]);
+}
+
+#[tokio::test]
+async fn alerts_rearm_after_reset_timestamp_change_and_noreset_recovery() {
+    let mut fixture = setup_lead(&["codex", "claude"]).await;
+    let now = Utc::now();
+    // Anchor resetsAt to a minute boundary so +15s stays in the same bucket.
+    let minute_ms = now.timestamp_millis().div_euclid(60_000) * 60_000;
+    let reset1 = minute_ms + 5 * 3_600_000;
+    let reset2 = minute_ms + 10 * 3_600_000;
+
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([
+            {
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now.timestamp_millis(),
+                "windows": [{"label": "5 Hour", "usedPercent": 78.0, "resetsAt": reset1}]
+            },
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now.timestamp_millis(),
+                "windows": [{"label": "Week", "usedPercent": 78.0}]
+            }
+        ]),
+    );
+    deliver_thresholds(&mut fixture, now).await;
+    assert_eq!(wake_texts(&fixture).len(), 1);
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
+
+    // Minor jitter within the same minute bucket and <=2% upward drift must NOT re-arm.
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([
+            {
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": (now + Duration::minutes(1)).timestamp_millis(),
+                "windows": [{"label": "5 Hour", "usedPercent": 26.0, "resetsAt": reset1 + 15_000}]
+            },
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": (now + Duration::minutes(1)).timestamp_millis(),
+                "windows": [{"label": "Week", "usedPercent": 74.0}]
+            }
+        ]),
+    );
+    deliver_thresholds(&mut fixture, now + Duration::minutes(1)).await;
+    assert_eq!(wake_texts(&fixture).len(), 1);
+
+    // Genuine reset for codex (new resetsAt bucket) and noreset recovery to 95% for claude.
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([
+            {
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": (now + Duration::hours(6)).timestamp_millis(),
+                "windows": [{"label": "5 Hour", "usedPercent": 26.0, "resetsAt": reset2}]
+            },
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": (now + Duration::hours(6)).timestamp_millis(),
+                "windows": [{"label": "Week", "usedPercent": 5.0}]
+            }
+        ]),
+    );
+    deliver_thresholds(&mut fixture, now + Duration::hours(6)).await;
+    let messages = wake_texts(&fixture);
+    assert_eq!(messages.len(), 2);
+    assert!(messages[1].contains("Agent: codex"), "{}", messages[1]);
+    assert!(messages[1].contains("74% (crossed 75% threshold)"), "{}", messages[1]);
+    assert!(!messages[1].contains("Agent: claude"), "{}", messages[1]);
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
+
+    // Next drop on noreset claude period alerts 75% again (new cycle dedupe key).
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": (now + Duration::hours(7)).timestamp_millis(),
+                "windows": [{"label": "Week", "usedPercent": 30.0}]
+            }
+        ]),
+    );
+    deliver_thresholds(&mut fixture, now + Duration::hours(7)).await;
+    let messages = wake_texts(&fixture);
+    assert_eq!(messages.len(), 3);
+    assert!(messages[2].contains("Agent: claude"), "{}", messages[2]);
+    assert!(messages[2].contains("70% (crossed 75% threshold)"), "{}", messages[2]);
+}
+
+#[tokio::test]
+async fn skips_disabled_unreadable_stale_estimated_and_unlimited_periods() {
+    let mut fixture = setup_lead(&["codex", "claude", "cursor"]).await;
+    let now = Utc::now();
+    let reset_ms = (now + Duration::hours(4)).timestamp_millis();
+
+    // Fresh cache, but every entry must be filtered out:
+    // - devin: disabled (not in enabled_providers)
+    // - codex: status = error
+    // - cursor: estimated reading
+    // - claude: amount-only without limitAmount (no remainingPercent)
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([
+            {
+                "provider": "devin",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now.timestamp_millis(),
+                "windows": [{"label": "Daily", "usedPercent": 95.0, "resetsAt": reset_ms}]
+            },
+            {
+                "provider": "codex",
+                "accountId": "default",
+                "status": "error",
+                "updatedAt": now.timestamp_millis(),
+                "error": "unavailable",
+                "windows": [{"label": "5 Hour", "usedPercent": 95.0, "resetsAt": reset_ms}]
+            },
+            {
+                "provider": "cursor",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now.timestamp_millis(),
+                "dataQuality": "estimated",
+                "windows": [{"label": "Month", "usedPercent": 95.0, "resetsAt": reset_ms}]
+            },
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now.timestamp_millis(),
+                "amounts": [{"label": "Credits", "remainingAmount": 12.0}]
+            }
+        ]),
+    );
+    deliver_thresholds(&mut fixture, now).await;
+    assert!(wake_texts(&fixture).is_empty());
+
+    // Stale cache (fetched beyond TTL) must also be skipped even for valid ok readings.
+    set_cache(
+        &mut fixture,
+        Instant::now() - AGENT_QUOTA_CACHE_TTL - std::time::Duration::from_secs(5),
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": (now - Duration::minutes(20)).timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": 95.0, "resetsAt": reset_ms}]
+        }]),
+    );
+    assert_eq!(fixture.actor.evaluate_quota_thresholds(now).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn alert_includes_account_period_remaining_reset_and_pace_estimate() {
+    let mut fixture = setup_lead(&["codex"]).await;
+    let now_ms = 1_700_000_000_000_i64;
+    let hour = 3_600_000_i64;
+    let reset_ms = now_ms + 10 * hour;
+    let now = DateTime::from_timestamp_millis(now_ms).unwrap();
+
+    // Baseline reading 1 hour ago (10% used) so current reading (50% used)
+    // yields an estimated remaining time of 1h 15m limited by pace.
+    fixture.actor.note_quota_pace(&snapshot_payload(json!([{
+        "provider": "codex",
+        "accountId": "work",
+        "status": "ok",
+        "updatedAt": now_ms - hour,
+        "windows": [{"label": "5 Hour", "usedPercent": 10.0, "resetsAt": reset_ms}]
+    }])));
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        json!([{
+            "provider": "codex",
+            "accountId": "work",
+            "status": "ok",
+            "updatedAt": now_ms,
+            "windows": [{"label": "5 Hour", "usedPercent": 50.0, "resetsAt": reset_ms}]
+        }]),
+    );
+    deliver_thresholds(&mut fixture, now).await;
+    let messages = wake_texts(&fixture);
+    assert_eq!(messages.len(), 1);
+    let body = &messages[0];
+    let reset_iso = DateTime::from_timestamp_millis(reset_ms).unwrap().to_rfc3339();
+    assert!(body.contains("Agent: codex (work)"), "{body}");
+    assert!(body.contains("Period: 5 Hour"), "{body}");
+    assert!(body.contains("Remaining: 50% (crossed 50% threshold)"), "{body}");
+    assert!(body.contains(&format!("Resets at: {reset_iso}")), "{body}");
+    assert!(body.contains("Estimated usable time: ~1h 15m (limited by pace)"), "{body}");
+}
+
+#[tokio::test]
+async fn threshold_alerts_do_not_duplicate_across_host_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Utc::now();
+    let reset_ms = (now + Duration::hours(4)).timestamp_millis();
+    let bot_id = uuid::Uuid::new_v4().to_string();
+    let chat_id = uuid::Uuid::new_v4().to_string();
+
+    let (app1, _) = ClientHandle::test_channels();
+    let mut actor1 = test_actor(
+        &dir,
+        HashMap::from([(1, local_client(app1))]),
+        HashMap::new(),
+    )
+    .await;
+    actor1
+        .runtime_store
+        .create_management_session(
+            &chat_id,
+            alera_core::management_acp::ManagementProvider::Codex,
+            "Chat",
+            true,
+        )
+        .await
+        .unwrap();
+    actor1
+        .runtime_store
+        .edit_management_bots(None, |all| {
+            all.bots.push(ManagementBot {
+                id: bot_id.clone(),
+                name: "Lead".into(),
+                session_ids: vec![chat_id.clone()],
+                own_session_ids: vec![chat_id.clone()],
+                home_session_id: Some(chat_id.clone()),
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+    actor1
+        .runtime_store
+        .set_room_lead(Some(&bot_id))
+        .await
+        .unwrap();
+    actor1
+        .runtime_store
+        .set_agent_quota_settings(RuntimeAgentQuotaSettings {
+            enabled_providers: vec!["codex".into()],
+            ..RuntimeAgentQuotaSettings::default()
+        })
+        .await
+        .unwrap();
+    let payload = snapshot_payload(json!([{
+        "provider": "codex",
+        "accountId": "default",
+        "status": "ok",
+        "updatedAt": now.timestamp_millis(),
+        "windows": [{"label": "5 Hour", "usedPercent": 78.0, "resetsAt": reset_ms}]
+    }]));
+    actor1.agent_quota_cache = Some((Instant::now(), 0, payload.clone()));
+    assert_eq!(actor1.evaluate_quota_thresholds(now).await.unwrap(), 1);
+    let queued = actor1
+        .runtime_store
+        .queued_quota_threshold_alerts()
+        .await
+        .unwrap();
+    assert_eq!(queued.len(), 1);
+    // Simulate a crash mid-send so restart must mark it uncertain and never resend.
+    actor1
+        .runtime_store
+        .claim_quota_threshold_alerts(&[queued[0].id.clone()], now)
+        .await
+        .unwrap();
+    drop(actor1);
+
+    let (app2, _) = ClientHandle::test_channels();
+    let mut actor2 = test_actor(
+        &dir,
+        HashMap::from([(1, local_client(app2))]),
+        HashMap::new(),
+    )
+    .await;
+    actor2
+        .runtime_store
+        .settle_interrupted_quota_threshold_alerts()
+        .await
+        .unwrap();
+    assert!(actor2
+        .runtime_store
+        .queued_quota_threshold_alerts()
+        .await
+        .unwrap()
+        .is_empty());
+    actor2.agent_quota_cache = Some((Instant::now(), 0, payload));
+    assert_eq!(actor2.evaluate_quota_thresholds(now).await.unwrap(), 0);
+    assert!(actor2
+        .runtime_store
+        .queued_quota_threshold_alerts()
+        .await
+        .unwrap()
+        .is_empty());
+}

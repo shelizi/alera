@@ -42,6 +42,10 @@ pub(super) struct BotWakeQueue {
     sendable: bool,
     /// Chats that were busy when a reminder was due, and when to look again.
     pub(super) reminders_wait: HashMap<String, DateTime<Utc>>,
+    /// Quota threshold alert deliveries in progress, by target chat.
+    pub(super) threshold_opening: HashMap<String, (ChatDelivery, Option<DateTime<Utc>>)>,
+    #[cfg(not(test))]
+    pub(super) quota_refresh_attempted_at: Option<std::time::Instant>,
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
@@ -101,6 +105,7 @@ impl ServerActor {
         let held = self.report_held_workers(now).await;
         let open = self.remind_of_unaccepted_work(now).await;
         let quota = self.process_quota_pauses(now).await;
+        let thresholds = self.process_quota_thresholds(now).await;
         let hooks = self.restore_missing_hooks(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
@@ -115,6 +120,7 @@ impl ServerActor {
             .chain(held)
             .chain(open)
             .chain(quota)
+            .chain(thresholds)
             .chain(hooks)
             .chain(warm)
             .min();

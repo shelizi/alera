@@ -207,6 +207,7 @@ impl RuntimeStore {
             .iter()
             .chain(super::bot_assignment_report_store::BOT_ASSIGNMENT_REPORT_SCHEMA)
             .chain(super::bot_quota_pause_store::BOT_QUOTA_PAUSE_SCHEMA)
+            .chain(super::quota_threshold_store::QUOTA_THRESHOLD_SCHEMA)
             .chain(super::bot_wake_store::BOT_WAKE_SCHEMA)
             .chain(super::agent_activity_store::AGENT_ACTIVITY_SCHEMA)
         {

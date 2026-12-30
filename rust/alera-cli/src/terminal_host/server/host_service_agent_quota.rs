@@ -295,6 +295,7 @@ impl ServerActor {
                 self.note_quota_pace(&json!({ "snapshots": [snapshot] }));
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
+                self.schedule_quota_threshold_check();
                 self.client_write(
                     client_id,
                     ok_response(
@@ -337,6 +338,7 @@ impl ServerActor {
                 self.note_quota_pace(&fresh);
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
+                self.schedule_quota_threshold_check();
                 self.client_write(client_id, ok_response(request_id, merged));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
@@ -386,6 +388,7 @@ impl ServerActor {
                     }
                 }
                 self.note_quota_pace(&fresh);
+                self.schedule_quota_threshold_check();
                 self.client_write(client_id, ok_response(request_id, reply));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
@@ -415,6 +418,7 @@ impl ServerActor {
                     self.note_quota_pace(&json!({ "snapshots": [snapshot] }));
                     self.agent_quota_cache =
                         Some((Instant::now(), environment_signature, merged.clone()));
+                    self.schedule_quota_threshold_check();
                     if let Some(object) = payload.as_object_mut() {
                         object.insert(
                             "snapshots".to_string(),

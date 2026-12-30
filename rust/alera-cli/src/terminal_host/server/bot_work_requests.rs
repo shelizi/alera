@@ -503,6 +503,7 @@ impl ServerActor {
         use BotAssignmentState as State;
         let store = &self.runtime_store;
         store.settle_interrupted_bot_wakes().await?;
+        store.settle_interrupted_quota_threshold_alerts().await?;
         self.rebind_recovered_quota_pauses(Utc::now()).await?;
         for (id, live) in &self.sessions {
             if live.running() && (live.recovered || live.agent_identity.resumed.is_some()) {
