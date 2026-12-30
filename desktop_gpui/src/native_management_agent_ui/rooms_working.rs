@@ -460,6 +460,32 @@ impl NativeManagementPanel {
             .children(cache)
             .children(time.map(|time| div().flex_shrink_0().child(time)))
             .children(buttons);
+        let from = one
+            .item
+            .as_ref()
+            .and_then(|item| item.from.as_ref())
+            .map(|name| {
+                div()
+                    .pl(px(20.))
+                    .text_xs()
+                    .child(self.tf("From {name}", &[("name", name)]))
+            });
+        let remote_place = one
+            .item
+            .as_ref()
+            .and_then(|item| self.remote_place_label(item))
+            .map(|label| div().pl(px(20.)).text_xs().child(label));
+        let remote_note = one
+            .item
+            .as_ref()
+            .and_then(|item| self.remote_status_note(item))
+            .map(|note| {
+                div()
+                    .pl(px(20.))
+                    .text_xs()
+                    .text_color(rgb(AGENT_BLOCKED))
+                    .child(note)
+            });
         let below = below.map(|place| {
             div()
                 .flex()
@@ -477,15 +503,28 @@ impl NativeManagementPanel {
             .text_xs()
             .text_color(rgb(MUTED))
             .child(line)
+            .children(from)
+            .children(remote_place)
+            .children(remote_note)
             .children(below)
     }
 
     /// The project and the worktree of a worker. A Bot has none.
     pub(super) fn work_place(&self, item: Option<&Assignment>) -> Option<String> {
         let item = item?;
-        let project = self.room_name(&item.project_id).unwrap_or_default();
+        let project = self
+            .room_name(&item.project_id)
+            .or_else(|| {
+                item.remote
+                    .as_ref()
+                    .map(|remote| format!("{} / {}", remote.host_name, remote.project_name))
+            })
+            .unwrap_or_default();
         let parts = [project.as_str(), item.workspace_name.as_str()];
-        let parts = parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>();
+        let parts = parts
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
         (!parts.is_empty()).then(|| parts.join(" / "))
     }
 

@@ -30,6 +30,10 @@ pub(crate) enum ConnectionEvent {
     },
     /// The Host tells this only to an App connection.
     ManagementSessionChanged(String),
+    /// The Host changed the Bot list or one of its conversations.
+    ManagementBotsChanged,
+    /// The Host changed something shown in the group chat.
+    RoomsChanged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,13 +170,17 @@ impl MultiplexedHostConnection {
 }
 
 fn management_change(event: &str, payload: Option<&Value>) -> Option<ConnectionEvent> {
-    if event != "managementSessionChanged" {
-        return None;
+    match event {
+        "managementSessionChanged" => {
+            let id = payload?["managementSessionId"].as_str()?;
+            (1..=128)
+                .contains(&id.len())
+                .then(|| ConnectionEvent::ManagementSessionChanged(id.to_owned()))
+        }
+        "managementBotsChanged" => Some(ConnectionEvent::ManagementBotsChanged),
+        "roomsChanged" => Some(ConnectionEvent::RoomsChanged),
+        _ => None,
     }
-    let id = payload?["managementSessionId"].as_str()?;
-    (1..=128)
-        .contains(&id.len())
-        .then(|| ConnectionEvent::ManagementSessionChanged(id.to_owned()))
 }
 
 async fn read_bounded_line(reader: &mut BufReader<OwnedReadHalf>) -> std::io::Result<Option<String>> {
@@ -534,7 +542,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_changed_conversation_is_passed_on() {
+    fn management_changes_forward_only_the_event_identity() {
         let change = |event: &str, payload: Value| management_change(event, Some(&payload));
         assert_eq!(
             change(
@@ -543,9 +551,22 @@ mod tests {
             ),
             Some(ConnectionEvent::ManagementSessionChanged("a".into()))
         );
-        for payload in [json!({}), json!({"managementSessionId":""}), Value::Null] {
+        for payload in [
+            json!({}),
+            json!({"managementSessionId":""}),
+            json!({"managementSessionId":"x".repeat(129)}),
+            Value::Null,
+        ] {
             assert_eq!(change("managementSessionChanged", payload), None);
         }
+        assert_eq!(
+            change("managementBotsChanged", json!({"revision":7,"text":"hidden"})),
+            Some(ConnectionEvent::ManagementBotsChanged)
+        );
+        assert_eq!(
+            change("roomsChanged", json!({"projectId":"app","text":"hidden"})),
+            Some(ConnectionEvent::RoomsChanged)
+        );
         assert_eq!(change("output", json!({"managementSessionId":"a"})), None);
         assert_eq!(management_change("managementSessionChanged", None), None);
     }

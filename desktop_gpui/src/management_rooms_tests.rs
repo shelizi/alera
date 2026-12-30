@@ -49,6 +49,7 @@ fn management_rooms_repeat_only_the_same_message() {
         }),
         also_to: Vec::new(),
         start_in: None,
+        remote: None,
         choice: Default::default(),
         join: None,
         attachments: Vec::new(),
@@ -109,6 +110,7 @@ fn management_rooms_send_and_show_files_only_when_there_are_some() {
         target: None,
         also_to: Vec::new(),
         start_in: None,
+        remote: None,
         choice: Default::default(),
         join: None,
         attachments: Vec::new(),
@@ -327,6 +329,7 @@ fn management_rooms_ask_to_wait_only_for_messages() {
         }),
         also_to: Vec::new(),
         start_in: None,
+        remote: None,
         choice: Default::default(),
         join: None,
         attachments: Vec::new(),
@@ -412,4 +415,66 @@ fn management_rooms_reads_host_model_detection_choices() {
     );
     assert_eq!(models.models[0].id, "gpt-5");
     assert_eq!(models.models[0].efforts.as_ref().unwrap()[0], "low");
+}
+
+#[test]
+fn management_rooms_start_remote_work_with_the_same_message_id_on_retry() {
+    use crate::management_remote_work::RemoteRoomStart;
+    let draft = RoomDraft {
+        id: "message-1".into(),
+        project_id: "peer:studio:app".into(),
+        workspace_id: None,
+        text: "Fix the app".into(),
+        reply_to: None,
+        target: None,
+        also_to: Vec::new(),
+        start_in: None,
+        remote: Some(RemoteRoomStart {
+            runtime_id: "studio".into(),
+            project_id: "app".into(),
+            workspace_id: "main".into(),
+            profile_id: "codex".into(),
+        }),
+        choice: Default::default(),
+        join: None,
+        attachments: Vec::new(),
+        undo: true,
+    };
+    assert_eq!(draft.method(), "startRemoteRoomWorker");
+    assert_eq!(draft.request(), json!({
+        "messageId":"message-1","runtimeId":"studio","projectId":"app",
+        "workspaceId":"main","profileId":"codex","text":"Fix the app"
+    }));
+    assert_eq!(draft.clone().request()["messageId"], "message-1");
+    assert!(draft.request().get("undo").is_none());
+    let message = draft.message("now", None);
+    assert_eq!(message.project_id, "peer:studio:app");
+    assert_eq!(message.workspace_id.as_deref(), Some("main"));
+}
+
+#[test]
+fn management_rooms_read_remote_peers_and_scoped_project_ids() {
+    let state = RoomState::read(&json!({"room":{
+        "workers":[],
+        "changesAnnounced":true,
+        "peers":[{"runtimeId":"studio","name":"Studio"}],
+        "remoteProjects":[{"projectId":"peer:studio:app","runtimeId":"studio",
+            "hostName":"Studio","name":"Website"}]
+    }})).unwrap();
+    assert!(state.changes_announced);
+    assert_eq!(state.peers.len(), 1);
+    assert_eq!(state.peers[0].runtime_id, "studio");
+    assert_eq!(state.remote_rooms[0].project_id, "peer:studio:app");
+    assert_eq!(state.remote_rooms[0].host_name, "Studio");
+    let older = RoomState::read(&json!({"room":{"workers":[]}})).unwrap();
+    assert!(!older.changes_announced && older.peers.is_empty() && older.remote_rooms.is_empty());
+}
+
+#[test]
+fn management_rooms_reads_inbound_remote_message_source() {
+    let message = RoomMessage::read(&json!({
+        "sequence":1,"id":"remote-message","author":"user",
+        "from":"Studio"
+    })).unwrap();
+    assert_eq!(message.from.as_deref(), Some("Studio"));
 }

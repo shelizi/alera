@@ -50,8 +50,20 @@ fn start_at(rows: &[(String, String)], chosen: &str, query: &str) -> Option<usiz
 impl NativeManagementPanel {
     fn project_rows(&self) -> Vec<(String, String)> {
         let rooms = self.rooms.list.iter();
-        let projects = rooms.map(|room| (room.project_id.clone(), room.name.clone()));
-        matching(self.t("All Projects"), projects, &self.rooms.projects.query)
+        let mut projects = rooms
+            .map(|room| (room.project_id.clone(), room.name.clone()))
+            .collect::<Vec<_>>();
+        if let Some(state) = &self.rooms.state {
+            projects.extend(state.remote_rooms.iter().map(|room| (
+                room.project_id.clone(),
+                format!("{} / {}", room.host_name, room.name),
+            )));
+        }
+        matching(
+            self.t("All Projects"),
+            projects.into_iter(),
+            &self.rooms.projects.query,
+        )
     }
 
     fn chosen_project(&self, list: ProjectList) -> &str {

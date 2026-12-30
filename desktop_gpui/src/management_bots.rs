@@ -65,6 +65,9 @@ pub struct BotDocument {
     /// The lead of the group chat, which always stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead_bot_id: Option<String>,
+    /// Whether the Host tells clients about every Bot change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub changes_announced: bool,
 }
 
 pub struct BotStore<'a>(pub Request<'a>);
@@ -196,6 +199,24 @@ impl BotStore<'_> {
             document = latest;
         }
         Err(io::Error::other("Bots keep changing elsewhere"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn bot_document_reads_change_notice_capability_with_legacy_default() {
+        assert!(BotDocument::read(json!({
+            "revision":0,"bots":[],"changesAnnounced":true
+        }))
+            .unwrap()
+            .changes_announced);
+        assert!(!BotDocument::read(json!({"revision":0,"bots":[]}))
+            .unwrap()
+            .changes_announced);
     }
 }
 

@@ -4813,7 +4813,7 @@ const mobileStrings = <String, List<String>>{
     '選択した別のファイルと同名です',
   ],
   'Include {name}': ['納入 {name}', '包含 {name}', '{name} を含める'],
-  'From {name}': ['來源：{name}', '来源：{name}', '元の名前：{name}'],
+  'From {name}': ['來自 {name}', '来自 {name}', '元の名前：{name}'],
   'Rename {name}': ['重新命名 {name}', '重命名 {name}', '{name} の名前を変更'],
   '{confirmed} / {count} confirmed · {sent} / {total} transferred': [
     '已確認 {confirmed} / {count} · 已傳輸 {sent} / {total}',

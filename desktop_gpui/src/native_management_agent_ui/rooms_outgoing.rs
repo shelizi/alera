@@ -58,8 +58,10 @@ impl RoomOutgoing {
         let shown = self.messages.iter().filter(|sent| {
             let place = sent
                 .draft
-                .workspace_id
-                .as_deref()
+                .remote
+                .as_ref()
+                .map(|remote| remote.workspace_id.as_str())
+                .or(sent.draft.workspace_id.as_deref())
                 .or(sent.draft.start_in.as_deref());
             (project.is_empty() || sent.draft.project_id == project)
                 && (worktree.is_none() || place == worktree)
@@ -118,7 +120,7 @@ impl NativeManagementPanel {
     fn deliver_outgoing(&mut self, draft: RoomDraft, cx: &mut Context<Self>) {
         self.rooms.error = None;
         self.show_outgoing(cx);
-        let line = if draft.start_in.is_some() {
+        let line = if draft.start_in.is_some() || draft.remote.is_some() {
             Rc::default()
         } else {
             self.rooms.outgoing.line.clone()

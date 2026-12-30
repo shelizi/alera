@@ -140,6 +140,7 @@ pub(super) struct NativeRooms {
     /// The newest message that was on screen.
     pub(super) seen: std::cell::Cell<i64>,
     pub choice: CompletionChoice,
+    pub(super) remote: rooms_remote::RemoteChoices,
     /// The Bot that is being given a command, and those it knows.
     pub commands: (Option<String>, Value),
     /// Writing starts as soon as the room is drawn.
@@ -155,6 +156,8 @@ pub(super) struct NativeRooms {
     epoch: u64,
     polling: bool,
     pub(super) looked: Option<Instant>,
+    notice_seen: u64,
+    notice_looked: Option<Instant>,
     unsupported: Option<Instant>,
 }
 
@@ -233,6 +236,7 @@ impl Default for NativeRooms {
             source: Default::default(),
             seen: Default::default(),
             choice: CompletionChoice::default(),
+            remote: Default::default(),
             commands: (None, Value::Null),
             focus: false,
             old_suggestion: None,
@@ -242,6 +246,8 @@ impl Default for NativeRooms {
             epoch: 0,
             polling: false,
             looked: None,
+            notice_seen: 0,
+            notice_looked: None,
             unsupported: None,
         }
     }
@@ -474,8 +480,12 @@ impl NativeManagementPanel {
         }
         if id.is_some() && self.rooms.draft.is_none() {
             let draft = cx.new(QuickOpenInput::management_composer);
-            cx.observe(&draft, |panel, _, cx| {
+            cx.observe(&draft, |panel, draft, cx| {
                 panel.load_room_commands(cx);
+                let input = draft.read(cx);
+                let query = input.query().to_owned();
+                let caret = input.caret(cx);
+                panel.watch_remote_project_completion(&query, caret, cx);
                 cx.notify();
             })
             .detach();
@@ -487,18 +497,26 @@ impl NativeManagementPanel {
         self.remember_room_place();
         self.keep_room();
         self.rooms.open = id;
+        self.rooms.remote.query_active = false;
         self.rooms.worktree = None;
         self.rooms.error = None;
         self.restart_room(cx);
+        let draft = self.rooms.draft.clone();
+        if let Some(draft) = draft {
+            let input = draft.read(cx);
+            let query = input.query().to_owned();
+            let caret = input.caret(cx);
+            self.watch_remote_project_completion(&query, caret, cx);
+        }
     }
 
     pub(super) fn room_name(&self, project: &str) -> Option<String> {
-        let room = self
-            .rooms
+        self.rooms
             .list
             .iter()
-            .find(|room| room.project_id == project)?;
-        Some(room.name.clone())
+            .find(|room| room.project_id == project)
+            .map(|room| room.name.clone())
+            .or_else(|| self.remote_room_name(project))
     }
 
     /// Opens the own chat of a Bot from here.
@@ -576,6 +594,7 @@ impl NativeManagementPanel {
         }
         self.refresh_peek(cx);
         self.watch_room();
+        self.poll_remote_project_completion(cx);
         self.refresh_room_agents(cx);
         let listed = self.spreads() || self.mode == Mode::Sessions;
         // The dock counts what is new for the tab, also while it is closed.
@@ -584,18 +603,41 @@ impl NativeManagementPanel {
             && self.in_room()
             && self.mode == Mode::Chat
             && self.room_window_visible();
-        let interval = if shown { SHOWN_INTERVAL } else { LIST_INTERVAL };
+        let notice = self.relay.changes().rooms();
+        let notice_changed = notice != self.rooms.notice_seen;
+        let notice_due = crate::management_session_changes::notice_refresh_due(
+            notice_changed,
+            self.rooms.notice_looked.map(|at| at.elapsed()),
+        );
+        let announced = self
+            .rooms
+            .state
+            .as_ref()
+            .is_some_and(|state| state.changes_announced)
+            && self.relay.changes().bot_room_hearing();
+        let interval = if announced {
+            crate::management_session_changes::BACKUP_INTERVAL
+        } else if shown {
+            SHOWN_INTERVAL
+        } else {
+            LIST_INTERVAL
+        };
         let recent = |at: Option<Instant>, time| at.is_some_and(|at| at.elapsed() < time);
+        let regular_due = !recent(self.rooms.looked, interval);
+        // A refresh asked for here never waits for the gap between notices.
+        let due = notice_due || regular_due;
         if self.center && !shown
             || !counts && (!self.open || self.mode == Mode::Bots || !(listed || shown))
             || self.rooms.polling
-            || recent(self.rooms.looked, interval)
+            || !due
             || recent(self.rooms.unsupported, UNSUPPORTED_RETRY)
         {
             return;
         }
         self.rooms.polling = true;
-        self.rooms.looked = Some(Instant::now());
+        let looked = Instant::now();
+        self.rooms.looked = Some(looked);
+        self.rooms.notice_looked = Some(looked);
         let relay = self.relay.clone();
         let epoch = self.rooms.epoch;
         let open = shown.then(|| self.rooms.open.clone()).flatten();
@@ -642,6 +684,9 @@ impl NativeManagementPanel {
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.polling = false;
+                if look.is_ok() {
+                    panel.rooms.notice_seen = notice;
+                }
                 if panel.rooms.epoch == epoch {
                     let page = look.as_ref().ok().and_then(|look| look.page.as_ref());
                     if let Some(Ok((_, version))) = page {
@@ -1013,6 +1058,7 @@ impl NativeManagementPanel {
             target: self.rooms.target.clone(),
             also_to: self.rooms.also_to.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
+            remote: self.remote_start(),
             choice: self.rooms.worker.choice.clone(),
             join: self.rooms.join.clone(),
             attachments: std::mem::take(&mut self.rooms.files.ready),

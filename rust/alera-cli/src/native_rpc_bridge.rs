@@ -645,6 +645,8 @@ fn connection_event_frame(event: ConnectionEvent) -> Value {
             "event": "managementSessionChanged",
             "payload": {"managementSessionId": id},
         }),
+        ConnectionEvent::ManagementBotsChanged => json!({"event": "managementBotsChanged"}),
+        ConnectionEvent::RoomsChanged => json!({"event": "roomsChanged"}),
     }
 }
 
@@ -801,6 +803,18 @@ mod tests {
     use crate::runtime_host_client::HeartbeatConfig;
     use tokio::io::AsyncBufReadExt;
     use tokio::net::TcpListener;
+
+    #[test]
+    fn management_change_frames_only_forward_the_event_identity() {
+        assert_eq!(
+            connection_event_frame(ConnectionEvent::ManagementBotsChanged),
+            json!({"event":"managementBotsChanged"})
+        );
+        assert_eq!(
+            connection_event_frame(ConnectionEvent::RoomsChanged),
+            json!({"event":"roomsChanged"})
+        );
+    }
 
     #[test]
     fn allowlist_accepts_only_scoped_rpc_methods() {

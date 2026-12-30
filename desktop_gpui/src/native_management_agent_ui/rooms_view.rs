@@ -1,7 +1,6 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
     center_tabs::BotChatEvent,
-    chat_completion::completion_rows,
     chat_list::{at_end, jump_button},
     composer_view::round_button,
     rooms::NOT_SENT,
@@ -441,7 +440,46 @@ impl NativeManagementPanel {
         let tab = self
             .worker_link(message)
             .filter(|_| peeked || worker.is_some() || own || message.terminal.is_some());
-        if let Some((workspace, tab)) = tab {
+        if let Some(id) = worker
+            .or(told)
+            .filter(|item| item.remote.as_ref().is_some_and(|remote| remote.can_check))
+            .map(|item| item.id.clone())
+        {
+            buttons.push(button("Check Again").on_click(cx.listener(
+                move |panel, _, _, cx| {
+                    panel.change_room(
+                        "checkRemoteWork",
+                        json!({"assignmentId":id}),
+                        rooms_work::REMOTE_CHECK_FAILED,
+                        |_, _, _| {},
+                        cx,
+                    );
+                },
+            )));
+        }
+        let remote = worker
+            .or(told)
+            .filter(|item| {
+                item.remote.is_some() && item.state != AssignmentState::Unknown
+            })
+            .cloned();
+        if let Some(item) = remote {
+            let name = item
+                .remote
+                .as_ref()
+                .map_or("", |remote| remote.host_name.as_str());
+            let label = self.tf("Open On {name}", &[("name", name)]);
+            let open = action(
+                format!("room-open-remote-{}", message.id),
+                label,
+                enabled,
+            )
+            .xsmall()
+            .on_click(cx.listener(move |panel, _, window, cx| {
+                panel.open_remote_place(&item, window, cx);
+            }));
+            buttons.push(open);
+        } else if let Some((workspace, tab)) = tab {
             buttons.push(button(link_label(message)).on_click(cx.listener(
                 move |panel, _, _, cx| {
                     panel.rooms.peek = None;
@@ -548,20 +586,7 @@ impl NativeManagementPanel {
 
     fn room_completions(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let (_, items, selected) = self.room_completion(cx)?;
-        let items = items.into_iter();
-        let items = items
-            .map(|offer| (offer.target.name, offer.detail))
-            .collect();
-        Some(completion_rows(
-            "management-room-mentions",
-            items,
-            selected,
-            &self.completion_scroll,
-            |panel, index, window, cx| {
-                panel.accept_room_completion(Some(index), window, cx);
-            },
-            cx,
-        ))
+        Some(self.room_completion_rows(&items, selected, cx))
     }
 
     fn room_composer(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
@@ -572,12 +597,15 @@ impl NativeManagementPanel {
             .target
             .as_ref()
             .map(|target| target.name.as_str());
+        let remote_target = self.remote_target_name();
+        let target = remote_target.as_deref().or(target);
         let several = self.several_recipients(cx);
         let one = several.is_none();
-        let chosen = one && (target.is_some() || self.rooms.reply.is_some());
+        let chosen = one
+            && (target.is_some() || self.rooms.reply.is_some() || self.rooms.remote.selected.is_some());
         let (to, tint) = match target.or(lead) {
             Some(name) => {
-                let label = if self.rooms.starts {
+                let label = if self.rooms.starts || self.rooms.remote.selected.is_some() {
                     "New: {name}"
                 } else if self.rooms.join.is_some() {
                     "Add to Chat and Send to: {name}"
@@ -597,7 +625,10 @@ impl NativeManagementPanel {
         let enabled = if stops {
             !self.rooms.busy
         } else {
-            !self.needs_worktree() && !empty && !files.uploading()
+            !self.needs_worktree()
+                && !empty
+                && !files.uploading()
+                && self.remote_start_problem().is_none()
         };
         let cache = self.lead_cache_time(cx);
         // Its tooltip tells the size too, where there is room for only one.
@@ -703,6 +734,7 @@ impl NativeManagementPanel {
                     )
                     .children(self.start_worktree_choice(cx))
                     .children(self.worker_pill(cx))
+                    .children(self.remote_choices(cx))
                     .children(self.project_choice(cx))
                     .children(self.lead_pill(cx))
                     .children(ring)

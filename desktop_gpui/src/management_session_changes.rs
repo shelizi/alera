@@ -19,7 +19,10 @@ struct Journal {
     /// The relay process in use. What an older one still says is ignored.
     link: u64,
     heard: bool,
+    bot_room_heard: bool,
     count: u64,
+    bots: u64,
+    rooms: u64,
     /// Up to here any conversation may have changed.
     everything: u64,
     sessions: HashMap<String, u64>,
@@ -29,7 +32,20 @@ impl Journal {
     fn note_everything(&mut self) {
         self.count += 1;
         self.everything = self.count;
+        self.bots = self.count;
+        self.rooms = self.count;
         self.sessions.clear();
+    }
+
+    fn note_bots_and_rooms(&mut self) {
+        self.count += 1;
+        self.bots = self.count;
+        self.rooms = self.count;
+    }
+
+    fn note_rooms(&mut self) {
+        self.count += 1;
+        self.rooms = self.count;
     }
 
     fn note_session(&mut self, id: &str) {
@@ -39,6 +55,7 @@ impl Journal {
         }
         self.count += 1;
         self.sessions.insert(id.to_owned(), self.count);
+        self.bots = self.count;
     }
 }
 
@@ -66,6 +83,7 @@ impl SessionChanges {
         let mut journal = self.journal();
         journal.link += 1;
         journal.heard = false;
+        journal.bot_room_heard = false;
         journal.link
     }
 
@@ -73,6 +91,7 @@ impl SessionChanges {
         let mut journal = self.journal();
         if journal.link == link {
             journal.heard = false;
+            journal.bot_room_heard = false;
         }
     }
 
@@ -84,10 +103,15 @@ impl SessionChanges {
         }
         match frame["event"].as_str() {
             Some("connectionState") => {
-                // An older relay does not pass changes on and never says so.
+                // The Bot and room notices have their own flag; older bridges
+                // still announce general conversation changes.
                 journal.heard = frame["state"] == "connected" && frame["announcesChanges"] == true;
+                journal.bot_room_heard = frame["state"] == "connected"
+                    && frame["announcesBotAndRoomChanges"] == true;
                 if journal.heard {
                     journal.note_everything();
+                } else if journal.bot_room_heard {
+                    journal.note_bots_and_rooms();
                 }
             }
             Some("managementSessionChanged") => {
@@ -96,6 +120,8 @@ impl SessionChanges {
                     _ => journal.note_everything(),
                 }
             }
+            Some("managementBotsChanged") => journal.note_bots_and_rooms(),
+            Some("roomsChanged") => journal.note_rooms(),
             _ => {}
         }
     }
@@ -103,6 +129,26 @@ impl SessionChanges {
     /// Take this before asking the Host. What it tells meanwhile stays new.
     pub fn count(&self) -> u64 {
         self.journal().count
+    }
+
+    /// The latest change to the Bot list or one of its conversations.
+    pub fn bots(&self) -> u64 {
+        self.journal().bots
+    }
+
+    /// The latest change to the group chat.
+    pub fn rooms(&self) -> u64 {
+        self.journal().rooms
+    }
+
+    /// Whether this relay has promised that Host changes arrive as events.
+    pub fn hearing(&self) -> bool {
+        self.journal().heard
+    }
+
+    /// Whether this bridge forwards Bot and group chat change notices.
+    pub fn bot_room_hearing(&self) -> bool {
+        self.journal().bot_room_heard
     }
 
     pub fn news(&self, selected: Option<&str>, chat_seen: u64, list_seen: u64) -> ChangeNews {
@@ -137,6 +183,11 @@ pub fn chat_look(quiet: bool, news: ChangeNews, list: Duration, chat: Duration) 
     } else {
         ChatLook::Wait
     }
+}
+
+/// Keeps a stream of change notices from turning into back-to-back reads.
+pub fn notice_refresh_due(changed: bool, since_last: Option<Duration>) -> bool {
+    changed && since_last.is_none_or(|elapsed| elapsed >= LIST_DELAY)
 }
 
 /// Whether the Host promised to tell everything that can change here. The
@@ -177,7 +228,8 @@ mod tests {
     use serde_json::json;
 
     fn connected() -> Value {
-        json!({"event":"connectionState","state":"connected","announcesChanges":true})
+        json!({"event":"connectionState","state":"connected","announcesChanges":true,
+            "announcesBotAndRoomChanges":true})
     }
     fn changed(id: &str) -> Value {
         json!({"event":"managementSessionChanged","payload":{"managementSessionId":id}})
@@ -223,9 +275,11 @@ mod tests {
             &json!({"event":"connectionState","state":"disconnected"}),
         );
         assert!(!changes.news(Some("a"), seen, seen).heard);
+        assert!(!changes.bot_room_hearing());
         changes.note(link, &connected());
         let news = changes.news(Some("a"), seen, seen);
         assert!(news.heard && news.chat && news.list);
+        assert!(changes.bot_room_hearing());
     }
 
     #[test]
@@ -241,6 +295,7 @@ mod tests {
         assert_eq!(changes.count(), seen);
         changes.close_link(link);
         assert!(!changes.news(None, seen, seen).heard);
+        assert!(!changes.bot_room_hearing());
     }
 
     #[test]
@@ -253,10 +308,64 @@ mod tests {
         );
         let news = changes.news(None, 0, 0);
         assert!(!news.heard);
+        assert!(!changes.bot_room_hearing());
+        assert_eq!((changes.bots(), changes.rooms()), (0, 0));
         assert_eq!(
             chat_look(true, news, Duration::ZERO, Duration::ZERO),
             ChatLook::Usual
         );
+    }
+
+    #[test]
+    fn an_older_bridge_keeps_session_notices_without_claiming_bot_room_notices() {
+        let changes = SessionChanges::default();
+        let link = changes.open_link();
+        changes.note(
+            link,
+            &json!({"event":"connectionState","state":"connected","announcesChanges":true}),
+        );
+        assert!(changes.hearing());
+        assert!(!changes.bot_room_hearing());
+        let rooms = changes.rooms();
+        changes.note(link, &changed("conversation"));
+        assert!(changes.bots() > 0);
+        assert_eq!(changes.rooms(), rooms);
+    }
+
+    #[test]
+    fn bot_and_room_notices_advance_their_refresh_marks() {
+        let changes = SessionChanges::default();
+        let link = changes.open_link();
+        changes.note(link, &connected());
+        assert!(changes.bot_room_hearing());
+        let (bots, rooms) = (changes.bots(), changes.rooms());
+        changes.note(link, &json!({"event":"managementBotsChanged","payload":{"revision":2}}));
+        assert!(changes.bots() > bots && changes.rooms() > rooms);
+        let (bots, rooms) = (changes.bots(), changes.rooms());
+        changes.note(link, &json!({"event":"roomsChanged","payload":{"projectId":"p"}}));
+        assert_eq!(changes.bots(), bots);
+        assert!(changes.rooms() > rooms);
+    }
+
+    #[test]
+    fn notice_refresh_waits_out_a_short_burst_and_keeps_pending_changes() {
+        assert!(notice_refresh_due(true, None));
+        assert!(!notice_refresh_due(false, None));
+        assert!(!notice_refresh_due(true, Some(LIST_DELAY - Duration::from_millis(1))));
+        assert!(notice_refresh_due(true, Some(LIST_DELAY)));
+    }
+
+    #[test]
+    fn a_notice_during_a_read_stays_due_after_the_minimum_gap() {
+        let (changes, link) = listening();
+        let asked = (changes.bots(), changes.rooms());
+        changes.note(link, &json!({"event":"managementBotsChanged"}));
+        let pending = (changes.bots() != asked.0, changes.rooms() != asked.1);
+        assert_eq!(pending, (true, true));
+        assert!(!notice_refresh_due(pending.0, Some(LIST_DELAY - Duration::from_millis(1))));
+        assert!(notice_refresh_due(pending.0, Some(LIST_DELAY)));
+        assert!(!notice_refresh_due(pending.1, Some(LIST_DELAY - Duration::from_millis(1))));
+        assert!(notice_refresh_due(pending.1, Some(LIST_DELAY)));
     }
 
     #[test]
