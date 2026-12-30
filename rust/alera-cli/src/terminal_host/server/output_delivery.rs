@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::terminal_host::client_budget::RELAY_RAW_SNAPSHOT_BYTES;
+use crate::terminal_host::relay_send_window::RELAY_OUTPUT_PIECE_BYTES;
 
 impl ServerActor {
     pub(super) fn flush_output_batch(&mut self, session_id: &str) {
@@ -114,6 +115,12 @@ impl ServerActor {
     /// lane's, and the bytes reach the client's per-session decoder like any
     /// other output, so a code point split at the pause boundary still joins up.
     pub(super) fn resume_output_for_client(&mut self, session_id: &str, client_id: u64) -> Value {
+        if self.is_relay_client(client_id) {
+            return match self.catch_up_relay_client(session_id, client_id) {
+                Some(resumed) => json!({ "delta": true, "resumed": resumed }),
+                None => self.resend_output_snapshot(session_id, client_id),
+            };
+        }
         let missed = self.sessions.get(session_id).and_then(|session| {
             let (base_cursor, end_cursor) = session.output_stream_range();
             match session.delivered_output_cursor(client_id) {
@@ -126,12 +133,7 @@ impl ServerActor {
                 _ => None,
             }
         });
-        let is_relay = self
-            .clients
-            .get(&client_id)
-            .is_some_and(|client| client.relay_client_id.is_some());
-        let Some(data) = missed.filter(|data| !is_relay || data.len() <= RELAY_RAW_SNAPSHOT_BYTES)
-        else {
+        let Some(data) = missed else {
             return self.resend_output_snapshot(session_id, client_id);
         };
         let accepted = data.is_empty()
@@ -151,6 +153,44 @@ impl ServerActor {
         // When it was not accepted the client stays paused and keeps its
         // cursor, and the resync timer the failed send armed asks it to retry.
         json!({ "delta": true, "resumed": accepted })
+    }
+
+    fn is_relay_client(&self, client_id: u64) -> bool {
+        self.clients
+            .get(&client_id)
+            .is_some_and(|client| client.relay_client_id.is_some())
+    }
+
+    /// Sends a Relay client what it missed in pieces, as far as it has room, and
+    /// resumes it after the last one. Returns whether it got everything, or None
+    /// when only a snapshot helps. The output batch has to be flushed before.
+    fn catch_up_relay_client(&mut self, session_id: &str, client_id: u64) -> Option<bool> {
+        loop {
+            let session = self.sessions.get_mut(session_id)?;
+            let (base, end) = session.output_stream_range();
+            let cursor = session
+                .delivered_output_cursor(client_id)
+                .filter(|cursor| (base..=end).contains(cursor))?;
+            let missed = (end - cursor) as usize;
+            if missed == 0 {
+                session.set_output_paused(client_id, false);
+                return Some(true);
+            }
+            if missed > RELAY_RAW_SNAPSHOT_BYTES {
+                return None;
+            }
+            let start = (cursor - base) as usize;
+            let piece = session
+                .buffer
+                .slice_range(start, start + missed.min(RELAY_OUTPUT_PIECE_BYTES));
+            let frame = ClientFrame::Output {
+                session_id: session_id.to_string(),
+                data: piece.into(),
+            };
+            if !self.send_terminal_output(session_id, client_id, frame) {
+                return Some(false);
+            }
+        }
     }
 
     /// How much raw history one reply may carry to this client. A Relay peer
@@ -186,6 +226,28 @@ impl ServerActor {
             .is_some_and(|session| session.output_resync_pending(client_id))
         {
             return;
+        }
+        // Asking a Relay client first would leave a slow line idle for a round
+        // trip after every few pieces.
+        if self.is_relay_client(client_id) {
+            let has_room = self
+                .clients
+                .get(&client_id)
+                .is_some_and(|client| client.handle.has_output_room());
+            if has_room {
+                self.flush_output_batch(&session_id);
+            }
+            if !has_room || self.catch_up_relay_client(&session_id, client_id) == Some(false) {
+                self.spawn_output_resync_timer(session_id, client_id);
+                return;
+            }
+            if !self
+                .sessions
+                .get(&session_id)
+                .is_some_and(|session| session.output_resync_pending(client_id))
+            {
+                return;
+            }
         }
         let frame = event("outputResyncRequired", json!({ "sessionId": session_id }));
         let result = self

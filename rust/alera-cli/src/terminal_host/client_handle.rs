@@ -55,7 +55,7 @@ impl ClientHandle {
     ) -> Result<(), tokio::sync::mpsc::error::TrySendError<ClientFrame>> {
         let frame = if let Some(budget) = &self.budget {
             budget
-                .reserve(frame)
+                .reserve_terminal(frame)
                 .map_err(tokio::sync::mpsc::error::TrySendError::Full)?
         } else {
             frame
@@ -65,6 +65,16 @@ impl ClientHandle {
             sequence,
             frame: Box::new(frame),
         })
+    }
+
+    /// Whether a small piece of output would be accepted now. Only a Relay
+    /// client has a limit besides the queue.
+    pub fn has_output_room(&self) -> bool {
+        self.terminal_out.capacity() > 0
+            && self
+                .budget
+                .as_ref()
+                .is_none_or(|budget| budget.window().has_output_room())
     }
 
     // Kept for re-enabling cloud services; the portable privacy build does not call it.

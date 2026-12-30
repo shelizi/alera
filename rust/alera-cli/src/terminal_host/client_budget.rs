@@ -1,24 +1,28 @@
 use super::client::ClientFrame;
+use super::relay_send_window::{OutputPlaces, RelaySendWindow};
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub const RELAY_PEER_BYTES: usize = 4 * 1024 * 1024;
 pub const RELAY_RUNTIME_BYTES: usize = 32 * 1024 * 1024;
-/// Raw terminal bytes that still fit one encrypted Relay message, which is
-/// limited to 1 MiB, once they are base64 inside a JSON reply.
-pub const RELAY_RAW_SNAPSHOT_BYTES: usize = 512 * 1024;
+/// Raw terminal bytes of one reply. As base64 inside JSON they fit the encrypted
+/// Relay message of 1 MiB, and its 13 frames fit the 16 the Relay keeps for a
+/// client.
+pub const RELAY_RAW_SNAPSHOT_BYTES: usize = 448 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct ClientBudget {
     peer: Arc<Semaphore>,
     exhausted: Arc<std::sync::atomic::AtomicBool>,
     runtime: Arc<Semaphore>,
+    window: Arc<RelaySendWindow>,
 }
 
 #[derive(Debug)]
 pub struct FrameReservation {
     _peer: OwnedSemaphorePermit,
     _runtime: OwnedSemaphorePermit,
+    _places: Option<OutputPlaces>,
 }
 
 impl ClientBudget {
@@ -27,7 +31,12 @@ impl ClientBudget {
             peer: Arc::new(Semaphore::new(RELAY_PEER_BYTES)),
             runtime,
             exhausted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            window: Arc::default(),
         }
+    }
+
+    pub fn window(&self) -> &Arc<RelaySendWindow> {
+        &self.window
     }
 
     pub fn disconnect(&self) {
@@ -39,8 +48,24 @@ impl ClientBudget {
     }
 
     pub fn reserve(&self, frame: ClientFrame) -> Result<ClientFrame, ClientFrame> {
+        self.reserve_with(frame, None)
+    }
+
+    /// Terminal output is refused as well while too much of it is on its way.
+    pub fn reserve_terminal(&self, frame: ClientFrame) -> Result<ClientFrame, ClientFrame> {
+        let Some(places) = self.window.accept_output(message_bytes(&frame)) else {
+            return Err(frame);
+        };
+        self.reserve_with(frame, Some(places))
+    }
+
+    fn reserve_with(
+        &self,
+        frame: ClientFrame,
+        places: Option<OutputPlaces>,
+    ) -> Result<ClientFrame, ClientFrame> {
         let bytes = frame_bytes(&frame).saturating_mul(2).saturating_add(256);
-        let Some(reservation) = self.reserve_bytes(bytes) else {
+        let Some(reservation) = self.reserve_places(bytes, places) else {
             return Err(frame);
         };
         Ok(ClientFrame::Budgeted {
@@ -50,13 +75,33 @@ impl ClientBudget {
     }
 
     pub fn reserve_bytes(&self, bytes: usize) -> Option<Arc<FrameReservation>> {
+        self.reserve_places(bytes, None)
+    }
+
+    fn reserve_places(
+        &self,
+        bytes: usize,
+        places: Option<OutputPlaces>,
+    ) -> Option<Arc<FrameReservation>> {
         let bytes = u32::try_from(bytes).ok()?;
         let peer = self.peer.clone().try_acquire_many_owned(bytes).ok()?;
         let runtime = self.runtime.clone().try_acquire_many_owned(bytes).ok()?;
         Some(Arc::new(FrameReservation {
             _peer: peer,
             _runtime: runtime,
+            _places: places,
         }))
+    }
+}
+
+/// The size of a terminal frame as JSON, the larger of its two forms.
+fn message_bytes(frame: &ClientFrame) -> usize {
+    let output =
+        |session_id: &str, data: &[u8]| data.len().div_ceil(3) * 4 + string_bytes(session_id) + 128;
+    match frame {
+        ClientFrame::Output { session_id, data } => output(session_id, data),
+        ClientFrame::SharedOutput(frame) => output(frame.session_id(), frame.data()),
+        frame => frame_bytes(frame),
     }
 }
 

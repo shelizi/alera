@@ -1,4 +1,5 @@
 use super::*;
+use crate::terminal_host::relay_send_window::{NextStep, RelaySendWindow};
 use tokio::sync::mpsc::{Receiver, UnboundedReceiver};
 
 pub(super) struct PeerWriter {
@@ -7,6 +8,7 @@ pub(super) struct PeerWriter {
     pub inbox: UnboundedSender<ServerCommand>,
     pub output: Sender<socket_writer::Envelope>,
     pub lifetime: Arc<socket_writer::PeerLifetime>,
+    pub window: Arc<RelaySendWindow>,
 }
 
 impl PeerWriter {
@@ -17,7 +19,11 @@ impl PeerWriter {
     ) {
         let mut binary = false;
         let mut ordering = ClientFrameOrdering::default();
+        let window = self.window.clone();
         loop {
+            if window.should_ask() && self.ask_what_arrived().await.is_err() {
+                break;
+            }
             // The direct mobile writer checks control after staging terminal
             // output. Relay must do the same: a queued snapshot response
             // precedes every terminal frame above its causal watermark.
@@ -29,6 +35,7 @@ impl PeerWriter {
                 }
             } else {
                 tokio::select! {
+                    _ = window.next_step(None) => continue,
                     frame = control.recv() => {
                         let Some(frame) = frame else { break; };
                         Some(frame)
@@ -106,13 +113,36 @@ impl PeerWriter {
             )?
             .into(),
         };
+        // Replies wait here too when the Relay has no place left for them: one
+        // frame more would close the connection.
+        let frames = RelaySendWindow::frames(payload.len());
+        while self.window.next_step(Some(frames)).await == NextStep::Ask {
+            self.ask_what_arrived().await?;
+        }
+        if !self.lifetime.valid() {
+            anyhow::bail!("relay peer expired");
+        }
+        self.window.sent(frames);
+        self.write(&payload).await
+    }
+
+    async fn ask_what_arrived(&mut self) -> anyhow::Result<()> {
+        let question = serde_json::to_vec(&self.window.ask())?;
+        self.write(&question).await
+    }
+
+    async fn write(&mut self, payload: &[u8]) -> anyhow::Result<()> {
         let encrypted = self
             .session
-            .seal(&payload)
+            .seal(payload)
             .map_err(|_| anyhow::anyhow!("relay encryption failed"))?;
         socket_writer::enqueue(&self.output, &self.client_id, &encrypted, &self.lifetime).await
     }
 }
+
+#[cfg(test)]
+#[path = "relay_runtime_writer_window_tests.rs"]
+mod window_tests;
 
 #[cfg(test)]
 mod tests {
@@ -184,6 +214,7 @@ mod tests {
                 inbox,
                 output,
                 lifetime,
+                window: Arc::default(),
             }
             .run(control_rx, terminal_rx),
         );
@@ -259,6 +290,7 @@ mod tests {
                     inbox,
                     output,
                     lifetime,
+                    window: Arc::default(),
                 }
                 .run(control_rx, terminal_rx),
             );

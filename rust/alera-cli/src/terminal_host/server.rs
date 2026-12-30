@@ -338,6 +338,8 @@ mod push_delivery;
 mod queue_wait_histogram;
 mod quota_screen;
 mod reconnected_agents;
+#[cfg(test)]
+mod relay_catch_up_tests;
 mod remote_relay;
 mod remote_work;
 mod report_pictures;
