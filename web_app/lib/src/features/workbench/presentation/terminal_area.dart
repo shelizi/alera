@@ -510,6 +510,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
         workspaceId: widget.workspaceId,
         tabId: tab.key,
         focused: focused && widget.onScreen,
+        visible: widget.onScreen,
         onFocus: () => _focusPane(leaf.id),
       ),
     );

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/workbench/application/terminal_output_pacer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:xterm2/xterm.dart';
 
@@ -14,6 +15,11 @@ class WebTerminalSession({
 }) {
   static const _scrollbackLines = 10000;
   static const _resizeDelay = Duration(milliseconds: 80);
+
+  /// How long a terminal goes on after it was hidden. A short look at a chat
+  /// then costs nothing, and a program that just started still gets answers to
+  /// what it asks the terminal.
+  static const hiddenGrace = Duration(seconds: 3);
 
   final ValueNotifier<WebTerminalPhase> phase = ValueNotifier(
     WebTerminalPhase.attaching,
@@ -28,6 +34,23 @@ class WebTerminalSession({
   Future<void> _writes = Future<void>.value();
   String? _sessionId;
   bool _disposed = false;
+
+  late final _pacer = TerminalOutputPacer(_receive);
+
+  /// Null when the Host cannot pause. Hidden output then just keeps coming.
+  late MobileTerminalOutputControl? _outputControl = switch (_client) {
+    final MobileTerminalOutputControl control => control,
+    _ => null,
+  };
+  Timer? _hiddenTimer;
+  bool _visible = true;
+  bool _wantsPause = false;
+  bool _paused = false;
+  bool _changingPause = false;
+
+  /// Whether the emulator is reading output, so that what it says is an answer
+  /// to a program and not a key.
+  bool _reading = false;
 
   String? get sessionId => _sessionId;
 
@@ -50,11 +73,12 @@ class WebTerminalSession({
       );
       _output = (handoff?.stream ?? _client.terminalOutput)
           .where((event) => event.sessionId == attachment.sessionId)
-          .listen(_receive, onError: _fail);
+          .listen(_pacer.add, onError: _fail);
       // Attached last, so replies to replayed queries never reach the shell.
       terminal.onOutput = _send;
       terminal.onResize = (cols, rows, _, _) => _resize(cols, rows);
       phase.value = WebTerminalPhase.ready;
+      if (!_visible) _pauseSoon();
     } on Object catch (failure) {
       _fail(failure);
     }
@@ -71,9 +95,76 @@ class WebTerminalSession({
     _decoder.add(bytes);
   }
 
+  /// Whether somebody can see this terminal. The Host keeps the output of a
+  /// hidden one and sends what was missed when it is shown again.
+  void setVisible(bool visible) {
+    if (_disposed || visible == _visible) return;
+    _visible = visible;
+    _hiddenTimer?.cancel();
+    if (!visible) {
+      _pauseSoon();
+      return;
+    }
+    _wantsPause = false;
+    unawaited(_changePause());
+  }
+
+  void _pauseSoon() {
+    if (_sessionId == null) return;
+    _hiddenTimer?.cancel();
+    _hiddenTimer = Timer(hiddenGrace, () {
+      _wantsPause = true;
+      unawaited(_changePause());
+    });
+  }
+
+  /// One request at a time, so a quick change of mind cannot arrive reversed.
+  Future<void> _changePause() async {
+    final sessionId = _sessionId;
+    if (sessionId == null || _changingPause) return;
+    _changingPause = true;
+    try {
+      while (!_disposed && _paused != _wantsPause) {
+        final control = _outputControl;
+        if (control == null) return;
+        final pause = _wantsPause;
+        try {
+          await control.setTerminalOutputPaused(sessionId, pause);
+        } on Object catch (failure) {
+          if (!pause) {
+            // Without the missed output the screen would be wrong for good.
+            _fail(failure);
+            return;
+          }
+          if (failure is! TimeoutException) {
+            _outputControl = null;
+            return;
+          }
+          // The Host may have paused after all, so it is resumed later.
+        }
+        _paused = pause;
+      }
+    } finally {
+      _changingPause = false;
+    }
+  }
+
   void _receive(MobileTerminalOutputEvent event) {
+    _reading = true;
+    try {
+      _read(event);
+    } finally {
+      _reading = false;
+    }
+  }
+
+  void _read(MobileTerminalOutputEvent event) {
     if (!event.replacesScrollback) {
+      final onOutput = terminal.onOutput;
+      // The shell would take an answer that comes this late for typed text.
+      if (event.catchesUp) terminal.onOutput = null;
       _decoder.add(event.data);
+      terminal.onOutput = onOutput;
       return;
     }
     final cols = terminal.viewWidth;
@@ -95,10 +186,15 @@ class WebTerminalSession({
   void _send(String data) {
     final sessionId = _sessionId;
     if (sessionId == null || _disposed) return;
+    if (!_reading && !_isMouseReport(data)) _pacer.keyPressed();
     _writes = _writes
         .then((_) => _client.writeTerminal(sessionId, utf8.encode(data)))
         .catchError(_fail);
   }
+
+  /// Moving the mouse sends far more of these than anyone types keys.
+  static bool _isMouseReport(String data) =>
+      data.startsWith('\x1b[<') || data.startsWith('\x1b[M');
 
   /// Sends the bytes of a key that no keyboard typed.
   void press(List<int> bytes) => _send(utf8.decode(bytes));
@@ -124,6 +220,8 @@ class WebTerminalSession({
     if (_disposed) return;
     _disposed = true;
     _resizeTimer?.cancel();
+    _hiddenTimer?.cancel();
+    _pacer.dispose();
     unawaited(_output?.cancel());
     final sessionId = _sessionId;
     if (sessionId != null) {

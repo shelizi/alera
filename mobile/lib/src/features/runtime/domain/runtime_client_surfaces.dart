@@ -537,7 +537,12 @@ class const MobileTerminalOutputEvent(
   this.replacesScrollback = false,
   this.snapshotCols,
   final int? snapshotRows,
+  this.catchesUp = false,
 }) {
+  /// Written while this client had paused the output, and sent afterwards. A
+  /// terminal query in it was asked long ago, so nobody waits for the answer.
+  final bool catchesUp;
+
   /// A `delta: false` resume answer: the host could no longer place this client
   /// in the output stream, so these bytes replace the emulator contents instead
   /// of being appended to them.
@@ -561,6 +566,13 @@ const int defaultTerminalRows = 24;
 /// invalidate an authenticated in-flight response needed by the current view.
 abstract interface class MobileTerminalCacheControl {
   void discardTerminalSnapshotCache();
+}
+
+/// Stops the output of a terminal nobody can see.
+abstract interface class MobileTerminalOutputControl {
+  /// While paused, the Host keeps what is written. Resuming sends exactly what
+  /// was missed, or a snapshot when that is too much, before anything newer.
+  Future<void> setTerminalOutputPaused(String sessionId, bool paused);
 }
 
 abstract interface class MobileTerminalClient {

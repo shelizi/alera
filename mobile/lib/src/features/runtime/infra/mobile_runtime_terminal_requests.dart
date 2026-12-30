@@ -82,6 +82,9 @@ mixin MobileRuntimeTerminalRequests
   bool get isConnectionUsable;
   Set<String> get runtimeCapabilities;
 
+  /// Attaching and detaching both end a pause on the Host.
+  void _forgetOutputPause(String sessionId);
+
   @override
   bool get supportsTerminalHistoryPages =>
       runtimeCapabilities.contains(mobileTerminalHistoryPageCapability);
@@ -497,6 +500,7 @@ mixin MobileRuntimeTerminalRequests
   ) {
     try {
       final parsed = MobileTerminalSession.fromJson(payload);
+      _forgetOutputPause(parsed.attachment.sessionId);
       return MobileTerminalSession(
         tab: parsed.tab,
         attachment: parsed.attachment,
@@ -772,6 +776,7 @@ mixin MobileRuntimeTerminalRequests
   }
 
   Future<void> detachTerminal(String sessionId) async {
+    _forgetOutputPause(sessionId);
     await request('detach', <String, Object?>{'sessionId': sessionId});
   }
 
@@ -788,6 +793,7 @@ mixin MobileRuntimeTerminalRequests
     if (viewLeaseId.trim().isEmpty) {
       throw StateError('Mobile detach requires its original view lease.');
     }
+    _forgetOutputPause(sessionId);
     await request('detach', <String, Object?>{
       'sessionId': sessionId,
       'viewLeaseId': viewLeaseId,

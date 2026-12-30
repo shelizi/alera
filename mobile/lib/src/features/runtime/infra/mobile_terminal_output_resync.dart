@@ -9,9 +9,17 @@ part of 'mobile_runtime_client.dart';
 /// the screen and came back. The host asks with `outputResyncRequired` and
 /// re-arms that ask every few milliseconds until the client answers, so the
 /// answer has to be idempotent per session.
-mixin MobileRuntimeTerminalOutputResync {
+mixin MobileRuntimeTerminalOutputResync implements MobileTerminalOutputControl {
   final Map<String, Future<void>> _pendingOutputResyncs =
       <String, Future<void>>{};
+
+  /// Sessions paused on purpose. The Host cannot tell them from a full queue
+  /// that was reported just before, and answering that would end the pause.
+  final Set<String> _pausedOutputs = <String>{};
+
+  /// Sessions whose resume was asked for and not answered yet. The Host sends
+  /// what was missed before its reply and everything newer after it.
+  final Set<String> _catchingUpOutputs = <String>{};
 
   Future<Map<String, Object?>> _requestMapAtReply(
     String type,
@@ -28,6 +36,7 @@ mixin MobileRuntimeTerminalOutputResync {
     if (sessionId is! String || sessionId.isEmpty || !isConnectionUsable) {
       return;
     }
+    if (_pausedOutputs.contains(sessionId)) return;
     // The host retries until it sees the resume, so without this the retries
     // would each open their own request.
     if (_pendingOutputResyncs.containsKey(sessionId)) {
@@ -42,28 +51,69 @@ mixin MobileRuntimeTerminalOutputResync {
     _pendingOutputResyncs[sessionId] = resync;
   }
 
+  @override
+  Future<void> setTerminalOutputPaused(String sessionId, bool paused) async {
+    if (paused) {
+      _pausedOutputs.add(sessionId);
+      try {
+        await _requestMapAtReply('setOutputPaused', <String, Object?>{
+          'sessionId': sessionId,
+          'paused': true,
+        }, (_) {});
+      } on TimeoutException {
+        // The Host may still carry it out, so it counts until the resume.
+        rethrow;
+      } on Object {
+        _pausedOutputs.remove(sessionId);
+        rethrow;
+      }
+      return;
+    }
+    _pausedOutputs.remove(sessionId);
+    _catchingUpOutputs.add(sessionId);
+    try {
+      await _requestOutputResume(sessionId);
+    } finally {
+      _catchingUpOutputs.remove(sessionId);
+    }
+  }
+
+  void _forgetOutputPause(String sessionId) {
+    _pausedOutputs.remove(sessionId);
+    _catchingUpOutputs.remove(sessionId);
+  }
+
+  MobileTerminalOutputEvent _markCatchUp(MobileTerminalOutputEvent event) =>
+      event.replacesScrollback || !_catchingUpOutputs.contains(event.sessionId)
+      ? event
+      : MobileTerminalOutputEvent(event.sessionId, event.data, catchesUp: true);
+
+  Future<void> _requestOutputResume(String sessionId) => _requestMapAtReply(
+    'setOutputPaused',
+    <String, Object?>{'sessionId': sessionId, 'paused': false},
+    (payload) {
+      // Here and not after the await, which later frames could overtake.
+      _catchingUpOutputs.remove(sessionId);
+      // The ordered Host reply itself is the snapshot boundary. Emit
+      // replacement here, before any later live frame can reach the stream.
+      if (payload['delta'] == true) return;
+      final encoded = payload['snapshotBase64'];
+      if (encoded is! String) return;
+      emitTerminalOutput(
+        MobileTerminalOutputEvent(
+          sessionId,
+          base64Decode(encoded),
+          replacesScrollback: true,
+          snapshotCols: payload.optionalPositiveInt('snapshotCols'),
+          snapshotRows: payload.optionalPositiveInt('snapshotRows'),
+        ),
+      );
+    },
+  );
+
   Future<void> _resumeOutput(String sessionId) async {
     try {
-      await _requestMapAtReply(
-        'setOutputPaused',
-        <String, Object?>{'sessionId': sessionId, 'paused': false},
-        (payload) {
-          // The ordered Host reply itself is the snapshot boundary. Emit
-          // replacement here, before any later live frame can reach the stream.
-          if (payload['delta'] == true) return;
-          final encoded = payload['snapshotBase64'];
-          if (encoded is! String) return;
-          emitTerminalOutput(
-            MobileTerminalOutputEvent(
-              sessionId,
-              base64Decode(encoded),
-              replacesScrollback: true,
-              snapshotCols: payload.optionalPositiveInt('snapshotCols'),
-              snapshotRows: payload.optionalPositiveInt('snapshotRows'),
-            ),
-          );
-        },
-      );
+      await _requestOutputResume(sessionId);
     } on Object catch (error, stackTrace) {
       // The host re-arms its own retry, so a failed attempt is picked up by the
       // next event rather than looped here. It is still recorded: a resync that
