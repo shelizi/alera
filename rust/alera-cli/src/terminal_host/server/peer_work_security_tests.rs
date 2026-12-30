@@ -161,7 +161,7 @@ async fn exercise_cmd(kind:&str) {
     let session=actor.sessions.values().next().unwrap();
     let (sid,instance)=(session.id.clone(),session.instance_id());
     let path=dir.path().join("input.bin");
-    let deadline=tokio::time::Instant::now()+Duration::from_secs(18);
+    let deadline=tokio::time::Instant::now()+Duration::from_secs(36);
     let mut early=false;
     let mut result=Value::Null;
     while let Ok(Some(cmd))=tokio::time::timeout_at(deadline,rx.recv()).await {

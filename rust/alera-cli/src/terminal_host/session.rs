@@ -805,6 +805,10 @@ impl Session {
         json!({ "sessionId": self.id, "error": message })
     }
 
+    pub(super) fn exact_tail_bytes(&self, max_bytes: usize) -> Vec<u8> {
+        self.buffer.exact_tail(max_bytes)
+    }
+
     pub(super) fn snapshot_tail_segments(&self, restore_bytes: usize) -> (Vec<u8>, &[u8], &[u8]) {
         let (first, second) = self.buffer.tail_slices(restore_bytes);
         let tail_len = first.len() + second.len();

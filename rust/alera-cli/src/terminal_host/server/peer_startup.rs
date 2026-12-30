@@ -15,7 +15,8 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 
 type Key = (String, u64);
-const LIMIT: Duration = Duration::from_secs(12);
+// Allow slower CLI Agents to render their composer on busy machines.
+const LIMIT: Duration = Duration::from_secs(30);
 
 pub(super) struct Pending {
     assignment: String,
