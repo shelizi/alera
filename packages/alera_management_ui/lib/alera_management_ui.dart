@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -20,6 +19,7 @@ export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
 import 'src/management_chat_cards.dart';
 import 'src/management_chat_composer.dart';
+import 'src/management_chat_draft_controller.dart';
 import 'src/management_chat_rows.dart';
 import 'src/management_chat_settings.dart';
 import 'src/management_chat_settings_controller.dart';
@@ -30,12 +30,9 @@ import 'src/management_empty_chat.dart';
 import 'src/management_localizations.dart';
 import 'src/management_message_links.dart';
 import 'src/management_message_rows.dart';
-import 'src/management_next_message.dart';
 import 'src/management_permission_card.dart';
-import 'src/management_host_reason.dart';
 import 'src/management_native_problem.dart';
 import 'src/management_queue_cards.dart';
-import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
 import 'src/management_room_view.dart';
 import 'src/management_room_peek.dart';
@@ -313,9 +310,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (_pickerOpen) _pickerChanges.value++;
   }
 
-  /// The message being edited, and the draft it pushed aside. The chat goes
-  /// back only when the edited message is sent.
-  ({ManagementMessage message, ManagementDraftMessage aside})? _editing;
+  ManagementEditingState? get _editing => _draftController.editing;
 
   bool _finding = false;
   final _find = TextEditingController();
@@ -327,11 +322,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// Answers that arrived while this chat was open, by how much of each is
   /// shown. Anything loaded as history is complete from the start.
   final _revealed = <String, int>{};
-  Set<String>? _knownAnswers;
   final _recall = ManagementRecall();
 
   /// Set once per turn, so the clock never jumps between two polls.
-  ({String turn, DateTime at})? _turnStarted;
+  ({String turn, DateTime at})? get _turnStarted => _draftController.turnStarted;
+  late final ManagementChatDraftController _draftController;
 
   /// A finished request is being confirmed. Nothing is known to be wrong.
   bool _settling = false;
@@ -434,6 +429,65 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       canRead: () => _canRead,
       refresh: _refresh,
     );
+    _draftController = ManagementChatDraftController(
+      client: () => widget.client,
+      memory: () => _memory,
+      draft: _draft,
+      draftFocus: _draftFocus,
+      suggestions: _suggestions,
+      recall: _recall,
+      mounted: () => mounted,
+      disposed: () => _disposed,
+      touch: () => _touch,
+      canControl: () => _canControl,
+      busy: () => _busy,
+      fresh: () => _fresh,
+      settling: () => _settling,
+      configPending: () => _configPending,
+      historyCaughtUp: () => _historyCaughtUp,
+      working: () => _working,
+      phase: () => _phase,
+      sessionId: () => _sessionId,
+      generation: () => _generation,
+      turn: () => _turn,
+      selectionEpoch: () => _selectionEpoch,
+      scope: () => _scope,
+      status: () => _status,
+      view: () => _view,
+      record: () => _record,
+      cache: () => _cache,
+      isCurrent: _isCurrent,
+      findFiles: widget.platform.findFiles,
+      run: _run,
+      refresh: _refresh,
+      syncDraft: _syncDraft,
+      forgetTranscript: _forgetTranscript,
+      scrollToLatest: _scrollToLatest,
+      markForceFollow: () => _forceFollow = true,
+      resetPlaceForFollow: () {
+        _place.restoring = false;
+        _place.setFollowing(true);
+      },
+      applyLiveView: (value) => _fresh = value,
+      onError: (message) => _error = message,
+      onListDirty: () => _listDirty = true,
+      onForkOpened: (target, title) {
+        final open = widget.platform.openChat;
+        if (open != null) {
+          open(target, title);
+        } else {
+          _queuedNavigationId = target;
+        }
+      },
+      preparedId: () => _preparedId,
+      setPreparedId: (value) => _preparedId = value,
+      preparing: () => _preparing,
+      setPreparing: (value) => _preparing = value,
+      setState: setState,
+    )..bindViewStatusUpdater((view, status) {
+      _view = view;
+      _status = status;
+    });
     _settingsController =
         ManagementChatSettingsController(
           client: widget.client,
@@ -797,242 +851,41 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _takePictures(Future<List<ManagementAttachment>> Function() choose) =>
       unawaited(_takeFiles(choose));
 
-  List<ManagementAttachment> get _attached =>
-      _sessionId == null ? const [] : _memory.attachments(_sessionId!);
+  List<ManagementAttachment> get _attached => _draftController.attached;
 
-  void _suggest() {
-    final id = _sessionId;
-    final search = widget.platform.findFiles;
-    final names =
-        id != null &&
-        _status['takesProject'] == true &&
-        managementProjectCompletion(_draft.value) != null;
-    if (names && !_namesProject) unawaited(_loadProjects());
-    _namesProject = names;
-    _suggestions.update(
-      _draft.value,
-      managementCommands(_status['commands']),
-      id == null || search == null ? null : (query) => search(id, query),
-      projects: names ? _projects : null,
-    );
-  }
+  void _suggest() => _draftController.suggest();
 
-  /// To choose from after a `#`, as in the group chat.
-  List<ManagementProjectRef> _projects = const [];
-  bool _namesProject = false;
+  void _choose(ManagementSuggestion item) => _draftController.choose(item);
 
-  Future<void> _loadProjects() async {
-    try {
-      final (rooms, _) = await widget.client.rooms();
-      _projects = [
-        for (final room in rooms)
-          if (room.projectId.isNotEmpty) (id: room.projectId, name: room.name),
-      ];
-      if (mounted) _suggest();
-    } catch (_) {
-      // The name can still be written.
-    }
-  }
+  void _setDraft(String id, ManagementDraftMessage message) =>
+      _draftController.setDraft(id, message);
 
-  void _choose(ManagementSuggestion item) {
-    if ((_suggestions.projectOf(item), _sessionId) case (
-      final project?,
-      final id?,
-    )) {
-      setState(() => _memory.saveProject(id, project));
-      _draft.value = _suggestions.withoutName(_draft.value);
-      _draftFocus.requestFocus();
-      return;
-    }
-    _draft.value = _suggestions.choose(_draft.value, item);
-    _draftFocus.requestFocus();
-  }
+  void _quote(String text) => _draftController.quote(text);
 
-  void _setDraft(String id, ManagementDraftMessage message) {
-    _memory
-      ..saveDraft(id, message.text)
-      ..saveAttachments(id, message.attachments)
-      ..saveProject(id, message.project);
-    if (_sessionId == id) _syncDraft(id);
-  }
+  void _startEditing(ManagementMessage message) =>
+      _draftController.startEditing(message);
 
-  void _quote(String text) {
-    final before = _draft.text.trimRight();
-    final quote = text.trim().split('\n').map((line) => '> $line').join('\n');
-    final next = '${before.isEmpty ? '' : '$before\n\n'}$quote\n\n';
-    _draft.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
-    );
-    _draftFocus.requestFocus();
-  }
-
-  /// A phone is not told where files of the computer are, so it cannot send
-  /// those again.
-  static ManagementDraftMessage _again(ManagementMessage message) =>
-      ManagementDraftMessage(message.text, [
-        for (final file in message.attachments)
-          if (file.ready) file,
-      ], message.project);
-
-  void _startEditing(ManagementMessage message) {
-    final id = _sessionId!;
-    setState(() {
-      _editing = (
-        message: message,
-        aside:
-            _editing?.aside ??
-            ManagementDraftMessage(
-              _draft.text,
-              _memory.attachments(id),
-              _memory.project(id),
-            ),
-      );
-      _setDraft(id, _again(message));
-    });
-    _draftFocus.requestFocus();
-  }
-
-  void _stopEditing() {
-    final editing = _editing;
-    if (editing == null) return;
-    setState(() {
-      _editing = null;
-      _setDraft(_sessionId!, editing.aside);
-    });
-  }
-
-  /// Takes the edited message and everything after it back, then sends the
-  /// new version. Without both, the text stays in the composer.
-  void _submitEdit(String id, ManagementDraftMessage message) {
-    final editing = _editing!;
-    final revision = _record!['revision'] as int;
-    unawaited(
-      _run(() async {
-        var handedOver = false;
-        try {
-          final view = await widget.client.rewind(
-            id: id,
-            revision: revision,
-            place: editing.message.place!,
-          );
-          if (!mounted || _sessionId != id) return;
-          final record = managementJson(view['record']);
-          _memory.observeEpoch(id, record['historyEpoch'] as int? ?? 0);
-          _forgetTranscript();
-          final page = await widget.client.history(id);
-          if (!mounted || _sessionId != id) return;
-          final cache = _memory.cache(id)..appendTail(page);
-          setState(() {
-            _editing = null;
-            _view = view;
-            _status = managementJson(view['live']);
-            _fresh = true;
-            _preparing = null;
-            _preparedId = null;
-            _memory.setOutgoing(
-              id,
-              ManagementOutgoing(
-                message.text,
-                cache.messages,
-                message.attachments,
-                message.project,
-              ),
-            );
-          });
-          _place.restoring = false;
-          _place.setFollowing(true);
-          _scrollToLatest(id, _selectionEpoch);
-          handedOver = await _deliver(id, message);
-          if (handedOver &&
-              _memory.draft(id).isEmpty &&
-              _memory.attachments(id).isEmpty &&
-              _memory.project(id) == null) {
-            _setDraft(id, editing.aside);
-          }
-        } finally {
-          if (!handedOver) _giveBack(id, message);
-        }
-      }),
-    );
-  }
+  void _stopEditing() => _draftController.stopEditing();
 
   /// The Host removed messages, so what was read before is not valid.
   void _forgetTranscript() {
     _sync.lastHistory = null;
     _sync.lastSavedCursor = null;
     _historyCaughtUp = false;
-    _knownAnswers = null;
+    _draftController.resetTranscriptState();
     _revealed.clear();
     _toolDetails.clear();
     _found = null;
   }
 
-  /// Continues in a new chat, before [message] of the person with its text in
-  /// the composer, or after an answer.
-  Future<void> _fork(ManagementMessage message) async {
-    final id = _sessionId!;
-    final own = message.kind == 'user';
-    final messages = _cache!.messages;
-    final at = messages.indexWhere((m) => m.key == message.key);
-    if (at < 0) return;
-    final next = own
-        ? message
-        : messages.skip(at).where((m) => m.startsTurn).firstOrNull;
-    final title = managementText(context, '{title} (Fork)', {
-      'title': (_record!['title'] as String).characters.take(100).toString(),
-    });
-    final target = const Uuid().v4();
-    await widget.client.fork(
-      source: id,
-      id: target,
-      title: title,
-      before: next?.place,
-    );
-    if (own) {
-      _memory
-        ..saveDraft(target, message.text)
-        ..saveAttachments(target, _again(message).attachments)
-        ..saveProject(target, message.project);
-    }
-    if (!mounted) return;
-    _listDirty = true;
-    final open = widget.platform.openChat;
-    if (open != null) {
-      open(target, title);
-    } else {
-      _queuedNavigationId = target;
-    }
-  }
+  Future<void> _fork(ManagementMessage message) => _draftController.fork(
+    message,
+    (truncated) => managementText(context, '{title} (Fork)', {
+      'title': truncated,
+    }),
+  );
 
-  /// Sends a queued message first. A running turn is stopped for it.
-  void _sendNow(String id, int index) {
-    final queue = _memory.queue(id);
-    if (index >= queue.items.length) return;
-    final scope = _scope;
-    final turn = _turn;
-    if (_canSubmitDraft) {
-      queue.moveToFront(index);
-      _resumeQueue(id);
-      return;
-    }
-    if (scope == null || turn == null || !_fresh || _busy) return;
-    setState(() {
-      queue
-        ..moveToFront(index)
-        ..paused = false
-        ..interrupting = true;
-    });
-    unawaited(
-      _run(() async {
-        try {
-          await widget.client.cancel(scope, turn);
-        } catch (_) {
-          // The turn may just have ended. The message is next either way.
-        }
-      }),
-    );
-  }
+  void _sendNow(String id, int index) => _draftController.sendNow(id, index);
 
   Future<ManagementToolDetail?> _toolDetail(
     String id,
@@ -1255,10 +1108,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _forceFollow = _held = false;
       _unreadFrom = _leftAt = null;
       _place.userScrolling = false;
-      _knownAnswers = null;
+      _draftController.knownAnswers = null;
       _revealed.clear();
       _recall.reset();
-      _turnStarted = null;
+      _draftController.turnStarted = null;
       final draft = id == null ? '' : _memory.draft(id);
       _draft.value = TextEditingValue(
         text: draft,
@@ -1549,7 +1402,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       },
       admitEarlierAnswers: (messages) {
         // Earlier answers were written long ago; they are not news.
-        _knownAnswers?.addAll([
+        _draftController.knownAnswers?.addAll([
           for (final message in messages)
             if (message.kind == 'assistant' &&
                 !_revealed.containsKey(message.key))
@@ -1722,383 +1575,24 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (mounted) _listDirty = true;
   }
 
-  /// Returns whether the message was handed to the Host.
-  Future<bool> _send(
-    ManagementScope scope,
-    ManagementDraftMessage message,
-  ) async {
-    if (!_canControl ||
-        !_fresh ||
-        _configPending ||
-        _sessionId != scope.sessionId ||
-        _generation != scope.generation)
-      return false;
-    final pending = _memory.beginPrompt(scope, message.text);
-    if (pending == null) return false;
-    try {
-      final reply = await widget.client.prompt(
-        scope,
-        message.text,
-        message.attachments,
-        message.project?.id,
-      );
-      if (reply['accepted'] != true)
-        throw const FormatException('Prompt admission was not confirmed');
-      _memory.finishPrompt(pending, accepted: true);
-      _memory.outgoing(scope.sessionId)?.acceptedAt = DateTime.now();
-      if (mounted && _sessionId == scope.sessionId) _forceFollow = true;
-      return true;
-    } catch (_) {
-      _memory.finishPrompt(pending, accepted: false);
-      rethrow;
-    }
-  }
+  bool get _canSubmitDraft => _draftController.canSubmitDraft;
 
-  bool get _canSubmitDraft {
-    final record = _record;
-    return !_busy &&
-        _canControl &&
-        _fresh &&
-        !_configPending &&
-        _sessionId != null &&
-        record != null &&
-        record['archived'] != true &&
-        _memory.pendingPrompt(_sessionId!) == null &&
-        ((_phase == 'ready' && _scope != null) ||
-            (_phase == 'starting' && _generation != null) ||
-            (['stopped', 'failed', 'stopping'].contains(_phase) &&
-                _view['recoveryRequired'] != true &&
-                (record['launchAttempted'] != true ||
-                    _view['canResume'] == true)));
-  }
+  void _prepareAgent() => _draftController.prepareAgent();
 
-  /// Opens the Agent as soon as someone is about to write, so models are
-  /// listed and the first reply is quick. Browsing alone opens nothing.
-  void _prepareAgent() {
-    final id = _sessionId;
-    if (!_draftFocus.hasFocus ||
-        id == null ||
-        _preparedId == id ||
-        _phase != 'stopped' ||
-        !_canSubmitDraft) {
-      return;
-    }
-    _preparedId = id;
-    // Best effort. Sending starts the Agent itself and reports problems.
-    final preparing = widget.client
-        .start(id)
-        .then<String?>(
-          (started) => started['managementSessionId'] == id
-              ? started['generation'] as String?
-              : null,
-          onError: (Object _) => null,
-        );
-    _preparing = preparing;
-    unawaited(
-      preparing.then((_) {
-        if (!_disposed) unawaited(_refresh());
-      }),
-    );
-  }
+  bool get _canQueueDraft => _draftController.canQueueDraft;
 
-  /// Whether a message can wait for the Agent instead of going out now.
-  bool get _canQueueDraft {
-    final id = _sessionId;
-    final record = _record;
-    return id != null &&
-        record != null &&
-        record['archived'] != true &&
-        _canControl &&
-        (_fresh || _settling || _memory.outgoing(id) != null) &&
-        _memory.pendingPrompt(id)?.uncertain != true &&
-        (_working ||
-            _phase == 'starting' ||
-            _memory.outgoing(id) != null ||
-            !_memory.queue(id).isEmpty);
-  }
+  void _submitDraft() => _draftController.submitDraft();
 
-  void _submitDraft() {
-    final id = _sessionId;
-    final text = _draft.text;
-    if (id == null ||
-        (text.trim().isEmpty && _attached.isEmpty) ||
-        // A phone keyboard keeps the last word open until something else is
-        // tapped, so there Send itself means that the word is finished.
-        (!_touch &&
-            _draft.value.composing.isValid &&
-            !_draft.value.composing.isCollapsed)) {
-      return;
-    }
-    final queue = _memory.queue(id);
-    final message = ManagementDraftMessage(
-      text,
-      _attached,
-      _memory.project(id),
-    );
-    final editing = _editing;
-    final now =
-        _canSubmitDraft && (editing != null || queue.isEmpty || queue.paused);
-    if (!now && (editing != null || !_canQueueDraft)) return;
-    if (utf8.encode(text).length > 65536) {
-      setState(() => _error = 'Prompt exceeds the 64 KiB limit.');
-      return;
-    }
-    if (!now && queue.isFull) {
-      setState(
-        () => _error = 'The queue is full. Wait for a turn to end or delete a queued message.',
-      );
-      return;
-    }
-    _recall.reset();
-    _suggestions.clear();
-    _setDraft(id, const ManagementDraftMessage(''));
-    // The keyboard would cover half of the answer.
-    if (_touch) _draftFocus.unfocus();
-    if (editing != null) {
-      _submitEdit(id, message);
-    } else if (now) {
-      queue.paused = false;
-      _submitMessage(id, message);
-    } else {
-      setState(() => queue.add(message));
-      unawaited(_handOver(id));
-    }
-  }
+  void _sendNextQueued(String id) => _draftController.sendNextQueued(id);
 
-  /// Shows the message at once and hands it to the Agent. A message that was
-  /// not handed over comes back to the composer.
-  void _submitMessage(String id, ManagementDraftMessage message) {
-    _memory.setOutgoing(
-      id,
-      ManagementOutgoing(
-        message.text,
-        _cache!.messages,
-        message.attachments,
-        message.project,
-      ),
-    );
-    _place.restoring = false;
-    _place.setFollowing(true);
-    unawaited(
-      _run(() async {
-        var handedOver = false;
-        try {
-          handedOver = await _deliver(id, message);
-        } finally {
-          if (!handedOver) _giveBack(id, message);
-        }
-      }),
-    );
-    _scrollToLatest(id, _selectionEpoch);
-  }
+  void _resumeQueue(String id) => _draftController.resumeQueue(id);
 
-  void _giveBack(String id, ManagementDraftMessage message) {
-    _memory.setOutgoing(id, null);
-    if (_memory.draft(id).isEmpty &&
-        _memory.attachments(id).isEmpty &&
-        _memory.project(id) == null) {
-      if (_disposed) {
-        _memory
-          ..saveDraft(id, message.text)
-          ..saveAttachments(id, message.attachments)
-          ..saveProject(id, message.project);
-      } else {
-        _setDraft(id, message);
-      }
-    } else {
-      _memory.queue(id).restore(message);
-    }
-  }
+  void _noticeAnswers(List<ManagementMessage> messages) =>
+      _draftController.noticeAnswers(messages, _revealed);
 
-  bool _handingOver = false;
+  void _trackTurn() => _draftController.trackTurn();
 
-  /// Gives a working Agent what waits here, when it takes that. It decides
-  /// itself when it reads a message.
-  Future<void> _handOver(String id) async {
-    if (_handingOver) return;
-    _handingOver = true;
-    final epoch = _selectionEpoch;
-    final queue = _memory.queue(id);
-    try {
-      while (_isCurrent(id, epoch) &&
-          _canControl &&
-          _phase == 'running' &&
-          _status['takesMore'] == true) {
-        final scope = _scope;
-        final message = scope == null ? null : queue.takeForNow();
-        if (message == null) return;
-        try {
-          final files = [
-            for (final file in message.attachments)
-              file.ready
-                  ? file
-                  : await widget.client.upload(id, const Uuid().v4(), file),
-          ];
-          await widget.client.promptMeanwhile(
-            scope!,
-            message.text,
-            files,
-            message.project?.id,
-          );
-          _listDirty = true;
-        } catch (error) {
-          // Without an answer it may have arrived, so nobody sends it again
-          // but the user.
-          queue.restore(message, pause: managementHostReason(error) == null);
-          return;
-        } finally {
-          if (mounted) setState(() {});
-        }
-      }
-    } finally {
-      _handingOver = false;
-    }
-  }
-
-  void _sendNextQueued(String id) {
-    final queue = _memory.queue(id);
-    unawaited(_handOver(id));
-    if (_editing != null) return;
-    if (queue.isEmpty || queue.paused || _memory.outgoing(id) != null) return;
-    if (_phase == 'failed' || _phase == 'stopped') {
-      setState(() => queue.paused = true);
-      return;
-    }
-    final cache = _memory.cache(id);
-    if (_phase != 'ready' ||
-        !_canSubmitDraft ||
-        !_historyCaughtUp ||
-        cache.liveCursor < (_status['latestCursor'] as int? ?? 0)) {
-      return;
-    }
-    final ended = cache.messages.where((m) => m.turnEnd != null).lastOrNull;
-    if (ended != null && ended.turnEnd != 'end_turn' && !queue.interrupting) {
-      setState(() => queue.paused = true);
-      return;
-    }
-    _submitMessage(id, queue.removeAt(0));
-  }
-
-  void _resumeQueue(String id) {
-    final queue = _memory.queue(id);
-    if (queue.isEmpty || !_canSubmitDraft) return;
-    queue.paused = false;
-    _submitMessage(id, queue.removeAt(0));
-  }
-
-  /// Marks answers that arrive while the chat is open, so they are revealed at
-  /// an even pace. Saved history is simply there.
-  void _noticeAnswers(List<ManagementMessage> messages) {
-    final keys = {
-      for (final message in messages)
-        if (message.kind == 'assistant') ?message.key,
-    };
-    final known = _knownAnswers;
-    if (known != null) {
-      for (final key in keys) {
-        if (!known.contains(key)) _revealed[key] = 0;
-      }
-    }
-    _knownAnswers = keys;
-  }
-
-  void _trackTurn() {
-    final turn = _turn;
-    final elapsed = _status['turnElapsedMs'];
-    if (turn == null || elapsed is! int) {
-      _turnStarted = null;
-    } else if (_turnStarted?.turn != turn) {
-      _turnStarted = (
-        turn: turn,
-        at: DateTime.now().subtract(Duration(milliseconds: elapsed)),
-      );
-    }
-  }
-
-  KeyEventResult _recallStep(int step) =>
-      _recall.step(
-        _draft,
-        step,
-        () => [
-          for (final message in _cache?.messages ?? const <ManagementMessage>[])
-            if (message.kind == 'user') message.text,
-          ?_memory.outgoing(_sessionId ?? '')?.text,
-        ],
-      )
-      ? KeyEventResult.handled
-      : KeyEventResult.ignored;
-
-  Future<bool> _deliver(String id, ManagementDraftMessage draft) async {
-    final epoch = _selectionEpoch;
-    final files = [
-      for (final file in draft.attachments)
-        file.ready
-            ? file
-            : await widget.client.upload(id, const Uuid().v4(), file),
-    ];
-    if (!_isCurrent(id, epoch) || !_canControl) return false;
-    final message = ManagementDraftMessage(draft.text, files, draft.project);
-    // A send is explicitly tied to this session, this text and the
-    // generation returned by Start (or the already starting adapter).
-    if (_phase == 'ready') {
-      final scope = _scope;
-      return scope != null && await _send(scope, message);
-    }
-    String? generation = _generation;
-    final deadline = DateTime.now().add(const Duration(seconds: 60));
-    // A message sent while the Agent is already being opened joins that
-    // start. A second one would be refused.
-    final preparing = _phase == 'stopped' ? _preparing : null;
-    final prepared = preparing == null ? null : await preparing;
-    if (!_isCurrent(id, epoch) || !_canControl) return false;
-    if (prepared != null) {
-      generation = prepared;
-    } else if (_phase != 'starting') {
-      // An idle adapter may be closing right now. Its conversation is
-      // loaded again as soon as that finishes.
-      var closing = _phase == 'stopping';
-      while (closing && DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 450));
-        if (!_isCurrent(id, epoch) || !_canControl) return false;
-        final view = await widget.client.status(id);
-        closing = managementJson(view['live'])['phase'] == 'stopping';
-      }
-      if (!_isCurrent(id, epoch) || !_canControl) return false;
-      final started = await widget.client.start(id);
-      if (!_isCurrent(id, epoch) || !_canControl) return false;
-      if (started['managementSessionId'] != id ||
-          started['generation'] is! String) {
-        throw const FormatException('Management start identity mismatch');
-      }
-      generation = started['generation'] as String;
-    }
-    while (DateTime.now().isBefore(deadline)) {
-      if (!_isCurrent(id, epoch) || !_canControl) return false;
-      final view = await widget.client.status(id);
-      if (!_isCurrent(id, epoch) || !_canControl) return false;
-      final record = managementJson(view['record']);
-      final live = managementJson(view['live']);
-      if (record['id'] != id ||
-          live['managementSessionId'] != id ||
-          live['generation'] != generation ||
-          record['archived'] == true) {
-        throw const FormatException('Management start scope changed');
-      }
-      setState(() {
-        _view = view;
-        _status = live;
-        _fresh = true;
-      });
-      if (live['phase'] == 'ready') {
-        return _send(ManagementScope(id, generation!), message);
-      }
-      if (live['phase'] != 'starting') {
-        throw StateError('Management Agent did not become ready');
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
-    throw TimeoutException('Management Agent startup timed out');
-  }
+  KeyEventResult _recallStep(int step) => _draftController.recallStep(step);
 
   Widget _configuration() => ManagementChatSettings(
     controller: _settingsController,
@@ -3633,28 +3127,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
-  /// What the Agent expects next. It stands faintly in the empty composer.
-  String? _nextMessage(String id) {
-    final text = _status['suggestion'];
-    return text is String &&
-            text.isNotEmpty &&
-            _draft.text.isEmpty &&
-            _attached.isEmpty &&
-            _editing == null &&
-            _phase == 'ready' &&
-            _canSubmitDraft &&
-            _memory.outgoing(id) == null &&
-            _memory.queue(id).isEmpty
-        ? text
-        : null;
-  }
+  String? _nextMessage(String id) => _draftController.nextMessage(id);
 
-  bool _takeNextMessage(String id) {
-    final text = _nextMessage(id);
-    if (text == null) return false;
-    managementWriteNextMessage(_draft, text);
-    return true;
-  }
+  bool _takeNextMessage(String id) => _draftController.takeNextMessage(id);
 
   Widget _draftField(String id, bool archived) => buildManagementDraftField(
     sessionId: id,
@@ -3689,12 +3164,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     onTakePictures: _takePictures,
   );
 
-  bool get _canSendNow =>
-      _editing == null &&
-      _canControl &&
-      !_busy &&
-      _fresh &&
-      _phase != 'cancelling';
+  bool get _canSendNow => _draftController.canSendNow;
 
   /// Stops the running turn. Null when there is nothing to stop.
   VoidCallback? get _cancelTurn {
@@ -3715,31 +3185,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
-  void _newLine() => edit((draft) {
-    final selection = draft.selection.isValid
-        ? draft.selection
-        : TextSelection.collapsed(offset: draft.text.length);
-    return TextEditingValue(
-      text: draft.text.replaceRange(selection.start, selection.end, '\n'),
-      selection: TextSelection.collapsed(offset: selection.start + 1),
-    );
-  });
+  void _newLine() => _draftController.insertNewLine(edit);
 
-  /// Sends what is written before the running turn is over. With an empty
-  /// composer it is the first message that waits.
-  void _interruptAndSend() {
-    final id = _sessionId;
-    if (id == null || !_working) return _submitDraft();
-    if (!_canSendNow) return;
-    final queue = _memory.queue(id);
-    final waiting = queue.items.length;
-    if (_draft.text.trim().isEmpty && _attached.isEmpty) {
-      if (waiting > 0) _sendNow(id, 0);
-      return;
-    }
-    _submitDraft();
-    if (queue.items.length > waiting) _sendNow(id, waiting);
-  }
+  void _interruptAndSend() => _draftController.interruptAndSend();
 
   /// One round button: Send, or Stop while a turn runs and nothing is written.
   Widget _primaryAction(ManagementScope? scope) => buildManagementPrimaryAction(
