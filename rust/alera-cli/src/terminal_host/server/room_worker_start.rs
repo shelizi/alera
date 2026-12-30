@@ -263,6 +263,162 @@ impl ServerActor {
         Ok(message)
     }
 
+    /// Promotes a pending peer dispatch after every attachment passed SHA-256
+    /// verification and launches its Agent with B's local paths only.
+    pub(super) async fn start_peer_ready_worker(
+        &mut self,
+        pending: alera_core::runtime::PeerPendingDispatch,
+        owner: &str,
+        files: Vec<alera_core::runtime::RoomAttachment>,
+    ) -> HostResult<RoomMessage> {
+        let text = check_peer_task_text(&pending.command, &pending.text)?;
+        let task = with_files(&text, &files);
+        if task.len() > super::room_requests::MAX_WORKER_TEXT_BYTES {
+            return Err(HostError::conflict(
+                "task_too_large",
+                "The message and attached file paths exceed 4096 bytes.",
+                Value::Null,
+            ));
+        }
+        let store = self.runtime_store.clone();
+        let workspace = self
+            .management_workspace_target(&pending.workspace_id)
+            .await?;
+        if workspace.project_id != pending.project_id {
+            return Err(HostError::state("Workspace not found in this project."));
+        }
+        let profile = dispatch_profile(&store, &pending.profile_id)
+            .await?
+            .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+        if !is_saved(&profile)
+            || !crate::terminal_host::peer_access::scope::profile_allowed(
+                &store.peer_access_settings().await.map_err(stored)?,
+                &profile,
+            )
+        {
+            return Err(HostError::state("Profile not allowed."));
+        }
+        let free = self
+            .mutation_queue
+            .permits_workspace_execution(&store, &pending.workspace_id, None)
+            .await;
+        if !free {
+            return Err(HostError::state("The worktree is being changed."));
+        }
+        let id = pending.assignment_id.clone();
+        let new = NewBotAssignment {
+            id: id.clone(),
+            bot_id: USER_ASSIGNMENTS.into(),
+            chat_id: String::new(),
+            title: None,
+            task: task.clone(),
+            project_id: pending.project_id.clone(),
+            workspace_id: pending.workspace_id.clone(),
+            workspace_instance_id: workspace.instance_id.clone(),
+            workspace_name: workspace.name.clone(),
+            profile_id: profile.id.clone(),
+            profile_name: profile.name.clone(),
+            agent_type: profile.agent_type.clone(),
+        };
+        let created = store
+            .promote_peer_pending_dispatch(owner, &pending.command, new, Utc::now())
+            .await
+            .map_err(|error| HostError::state(refusal(&error)))?;
+        if created.is_some() {
+            let target = WorkerTarget {
+                workspace,
+                provider: profile.agent_type,
+                profile_id: profile.id,
+                profile_revision: profile.revision,
+                profile_name: profile.name,
+                choice: WorkerChoice {
+                    model: None,
+                    effort: None,
+                },
+            };
+            let report_format = store.bot_report_format().await.unwrap_or_default();
+            let report_language = self.current_report_language().await;
+            let mut launch = json!({
+                "workspaceId": target.workspace.workspace_id,
+                "profileId": target.profile_id,
+                "prompt": super::bot_worker_dispatch::worker_prompt_with(&task, report_format, &report_language),
+                "peerDispatch": true,
+            });
+            target.choice.add_to(&mut launch);
+            let outcome = self
+                .launch_recorded_worker(
+                    None,
+                    USER_ASSIGNMENTS,
+                    &id,
+                    TitleOrigin::Derived,
+                    &target,
+                    &launch,
+                )
+                .await;
+            if matches!(outcome, Outcome::Applied(_) | Outcome::Uncertain(_)) {
+                if let Err(error) = store
+                    .record_bot_report_format_sent(&id, report_format)
+                    .await
+                {
+                    tracing::warn!("report format state was not recorded: {error}");
+                }
+            }
+            if let Outcome::Applied(receipt) = &outcome {
+                self.await_peer_start(&id, &pending.message_id, receipt)
+                    .await;
+            }
+            if let Outcome::Failed(receipt) = &outcome {
+                if receipt["code"] == super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE {
+                    store
+                        .forget_unstarted_peer_work(&id, &pending.message_id)
+                        .await
+                        .map_err(stored)?;
+                    return Err(HostError::conflict(
+                        super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE,
+                        super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE_MESSAGE,
+                        Value::Null,
+                    ));
+                }
+            }
+            let reason = |receipt: &Value| receipt["message"].as_str().map(str::to_owned);
+            let (state, problem) = match &outcome {
+                Outcome::Failed(receipt) => (RoomDelivery::Failed, reason(receipt)),
+                Outcome::Uncertain(receipt) => (RoomDelivery::Uncertain, reason(receipt)),
+                Outcome::Applied(receipt)
+                | Outcome::Queued(receipt)
+                | Outcome::Delivered(receipt) => (
+                    RoomDelivery::Delivered,
+                    (receipt["reportsAutomatically"] == false).then(|| NO_REPORTS.to_owned()),
+                ),
+            };
+            if matches!(outcome, Outcome::Applied(_)) {
+                let message = store
+                    .room_message(&pending.message_id)
+                    .await
+                    .map_err(stored)?
+                    .ok_or_else(|| HostError::state("Message not found."))?;
+                self.notice_room(message.project_id.as_deref());
+                return Ok(message);
+            }
+            store
+                .move_room_message(
+                    &pending.message_id,
+                    RoomDelivery::Sending,
+                    state,
+                    problem.as_deref(),
+                )
+                .await
+                .map_err(stored)?;
+        }
+        let message = store
+            .room_message(&pending.message_id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Message not found."))?;
+        self.notice_room(message.project_id.as_deref());
+        Ok(message)
+    }
+
     /// Interrupts a busy worker, so a waiting message reaches it now. Only an
     /// answer to what it shows may close that.
     pub(super) async fn send_room_message_now(

@@ -1,16 +1,44 @@
+use super::peer_files::{
+    cleanup_orphan_peer_dirs, delete_peer_assignment_dir, is_canonical_uuid, is_secret_peer_file,
+    is_sha256_hex, remove_peer_part_file, sanitize_peer_filename, simulated_peer_file_path,
+    write_peer_chunk_and_maybe_finalize, IncomingChunk, PEER_FILES_MAX_PER_MESSAGE,
+    PEER_FILES_PENDING_TTL_HOURS, PEER_FILES_RETENTION_DAYS, PEER_FILES_SOURCE_QUOTA_BYTES,
+    PEER_FILE_CHUNK_BYTES, PEER_FILE_MAX_BYTES,
+};
 use super::ServerActor;
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
-use serde::Deserialize;
+use alera_core::runtime::{
+    NewPeerIncomingFile, NewPeerPendingDispatch, PeerAuditEntry, PeerIncomingFile,
+    PeerPendingDispatch, RoomAttachment,
+};
+use base64::Engine as _;
+use chrono::{Duration, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::path::Path;
+
+const DISK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct AttachmentManifest {
+    pub(super) file_id: String,
+    pub(super) name: String,
+    pub(super) size: u64,
+    pub(super) sha256: String,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Task {
-    command_id: String,
-    project_id: String,
-    workspace_id: String,
-    profile_id: String,
-    text: String,
+    pub(super) command_id: String,
+    pub(super) project_id: String,
+    pub(super) workspace_id: String,
+    pub(super) profile_id: String,
+    pub(super) text: String,
+    #[serde(default)]
+    pub(super) attachments: Option<Vec<AttachmentManifest>>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -24,11 +52,16 @@ struct Stop {
     command_id: String,
     version: i64,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FileChunk {
+    command_id: String,
+    file_id: String,
+    offset: u64,
+    data: String,
+}
 
 pub(super) fn task(body: Value) -> Result<Task, &'static str> {
-    if body.get("attachments").is_some() {
-        return Err("attachments_not_supported");
-    }
     let t: Task = serde_json::from_value(body).map_err(|_| "invalid_request")?;
     if [&t.project_id, &t.workspace_id, &t.profile_id]
         .iter()
@@ -38,8 +71,38 @@ pub(super) fn task(body: Value) -> Result<Task, &'static str> {
     {
         return Err("invalid_request");
     }
+    if let Some(files) = &t.attachments {
+        if files.len() > PEER_FILES_MAX_PER_MESSAGE {
+            return Err("too_many_files");
+        }
+        let mut seen = HashSet::new();
+        for file in files {
+            if !is_canonical_uuid(&file.file_id)
+                || !seen.insert(file.file_id.as_str())
+                || !is_sha256_hex(&file.sha256)
+                || file.name.trim().is_empty()
+                || file.name.len() > 512
+            {
+                return Err("invalid_request");
+            }
+            if file.size == 0 {
+                return Err("empty_file");
+            }
+            if file.size > PEER_FILE_MAX_BYTES {
+                return Err("file_too_large");
+            }
+            if is_secret_peer_file(&file.name, None, None) {
+                return Err("secret_file");
+            }
+        }
+    }
     Ok(t)
 }
+
+fn has_attachments(t: &Task) -> bool {
+    t.attachments.as_ref().is_some_and(|files| !files.is_empty())
+}
+
 fn authorize(c: &Catalog, t: &Task) -> Result<(), &'static str> {
     let project = c
         .projects
@@ -54,6 +117,7 @@ fn authorize(c: &Catalog, t: &Task) -> Result<(), &'static str> {
     }
     Ok(())
 }
+
 fn capacity(c: &Catalog, (active, today): (i64, i64)) -> Result<(), &'static str> {
     if active >= i64::from(c.max_concurrent) {
         return Err("busy");
@@ -64,7 +128,142 @@ fn capacity(c: &Catalog, (active, today): (i64, i64)) -> Result<(), &'static str
     Ok(())
 }
 
+fn pending_reply(pending: &PeerPendingDispatch, files: &[PeerIncomingFile]) -> Value {
+    match pending.state.as_str() {
+        "cancelled" => {
+            let at = pending.updated_at.to_rfc3339();
+            json!({
+                "version": 1,
+                "events": [{"seq": 1, "state": "stopped", "report": null, "truncated": false, "at": at}],
+            })
+        }
+        "failed" => {
+            let at = pending.updated_at.to_rfc3339();
+            let mut event = json!({"seq": 1, "state": "failed", "report": null, "truncated": false, "at": at});
+            if let Some(code) = &pending.problem {
+                event["code"] = json!(code);
+            }
+            json!({"version": 1, "events": [event]})
+        }
+        _ => {
+            let list: Vec<Value> = files
+                .iter()
+                .map(|file| {
+                    json!({
+                        "fileId": file.file_id,
+                        "name": file.safe_name,
+                        "size": file.expected_size,
+                        "receivedBytes": file.received_bytes,
+                        "state": file.state,
+                        "image": file.is_image,
+                    })
+                })
+                .collect();
+            json!({
+                "version": 0,
+                "events": [],
+                "awaitingFiles": true,
+                "files": list,
+            })
+        }
+    }
+}
+
+fn build_incoming_entries(
+    runtime_dir: &Path,
+    assignment_id: &str,
+    message_id: &str,
+    text: &str,
+    manifests: &[AttachmentManifest],
+) -> Result<Vec<NewPeerIncomingFile>, &'static str> {
+    let mut used = HashSet::new();
+    let mut entries = Vec::with_capacity(manifests.len());
+    let mut simulated_attachments = Vec::with_capacity(manifests.len());
+    for (slot, file) in manifests.iter().enumerate() {
+        if is_secret_peer_file(&file.name, None, None) {
+            return Err("secret_file");
+        }
+        let safe_name = sanitize_peer_filename(&file.name, &mut used);
+        if is_secret_peer_file(&safe_name, None, None) {
+            return Err("secret_file");
+        }
+        let abs = simulated_peer_file_path(runtime_dir, assignment_id, message_id, &safe_name);
+        simulated_attachments.push(RoomAttachment {
+            id: Some(file.file_id.clone()),
+            name: safe_name.clone(),
+            path: abs.to_string_lossy().into_owned(),
+            image: false,
+            deleted: false,
+        });
+        entries.push(NewPeerIncomingFile {
+            file_id: file.file_id.clone(),
+            slot: slot as i64,
+            original_name: file.name.clone(),
+            safe_name: safe_name.clone(),
+            rel_path: format!("{assignment_id}/{message_id}/{safe_name}"),
+            expected_size: file.size,
+            expected_sha256: file.sha256.clone(),
+            is_image: false,
+        });
+    }
+    let with_paths = super::room_attachments::with_files(text, &simulated_attachments);
+    if with_paths.len() > super::room_requests::MAX_WORKER_TEXT_BYTES {
+        return Err("task_too_large");
+    }
+    Ok(entries)
+}
+
 impl ServerActor {
+    /// Periodically runs `cleanup_peer_files` without touching disk on every 15s poll.
+    pub(super) async fn cleanup_peer_files_if_due(&self) {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        static LAST_CLEANUP_SECS: AtomicI64 = AtomicI64::new(0);
+        let now = Utc::now().timestamp();
+        let last = LAST_CLEANUP_SECS.load(Ordering::Relaxed);
+        if now.saturating_sub(last) < 600 {
+            return;
+        }
+        if LAST_CLEANUP_SECS
+            .compare_exchange(last, now, Ordering::SeqCst, Ordering::Relaxed)
+            .is_ok()
+        {
+            self.cleanup_peer_files().await;
+        }
+    }
+
+    /// Removes expired pending uploads, retained files older than 7 days
+    /// (keeping filenames with `deleted: true`), and orphaned folders.
+    pub(super) async fn cleanup_peer_files(&self) {
+        let now = Utc::now();
+        let store = self.runtime_store.clone();
+        let runtime_dir = self.runtime_dir.clone();
+        let expired = store
+            .expire_peer_pending_dispatches(now)
+            .await
+            .unwrap_or_default();
+        let mut to_remove: Vec<String> = expired.into_iter().map(|(id, _)| id).collect();
+        let pruned = store
+            .prune_expired_peer_incoming_files(now - Duration::days(PEER_FILES_RETENTION_DAYS), now)
+            .await
+            .unwrap_or_default();
+        to_remove.extend(pruned);
+        let live = store
+            .active_peer_file_assignment_ids()
+            .await
+            .unwrap_or_default();
+        let changed = !to_remove.is_empty();
+        let _ = tokio::task::spawn_blocking(move || {
+            for assignment_id in to_remove {
+                delete_peer_assignment_dir(&runtime_dir, &assignment_id);
+            }
+            cleanup_orphan_peer_dirs(&runtime_dir, &live);
+        })
+        .await;
+        if changed {
+            self.notice_room(None);
+        }
+    }
+
     pub(super) async fn peer_work(
         &mut self,
         peer: PeerIdentity,
@@ -78,6 +277,7 @@ impl ServerActor {
         }
         Box::pin(self.authorized_peer_work(peer, kind, payload)).await
     }
+
     async fn authorized_peer_work(
         &mut self,
         peer: PeerIdentity,
@@ -99,6 +299,12 @@ impl ServerActor {
             Some(access.catalog(&source).await.map_err(|_| "unavailable")?)
         };
         let owner = json!([peer.account_id, peer.runtime_id, peer.public_key]).to_string();
+        if kind == "peer.file" {
+            let catalog = catalog.as_ref().ok_or("unavailable")?;
+            return self
+                .handle_peer_file(peer, source.name, owner, catalog, payload)
+                .await;
+        }
         let store = self.runtime_store.clone();
         let (id, after, stop) = match kind {
             "peer.dispatch" => {
@@ -118,7 +324,7 @@ impl ServerActor {
             "peer.stop" => {
                 let s: Stop =
                     serde_json::from_value(payload.clone()).map_err(|_| "invalid_request")?;
-                if s.version < 1 {
+                if s.version < 0 {
                     return Err("invalid_request");
                 }
                 (s.command_id, s.version, Some(s.version))
@@ -127,6 +333,17 @@ impl ServerActor {
         };
         let lookup = || store.peer_command(&owner, &id);
         let existing = lookup().await.map_err(|_| "unavailable")?;
+        if existing.is_none() {
+            if let Some(pending) = store
+                .peer_pending_dispatch(&owner, &id)
+                .await
+                .map_err(|_| "unavailable")?
+            {
+                return self
+                    .handle_pending_peer_request(kind, &owner, &id, catalog.as_ref(), payload, pending)
+                    .await;
+            }
+        }
         let assignment = if let Some((assignment, body)) = existing {
             if kind != "peer.stop" {
                 let saved: Value = serde_json::from_str(&body).map_err(|_| "unavailable")?;
@@ -135,6 +352,8 @@ impl ServerActor {
                 if kind == "peer.dispatch" && saved != payload {
                     return Err("command_conflict");
                 }
+            } else if stop == Some(0) {
+                return Err("invalid_request");
             }
             assignment
         } else {
@@ -154,6 +373,11 @@ impl ServerActor {
                 store.peer_counts(&owner).await.map_err(|_| "unavailable")?,
             )?;
             let t = task(payload.clone())?;
+            if has_attachments(&t) {
+                return self
+                    .begin_pending_peer_dispatch(&owner, &t, &payload.to_string())
+                    .await;
+            }
             let request = serde_json::from_value(json!({
                 "messageId":uuid::Uuid::new_v4().to_string(),
                 "projectId":t.project_id,
@@ -193,6 +417,406 @@ impl ServerActor {
                 .map_err(|_| "unavailable");
         }
         Ok(page)
+    }
+
+    async fn begin_pending_peer_dispatch(
+        &mut self,
+        owner: &str,
+        t: &Task,
+        raw_body: &str,
+    ) -> Result<Value, &'static str> {
+        let manifests = t.attachments.as_deref().unwrap_or_default();
+        let total_bytes = manifests
+            .iter()
+            .try_fold(0u64, |sum, file| sum.checked_add(file.size))
+            .ok_or("storage_full")?;
+        let reserved = self
+            .runtime_store
+            .peer_source_reserved_bytes(owner)
+            .await
+            .map_err(|_| "unavailable")?;
+        if reserved
+            .checked_add(total_bytes)
+            .is_none_or(|sum| sum > PEER_FILES_SOURCE_QUOTA_BYTES)
+        {
+            return Err("storage_full");
+        }
+        // Fail early if the chosen profile cannot accept peer terminal input.
+        let profile = super::dispatch_profiles::dispatch_profile(&self.runtime_store, &t.profile_id)
+            .await
+            .map_err(|_| "unavailable")?
+            .ok_or("profile_denied")?;
+        let settings = self
+            .runtime_store
+            .peer_access_settings()
+            .await
+            .map_err(|_| "unavailable")?;
+        if !super::dispatch_profiles::is_saved(&profile)
+            || !crate::terminal_host::peer_access::scope::profile_allowed(&settings, &profile)
+        {
+            return Err("profile_denied");
+        }
+        let assignment_id = uuid::Uuid::new_v4().to_string();
+        let message_id = uuid::Uuid::new_v4().to_string();
+        let entries = build_incoming_entries(
+            &self.runtime_dir,
+            &assignment_id,
+            &message_id,
+            &t.text,
+            manifests,
+        )?;
+        let now = Utc::now();
+        let new = NewPeerPendingDispatch {
+            source: owner.to_owned(),
+            command: t.command_id.clone(),
+            assignment_id,
+            message_id,
+            project_id: t.project_id.clone(),
+            workspace_id: t.workspace_id.clone(),
+            profile_id: t.profile_id.clone(),
+            text: t.text.clone(),
+            body: raw_body.to_owned(),
+            expires_at: now + Duration::hours(PEER_FILES_PENDING_TTL_HOURS),
+            files: entries,
+        };
+        let (pending, first) = self
+            .runtime_store
+            .create_peer_pending_dispatch(&new, now)
+            .await
+            .map_err(|_| "unavailable")?;
+        if !first {
+            let saved: Value = serde_json::from_str(&pending.body).map_err(|_| "unavailable")?;
+            let requested: Value = serde_json::from_str(raw_body).map_err(|_| "unavailable")?;
+            if saved != requested {
+                return Err("command_conflict");
+            }
+        }
+        let files = self
+            .runtime_store
+            .peer_incoming_files(owner, &t.command_id)
+            .await
+            .map_err(|_| "unavailable")?;
+        if first {
+            self.notice_room(Some(&t.project_id));
+        }
+        Ok(pending_reply(&pending, &files))
+    }
+
+    async fn handle_pending_peer_request(
+        &mut self,
+        kind: &str,
+        owner: &str,
+        command_id: &str,
+        catalog: Option<&Catalog>,
+        payload: Value,
+        mut pending: PeerPendingDispatch,
+    ) -> Result<Value, &'static str> {
+        if kind != "peer.stop" {
+            let saved: Value = serde_json::from_str(&pending.body).map_err(|_| "unavailable")?;
+            let catalog = catalog.ok_or("unavailable")?;
+            authorize(catalog, &task(saved.clone())?)?;
+            if kind == "peer.dispatch" && saved != payload {
+                return Err("command_conflict");
+            }
+        }
+        let now = Utc::now();
+        if pending.state == "waiting" && pending.expires_at <= now {
+            if let Ok(Some((assignment_id, _))) = self
+                .runtime_store
+                .end_peer_pending_dispatch(
+                    owner,
+                    command_id,
+                    "failed",
+                    Some("attachments_expired"),
+                    now,
+                )
+                .await
+            {
+                let runtime_dir = self.runtime_dir.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    delete_peer_assignment_dir(&runtime_dir, &assignment_id);
+                })
+                .await;
+                self.notice_room(Some(&pending.project_id));
+            }
+            if let Ok(Some(updated)) = self
+                .runtime_store
+                .peer_pending_dispatch(owner, command_id)
+                .await
+            {
+                pending = updated;
+            }
+        }
+        if kind == "peer.stop" && pending.state == "waiting" {
+            if let Ok(Some((assignment_id, _))) = self
+                .runtime_store
+                .end_peer_pending_dispatch(owner, command_id, "cancelled", Some("stopped"), now)
+                .await
+            {
+                let runtime_dir = self.runtime_dir.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    delete_peer_assignment_dir(&runtime_dir, &assignment_id);
+                })
+                .await;
+                self.notice_room(Some(&pending.project_id));
+            }
+            if let Ok(Some(updated)) = self
+                .runtime_store
+                .peer_pending_dispatch(owner, command_id)
+                .await
+            {
+                pending = updated;
+            }
+        }
+        let files = self
+            .runtime_store
+            .peer_incoming_files(owner, command_id)
+            .await
+            .map_err(|_| "unavailable")?;
+        Ok(pending_reply(&pending, &files))
+    }
+
+    async fn handle_peer_file(
+        &mut self,
+        peer: PeerIdentity,
+        source_name: String,
+        owner: String,
+        catalog: &Catalog,
+        payload: Value,
+    ) -> Result<Value, &'static str> {
+        let chunk: FileChunk = serde_json::from_value(payload).map_err(|_| "invalid_request")?;
+        if !is_canonical_uuid(&chunk.command_id) || !is_canonical_uuid(&chunk.file_id) {
+            return Err("invalid_request");
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&chunk.data)
+            .map_err(|_| "invalid_request")?;
+        if bytes.is_empty() || bytes.len() > PEER_FILE_CHUNK_BYTES {
+            return Err("invalid_request");
+        }
+        let store = self.runtime_store.clone();
+        let pending = store
+            .peer_pending_dispatch(&owner, &chunk.command_id)
+            .await
+            .map_err(|_| "unavailable")?
+            .ok_or("not_found")?;
+        let saved: Value = serde_json::from_str(&pending.body).map_err(|_| "unavailable")?;
+        let t = task(saved)?;
+        authorize(catalog, &t)?;
+        let now = Utc::now();
+        if pending.state == "waiting" && pending.expires_at <= now {
+            if let Ok(Some((assignment_id, _))) = store
+                .end_peer_pending_dispatch(
+                    &owner,
+                    &chunk.command_id,
+                    "failed",
+                    Some("attachments_expired"),
+                    now,
+                )
+                .await
+            {
+                let runtime_dir = self.runtime_dir.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    delete_peer_assignment_dir(&runtime_dir, &assignment_id);
+                })
+                .await;
+                self.notice_room(Some(&pending.project_id));
+            }
+            return Err("attachments_expired");
+        }
+        let file = store
+            .peer_incoming_file(&owner, &chunk.command_id, &chunk.file_id)
+            .await
+            .map_err(|_| "unavailable")?
+            .ok_or("not_found")?;
+        if file.state == "ready" {
+            let all_files = store
+                .peer_incoming_files(&owner, &chunk.command_id)
+                .await
+                .map_err(|_| "unavailable")?;
+            let all_ready = all_files.iter().all(|item| item.state == "ready");
+            let mut reply = json!({
+                "fileId": file.file_id,
+                "receivedBytes": file.expected_size,
+                "state": "ready",
+                "image": file.is_image,
+                "allReady": all_ready,
+                "started": pending.state == "started",
+            });
+            if pending.state == "started" {
+                if let Ok(Some((assignment, _))) = store.peer_command(&owner, &chunk.command_id).await {
+                    if let Ok(page) = store.peer_events(&assignment, 0).await {
+                        reply["version"] = page["version"].clone();
+                        reply["events"] = page["events"].clone();
+                    }
+                }
+            }
+            return Ok(reply);
+        }
+        if pending.state != "waiting" {
+            return Err("not_waiting");
+        }
+        if file.state != "receiving" {
+            return Err("file_rejected");
+        }
+
+        let runtime_dir = self.runtime_dir.clone();
+        let assignment_id = pending.assignment_id.clone();
+        let message_id = pending.message_id.clone();
+        let file_id = file.file_id.clone();
+        let safe_name = file.safe_name.clone();
+        let expected_size = file.expected_size;
+        let expected_sha256 = file.expected_sha256.clone();
+        let db_received = file.received_bytes;
+        let offset = chunk.offset;
+        let task_result = tokio::time::timeout(
+            DISK_TIMEOUT,
+            tokio::task::spawn_blocking(move || {
+                write_peer_chunk_and_maybe_finalize(IncomingChunk {
+                    runtime_dir: &runtime_dir,
+                    assignment_id: &assignment_id,
+                    message_id: &message_id,
+                    file_id: &file_id,
+                    safe_name: &safe_name,
+                    expected_size,
+                    expected_sha256: &expected_sha256,
+                    db_received,
+                    offset,
+                    bytes: &bytes,
+                })
+            }),
+        )
+        .await;
+        let outcome = match task_result {
+            Ok(Ok(Ok(outcome))) => outcome,
+            Ok(Ok(Err("hash_mismatch"))) => {
+                let _ = store
+                    .reset_peer_incoming_file(
+                        &owner,
+                        &chunk.command_id,
+                        &chunk.file_id,
+                        Some("hash_mismatch"),
+                        Utc::now(),
+                    )
+                    .await;
+                let runtime_dir = self.runtime_dir.clone();
+                let (assignment_id, message_id, file_id) = (
+                    pending.assignment_id.clone(),
+                    pending.message_id.clone(),
+                    chunk.file_id.clone(),
+                );
+                let _ = tokio::task::spawn_blocking(move || {
+                    remove_peer_part_file(&runtime_dir, &assignment_id, &message_id, &file_id);
+                })
+                .await;
+                return Err("hash_mismatch");
+            }
+            Ok(Ok(Err(code))) => return Err(code),
+            _ => return Err("storage_unavailable"),
+        };
+
+        if !outcome.ready {
+            store
+                .update_peer_incoming_progress(
+                    &owner,
+                    &chunk.command_id,
+                    &chunk.file_id,
+                    outcome.received_bytes,
+                    Utc::now(),
+                )
+                .await
+                .map_err(|_| "unavailable")?;
+            return Ok(json!({
+                "fileId": chunk.file_id,
+                "receivedBytes": outcome.received_bytes,
+                "state": "receiving",
+                "image": false,
+                "allReady": false,
+                "started": false,
+            }));
+        }
+
+        let abs_path = outcome.abs_path.ok_or("storage_unavailable")?;
+        let abs_str = abs_path.to_string_lossy().into_owned();
+        let all_ready = store
+            .mark_peer_incoming_file_ready(
+                &owner,
+                &chunk.command_id,
+                &chunk.file_id,
+                &abs_str,
+                outcome.is_image,
+                Utc::now(),
+            )
+            .await
+            .map_err(|_| "unavailable")?;
+        self.account_push
+            .peer_access
+            .audit(PeerAuditEntry {
+                runtime_id: peer.runtime_id.clone(),
+                name: source_name,
+                action: "peer.file".into(),
+                work_id: Some(chunk.command_id.clone()),
+                outcome: "ok".into(),
+                reason: None,
+            })
+            .await;
+
+        let mut reply = json!({
+            "fileId": chunk.file_id,
+            "receivedBytes": outcome.received_bytes,
+            "state": "ready",
+            "image": outcome.is_image,
+            "allReady": all_ready,
+            "started": false,
+        });
+        if !all_ready {
+            self.notice_room(Some(&pending.project_id));
+            return Ok(reply);
+        }
+
+        // Re-check source capacity (excluding this pending dispatch itself)
+        // before starting the Agent so lowered limits still take effect.
+        let (active, today) = store.peer_counts(&owner).await.map_err(|_| "unavailable")?;
+        capacity(catalog, (active.saturating_sub(1), today.saturating_sub(1)))?;
+        let attachments = store
+            .room_attachments(&[pending.message_id.as_str()])
+            .await
+            .map_err(|_| "unavailable")?
+            .remove(&pending.message_id)
+            .unwrap_or_default();
+        if let Err(error) = self
+            .start_peer_ready_worker(pending.clone(), &owner, attachments)
+            .await
+        {
+            let code = if error.error_code()
+                == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE)
+            {
+                super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE
+            } else if error.error_code() == Some("task_too_large") {
+                "task_too_large"
+            } else {
+                "start_refused"
+            };
+            let _ = store
+                .end_peer_pending_dispatch(&owner, &chunk.command_id, "failed", Some(code), Utc::now())
+                .await;
+            let runtime_dir = self.runtime_dir.clone();
+            let assignment_id = pending.assignment_id.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                delete_peer_assignment_dir(&runtime_dir, &assignment_id);
+            })
+            .await;
+            self.notice_room(Some(&pending.project_id));
+            return Err(code);
+        }
+        reply["started"] = json!(true);
+        if let Ok(Some((assignment, _))) = store.peer_command(&owner, &chunk.command_id).await {
+            if let Ok(page) = store.peer_events(&assignment, 0).await {
+                reply["version"] = page["version"].clone();
+                reply["events"] = page["events"].clone();
+            }
+        }
+        Ok(reply)
     }
 }
 
@@ -324,7 +948,7 @@ mod tests {
         json!({"commandId":uuid::Uuid::new_v4().to_string(),"projectId":"p","workspaceId":"w","profileId":"a","text":"task"})
     }
     #[test]
-    fn peer_rejects_extra_authority_and_attachments() {
+    fn peer_rejects_extra_authority_and_invalid_attachments() {
         for field in ["projectId", "workspaceId", "profileId"] {
             let mut body = request();
             body[field] = json!(" id ");
@@ -341,12 +965,59 @@ mod tests {
             "path",
             "profileRevision",
             "approved",
-            "attachments",
         ] {
             let mut body = request();
             body[field] = json!(true);
             assert!(task(body).is_err());
         }
+        let valid_file = json!({
+            "fileId": uuid::Uuid::new_v4().to_string(),
+            "name": "shot.png",
+            "size": 128,
+            "sha256": "a".repeat(64),
+        });
+        let mut ok = request();
+        ok["attachments"] = json!([valid_file.clone()]);
+        assert!(task(ok).is_ok());
+
+        let mut with_path = request();
+        let mut bad = valid_file.clone();
+        bad["path"] = json!("/etc/passwd");
+        with_path["attachments"] = json!([bad]);
+        assert!(task(with_path).is_err());
+
+        let mut secret = request();
+        let mut bad = valid_file.clone();
+        bad["name"] = json!(".env.local");
+        secret["attachments"] = json!([bad]);
+        assert_eq!(task(secret).err(), Some("secret_file"));
+
+        let mut too_big = request();
+        let mut bad = valid_file.clone();
+        bad["size"] = json!(PEER_FILE_MAX_BYTES + 1);
+        too_big["attachments"] = json!([bad]);
+        assert_eq!(task(too_big).err(), Some("file_too_large"));
+
+        let mut empty = request();
+        let mut bad = valid_file.clone();
+        bad["size"] = json!(0);
+        empty["attachments"] = json!([bad]);
+        assert_eq!(task(empty).err(), Some("empty_file"));
+
+        let mut too_many = request();
+        let many: Vec<Value> = (0..=PEER_FILES_MAX_PER_MESSAGE)
+            .map(|_| {
+                json!({
+                    "fileId": uuid::Uuid::new_v4().to_string(),
+                    "name": "a.txt",
+                    "size": 1,
+                    "sha256": "b".repeat(64),
+                })
+            })
+            .collect();
+        too_many["attachments"] = json!(many);
+        assert_eq!(task(too_many).err(), Some("too_many_files"));
+
         for text in ["".to_string(), "x".repeat(4097)] {
             let mut body = request();
             body["text"] = json!(text);

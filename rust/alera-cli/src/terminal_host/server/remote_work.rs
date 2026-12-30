@@ -112,6 +112,10 @@ async fn exchange(
                 .map_err(stored)?;
         }
         let page = response.map_err(|e| peer_failure(&e))?;
+        if page["awaitingFiles"] == true {
+            peer.close().await;
+            return Ok(page);
+        }
         let events = page["events"]
             .as_array()
             .ok_or_else(|| peer_failure(&PeerError::InvalidAnswer))?;
@@ -178,10 +182,18 @@ pub(super) async fn local(
         );
     }
     let wire = if kind == "peerHosts.dispatch" {
-        if body.get("attachments").is_some() {
+        let has_attachments = body
+            .get("attachments")
+            .is_some_and(|items| items.as_array().is_some_and(|list| !list.is_empty()));
+        if has_attachments
+            && !t
+                .features
+                .iter()
+                .any(|feature| feature == crate::terminal_host::peer_access::PEER_FILES_FEATURE)
+        {
             let error = HostError::conflict(
                 "attachments_not_supported",
-                "Attachments cannot be sent to another computer yet.",
+                "The other computer does not support receiving files yet. Update Alera there.",
                 Value::Null,
             );
             audit_originating(
@@ -229,12 +241,20 @@ pub(super) async fn local(
                 return Err(invalid());
             }
         };
+        let has_outgoing_files = version == 0
+            && !store
+                .remote_outgoing_files(&id)
+                .await
+                .map_err(stored)?
+                .is_empty();
         if !store
             .remote_work(&target)
             .await
             .map_err(stored)?
             .iter()
-            .any(|(known, _, v, _)| known == &id && *v == version && version > 0)
+            .any(|(known, _, v, _)| {
+                known == &id && (*v == version && version > 0 || has_outgoing_files && *v == 0)
+            })
         {
             audit_originating(
                 store,
@@ -265,17 +285,45 @@ impl ServerActor {
         let service = self.account_push.service.clone();
         let enabled = self.account_push.private_cloud_enabled;
         let store = self.runtime_store.clone();
+        let runtime_dir = self.runtime_dir.clone();
         let inbox = self.inbox.downgrade();
         tokio::spawn(async move {
             if enabled {
                 if let Ok(Some(account)) = service.local_account().await {
                     let account = &account.account_id;
                     for t in store.peer_targets(account).await.unwrap_or_default() {
+                        let target_key = key(account, &t);
                         for (id, after) in store
-                            .remote_pending(&key(account, &t))
+                            .remote_pending(&target_key)
                             .await
                             .unwrap_or_default()
                         {
+                            // Resume paused cross-Host attachment uploads automatically.
+                            let outgoing = store.remote_outgoing_files(&id).await.unwrap_or_default();
+                            if after == 0
+                                && outgoing
+                                    .iter()
+                                    .any(|file| matches!(file.state.as_str(), "pending" | "sending"))
+                            {
+                                if let Ok(rows) = store.remote_work(&target_key).await {
+                                    if let Some((_, body, _, _)) =
+                                        rows.into_iter().find(|(known, _, _, _)| known == &id)
+                                    {
+                                        super::remote_files::stream_remote_files(
+                                            &service,
+                                            &store,
+                                            runtime_dir.clone(),
+                                            account,
+                                            &t,
+                                            &id,
+                                            &body,
+                                            &inbox,
+                                        )
+                                        .await;
+                                        continue;
+                                    }
+                                }
+                            }
                             let result = exchange(
                                 &service,
                                 &store,
@@ -346,7 +394,12 @@ mod tests {
                 "workspaceId": "w1",
                 "profileId": "worker",
                 "text": secret_text,
-                "attachments": []
+                "attachments": [{
+                    "fileId": uuid::Uuid::new_v4().to_string(),
+                    "name": "notes.txt",
+                    "size": 10,
+                    "sha256": "a".repeat(64)
+                }]
             }),
         )
         .await;

@@ -181,7 +181,10 @@ async fn a_computer_gets_the_chosen_names_after_the_approval_and_nothing_else() 
     let laptop = peer("laptop", "k1");
     let hello = json!({"version":1,"name":"Lap\u{202e}top\n"});
     let reply = ask(&access, &laptop, "peer.hello", hello.clone()).await;
-    assert_eq!(reply["payload"], json!({"version":1,"state":"new"}));
+    assert_eq!(
+        reply["payload"],
+        json!({"version":1,"state":"new","features":["peerFilesV1"]})
+    );
     let reply = ask(&access, &laptop, "peer.catalog", json!({})).await;
     assert_eq!(code_of(&reply), "not_approved");
 
@@ -250,7 +253,7 @@ async fn every_request_reads_the_permission_again() {
     let (_dir, access) = fixture().await;
     let store = access.store.clone();
     let laptop = peer("laptop", "k1");
-    for kind in ["peer.dispatch", "peer.events", "peer.stop"] {
+    for kind in ["peer.dispatch", "peer.events", "peer.stop", "peer.file"] {
         assert_eq!(
             code_of(&ask(&access, &laptop, kind, json!({})).await),
             "not_approved"

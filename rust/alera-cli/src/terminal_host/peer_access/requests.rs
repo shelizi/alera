@@ -1,6 +1,6 @@
 //! The only requests a connected computer can make. There is no path from
 //! here to terminals, files, settings or any other request of the Host.
-use super::{shown_name, PeerAccess, PeerIdentity, Standing, PEER_PROTOCOL_VERSION};
+use super::{shown_name, PeerAccess, PeerIdentity, Standing, PEER_FILES_FEATURE, PEER_PROTOCOL_VERSION};
 use alera_core::runtime::PeerAuditEntry;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
@@ -88,9 +88,11 @@ impl PeerAccess {
                 | "peer.dispatch"
                 | "peer.events"
                 | "peer.stop"
+                | "peer.file"
         );
-        // Reading the names again and again says nothing about what was done.
-        if result.is_err() || !matches!(kind.as_str(), "peer.catalog" | "peer.events") {
+        // Reading the names again and again says nothing about what was done,
+        // and intermediate chunk writes audit once the file completes or fails.
+        if result.is_err() || !matches!(kind.as_str(), "peer.catalog" | "peer.events" | "peer.file") {
             self.audit(PeerAuditEntry {
                 runtime_id: peer.runtime_id.clone(),
                 name,
@@ -146,7 +148,11 @@ impl PeerAccess {
                         tracing::warn!("the visit of another computer was not saved: {error}");
                     }
                 }
-                Ok(json!({"version":PEER_PROTOCOL_VERSION,"state":state}))
+                Ok(json!({
+                    "version": PEER_PROTOCOL_VERSION,
+                    "state": state,
+                    "features": [PEER_FILES_FEATURE],
+                }))
             }
             ("peer.pair.start", _) => {
                 let start: PairStart = read(request.payload)?;
@@ -169,7 +175,7 @@ impl PeerAccess {
                 })?;
                 Ok(json!(catalog))
             }
-            ("peer.dispatch" | "peer.events" | "peer.stop", Standing::Allowed(_)) => {
+            ("peer.dispatch" | "peer.events" | "peer.stop" | "peer.file", Standing::Allowed(_)) => {
                 let (reply, rx) = tokio::sync::oneshot::channel();
                 inbox
                     .ok_or("unavailable")?
@@ -182,7 +188,7 @@ impl PeerAccess {
                     .map_err(|_| "unavailable")?;
                 rx.await.map_err(|_| "unavailable")?
             }
-            ("peer.dispatch" | "peer.events" | "peer.stop", _) => Err("not_approved"),
+            ("peer.dispatch" | "peer.events" | "peer.stop" | "peer.file", _) => Err("not_approved"),
             ("peer.catalog", _) => Err("not_approved"),
             _ => Err("unknown_request"),
         }

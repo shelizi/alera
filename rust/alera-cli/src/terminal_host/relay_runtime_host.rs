@@ -8,8 +8,20 @@ pub(super) const NOT_ACCEPTING: u16 = 4005;
 const REFUSED: u16 = 4004;
 /// Far above what a person or a well-behaved Host causes.
 const MAX_REQUESTS: usize = 240;
-/// Larger requests would have to be put together from parts first.
+/// Ordinary requests stay strictly bounded.
 const MAX_REQUEST_BYTES: usize = 48 * 1024;
+/// Fits a single 512 KiB base64-encoded `peer.file` chunk plus envelope metadata.
+const MAX_FILE_REQUEST_BYTES: usize = 768 * 1024;
+const PARTIAL_FRAGMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn is_peer_file_envelope(clear: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct KindOnly {
+        #[serde(rename = "type")]
+        kind: String,
+    }
+    serde_json::from_slice::<KindOnly>(clear).is_ok_and(|env| env.kind == "peer.file")
+}
 
 pub(super) struct HostPeer {
     pub access: Arc<PeerAccess>,
@@ -43,7 +55,10 @@ impl HostPeer {
     ) -> anyhow::Result<()> {
         // Each request is checked by itself, so nothing is missed before this.
         let mut changed = self.access.subscribe();
-        for _ in 0..MAX_REQUESTS {
+        let mut fragments = relay_wire::FragmentReassembler::default();
+        let mut partial_since: Option<tokio::time::Instant> = None;
+        let mut handled = 0usize;
+        while handled < MAX_REQUESTS {
             let packet = loop {
                 tokio::select! {
                     biased;
@@ -51,18 +66,42 @@ impl HostPeer {
                     packet = incoming.recv() => {
                         break packet.ok_or_else(|| anyhow::anyhow!("relay peer disconnected"))?;
                     }
+                    _ = tokio::time::sleep_until(
+                        partial_since
+                            .map(|at| at + PARTIAL_FRAGMENT_TIMEOUT)
+                            .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(86400))
+                    ), if partial_since.is_some() => {
+                        lifetime.close_code.store(REFUSED, Ordering::Release);
+                        anyhow::bail!("relay fragments expired");
+                    }
                 }
             };
             if !lifetime.valid() {
                 anyhow::bail!("relay authorization expired");
             }
-            let clear = (packet.payload.len() <= MAX_REQUEST_BYTES)
-                .then(|| receive.open(&packet.payload).ok())
+            let Some(envelope) = fragments.accept(&packet.payload).map_err(|_| {
+                lifetime.close_code.store(REFUSED, Ordering::Release);
+                anyhow::anyhow!("invalid fragment from another computer")
+            })?
+            else {
+                if partial_since.is_none() {
+                    partial_since = Some(tokio::time::Instant::now());
+                }
+                continue;
+            };
+            partial_since = None;
+            handled += 1;
+            let clear = (envelope.len() <= MAX_FILE_REQUEST_BYTES)
+                .then(|| receive.open(&envelope).ok())
                 .flatten();
             let Some(clear) = clear else {
                 lifetime.close_code.store(REFUSED, Ordering::Release);
                 anyhow::bail!("invalid request of another computer");
             };
+            if clear.len() > MAX_REQUEST_BYTES && !is_peer_file_envelope(&clear) {
+                lifetime.close_code.store(REFUSED, Ordering::Release);
+                anyhow::bail!("oversized non-file request from another computer");
+            }
             let own = (self.runtime_id.as_str(), self.public_key.as_str());
             let remaining =
                 lifetime.expires_at.load(Ordering::Acquire) - chrono::Utc::now().timestamp();

@@ -17,6 +17,7 @@ pub(crate) mod scope;
 mod tests;
 
 pub(crate) const PEER_PROTOCOL_VERSION: u32 = 1;
+pub(crate) const PEER_FILES_FEATURE: &str = "peerFilesV1";
 const MAX_NAME: usize = 64;
 
 /// Who is at the other end. The encrypted connection proved it.

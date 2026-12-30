@@ -125,6 +125,23 @@ pub(super) fn peer_failure(error: &PeerError) -> HostError {
             "not_found" => "The other computer does not know this work.",
             "unavailable" => "The other computer could not answer. Try again in a moment.",
             "invalid_request" | "unknown_request" => "The other computer needs a newer Alera.",
+            "attachments_not_supported" => {
+                "The other computer does not support receiving files yet. Update Alera there."
+            }
+            "file_too_large" => "A file is larger than 25 MB and cannot be sent.",
+            "empty_file" => "An empty file cannot be sent.",
+            "too_many_files" => "A message can send at most 20 files to another computer.",
+            "storage_full" => "The other computer does not have enough storage space for these files.",
+            "secret_file" => "A file looks like a secret and was not sent.",
+            "hash_mismatch" => "A file could not be verified after transfer.",
+            "attachments_expired" => "The files did not finish arriving within 24 hours.",
+            "task_too_large" => "The message and attached file paths exceed 4096 bytes.",
+            "offset_mismatch" => "The file transfer is out of sync. Try again.",
+            "not_waiting" => "This work is no longer waiting for files.",
+            "file_changed" => "A file changed while it was being sent. Send it again.",
+            "file_missing" => "A file no longer exists.",
+            "file_rejected" => "The other computer rejected a file.",
+            "invalid_path" | "invalid_storage_path" => "A file path is not allowed.",
             _ => "The other computer refused the request.",
         },
     };
@@ -183,23 +200,28 @@ pub(super) async fn look(
     let looked = async {
         let mut peer = PeerConnection::open(service, id, Some(key)).await?;
         let state = peer.hello(&host_name()).await?;
+        let features = peer.features.clone();
         let catalog = match state.as_str() {
             "allowed" => Some(json!(peer.catalog().await?)),
             _ => None,
         };
         peer.close().await;
-        Ok((state, catalog))
+        Ok((state, catalog, features))
     };
     let (state, catalog, at) = match looked.await {
-        Ok((_, Some(catalog))) => {
+        Ok((_, Some(catalog), features)) => {
             let saved = store.save_peer_catalog(account, id, key, Some(&catalog));
             saved.await.map_err(stored)?;
+            let _ = store
+                .save_peer_target_features(account, id, key, &features)
+                .await;
             ("allowed".into(), Some(catalog), Some(Utc::now()))
         }
         // The user over there did not agree yet, or not any more.
-        Ok((state, None)) => {
+        Ok((state, None, _)) => {
             let saved = store.save_peer_catalog(account, id, key, None);
             saved.await.map_err(stored)?;
+            let _ = store.save_peer_target_features(account, id, key, &[]).await;
             let state = if state == "new" {
                 "waiting"
             } else {
@@ -210,6 +232,7 @@ pub(super) async fn look(
         Err(PeerError::Told(code)) => {
             let saved = store.save_peer_catalog(account, id, key, None);
             saved.await.map_err(stored)?;
+            let _ = store.save_peer_target_features(account, id, key, &[]).await;
             (code, None, None)
         }
         Err(error) => (error.to_string(), target.catalog.clone(), target.catalog_at),
