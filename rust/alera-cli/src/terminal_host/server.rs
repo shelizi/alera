@@ -195,6 +195,8 @@ mod room_commands_tests;
 mod room_delivery;
 #[cfg(test)]
 mod room_delivery_tests;
+#[cfg(test)]
+mod room_delivery_accepted_tests;
 mod room_lead;
 mod lead_rotation;
 mod lead_quota_reading;

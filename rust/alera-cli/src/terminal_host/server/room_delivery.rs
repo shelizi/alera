@@ -259,8 +259,12 @@ impl ServerActor {
                 (RoomTargetKind::Assignment, Some(RoomDelivery::Sending)) => {
                     // The write is confirmed on its own, unless the Terminal
                     // closed before that.
-                    if self.live_room_worker(&target.id).await?.is_none() {
-                        if let Some(item) = store.bot_assignment(&target.id).await? {
+                    let item = store.bot_assignment(&target.id).await?;
+                    let terminal_is_open = item
+                        .as_ref()
+                        .is_some_and(|item| self.runs_in_its_terminal(item));
+                    if !terminal_is_open {
+                        if let Some(item) = item {
                             self.fail_room_worker_message(
                                 &message,
                                 &item,
