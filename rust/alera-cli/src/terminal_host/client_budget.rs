@@ -78,6 +78,17 @@ impl ClientBudget {
         self.reserve_places(bytes, None)
     }
 
+    pub async fn reserve_bytes_async(&self, bytes: usize) -> Option<Arc<FrameReservation>> {
+        let bytes = u32::try_from(bytes).ok()?;
+        let peer = self.peer.clone().acquire_many_owned(bytes).await.ok()?;
+        let runtime = self.runtime.clone().acquire_many_owned(bytes).await.ok()?;
+        Some(Arc::new(FrameReservation {
+            _peer: peer,
+            _runtime: runtime,
+            _places: None,
+        }))
+    }
+
     fn reserve_places(
         &self,
         bytes: usize,
@@ -91,6 +102,19 @@ impl ClientBudget {
             _runtime: runtime,
             _places: places,
         }))
+    }
+}
+
+impl FrameReservation {
+    pub fn shrink_to(&mut self, bytes: usize) {
+        let peer_excess = self._peer.num_permits().saturating_sub(bytes);
+        let runtime_excess = self._runtime.num_permits().saturating_sub(bytes);
+        if peer_excess > 0 {
+            drop(self._peer.split(peer_excess));
+        }
+        if runtime_excess > 0 {
+            drop(self._runtime.split(runtime_excess));
+        }
     }
 }
 

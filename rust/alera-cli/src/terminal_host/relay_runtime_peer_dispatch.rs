@@ -12,14 +12,14 @@ use tokio::sync::{
 pub(super) const MAX_OUTSTANDING_HOST_REQUESTS: usize = 32;
 // The worker may hold one request and the reader may hold one while backpressured.
 pub(super) const HOST_REQUEST_QUEUE_CAPACITY: usize = MAX_OUTSTANDING_HOST_REQUESTS - 2;
-pub(super) const HOST_REQUEST_QUEUE_BYTES: usize = 4 * 1024 * 1024;
+// Queued requests plus one in-progress assembly use at most half the peer budget.
+pub(super) const HOST_REQUEST_QUEUE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PENDING_HOST_REQUEST_BYTES: usize = 1024 * 1024;
 pub(super) const HOST_REQUEST_QUEUE_PERMITS_BYTES: usize =
     HOST_REQUEST_QUEUE_BYTES - MAX_PENDING_HOST_REQUEST_BYTES;
 
 pub(super) struct QueuedHostRequest {
     line: String,
-    expires_at: i64,
     _reservation: Arc<FrameReservation>,
     _queue_bytes: OwnedSemaphorePermit,
 }
@@ -48,7 +48,6 @@ async fn queue_host_request(
     sender: Sender<QueuedHostRequest>,
     byte_budget: Arc<Semaphore>,
     line: String,
-    expires_at: i64,
     reservation: Arc<FrameReservation>,
 ) -> anyhow::Result<()> {
     let bytes = line.len().max(1);
@@ -59,7 +58,6 @@ async fn queue_host_request(
     sender
         .send(QueuedHostRequest {
             line,
-            expires_at,
             _reservation: reservation,
             _queue_bytes: queue_bytes,
         })
@@ -71,7 +69,6 @@ pub(super) async fn queue_host_request_or_stop(
     sender: Sender<QueuedHostRequest>,
     byte_budget: Arc<Semaphore>,
     line: String,
-    expires_at: i64,
     reservation: Arc<FrameReservation>,
     lifetime: &super::socket_writer::PeerLifetime,
 ) -> anyhow::Result<()> {
@@ -83,7 +80,7 @@ pub(super) async fn queue_host_request_or_stop(
         _ = tokio::time::sleep_until(authorization_deadline(lifetime)) => {
             anyhow::bail!("relay authorization expired");
         }
-        result = queue_host_request(sender, byte_budget, line, expires_at, reservation) => result,
+        result = queue_host_request(sender, byte_budget, line, reservation) => result,
     }
 }
 
@@ -92,10 +89,17 @@ pub(super) async fn forward_host_requests(
     inbox: tokio::sync::mpsc::UnboundedSender<ServerCommand>,
     generation: u64,
     id: u64,
+    lifetime: Arc<super::socket_writer::PeerLifetime>,
 ) {
     while let Some(request) = requests.recv().await {
-        if request.expires_at <= chrono::Utc::now().timestamp() {
-            continue;
+        if !lifetime.valid() {
+            return;
+        }
+        let expires_at = lifetime
+            .expires_at
+            .load(std::sync::atomic::Ordering::Acquire);
+        if expires_at <= chrono::Utc::now().timestamp() {
+            return;
         }
         let (accepted, processed) = oneshot::channel();
         if inbox
@@ -104,7 +108,7 @@ pub(super) async fn forward_host_requests(
                 id,
                 line: request.line,
                 accepted,
-                expires_at: request.expires_at,
+                expires_at,
             })
             .is_err()
             || processed.await.is_err()
@@ -204,13 +208,19 @@ mod tests {
         let window = Arc::new(RelaySendWindow::default());
         let (inbox, mut host_requests) = tokio::sync::mpsc::unbounded_channel();
         let (requests, request_receiver) = tokio::sync::mpsc::channel(HOST_REQUEST_QUEUE_CAPACITY);
-        let worker = tokio::spawn(forward_host_requests(request_receiver, inbox, 7, 42));
+        let lifetime = lifetime(chrono::Utc::now().timestamp() + 120);
+        let worker = tokio::spawn(forward_host_requests(
+            request_receiver,
+            inbox,
+            7,
+            42,
+            lifetime,
+        ));
         let queue_bytes = Arc::new(Semaphore::new(HOST_REQUEST_QUEUE_PERMITS_BYTES));
         queue_host_request(
             requests.clone(),
             queue_bytes,
             serde_json::json!({"id":99,"type":"slow","payload":{}}).to_string(),
-            chrono::Utc::now().timestamp() + 120,
             reservation(),
         )
         .await
@@ -255,17 +265,168 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn queued_host_request_uses_the_renewed_expiry_at_forward_time() {
+        let (inbox, mut host_requests) = tokio::sync::mpsc::unbounded_channel();
+        let (requests, request_receiver) = tokio::sync::mpsc::channel(HOST_REQUEST_QUEUE_CAPACITY);
+        let initial_expiry = chrono::Utc::now().timestamp() + 120;
+        let lifetime = lifetime(initial_expiry);
+        let worker = tokio::spawn(forward_host_requests(
+            request_receiver,
+            inbox,
+            7,
+            42,
+            lifetime.clone(),
+        ));
+        let byte_budget = Arc::new(Semaphore::new(HOST_REQUEST_QUEUE_PERMITS_BYTES));
+        queue_host_request(
+            requests.clone(),
+            byte_budget.clone(),
+            "slow request".into(),
+            reservation(),
+        )
+        .await
+        .unwrap();
+        let Some(ServerCommand::RelayClientLine {
+            line: slow_line,
+            accepted: slow_done,
+            ..
+        }) = host_requests.recv().await
+        else {
+            panic!("the slow request reaches the Host");
+        };
+        assert_eq!(slow_line, "slow request");
+
+        queue_host_request(
+            requests,
+            byte_budget,
+            "queued before renewal".into(),
+            reservation(),
+        )
+        .await
+        .unwrap();
+        let renewed_expiry = initial_expiry + 600;
+        lifetime
+            .expires_at
+            .store(renewed_expiry, std::sync::atomic::Ordering::Release);
+        slow_done.send(()).unwrap();
+
+        let Some(ServerCommand::RelayClientLine {
+            line,
+            expires_at,
+            accepted,
+            ..
+        }) = host_requests.recv().await
+        else {
+            panic!("the queued request reaches the Host");
+        };
+        assert_eq!(line, "queued before renewal");
+        assert_eq!(expires_at, renewed_expiry);
+        accepted.send(()).unwrap();
+        worker.abort();
+    }
+
+    #[tokio::test]
+    async fn several_fragmented_requests_shrink_reservations_and_arrive_in_order() {
+        use crate::terminal_host::relay_wire::{fragment, FragmentReassembler};
+
+        let budget = ClientBudget::new(Arc::new(Semaphore::new(32 * 1024 * 1024)));
+        let (inbox, mut host_requests) = tokio::sync::mpsc::unbounded_channel();
+        let (requests, request_receiver) = tokio::sync::mpsc::channel(HOST_REQUEST_QUEUE_CAPACITY);
+        let lifetime = lifetime(chrono::Utc::now().timestamp() + 120);
+        let worker = tokio::spawn(forward_host_requests(
+            request_receiver,
+            inbox,
+            7,
+            42,
+            lifetime,
+        ));
+        let queue_bytes = Arc::new(Semaphore::new(HOST_REQUEST_QUEUE_PERMITS_BYTES));
+        queue_host_request(
+            requests.clone(),
+            queue_bytes.clone(),
+            "slow request".into(),
+            budget.reserve_bytes(256 * 1024).unwrap(),
+        )
+        .await
+        .unwrap();
+        let Some(ServerCommand::RelayClientLine {
+            line: slow_line,
+            accepted: slow_done,
+            ..
+        }) = host_requests.recv().await
+        else {
+            panic!("the slow request reaches the Host");
+        };
+        assert_eq!(slow_line, "slow request");
+
+        let lines = (0..3)
+            .map(|index| format!("fragmented request {index}:{}", "x".repeat(64 * 1024)))
+            .collect::<Vec<_>>();
+        for line in &lines {
+            let mut reassembler = FragmentReassembler::default();
+            let fragments = fragment(line.as_bytes()).unwrap();
+            let mut assembly = None;
+            let mut assembled = None;
+            for fragment in fragments {
+                let message = reassembler.accept(&fragment).unwrap();
+                if message.is_none() && assembly.is_none() {
+                    assembly = Some(budget.reserve_bytes(1024 * 1024).unwrap());
+                }
+                if message.is_some() {
+                    assembled = message;
+                }
+            }
+            let line = String::from_utf8(assembled.unwrap()).unwrap();
+            let mut reservation = assembly.unwrap();
+            Arc::get_mut(&mut reservation)
+                .expect("the assembly reservation has one owner")
+                .shrink_to(line.len());
+            queue_host_request(requests.clone(), queue_bytes.clone(), line, reservation)
+                .await
+                .unwrap();
+        }
+        let outbound_data = budget.reserve_bytes(3 * 1024 * 1024).unwrap();
+        let waiting_budget = budget.clone();
+        let next_assembly =
+            tokio::spawn(async move { waiting_budget.reserve_bytes_async(1024 * 1024).await });
+        tokio::task::yield_now().await;
+        assert!(!next_assembly.is_finished());
+        drop(outbound_data);
+        let next_assembly = next_assembly.await.unwrap();
+        assert!(next_assembly.is_some());
+        drop(next_assembly);
+
+        slow_done.send(()).unwrap();
+        for expected in lines {
+            let Some(ServerCommand::RelayClientLine { line, accepted, .. }) =
+                host_requests.recv().await
+            else {
+                panic!("a queued fragmented request reaches the Host");
+            };
+            assert_eq!(line, expected);
+            accepted.send(()).unwrap();
+        }
+        worker.abort();
+    }
+
+    #[tokio::test]
     async fn ordinary_relay_requests_reach_the_host_in_fifo_order() {
         let (inbox, mut host_requests) = tokio::sync::mpsc::unbounded_channel();
         let (requests, request_receiver) = tokio::sync::mpsc::channel(HOST_REQUEST_QUEUE_CAPACITY);
-        let worker = tokio::spawn(forward_host_requests(request_receiver, inbox, 7, 42));
+        let lifetime = lifetime(chrono::Utc::now().timestamp() + 120);
+        let worker = tokio::spawn(forward_host_requests(
+            request_receiver,
+            inbox,
+            7,
+            42,
+            lifetime,
+        ));
         let byte_budget = Arc::new(Semaphore::new(HOST_REQUEST_QUEUE_PERMITS_BYTES));
         for line in ["first", "second"] {
             queue_host_request(
                 requests.clone(),
                 byte_budget.clone(),
                 line.into(),
-                chrono::Utc::now().timestamp() + 120,
                 reservation(),
             )
             .await
@@ -305,19 +466,13 @@ mod tests {
                 requests.clone(),
                 byte_budget.clone(),
                 format!("request-{index}"),
-                chrono::Utc::now().timestamp() + 120,
                 reservation(),
             )
             .await
             .unwrap();
         }
-        let enqueue = queue_host_request(
-            requests,
-            byte_budget,
-            "next request".into(),
-            chrono::Utc::now().timestamp() + 120,
-            reservation(),
-        );
+        let enqueue =
+            queue_host_request(requests, byte_budget, "next request".into(), reservation());
         assert!(tokio::time::timeout(Duration::from_millis(10), enqueue)
             .await
             .is_err());
@@ -333,7 +488,6 @@ mod tests {
             requests.clone(),
             byte_budget.clone(),
             "abc".into(),
-            chrono::Utc::now().timestamp() + 120,
             reservation(),
         )
         .await
@@ -342,7 +496,6 @@ mod tests {
             requests,
             byte_budget,
             "d".into(),
-            chrono::Utc::now().timestamp() + 120,
             reservation(),
         ));
         tokio::task::yield_now().await;
@@ -359,7 +512,6 @@ mod tests {
             requests.clone(),
             byte_budget.clone(),
             "first".into(),
-            chrono::Utc::now().timestamp() + 120,
             reservation(),
         )
         .await
@@ -370,7 +522,6 @@ mod tests {
             requests,
             byte_budget,
             "second".into(),
-            chrono::Utc::now().timestamp() + 120,
             reservation(),
             &waiting_lifetime,
         ));
@@ -391,7 +542,6 @@ mod tests {
             requests.clone(),
             byte_budget.clone(),
             "first".into(),
-            chrono::Utc::now().timestamp() + 120,
             reservation(),
         )
         .await
@@ -403,7 +553,6 @@ mod tests {
             requests,
             byte_budget,
             "second".into(),
-            expires_at,
             reservation(),
             &waiting_lifetime,
         ));

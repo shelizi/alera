@@ -229,6 +229,7 @@ impl PeerContext {
                 self.inbox.clone(),
                 self.generation,
                 self.numeric_id,
+                lifetime.clone(),
             )),
             reason: DisconnectReason::PeerClosed,
         };
@@ -274,22 +275,40 @@ impl PeerContext {
             }
             let Some(envelope) = fragments.accept(&packet.payload)? else {
                 if partial_since.is_none() {
-                    assembly_reservation = Some(
-                        self.budget
-                            .reserve_bytes(1024 * 1024)
-                            .ok_or_else(|| anyhow::anyhow!("relay assembly budget exceeded"))?,
-                    );
+                    assembly_reservation = Some(tokio::select! {
+                        _ = &mut connected.writer => {
+                            connected.reason = DisconnectReason::TransportWriteFailed;
+                            anyhow::bail!("relay peer writer stopped");
+                        }
+                        _ = &mut connected.request_worker => {
+                            anyhow::bail!("relay peer request worker stopped");
+                        }
+                        _ = lifetime.wait_stopped() => {
+                            anyhow::bail!("relay peer stopped");
+                        }
+                        _ = tokio::time::sleep_until(authorization_deadline(lifetime)) => {
+                            anyhow::bail!("relay authorization expired");
+                        }
+                        reservation = self.budget.reserve_bytes_async(1024 * 1024) => {
+                            reservation.ok_or_else(|| anyhow::anyhow!("relay assembly budget closed"))?
+                        }
+                    });
                     partial_since = Some(tokio::time::Instant::now());
                 }
                 continue;
             };
             partial_since = None;
-            let assembly = assembly_reservation.take();
+            let mut assembly = assembly_reservation.take();
             let clear = receive.open(&envelope).map_err(|_| {
                 lifetime.close_code.store(4004, Ordering::Release);
                 anyhow::anyhow!("relay decryption failed")
             })?;
             let line = String::from_utf8(clear)?;
+            if let Some(reservation) = assembly.as_mut() {
+                Arc::get_mut(reservation)
+                    .expect("fragment assembly reservation has one owner")
+                    .shrink_to(line.len());
+            }
             let request: serde_json::Value = serde_json::from_str(&line)?;
             if request["type"] == "mobile.relayAuthorization.renew" {
                 let token = request["payload"]["grant"]
@@ -333,7 +352,6 @@ impl PeerContext {
                         request_tx.clone(),
                         request_bytes.clone(),
                         line,
-                        claims.exp,
                         reservation,
                         lifetime,
                     ) => result?,
