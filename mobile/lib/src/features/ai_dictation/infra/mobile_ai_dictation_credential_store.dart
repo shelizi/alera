@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:alera_mobile/src/core/logging/log_redaction.dart';
 import 'package:alera_mobile/src/features/ai_dictation/domain/speech_provider_profile.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 const _credentialKey = 'alera.mobile.aiDictation.openAiCompatible.v1';

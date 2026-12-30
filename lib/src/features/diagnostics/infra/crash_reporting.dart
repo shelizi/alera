@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:alera/src/platform/runtime_host/runtime_host_transport_errors.dart';
-import 'package:alera/src/shared/infra/logging/log_redaction.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:sentry/sentry.dart';
 
 /// Local-only diagnostics; legacy opt-ins cannot enable network reporting.

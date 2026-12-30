@@ -1,4 +1,4 @@
-import 'package:alera/src/shared/infra/logging/log_redaction.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -23,6 +23,14 @@ void main() {
 
       expect(redacted, isNot(contains('eyJhbGciOiJIUzI1NiJ9.payload')));
       expect(redacted, contains('Bearer $kRedactedPlaceholder'));
+    });
+
+    test('masks bearer credentials inside authorization headers', () {
+      const credential = 'eyJhbGciOiJIUzI1NiJ9.authorization-payload';
+      final redacted = redactLogText('Authorization: Bearer $credential');
+
+      expect(redacted, isNot(contains(credential)));
+      expect(redacted, contains(kRedactedPlaceholder));
     });
 
     test('masks a registered literal with no key beside it', () {

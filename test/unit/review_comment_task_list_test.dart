@@ -1,5 +1,5 @@
-import 'package:alera/src/features/pull_requests/domain/review_comment_task_list.dart';
 import 'package:alera/src/features/pull_requests/domain/review_comment.dart';
+import 'package:alera_shared/review_comment_task_list.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

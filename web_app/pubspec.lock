@@ -59,6 +59,13 @@ packages:
       relative: true
     source: path
     version: "0.0.1"
+  alera_shared:
+    dependency: transitive
+    description:
+      path: "../packages/alera_shared"
+      relative: true
+    source: path
+    version: "0.1.0"
   analysis_server_plugin:
     dependency: transitive
     description:

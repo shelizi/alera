@@ -67,7 +67,7 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_project_c
 import 'package:alera_mobile/src/features/runtime/infra/mobile_git_list_delta.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_git_history_delta.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_git_diff_snapshot.dart';
-import 'package:alera_mobile/src/core/logging/log_redaction.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:logging/logging.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:web_socket_channel/io.dart';

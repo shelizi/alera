@@ -6,9 +6,9 @@ import 'package:alera/src/core/build_flavor.dart';
 
 import 'package:alera/src/shared/infra/runtime/alera_cli_sidecar.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
-import 'package:alera/src/shared/infra/logging/log_redaction.dart';
 import 'package:alera/src/shared/infra/process/process_runner.dart';
 import 'package:alera/src/shared/infra/process/rust_process_runner.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:path/path.dart' as p;
 import 'package:logging/logging.dart';
 import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';

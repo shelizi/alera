@@ -14,7 +14,7 @@ import 'package:alera/src/platform/runtime_host/transport/terminal_host_socket_i
 import 'package:alera/src/features/workbench/infra/terminal_host/terminal_host_process_launcher.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/logging/app_logger.dart';
-import 'package:alera/src/shared/infra/logging/log_redaction.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:ghostty_vte_flutter/ghostty_vte_flutter.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;

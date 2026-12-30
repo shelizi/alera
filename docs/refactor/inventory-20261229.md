@@ -387,7 +387,7 @@ Host 主程式的 177 秒沒有特別慢的一塊：最大的模組只佔 9 秒�
 | GPUI 固定計時器 | `main.rs:12818`、12828、12892、12905，每 150 到 1500 ms 醒來 | 沒事做時停止，或改成事件 | 中、中 | 推測；要先量閒置 CPU |
 | GPUI 狀態檔太大 | `git_actions.rs` 2,949 行、`runtime_bridge.rs` 非測試部分 3,020 行 | 按功能拆 | 中、低 | 看程式確認 |
 | Host 的大檔 | `mobile_workspace_file_requests.rs` 非測試部分 3,094 行、`mcp.rs` 2,925 行、`store.rs` 2,447 行 | 改到哪個功能就拆哪一塊 | 中、低 | 看程式確認 |
-| 手機最大畫面 | `workspace_directory_browser_screen.dart` 4,688 行 | 把批次操作和搜尋狀態抽出來 | 大、中 | 看程式確認 |
+| 手機最大畫面 | `workspace_directory_browser_screen.dart` 原本 4,688 行，拆後 4,449 行 | 檔名搜尋、選取、批次操作已在分支 `refactor/mobile-directory-browser-20261230` 抽成可單獨測試的類別，還沒編譯和測試。單檔的複製、移動、改名和資料夾載入仍在畫面裡 | 大、中 | 看程式確認 |
 | Host 測試重複建資料 | `mobile_workspace_git_scope.rs`、`_upload.rs`、`_zip.rs`、`_entry_details.rs` 各抄一份相同的專案和工作區資料 | 一個共用測試建構函式 | 小、低 | 看程式確認 |
 | 行數檢查失去作用 | 436 個檔案超過，工具只警告 | 不要追求歸零，只看新增和最常改的檔案 | 小、低 | 已實測 |
 | 文件太多 | `docs/` 有 462 個檔案、15 MB；`history-session` 有 230 個 | 結案的交接文件移到封存資料夾，保留一份索引 | 小、低 | 已實測 |

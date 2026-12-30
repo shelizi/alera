@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:alera_mobile/src/core/logging/log_redaction.dart';
 import 'package:alera_mobile/src/core/logging/mobile_logger.dart';
 import 'package:alera_mobile/src/core/logging/rotating_log_sink.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
 
@@ -129,6 +129,19 @@ void main() {
 
       expect(redacted, isNot(contains('abc123def456')));
       expect(redacted, isNot(contains('eyJhbGciOi.payload')));
+    });
+
+    test('masks bearer credentials inside authorization headers', () async {
+      await MobileLogger.configure(directory: root);
+      const credential = 'eyJhbGciOiJIUzI1NiJ9.authorization-payload';
+
+      Logger('MobileRuntimeClient')
+          .info('request Authorization: Bearer $credential');
+
+      await MobileLogger.flush();
+      final contents = MobileLogger.sink!.fileFor(0).readAsStringSync();
+      expect(contents, isNot(contains(credential)));
+      expect(contents, contains(kRedactedPlaceholder));
     });
   });
 }

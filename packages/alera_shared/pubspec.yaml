@@ -1,0 +1,6 @@
+name: alera_shared
+description: Pure Dart utilities shared across Alera app surfaces.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ^3.13.2
