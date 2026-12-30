@@ -176,7 +176,6 @@ rust/alera-cli/src/terminal_host/server/managed_workspace_requests.rs
 rust/alera-cli/src/terminal_host/server/managed_workspace_shutdown_retry_tests.rs
 rust/alera-cli/src/terminal_host/server/management_action_requests.rs
 rust/alera-cli/src/terminal_host/server/management_agent_requests.rs
-rust/alera-cli/src/terminal_host/server/management_bot_requests.rs
 rust/alera-cli/src/terminal_host/server/management_history_requests.rs
 rust/alera-cli/src/terminal_host/server/management_mcp_requests.rs
 rust/alera-cli/src/terminal_host/server/management_session_names_tests.rs
@@ -231,7 +230,6 @@ rust/alera-cli/src/terminal_host/server/requests/runtime_settings.rs
 rust/alera-cli/src/terminal_host/server/resource_requests.rs
 rust/alera-cli/src/terminal_host/server/room_attachments_tests.rs
 rust/alera-cli/src/terminal_host/server/room_citations_tests.rs
-rust/alera-cli/src/terminal_host/server/room_closing.rs
 rust/alera-cli/src/terminal_host/server/room_closing_tests.rs
 rust/alera-cli/src/terminal_host/server/room_lead_presence_tests.rs
 rust/alera-cli/src/terminal_host/server/room_lead_tests.rs

@@ -254,7 +254,8 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Record Session': '記錄工作階段',
   'Agent profiles unavailable': '無法取得 Agent Profile',
   'No agent profiles': '沒有 Agent Profile',
-  'Declare a profile to let a run dispatch work to it.': '建立 Profile，讓執行工作可以派送給它。',
+  'Declare a profile to let a run dispatch work to it.':
+      '建立 Profile，讓執行工作可以派送給它。',
   'Agent profile order could not be saved': '無法儲存 Agent Profile 順序',
   'Confirm Reduced Protections': '確認降低保護',
   'Agent profile saved': 'Agent Profile 已儲存',

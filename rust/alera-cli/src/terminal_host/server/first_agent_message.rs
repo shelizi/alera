@@ -423,14 +423,14 @@ fn match_idle_composer(agent: &str, screen: &vt100::Screen, cols: u16) -> Option
                     || footer.contains("for agents")
                     || has_working_phrase(&footer))
                 .then(|| {
-                        let top = row - 1;
-                        ComposerBounds {
-                            guard_top: top.saturating_sub(2),
-                            top,
-                            prompt_row: row,
-                            allow_agy_auto_approved: false,
-                        }
-                    })
+                    let top = row - 1;
+                    ComposerBounds {
+                        guard_top: top.saturating_sub(2),
+                        top,
+                        prompt_row: row,
+                        allow_agy_auto_approved: false,
+                    }
+                })
             })
         }
         "devin" => {

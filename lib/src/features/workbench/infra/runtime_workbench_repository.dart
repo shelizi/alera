@@ -160,8 +160,8 @@ class RuntimeWorkbenchRepository(
     await _ensureReady();
     final status = _asMap(await _client.runtimeRequest('status.get'));
     final capabilities = status['runtimeCapabilities'];
-    final supported = capabilities is List &&
-        capabilities.contains('sharedScratchTabsV1');
+    final supported =
+        capabilities is List && capabilities.contains('sharedScratchTabsV1');
     _sharedScratchSupported = supported;
     return supported;
   }
@@ -205,10 +205,8 @@ class RuntimeWorkbenchRepository(
     return runtimeSnapshotStream<WorkspaceScratchDocument?>(
       client: _client,
       eventNames: const <String>{'workspaceTabsChanged'},
-      readSnapshot: () => readWorkspaceScratch(
-        workspaceId: workspaceId,
-        tabId: tabId,
-      ),
+      readSnapshot: () =>
+          readWorkspaceScratch(workspaceId: workspaceId, tabId: tabId),
       coalesceKey: 'scratch:$workspaceId:$tabId',
       coalescer: _coalescer,
       matchesScope: runtimeScopeMatcher('workspaceId', workspaceId),

@@ -1396,12 +1396,11 @@ impl RuntimeStore {
                 && valid_scratch_tab_id(tab_id),
             "workspace_scratch_invalid_identity"
         );
-        let tab = sqlx::query(
-            "SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?",
-        )
-        .bind(tab_id)
-        .fetch_optional(&self.pool)
-        .await?;
+        let tab =
+            sqlx::query("SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?")
+                .bind(tab_id)
+                .fetch_optional(&self.pool)
+                .await?;
         let Some(tab) = tab else { return Ok(None) };
         let stored_workspace: String = tab.try_get("workspaceId")?;
         let kind: String = tab.try_get("kind")?;
@@ -1426,7 +1425,10 @@ impl RuntimeStore {
                 let revision: i64 = row.try_get("revision")?;
                 let content: String = row.try_get("content")?;
                 ensure!(revision > 0, "workspace_scratch_invalid_revision");
-                ensure!(content.len() <= MAX_WORKSPACE_SCRATCH_BYTES, "workspace_scratch_too_large");
+                ensure!(
+                    content.len() <= MAX_WORKSPACE_SCRATCH_BYTES,
+                    "workspace_scratch_too_large"
+                );
                 Ok(Some(WorkspaceScratchDocument {
                     workspace_id: workspace_id.to_owned(),
                     tab_id: tab_id.to_owned(),
@@ -1451,7 +1453,10 @@ impl RuntimeStore {
         tab_id: &str,
         title: &str,
     ) -> Result<WorkspaceTabRecord> {
-        ensure!(!workspace_id.trim().is_empty() && !tab_id.trim().is_empty(), "workspace_scratch_invalid_identity");
+        ensure!(
+            !workspace_id.trim().is_empty() && !tab_id.trim().is_empty(),
+            "workspace_scratch_invalid_identity"
+        );
         let title = title.trim();
         ensure!(
             !workspace_id.trim().is_empty()
@@ -1459,7 +1464,10 @@ impl RuntimeStore {
                 && valid_scratch_tab_id(tab_id),
             "workspace_scratch_invalid_identity"
         );
-        ensure!(!title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control), "workspace_scratch_invalid_title");
+        ensure!(
+            !title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control),
+            "workspace_scratch_invalid_title"
+        );
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         ensure!(
             sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?)")
@@ -1528,16 +1536,21 @@ impl RuntimeStore {
                 && valid_scratch_tab_id(tab_id),
             "workspace_scratch_invalid_identity"
         );
-        ensure!(content.len() <= MAX_WORKSPACE_SCRATCH_BYTES && !content.contains('\0'), "workspace_scratch_invalid_content");
-        ensure!(expected_revision < i64::MAX as u64, "workspace_scratch_invalid_revision");
+        ensure!(
+            content.len() <= MAX_WORKSPACE_SCRATCH_BYTES && !content.contains('\0'),
+            "workspace_scratch_invalid_content"
+        );
+        ensure!(
+            expected_revision < i64::MAX as u64,
+            "workspace_scratch_invalid_revision"
+        );
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let tab = sqlx::query(
-            "SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?",
-        )
-        .bind(tab_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("workspace_scratch_not_found"))?;
+        let tab =
+            sqlx::query("SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?")
+                .bind(tab_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("workspace_scratch_not_found"))?;
         let stored_workspace: String = tab.try_get("workspaceId")?;
         let kind: String = tab.try_get("kind")?;
         let payload: String = tab.try_get("payloadJson")?;
@@ -1557,7 +1570,10 @@ impl RuntimeStore {
         .await?;
         let current_revision = current.unwrap_or(0);
         ensure!(current_revision >= 0, "workspace_scratch_invalid_revision");
-        ensure!(current_revision as u64 == expected_revision, "workspace_scratch_revision_conflict");
+        ensure!(
+            current_revision as u64 == expected_revision,
+            "workspace_scratch_revision_conflict"
+        );
         let revision = current_revision + 1;
         let updated_at = format_timestamp(Utc::now());
         sqlx::query(
@@ -1594,12 +1610,11 @@ impl RuntimeStore {
             "workspace_scratch_invalid_identity"
         );
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let row = sqlx::query(
-            "SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?",
-        )
-        .bind(tab_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let row =
+            sqlx::query("SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?")
+                .bind(tab_id)
+                .fetch_optional(&mut *tx)
+                .await?;
         let Some(row) = row else {
             tx.rollback().await?;
             return Ok(false);
@@ -1665,7 +1680,10 @@ impl RuntimeStore {
                 && tab.payload.get("untitled") == Some(&serde_json::Value::Bool(true)),
             "workspace_scratch_identity_conflict"
         );
-        ensure!(tab.title == expected_title, "workspace_scratch_title_conflict");
+        ensure!(
+            tab.title == expected_title,
+            "workspace_scratch_title_conflict"
+        );
         tab.title = title.to_owned();
         let payload = tab
             .payload
@@ -1688,7 +1706,10 @@ impl RuntimeStore {
         .bind(stored_revision)
         .execute(&mut *tx)
         .await?;
-        ensure!(updated.rows_affected() == 1, "workspace_scratch_title_conflict");
+        ensure!(
+            updated.rows_affected() == 1,
+            "workspace_scratch_title_conflict"
+        );
         tx.commit().await?;
         tab.updated_at = parse_timestamp(&persisted_at);
         Ok(tab)
@@ -2979,21 +3000,11 @@ mod tests {
             saved
         );
         store
-            .rename_workspace_scratch_tab(
-                "ws-scratch",
-                "scratch-1",
-                "Untitled 1",
-                "Shared name",
-            )
+            .rename_workspace_scratch_tab("ws-scratch", "scratch-1", "Untitled 1", "Shared name")
             .await
             .unwrap();
         assert!(store
-            .rename_workspace_scratch_tab(
-                "ws-scratch",
-                "scratch-1",
-                "Untitled 1",
-                "Stale rename",
-            )
+            .rename_workspace_scratch_tab("ws-scratch", "scratch-1", "Untitled 1", "Stale rename",)
             .await
             .unwrap_err()
             .to_string()
