@@ -12,6 +12,8 @@ class const RuntimeAgentUsageLoader(
       'sinceDay': request.sinceDay,
       'untilDay': request.untilDay,
       'includeGrok': true,
+      if (request.hostId == 'local' && request.grokExecutablePath != null)
+        'grokExecutablePath': request.grokExecutablePath,
       'claudeDefaultEnabled': request.settings.claudeDefaultShowInUsage,
       'claudeProfiles': <Map<String, String>>[
         for (final profile in request.settings.claudeProfiles)

@@ -177,27 +177,32 @@ fn install_copilot(script: &Path) -> anyhow::Result<()> {
 }
 
 fn install_grok(script: &Path, effective_home: Option<&Path>) -> anyhow::Result<()> {
-    let home = match effective_home {
-        Some(path) => path.to_path_buf(),
-        None => env_path("GROK_HOME").unwrap_or(home_dir()?.join(".grok")),
+    let homes = match effective_home {
+        Some(path) => vec![path.to_path_buf()],
+        None => crate::grok_home::resolve_grok_homes_for_host()
+            .ok_or_else(|| anyhow::anyhow!("Could not resolve Grok home directory"))?,
     };
+    for home in homes {
+        install_grok_into(script, &home)?;
+    }
+    Ok(())
+}
+
+fn install_grok_into(script: &Path, home: &Path) -> anyhow::Result<()> {
     let path = home.join("hooks/alera-status.json");
-    if effective_home.is_some() {
-        // Only the Host's audited provider route may opt into scoped writes.
-        // Reject a hook directory/file that redirects outside that home.
-        std::fs::create_dir_all(&home)?;
-        anyhow::ensure!(dunce::canonicalize(&home)? == home, "Grok hook home changed");
-        let directory = home.join("hooks");
-        std::fs::create_dir_all(&directory)?;
-        anyhow::ensure!(dunce::canonicalize(&directory)? == directory, "Grok hooks directory changed");
-        match std::fs::symlink_metadata(&path) {
-            Ok(meta) => anyhow::ensure!(
-                meta.is_file() && meta.len() <= 256 * 1024 && dunce::canonicalize(&path)? == path,
-                "Grok hook file is not a bounded local file",
-            ),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
+    // Reject a hook directory/file that redirects outside the selected home.
+    std::fs::create_dir_all(home)?;
+    anyhow::ensure!(dunce::canonicalize(home)? == home, "Grok hook home changed");
+    let directory = home.join("hooks");
+    std::fs::create_dir_all(&directory)?;
+    anyhow::ensure!(dunce::canonicalize(&directory)? == directory, "Grok hooks directory changed");
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) => anyhow::ensure!(
+            meta.is_file() && meta.len() <= 256 * 1024 && dunce::canonicalize(&path)? == path,
+            "Grok hook file is not a bounded local file",
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
     let previous = read_grok_hook_file(&path)?;
     let mut root = match previous.as_deref() {
@@ -234,9 +239,7 @@ fn install_grok(script: &Path, effective_home: Option<&Path>) -> anyhow::Result<
     }
     let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Grok hook directory is missing"))?;
     std::fs::create_dir_all(parent)?;
-    if effective_home.is_some() {
-        anyhow::ensure!(dunce::canonicalize(parent)? == parent, "Grok hook directory changed");
-    }
+    anyhow::ensure!(dunce::canonicalize(parent)? == parent, "Grok hook directory changed");
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     temporary.write_all(output.as_bytes())?;
     temporary.flush()?;

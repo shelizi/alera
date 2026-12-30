@@ -14,6 +14,8 @@ mod agent_session_history_service;
 mod agent_status;
 mod agy_ssh_route;
 mod ai_commit_commands;
+mod grok_auth_lock;
+mod grok_home;
 mod whisper_model_commands;
 mod local_dictation_commands;
 mod native_remote_dictation_commands;

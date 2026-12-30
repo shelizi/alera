@@ -54,6 +54,11 @@ class AgentQuotaSnapshotList extends _$AgentQuotaSnapshotList {
             agentQuotaRequestKey(settings.agents.quotas.forHost(hostId)),
       ),
     );
+    final grokExecutablePath = ref.watch(
+      settingsControllerProvider.select(
+        (settings) => settings.agents.executablePathFor('grok'),
+      ),
+    );
     final settings = ref
         .read(settingsControllerProvider)
         .agents
@@ -75,6 +80,7 @@ class AgentQuotaSnapshotList extends _$AgentQuotaSnapshotList {
       target: target,
       settings: settings,
       forceRefresh: service.consumeForceRefresh(hostId),
+      grokExecutablePath: hostId == 'local' ? grokExecutablePath : null,
     );
   }
 
@@ -90,6 +96,10 @@ class AgentQuotaSnapshotList extends _$AgentQuotaSnapshotList {
         .agents
         .quotas
         .forHost(hostId);
+    final grokExecutablePath = ref
+        .read(settingsControllerProvider)
+        .agents
+        .executablePathFor('grok');
     final targets = ref.read(sshTargetsProvider).value ?? const <SshTarget>[];
     final target = hostId == 'local'
         ? null
@@ -102,6 +112,7 @@ class AgentQuotaSnapshotList extends _$AgentQuotaSnapshotList {
           settings: settings,
           provider: provider,
           accountId: accountId,
+          grokExecutablePath: hostId == 'local' ? grokExecutablePath : null,
         );
     if (!ref.mounted || epoch != _epoch) {
       return;

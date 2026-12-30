@@ -6,14 +6,46 @@ final _grokManagedAgentHookAdapter = _ManagedAgentHookAdapter(
 );
 
 extension _GrokManagedAgentHook on ManagedAgentHookInstallService {
+  List<_AgentHookDescriptor> _grokDescriptors() {
+    final extension = _platform == ManagedAgentHookPlatform.windows
+        ? 'cmd'
+        : 'sh';
+    final scriptFileName = 'alera-grok-hook.$extension';
+    final scriptPath = p.join(
+      _homeDirectory,
+      '.alera',
+      'agent-hooks',
+      scriptFileName,
+    );
+    final homes = resolveGrokHomes(
+      homeDirectory: _homeDirectory,
+      environment: _environment,
+      windows: _platform == ManagedAgentHookPlatform.windows,
+      configuredExecutablePath: _grokExecutablePath,
+    );
+    return <_AgentHookDescriptor>[
+      for (final home in homes)
+        _grokDescriptor(
+          scriptFileName: scriptFileName,
+          scriptPath: scriptPath,
+          resolvedHome: home,
+        ),
+    ];
+  }
+
   _AgentHookDescriptor _grokDescriptor({
     required String scriptFileName,
     required String scriptPath,
+    String? resolvedHome,
   }) {
-    final configuredHome = _environment['GROK_HOME']?.trim();
-    final grokHome = configuredHome != null && configuredHome.isNotEmpty
-        ? configuredHome
-        : p.join(_homeDirectory, '.grok');
+    final grokHome =
+        resolvedHome ??
+        resolveGrokHome(
+          homeDirectory: _homeDirectory,
+          environment: _environment,
+          windows: _platform == ManagedAgentHookPlatform.windows,
+          configuredExecutablePath: _grokExecutablePath,
+        );
     return _AgentHookDescriptor(
       agentType: .grok,
       configPath: p.join(grokHome, 'hooks', 'alera-status.json'),
@@ -30,6 +62,8 @@ extension _GrokManagedAgentHook on ManagedAgentHookInstallService {
         _ManagedHookEvent('PostToolUse', matcher: '*'),
         _ManagedHookEvent('PostToolUseFailure', matcher: '*'),
         _ManagedHookEvent('Notification'),
+        _ManagedHookEvent('SubagentStart'),
+        _ManagedHookEvent('SubagentStop'),
         _ManagedHookEvent('Stop'),
         _ManagedHookEvent('StopFailure'),
         _ManagedHookEvent('StopCancelled'),

@@ -109,6 +109,8 @@ struct UsageRequest {
     until_day: String,
     #[serde(default)]
     include_grok: bool,
+    #[serde(default)]
+    grok_executable_path: Option<String>,
     #[serde(default = "usage_default_true")]
     claude_default_enabled: bool,
     #[serde(default)]
@@ -230,8 +232,14 @@ async fn resolve_sources(request: &UsageRequest) -> Result<Vec<UsageSourceConfig
         display_name: "Default".to_string(),
         directory: codex_home.join("sessions"),
     });
-    let grok_home = shell_environment_value("GROK_HOME").await;
-    sources.extend(grok_usage_source(request, &home, grok_home.as_deref()));
+    if request.include_grok {
+        let grok_home = crate::grok_home::resolve_grok_home_for_host(
+            request.grok_executable_path.as_deref().map(Path::new),
+        )
+        .await;
+        let grok_home = grok_home.map(|path| path.to_string_lossy().into_owned());
+        sources.extend(grok_usage_source(request, &home, grok_home.as_deref()));
+    }
     Ok(sources)
 }
 

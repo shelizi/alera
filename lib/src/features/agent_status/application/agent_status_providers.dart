@@ -94,7 +94,12 @@ AgentHookServer agentHookServer(Ref ref) {
 
 @Riverpod(keepAlive: true)
 ManagedAgentHookInstallService managedAgentHookInstallService(Ref ref) {
-  return ManagedAgentHookInstallService();
+  final grokExecutablePath = ref.watch(
+    settingsControllerProvider.select(
+      (settings) => settings.agents.executablePathFor('grok'),
+    ),
+  );
+  return ManagedAgentHookInstallService(grokExecutablePath: grokExecutablePath);
 }
 
 @Riverpod(keepAlive: true)

@@ -496,6 +496,7 @@ mod workspace_tab_requests;
 mod worktree_file_names;
 
 pub(crate) use disconnect_reason::DisconnectReason;
+pub(crate) use local_native_terminal_checkpoint::portable_grok_home_for_launcher;
 #[cfg(test)]
 pub(crate) use management_mobile_requests::mobile_fields as mobile_management_fields;
 pub(crate) use request_route_policy::MobilePromptFileOperation;

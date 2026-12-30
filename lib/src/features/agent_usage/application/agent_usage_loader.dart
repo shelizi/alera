@@ -7,6 +7,7 @@ class const AgentUsageRequest({
   required final AgentQuotaHostSettings settings,
   required final String sinceDay,
   required final String untilDay,
+  final String? grokExecutablePath,
 });
 
 abstract interface class AgentUsageLoader {

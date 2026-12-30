@@ -74,6 +74,8 @@ struct AgentQuotaFetchRequest {
     environment_names: EnvironmentNames,
     #[serde(default)]
     environment_values: BTreeMap<String, String>,
+    #[serde(default)]
+    grok_executable_path: Option<String>,
     /// Retained for older clients; Claude snapshot never opens a TUI.
     #[serde(default)]
     #[allow(dead_code)]
@@ -363,7 +365,10 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
                 tasks.spawn(async move { fetch_kimi(&names, &environment).await });
             }
             "grok" => {
-                tasks.spawn(fetch_grok());
+                let executable = request.grok_executable_path.clone();
+                tasks.spawn(async move {
+                    fetch_grok(executable.as_deref().map(std::path::Path::new)).await
+                });
             }
             "cursor" => {
                 tasks.spawn(fetch_cursor());

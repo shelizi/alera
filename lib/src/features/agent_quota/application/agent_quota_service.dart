@@ -23,6 +23,7 @@ class AgentQuotaService(
     required SshTarget? target,
     required AgentQuotaHostSettings settings,
     bool forceRefresh = false,
+    String? grokExecutablePath,
   }) async {
     try {
       final payload = await _requestQuota(
@@ -30,6 +31,7 @@ class AgentQuotaService(
         target: target,
         settings: settings,
         forceRefresh: forceRefresh,
+        grokExecutablePath: grokExecutablePath,
       );
       return await _withCache(
         () => _storeFetched(
@@ -51,6 +53,7 @@ class AgentQuotaService(
     required AgentQuotaHostSettings settings,
     required AgentQuotaProviderId provider,
     required String accountId,
+    String? grokExecutablePath,
   }) async {
     try {
       final payload = await _requestQuota(
@@ -60,6 +63,7 @@ class AgentQuotaService(
         forceRefresh: true,
         provider: provider,
         accountId: accountId,
+        grokExecutablePath: grokExecutablePath,
       );
       return await _withCache(
         () => _storeRefresh(
@@ -80,6 +84,7 @@ class AgentQuotaService(
     required SshTarget? target,
     required AgentQuotaHostSettings settings,
     required bool forceRefresh,
+    String? grokExecutablePath,
     AgentQuotaProviderId? provider,
     String? accountId,
   }) async {
@@ -101,6 +106,7 @@ class AgentQuotaService(
             'forceRefresh': forceRefresh,
             'provider': ?provider?.name,
             'accountId': ?accountId,
+            'grokExecutablePath': ?grokExecutablePath,
             if (environmentValues.isNotEmpty)
               'environmentValues': environmentValues,
           },
@@ -115,6 +121,7 @@ class AgentQuotaService(
       localEnvironmentNames: environmentNames,
       payload: _remoteQuotaPayload(
         settings: settings,
+        grokExecutablePath: hostId == 'local' ? grokExecutablePath : null,
         provider: provider,
         accountId: accountId,
       ),
@@ -350,6 +357,7 @@ class AgentQuotaService(
 
 Map<String, Object?> _remoteQuotaPayload({
   required AgentQuotaHostSettings settings,
+  String? grokExecutablePath,
   AgentQuotaProviderId? provider,
   String? accountId,
 }) {
@@ -361,6 +369,7 @@ Map<String, Object?> _remoteQuotaPayload({
         for (final item in settings.enabledProviders) item.name,
     ],
     'accountId': ?accountId,
+    'grokExecutablePath': ?grokExecutablePath,
     'claudeDefaultEnabled': provider == AgentQuotaProviderId.claude
         ? accountId == 'default' && settings.claudeDefaultEnabled
         : settings.claudeDefaultEnabled,

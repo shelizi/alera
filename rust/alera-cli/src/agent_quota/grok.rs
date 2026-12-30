@@ -10,9 +10,8 @@ struct GrokAuth {
 
 impl GrokAuth {
     fn expired(&self) -> bool {
-        self.expires_at.is_some_and(|expiry| {
-            expiry <= chrono::Utc::now() + chrono::Duration::minutes(2)
-        })
+        self.expires_at
+            .is_some_and(|expiry| expiry <= chrono::Utc::now())
     }
 
     fn can_refresh(&self) -> bool {
@@ -22,7 +21,7 @@ impl GrokAuth {
     }
 }
 
-async fn fetch_grok() -> QuotaSnapshot {
+async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSnapshot {
     let Some(home) = home_dir() else {
         return QuotaSnapshot::unavailable(
             "grok",
@@ -31,12 +30,17 @@ async fn fetch_grok() -> QuotaSnapshot {
             "Home directory is unavailable",
         );
     };
-    let root = shell_environment_value("GROK_HOME")
-        .await
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".grok"));
+    let Some(root) = crate::grok_home::resolve_grok_home_for_host(configured_executable).await
+    else {
+        return QuotaSnapshot::unavailable(
+            "grok",
+            "default",
+            "Grok Build",
+            "Home directory is unavailable",
+        );
+    };
     let auth_path = root.join("auth.json");
-    let raw = match tokio::fs::read_to_string(&auth_path).await {
+    let raw = match read_grok_auth_file(&auth_path).await {
         Ok(value) => value,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return QuotaSnapshot::unavailable(
@@ -66,44 +70,7 @@ async fn fetch_grok() -> QuotaSnapshot {
             )
         }
     };
-    let Some(entries) = parsed.as_object() else {
-        return QuotaSnapshot::error("grok", "default", "Grok Build", "Grok auth file is invalid");
-    };
-    let selected = entries
-        .iter()
-        .filter(|(issuer, _)| issuer.starts_with("https://auth.x.ai"))
-        .chain(entries.iter())
-        .find_map(|(issuer_key, value)| {
-            let token = value.get("key").and_then(Value::as_str)?;
-            if token.trim().is_empty() {
-                return None;
-            }
-            Some(GrokAuth {
-                issuer_key: issuer_key.clone(),
-                access_token: token.to_string(),
-                user_id: value
-                    .get("user_id")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                refresh_token: value
-                    .get("refresh_token")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                oidc_issuer: value
-                    .get("oidc_issuer")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                oidc_client_id: value
-                    .get("oidc_client_id")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                expires_at: value
-                    .get("expires_at")
-                    .and_then(Value::as_str)
-                    .and_then(grok_timestamp),
-            })
-        });
-    let Some(mut auth) = selected else {
+    let Some(mut auth) = select_grok_auth(&parsed) else {
         return QuotaSnapshot::unavailable(
             "grok",
             "default",
@@ -124,14 +91,17 @@ async fn fetch_grok() -> QuotaSnapshot {
     let mut refresh_attempted = false;
     if auth.expired() && auth.can_refresh() {
         refresh_attempted = true;
-        let _ = refresh_grok_auth(&client, &auth_path, &mut auth).await;
+        let _ = refresh_grok_auth(&client, &auth_path, &mut auth, false).await;
     }
 
     let credits_url = format!("{base}/billing?format=credits");
     let mut credits = fetch_grok_billing(&client, &credits_url, &auth).await;
     if matches!(credits, Ok(None)) && !refresh_attempted && auth.can_refresh() {
         refresh_attempted = true;
-        if refresh_grok_auth(&client, &auth_path, &mut auth).await.is_ok() {
+        if refresh_grok_auth(&client, &auth_path, &mut auth, true)
+            .await
+            .is_ok()
+        {
             credits = fetch_grok_billing(&client, &credits_url, &auth).await;
         }
     }
@@ -163,7 +133,9 @@ async fn fetch_grok() -> QuotaSnapshot {
     if matches!(usage, Ok(None))
         && !refresh_attempted
         && auth.can_refresh()
-        && refresh_grok_auth(&client, &auth_path, &mut auth).await.is_ok()
+        && refresh_grok_auth(&client, &auth_path, &mut auth, true)
+            .await
+            .is_ok()
     {
         usage = fetch_grok_billing(&client, &billing_url, &auth).await;
     }
@@ -211,6 +183,65 @@ async fn fetch_grok() -> QuotaSnapshot {
     }
 }
 
+async fn read_grok_auth_file(auth_path: &std::path::Path) -> std::io::Result<String> {
+    tokio::fs::metadata(auth_path).await?;
+    let _lock = crate::grok_auth_lock::GrokAuthFileLock::acquire(auth_path)?;
+    tokio::fs::read_to_string(auth_path).await
+}
+
+fn select_grok_auth(parsed: &Value) -> Option<GrokAuth> {
+    let entries = parsed.as_object()?;
+    ordered_grok_auth_entries(entries)
+        .into_iter()
+        .find_map(|(issuer_key, value)| {
+            let token = value.get("key").and_then(Value::as_str)?;
+            if token.trim().is_empty() {
+                return None;
+            }
+            Some(GrokAuth {
+                issuer_key: issuer_key.clone(),
+                access_token: token.to_string(),
+                user_id: value
+                    .get("user_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                refresh_token: value
+                    .get("refresh_token")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                oidc_issuer: value
+                    .get("oidc_issuer")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                oidc_client_id: value
+                    .get("oidc_client_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                expires_at: value
+                    .get("expires_at")
+                    .and_then(Value::as_str)
+                    .and_then(grok_timestamp),
+            })
+        })
+}
+
+fn ordered_grok_auth_entries<'a>(
+    entries: &'a serde_json::Map<String, Value>,
+) -> Vec<(&'a String, &'a Value)> {
+    entries
+        .iter()
+        .filter(|(issuer, _)| is_xai_issuer(issuer))
+        .chain(entries.iter().filter(|(issuer, _)| !is_xai_issuer(issuer)))
+        .collect()
+}
+
+fn is_xai_issuer(issuer: &str) -> bool {
+    let issuer = issuer.trim().to_ascii_lowercase();
+    issuer == "https://auth.x.ai"
+        || issuer.starts_with("https://auth.x.ai/")
+        || issuer.starts_with("https://auth.x.ai::")
+}
+
 /// `Ok(None)` when the token was rejected, so the caller can refresh and retry.
 async fn fetch_grok_billing(
     client: &reqwest::Client,
@@ -241,7 +272,22 @@ async fn refresh_grok_auth(
     client: &reqwest::Client,
     auth_path: &std::path::Path,
     auth: &mut GrokAuth,
+    rejected_access_token: bool,
 ) -> Result<()> {
+    let raw = read_grok_auth_file(auth_path).await?;
+    let latest: Value = serde_json::from_str(&raw)?;
+    let latest_auth =
+        select_grok_auth(&latest).ok_or_else(|| anyhow!("Grok auth file has no usable login"))?;
+    if !latest_auth.expired()
+        && (!rejected_access_token || latest_auth.access_token != auth.access_token)
+    {
+        *auth = latest_auth;
+        return Ok(());
+    }
+    if latest_auth.issuer_key != auth.issuer_key {
+        return Err(anyhow!("Grok auth login changed during refresh"));
+    }
+    *auth = latest_auth;
     let issuer = auth
         .oidc_issuer
         .as_deref()
@@ -298,7 +344,7 @@ async fn refresh_grok_auth(
     // The token endpoint rotates the refresh token, so it must be persisted
     // for the CLI to keep its session. A failed write still leaves a usable
     // access token for this fetch.
-    if let Err(error) = persist_grok_auth(
+    match persist_grok_auth(
         auth_path,
         &auth.issuer_key,
         &consumed_refresh,
@@ -308,14 +354,35 @@ async fn refresh_grok_auth(
     )
     .await
     {
-        tracing::warn!("grok quota: could not persist refreshed token: {error}");
-    }
-    auth.access_token = access_token;
-    if let Some(rotated) = rotated_refresh {
-        auth.refresh_token = Some(rotated);
-    }
-    if expires_at.is_some() {
-        auth.expires_at = expires_at;
+        Ok(true) => {
+            auth.access_token = access_token;
+            if let Some(rotated) = rotated_refresh {
+                auth.refresh_token = Some(rotated);
+            }
+            if expires_at.is_some() {
+                auth.expires_at = expires_at;
+            }
+        }
+        Ok(false) => {
+            let raw = read_grok_auth_file(auth_path).await?;
+            let latest: Value = serde_json::from_str(&raw)?;
+            let latest_auth = select_grok_auth(&latest)
+                .ok_or_else(|| anyhow!("Grok auth file has no usable login"))?;
+            if latest_auth.expired() {
+                return Err(anyhow!("Grok auth login changed during refresh"));
+            }
+            *auth = latest_auth;
+        }
+        Err(error) => {
+            tracing::warn!("grok quota: could not persist refreshed token: {error}");
+            auth.access_token = access_token;
+            if let Some(rotated) = rotated_refresh {
+                auth.refresh_token = Some(rotated);
+            }
+            if expires_at.is_some() {
+                auth.expires_at = expires_at;
+            }
+        }
     }
     Ok(())
 }
@@ -330,7 +397,9 @@ async fn persist_grok_auth(
     access_token: &str,
     refresh_token: Option<&str>,
     expires_at: Option<chrono::DateTime<chrono::Utc>>,
-) -> Result<()> {
+) -> Result<bool> {
+    let _lock = crate::grok_auth_lock::GrokAuthFileLock::acquire(auth_path)
+        .context("Grok auth file is locked by another process")?;
     let raw = tokio::fs::read_to_string(auth_path).await?;
     let mut parsed: Value = serde_json::from_str(&raw)?;
     let entry = parsed
@@ -338,7 +407,7 @@ async fn persist_grok_auth(
         .and_then(Value::as_object_mut)
         .ok_or_else(|| anyhow!("Grok auth entry disappeared from auth.json"))?;
     if entry.get("refresh_token").and_then(Value::as_str) != Some(consumed_refresh) {
-        return Ok(());
+        return Ok(false);
     }
     entry.insert("key".to_string(), json!(access_token));
     if let Some(refresh_token) = refresh_token {
@@ -350,14 +419,18 @@ async fn persist_grok_auth(
             json!(expires_at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)),
         );
     }
-    let tmp_path = {
-        let mut name = auth_path.as_os_str().to_os_string();
-        name.push(".tmp");
-        PathBuf::from(name)
-    };
-    tokio::fs::write(&tmp_path, serde_json::to_string_pretty(&parsed)?).await?;
-    tokio::fs::rename(&tmp_path, auth_path).await?;
-    Ok(())
+    let serialized = serde_json::to_vec_pretty(&parsed)?;
+    let parent = auth_path
+        .parent()
+        .ok_or_else(|| anyhow!("Grok auth file has no parent directory"))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    use std::io::Write;
+    temporary.write_all(&serialized)?;
+    temporary.as_file().sync_all()?;
+    temporary
+        .persist(auth_path)
+        .map_err(|error| anyhow!("Could not safely replace Grok auth file: {}", error.error))?;
+    Ok(true)
 }
 
 fn grok_timestamp(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
@@ -365,3 +438,7 @@ fn grok_timestamp(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
         .ok()
         .map(|value| value.with_timezone(&chrono::Utc))
 }
+
+#[cfg(test)]
+#[path = "grok_tests.rs"]
+mod tests;
