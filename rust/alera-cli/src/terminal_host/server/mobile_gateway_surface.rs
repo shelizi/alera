@@ -553,6 +553,24 @@ mod mobile_codex_file_surface_tests {
     }
 
     #[test]
+    fn mobile_terminal_model_menu_uses_dedicated_routes() {
+        for verb in [
+            "mobile.terminalModel.get",
+            "mobile.terminalModel.switch",
+            "mobile.terminalModel.cancel",
+        ] {
+            assert!(mobile_request_allowed(verb), "{verb}");
+        }
+        for verb in [
+            "terminalModel.get",
+            "terminalModel.switch",
+            "terminalModel.cancel",
+        ] {
+            assert!(!mobile_request_allowed(verb), "{verb}");
+        }
+    }
+
+    #[test]
     fn mobile_tab_pin_and_interrupt_have_narrow_dedicated_routes() {
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY));
         assert!(

@@ -82,6 +82,7 @@ export 'src/management_localizations.dart'
         ManagementLocaleScope,
         managementText,
         managementTranslate;
+export 'src/terminal_model_menu.dart';
 
 String _adapterExitLabel(Object? outcome) => switch (outcome) {
   'graceful' => 'normal exit',

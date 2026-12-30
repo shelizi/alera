@@ -1,0 +1,714 @@
+//! Compact Agent Terminal model and thinking-level quick menu for GPUI.
+//! Shares the Host RPC contract (`terminalModel.{get,switch,cancel}`) and the
+//! `management_strings.json` catalog with Mobile, Classic, and Web.
+use super::native_terminal_toolbar_ui::TOOLBAR_INSET;
+use super::*;
+use alera_gpui_desktop::native_i18n::{management_template, management_tr};
+use alera_gpui_desktop::visual_tokens::{ACCENT, AGENT_BLOCKED};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, Default)]
+struct ModelChoice {
+    id: String,
+    name: String,
+    efforts: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ModelPending {
+    status: String,
+    wait_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ModelResult {
+    status: String,
+    reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ModelMenuSnapshot {
+    agent_name: String,
+    current_model: Option<String>,
+    current_effort: Option<String>,
+    supports_model: bool,
+    supports_effort: bool,
+    persists_defaults: bool,
+    support_reason: Option<String>,
+    models: Vec<ModelChoice>,
+    efforts: Vec<String>,
+    models_warming: bool,
+    models_problem: Option<String>,
+    pending: Option<ModelPending>,
+    last_result: Option<ModelResult>,
+}
+
+impl ModelMenuSnapshot {
+    fn from_json(value: &Value) -> Self {
+        let current = &value["current"];
+        let supported = &value["supported"];
+        let available = &value["available"];
+        let opt_str = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        let models = available["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|item| ModelChoice {
+                id: item["id"].as_str().unwrap_or_default().to_owned(),
+                name: item["name"]
+                    .as_str()
+                    .or_else(|| item["id"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+                efforts: item["efforts"].as_array().map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                }),
+            })
+            .filter(|m| !m.id.is_empty())
+            .collect();
+        let efforts = available["efforts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let pending = value["pending"].is_object().then(|| ModelPending {
+            status: value["pending"]["status"]
+                .as_str()
+                .unwrap_or("queued")
+                .to_owned(),
+            wait_reason: opt_str(&value["pending"]["waitReason"]),
+        });
+        let last_result = value["lastResult"].is_object().then(|| ModelResult {
+            status: value["lastResult"]["status"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            reason: opt_str(&value["lastResult"]["reason"]),
+        });
+        Self {
+            agent_name: value["agentName"].as_str().unwrap_or_default().to_owned(),
+            current_model: opt_str(&current["model"]),
+            current_effort: opt_str(&current["effort"]),
+            supports_model: supported["model"].as_bool() == Some(true),
+            supports_effort: supported["effort"].as_bool() == Some(true),
+            persists_defaults: supported["persistsDefaults"].as_bool() == Some(true),
+            support_reason: opt_str(&supported["reason"]),
+            models,
+            efforts,
+            models_warming: available["warming"].as_bool() == Some(true),
+            models_problem: opt_str(&available["problem"]),
+            pending,
+            last_result,
+        }
+    }
+
+    fn can_switch(&self) -> bool {
+        self.supports_model || self.supports_effort
+    }
+
+    fn chip_label(&self, locale: UiLocale) -> String {
+        let mut parts = Vec::new();
+        if let Some(model) = self.current_model.as_deref() {
+            parts.push(model);
+        }
+        if let Some(effort) = self.current_effort.as_deref() {
+            parts.push(effort);
+        }
+        if parts.is_empty() {
+            management_tr(locale, "Model")
+        } else {
+            parts.join(" · ")
+        }
+    }
+
+    fn efforts_for(&self, selected_model: Option<&str>) -> Vec<String> {
+        if let Some(id) = selected_model {
+            if let Some(found) = self.models.iter().find(|m| m.id == id) {
+                if let Some(levels) = &found.efforts {
+                    return levels.clone();
+                }
+            }
+        }
+        self.efforts.clone()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct TerminalModelMenuUiState {
+    open_target: Option<(PaneSlot, TerminalTabContextTarget)>,
+    snapshots: HashMap<String, ModelMenuSnapshot>,
+    loading: Option<String>,
+    busy: bool,
+    error: Option<String>,
+    draft_model: Option<String>,
+    draft_effort: Option<String>,
+}
+
+fn pending_text(locale: UiLocale, pending: &ModelPending) -> String {
+    match pending.wait_reason.as_deref() {
+        Some("inputNotEmpty") => management_tr(
+            locale,
+            "Waiting: clear text in the Terminal input line first.",
+        ),
+        Some("blockedScreen") => management_tr(
+            locale,
+            "Waiting: close the prompt or menu in the Terminal first.",
+        ),
+        Some("phoneWriting") => {
+            management_tr(locale, "Waiting: finish typing in the Terminal first.")
+        }
+        Some("busy") => management_tr(locale, "Queued until the current turn ends."),
+        _ => match pending.status.as_str() {
+            "picking" => management_tr(locale, "Selecting from the Agent menu..."),
+            "applying" => management_tr(locale, "Sending switch command..."),
+            "confirming" => management_tr(locale, "Waiting for confirmation..."),
+            _ => management_tr(locale, "Queued until the current turn ends."),
+        },
+    }
+}
+
+fn result_text(locale: UiLocale, result: &ModelResult) -> String {
+    match result.status.as_str() {
+        "confirmed" => management_tr(locale, "Confirmed"),
+        "sentUnconfirmed" => management_tr(locale, "Sent, Unconfirmed"),
+        "cancelled" => management_tr(locale, "Cancelled"),
+        "failed" => {
+            let fallback = management_tr(locale, "Unknown error");
+            let reason = result.reason.as_deref().unwrap_or(&fallback);
+            management_template(locale, "Switch failed: {reason}", &[("reason", reason)])
+        }
+        other => other.to_owned(),
+    }
+}
+
+impl Workbench {
+    fn terminal_model_agent_target(&self, pane: PaneSlot) -> Option<TerminalTabContextTarget> {
+        let WorkbenchTabIdentity::Host(target) = self.mixed_panes.active_in(pane)? else {
+            return None;
+        };
+        if self.terminal_panes.secondary.is_some()
+            || !self.terminals.context_target_is_live(target)
+            || self.host_tab_is_detached(target)
+        {
+            return None;
+        }
+        let index = self.terminals.index_for_context(target)?;
+        let session = self.terminals.sessions.get(index)?;
+        (session.running && session.agent_type.is_some()).then(|| target.clone())
+    }
+
+    fn refresh_terminal_model_menu(
+        &mut self,
+        target: &TerminalTabContextTarget,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            return;
+        };
+        let handle = target.handle.clone();
+        let payload = json!({
+            "workspaceId": target.workspace_id(),
+            "tabId": target.tab_id(),
+            "sessionId": target.handle,
+        });
+        self.terminal_model_menu.loading = Some(handle.clone());
+        self.terminal_model_menu.error = None;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    bridge.terminal_model_request("terminalModel.get", payload)
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.terminal_model_menu.loading.as_deref() == Some(handle.as_str()) {
+                    view.terminal_model_menu.loading = None;
+                }
+                match result {
+                    Ok(value) => {
+                        let snap = ModelMenuSnapshot::from_json(&value);
+                        if view
+                            .terminal_model_menu
+                            .open_target
+                            .as_ref()
+                            .is_some_and(|(_, t)| t.handle == handle)
+                        {
+                            view.terminal_model_menu.draft_model = snap.current_model.clone();
+                            view.terminal_model_menu.draft_effort = snap.current_effort.clone();
+                        }
+                        view.terminal_model_menu.snapshots.insert(handle, snap);
+                    }
+                    Err(error) => {
+                        view.terminal_model_menu.error = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn send_terminal_model_action(
+        &mut self,
+        method: &'static str,
+        target: TerminalTabContextTarget,
+        model: Option<String>,
+        effort: Option<String>,
+        close_after: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            return;
+        };
+        let mut payload = json!({
+            "workspaceId": target.workspace_id(),
+            "tabId": target.tab_id(),
+            "sessionId": target.handle,
+        });
+        if let Some(m) = model {
+            payload["model"] = json!(m);
+        }
+        if let Some(e) = effort {
+            payload["effort"] = json!(e);
+        }
+        self.terminal_model_menu.busy = true;
+        self.terminal_model_menu.error = None;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.terminal_model_request(method, payload) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.terminal_model_menu.busy = false;
+                match result {
+                    Ok(_) => {
+                        if close_after {
+                            view.terminal_model_menu.open_target = None;
+                        }
+                        view.refresh_terminal_model_menu(&target, cx);
+                    }
+                    Err(error) => {
+                        view.terminal_model_menu.error = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn render_terminal_model_chip(
+        &self,
+        pane: PaneSlot,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let target = self.terminal_model_agent_target(pane)?;
+        let corner = self.terminal_toolbar_corner();
+        let locale = self.settings_menu_locale;
+        let snapshot = self.terminal_model_menu.snapshots.get(&target.handle);
+        let label = snapshot
+            .map(|s| s.chip_label(locale))
+            .unwrap_or_else(|| management_tr(locale, "Model"));
+        let pending = snapshot.is_some_and(|s| s.pending.is_some());
+        let chip_target = target.clone();
+        Some(
+            div()
+                .id(gpui::SharedString::from(format!("terminal-model-chip-{pane:?}")))
+                .absolute()
+                .top(px(TOOLBAR_INSET))
+                .map(|el| {
+                    if corner.left {
+                        el.right(px(TOOLBAR_INSET))
+                    } else {
+                        el.left(px(TOOLBAR_INSET))
+                    }
+                })
+                .occlude()
+                .cursor_pointer()
+                .px_2()
+                .h(px(26.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .max_w(px(180.0))
+                .border_1()
+                .border_color(rgb(if pending { ACCENT } else { BORDER }))
+                .bg(rgb(if pending { ACTIVE } else { ELEVATED }))
+                .hover(|s| s.bg(rgb(ACTIVE)))
+                .text_xs()
+                .text_color(rgb(TEXT))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    let already_open = view
+                        .terminal_model_menu
+                        .open_target
+                        .as_ref()
+                        .is_some_and(|(p, t)| *p == pane && t == &chip_target);
+                    if already_open {
+                        view.terminal_model_menu.open_target = None;
+                    } else {
+                        view.terminal_model_menu.open_target = Some((pane, chip_target.clone()));
+                        view.refresh_terminal_model_menu(&chip_target, cx);
+                    }
+                    cx.notify();
+                }))
+                .child(label)
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn render_terminal_model_panel(
+        &self,
+        pane: PaneSlot,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let (open_pane, target) = self.terminal_model_menu.open_target.as_ref()?;
+        if *open_pane != pane {
+            return None;
+        }
+        let target = target.clone();
+        let locale = self.settings_menu_locale;
+        let corner = self.terminal_toolbar_corner();
+        let snapshot = self.terminal_model_menu.snapshots.get(&target.handle);
+        let loading = self.terminal_model_menu.loading.as_deref() == Some(target.handle.as_str());
+        let busy = self.terminal_model_menu.busy;
+        let draft_model = self.terminal_model_menu.draft_model.clone();
+        let draft_effort = self.terminal_model_menu.draft_effort.clone();
+        let title = match snapshot {
+            Some(s) if !s.agent_name.is_empty() => format!(
+                "{} · {}",
+                s.agent_name,
+                management_tr(locale, "Model and Thinking Level")
+            ),
+            _ => management_tr(locale, "Model and Thinking Level"),
+        };
+
+        let mut body = div().flex().flex_col().gap_2();
+        if loading && snapshot.is_none() {
+            body = body.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(management_tr(locale, "Loading models...")),
+            );
+        } else if let Some(snap) = snapshot {
+            if !snap.can_switch() {
+                body = body.child(
+                    div()
+                        .p_2()
+                        .rounded_md()
+                        .bg(rgb(ELEVATED))
+                        .border_1()
+                        .border_color(rgb(BORDER))
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(snap.support_reason.clone().unwrap_or_else(|| {
+                            management_tr(
+                                locale,
+                                "Live model switching is not supported for this Agent.",
+                            )
+                        })),
+                );
+            } else if snap.persists_defaults {
+                body = body.child(
+                    div()
+                        .p_2()
+                        .rounded_md()
+                        .bg(rgb(ELEVATED))
+                        .border_1()
+                        .border_color(rgb(BORDER_ACTIVE))
+                        .text_xs()
+                        .text_color(rgb(TEXT))
+                        .child(management_tr(
+                            locale,
+                            "Future new sessions will also use this setting.",
+                        )),
+                );
+            }
+            if let Some(pending) = &snap.pending {
+                let cancel_target = target.clone();
+                body = body.child(
+                    div()
+                        .p_2()
+                        .rounded_md()
+                        .bg(rgb(ACTIVE))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().text_xs().text_color(rgb(TEXT)).child(pending_text(locale, pending)))
+                        .child(
+                            div()
+                                .id("terminal-model-cancel")
+                                .cursor_pointer()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgb(BORDER))
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    if !view.terminal_model_menu.busy {
+                                        view.send_terminal_model_action(
+                                            "terminalModel.cancel",
+                                            cancel_target.clone(),
+                                            None,
+                                            None,
+                                            false,
+                                            cx,
+                                        );
+                                    }
+                                }))
+                                .child(management_tr(locale, "Cancel")),
+                        ),
+                );
+            } else if let Some(result) = &snap.last_result {
+                body = body.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(if result.status == "failed" {
+                            AGENT_BLOCKED
+                        } else {
+                            MUTED
+                        }))
+                        .child(result_text(locale, result)),
+                );
+            }
+            if snap.supports_model {
+                body = body.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(management_tr(locale, "Model")),
+                );
+                if snap.models.is_empty() {
+                    body = body.child(
+                        div().text_xs().text_color(rgb(MUTED)).child(if snap.models_warming {
+                            management_tr(locale, "Loading models...")
+                        } else {
+                            snap.models_problem.clone().unwrap_or_else(|| {
+                                management_tr(locale, "No model list is available for this Agent.")
+                            })
+                        }),
+                    );
+                } else {
+                    let mut list = div()
+                        .id("terminal-model-list")
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .max_h(px(180.0))
+                        .overflow_y_scroll();
+                    for item in &snap.models {
+                        let id = item.id.clone();
+                        let selected = draft_model.as_deref() == Some(id.as_str());
+                        let label = if item.name == item.id {
+                            item.id.clone()
+                        } else {
+                            format!("{} ({})", item.name, item.id)
+                        };
+                        let click_id = id.clone();
+                        let efforts_for = snap.efforts_for(Some(&id));
+                        list = list.child(
+                            div()
+                                .id(gpui::SharedString::from(format!("terminal-model-opt-{id}")))
+                                .cursor_pointer()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgb(if selected { ACCENT } else { BORDER }))
+                                .bg(rgb(if selected { ACTIVE } else { ELEVATED }))
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.terminal_model_menu.draft_model = Some(click_id.clone());
+                                    if view
+                                        .terminal_model_menu
+                                        .draft_effort
+                                        .as_ref()
+                                        .is_some_and(|e| !efforts_for.contains(e))
+                                    {
+                                        view.terminal_model_menu.draft_effort = None;
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(label),
+                        );
+                    }
+                    body = body.child(list);
+                }
+            }
+            if snap.supports_effort {
+                let efforts = snap.efforts_for(draft_model.as_deref());
+                if !efforts.is_empty() {
+                    body = body.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(management_tr(locale, "Thinking Level")),
+                    );
+                    let mut chips = div().flex().flex_wrap().gap_1();
+                    for level in efforts {
+                        let selected = draft_effort.as_deref() == Some(level.as_str());
+                        let click_level = level.clone();
+                        chips = chips.child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "terminal-model-effort-{level}"
+                                )))
+                                .cursor_pointer()
+                                .px_2()
+                                .py_1()
+                                .rounded_full()
+                                .border_1()
+                                .border_color(rgb(if selected { ACCENT } else { BORDER }))
+                                .bg(rgb(if selected { ACTIVE } else { ELEVATED }))
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.terminal_model_menu.draft_effort = if selected {
+                                        None
+                                    } else {
+                                        Some(click_level.clone())
+                                    };
+                                    cx.notify();
+                                }))
+                                .child(level),
+                        );
+                    }
+                    body = body.child(chips);
+                }
+            }
+        }
+        if let Some(error) = &self.terminal_model_menu.error {
+            body = body.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(AGENT_BLOCKED))
+                    .child(error.clone()),
+            );
+        }
+
+        let model_changed = snapshot.is_some_and(|s| {
+            s.supports_model && draft_model.is_some() && draft_model != s.current_model
+        });
+        let effort_changed = snapshot.is_some_and(|s| {
+            s.supports_effort && draft_effort.is_some() && draft_effort != s.current_effort
+        });
+        let can_send = !busy
+            && snapshot.is_some_and(|s| s.can_switch() && s.pending.is_none())
+            && (model_changed || effort_changed);
+        let refresh_target = target.clone();
+        let send_target = target.clone();
+        let send_model = model_changed.then_some(draft_model).flatten();
+        let send_effort = effort_changed.then_some(draft_effort).flatten();
+
+        Some(
+            div()
+                .id(gpui::SharedString::from(format!(
+                    "terminal-model-panel-{pane:?}"
+                )))
+                .absolute()
+                .top(px(TOOLBAR_INSET + 32.0))
+                .map(|el| {
+                    if corner.left {
+                        el.right(px(TOOLBAR_INSET))
+                    } else {
+                        el.left(px(TOOLBAR_INSET))
+                    }
+                })
+                .occlude()
+                .w(px(320.0))
+                .p_3()
+                .rounded_md()
+                .bg(rgb(PANEL))
+                .border_1()
+                .border_color(rgb(BORDER_ACTIVE))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_sm().text_color(rgb(TEXT)).child(title))
+                        .child(
+                            div()
+                                .id("terminal-model-refresh")
+                                .cursor_pointer()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgb(BORDER))
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.refresh_terminal_model_menu(&refresh_target, cx);
+                                }))
+                                .child(management_tr(locale, "Refresh")),
+                        ),
+                )
+                .child(body)
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("terminal-model-close")
+                                .cursor_pointer()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgb(BORDER))
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.terminal_model_menu.open_target = None;
+                                    cx.notify();
+                                }))
+                                .child(management_tr(locale, "Close")),
+                        )
+                        .child(
+                            div()
+                                .id("terminal-model-send")
+                                .cursor_pointer()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgb(if can_send { ACCENT } else { BORDER }))
+                                .bg(rgb(if can_send { ACTIVE } else { ELEVATED }))
+                                .text_xs()
+                                .text_color(rgb(if can_send { TEXT } else { MUTED }))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    if can_send {
+                                        view.send_terminal_model_action(
+                                            "terminalModel.switch",
+                                            send_target.clone(),
+                                            send_model.clone(),
+                                            send_effort.clone(),
+                                            true,
+                                            cx,
+                                        );
+                                    }
+                                }))
+                                .child(management_tr(locale, "Send")),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+}

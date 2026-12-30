@@ -29,6 +29,8 @@ class WebTerminalSession({
   String? _sessionId;
   bool _disposed = false;
 
+  String? get sessionId => _sessionId;
+
   Future<void> attach() async {
     try {
       // No viewport is stated yet: the Host would resize the live PTY to it.

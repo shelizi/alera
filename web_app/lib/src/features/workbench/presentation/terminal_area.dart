@@ -506,6 +506,8 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
       child: TerminalPane(
         key: _terminals.putIfAbsent(tab.key, GlobalKey.new),
         client: widget.client,
+        runtimeId: widget.runtimeId,
+        workspaceId: widget.workspaceId,
         tabId: tab.key,
         focused: focused && widget.onScreen,
         onFocus: () => _focusPane(leaf.id),

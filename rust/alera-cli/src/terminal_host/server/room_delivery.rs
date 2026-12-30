@@ -93,6 +93,7 @@ pub(super) struct RoomCourier {
     pub(super) waiting: Vec<serde_json::Value>,
     pub(super) models: super::agent_models::AgentModels,
     pub(super) model_switches: super::agent_model_switch::PendingModelSwitches,
+    pub(super) model_menus: super::terminal_model_menu::TerminalModelMenus,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -284,6 +285,7 @@ impl ServerActor {
         }
         self.follow_lead_work().await?;
         self.tick_model_switches().await;
+        self.tick_terminal_model_menus().await;
         self.look_at_titles_of_bots().await?;
         let chats = store.room_chats().await?;
         self.rooms.unnamed.retain(|chat, _| {
@@ -300,6 +302,7 @@ impl ServerActor {
                 && message.target.as_ref().is_some_and(|t| self.rooms.rotation.held.as_ref() == Some(&t.id))))
             || !store.open_room_recalls().await?.is_empty()
             || !self.rooms.model_switches.is_empty()
+            || !self.rooms.model_menus.is_empty()
             || chats.iter().any(|chat| {
                 self.is_in_turn(&chat.chat_id) || !self.is_history_saved(&chat.chat_id)
             });
@@ -941,6 +944,12 @@ impl ServerActor {
             }
             if let Some(id) = id.strip_prefix(super::agent_model_switch::MODEL_SWITCH) {
                 self.finish_model_switch_write(id, error.as_deref()).await;
+                return Ok(());
+            }
+            if let Some(session_id) = id.strip_prefix(super::terminal_model_menu::TERMINAL_MODEL_MENU)
+            {
+                self.finish_terminal_model_menu_write(session_id, error.as_deref())
+                    .await;
                 return Ok(());
             }
             let Some(message) = self.runtime_store.room_message(id).await? else {

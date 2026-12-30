@@ -14,3 +14,4 @@ export 'src/management_room.dart';
 export 'src/management_room_agent.dart';
 export 'src/management_room_tools.dart';
 export 'src/management_room_updates.dart';
+export 'src/terminal_model_menu.dart';

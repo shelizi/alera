@@ -11,6 +11,7 @@ import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/workbench/presentation/file_drop_hit_test.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_composer_drop_target.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_composer_workspace_file_opener.dart';
+import 'package:alera/src/features/workbench/presentation/terminal_model_menu_control.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/domain/terminal_toolbar_placement.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart';
@@ -276,6 +277,20 @@ class _TerminalSurfaceState extends ConsumerState<TerminalSurface> {
                 searchController!,
                 toolbarCorner,
                 toolbarButtonCount,
+              )
+            else if (error == null &&
+                widget.session.isRunning &&
+                widget.session.terminalSessionId != null &&
+                _hasProviderScope(context))
+              Positioned(
+                top: AleraTokens.space4,
+                left: toolbarCorner.isLeft ? null : AleraTokens.space4,
+                right: toolbarCorner.isLeft ? AleraTokens.space4 : null,
+                child: TerminalModelMenuControl(
+                  workspaceId: widget.session.workspaceId,
+                  tabId: widget.session.tabId,
+                  sessionId: widget.session.terminalSessionId!,
+                ),
               ),
           ],
         );

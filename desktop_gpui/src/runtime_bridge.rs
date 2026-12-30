@@ -451,6 +451,25 @@ impl RuntimeCliBridge {
         self.terminal_json_io(args, Some(input))
     }
 
+    /// User-initiated Agent Terminal model menu RPCs (`terminalModel.{get,switch,cancel}`).
+    pub fn terminal_model_request(&self, method: &str, payload: Value) -> io::Result<Value> {
+        if !matches!(
+            method,
+            "terminalModel.get" | "terminalModel.switch" | "terminalModel.cancel"
+        ) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "Unsupported terminal model menu request.",
+            ));
+        }
+        self.rpc_json_with_fallback(method, payload, || {
+            Err(io::Error::new(
+                ErrorKind::Unsupported,
+                "Update the Host to use the Agent Terminal model menu.",
+            ))
+        })
+    }
+
     /// Explicit, bounded summary action on the selected registered conversation.
     pub fn summarize_agent_context(&self, workspace: &str, tab: &str, session: &str, conversation: &str, report_at: Option<&str>) -> io::Result<()> {
         let mut args: Vec<OsString> = ["context-summarize", "--workspace-id", workspace,

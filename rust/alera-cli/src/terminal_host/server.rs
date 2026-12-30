@@ -62,6 +62,8 @@ mod agent_identity_probe;
 mod agent_models;
 mod agent_model_switch;
 mod agent_model_switch_plan;
+mod terminal_model_menu;
+mod terminal_model_menu_plan;
 mod claude_interrupt;
 mod agent_profile_catalog_requests;
 mod agent_profile_launch_requests;
@@ -330,6 +332,8 @@ mod lead_todo_requests;
 mod lead_todo_and_timer_tests;
 #[cfg(test)]
 mod agent_model_switch_tests;
+#[cfg(test)]
+mod terminal_model_menu_tests;
 mod host_problems;
 mod acceptance_check_lookup;
 mod management_lookups;
@@ -670,6 +674,11 @@ impl ServerActor {
             ServerCommand::RoomWorkerInterrupted(id) => {
                 self.handle_room_worker_interrupted(&id).await
             }
+            ServerCommand::TerminalModelMenuChanged {
+                workspace_id,
+                tab_id,
+                session_id,
+            } => self.notify_terminal_model_changed(&workspace_id, &tab_id, &session_id),
             ServerCommand::RoomNoticesLook => self.tell_notice_followers().await,
             ServerCommand::RoomNotice(notice) => self.handle_room_notice(*notice).await,
             ServerCommand::RoomFilesFound => self.show_found_files(),

@@ -128,7 +128,7 @@ impl PendingModelSwitches {
     }
 }
 
-async fn read_terminal_transcript_model(
+pub(super) async fn read_terminal_transcript_model(
     store: &RuntimeStore,
     agent_type: &str,
     workspace_id: &str,
