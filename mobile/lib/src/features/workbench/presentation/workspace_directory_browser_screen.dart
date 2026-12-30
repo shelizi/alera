@@ -1,7 +1,6 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
@@ -14,6 +13,9 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename_search_state.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_duplicate.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_directory_batch.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_directory_clipboard.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_directory_rename_plan.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_directory_selection.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
@@ -50,7 +52,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-part 'workspace_directory_batch.dart';
 part 'workspace_directory_rename_batch.dart';
 
 enum _ExplorerAction {
@@ -97,107 +98,6 @@ enum _DirectoryAction {
   refresh,
   recovery,
   close,
-}
-
-// A single route-local clipboard, shared by legacy text and regular-file cut.
-abstract class _ExplorerClipboard {
-  MobileRuntimeClient get source;
-  String get relativePath;
-  bool get cut;
-  bool canPasteInto(String directory);
-}
-
-class _FolderSelection implements _ExplorerClipboard {
-  const _FolderSelection(this.source, this.selection, {required this.cut});
-  @override
-  final MobileRuntimeClient source;
-  final MobileWorkspaceDirectoryRelocationReview selection;
-  @override
-  String get relativePath => selection.relativePath;
-  @override
-  final bool cut;
-
-  @override
-  bool canPasteInto(String directory) {
-    if (cut ? !source.supportsWorkspaceDirectoryRelocate : !source.supportsWorkspaceDirectoryCopy) {
-      return false;
-    }
-    final original = relativePath.toLowerCase();
-    final parent = directory.toLowerCase();
-    if (parent == original || parent.startsWith('$original/')) return false;
-    if (!cut) return true;
-    try {
-      workspaceCopyPath(relativePath, directory, relativePath.split('/').last);
-      return true;
-    } on ArgumentError {
-      return false;
-    }
-  }
-}
-
-
-class _RegularCut implements _ExplorerClipboard {
-  const _RegularCut(this.source, this.selection);
-  @override
-  final MobileRuntimeClient source;
-  final MobileWorkspaceRegularMoveSource selection;
-  @override
-  String get relativePath => selection.relativePath;
-  @override
-  bool get cut => true;
-
-  @override
-  bool canPasteInto(String directory) {
-    if (!source.supportsWorkspaceRegularMove) return false;
-    try {
-      final destination = workspaceCopyPath(
-        relativePath, directory, relativePath.split('/').last,
-      );
-      return destination.toLowerCase() != relativePath.toLowerCase();
-    } on ArgumentError {
-      return false;
-    }
-  }
-}
-
-class _RegularCopy implements _ExplorerClipboard {
-  const _RegularCopy(this.source, this.selection);
-  @override
-  final MobileRuntimeClient source;
-  final MobileWorkspaceRegularMoveSource selection;
-  @override
-  String get relativePath => selection.relativePath;
-  @override
-  bool get cut => false;
-  @override
-  bool canPasteInto(String directory) => source.supportsWorkspaceRegularCopy;
-}
-
-class _CopiedWorkspaceText implements _ExplorerClipboard {
-  const _CopiedWorkspaceText(this.source, this.preview, {required this.cut});
-  @override
-  final MobileRuntimeClient source;
-  final MobileWorkspaceTextPreview preview;
-  @override
-  final bool cut;
-  @override
-  String get relativePath => preview.relativePath;
-
-  @override
-  bool canPasteInto(String directory) {
-    if (!cut) return source.supportsWorkspaceTextCreate;
-    if (!source.supportsWorkspaceTextMove) return false;
-    try {
-      workspaceCopyPath(
-        preview.relativePath,
-        directory,
-        preview.relativePath.split('/').last,
-      );
-      return true;
-    } on ArgumentError {
-      return false;
-    }
-  }
 }
 
 /// Runtime-backed directory navigation. The server scans a single directory,
@@ -295,7 +195,7 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _creatingFolder = false;
   bool _copyBusy = false;
   bool _pasteDialogOpen = false;
-  _ExplorerClipboard? _copied;
+  WorkspaceClipboard? _copied;
   final _selection = WorkspaceDirectorySelection();
   bool _restoring = false;
   bool _pageScheduled = false;
@@ -1179,10 +1079,10 @@ class _WorkspaceDirectoryBrowserScreenState
     final generation = _generation;
     final directory = _directory;
     final selected = _selectedEntries;
-    final action = cut ? _BatchAction.move : _BatchAction.copy;
+    final action = cut ? WorkspaceBatchAction.move : WorkspaceBatchAction.copy;
     if (client == null || _copyBusy || _pasteDialogOpen || !_selection.active ||
         selected.isEmpty || selected.length != _selection.count ||
-        selected.any((entry) => !_batchSupports(client, entry, action)) ||
+        selected.any((entry) => !workspaceBatchSupports(client, entry, action)) ||
         !_isDirectBatchSelection(selected)) {
       return;
     }
@@ -1193,22 +1093,18 @@ class _WorkspaceDirectoryBrowserScreenState
     setState(() => _copyBusy = true);
     String? reviewing;
     try {
-      final items = <_ExplorerClipboard>[];
-      for (final entry in selected) {
-        if (!current()) return;
-        reviewing = entry.relativePath;
-        items.add(await _selectBatchSource(client, widget.workspaceId, entry, cut: cut));
-        if (!current()) return;
-      }
+      final clipboard = await selectWorkspaceBatchClipboard(
+        client: client, workspaceId: widget.workspaceId, entries: selected,
+        cut: cut, isCurrent: current, onReviewing: (path) => reviewing = path,
+      );
+      if (!mounted || clipboard == null) return;
       setState(() {
-        _copied = _BatchClipboard(client, items, cut: cut);
+        _copied = clipboard;
         _selection.clear();
       });
-      if (mounted) {
-        _copyNotice(
-        mobileText(context, '{count} items selected. Open a destination folder and tap Paste here.', {'count': items.length}),
+      _copyNotice(
+        mobileText(context, '{count} items selected. Open a destination folder and tap Paste here.', {'count': clipboard.entries.length}),
       );
-      }
     } on Object catch (error, trace) {
       _logger.warning('Batch source review failed', error, trace);
       if (current()) {
@@ -1220,7 +1116,7 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  Future<void> _pasteBatch(_BatchClipboard clipboard) async {
+  Future<void> _pasteBatch(WorkspaceBatchClipboard clipboard) async {
     final client = clipboard.source;
     final generation = _generation;
     final directory = _directory;
@@ -1232,22 +1128,18 @@ class _WorkspaceDirectoryBrowserScreenState
     }
     await _reviewAndRunBatch(
       client: client, directory: directory,
-      action: clipboard.cut ? _BatchAction.move : _BatchAction.copy,
+      action: clipboard.cut ? WorkspaceBatchAction.move : WorkspaceBatchAction.copy,
       current: current,
-      prepare: () async {
-        final destinations = _batchDestinations(clipboard, directory, {
+      steps: () {
+        final destinations = planWorkspaceBatchDestinations(clipboard, directory, {
           for (final entry in _items) entry.relativePath,
         });
-        final prepared = <_BatchPrepared>[];
-        for (var i = 0; i < clipboard.entries.length; i++) {
-          if (!current()) throw StateError('Batch scope changed.');
-          final (name, path) = destinations[i];
-          prepared.add(await _prepareBatchDestination(
-            widget.workspaceId, clipboard.entries[i], directory, name, path,
-          ));
-          if (!current()) throw StateError('Batch scope changed.');
-        }
-        return prepared;
+        return [
+          for (final (i, (name, path)) in destinations.indexed)
+            () => prepareWorkspaceBatchDestination(
+              widget.workspaceId, clipboard.entries[i], directory, name, path,
+            ),
+        ];
       },
     );
   }
@@ -1260,18 +1152,18 @@ class _WorkspaceDirectoryBrowserScreenState
     final directory = _selectionParent(selected);
     if (client == null || _copyBusy || _pasteDialogOpen || !_selection.active ||
         selected.isEmpty || selected.length != _selection.count ||
-        selected.any((entry) => !_batchSupports(client, entry, _BatchAction.rename)) ||
+        selected.any((entry) => !workspaceBatchSupports(client, entry, WorkspaceBatchAction.rename)) ||
         !_isDirectBatchSelection(selected)) {
       return;
     }
     bool current() => _batchScopeCurrent(client, generation, anchor) &&
         _selection.holds(selected) && selected.every((entry) =>
-            _items.contains(entry) && _batchSupports(client, entry, _BatchAction.rename));
+            _items.contains(entry) && workspaceBatchSupports(client, entry, WorkspaceBatchAction.rename));
     if (!current()) return;
     _pasteDialogOpen = true;
-    List<_RenamePlanItem>? plan;
+    List<WorkspaceRenameItem>? plan;
     try {
-      plan = await showDialog<List<_RenamePlanItem>>(
+      plan = await showDialog<List<WorkspaceRenameItem>>(
         context: context,
         builder: (_) => _BatchRenameDialog(
           entries: List.unmodifiable(selected),
@@ -1286,16 +1178,11 @@ class _WorkspaceDirectoryBrowserScreenState
     final reviewedPlan = plan;
     await _reviewAndRunBatch(
       client: client, directory: directory,
-      action: _BatchAction.rename, current: current,
-      prepare: () async {
-        final prepared = <_BatchPrepared>[];
-        for (final item in reviewedPlan) {
-          if (!current()) throw StateError('Batch scope changed.');
-          prepared.add(await _prepareBatchRename(client, widget.workspaceId, directory, item, current));
-          if (!current()) throw StateError('Batch scope changed.');
-        }
-        return prepared;
-      },
+      action: WorkspaceBatchAction.rename, current: current,
+      steps: () => [
+        for (final item in reviewedPlan)
+          () => prepareWorkspaceBatchRename(client, widget.workspaceId, directory, item, current),
+      ],
     );
   }
 
@@ -1307,7 +1194,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final directory = _selectionParent(selected);
     if (client == null || _copyBusy || _pasteDialogOpen || !_selection.active ||
         selected.isEmpty || selected.length != _selection.count ||
-        selected.any((entry) => !_batchSupports(client, entry, _BatchAction.recovery)) ||
+        selected.any((entry) => !workspaceBatchSupports(client, entry, WorkspaceBatchAction.recovery)) ||
         !_isDirectBatchSelection(selected)) {
       return;
     }
@@ -1318,64 +1205,56 @@ class _WorkspaceDirectoryBrowserScreenState
     if (!current()) return;
     await _reviewAndRunBatch(
       client: client, directory: directory,
-      action: _BatchAction.recovery, current: current, crossVolume: crossVolume,
-      prepare: () async {
-        final prepared = <_BatchPrepared>[];
-        for (final entry in selected) {
-          if (!current()) throw StateError('Batch scope changed.');
-          prepared.add(await _prepareBatchRecovery(client, widget.workspaceId, entry, crossVolume));
-          if (!current()) throw StateError('Batch scope changed.');
-        }
-        return prepared;
-      },
+      action: WorkspaceBatchAction.recovery, current: current, crossVolume: crossVolume,
+      steps: () => [
+        for (final entry in selected)
+          () => prepareWorkspaceBatchRecovery(client, widget.workspaceId, entry, crossVolume),
+      ],
     );
   }
 
   Future<void> _reviewAndRunBatch({
     required MobileRuntimeClient client,
     required String directory,
-    required _BatchAction action,
+    required WorkspaceBatchAction action,
     required bool Function() current,
-    required Future<List<_BatchPrepared>> Function() prepare,
+    required List<WorkspaceBatchStep> Function() steps,
     bool crossVolume = false,
   }) async {
     if (_copyBusy || _pasteDialogOpen || !current()) return;
     _pasteDialogOpen = true;
     setState(() => _copyBusy = true);
-    List<_BatchPrepared> prepared = [];
-    var approved = false;
-    var confirmed = 0;
-    int? uncertain;
-    final verb = _batchLabel(action);
+    final batch = WorkspaceDirectoryBatch(isCurrent: current);
+    final verb = workspaceBatchLabel(action);
     try {
-      prepared = await prepare();
-      if (!mounted || !current() || prepared.isEmpty) return;
+      await batch.review(steps());
+      if (!mounted || !current() || batch.items.isEmpty) return;
       setState(() => _copyBusy = false);
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: MobileText('{action} {count} items?', values: {'action': mobileText(dialog, verb), 'count': prepared.length}),
+          title: MobileText('{action} {count} items?', values: {'action': mobileText(dialog, verb), 'count': batch.items.length}),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                action == _BatchAction.recovery
+                action == WorkspaceBatchAction.recovery
                     ? mobileText(dialog, 'Items will be recoverable on the Host. No existing path will be overwritten.')
                     : mobileText(dialog, 'Destination folder: /{path}. No existing path will be overwritten.', {'path': directory}),
               ),
-              if (action == _BatchAction.move)
+              if (action == WorkspaceBatchAction.move)
                 const MobileText('Move requires the same filesystem.'),
-              if (action == _BatchAction.rename)
+              if (action == WorkspaceBatchAction.rename)
                 const MobileText(
                   'Only the listed changed names will be renamed. Unchanged items are skipped.',
                 ),
-              if (action == _BatchAction.recovery && crossVolume)
+              if (action == WorkspaceBatchAction.recovery && crossVolume)
                 const MobileText(
                   'Cross-volume recovery verifies a complete copy first. ACLs, timestamps and filesystem metadata may differ.',
                 ),
-              if (action == _BatchAction.copy)
+              if (action == WorkspaceBatchAction.copy)
                 const MobileText(
                   'Copies preserve file bytes, not all original filesystem metadata.',
                 ),
@@ -1384,10 +1263,10 @@ class _WorkspaceDirectoryBrowserScreenState
                 'Items are processed one at a time. If a request fails, remaining items are not attempted. Completed items are not rolled back.',
               ),
               const SizedBox(height: 8),
-              for (final item in prepared) ...[
+              for (final item in batch.items) ...[
                 const Divider(),
                 Text('/${item.source}'),
-                if (action != _BatchAction.recovery)
+                if (action != WorkspaceBatchAction.recovery)
                   MobileText('To: /{path}', values: {'path': item.destination}),
                 MobileText(item.details, values: item.detailValues, style: Theme.of(dialog).textTheme.bodySmall),
               ],
@@ -1405,25 +1284,14 @@ class _WorkspaceDirectoryBrowserScreenState
           ],
         ),
       );
-      if (accepted != true || !mounted || !current()) return;
-      approved = true;
+      if (accepted != true || !mounted || !batch.approve()) return;
       setState(() => _copyBusy = true);
       _invalidateWorkspace();
-      for (var i = 0; i < prepared.length; i++) {
-        if (!current()) break;
-        try {
-          await prepared[i].execute();
-          confirmed++;
-        } on Object catch (error, trace) {
-          uncertain = i;
-          _logger.warning(
-            'Batch item not confirmed: ${prepared[i].source}',
-            error,
-            trace,
-          );
-          break;
-        }
-      }
+      await batch.run(
+        onUnconfirmed: (item, error, trace) => _logger.warning(
+          'Batch item not confirmed: ${item.source}', error, trace,
+        ),
+      );
     } on Object catch (error, trace) {
       _logger.warning('Batch review unavailable', error, trace);
       if (current()) {
@@ -1436,7 +1304,7 @@ class _WorkspaceDirectoryBrowserScreenState
     } finally {
       _pasteDialogOpen = false;
       if (mounted) {
-        if (approved) {
+        if (batch.approved) {
           setState(() {
             _copied = null;
             _selection.clear();
@@ -1450,11 +1318,9 @@ class _WorkspaceDirectoryBrowserScreenState
         if (mounted) setState(() => _copyBusy = false);
       }
     }
-    if (!approved || !mounted || !WorkspacePanelScope.routeIsCurrent(context)) {
+    if (!batch.approved || !mounted || !WorkspacePanelScope.routeIsCurrent(context)) {
       return;
     }
-    final notAttempted =
-        prepared.length - confirmed - (uncertain == null ? 0 : 1);
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -1464,28 +1330,28 @@ class _WorkspaceDirectoryBrowserScreenState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            MobileText('{confirmed} of {total} confirmed', values: {'confirmed': confirmed, 'total': prepared.length}),
-            if (uncertain != null)
+            MobileText('{confirmed} of {total} confirmed', values: {'confirmed': batch.confirmed, 'total': batch.items.length}),
+            if (batch.hasUnconfirmed)
               const MobileText('1 not confirmed. Refresh before trying again.'),
-            if (notAttempted > 0) MobileText('{count} not attempted', values: {'count': notAttempted}),
-            for (var i = 0; i < prepared.length; i++)
+            if (batch.notAttempted > 0) MobileText('{count} not attempted', values: {'count': batch.notAttempted}),
+            for (var i = 0; i < batch.items.length; i++)
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(
-                  i < confirmed
-                      ? Icons.check_circle_outline
-                      : i == uncertain
-                      ? Icons.warning_amber_outlined
-                      : Icons.remove_circle_outline,
+                  switch (batch.stateOf(i)) {
+                    WorkspaceBatchItemState.completed => Icons.check_circle_outline,
+                    WorkspaceBatchItemState.unconfirmed => Icons.warning_amber_outlined,
+                    WorkspaceBatchItemState.notAttempted => Icons.remove_circle_outline,
+                  },
                 ),
-                title: Text('/${prepared[i].source}'),
+                title: Text('/${batch.items[i].source}'),
                 subtitle: MobileText(
-                  i < confirmed
-                      ? 'Completed'
-                      : i == uncertain
-                      ? 'Not confirmed'
-                      : 'Not attempted',
+                  switch (batch.stateOf(i)) {
+                    WorkspaceBatchItemState.completed => 'Completed',
+                    WorkspaceBatchItemState.unconfirmed => 'Not confirmed',
+                    WorkspaceBatchItemState.notAttempted => 'Not attempted',
+                  },
                 ),
               ),
           ],
@@ -1504,7 +1370,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final entries = _selectedEntries;
     final enabled = client != null && verified && !_loading && !_copyBusy && !_pasteDialogOpen &&
         entries.isNotEmpty && entries.length == _selection.count && _isDirectBatchSelection(entries);
-    bool supports(_BatchAction action) => enabled && entries.every((entry) => _batchSupports(client, entry, action));
+    bool supports(WorkspaceBatchAction action) => enabled && entries.every((entry) => workspaceBatchSupports(client, entry, action));
     final canZip = enabled && supportsWorkspaceFileHandoff &&
         canZipWorkspaceSelection(_selectionParent(entries), entries, _showHidden);
     final canCreateZip = enabled && client.supportsWorkspaceZipCreate &&
@@ -1532,7 +1398,7 @@ class _WorkspaceDirectoryBrowserScreenState
               children: [
                 TextButton.icon(
                   key: const ValueKey('directory-batch-copy'),
-                  onPressed: supports(_BatchAction.copy)
+                  onPressed: supports(WorkspaceBatchAction.copy)
                       ? () => _selectBatchClipboard(cut: false)
                       : null,
                   icon: const Icon(Icons.copy_outlined, size: 18),
@@ -1540,7 +1406,7 @@ class _WorkspaceDirectoryBrowserScreenState
                 ),
                 TextButton.icon(
                   key: const ValueKey('directory-batch-move'),
-                  onPressed: supports(_BatchAction.move)
+                  onPressed: supports(WorkspaceBatchAction.move)
                       ? () => _selectBatchClipboard(cut: true)
                       : null,
                   icon: const Icon(Icons.content_cut, size: 18),
@@ -1548,7 +1414,7 @@ class _WorkspaceDirectoryBrowserScreenState
                 ),
                 TextButton.icon(
                   key: const ValueKey('directory-batch-rename'),
-                  onPressed: supports(_BatchAction.rename)
+                  onPressed: supports(WorkspaceBatchAction.rename)
                       ? _renameSelectedBatch
                       : null,
                   icon: const Icon(Icons.drive_file_rename_outline, size: 18),
@@ -1556,7 +1422,7 @@ class _WorkspaceDirectoryBrowserScreenState
                 ),
                 TextButton.icon(
                   key: const ValueKey('directory-batch-recovery'),
-                  onPressed: supports(_BatchAction.recovery)
+                  onPressed: supports(WorkspaceBatchAction.recovery)
                       ? _recoverSelectedBatch
                       : null,
                   icon: const Icon(Icons.delete_outline, size: 18),
@@ -1581,10 +1447,10 @@ class _WorkspaceDirectoryBrowserScreenState
               ],
             ),
             if (entries.isNotEmpty &&
-                !supports(_BatchAction.copy) &&
-                !supports(_BatchAction.move) &&
-                !supports(_BatchAction.rename) &&
-                !supports(_BatchAction.recovery) &&
+                !supports(WorkspaceBatchAction.copy) &&
+                !supports(WorkspaceBatchAction.move) &&
+                !supports(WorkspaceBatchAction.rename) &&
+                !supports(WorkspaceBatchAction.recovery) &&
                 !canZip &&
                 !canCreateZip &&
                 !_copyBusy &&
@@ -1903,7 +1769,7 @@ class _WorkspaceDirectoryBrowserScreenState
         );
         return;
       }
-      setState(() => _copied = _CopiedWorkspaceText(client, preview, cut: cut));
+      setState(() => _copied = WorkspaceTextClipboard(client, preview, cut: cut));
       _copyNotice(
         cut
             ? 'File selected for move. Open another folder and tap Paste here.'
@@ -1952,7 +1818,7 @@ class _WorkspaceDirectoryBrowserScreenState
           selection.sizeBytes != entry.sizeBytes) {
         throw StateError('Source changed since listing.');
       }
-      setState(() => _copied = _RegularCut(client, selection));
+      setState(() => _copied = WorkspaceFileCutClipboard(client, selection));
       _copyNotice('File selected for move. Open another folder and tap Paste here.');
     } on Object catch (error, trace) {
       _logger.warning('Regular file cut unavailable', error, trace);
@@ -1962,7 +1828,7 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  Future<void> _pasteRegularFile(_RegularCut copied) async {
+  Future<void> _pasteRegularFile(WorkspaceFileCutClipboard copied) async {
     final client = copied.source;
     final directory = _directory;
     final generation = _generation;
@@ -2082,7 +1948,7 @@ class _WorkspaceDirectoryBrowserScreenState
       _copyBusy = true;
       if (!duplicate) _copied = null;
     });
-    _RegularCopy? selected;
+    WorkspaceFileCopyClipboard? selected;
     try {
       final selection = await client.selectWorkspaceRegularCopy(
         workspaceId: widget.workspaceId, relativePath: entry.relativePath,
@@ -2093,7 +1959,7 @@ class _WorkspaceDirectoryBrowserScreenState
           selection.sizeBytes != entry.sizeBytes) {
         throw StateError('Source changed since listing.');
       }
-      selected = _RegularCopy(client, selection);
+      selected = WorkspaceFileCopyClipboard(client, selection);
       if (!duplicate) {
         setState(() => _copied = selected);
         _copyNotice('File copied. Open a destination folder and tap Paste here.');
@@ -2109,7 +1975,7 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  Future<void> _pasteRegularCopy(_RegularCopy copied, {bool duplicate = false}) async {
+  Future<void> _pasteRegularCopy(WorkspaceFileCopyClipboard copied, {bool duplicate = false}) async {
     final client = copied.source;
     final anchor = _directory;
     final directory = duplicate && _search.active ? _pathParent(copied.relativePath) : anchor;
@@ -2272,7 +2138,7 @@ class _WorkspaceDirectoryBrowserScreenState
       _copyBusy = true;
       if (!standalone) _copied = null;
     });
-    _FolderSelection? selected;
+    WorkspaceFolderClipboard? selected;
     try {
       final review = copy
           ? await client.selectWorkspaceDirectoryCopy(workspaceId: widget.workspaceId, relativePath: entry.relativePath)
@@ -2283,7 +2149,7 @@ class _WorkspaceDirectoryBrowserScreenState
           (copy && review.totalBytes == null)) {
         throw StateError('Folder selection did not match.');
       }
-      selected = _FolderSelection(client, review, cut: !copy);
+      selected = WorkspaceFolderClipboard(client, review, cut: !copy);
       if (!standalone) {
         setState(() => _copied = selected);
         _copyNotice(copy
@@ -2301,7 +2167,7 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  Future<void> _relocateFolder(_FolderSelection selected, {bool rename = false, bool duplicate = false}) async {
+  Future<void> _relocateFolder(WorkspaceFolderClipboard selected, {bool rename = false, bool duplicate = false}) async {
     final client = selected.source;
     final anchor = _directory;
     final directory = (rename || duplicate) && _search.active ? _pathParent(selected.relativePath) : anchor;
@@ -2487,7 +2353,7 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  void _clearRelocatedClipboard(_FolderSelection selected, {required bool rename}) {
+  void _clearRelocatedClipboard(WorkspaceFolderClipboard selected, {required bool rename}) {
     if (!mounted) return;
     final clipboardPath = _copied?.relativePath.toLowerCase();
     final oldPath = selected.relativePath.toLowerCase();
@@ -2500,23 +2366,23 @@ class _WorkspaceDirectoryBrowserScreenState
 
   Future<void> _pasteTextFile() async {
     final copied = _copied;
-    if (copied is _BatchClipboard) {
+    if (copied is WorkspaceBatchClipboard) {
       await _pasteBatch(copied);
       return;
     }
-    if (copied is _FolderSelection) {
+    if (copied is WorkspaceFolderClipboard) {
       await _relocateFolder(copied);
       return;
     }
-    if (copied is _RegularCopy) {
+    if (copied is WorkspaceFileCopyClipboard) {
       await _pasteRegularCopy(copied);
       return;
     }
-    if (copied is _RegularCut) {
+    if (copied is WorkspaceFileCutClipboard) {
       await _pasteRegularFile(copied);
       return;
     }
-    if (copied is! _CopiedWorkspaceText || _copyBusy || _pasteDialogOpen) {
+    if (copied is! WorkspaceTextClipboard || _copyBusy || _pasteDialogOpen) {
       return;
     }
     final client = copied.source;
@@ -4491,13 +4357,13 @@ class _WorkspaceDirectoryBrowserScreenState
                     children: [
                       Expanded(
                         child: Tooltip(
-                          message: copied is _BatchClipboard
+                          message: copied is WorkspaceBatchClipboard
                               ? copied.entries
                                     .map((entry) => entry.relativePath)
                                     .join('\n')
                               : copied.relativePath,
                           child: Text(
-                            copied is _BatchClipboard
+                            copied is WorkspaceBatchClipboard
                                 ? mobileText(
                                     context,
                                     '{action}: {count} items',
@@ -4525,13 +4391,13 @@ class _WorkspaceDirectoryBrowserScreenState
                       IconButton(
                         tooltip: mobileText(
                           context,
-                          copied is _BatchClipboard
+                          copied is WorkspaceBatchClipboard
                               ? 'Clear batch clipboard'
                               : copied.cut
-                              ? (copied is _FolderSelection
+                              ? (copied is WorkspaceFolderClipboard
                                     ? 'Clear cut folder'
                                     : 'Clear cut file')
-                              : (copied is _FolderSelection
+                              : (copied is WorkspaceFolderClipboard
                                     ? 'Clear copied folder'
                                     : 'Clear copied file'),
                         ),

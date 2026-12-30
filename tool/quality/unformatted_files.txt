@@ -35,7 +35,6 @@ mobile/lib/src/features/terminal/domain/terminal_input_batcher.dart
 mobile/lib/src/features/workbench/application/mobile_git_history_perf.dart
 mobile/lib/src/features/workbench/application/mobile_workspace_thumbnail_loader.dart
 mobile/lib/src/features/workbench/infra/local_workspace_directory_places_repository.dart
-mobile/lib/src/features/workbench/presentation/workspace_directory_batch.dart
 mobile/lib/src/features/workbench/presentation/workspace_directory_browser_screen.dart
 mobile/lib/src/features/workbench/presentation/workspace_directory_rename_batch.dart
 mobile/lib/src/features/workbench/presentation/workspace_row_trays.dart
