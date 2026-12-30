@@ -9,6 +9,7 @@ import 'package:alera_web/src/features/workbench/application/terminal_transfer.d
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
 import 'package:alera_web/src/features/workbench/domain/terminal_path.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_key_bar.dart';
+import 'package:alera_web/src/features/workbench/presentation/terminal_model_menu_control.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_search_bar.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_shortcuts.dart';
 import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
@@ -21,6 +22,8 @@ import 'package:xterm2/xterm.dart';
 class const TerminalPane({
   super.key,
   required final MobileRuntimeClient client,
+  required final String runtimeId,
+  required final String workspaceId,
   required final String tabId,
 
   /// Whether this is the pane the user works in. Takes the keyboard when it
@@ -229,6 +232,18 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
                       controller: _controller,
                       scroll: _scroll,
                       onClose: _closeSearch,
+                    ),
+                  )
+                else if (_session.sessionId case final sessionId?)
+                  Positioned(
+                    top: AleraTokens.space8,
+                    left: AleraTokens.space8,
+                    child: TerminalModelMenuControl(
+                      client: widget.client,
+                      runtimeId: widget.runtimeId,
+                      workspaceId: widget.workspaceId,
+                      tabId: widget.tabId,
+                      sessionId: sessionId,
                     ),
                   ),
                 if (_uploading)

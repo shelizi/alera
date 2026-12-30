@@ -34,6 +34,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_hi
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/terminal_model_menu_control.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
 import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
@@ -331,6 +332,17 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
             fit: .expand,
             children: [
               surface,
+              if (!_reading && session is AsyncData<TerminalTabSession>)
+                Positioned(
+                  top: AleraTokens.spaceXs,
+                  left: AleraTokens.spaceXs,
+                  child: TerminalModelMenuControl(
+                    hostId: widget.hostId,
+                    workspaceId: widget.workspaceId,
+                    tabId: widget.tabId,
+                    sessionId: session.requireValue.sessionId,
+                  ),
+                ),
               Positioned.fill(child: LayoutBuilder(builder: rail)),
             ],
           ),

@@ -405,6 +405,7 @@ const Set<String> runtimeHostEventNames = <String>{
   'mobileRelayChanged',
   'mobileGatewayChanged',
   'agentPresenceChanged',
+  'terminalModelChanged',
   'builtinMcpChanged',
   'codexThreadChanged',
   'codexServerChanged',
