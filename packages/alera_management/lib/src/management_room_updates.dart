@@ -37,11 +37,16 @@ Object? managementWithChange(Object? old, ManagementJson change) {
 class ManagementRoomCopies {
   static const _max = 8;
   bool _on = false;
+
+  /// Whether the Host has said if it can send only what changed.
+  bool get knowsHost => _knowsHost;
+  bool _knowsHost = false;
   final _of = <String, ({String version, ManagementJson answer})>{};
 
   /// The Host may be another one, such as after a new connection.
   void forget() {
     _on = false;
+    _knowsHost = false;
     _of.clear();
   }
 
@@ -78,6 +83,7 @@ class ManagementRoomCopies {
         if (_of.length > _max) _of.remove(_of.keys.first);
       }
       if (method == 'rooms') {
+        _knowsHost = true;
         _on = switch (whole['room']) {
           {'features': final List<Object?> features} => features.contains(
             'updates',

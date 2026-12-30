@@ -22,6 +22,9 @@ class ManagementAgentClient {
   final String _prefix;
   final ManagementRpc _rpc;
 
+  /// Whether the answers may come through the relay.
+  bool get isRemote => _prefix != 'managementAgent';
+
   Future<ManagementJson> request(
     String method, [
     ManagementJson payload = const {},

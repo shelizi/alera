@@ -1144,6 +1144,11 @@ bool managementSameJson(Object? a, Object? b) => switch ((a, b)) {
   _ => a == b,
 };
 
+/// Messages a remote app reads at once. A message can have 16 KiB, and the relay
+/// closes the connection of an app that falls 16 frames of 48 KiB behind, so the
+/// 60 the Host sends otherwise can be too many on a slow line.
+const managementRemoteRoomPage = 30;
+
 extension ManagementRoomRequests on ManagementAgentClient {
   /// The projects to filter by, and the chat itself. An older Host, which has
   /// a group for each project instead, does not send the latter. With [copies]
@@ -1177,6 +1182,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'projectId': ?projectId,
       'workspaceId': ?workspaceId,
       'beforeSequence': ?before,
+      if (isRemote) 'limit': managementRemoteRoomPage,
     };
     return ManagementRoomPage.fromJson(
       await (copies?.read(this, 'roomMessages', payload) ??
