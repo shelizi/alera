@@ -2036,14 +2036,16 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         }
                         if asks {timeout(WRITE_TIMEOUT,session.ask_suggestion()).await.map_err(|_|AcpError::Timeout)??;}
                     }
-                    AcpEvent::PromptRejected{code}=>{
+                    AcpEvent::PromptRejected{code,quota_exhausted}=>{
                         cancelling_until=None;
                         {
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         s.actions.invalidate_pending();
                         s.end_reply(false, true);
-                        s.push(json!({"kind":"promptRejected","turnId":turn,"code":code}));
+                        let mut event = json!({"kind":"promptRejected","turnId":turn,"code":code});
+                        if quota_exhausted { event["quotaExhausted"] = json!(true); }
+                        s.push(event);
                         s.finish_turn();
                         s.next_turn();
                         }

@@ -45,11 +45,14 @@ async fn relay_cross_language_fixture() {
         format!("{origin}/.well-known/jwks.json"),
     )
     .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let audience = RelayAudience::phones_only(dir.path()).await;
     let (inbox, mut commands) = mpsc::unbounded_channel();
     let ids = Arc::new(AtomicU64::new(1));
     let mut backoff = RelayRetryBackoff::default();
     let mut health = RelayHealth::default();
     let transport = connect_and_serve(
+        &audience,
         &account,
         "fixture-runtime",
         &inbox,

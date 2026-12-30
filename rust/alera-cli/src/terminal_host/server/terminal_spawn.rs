@@ -481,6 +481,28 @@ impl ServerActor {
             TerminalStartupTabPersistence::new(&self.runtime_store)
                 .mark_local_native_startup(tab, agent).await?;
         }
+        // amp reads its opening text from a launch script, not from a later paste.
+        // Refuse before the PTY exists, and do not fall back to the command line.
+        if tab.payload.get("peerDispatch").and_then(Value::as_bool) == Some(true) {
+            let task = initial_prompt(tab);
+            let how = mechanism(tab)?.or_else(|| {
+                tab_agent_type(tab)
+                    .and_then(agent_descriptor)
+                    .map(|item| AgentInitialDeliveryMechanismV1::from(item.startup_prompt))
+            });
+            if task.is_some() && how.as_ref() == Some(&AgentInitialDeliveryMechanismV1::StdinScript)
+            {
+                return Err(HostError::conflict(
+                    super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE,
+                    super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE_MESSAGE,
+                    Value::Null,
+                ));
+            }
+        }
+        #[cfg(test)]
+        let peer_launch_shell = default_launch.launch.shell.clone();
+        #[cfg(test)]
+        let peer_launch_arguments = default_launch.launch.arguments.clone();
         self.start_new_terminal_session(
             session_id.clone(),
             workspace.id,
@@ -507,6 +529,11 @@ impl ServerActor {
         } else {
             delivery.as_ref().zip(prompt.as_deref())
         };
+        // The task from another computer is pasted after this fixed command.
+        // It must not be an argument, or a .cmd shim hands it back to cmd.
+        if tab.payload.get("peerDispatch").and_then(Value::as_bool) == Some(true) {
+            prompt_arguments = None;
+        }
         let mut resumes = exact_recovery;
         let command = if let Some(mut launch) = managed_launch {
             launch.keep_only_model_ids();
@@ -641,6 +668,22 @@ impl ServerActor {
             (_, command) => command,
         };
         if let Some(command) = command {
+            let peer_task = if tab.payload.get("peerDispatch").and_then(Value::as_bool) == Some(true)
+                && !resumes
+            {
+                initial_prompt(tab)
+            } else {
+                None
+            };
+            #[cfg(test)]
+            if tab.payload.get("peerDispatch").and_then(Value::as_bool) == Some(true) {
+                super::peer_dispatch_shell::note_peer_launch(
+                    &peer_launch_shell,
+                    &peer_launch_arguments,
+                    &command,
+                    peer_task.as_deref(),
+                );
+            }
             let instance_id = self
                 .sessions
                 .get(&session_id)
@@ -651,6 +694,7 @@ impl ServerActor {
                 instance_id,
                 default_launch.interactive_shell,
                 command,
+                peer_task,
             )?;
             // A one-shot command is spent as soon as it is on its way. Agent
             // tabs deliberately do not set the flag: they re-mint their command

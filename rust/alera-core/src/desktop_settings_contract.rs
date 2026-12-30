@@ -2,7 +2,7 @@
 //! This contract is intentionally free of the runtime/sqlite feature so the
 //! Native frontend, CLI and Host can all depend on one Rust Core vocabulary.
 //! Adding a path requires a Rust owner/validator and Classic migration test.
-pub const SHARED_DESKTOP_PATHS: [&str; 56] = [
+pub const SHARED_DESKTOP_PATHS: [&str; 57] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -51,6 +51,7 @@ pub const SHARED_DESKTOP_PATHS: [&str; 56] = [
     "agents.showTaskSummariesInSidebar",
     "editor.quickOpenExcludedDirectories",
     "agents.quotaUnpinnedKeys",
+    crate::agent_order::DISPATCH_ORDER_PATH,
     "keyboard.overrides",
     "keyboard.terminalPolicy",
     "aiDictation.enabled",
@@ -63,7 +64,7 @@ pub const SHARED_DESKTOP_PATHS: [&str; 56] = [
 
 /// CLI/Agent-facing writes stay narrower than owner-backed Classic Settings.
 /// An Agent cannot silently disable destructive confirmation switches.
-pub const CLI_WRITABLE_PATHS: [&str; 53] = [
+pub const CLI_WRITABLE_PATHS: [&str; 54] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -109,6 +110,7 @@ pub const CLI_WRITABLE_PATHS: [&str; 53] = [
     "agents.showTaskSummariesInSidebar",
     "editor.quickOpenExcludedDirectories",
     "agents.quotaUnpinnedKeys",
+    crate::agent_order::DISPATCH_ORDER_PATH,
     "keyboard.overrides",
     "keyboard.terminalPolicy",
     "aiDictation.enabled",
@@ -387,6 +389,8 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
         value.is_boolean()
     } else if path == "agents.quotaUnpinnedKeys" {
         valid_quota_unpinned_keys(value)
+    } else if path == crate::agent_order::DISPATCH_ORDER_PATH {
+        crate::agent_order::validate_agent_order_json(value)
     } else if path == "keyboard.overrides" {
         valid_keyboard_overrides(value)
             && serde_json::to_vec(value)
@@ -556,6 +560,15 @@ mod tests {
             &serde_json::json!({"path":"C:/unsafe.exe"})
         ));
         assert!(cli_writable("agents.quotaUnpinnedKeys"));
+        assert!(cli_writable(crate::agent_order::DISPATCH_ORDER_PATH));
+        assert!(cli_set_value_allowed(
+            crate::agent_order::DISPATCH_ORDER_PATH,
+            &serde_json::json!([{"agent": "claude", "model": "sonnet"}]),
+        ));
+        assert!(!cli_set_value_allowed(
+            crate::agent_order::DISPATCH_ORDER_PATH,
+            &serde_json::json!([{"agent": "unknown"}]),
+        ));
         assert!(cli_writable("agents.showTaskSummariesInSidebar"));
         assert!(valid_extended_portable(
             "agents.showTaskSummariesInSidebar",

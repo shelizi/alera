@@ -1,7 +1,7 @@
 //! The tasks a Bot does on its own.
 use super::*;
 use alera_gpui_desktop::management_bot_schedules::{
-    local_time, result_label, Frequency, ScheduleForm, SCHEDULE_FUTURE,
+    format_countdown, local_time, result_label, Frequency, ScheduleForm, SCHEDULE_FUTURE,
 };
 use alera_gpui_desktop::management_bots::BotDocument;
 use chrono::{Local, Utc};
@@ -193,6 +193,17 @@ impl NativeManagementPanel {
                                 ),
                         )
                         .child(caption(form.describe(t)))
+                        .when_some(item.countdown_seconds, |row, seconds| {
+                            row.child(caption(
+                                t("Countdown · {duration}")
+                                    .replace("{duration}", &format_countdown(seconds, t)),
+                            ))
+                        })
+                        .when(item.deliver_to_group_chat, |row| {
+                            row.child(
+                                caption(t("Group Chat Reminder")).text_color(rgb(AGENT_WORKING)),
+                            )
+                        })
                         .when_some(next, |row, next| row.child(caption(next)))
                         .when_some(last, |row, last| {
                             row.child(

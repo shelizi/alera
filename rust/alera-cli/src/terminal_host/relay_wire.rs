@@ -6,6 +6,9 @@ use super::relay_crypto::{
 };
 
 pub const RELAY_HELLO_VERSION: u8 = 1;
+/// Comes before the ID of a Host that connects to another one. The server
+/// refuses it for phones.
+pub const HOST_ROUTE_PREFIX: &str = "~host/";
 const CLIENT_ID_BYTES: usize = 2;
 const MAX_CLIENT_ID_BYTES: usize = 128;
 const MAX_HANDSHAKE_BYTES: usize = 16 * 1024;
@@ -158,6 +161,10 @@ pub fn unwrap(frame: &[u8]) -> Result<(String, &[u8])> {
     Ok((client_id, &frame[CLIENT_ID_BYTES + client_id_len..]))
 }
 
+pub fn host_route(runtime_id: &str) -> String {
+    format!("{HOST_ROUTE_PREFIX}{runtime_id}")
+}
+
 pub fn encode_json<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     let encoded = serde_json::to_vec(value)?;
     if encoded.len() > MAX_HANDSHAKE_BYTES {
@@ -195,6 +202,35 @@ pub fn derive_sessions(
     let receive = RelaySession::derive(RelaySessionParameters { ..parameters })?;
     let send = RelaySession::derive(parameters)?;
     Ok((receive, send))
+}
+
+/// The sessions between two Hosts, first the one to receive with.
+#[allow(clippy::too_many_arguments)]
+pub fn derive_peer_sessions(
+    account_id: &str,
+    initiator: bool,
+    local_static: &IdentityKeyPair,
+    local_ephemeral: &IdentityKeyPair,
+    peer_static: [u8; 32],
+    peer_ephemeral: [u8; 32],
+    runtime_id: &str,
+    client_id: &str,
+    nonce: &[u8],
+) -> Result<(RelaySession, RelaySession), RelayCryptoError> {
+    let parameters = RelaySessionParameters {
+        local_static,
+        local_ephemeral,
+        peer_static,
+        peer_ephemeral,
+        runtime_id,
+        client_id,
+        nonce,
+        initiator,
+    };
+    Ok((
+        RelaySession::derive_for_peer(parameters, account_id)?,
+        RelaySession::derive_for_peer(parameters, account_id)?,
+    ))
 }
 
 #[cfg(test)]

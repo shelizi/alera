@@ -25,6 +25,9 @@ async fn keys(
 
 #[async_trait]
 impl RelayGrantRepository for SqliteGrant<'_> {
+    fn connects_hosts(&self) -> bool {
+        true
+    }
     async fn keys(&self, auth: &AuthContext, runtime: &str) -> Result<GrantKeys, ApiError> {
         let mut tx = self.0.pool().begin().await?;
         let result = keys(&mut tx, auth, runtime).await?;

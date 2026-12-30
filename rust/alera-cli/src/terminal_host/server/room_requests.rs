@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "leadOrder", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting", "todos"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -58,6 +58,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.setBotWakesADay"
             | "managementAgent.setRoomReminder"
             | "managementAgent.setBotWorkerLimit"
+            | "managementAgent.setBotDispatchOrder"
             | "managementAgent.setRoomKeepWarm"
             | "managementAgent.recallRoomMessage"
     )
@@ -154,6 +155,19 @@ pub(super) fn check_text(id: &str, text: &str) -> HostResult<String> {
     Ok(text.to_owned())
 }
 
+/// Peer task text may contain controls. The paste path renders them inert.
+/// Local room text stays on [`check_text`].
+pub(super) fn check_peer_task_text(id: &str, text: &str) -> HostResult<String> {
+    let text = text.trim();
+    if !uuid::Uuid::parse_str(id).is_ok_and(|known| known.to_string() == id)
+        || text.is_empty()
+        || text.len() > MAX_ROOM_TEXT_BYTES
+    {
+        return Err(HostError::format("Invalid room message."));
+    }
+    Ok(text.to_owned())
+}
+
 /// Whether the worker can still be given another instruction.
 pub(super) fn can_be_told(item: &BotAssignment) -> bool {
     use BotAssignmentState as State;
@@ -208,12 +222,15 @@ impl ServerActor {
                 room["pins"] = json!(self.room_pins().await?);
                 room["questions"] = json!(self.waiting_questions().await?);
                 room["waiting"] = json!(self.waiting_bots().await?);
+                room["todos"] = json!(self.room_todos_json().await?);
                 room["keepWarm"] = self.show_keep_warm().await?;
                 self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
                 room["remindMinutes"] = json!(store.remind_after_minutes().await.map_err(stored)?);
                 // Null is no limit.
                 room["workerLimit"] = json!(store.bot_worker_limit().await.map_err(stored)?);
+                room["dispatchOrder"] = json!(store.bot_dispatch_order().await.map_err(stored)?);
+                room["leadOrder"] = json!(self.lead_rotation().await.map_err(stored)?.order);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
                 self.look_for_lead_settings();
@@ -343,6 +360,7 @@ impl ServerActor {
             "managementAgent.setBotWakesADay" => self.set_bot_wakes_a_day(payload).await,
             "managementAgent.setRoomReminder" => self.set_report_reminder(payload).await,
             "managementAgent.setBotWorkerLimit" => self.set_bot_worker_limit(payload).await,
+            "managementAgent.setBotDispatchOrder" => self.set_bot_dispatch_order(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.recallRoomMessage" => {
                 let request: OfMessage = parse(payload)?;

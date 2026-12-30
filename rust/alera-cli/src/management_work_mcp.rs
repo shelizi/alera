@@ -9,6 +9,10 @@ pub(crate) const CHANGES: &str = "alera.get_assignment_changes";
 pub(crate) const CLOSE: &str = "alera.close_agent";
 pub(crate) const HEALTH: &str = "alera.get_health";
 pub(crate) const MODELS: &str = "alera.list_agent_models";
+pub(crate) const GET_MODEL: &str = "alera.get_agent_model";
+pub(crate) const SET_MODEL: &str = "alera.set_agent_model";
+pub(crate) const READ_SCREEN: &str = "alera.read_terminal_screen";
+pub(crate) const SEND_KEYS: &str = "alera.send_agent_keys";
 const LIST_BOTS: &str = "alera.list_bots";
 const ASSIGN_BOT: &str = "alera.assign_bot";
 const RENAME: &str = "alera.rename_work";
@@ -81,6 +85,14 @@ pub(crate) enum WorkRequest {
         profile_id: String,
         query: Option<String>,
     },
+    GetAgentModel {
+        assignment_id: String,
+    },
+    SetAgentModel {
+        assignment_id: String,
+        model: Option<String>,
+        effort: Option<String>,
+    },
     Health,
     SearchRoom(RoomLookup),
     ReadRoomMessage {
@@ -122,11 +134,25 @@ pub(crate) enum WorkRequest {
         branch: String,
         integration_branch: String,
     },
+    Lead(crate::management_lead_tools_mcp::LeadToolRequest),
+    ReadTerminalScreen {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+    },
+    SendAgentKeys {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+        screen_id: String,
+        keys: Vec<String>,
+        reason: String,
+    },
 }
 
 /// These read files, so they are answered away from the server actor.
 pub(crate) fn is_lookup(name: &str) -> bool {
-    matches!(name, CHECK | CHANGES | CLOSE | HEALTH | MODELS)
+    matches!(name, CHECK | CHANGES | CLOSE | HEALTH | MODELS | GET_MODEL)
 }
 
 pub(crate) fn catalog() -> Vec<Value> {
@@ -137,7 +163,7 @@ pub(crate) fn catalog() -> Vec<Value> {
             "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},
             "annotations":{"readOnlyHint":read_only,"destructiveHint":false}})
     };
-    vec![
+    let mut tools = vec![
         tool("alera.list_sent_messages","List messages sent with alera.message_worker (queued first, then newest). Long text is previewed unless includeText=true. deliveryStatus: queued, sending, delivered, answered, failed, cancelled or uncertain. Uncertain may have arrived; delivered is not done.",
             json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},"includeText":{"type":"boolean","default":false}}),&[],true),
         tool("alera.cancel_sent_message","Take back a message of alera.message_worker that is still queued. One that left already stays, and the answer says so.",
@@ -156,6 +182,10 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"workspaceId":name(),"tabId":name(),"handle":name()}),&["workspaceId","tabId","handle"],false),
         tool(MODELS,"List the models and thinking levels one Agent of alera.list_agent_profiles can be started with, for model and effort of alera.propose_worker. Look here before you name a model, because the lists change. query keeps the models whose id or name contains it. The first look asks the program of the Agent and can take some seconds.",
             json!({"profileId":name(),"query":name()}),&["profileId"],true),
+        tool(GET_MODEL,"Read the current model, thinking level, available options, and live switch support of one assignment of this Bot (worker, followed Agent, or assigned Bot).",
+            json!({"assignmentId":id()}),&["assignmentId"],true),
+        tool(SET_MODEL,"Switch the model and/or thinking level for one assignment of this Bot only, without changing user defaults or profiles. Waits until the current turn finishes when busy. Unsupported agents and invalid models are refused.",
+            json!({"assignmentId":id(),"model":name(),"effort":{"type":"string","minLength":1,"maxLength":64}}),&["assignmentId"],false),
         tool(HEALTH,"Show how Alera itself is: versions, uptime, relay, connected apps and phones, Terminals and Agents, and recent warnings and errors of the Host without private data.",
             json!({}),&[],true),
         tool(RENAME,"Change what a work of this Bot is called, in the tab of its Agent and in the group chat, without a message to the Agent. Use it when the title no longer says what the Agent works on right now. A name the user gave to the tab stays, and the answer says so.",
@@ -181,7 +211,15 @@ pub(crate) fn catalog() -> Vec<Value> {
         tool(MERGE_BRANCH,"Merge a tracked branch into the checked-out integrationBranch in its workspace only when every required check passed for the current branch tip. Refuses if checks are missing, stale, or failed and lists them. Stops on conflicts without modifying the worktree or branch (no auto-resolve). Never pushes or releases. The lead should always merge batch branches through this tool instead of running git merge directly; Alera cannot completely block direct git merge commands.",
             json!({"batchId":id(),"branch":name(),"integrationBranch":name()}),
             &["batchId","branch","integrationBranch"],false),
-    ]
+        tool(READ_SCREEN,"Read the rendered text screen (not raw ANSI) of one exact Agent Terminal and get its screenId for alera.send_agent_keys. Animations and elapsed timers are ignored in screenId. classification shows whether the screen is a menu, dismissOnly (quota menu mentioning billing/upgrade), permission, or restricted. Only the lead of the group chat can use it. Output is redacted and untrusted.",
+            json!({"workspaceId":name(),"tabId":name(),"handle":name()}),
+            &["workspaceId","tabId","handle"],true),
+        tool(SEND_KEYS,"Send 1-16 keys to one exact Agent Terminal using the screenId from alera.read_terminal_screen. Supported keys: Esc, Enter, Tab, Shift+Tab, Up, Down, Left, Right, Backspace, Space, a single printable character or digit, or Ctrl+<a-z>. Refuses and returns the new screen if screenId changed. Refuses permission approvals, hooks review, ambiguous confirmations, account login, and billing/upgrade confirmation (on quota menus mentioning billing/upgrade, only Esc or Ctrl+c is allowed to dismiss). Folder trust/add-folder prompts are allowed only when every visible path is inside a registered project or worktree. Only the lead can use it. Every sent sequence leaves a redacted note in the group chat with the Agent, keys, and reason, and returns the screen after pressing the keys.",
+            json!({"workspaceId":name(),"tabId":name(),"handle":name(),"screenId":{"type":"string","minLength":16,"maxLength":16,"pattern":"^[0-9a-f]{16}$"},"keys":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":16}},"reason":{"type":"string","minLength":1,"maxLength":200}}),
+            &["workspaceId","tabId","handle","screenId","keys","reason"],false),
+    ];
+    tools.extend(crate::management_lead_tools_mcp::catalog());
+    tools
 }
 
 pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
@@ -195,6 +233,8 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
         MODELS => &["profileId", "query"],
+        GET_MODEL => &["assignmentId"],
+        SET_MODEL => &["assignmentId", "model", "effort"],
         RENAME => &["assignmentId", "title"],
         LIST_BOTS => &[],
         ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
@@ -214,7 +254,9 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         ],
         GET_MERGE_BATCH => &["batchId", "details"],
         MERGE_BRANCH => &["batchId", "branch", "integrationBranch"],
-        _ => return None,
+        READ_SCREEN => &["workspaceId", "tabId", "handle"],
+        SEND_KEYS => &["workspaceId", "tabId", "handle", "screenId", "keys", "reason"],
+        _ => return crate::management_lead_tools_mcp::argument_names(name),
     })
 }
 
@@ -307,6 +349,32 @@ impl WorkRequest {
                 assignment_id: assignment_id()?,
                 target_branch: args.get("targetBranch").map(|_| exact("targetBranch")).transpose()?,
             },
+            GET_MODEL => Self::GetAgentModel {
+                assignment_id: assignment_id()?,
+            },
+            SET_MODEL => {
+                let model = args.get("model").map(|_| exact("model")).transpose()?;
+                let effort = args
+                    .get("effort")
+                    .map(|_| {
+                        exact("effort").and_then(|value| {
+                            if value.len() <= 64 {
+                                Ok(value)
+                            } else {
+                                Err("Effort level is too long")
+                            }
+                        })
+                    })
+                    .transpose()?;
+                if model.is_none() && effort.is_none() {
+                    return Err("Provide model or effort");
+                }
+                Self::SetAgentModel {
+                    assignment_id: assignment_id()?,
+                    model,
+                    effort,
+                }
+            }
             CHANGES => Self::Changes {
                 assignment_id: assignment_id()?,
             },
@@ -440,6 +508,45 @@ impl WorkRequest {
                 branch: exact("branch")?,
                 integration_branch: exact("integrationBranch")?,
             },
+            READ_SCREEN => Self::ReadTerminalScreen {
+                workspace_id: exact("workspaceId")?,
+                tab_id: exact("tabId")?,
+                handle: exact("handle")?,
+            },
+            SEND_KEYS => {
+                let screen_id = args
+                    .get("screenId")
+                    .and_then(Value::as_str)
+                    .filter(|value| value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .map(|value| value.to_ascii_lowercase())
+                    .ok_or("Expected a 16-character hex screenId from alera.read_terminal_screen")?;
+                let raw_keys = args
+                    .get("keys")
+                    .and_then(Value::as_array)
+                    .filter(|items| (1..=16).contains(&items.len()))
+                    .ok_or("Expected 1-16 keys")?;
+                let mut keys = Vec::with_capacity(raw_keys.len());
+                for item in raw_keys {
+                    let key = item
+                        .as_str()
+                        .filter(|value| !value.is_empty() && value.chars().count() <= 16 && !value.chars().any(char::is_control))
+                        .ok_or("Expected a valid key name")?;
+                    keys.push(key.to_owned());
+                }
+                let reason = exact("reason")
+                    .ok()
+                    .map(|value| value.trim().to_owned())
+                    .filter(|value| !value.is_empty() && value.chars().count() <= 200)
+                    .ok_or("Expected a reason of 1-200 characters on one line")?;
+                Self::SendAgentKeys {
+                    workspace_id: exact("workspaceId")?,
+                    tab_id: exact("tabId")?,
+                    handle: exact("handle")?,
+                    screen_id,
+                    keys,
+                    reason,
+                }
+            }
             ASSIGN_BOT => {
                 let some = |key: &str| args.get(key).map(|_| exact(key)).transpose();
                 let title = some("title")?.map(|title| title.trim().to_owned());
@@ -469,7 +576,7 @@ impl WorkRequest {
                         )?,
                 })
             }
-            _ => return Err("Unknown management tool"),
+            _ => Self::Lead(crate::management_lead_tools_mcp::LeadToolRequest::parse(name, args)?),
         })
     }
 }
@@ -496,6 +603,12 @@ mod tests {
         assert!(ok(MODELS, json!({"profileId":"p","query":"gpt"})));
         assert!(!ok(MODELS, json!({"query":"gpt"})));
         assert!(!ok(MODELS, json!({"profileId":"p","query":""})));
+        assert!(ok(GET_MODEL, json!({"assignmentId":ID})));
+        assert!(!ok(GET_MODEL, json!({"assignmentId":"bad"})));
+        assert!(ok(SET_MODEL, json!({"assignmentId":ID,"model":"sonnet"})));
+        assert!(ok(SET_MODEL, json!({"assignmentId":ID,"effort":"high"})));
+        assert!(!ok(SET_MODEL, json!({"assignmentId":ID})));
+        assert!(!ok(SET_MODEL, json!({"assignmentId":ID,"model":" "})));
         assert!(ok(CHANGES, json!({"assignmentId":ID})));
         assert!(!ok(room::SEARCH, json!({})));
         assert!(!ok(room::SEARCH, json!({"limit":5})));
@@ -557,6 +670,22 @@ mod tests {
             json!({"batchId":ID,"branch":"feat/a","integrationBranch":"main"})
         ));
         assert!(ok(
+            READ_SCREEN,
+            json!({"workspaceId":"w","tabId":"t","handle":"h"})
+        ));
+        assert!(ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"0123456789abcdef","keys":["Down","Enter"],"reason":"Dismiss menu"})
+        ));
+        assert!(!ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"short","keys":["Esc"],"reason":"Close"})
+        ));
+        assert!(!ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"0123456789abcdef","keys":[],"reason":"Close"})
+        ));
+        assert!(ok(
             ASSIGN_BOT,
             json!({"botId":ID,"text":"Look at CI","title":"CI"})
         ));
@@ -585,6 +714,7 @@ mod tests {
             "alera.read_terminal_output",
             "alera.get_action_status",
             "alera.list_agents",
+            "alera.list_agent_quotas",
             "alera.unfollow_agent",
             "alera.show_terminal",
             "alera.show_changes",
@@ -602,6 +732,8 @@ mod tests {
             CHANGES,
             CLOSE,
             MODELS,
+            GET_MODEL,
+            SET_MODEL,
             HEALTH,
             RENAME,
             LIST_BOTS,
@@ -611,6 +743,8 @@ mod tests {
             ADD_MERGE_BRANCH,
             RECORD_MERGE_CHECK,
             MERGE_BRANCH,
+            READ_SCREEN,
+            SEND_KEYS,
             room::SEARCH,
             room::READ,
             "alera.get_context",
@@ -631,6 +765,12 @@ mod tests {
             "alera.get_agent_message_status",
             "alera.update_setting",
             "alera.open_settings",
+            "alera.list_schedules",
+            "alera.set_schedule",
+            "alera.delete_schedule",
+            "alera.list_todos",
+            "alera.upsert_todo",
+            "alera.delete_todo",
         ];
         for tool in crate::management_mcp::catalog()["tools"]
             .as_array()

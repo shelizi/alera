@@ -165,6 +165,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomUndo" => (&["enabled"], false, false),
         "setBotWakesADay" | "setBotWorkerLimit" => (&["limit"], false, false),
+        "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
@@ -445,7 +446,7 @@ mod tests {
             "markRoomRead", "stopRoomAnswer", "acceptAssignment", "stopAssignment",
             "setRoomLead", "ensureRoomLead", "saveRoomLead", "setRoomLeadOption",
             "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay",
-            "setBotWorkerLimit", "setRoomReminder",
+            "setBotWorkerLimit", "setBotDispatchOrder", "setRoomReminder",
         ];
         for method in methods {
             let fields = mobile_management_fields(method).map(|known| known.0);

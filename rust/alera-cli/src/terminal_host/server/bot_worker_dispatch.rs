@@ -55,17 +55,27 @@ impl ServerActor {
         &mut self,
         generation: &str,
         workspace_id: &str,
-        profile_id: String,
+        profile_id: Option<String>,
         choice: WorkerChoice,
         title: Option<String>,
         text: String,
         despite_low_memory: bool,
     ) -> HostResult<Value> {
         let workspace = self.management_workspace_target(workspace_id).await?;
-        let profile = dispatch_profile(&self.runtime_store, &profile_id)
-            .await?
-            .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
-        let model_note = self.check_worker_choice(&profile, &choice)?;
+        let (profile, choice, model_note, dispatch_selection) = match profile_id {
+            Some(id) => {
+                let profile = dispatch_profile(&self.runtime_store, &id)
+                    .await?
+                    .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+                let model_note = self.check_worker_choice(&profile, &choice)?;
+                (profile, choice, model_note, None)
+            }
+            None => {
+                let (profile, effective_choice, model_note, selection) =
+                    self.select_dispatch_target(workspace_id, &choice).await?;
+                (profile, effective_choice, model_note, Some(selection))
+            }
+        };
         let chat = self
             .management_agent
             .mcp_session_owner(generation)
@@ -82,7 +92,7 @@ impl ServerActor {
         let target = WorkerTarget {
             workspace,
             provider: profile.agent_type,
-            profile_id,
+            profile_id: profile.id,
             profile_revision: profile.revision,
             profile_name: profile.name,
             choice,
@@ -101,6 +111,9 @@ impl ServerActor {
         self.show_agents_beside(&mut proposal, workspace_id, None);
         if let Some(note) = model_note {
             proposal["modelNote"] = json!(note);
+        }
+        if let Some(selection) = dispatch_selection {
+            proposal["dispatchSelection"] = selection;
         }
         Ok(proposal)
     }
@@ -211,6 +224,15 @@ impl ServerActor {
         let before = self.workspace_tab_ids(&workspace.workspace_id).await;
         let mut outcome = match self.launch_agent_profile(client_id, request).await {
             Ok(result) => self.started_worker(&workspace.workspace_id, &result),
+            Err(error)
+                if error.error_code() == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE) =>
+            {
+                // No PTY was started. Leave the caller to drop the unused row.
+                return Outcome::Failed(json!({
+                    "code": super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE,
+                    "message": error.wire_message(),
+                }));
+            }
             // A launch stores its tab before the Agent starts and removes it
             // when that fails. Without a new tab there is no Agent either.
             Err(error) => {
@@ -226,6 +248,12 @@ impl ServerActor {
                 }
             }
         };
+        if request["peerDispatch"] == true {
+            if let Outcome::Applied(receipt) = &mut outcome {
+                receipt["initialPromptSent"] = json!(false);
+                return outcome;
+            }
+        }
         let message = |receipt: &Value| receipt["message"].as_str().unwrap_or("Unknown").to_owned();
         let event = match &outcome {
             Outcome::Applied(receipt) => match self.started_event(receipt) {

@@ -24,6 +24,7 @@ const WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(super) struct AgentIdentityProbe {
+    pub(super) peer_starts: std::collections::HashMap<(String, u64), super::peer_startup::Pending>,
     last_request: Option<Instant>,
     last_sweep: Option<Instant>,
     watch_until: Option<Instant>,

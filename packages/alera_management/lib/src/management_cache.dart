@@ -1,4 +1,5 @@
 import 'management_agent_client.dart';
+import 'management_room.dart';
 
 /// How long the provider still has a conversation in its prompt cache.
 class ManagementCache {
@@ -131,4 +132,15 @@ extension ManagementCacheRequests on ManagementAgentClient {
   /// How many Agents a Bot may have at work at once. Null is no limit.
   Future<void> setBotWorkerLimit(int? limit) =>
       request('setBotWorkerLimit', {'limit': limit});
+
+  Future<void> setLeadOrder(List<ManagementDispatchOrderEntry> order) =>
+      request('setBotDispatchOrder', {
+        'leadOrder': [for (final entry in order) entry.toJson()],
+      });
+
+  /// Ordered fallback list for workers proposed without profileId.
+  Future<void> setBotDispatchOrder(List<ManagementDispatchOrderEntry> order) =>
+      request('setBotDispatchOrder', {
+        'order': [for (final entry in order) entry.toJson()],
+      });
 }

@@ -271,6 +271,7 @@ impl NativeSettings {
                     || alera_core::desktop_settings_contract::shared_terminal_appearance_preference(path) || path == "terminal.showComposerByDefault" || path == "terminal.loginShell" || alera_core::desktop_settings_contract::terminal_runtime_preference(path) || matches!(
                     path,
                     "agents.quotaUnpinnedKeys"
+                        | alera_core::agent_order::DISPATCH_ORDER_PATH
                         | "editor.externalEditor"
                         | "agents.builtinMcpEnabled"
                         | "keyboard.overrides"
@@ -320,6 +321,13 @@ impl NativeSettings {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "Invalid shared quota pins",
+                    ));
+                }
+            } else if path == alera_core::agent_order::DISPATCH_ORDER_PATH {
+                if !alera_core::agent_order::validate_agent_order_json(value) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Invalid shared dispatch order",
                     ));
                 }
             } else if path==alera_core::whisper_models::LOCAL_MODEL_PATH {
@@ -418,6 +426,7 @@ impl NativeSettings {
         alera_core::desktop_settings_contract::SHARED_DESKTOP_PATHS.contains(&path)
             || alera_core::desktop_settings_contract::extended_portable(path)
             || path == "agents.quotaUnpinnedKeys"
+            || path == alera_core::agent_order::DISPATCH_ORDER_PATH
     }
     pub fn writable(path: &str) -> bool {
         matches!(
@@ -1205,6 +1214,7 @@ mod tests {
             "agents.showTaskSummariesInSidebar":false,
             "editor.quickOpenExcludedDirectories":["node_modules","target","Generated"],
             "agents.quotaUnpinnedKeys":["claude:default","agy"],
+            "agents.dispatchOrder":[{"agent":"claude","model":"sonnet"}],
             "keyboard.overrides":{"newTerminalTab":["Mod+F8"],"closeTab":[]},
             "keyboard.terminalPolicy":"terminalFirst"
         }});

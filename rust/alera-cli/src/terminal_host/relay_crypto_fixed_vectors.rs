@@ -67,3 +67,55 @@ fn fixed_vector_matches_the_interoperability_fixture() {
         ]
     );
 }
+
+/// A session of a phone, one between Hosts and one of another account never
+/// fit together, although every key and ID is the same.
+#[test]
+fn peer_sessions_have_a_transcript_of_their_own() {
+    let (client_static, runtime_static) = (pair(1), pair(2));
+    let (client_ephemeral, runtime_ephemeral) = (pair(3), pair(4));
+    let nonce = interop_handshake_binding();
+    let derive = |initiator: bool, account: Option<&str>| {
+        let (local, local_ephemeral, peer, peer_ephemeral) = if initiator {
+            (
+                &client_static,
+                &client_ephemeral,
+                &runtime_static,
+                &runtime_ephemeral,
+            )
+        } else {
+            (
+                &runtime_static,
+                &runtime_ephemeral,
+                &client_static,
+                &client_ephemeral,
+            )
+        };
+        let parameters = RelaySessionParameters {
+            local_static: local,
+            local_ephemeral,
+            peer_static: peer.public_bytes(),
+            peer_ephemeral: peer_ephemeral.public_bytes(),
+            runtime_id: "runtime",
+            client_id: "client",
+            nonce: &nonce,
+            initiator,
+        };
+        match account {
+            None => RelaySession::derive(parameters),
+            Some(account) => RelaySession::derive_for_peer(parameters, account),
+        }
+        .unwrap()
+    };
+    let kinds = [None, Some("account"), Some("other")];
+    for asking in kinds {
+        for accepting in kinds {
+            let (mut client, mut runtime) = (derive(true, asking), derive(false, accepting));
+            let fits = asking == accepting;
+            let confirmed = runtime.verify_peer_confirmation(&client.confirmation());
+            assert_eq!(confirmed.is_ok(), fits);
+            let opened = runtime.open(&client.seal(b"request").unwrap());
+            assert_eq!(opened.is_ok(), fits, "{asking:?} {accepting:?}");
+        }
+    }
+}

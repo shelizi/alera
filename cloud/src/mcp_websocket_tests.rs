@@ -42,7 +42,7 @@ impl RuntimeAuthorizer for Policy {
             _ => Err(()),
         }
     }
-    async fn authorize_mobile(&self, identity: &PeerIdentity) -> Result<bool, ()> {
+    async fn authorize_client(&self, identity: &PeerIdentity) -> Result<bool, ()> {
         Ok(self.mobile.load(Ordering::Acquire) == 1
             && identity.account == self.account
             && identity.runtime == "runtime"

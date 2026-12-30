@@ -167,6 +167,9 @@ impl PrivateBackend for SqliteBackend {
     async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError> {
         self.device_service().list(auth).await
     }
+    async fn peer_hosts(&self, auth: &AuthContext) -> Result<PeerHostsResponse, ApiError> {
+        self.device_service().peer_hosts(auth).await
+    }
     async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
         self.device_service().challenge(auth).await
     }

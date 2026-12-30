@@ -107,73 +107,32 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
         let tasks = Tasks::from_plan(&self.view["live"]["plan"], turn_active(self.phase()))?;
-        let open = local.chat.tasks_open;
         let label = chat_template(
             self.locale,
             "Tasks {progress}",
             "progress",
             &format!("{}/{}", tasks.done, tasks.items.len()),
         );
-        let current = tasks.current().map(|task| task.text.clone());
-        let mut tray = div().flex().flex_col().child(
-            div()
-                .id("management-tasks")
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .h(px(32.))
-                .cursor_pointer()
-                .child(icon(UiIcon::Tasks, 14., MUTED).flex_shrink_0())
-                .child(div().flex_shrink_0().child(label))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(rgb(MUTED))
-                        .children(current.filter(|_| !open)),
-                )
-                .child(
-                    icon(
-                        if open {
-                            UiIcon::ChevronDown
-                        } else {
-                            UiIcon::ChevronUp
-                        },
-                        14.,
-                        MUTED,
-                    )
-                    .flex_shrink_0(),
-                )
-                .on_click(cx.listener(|panel, _, _, cx| {
-                    let id = panel.selected.clone();
-                    if let Some(local) = id.and_then(|id| panel.local.get_mut(&id)) {
-                        local.chat.tasks_open = !local.chat.tasks_open;
-                    }
-                    cx.notify();
-                })),
+        let open = local.chat.tasks_open;
+        let header = self.tasks_tray_header(
+            "management-tasks",
+            label,
+            tasks.current().map(|task| task.text.clone()),
+            open,
+            cx.listener(|panel, _, _, cx| {
+                let id = panel.selected.clone();
+                if let Some(local) = id.and_then(|id| panel.local.get_mut(&id)) {
+                    local.chat.tasks_open = !local.chat.tasks_open;
+                }
+                cx.notify();
+            }),
         );
+        let mut tray = div().flex().flex_col().child(header);
         if open {
-            let rows = tasks.items.iter().map(|task| {
-                let (kind, color, text) = match task.status.as_str() {
-                    "completed" => (UiIcon::Check, MUTED, MUTED),
-                    "in_progress" => (UiIcon::TaskCurrent, AGENT_WORKING, TEXT),
-                    _ => (UiIcon::TaskOpen, MUTED, TEXT),
-                };
-                div()
-                    .flex()
-                    .items_start()
-                    .gap_2()
-                    .child(icon(kind, 14., color).flex_shrink_0())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_color(rgb(text))
-                            .child(task.text.clone()),
-                    )
-            });
+            let rows = tasks
+                .items
+                .iter()
+                .map(|task| self.tasks_tray_row(task, None, None));
             tray = tray.child(
                 div()
                     .id("management-task-list")
@@ -188,6 +147,221 @@ impl NativeManagementPanel {
             );
         }
         Some(tray)
+    }
+
+    pub(super) fn room_todo_tray(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let todos = &self.rooms.state.as_ref()?.todos;
+        if todos.is_empty() {
+            return None;
+        }
+        let items: Vec<Task> = todos
+            .iter()
+            .map(|todo| Task {
+                text: todo.content.clone(),
+                status: todo.tray_status().to_owned(),
+            })
+            .collect();
+        let done = items
+            .iter()
+            .filter(|task| task.status == "completed")
+            .count();
+        let tasks = Tasks { items, done };
+        let open = self.rooms.todos_open;
+        let label = chat_template(
+            self.locale,
+            "Lead Todo {progress}",
+            "progress",
+            &format!("{}/{}", tasks.done, tasks.items.len()),
+        );
+        let header = self.tasks_tray_header(
+            "management-room-todos",
+            label,
+            tasks.current().map(|task| task.text.clone()),
+            open,
+            cx.listener(|panel, _, _, cx| {
+                panel.rooms.todos_open = !panel.rooms.todos_open;
+                cx.notify();
+            }),
+        );
+        let mut inner = div().flex().flex_col().child(header);
+        if open {
+            let busy = self.rooms.busy;
+            let count = todos.len();
+            let rows = todos.iter().zip(&tasks.items).enumerate().map(|(index, (todo, task))| {
+                let subtitle = (todo.status != "completed")
+                    .then(|| todo.wait_title.as_deref().or(todo.wait_for_assignment_id.as_deref()))
+                    .flatten()
+                    .map(|title| {
+                        let key = if todo.is_waiting() {
+                            "Waiting for: {title}"
+                        } else {
+                            "Ready: {title}"
+                        };
+                        self.tf(key, &[("title", title)])
+                    });
+                let id_up = todo.id.clone();
+                let id_down = todo.id.clone();
+                let id_toggle = todo.id.clone();
+                let id_delete = todo.id.clone();
+                let is_done = todo.status == "completed";
+                let controls = div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap_0p5()
+                    .child(
+                        icon_button(
+                            gpui::SharedString::from(format!("room-todo-up-{}", todo.id)),
+                            UiIcon::ArrowUp,
+                            self.t("Move Up"),
+                            busy || index == 0,
+                        )
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.move_room_todo(id_up.clone(), index.saturating_sub(1), cx);
+                        })),
+                    )
+                    .child(
+                        icon_button(
+                            gpui::SharedString::from(format!("room-todo-down-{}", todo.id)),
+                            UiIcon::ArrowDown,
+                            self.t("Move Down"),
+                            busy || index + 1 >= count,
+                        )
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.move_room_todo(id_down.clone(), index + 1, cx);
+                        })),
+                    )
+                    .child(
+                        icon_button(
+                            gpui::SharedString::from(format!("room-todo-toggle-{}", todo.id)),
+                            if is_done {
+                                UiIcon::History
+                            } else {
+                                UiIcon::Check
+                            },
+                            self.t(if is_done {
+                                "Mark as Pending"
+                            } else {
+                                "Mark as Done"
+                            }),
+                            busy,
+                        )
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.toggle_room_todo(id_toggle.clone(), !is_done, cx);
+                        })),
+                    )
+                    .child(
+                        icon_button(
+                            gpui::SharedString::from(format!("room-todo-delete-{}", todo.id)),
+                            UiIcon::Delete,
+                            self.t("Delete Todo"),
+                            busy,
+                        )
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.delete_room_todo(id_delete.clone(), cx);
+                        })),
+                    )
+                    .into_any_element();
+                self.tasks_tray_row(task, subtitle, Some(controls))
+            });
+            inner = inner.child(
+                div()
+                    .id("management-room-todo-list")
+                    .max_h(px(180.))
+                    .overflow_y_scroll()
+                    .px_3()
+                    .pb_2()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(rows.collect::<Vec<_>>()),
+            );
+        }
+        Some(
+            div()
+                .mx_2()
+                .mb_1()
+                .min_w_0()
+                .rounded(px(10.))
+                .border_1()
+                .border_color(rgb(BORDER_ACTIVE))
+                .bg(rgb(TOOLBAR))
+                .overflow_hidden()
+                .text_xs()
+                .child(inner),
+        )
+    }
+
+    fn tasks_tray_header(
+        &self,
+        id: &'static str,
+        label: String,
+        current: Option<String>,
+        open: bool,
+        on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .h(px(32.))
+            .cursor_pointer()
+            .child(icon(UiIcon::Tasks, 14., MUTED).flex_shrink_0())
+            .child(div().flex_shrink_0().child(label))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(MUTED))
+                    .children(current.filter(|_| !open)),
+            )
+            .child(
+                icon(
+                    if open {
+                        UiIcon::ChevronDown
+                    } else {
+                        UiIcon::ChevronUp
+                    },
+                    14.,
+                    MUTED,
+                )
+                .flex_shrink_0(),
+            )
+            .on_click(on_click)
+    }
+
+    fn tasks_tray_row(
+        &self,
+        task: &Task,
+        subtitle: Option<String>,
+        trailing: Option<gpui::AnyElement>,
+    ) -> gpui::Div {
+        let (kind, color, text) = match task.status.as_str() {
+            "completed" => (UiIcon::Check, MUTED, MUTED),
+            "in_progress" => (UiIcon::TaskCurrent, AGENT_WORKING, TEXT),
+            _ => (UiIcon::TaskOpen, MUTED, TEXT),
+        };
+        div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .child(icon(kind, 14., color).flex_shrink_0())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_color(rgb(text)).child(task.text.clone()))
+                    .children(
+                        subtitle
+                            .map(|line| div().text_xs().text_color(rgb(MUTED)).child(line)),
+                    ),
+            )
+            .children(trailing)
     }
 }
 

@@ -32,6 +32,7 @@ fn local_path(path: &str) -> bool {
             | "explorer.showHiddenFiles"
             | "explorer.showIgnoredFiles"
             | "agents.quotaUnpinnedKeys"
+            | crate::agent_order::DISPATCH_ORDER_PATH
             | "agents.builtinMcpEnabled"
             | "terminal.loginShell"
             | crate::whisper_models::LOCAL_MODEL_PATH
@@ -69,6 +70,7 @@ fn default_value(path: &str) -> Result<Value> {
             json!(std::env::var("ALERA_MCP_PROFILE_INJECTION").as_deref() == Ok("1"))
         }
         "agents.quotaUnpinnedKeys" => json!([]),
+        crate::agent_order::DISPATCH_ORDER_PATH => json!([]),
         "explorer.showHiddenFiles" => json!(false),
         "explorer.showIgnoredFiles" => json!(false),
         "general.showTrayIcon" => json!(true),
@@ -125,6 +127,11 @@ fn validate(path: &str, value: &Value) -> Result<()> {
             return Ok(());
         }
         bail!("Invalid quota pin keys");
+    }
+    if path == crate::agent_order::DISPATCH_ORDER_PATH {
+        return crate::agent_order::parse_agent_order(value)
+            .map(|_| ())
+            .map_err(anyhow::Error::msg);
     }
     if crate::desktop_settings_contract::extended_portable(path) {
         if crate::desktop_settings_contract::valid_extended_portable(path, value) {
