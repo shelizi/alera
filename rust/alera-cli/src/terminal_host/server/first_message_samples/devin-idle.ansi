@@ -1,0 +1,46 @@
+[?9001h[?1004h[22;0t[?25l[2J[m[H]0;devin.exe: empty-devin[?25h]30;devin.exe: empty-devin[?2004h[?2026h[?2026l]7501;state=idle:app=devin\[?25l
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  [38;5;244mv3000.18.13[m
+⠀⠻⢿⠿⠃⠀⠀⠀⠀[9;1H [38;5;244m● C:\work\project[38;5;238m
+────────────────────────────────────────────────────────────────────────────────[m
+❭ [38;5;244mAsk Devin to build features, fix bugs, or work on your code[38;5;238m
+────────────────────────────────────────────────────────────────────────────────[m
+SWE-2.1 Max [38;5;244m· [38;5;187mbypass[43X[38;5;244m[43CStarting session…[m
+ [38;5;187m▲ Unsupported terminal[m
+   [38;5;244mWindows Console Host (conhost) has limited support. Switch to Windows [m
+   [38;5;244mTerminal or Git Bash for the best experience[11;3H[?25h[?2026h[?2026l[?25l[m[38;5;244m[7;2HPro · 50% remaining (resets in 3d 22h)[11;3H[?25h[m]0;npm]0;npm exec prisma mcp]0;npm exec @porkbunllc/mcp-server[?2026h[?2026l[?25l[38;5;244m[13;23HUse Shift+Tab to cycle permission modes, and /plan and /a[11;3H[?25h[m]0;npm]0;npm exec @playwright/mcp@latest[?2026h[?25l[H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[H[?25h[?2026l[?25l
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  [38;5;244mv3000.18.13[m
+⠀⠻⢿⠿⠃⠀⠀⠀⠀[7;1H [38;5;244mPro · 50% remaining (resets in 3d 22h)[m[9;1H [38;5;78m✓ [mRan hook: "C:/Users/user1/.alera/agent-hooks/alera-runtime-agent-hook.cmd" d…[11;1H [38;5;244m● C:\work\project[38;5;238m
+────────────────────────────────────────────────────────────────────────────────[m
+❭ [38;5;244mAsk Devin to build features, fix bugs, or work on your code[38;5;238m
+────────────────────────────────────────────────────────────────────────────────[m
+SWE-2.1 Max [38;5;244m· [38;5;187mbypass  [38;5;244mUse Shift+Tab to cycle permission modes, and /plan and /a…[m
+ [38;5;187m▲ Unsupported terminal[m
+   [38;5;244mWindows Console Host (conhost) has limited support. Switch to Windows [m
+   [38;5;244mTerminal or Git Bash for the best experience[13;3H[?25h[m]0;C:\WINDOWS\system32\cmd.exe ]0;npm]0;npm exec prisma mcp]0;C:\WINDOWS\system32\cmd.exe 

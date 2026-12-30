@@ -122,6 +122,7 @@ pub(super) const HOOK_REVIEW_PHRASES: &[&str] = &[
 pub(super) const TRUST_PHRASES: &[&str] = &[
     "trust this",
     "trust the contents",
+    "trust the authors",
     "trust files",
     "trust the files",
     "folder trust",
@@ -178,15 +179,30 @@ fn check_prompt(
     if super::quota_screen::has_quota_menu(&plain) {
         return Err(QUOTA_MENU);
     }
-    if has(CONFIRM_PHRASES) || plain.replace("always-approve", "").contains("approve") {
+    let approve_text = if agent == "agy" {
+        plain.replace("always-approve", "").replace("auto-approved", "")
+    } else {
+        plain.replace("always-approve", "")
+    };
+    if has(CONFIRM_PHRASES) || approve_text.contains("approve") {
         return Err(CONFIRM);
     }
 
     // OSC status is not a screen cell. A startup block can outlive the
     // dialog in the byte stream. Only a fresh, complete composer redraw
     // after that status can retire it without an explicit ready event.
-    if let Some((_, data)) = raw.rsplit_once("\x1b]7501;") {
-        let Some((status, rest)) = data.split_once(['\x07', '\x1b']) else {
+    // Skip capability queries (`\x1b]7501;?`) so they neither falsely block
+    // nor mask an earlier real status update.
+    let latest_status = raw.rmatch_indices("\x1b]7501;").find_map(|(pos, marker)| {
+        let data = &raw[pos + marker.len()..];
+        match data.split_once(['\x07', '\x1b']) {
+            Some(("?", _)) => None,
+            Some(pair) => Some(Ok(pair)),
+            None => Some(Err(())),
+        }
+    });
+    if let Some(latest) = latest_status {
+        let Ok((status, rest)) = latest else {
             return Err(UNKNOWN);
         };
         let state = status
@@ -213,9 +229,12 @@ fn check_prompt(
     if raw
         .rsplit_once("\x1b[?2004l")
         .is_some_and(|(_, tail)| !tail.contains("\x1b[?2004h"))
-        || raw
-            .rsplit_once("\x1b[?1049l")
-            .is_some_and(|(_, tail)| !tail.contains("\x1b[?1049h"))
+        // agy leaves alt-screen (`?1049l`) to draw its main idle composer on
+        // the normal buffer while keeping bracketed paste (`?2004h`) enabled.
+        || (agent != "agy"
+            && raw
+                .rsplit_once("\x1b[?1049l")
+                .is_some_and(|(_, tail)| !tail.contains("\x1b[?1049h")))
     {
         return Err(UNKNOWN);
     }
@@ -224,14 +243,25 @@ fn check_prompt(
     }
     if screen.hide_cursor()
         || incomplete_paint(raw)
-        || has(&["esc to interrupt", "esc to cancel"])
-        || plain.replace("? for shortcuts", "").contains('?')
+        || has(&["esc to interrupt", "esc to cancel", "starting session"])
     {
+        return Err(UNKNOWN);
+    }
+    let question_text = if agent == "claude" {
+        plain_without_claude_dim_placeholder(screen, cols)
+    } else {
+        plain.clone()
+    };
+    if question_text.replace("? for shortcuts", "").contains('?') {
         return Err(UNKNOWN);
     }
     let ready = match agent {
         "codex" => codex_prompt(screen, cols, &plain),
         "grok" => grok_prompt(screen, &plain),
+        "agy" => agy_prompt(screen, cols),
+        "claude" => claude_prompt(screen, cols),
+        "devin" => devin_prompt(screen, cols),
+        "copilot" => copilot_prompt(screen, cols),
         _ => false,
     };
     ready.then_some(()).ok_or(UNKNOWN)
@@ -283,6 +313,107 @@ fn grok_prompt(screen: &vt100::Screen, plain: &str) -> bool {
     });
     let (row, col) = screen.cursor_position();
     col == 6 && row.saturating_add(5) == screen.size().0 && BOX.is_match(plain)
+}
+
+fn is_rule_row(screen: &vt100::Screen, row: u16, cols: u16) -> bool {
+    screen
+        .rows(0, cols)
+        .nth(usize::from(row))
+        .is_some_and(|line| {
+            let trimmed = line.trim();
+            trimmed.chars().count() >= 20 && trimmed.chars().all(|ch| ch == '─')
+        })
+}
+
+fn is_muted_placeholder_cell(cell: &vt100::Cell) -> bool {
+    cell.dim() || matches!(cell.fgcolor(), vt100::Color::Idx(8 | 238..=248))
+}
+
+fn empty_composer_between_rules(
+    screen: &vt100::Screen,
+    cols: u16,
+    glyph: &str,
+    allow_placeholder: bool,
+) -> Option<(u16, String)> {
+    let (row, col) = screen.cursor_position();
+    if col != 2 || row == 0 || row.saturating_add(2) >= screen.size().0 {
+        return None;
+    }
+    if !is_rule_row(screen, row - 1, cols) || !is_rule_row(screen, row + 1, cols) {
+        return None;
+    }
+    if screen.cell(row, 0)?.contents() != glyph {
+        return None;
+    }
+    let gap = screen.cell(row, 1)?.contents();
+    if !gap.is_empty() && !gap.chars().all(|ch| ch.is_whitespace() || ch == '\u{a0}') {
+        return None;
+    }
+    for c in 2..cols {
+        let Some(cell) = screen.cell(row, c) else {
+            continue;
+        };
+        let text = cell.contents();
+        if text.is_empty() || text.chars().all(|ch| ch.is_whitespace() || ch == '\u{a0}') {
+            continue;
+        }
+        if !allow_placeholder || !is_muted_placeholder_cell(cell) {
+            return None;
+        }
+    }
+    let footer = screen
+        .rows(0, cols)
+        .nth(usize::from(row + 2))?
+        .trim()
+        .to_ascii_lowercase();
+    Some((row, footer))
+}
+
+// Claude rotates dimmed placeholder prompts that can end with `?`
+// (for example: Try "how do I log an error?"). Ignore `?` only inside
+// the verified dimmed composer row, never anywhere else on screen.
+fn plain_without_claude_dim_placeholder(screen: &vt100::Screen, cols: u16) -> String {
+    let Some((composer_row, _)) = empty_composer_between_rules(screen, cols, "❯", true) else {
+        return screen
+            .contents()
+            .to_ascii_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+    };
+    let rows = screen.size().0;
+    (0..rows)
+        .filter(|&row| row != composer_row)
+        .filter_map(|row| screen.rows(0, cols).nth(usize::from(row)))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn agy_prompt(screen: &vt100::Screen, cols: u16) -> bool {
+    empty_composer_between_rules(screen, cols, ">", true)
+        .is_some_and(|(_, footer)| footer.starts_with("? for shortcuts") && footer.contains(" · "))
+}
+
+fn claude_prompt(screen: &vt100::Screen, cols: u16) -> bool {
+    empty_composer_between_rules(screen, cols, "❯", true).is_some_and(|(_, footer)| {
+        footer.contains("shift+tab to cycle") || footer.contains("for agents")
+    })
+}
+
+fn devin_prompt(screen: &vt100::Screen, cols: u16) -> bool {
+    empty_composer_between_rules(screen, cols, "❭", true)
+        .is_some_and(|(_, footer)| !footer.contains("starting session") && footer.contains(" · "))
+}
+
+fn copilot_prompt(screen: &vt100::Screen, cols: u16) -> bool {
+    empty_composer_between_rules(screen, cols, "❯", false).is_some_and(|(_, footer)| {
+        !footer.contains("loading:")
+            && (footer.contains("open sidebar") || footer.contains("/ commands"))
+    })
 }
 
 #[cfg(test)]
@@ -409,7 +540,8 @@ mod tests {
             }
         }
 
-        // Agents without verified idle-screen captures stay fail-closed.
+        // Agents must never match Codex's idle screen, and agents without
+        // verified idle-screen captures stay fail-closed.
         for agent in [
             "claude",
             "vibe",
@@ -427,5 +559,131 @@ mod tests {
             session.append_output(IDLE.as_bytes());
             assert_eq!(session.first_message_provider(), Err(UNKNOWN), "{agent}");
         }
+    }
+
+    #[test]
+    fn captured_agy_claude_devin_copilot_idle_and_refusal_screens() {
+        let check = |agent: &str, raw: &[u8]| {
+            let text = String::from_utf8_lossy(raw);
+            check_prompt(agent, &text, (80, 24), true)
+        };
+        let append = |base: &[u8], suffix: &[u8]| {
+            let mut combined = base.to_vec();
+            combined.extend_from_slice(suffix);
+            combined
+        };
+
+        let cases: &[(&str, &[u8], &[u8], &[(&str, &[u8], &'static str)])] = &[
+            (
+                "agy",
+                include_bytes!("first_message_samples/agy-idle.ansi"),
+                b"\x1b[13;3H",
+                &[
+                    ("loading", include_bytes!("first_message_samples/agy-loading.ansi"), UNKNOWN),
+                    ("trust-1", include_bytes!("first_message_samples/agy-1.ansi"), TRUST),
+                    ("trust-2", include_bytes!("first_message_samples/agy-2.ansi"), TRUST),
+                    ("tos", include_bytes!("first_message_samples/agy-tos.ansi"), UNKNOWN),
+                    ("theme", include_bytes!("first_message_samples/agy-theme.ansi"), CONFIRM),
+                ],
+            ),
+            (
+                "claude",
+                include_bytes!("first_message_samples/claude-idle.ansi"),
+                b"\x1b[22;3H",
+                &[
+                    ("loading", include_bytes!("first_message_samples/claude-loading.ansi"), UNKNOWN),
+                    ("trust", include_bytes!("first_message_samples/claude-trust.ansi"), TRUST),
+                    ("onboarding", include_bytes!("first_message_samples/claude-onboarding.ansi"), UNKNOWN),
+                ],
+            ),
+            (
+                "devin",
+                include_bytes!("first_message_samples/devin-idle.ansi"),
+                b"\x1b[13;3H",
+                &[
+                    ("loading", include_bytes!("first_message_samples/devin-loading.ansi"), UNKNOWN),
+                    ("trust", include_bytes!("first_message_samples/devin-trust.ansi"), TRUST),
+                ],
+            ),
+            (
+                "copilot",
+                include_bytes!("first_message_samples/copilot-idle.ansi"),
+                b"\x1b[22;3H",
+                &[
+                    ("loading", include_bytes!("first_message_samples/copilot-loading.ansi"), UNKNOWN),
+                    ("trust", include_bytes!("first_message_samples/copilot-trust.ansi"), TRUST),
+                ],
+            ),
+        ];
+
+        for &(agent, idle, cursor_home, live_refusals) in cases {
+            assert_eq!(check(agent, idle), Ok(()), "{agent} real idle");
+            for &(label, raw, expected) in live_refusals {
+                assert_eq!(check(agent, raw), Err(expected), "{agent} live {label}");
+            }
+            // Draft typed with default foreground (cursor moved right or moved back to col 2).
+            let draft_moved = append(idle, b"\x1b[mdraft");
+            assert_eq!(check(agent, &draft_moved), Err(UNKNOWN), "{agent} draft moved");
+            let draft_at_col2 = append(&append(idle, b"\x1b[mdraft"), cursor_home);
+            assert_eq!(check(agent, &draft_at_col2), Err(UNKNOWN), "{agent} draft at col 2");
+            // Working, unknown question, hidden cursor, incomplete paint.
+            assert_eq!(
+                check(agent, &append(&append(idle, b"\x1b[2;1Hesc to interrupt"), cursor_home)),
+                Err(UNKNOWN),
+                "{agent} working"
+            );
+            assert_eq!(
+                check(agent, &append(&append(idle, b"\x1b[2;1HWhich option?"), cursor_home)),
+                Err(UNKNOWN),
+                "{agent} question"
+            );
+            assert_eq!(
+                check(agent, &append(idle, b"\x1b[?25l")),
+                Err(UNKNOWN),
+                "{agent} hidden cursor"
+            );
+            assert_eq!(
+                check(agent, &append(idle, b"\x1b[?2026h")),
+                Err(UNKNOWN),
+                "{agent} incomplete paint"
+            );
+            // Login, quota menu, confirm.
+            assert_eq!(
+                check(agent, &append(&append(idle, b"\x1b[2;1HPlease sign in"), cursor_home)),
+                Err(LOGIN),
+                "{agent} login"
+            );
+            assert_eq!(
+                check(
+                    agent,
+                    &append(
+                        &append(idle, b"\x1b[2;1HRate limit exceeded\r\n> 1. Upgrade to Pro\r\n2. Switch model"),
+                        cursor_home
+                    )
+                ),
+                Err(QUOTA_MENU),
+                "{agent} quota menu"
+            );
+            assert_eq!(
+                check(agent, &append(&append(idle, b"\x1b[2;1HDo you want to proceed?"), cursor_home)),
+                Err(CONFIRM),
+                "{agent} confirm"
+            );
+            // Cross-agent isolation: Codex idle must never pass as another Agent.
+            assert_eq!(check(agent, IDLE.as_bytes()), Err(UNKNOWN), "{agent} vs codex");
+        }
+
+        // Real Claude classic idle screen carries `?` inside dimmed placeholder text.
+        let claude_classic = include_bytes!("first_message_samples/claude-idle-classic.ansi");
+        assert_eq!(check("claude", claude_classic), Ok(()));
+        // A real non-dim `?` typed into Claude's composer must still be rejected.
+        let claude_draft_q = append(&append(claude_classic, b"\x1b[mwhy?"), b"\x1b[11;3H");
+        assert_eq!(check("claude", &claude_draft_q), Err(UNKNOWN));
+        // Real approval prompts in agy outside `auto-approved` must still be rejected.
+        let agy_approve = append(
+            include_bytes!("first_message_samples/agy-idle.ansi"),
+            b"\x1b[2;1HApprove deployment\x1b[13;3H",
+        );
+        assert_eq!(check("agy", &agy_approve), Err(CONFIRM));
     }
 }

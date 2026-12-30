@@ -1,0 +1,5 @@
+[?9001h[?1004h[?2004h[?25l[2J[m[H]0;C:\WINDOWS\system32\cmd.exe[?25h[?2026h[?2026l[?25l
+ [38;5;187m[1m✱[m Do you trust the authors of this directory?
+   [38;5;244mFor security, devin.exe should not be run in directories with untrusted [m
+   [38;5;244mcontent.[m[6;1H [38;5;187mC:\work\project[m[8;1H [38;5;248m┃[39m[48;5;234m [38;5;255m1 [1mYes, trust[39m[22m[K[m
+   [38;5;244m2 [mNo, exit[11;1H [38;5;244m↑↓ select · ↵ confirm · esc cancel
