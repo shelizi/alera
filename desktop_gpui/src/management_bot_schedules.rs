@@ -10,6 +10,8 @@ pub const SCHEDULE_TIME: &str = "Enter the time as HH:MM, for example 09:00.";
 pub const SCHEDULE_DATE: &str = "Enter the date as YYYY-MM-DD.";
 pub const SCHEDULE_FUTURE: &str = "Choose a time in the future.";
 pub const SCHEDULE_CRON: &str = "Enter a cron expression with five fields.";
+pub const SCHEDULE_COUNTDOWN: &str = "Enter a countdown between 1 second and 30 days.";
+const MAX_COUNTDOWN_SECONDS: u64 = 30 * 24 * 3600;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -25,6 +27,8 @@ pub struct BotSchedule {
     pub last_run_at: Option<String>,
     pub last_result: Option<String>,
     pub last_error: Option<String>,
+    pub deliver_to_group_chat: bool,
+    pub countdown_seconds: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,16 +39,18 @@ pub enum Frequency {
     Weekdays,
     Weekly,
     Once,
+    Countdown,
     Custom,
 }
 
 impl Frequency {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Hourly,
         Self::Daily,
         Self::Weekdays,
         Self::Weekly,
         Self::Once,
+        Self::Countdown,
         Self::Custom,
     ];
 
@@ -55,6 +61,7 @@ impl Frequency {
             Self::Weekdays => "Weekdays",
             Self::Weekly => "Every Week",
             Self::Once => "Once",
+            Self::Countdown => "Countdown",
             Self::Custom => "Custom Cron",
         }
     }
@@ -78,6 +85,8 @@ pub struct ScheduleForm {
     pub day: usize,
     pub date: String,
     pub cron: String,
+    pub countdown: String,
+    pub countdown_unit: u64,
 }
 
 impl ScheduleForm {
@@ -90,7 +99,24 @@ impl ScheduleForm {
                 .format("%Y-%m-%d")
                 .to_string(),
             cron: "0 9 * * *".into(),
+            countdown: "15".into(),
+            countdown_unit: 60,
         }
+    }
+
+    pub fn countdown_seconds(&self) -> Result<u64, &'static str> {
+        let amount = self
+            .countdown
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(SCHEDULE_COUNTDOWN)?;
+        let total = amount
+            .checked_mul(self.countdown_unit)
+            .filter(|seconds| (1..=MAX_COUNTDOWN_SECONDS).contains(seconds))
+            .ok_or(SCHEDULE_COUNTDOWN)?;
+        Ok(total)
     }
 
     /// A schedule this form cannot express is shown as its cron expression.
@@ -156,6 +182,11 @@ impl ScheduleForm {
                 }
                 self.cron.trim().to_owned()
             }
+            Frequency::Countdown => {
+                let seconds = self.countdown_seconds()?;
+                let at = now + chrono::Duration::seconds(seconds as i64);
+                return Ok(json!({"oneTime":{"at":at.to_rfc3339(),"timezone":zone}}));
+            }
             Frequency::Once => {
                 let date = chrono::NaiveDate::parse_from_str(self.date.trim(), "%Y-%m-%d")
                     .map_err(|_| SCHEDULE_DATE)?;
@@ -186,8 +217,26 @@ impl ScheduleForm {
                 format!("{label} · {} {}", text(DAYS[self.day % 7]), self.time)
             }
             Frequency::Once => format!("{label} · {} {}", self.date, self.time),
+            Frequency::Countdown => {
+                let unit = match self.countdown_unit {
+                    3600 => "Hours",
+                    60 => "Minutes",
+                    _ => "Seconds",
+                };
+                format!("{label} · {} {}", self.countdown.trim(), text(unit))
+            }
             Frequency::Custom => format!("{label} · {}", self.cron),
         }
+    }
+}
+
+pub fn format_countdown(seconds: u64, text: impl Fn(&str) -> String) -> String {
+    if seconds.is_multiple_of(3600) {
+        format!("{} {}", seconds / 3600, text("Hours"))
+    } else if seconds.is_multiple_of(60) {
+        format!("{} {}", seconds / 60, text("Minutes"))
+    } else {
+        format!("{seconds} {}", text("Seconds"))
     }
 }
 
@@ -233,10 +282,19 @@ impl BotSchedule {
         if prompt.is_empty() || prompt.encode_utf16().count() > MAX_TASK {
             return Err(SCHEDULE_TASK);
         }
-        Ok(
-            json!({"id":self.id,"botId":self.bot_id,"name":name,"prompt":prompt,
-            "schedule":self.schedule,"enabled":self.enabled}),
-        )
+        let mut request = json!({
+            "id": self.id,
+            "botId": self.bot_id,
+            "name": name,
+            "prompt": prompt,
+            "schedule": self.schedule,
+            "enabled": self.enabled,
+            "deliverToGroupChat": self.deliver_to_group_chat,
+        });
+        if let Some(seconds) = self.countdown_seconds {
+            request["countdownSeconds"] = json!(seconds);
+        }
+        Ok(request)
     }
 }
 
@@ -295,7 +353,15 @@ mod tests {
         };
         let request = item.save_request().unwrap();
         assert_eq!(request["name"], "Morning");
-        assert_eq!(request.as_object().unwrap().len(), 6);
+        assert_eq!(request.as_object().unwrap().len(), 7);
+        assert_eq!(request["deliverToGroupChat"], false);
+        form.frequency = Frequency::Countdown;
+        form.countdown = "0".into();
+        assert_eq!(form.build("", now().to_utc()), Err(SCHEDULE_COUNTDOWN));
+        form.countdown = "10".into();
+        form.countdown_unit = 60;
+        let countdown = form.build("UTC", now().to_utc()).unwrap();
+        assert!(countdown["oneTime"]["at"].is_string());
         item.prompt.push('x');
         assert_eq!(item.save_request(), Err(SCHEDULE_TASK));
     }

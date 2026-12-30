@@ -27,11 +27,35 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
         ),
         "saveBotSchedule" => (
-            &["id", "botId", "name", "prompt", "schedule", "enabled"],
+            &[
+                "id",
+                "botId",
+                "name",
+                "prompt",
+                "schedule",
+                "enabled",
+                "deliverToGroupChat",
+                "countdownSeconds",
+            ],
             false,
             false,
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
+        "leadTodos" => (&["botId"], false, false),
+        "saveLeadTodo" => (
+            &[
+                "botId",
+                "id",
+                "content",
+                "status",
+                "order",
+                "assignmentId",
+                "waitForAssignmentId",
+            ],
+            false,
+            false,
+        ),
+        "deleteLeadTodo" => (&["botId", "id"], false, false),
         "rooms" => (&["have"], false, false),
         "roomNotices" => (&["after", "only"], false, false),
         "roomBoard" => (&["projectId"], false, false),
@@ -245,12 +269,12 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
+        | "bots" | "leadTodos" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
-        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
+        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "saveLeadTodo" | "deleteLeadTodo" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "answerRoomQuestion" | "dismissRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
         | "followRoomAgent" | "unfollowRoomAgent" | "askLeadToCheck"

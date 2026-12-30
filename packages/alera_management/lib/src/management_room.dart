@@ -3,6 +3,7 @@ import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_lead_todo.dart';
 import 'management_review.dart';
 import 'management_room_agent.dart';
 import 'management_room_updates.dart';
@@ -909,6 +910,7 @@ class ManagementRoomState {
     this.pins = const [],
     this.questions = const [],
     this.waiting = const [],
+    this.todos = const [],
     this.settingsNews,
     this.leadMissing,
     this.source = const {},
@@ -986,6 +988,10 @@ class ManagementRoomState {
             chatId: chat,
             title: item['title'] as String? ?? '',
           ),
+    ],
+    todos: [
+      for (final item in managementItems(json['todos'] ?? const []))
+        ?ManagementLeadTodo.fromJson(item),
     ],
     live: [
       for (final item in managementItems(json['live'] ?? const []))
@@ -1066,6 +1072,7 @@ class ManagementRoomState {
   /// Empty for an older Host.
   final List<ManagementRoomMessage> questions;
   final List<ManagementRoomWaitingBot> waiting;
+  final List<ManagementLeadTodo> todos;
 
   /// Without messages.
   final ManagementRoomPage people;

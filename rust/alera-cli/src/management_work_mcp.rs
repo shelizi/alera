@@ -9,6 +9,8 @@ pub(crate) const CHANGES: &str = "alera.get_assignment_changes";
 pub(crate) const CLOSE: &str = "alera.close_agent";
 pub(crate) const HEALTH: &str = "alera.get_health";
 pub(crate) const MODELS: &str = "alera.list_agent_models";
+pub(crate) const GET_MODEL: &str = "alera.get_agent_model";
+pub(crate) const SET_MODEL: &str = "alera.set_agent_model";
 const LIST_BOTS: &str = "alera.list_bots";
 const ASSIGN_BOT: &str = "alera.assign_bot";
 const RENAME: &str = "alera.rename_work";
@@ -75,6 +77,14 @@ pub(crate) enum WorkRequest {
         profile_id: String,
         query: Option<String>,
     },
+    GetAgentModel {
+        assignment_id: String,
+    },
+    SetAgentModel {
+        assignment_id: String,
+        model: Option<String>,
+        effort: Option<String>,
+    },
     Health,
     SearchRoom(RoomLookup),
     ReadRoomMessage {
@@ -86,11 +96,12 @@ pub(crate) enum WorkRequest {
     },
     ListBots,
     AssignBot(WorkForBot),
+    Lead(crate::management_lead_tools_mcp::LeadToolRequest),
 }
 
 /// These read files, so they are answered away from the server actor.
 pub(crate) fn is_lookup(name: &str) -> bool {
-    matches!(name, CHECK | CHANGES | CLOSE | HEALTH | MODELS)
+    matches!(name, CHECK | CHANGES | CLOSE | HEALTH | MODELS | GET_MODEL)
 }
 
 pub(crate) fn catalog() -> Vec<Value> {
@@ -101,7 +112,7 @@ pub(crate) fn catalog() -> Vec<Value> {
             "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},
             "annotations":{"readOnlyHint":read_only,"destructiveHint":false}})
     };
-    vec![
+    let mut tools = vec![
         tool("alera.list_sent_messages","List messages sent with alera.message_worker (queued first, then newest). Long text is previewed unless includeText=true. deliveryStatus: queued, sending, delivered, answered, failed, cancelled or uncertain. Uncertain may have arrived; delivered is not done.",
             json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},"includeText":{"type":"boolean","default":false}}),&[],true),
         tool("alera.cancel_sent_message","Take back a message of alera.message_worker that is still queued. One that left already stays, and the answer says so.",
@@ -120,6 +131,10 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"workspaceId":name(),"tabId":name(),"handle":name()}),&["workspaceId","tabId","handle"],false),
         tool(MODELS,"List the models and thinking levels one Agent of alera.list_agent_profiles can be started with, for model and effort of alera.propose_worker. Look here before you name a model, because the lists change. query keeps the models whose id or name contains it. The first look asks the program of the Agent and can take some seconds.",
             json!({"profileId":name(),"query":name()}),&["profileId"],true),
+        tool(GET_MODEL,"Read the current model, thinking level, available options, and live switch support of one assignment of this Bot (worker, followed Agent, or assigned Bot).",
+            json!({"assignmentId":id()}),&["assignmentId"],true),
+        tool(SET_MODEL,"Switch the model and/or thinking level for one assignment of this Bot only, without changing user defaults or profiles. Waits until the current turn finishes when busy. Unsupported agents and invalid models are refused.",
+            json!({"assignmentId":id(),"model":name(),"effort":{"type":"string","minLength":1,"maxLength":64}}),&["assignmentId"],false),
         tool(HEALTH,"Show how Alera itself is: versions, uptime, relay, connected apps and phones, Terminals and Agents, and recent warnings and errors of the Host without private data.",
             json!({}),&[],true),
         tool(RENAME,"Change what a work of this Bot is called, in the tab of its Agent and in the group chat, without a message to the Agent. Use it when the title no longer says what the Agent works on right now. A name the user gave to the tab stays, and the answer says so.",
@@ -130,7 +145,9 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"botId":id(),"title":{"type":"string","maxLength":80},"projectId":name(),"workspaceId":name(),"text":{"type":"string","minLength":1,"maxLength":4096}}),&["botId","text"],false),
         room::definition(),
         room::reading(),
-    ]
+    ];
+    tools.extend(crate::management_lead_tools_mcp::catalog());
+    tools
 }
 
 pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
@@ -144,12 +161,14 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
         MODELS => &["profileId", "query"],
+        GET_MODEL => &["assignmentId"],
+        SET_MODEL => &["assignmentId", "model", "effort"],
         RENAME => &["assignmentId", "title"],
         LIST_BOTS => &[],
         ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
         room::SEARCH => room::NAMES,
         room::READ => &["message"],
-        _ => return None,
+        _ => return crate::management_lead_tools_mcp::argument_names(name),
     })
 }
 
@@ -242,6 +261,32 @@ impl WorkRequest {
                 assignment_id: assignment_id()?,
                 target_branch: args.get("targetBranch").map(|_| exact("targetBranch")).transpose()?,
             },
+            GET_MODEL => Self::GetAgentModel {
+                assignment_id: assignment_id()?,
+            },
+            SET_MODEL => {
+                let model = args.get("model").map(|_| exact("model")).transpose()?;
+                let effort = args
+                    .get("effort")
+                    .map(|_| {
+                        exact("effort").and_then(|value| {
+                            if value.len() <= 64 {
+                                Ok(value)
+                            } else {
+                                Err("Effort level is too long")
+                            }
+                        })
+                    })
+                    .transpose()?;
+                if model.is_none() && effort.is_none() {
+                    return Err("Provide model or effort");
+                }
+                Self::SetAgentModel {
+                    assignment_id: assignment_id()?,
+                    model,
+                    effort,
+                }
+            }
             CHANGES => Self::Changes {
                 assignment_id: assignment_id()?,
             },
@@ -294,7 +339,7 @@ impl WorkRequest {
                         )?,
                 })
             }
-            _ => return Err("Unknown management tool"),
+            _ => Self::Lead(crate::management_lead_tools_mcp::LeadToolRequest::parse(name, args)?),
         })
     }
 }
@@ -321,6 +366,12 @@ mod tests {
         assert!(ok(MODELS, json!({"profileId":"p","query":"gpt"})));
         assert!(!ok(MODELS, json!({"query":"gpt"})));
         assert!(!ok(MODELS, json!({"profileId":"p","query":""})));
+        assert!(ok(GET_MODEL, json!({"assignmentId":ID})));
+        assert!(!ok(GET_MODEL, json!({"assignmentId":"bad"})));
+        assert!(ok(SET_MODEL, json!({"assignmentId":ID,"model":"sonnet"})));
+        assert!(ok(SET_MODEL, json!({"assignmentId":ID,"effort":"high"})));
+        assert!(!ok(SET_MODEL, json!({"assignmentId":ID})));
+        assert!(!ok(SET_MODEL, json!({"assignmentId":ID,"model":" "})));
         assert!(ok(CHANGES, json!({"assignmentId":ID})));
         assert!(!ok(room::SEARCH, json!({})));
         assert!(!ok(room::SEARCH, json!({"limit":5})));
@@ -401,6 +452,8 @@ mod tests {
             CHANGES,
             CLOSE,
             MODELS,
+            GET_MODEL,
+            SET_MODEL,
             HEALTH,
             RENAME,
             LIST_BOTS,
@@ -424,6 +477,12 @@ mod tests {
             "alera.get_agent_message_status",
             "alera.update_setting",
             "alera.open_settings",
+            "alera.list_schedules",
+            "alera.set_schedule",
+            "alera.delete_schedule",
+            "alera.list_todos",
+            "alera.upsert_todo",
+            "alera.delete_todo",
         ];
         for tool in crate::management_mcp::catalog()["tools"]
             .as_array()

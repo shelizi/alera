@@ -60,12 +60,41 @@ class _ManagementBotScheduleEditorState
     minute: _timing?.at?.minute ?? _timing?.minute ?? 0,
   );
   late var _date = _timing?.at ?? DateTime.now().add(const Duration(days: 1));
+  late final _countdownAmount = TextEditingController(
+    text: _initialCountdownAmount(widget.original?.countdownSeconds),
+  );
+  late var _countdownUnit = _initialCountdownUnit(
+    widget.original?.countdownSeconds,
+  );
+  late var _deliverToGroupChat = widget.original?.deliverToGroupChat ?? false;
+  bool _deliverTouched = false;
+
+  static int _initialCountdownUnit(int? seconds) {
+    if (seconds == null || seconds <= 0) return 60;
+    if (seconds % 3600 == 0) return 3600;
+    if (seconds % 60 == 0) return 60;
+    return 1;
+  }
+
+  static String _initialCountdownAmount(int? seconds) {
+    if (seconds == null || seconds <= 0) return '15';
+    final unit = _initialCountdownUnit(seconds);
+    return '${seconds ~/ unit}';
+  }
+
+  int? get _countdownTotalSeconds {
+    final amount = int.tryParse(_countdownAmount.text.trim());
+    if (amount == null || amount <= 0) return null;
+    final total = amount * _countdownUnit;
+    return total >= 1 && total <= 30 * 24 * 3600 ? total : null;
+  }
 
   @override
   void dispose() {
     _name.dispose();
     _prompt.dispose();
     _cron.dispose();
+    _countdownAmount.dispose();
     super.dispose();
   }
 
@@ -74,37 +103,50 @@ class _ManagementBotScheduleEditorState
       _name.text.trim().isNotEmpty &&
       _prompt.text.trim().isNotEmpty &&
       (_frequency != ManagementBotFrequency.custom ||
-          _cron.text.trim().isNotEmpty);
+          _cron.text.trim().isNotEmpty) &&
+      (_frequency != ManagementBotFrequency.countdown ||
+          _countdownTotalSeconds != null);
 
-  void _submit() => widget.onSave(
-    ManagementBotSchedule(
-      id: _id,
-      botId: widget.botId,
-      name: _name.text.trim(),
-      prompt: _prompt.text.trim(),
-      timing: ManagementBotTiming(
-        frequency: _frequency,
-        hour: _time.hour,
-        minute: _time.minute,
-        weekday: _weekday,
-        at: DateTime(
-          _date.year,
-          _date.month,
-          _date.day,
-          _time.hour,
-          _time.minute,
+  void _submit() {
+    final countdownSeconds = _frequency == ManagementBotFrequency.countdown
+        ? _countdownTotalSeconds
+        : null;
+    final targetAt = _frequency == ManagementBotFrequency.countdown
+        ? DateTime.now().add(Duration(seconds: countdownSeconds!))
+        : DateTime(
+            _date.year,
+            _date.month,
+            _date.day,
+            _time.hour,
+            _time.minute,
+          );
+    widget.onSave(
+      ManagementBotSchedule(
+        id: _id,
+        botId: widget.botId,
+        name: _name.text.trim(),
+        prompt: _prompt.text.trim(),
+        timing: ManagementBotTiming(
+          frequency: _frequency,
+          hour: _time.hour,
+          minute: _time.minute,
+          weekday: _weekday,
+          at: targetAt,
+          cron: _cron.text,
+          timezone: _timing?.timezone ?? '',
+          limits: _timing?.limits ?? const {},
         ),
-        cron: _cron.text,
-        timezone: _timing?.timezone ?? '',
-        limits: _timing?.limits ?? const {},
+        // Editing a finished one-time or countdown schedule re-arms it.
+        enabled:
+            widget.original == null ||
+            widget.original!.enabled ||
+            _frequency == ManagementBotFrequency.once ||
+            _frequency == ManagementBotFrequency.countdown,
+        deliverToGroupChat: _deliverToGroupChat,
+        countdownSeconds: countdownSeconds,
       ),
-      // Editing a finished one-time schedule is meant to run it again.
-      enabled:
-          widget.original == null ||
-          widget.original!.enabled ||
-          _frequency == ManagementBotFrequency.once,
-    ),
-  );
+    );
+  }
 
   Future<void> _pickTime() async {
     final picked = await showTimePicker(context: context, initialTime: _time);
@@ -168,12 +210,19 @@ class _ManagementBotScheduleEditorState
                     ManagementBotFrequency.weekdays => 'Weekdays',
                     ManagementBotFrequency.weekly => 'Every Week',
                     ManagementBotFrequency.once => 'Once',
+                    ManagementBotFrequency.countdown => 'Countdown',
                     ManagementBotFrequency.custom => 'Custom',
                   }),
                 ),
             ],
-            onChanged: (value) =>
-                setState(() => _frequency = value ?? _frequency),
+            onChanged: (value) => setState(() {
+              _frequency = value ?? _frequency;
+              if (widget.original == null &&
+                  !_deliverTouched &&
+                  _frequency == ManagementBotFrequency.countdown) {
+                _deliverToGroupChat = true;
+              }
+            }),
           ),
           if (_frequency == ManagementBotFrequency.weekly)
             DropdownButtonFormField<int>(
@@ -190,7 +239,55 @@ class _ManagementBotScheduleEditorState
               onChanged: (value) =>
                   setState(() => _weekday = value ?? _weekday),
             ),
-          if (_frequency == ManagementBotFrequency.hourly)
+          if (_frequency == ManagementBotFrequency.countdown)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('management-bot-schedule-countdown'),
+                    controller: _countdownAmount,
+                    keyboardType: TextInputType.number,
+                    decoration: _decoration('Duration').copyWith(
+                      errorText: _countdownTotalSeconds == null
+                          ? managementText(
+                              context,
+                              'Enter a countdown between 1 second and 30 days.',
+                            )
+                          : null,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: _gap),
+                SizedBox(
+                  width: 128,
+                  child: DropdownButtonFormField<int>(
+                    key: const Key('management-bot-schedule-countdown-unit'),
+                    initialValue: _countdownUnit,
+                    isExpanded: true,
+                    items: const [
+                      DropdownMenuItem(
+                        value: 1,
+                        child: ManagementText('Seconds'),
+                      ),
+                      DropdownMenuItem(
+                        value: 60,
+                        child: ManagementText('Minutes'),
+                      ),
+                      DropdownMenuItem(
+                        value: 3600,
+                        child: ManagementText('Hours'),
+                      ),
+                    ],
+                    onChanged: (value) => setState(
+                      () => _countdownUnit = value ?? _countdownUnit,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else if (_frequency == ManagementBotFrequency.hourly)
             DropdownButtonFormField<int>(
               initialValue: _time.minute,
               isExpanded: true,
@@ -238,7 +335,8 @@ class _ManagementBotScheduleEditorState
                 ),
               ],
             ),
-          if (_frequency != ManagementBotFrequency.once)
+          if (_frequency != ManagementBotFrequency.once &&
+              _frequency != ManagementBotFrequency.countdown)
             zone.isEmpty
                 ? ManagementText(
                     'Uses the time zone of the computer that runs Alera.',
@@ -249,6 +347,21 @@ class _ManagementBotScheduleEditorState
                     values: {'zone': zone},
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
+          SwitchListTile(
+            key: const Key('management-bot-schedule-group-chat'),
+            contentPadding: EdgeInsets.zero,
+            title: const ManagementText('Send to Group Chat'),
+            subtitle: const ManagementText(
+              'Timer reminders arrive in the group chat when the lead is free. Simultaneous ones are combined.',
+            ),
+            value: _deliverToGroupChat,
+            onChanged: widget.busy
+                ? null
+                : (value) => setState(() {
+                    _deliverTouched = true;
+                    _deliverToGroupChat = value;
+                  }),
+          ),
           OverflowBar(
             alignment: MainAxisAlignment.end,
             spacing: _gap,

@@ -145,6 +145,7 @@ impl NativeManagementPanel {
                     })
             }))
             .children(self.room_working(cx))
+            .children(self.room_todo_tray(cx))
             .children(self.room_composer(cx))
             .into_any_element()
     }

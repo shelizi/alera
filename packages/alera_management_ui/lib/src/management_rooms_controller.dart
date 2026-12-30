@@ -1486,6 +1486,27 @@ class ManagementRoomsController extends ChangeNotifier {
     return managementChangeDetail(file, diff.patch, diff.truncated);
   }
 
+  /// Ordered todos owned by the lead Bot, separate from `live.plan`.
+  List<ManagementLeadTodo> get todos => _state?.todos ?? const [];
+
+  Future<bool> moveTodo(String id, int order) => _act(() async {
+    await client.saveLeadTodo(id: id, order: order);
+    refresh();
+  }, 'Could not update the todo list. Try again.');
+
+  Future<bool> toggleTodoStatus(ManagementLeadTodo todo) => _act(() async {
+    final next = todo.status == ManagementLeadTodoStatus.completed
+        ? ManagementLeadTodoStatus.pending
+        : ManagementLeadTodoStatus.completed;
+    await client.saveLeadTodo(id: todo.id, status: next);
+    refresh();
+  }, 'Could not update the todo list. Try again.');
+
+  Future<bool> deleteTodo(String id) => _act(() async {
+    await client.deleteLeadTodo(id);
+    refresh();
+  }, 'Could not update the todo list. Try again.');
+
   /// Ends what the Agent of a Bot is doing for the group chat.
   Future<bool> stopAnswer(String bot) async {
     var stopped = true;

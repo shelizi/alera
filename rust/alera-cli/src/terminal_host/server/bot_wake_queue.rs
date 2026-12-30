@@ -1,6 +1,7 @@
 //! Tells a Bot when its workers report. Notices about one chat are collected
 //! for a moment and sent as one message once that chat is free.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
+use super::bot_reminder_message::{compose_reminders, merge_reminders};
 use super::bot_unaccepted_work::also_unaccepted;
 use super::bot_wake_message::{compose, Update};
 use super::management_bot_requests::can_continue;
@@ -8,7 +9,8 @@ use super::{ServerActor, ServerCommand};
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
-    BotWake, BotWakeCause, ManagementBot, ManagementBots, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
+    BotReminder, BotReminderKind, BotScheduleResult, BotWake, BotWakeCause, ManagementBot,
+    ManagementBots, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, Local, Utc};
@@ -100,6 +102,7 @@ impl ServerActor {
         let silent = self.notice_stalled_workers(now).await;
         let held = self.report_held_workers(now).await;
         let open = self.remind_of_unaccepted_work(now).await;
+        self.queue_ready_todo_reminders(now).await;
         let hooks = self.restore_missing_hooks(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
@@ -126,11 +129,33 @@ impl ServerActor {
     }
 
     async fn send_bot_wakes(&mut self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
-        let mut chats: Vec<(String, Vec<BotWake>)> = Vec::new();
+        struct PendingChat {
+            chat_id: String,
+            bot_id: String,
+            wakes: Vec<BotWake>,
+            reminders: Vec<BotReminder>,
+        }
+        let mut chats: Vec<PendingChat> = Vec::new();
         for wake in self.runtime_store.queued_bot_wakes().await? {
-            match chats.iter_mut().find(|(chat, _)| *chat == wake.chat_id) {
-                Some((_, wakes)) => wakes.push(wake),
-                None => chats.push((wake.chat_id.clone(), vec![wake])),
+            match chats.iter_mut().find(|entry| entry.chat_id == wake.chat_id) {
+                Some(entry) => entry.wakes.push(wake),
+                None => chats.push(PendingChat {
+                    chat_id: wake.chat_id.clone(),
+                    bot_id: wake.bot_id.clone(),
+                    wakes: vec![wake],
+                    reminders: Vec::new(),
+                }),
+            }
+        }
+        for reminder in self.runtime_store.queued_bot_reminders().await? {
+            match chats.iter_mut().find(|entry| entry.chat_id == reminder.chat_id) {
+                Some(entry) => entry.reminders.push(reminder),
+                None => chats.push(PendingChat {
+                    chat_id: reminder.chat_id.clone(),
+                    bot_id: reminder.bot_id.clone(),
+                    wakes: Vec::new(),
+                    reminders: vec![reminder],
+                }),
             }
         }
         let all = self
@@ -141,14 +166,24 @@ impl ServerActor {
         let mut next = None;
         let mut wanted = Vec::new();
         self.bot_wakes.sendable = false;
-        for (source, wakes) in chats {
-            let due = wakes[0].created_at + COLLECT_FOR;
+        for entry in chats {
+            let source = entry.chat_id;
+            let bot_id = entry.bot_id;
+            let wakes = entry.wakes;
+            let reminders = entry.reminders;
+            let earliest = wakes
+                .iter()
+                .map(|wake| wake.created_at)
+                .chain(reminders.iter().map(|reminder| reminder.created_at))
+                .min()
+                .unwrap_or(now);
+            let due = earliest + COLLECT_FOR;
             if due > now {
                 self.bot_wakes.sendable = true;
                 sooner(&mut next, due);
                 continue;
             }
-            let Some(bot) = all.bot(&wakes[0].bot_id).cloned() else {
+            let Some(bot) = all.bot(&bot_id).cloned() else {
                 continue;
             };
             if self.rooms.rotation.held.as_ref() == Some(&bot.id) {
@@ -157,18 +192,22 @@ impl ServerActor {
             let state = self.runtime_store.bot_dispatch_state(&bot.id).await?;
             if state.paused_reason.is_some() {
                 // Resuming the Bot looks again.
-                self.block(&wakes, paused(state.paused_reason.as_deref()))
+                self.block_chat(&source, &bot.id, &wakes, &reminders, paused(state.paused_reason.as_deref()))
                     .await?;
                 continue;
             }
             let used = self
                 .runtime_store
-                .bot_wake_batches_since(&bot.id, today(now))
+                .bot_wake_and_reminder_batches_since(&bot.id, today(now))
                 .await?;
-            // What the user asks for is no automatic turn.
-            let asked = wakes.iter().any(|wake| wake.cause == BotWakeCause::CheckRequested);
+            // User-requested checks and explicit timers are never blocked by the automatic wake limit.
+            let asked = wakes.iter().any(|wake| wake.cause == BotWakeCause::CheckRequested)
+                || reminders
+                    .iter()
+                    .any(|reminder| reminder.kind == BotReminderKind::Schedule);
             if used >= limit && !asked {
-                self.block(&wakes, LIMIT_REASON).await?;
+                self.block_chat(&source, &bot.id, &wakes, &reminders, LIMIT_REASON)
+                    .await?;
                 self.tell_wake_limit(&bot, now).await;
                 // They go out tomorrow, also when no app is open.
                 self.bot_wakes.sendable = true;
@@ -176,8 +215,14 @@ impl ServerActor {
                 continue;
             }
             let Some(target) = self.wake_target(&all, &bot, &source).await? else {
-                self.block(&wakes, "This Bot has no chat that can continue.")
-                    .await?;
+                self.block_chat(
+                    &source,
+                    &bot.id,
+                    &wakes,
+                    &reminders,
+                    "This Bot has no chat that can continue.",
+                )
+                .await?;
                 sooner(&mut next, now + RETRY_AFTER);
                 continue;
             };
@@ -197,7 +242,10 @@ impl ServerActor {
             wanted.push(target.clone());
             let bot_id = bot.id.clone();
             let chat = target.clone();
-            if let Some(at) = self.wake_chat(&bot, target, wakes, now).await? {
+            if let Some(at) = self
+                .wake_chat(&all, &bot, target, wakes, reminders, now)
+                .await?
+            {
                 self.bot_wakes.sendable |= !self.bot_wakes.retry.contains_key(&chat);
                 sooner(&mut next, at);
             } else {
@@ -213,18 +261,33 @@ impl ServerActor {
         Ok(next)
     }
 
-    async fn block(&self, wakes: &[BotWake], reason: &str) -> Result<()> {
+    async fn block_chat(
+        &self,
+        chat_id: &str,
+        bot_id: &str,
+        wakes: &[BotWake],
+        reminders: &[BotReminder],
+        reason: &str,
+    ) -> Result<()> {
+        let mut changed = false;
         if wakes
             .iter()
             .any(|wake| wake.blocked_reason.as_deref() != Some(reason))
         {
+            self.runtime_store.block_bot_wakes(chat_id, reason).await?;
+            changed = true;
+        }
+        if reminders
+            .iter()
+            .any(|reminder| reminder.blocked_reason.as_deref() != Some(reason))
+        {
             self.runtime_store
-                .block_bot_wakes(&wakes[0].chat_id, reason)
+                .block_bot_reminders(chat_id, reason)
                 .await?;
-            self.broadcast_authenticated_local(event(
-                "botWorkChanged",
-                json!({"botId":wakes[0].bot_id}),
-            ));
+            changed = true;
+        }
+        if changed {
+            self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":bot_id})));
         }
         Ok(())
     }
@@ -256,9 +319,11 @@ impl ServerActor {
     /// One step towards telling the Bot. Returns when to go on.
     async fn wake_chat(
         &mut self,
+        all: &ManagementBots,
         bot: &ManagementBot,
         chat: String,
         wakes: Vec<BotWake>,
+        reminders: Vec<BotReminder>,
         now: DateTime<Utc>,
     ) -> Result<Option<DateTime<Utc>>> {
         let watch = Some(now + WATCH_EVERY);
@@ -314,15 +379,46 @@ impl ServerActor {
             });
             current.push(wake.id.clone());
         }
-        if updates.is_empty() {
+        let mut current_reminders = Vec::new();
+        for reminder in reminders {
+            let keep = match reminder.kind {
+                BotReminderKind::Schedule => all
+                    .schedules
+                    .iter()
+                    .any(|item| item.id == reminder.ref_id && item.bot_id == bot.id),
+                BotReminderKind::Todo => self
+                    .is_todo_reminder_current(&reminder.ref_id, &bot.id, &reminder.dedupe_key)
+                    .await
+                    .unwrap_or(false),
+            };
+            if keep {
+                current_reminders.push(reminder);
+            } else {
+                self.runtime_store
+                    .consume_bot_reminder(&reminder.id)
+                    .await?;
+            }
+        }
+        if updates.is_empty() && current_reminders.is_empty() {
             return Ok(None);
         }
+        let source_chat = wakes
+            .first()
+            .map(|wake| wake.chat_id.clone())
+            .or_else(|| current_reminders.first().map(|reminder| reminder.chat_id.clone()))
+            .unwrap_or_else(|| chat.clone());
+        let first_created = wakes
+            .iter()
+            .map(|wake| wake.created_at)
+            .chain(current_reminders.iter().map(|reminder| reminder.created_at))
+            .min()
+            .unwrap_or(now);
         let mut opening = match self.bot_wakes.opening.remove(&chat) {
             Some(opening) => opening,
             None => {
                 if !self.management_agent.named_is_active(&chat) {
                     if let Err(error) = self.instruct(bot, &chat).await {
-                        self.block(&wakes, &error.to_string()).await?;
+                        self.block_chat(&source_chat, &bot.id, &wakes, &current_reminders, &error.to_string()).await?;
                         self.bot_wakes.retry.insert(chat, now + RETRY_AFTER);
                         return Ok(Some(now + RETRY_AFTER));
                     }
@@ -342,31 +438,61 @@ impl ServerActor {
                 if live.as_ref().is_some_and(waits_for_user) {
                     opening.free_since = None;
                 } else if now - *opening.free_since.get_or_insert(now) >= SETTLE_FOR {
-                    let mut open = self.runtime_store.unaccepted_bot_work(Some(&bot.id)).await?;
-                    open.retain(|item| !updates.iter().any(|told| told.assignment.id == item.id));
-                    let ids: Vec<&str> = open.iter().map(|item| &*item.id).collect();
-                    let messages = self.runtime_store.room_messages_of_work(&ids).await?;
-                    let also = also_unaccepted(&open, &messages, now);
-                    let (text, used) = compose(&updates, &also);
+                    let (text, used_wakes) = if updates.is_empty() {
+                        (compose_reminders(&current_reminders), 0)
+                    } else {
+                        let mut open = self.runtime_store.unaccepted_bot_work(Some(&bot.id)).await?;
+                        open.retain(|item| !updates.iter().any(|told| told.assignment.id == item.id));
+                        let ids: Vec<&str> = open.iter().map(|item| &*item.id).collect();
+                        let messages = self.runtime_store.room_messages_of_work(&ids).await?;
+                        let also = also_unaccepted(&open, &messages, now);
+                        let (wake_text, used) = compose(&updates, &also);
+                        (merge_reminders(wake_text, &current_reminders), used)
+                    };
+                    let reminder_ids: Vec<String> =
+                        current_reminders.iter().map(|item| item.id.clone()).collect();
                     let batch = uuid::Uuid::new_v4().to_string();
                     self.runtime_store
-                        .claim_bot_wakes(&current[..used], &batch, now)
+                        .claim_bot_wakes(&current[..used_wakes], &batch, now)
                         .await?;
+                    if let Err(error) = self
+                        .runtime_store
+                        .claim_bot_reminders(&reminder_ids, &batch, now)
+                        .await
+                    {
+                        self.runtime_store.finish_bot_wakes(&batch, false).await?;
+                        return Err(error);
+                    }
                     let sent = self.management_agent.prompt_with(
                         &generation,
                         text,
                         Vec::new(),
                         Some("wake"),
                     );
+                    let delivered = sent.is_ok();
                     self.runtime_store
-                        .finish_bot_wakes(&batch, sent.is_ok())
+                        .finish_bot_wakes(&batch, delivered)
                         .await?;
-                    if sent.is_ok() {
+                    self.runtime_store
+                        .finish_bot_reminders(&batch, delivered)
+                        .await?;
+                    if delivered {
+                        for reminder in &current_reminders {
+                            if reminder.kind == BotReminderKind::Schedule {
+                                self.finish_bot_run(
+                                    &reminder.ref_id,
+                                    Some(now),
+                                    BotScheduleResult::Done,
+                                    None,
+                                )
+                                .await;
+                            }
+                        }
                         self.tell_wake_limit(bot, now).await;
                     }
                     if let Err(error) = sent {
                         opening.delivery.problem = Some(error.to_string());
-                    } else if used == updates.len() {
+                    } else if used_wakes == updates.len() {
                         // Its cards say that it checks the work now.
                         self.notice_room(None);
                         // The chat may be the one of a room.
@@ -377,16 +503,19 @@ impl ServerActor {
                 }
             }
             DeliveryProgress::NotSent(error) => {
-                self.block(&wakes, &error).await?;
+                self.block_chat(&source_chat, &bot.id, &wakes, &current_reminders, &error).await?;
                 self.bot_wakes.retry.insert(chat, now + RETRY_AFTER);
                 return Ok(Some(now + RETRY_AFTER));
             }
             _ => opening.free_since = None,
         }
-        if now - wakes[0].created_at > SAY_BLOCKED_AFTER {
+        if now - first_created > SAY_BLOCKED_AFTER {
             let problem = opening.delivery.problem.clone();
-            self.block(
+            self.block_chat(
+                &source_chat,
+                &bot.id,
                 &wakes,
+                &current_reminders,
                 problem.as_deref().unwrap_or("The chat stayed busy."),
             )
             .await?;
