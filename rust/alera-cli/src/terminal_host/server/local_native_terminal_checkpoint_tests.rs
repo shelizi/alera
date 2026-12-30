@@ -148,7 +148,13 @@ fn grok_uses_exact_saved_uuid_home_and_workspace_never_title_or_new_id() {
     let own = grok_update(&home, &cwd, A, A);
     let _newer = grok_update(&home, &cwd, B, B);
     let _wrong_account = grok_update(&other_home, &cwd, A, A);
-    let mut environment = BTreeMap::from([("GROK_HOME".into(), home.to_str().unwrap().to_owned())]);
+    let mut environment = BTreeMap::from([
+        ("GROK_HOME".into(), home.to_str().unwrap().to_owned()),
+        (
+            "USERPROFILE".into(),
+            dir.path().to_str().unwrap().to_owned(),
+        ),
+    ]);
     let launch = fixture_launcher(&bin, "grok");
     let mut tab = fixture_tab("grok", A, &cwd, &own);
     bind_grok_launcher(&mut tab, &launch.executable);

@@ -506,7 +506,7 @@ fn grok_prompt(screen: &vt100::Screen, cols: u16) -> Option<ComposerBounds> {
     // A capture can begin midway through a wrapped row. Match the adjacent
     // box edges across wraps, with no typed text between the prompt and edge.
     static BOX: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"┌─+┐ │ > │ └─+ grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ grok build \d+\.\d+\.\d+$").unwrap()
+        Regex::new(r"(?i)┌─+┐ │ > │ └─+ grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ grok build \d+\.\d+\.\d+$").unwrap()
     });
     let (row, col) = screen.cursor_position();
     let rows = screen.size().0;
