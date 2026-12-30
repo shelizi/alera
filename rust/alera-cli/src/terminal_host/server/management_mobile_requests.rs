@@ -316,7 +316,7 @@ pub(super) fn permits_session_status(mode: ManagementMobileAccess) -> bool {
     permitted(mode, "sessionStatus")
 }
 
-fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
+pub(super) fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     use ManagementMobileAccess::*;
     match method {
         "access" => true,

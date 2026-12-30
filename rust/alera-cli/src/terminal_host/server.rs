@@ -344,6 +344,8 @@ mod report_pictures;
 #[cfg(test)]
 mod report_pictures_tests;
 mod request_payloads;
+#[cfg(test)]
+mod request_policy_snapshot_tests;
 mod request_route_policy;
 mod requests;
 mod resource_requests;
