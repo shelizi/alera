@@ -49,7 +49,7 @@ pub(super) const PEER_ACCESS_SCHEMA: &[&str] = &[
 const SETTINGS_KEY: &str = "peerAccess.settings";
 const AUDIT_DAYS: i64 = 90;
 /// Per computer, so that one cannot push the traces of another out.
-const AUDIT_PER_HOST: i64 = 2000;
+const AUDIT_PER_KIND: i64 = 2000;
 /// The same refusal again within this time is one entry.
 const AUDIT_REPEAT_SECONDS: i64 = 60;
 pub const MAX_PEER_CONCURRENT: u32 = 8;
@@ -317,13 +317,21 @@ impl RuntimeStore {
         entry: &PeerAuditEntry,
         now: DateTime<Utc>,
     ) -> Result<()> {
+        // A computer that follows its work greets every few seconds, and the
+        // same dispatch asked for again starts nothing.
+        let once_within = match (entry.outcome.as_str(), entry.action.as_str()) {
+            ("refused", _) => Duration::seconds(AUDIT_REPEAT_SECONDS),
+            ("ok", "peer.hello") => Duration::days(1),
+            ("ok", "peer.dispatch") if entry.work_id.is_some() => Duration::days(AUDIT_DAYS),
+            _ => Duration::zero(),
+        };
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let repeated: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM peerAudit WHERE runtimeId=? AND action=? AND outcome=? AND reason IS ? AND workId IS ? AND outcome='refused' AND at>?)")
+        let repeated: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM peerAudit WHERE runtimeId=? AND action=? AND outcome=? AND reason IS ? AND workId IS ? AND at>?)")
             .bind(&entry.runtime_id).bind(&entry.action).bind(&entry.outcome)
             .bind(&entry.reason).bind(&entry.work_id)
-            .bind(format_timestamp(now - Duration::seconds(AUDIT_REPEAT_SECONDS)))
+            .bind(format_timestamp(now - once_within))
             .fetch_one(&mut *tx).await?;
-        if repeated {
+        if repeated && !once_within.is_zero() {
             return Ok(());
         }
         sqlx::query("INSERT INTO peerAudit(at,runtimeId,name,action,workId,outcome,reason) VALUES(?,?,?,?,?,?,?)")
@@ -334,8 +342,11 @@ impl RuntimeStore {
             .bind(format_timestamp(now - Duration::days(AUDIT_DAYS)))
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM peerAudit WHERE runtimeId=?1 AND sequence<=(SELECT sequence FROM peerAudit WHERE runtimeId=?1 ORDER BY sequence DESC LIMIT 1 OFFSET ?2)")
-            .bind(&entry.runtime_id).bind(AUDIT_PER_HOST)
+        // Each kind has its own limit, or many requests of one kind would push
+        // out what the same computer started.
+        sqlx::query("DELETE FROM peerAudit WHERE runtimeId=?1 AND action=?3 AND outcome=?4 AND sequence<=(SELECT sequence FROM peerAudit WHERE runtimeId=?1 AND action=?3 AND outcome=?4 ORDER BY sequence DESC LIMIT 1 OFFSET ?2)")
+            .bind(&entry.runtime_id).bind(AUDIT_PER_KIND)
+            .bind(&entry.action).bind(&entry.outcome)
             .execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())

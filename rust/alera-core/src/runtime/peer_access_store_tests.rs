@@ -78,7 +78,7 @@ async fn the_record_is_bounded_by_time_and_per_computer() {
     let entry = |host: &str, outcome: &str, work: Option<String>| PeerAuditEntry {
         runtime_id: host.into(),
         name: host.into(),
-        action: "peer.hello".into(),
+        action: "peer.stop".into(),
         work_id: work,
         outcome: outcome.into(),
         reason: Some("closed".into()),
@@ -108,7 +108,7 @@ async fn the_record_is_bounded_by_time_and_per_computer() {
         [0, 1, 3]
     );
 
-    sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2100) INSERT INTO peerAudit(at,runtimeId,name,action,outcome) SELECT ?,'b','b','x','ok' FROM n")
+    sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2100) INSERT INTO peerAudit(at,runtimeId,name,action,outcome) SELECT ?,'b','b','peer.stop','ok' FROM n")
         .bind(super::store::format_timestamp(now)).execute(store.pool()).await.unwrap();
     store
         .record_peer_audit(&entry("b", "ok", None), now)
@@ -149,4 +149,45 @@ async fn what_a_computer_offered_belongs_to_its_key() {
     let target = &store.peer_targets("me").await.unwrap()[0];
     assert_eq!((&target.catalog, target.public_key.as_str()), (&None, "k2"));
     assert!(store.forget_peer_target("me", "b").await.unwrap());
+}
+
+#[tokio::test]
+async fn a_computer_cannot_push_its_own_work_out_of_the_record() {
+    let (_dir, store) = store().await;
+    let entry = |action: &str, work: &str, outcome: &str| PeerAuditEntry {
+        runtime_id: "a".into(),
+        name: "A".into(),
+        action: action.into(),
+        work_id: (!work.is_empty()).then(|| work.into()),
+        outcome: outcome.into(),
+        reason: None,
+    };
+    let start = Utc::now();
+    let greeting = entry("peer.hello", "", "ok");
+    // It greets with every look, and asks for the same work again.
+    for minute in 0..5 {
+        let now = start + Duration::minutes(minute);
+        for entry in [&greeting, &entry("peer.dispatch", "w1", "ok")] {
+            store.record_peer_audit(entry, now).await.unwrap();
+        }
+    }
+    let actions = |all: Vec<PeerAuditRecord>| -> Vec<String> {
+        all.into_iter().map(|record| record.entry.action).collect()
+    };
+    let all = store.peer_audit(100).await.unwrap();
+    assert_eq!(actions(all), ["peer.dispatch", "peer.hello"]);
+    let next = start + Duration::days(1) + Duration::minutes(1);
+    store.record_peer_audit(&greeting, next).await.unwrap();
+    assert_eq!(store.peer_audit(100).await.unwrap().len(), 3);
+
+    // Every refusal names other work, so none repeats another.
+    sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2100) INSERT INTO peerAudit(at,runtimeId,name,action,workId,outcome) SELECT ?,'a','A','peer.dispatch','r'||i,'refused' FROM n")
+        .bind(super::store::format_timestamp(next)).execute(store.pool()).await.unwrap();
+    let refused = entry("peer.dispatch", "last", "refused");
+    store.record_peer_audit(&refused, next).await.unwrap();
+    let all = store.peer_audit(5000).await.unwrap();
+    assert_eq!(all.len(), 2003);
+    assert!(all
+        .iter()
+        .any(|record| record.entry == entry("peer.dispatch", "w1", "ok")));
 }
