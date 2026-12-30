@@ -472,7 +472,7 @@ _version: 2
   ja: "この Agent プロファイルを読み込めませんでした。"
 "Could not load the agent profiles.":
   en: "Could not load the agent profiles."
-  zh-TW: "無法載入 Agent Profiles。"
+  zh-TW: "無法載入 Agent Profile。"
   zh-CN: "无法加载 Agent 配置。"
   ja: "Agent プロファイルを読み込めませんでした。"
 "Could not load the project settings.":
@@ -1332,7 +1332,7 @@ _version: 2
   ja: "プライベートネットワークインターフェイス"
 "Profiles sharing a quota group drain the same usage bucket. Alera never measures this; it only avoids falling back inside the same group. Leave empty if unsure.":
   en: "Profiles sharing a quota group drain the same usage bucket. Alera never measures this; it only avoids falling back inside the same group. Leave empty if unsure."
-  zh-TW: "共用同一配額群組的 Profiles 會消耗相同的用量額度。Alera 不會量測額度，只會避免在同群組內進行 fallback；若不確定請留空。"
+  zh-TW: "共用同一配額群組的 Profile 會消耗相同的用量額度。Alera 不會量測額度，只會避免在同群組內進行 fallback；若不確定請留空。"
   zh-CN: "共享同一配额组的配置文件会消耗相同的用量额度。Alera 不会测量额度，只会避免在同组内进行 fallback；若不确定请留空。"
   ja: "同じ使用枠グループを共有するプロファイルは、同じ枠を消費します。Alera がこれを計測することはなく、同じグループ内でのフォールバックを避けるだけです。不明な場合は空欄のままにしてください。"
 "Project Trust":
@@ -1432,7 +1432,7 @@ _version: 2
   ja: "Host 環境の API キーで Z.ai の上限を読み取ります。"
 "Read default Claude Code usage and any configured CCS profiles.":
   en: "Read default Claude Code usage and any configured CCS profiles."
-  zh-TW: "讀取預設 Claude Code 用量與已設定的 CCS Profiles。"
+  zh-TW: "讀取預設 Claude Code 用量與已設定的 CCS Profile。"
   zh-CN: "读取默认 Claude Code 用量与已配置的 CCS 配置。"
   ja: "既定の Claude Code の使用量と、設定済みの CCS プロファイルを読み取ります。"
 "Reasoning Effort":
@@ -2167,7 +2167,7 @@ _version: 2
   ja: "{section}をリセット"
 "Install or update the CLI and Orchestration skills. The extra Agent Profiles skill is separate.":
   en: "Install or update the CLI and Orchestration skills. The extra Agent Profiles skill is separate."
-  zh-TW: "安裝或更新 CLI 與 Orchestration 技能，額外的 Agent Profiles 技能需另外安裝。"
+  zh-TW: "安裝或更新 CLI 與 Orchestration 技能，額外的 Agent Profiles Skill 需另外安裝。"
   zh-CN: "安装或更新 CLI 与 Orchestration 技能，额外的 Agent Profiles 技能需另行安装。"
   ja: "CLI と Orchestration のスキルをインストールまたは更新します。追加の Agent Profiles スキルは別です。"
 "Install or update the selected skill in the local user's Codex skill directory.":

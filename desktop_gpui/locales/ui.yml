@@ -52,7 +52,7 @@ _version: 2
   ja: "Agent の Hook、通知、Alera Skills。"
 "Agent Profiles":
   en: "Agent Profiles"
-  zh-TW: "Agent Profiles"
+  zh-TW: "Agent Profile"
   zh-CN: "代理配置文件"
   ja: "Agent プロファイル"
 "Agent Profiles Skill":
@@ -172,7 +172,7 @@ _version: 2
   ja: "プロジェクトの登録を解除し、そのワークスペースのメタデータを削除する前に確認します。"
 "Ask for confirmation before closing tabs with running processes or active agents.":
   en: "Ask for confirmation before closing tabs with running processes or active agents."
-  zh-TW: "關閉仍有執行中程序或作用中 Agents 的分頁前先要求確認。"
+  zh-TW: "關閉仍有執行中程序或作用中 Agent 的分頁前先要求確認。"
   zh-CN: "关闭仍有运行中程序或作用中代理的标签页前先要求确认。"
   ja: "実行中のプロセスやアクティブな Agent があるタブを閉じる前に確認します。"
 "Audit Retention":
@@ -327,7 +327,7 @@ _version: 2
   ja: "Claude Code Hooks"
 "Claude Profiles":
   en: "Claude Profiles"
-  zh-TW: "Claude Profiles"
+  zh-TW: "Claude Profile"
   zh-CN: "Claude 配置文件"
   ja: "Claude プロファイル"
 "CLI And Skills":
@@ -382,7 +382,7 @@ _version: 2
   ja: "このプロンプトで使う Agent、モデル、推論、指示を設定します。"
 "Configure the default Claude account, CCS profiles, and independent account directories.":
   en: "Configure the default Claude account, CCS profiles, and independent account directories."
-  zh-TW: "設定預設 Claude 帳號、CCS Profiles 與獨立帳號目錄。"
+  zh-TW: "設定預設 Claude 帳號、CCS Profile 與獨立帳號目錄。"
   zh-CN: "设置默认 Claude 账号、CCS 配置文件及独立账号目录。"
   ja: "既定の Claude アカウント、CCS プロファイル、独立したアカウントディレクトリを設定します。"
 "Configure the shared endpoint and model; review saved credential status. Remote audio consent is separate.":
@@ -692,7 +692,7 @@ _version: 2
   ja: "ターミナルグリッドの左右の余白です。"
 "Host Agent Profiles":
   en: "Host Agent Profiles"
-  zh-TW: "Host Agent Profiles"
+  zh-TW: "Host Agent Profile"
   zh-CN: "Host Agent 配置文件"
   ja: "Host Agent プロファイル"
 "Host Scrollback Size":
@@ -1202,7 +1202,7 @@ _version: 2
   ja: "プロバイダーの使用枠"
 "Provider usage, Claude profiles and credential environment.":
   en: "Provider usage, Claude profiles and credential environment."
-  zh-TW: "供應商用量、Claude Profiles 與憑證環境。"
+  zh-TW: "供應商用量、Claude Profile 與憑證環境。"
   zh-CN: "供应商用量、Claude 配置文件与凭据环境。"
   ja: "プロバイダーの使用量、Claude プロファイル、認証情報の環境変数。"
 "Providers":
@@ -1307,7 +1307,7 @@ _version: 2
   ja: "リクエストのタイムアウト"
 "Research models and design, manage, and validate quota-aware Agent Profiles.":
   en: "Research models and design, manage, and validate quota-aware Agent Profiles."
-  zh-TW: "研究模型，並設計、管理與驗證具配額感知能力的 Agent Profiles。"
+  zh-TW: "研究模型，並設計、管理與驗證具配額感知能力的 Agent Profile。"
   zh-CN: "研究模型，并设计、管理与验证具配额感知能力的 Agent Profiles。"
   ja: "モデルを調査し、使用枠を考慮した Agent Profiles の設計・管理・検証を行います。"
 "Reset":

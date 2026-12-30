@@ -86,13 +86,6 @@
       }
     },
     {
-      "source": "Agent Profiles Skill",
-      "translations": {
-        "classic": "Agent Profiles 技能",
-        "gpui": "Agent Profiles Skill"
-      }
-    },
-    {
       "source": "AI Dictation",
       "translations": {
         "classic": "AI 聽寫",
@@ -2499,8 +2492,8 @@
     {
       "source": "Research models and design, manage, and validate quota-aware Agent Profiles.",
       "translations": {
-        "classic": "研究模型，並設計、管理及驗證具配額感知能力的 Agent Profiles。",
-        "gpui": "研究模型，並設計、管理與驗證具配額感知能力的 Agent Profiles。"
+        "classic": "研究模型，並設計、管理及驗證具配額感知能力的 Agent Profile。",
+        "gpui": "研究模型，並設計、管理與驗證具配額感知能力的 Agent Profile。"
       }
     },
     {

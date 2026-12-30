@@ -16,11 +16,11 @@
 | Pinned Tab | 已釘選分頁 | 手機、網頁 | 同一個工作區的分頁狀態，統一使用分頁。 |
 | Tabs | 分頁 | 經典版、手機、GPUI | 此處指工作區中的 UI 分頁，不是文字縮排用的 Tab。 |
 | Unpin Tab | 取消釘選分頁 | 經典版、手機、網頁、GPUI | 同一個工作區的分頁操作，統一使用分頁。 |
-| Agent | Agent | 經典版、手機、網頁、GPUI | 經典版多數保留 Agent；一般 Alera AI 工作角色統一使用 Agent，功能專名另列例外。 |
+| Agent | Agent | 經典版、手機、網頁、GPUI | 經典版多數保留單數 Agent；一般 Alera AI 工作角色統一使用 Agent，頁面名稱與正式元件名稱另列複數例外。 |
 | Branch | 分支 | 經典版、手機、網頁、GPUI | Git 分支概念在各版本統一譯為分支；格式佔位符如 {branch} 維持原樣。 |
 | Command | 指令 | 經典版、手機、網頁、GPUI | 經典版多數使用指令；一般 command 統一譯為指令。 |
-| Profile | Profile | 經典版、手機、網頁、GPUI | 經典版多數保留 Profile；Alera Profile 統一保留英文，Shell 設定檔另列語境例外。 |
-| Tag | Tag | 經典版、手機、網頁、GPUI | 經典版 Git Tag 操作多數保留 Tag；工作區與自動化標籤另列語境例外。 |
+| Profile | Profile | 經典版、手機、網頁、GPUI | Alera Profile 統一保留單數英文；安裝元件正式名稱與 Shell 設定檔另列語境例外。 |
+| Tag | Tag | 經典版、手機、網頁、GPUI | Git Tag 操作文字統一保留單數 Tag；工作區與自動化標籤另列語境例外。 |
 
 ## 繁中譯法不同的原文
 
@@ -39,7 +39,6 @@
 | Add a project before configuring workspace setup. | 請先新增專案，再設定工作區。 | （未收錄） | （未收錄） | 請先新增專案，再設定工作區初始化。 | 暫不統一，待人工確認 | 待確認 |
 | Add project-specific agent instructions | 新增專案專屬的 Agent 指示 | 新增專案專用的 Agent 指示 | （未收錄） | 新增專案專屬的 Agent 指示 | 建議參考：新增專案專屬的 Agent 指示 | 待確認 |
 | Added | 新增時間 | 新增 | 新增時間 | 新增時間 | 建議參考：新增時間 | 待確認 |
-| Agent Profiles Skill | Agent Profiles 技能 | （未收錄） | （未收錄） | Agent Profiles Skill | 暫不統一，待人工確認 | 待確認 |
 | AI Dictation | AI 聽寫 | AI 語音輸入 | （未收錄） | AI 聽寫 | 建議參考：AI 聽寫 | 待確認 |
 | Alera builds the interactive command from these agent-specific settings. | Alera 會依這些 Agent 專屬設定建立互動式指令。 | （未收錄） | （未收錄） | Alera 會依這些 Agent 專屬設定組合互動式指令。 | 暫不統一，待人工確認 | 待確認 |
 | Alera CLI Skill | Alera CLI 技能 | Alera CLI Skill | （未收錄） | Alera CLI Skill | 建議參考：Alera CLI Skill | 待確認 |
@@ -358,7 +357,7 @@
 | Replace match | 取代符合項目 | （未收錄） | （未收錄） | 取代此項目 | 暫不統一，待人工確認 | 待確認 |
 | Replace saved token | 替換已儲存的 Token | 取代已儲存的權杖 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Replace Token | 替換 Token | 取代權杖 | （未收錄） | 替換 Token | 建議參考：替換 Token | 待確認 |
-| Research models and design, manage, and validate quota-aware Agent Profiles. | 研究模型，並設計、管理及驗證具配額感知能力的 Agent Profiles。 | （未收錄） | （未收錄） | 研究模型，並設計、管理與驗證具配額感知能力的 Agent Profiles。 | 暫不統一，待人工確認 | 待確認 |
+| Research models and design, manage, and validate quota-aware Agent Profiles. | 研究模型，並設計、管理及驗證具配額感知能力的 Agent Profile。 | （未收錄） | （未收錄） | 研究模型，並設計、管理與驗證具配額感知能力的 Agent Profile。 | 暫不統一，待人工確認 | 待確認 |
 | Reset to Default | 重設為預設值 | （未收錄） | （未收錄） | 還原預設 | 暫不統一，待人工確認 | 待確認 |
 | Restore Defaults | 還原預設值 | （未收錄） | （未收錄） | 恢復預設值 | 暫不統一，待人工確認 | 待確認 |
 | Resume | 繼續執行 | 繼續 | 繼續 | 繼續執行 | 暫不統一，待人工確認 | 待確認 |
@@ -484,43 +483,46 @@
 
 ## 詞彙語境例外
 
-| 詞彙 | 英文原文／比對樣式 | 保留理由 |
-| --- | --- | --- |
-| Agent | 符合樣式 `\bmanagement\s+agent\b` | Management Agent 是管理聊天功能的專名；此功能沿用既有譯名「管理代理」，不套用一般 Agent 詞彙。 |
-| Branch | Search Graph · author:, sha:, message:, branch:, tag: | branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。 |
-| Tag | Add tag: | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Add tag… | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | All Tag | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | All tags selected | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Apply Tags | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Automation Tags | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Confirm delete assigned tag globally | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Delete assigned tag globally (confirm) | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Deleting this shared tag affects all assigned Workspaces. Right-click to confirm. | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Manage Tags | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | New Classic tag / workspace section | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | New shared tag | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | New Tag | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | No tags match "{query}" | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | No tags yet | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Remove tag: | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Tag Id | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Tag IDs | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Tag Ids (Comma-separated) | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Tags &amp; sections | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Tags of {workspace} | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Use comma-separated existing tag IDs. | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Workspace Tags | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Delete Tag | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
-| Tag | Tag | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
-| Tag | Tag Name | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
-| Tag | Tag name is required | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
-| Tag | Tags | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
-| Tag | Search Graph · author:, sha:, message:, branch:, tag: | branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。 |
-| Profile | Start shells as login shells so profile files such as ~/.zprofile and ~/.profile are loaded. | 此處指 Shell 啟動設定檔與實際檔名，不是 Alera 的 Profile 項目；保留「設定檔」。 |
+| 詞彙 | 英文原文／比對樣式 | 容許複數 | 保留理由 |
+| --- | --- | --- | --- |
+| Agent | Agents | 是 | 「Agents」是側邊導覽與手機底部的正式頁面名稱，不是一般句子中的多個 Agent。 |
+| Agent | 符合樣式 `\bmanagement\s+agent\b` | 否 | Management Agent 是管理聊天功能的專名；此功能沿用既有譯名「管理代理」，不套用一般 Agent 詞彙。 |
+| Profile | Agent Profiles Skill | 是 | Agent Profiles Skill 是可安裝的 Alera Skill 元件正式名稱，保留識別字中的複數拼法。 |
+| Profile | Install or update the CLI and Orchestration skills. The extra Agent Profiles skill is separate. | 是 | 此處提及正式元件名稱 Agent Profiles Skill，保留元件識別字中的複數拼法。 |
+| Branch | Search Graph · author:, sha:, message:, branch:, tag: | 否 | branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。 |
+| Tag | Add tag: | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Add tag… | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | All Tag | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | All tags selected | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Apply Tags | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Automation Tags | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Confirm delete assigned tag globally | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Delete assigned tag globally (confirm) | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Deleting this shared tag affects all assigned Workspaces. Right-click to confirm. | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Manage Tags | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | New Classic tag / workspace section | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | New shared tag | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | New Tag | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | No tags match "{query}" | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | No tags yet | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Remove tag: | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tag Id | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tag IDs | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tag Ids (Comma-separated) | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tags &amp; sections | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Tags of {workspace} | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Use comma-separated existing tag IDs. | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Workspace Tags | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Delete Tag | 否 | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Tag | 否 | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Tag Name | 否 | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Tag name is required | 否 | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Tags | 否 | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
+| Tag | Search Graph · author:, sha:, message:, branch:, tag: | 否 | branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。 |
+| Profile | Start shells as login shells so profile files such as ~/.zprofile and ~/.profile are loaded. | 否 | 此處指 Shell 啟動設定檔與實際檔名，不是 Alera 的 Profile 項目；保留「設定檔」。 |
 
 ## 檢查規則
 
-檢查會掃描各版本所有含詞彙原文的繁中目錄，阻擋同義詞偏離、無理由的語境例外、既有差異內容改變或新增差異。確認差異確實來自不同語境時，才在 `tool/quality/zh_tw_wording_exceptions.json` 加入逐項原因；修正或審核後以 `--update` 更新基準與本清單。
+檢查會掃描各版本所有含詞彙原文的繁中目錄，阻擋同義詞偏離、未授權的複數形式、無理由的語境例外、既有差異內容改變或新增差異。確認差異確實來自不同語境時，才在 `tool/quality/zh_tw_wording_exceptions.json` 加入逐項原因；修正或審核後以 `--update` 更新基準與本清單。
 
 本次沒有執行 Flutter、Dart 或 Cargo 測試；此清單只反映靜態目錄比對結果。

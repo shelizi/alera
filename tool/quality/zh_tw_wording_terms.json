@@ -38,7 +38,8 @@
       "source_pattern": "\\bagents?\\b",
       "canonical": "Agent",
       "alternate_pattern": "代理",
-      "reason": "經典版多數保留 Agent；一般 Alera AI 工作角色統一使用 Agent，功能專名另列例外。"
+      "plural_pattern": "(?<!\\{)\\bagents\\b(?!\\})",
+      "reason": "經典版多數保留單數 Agent；一般 Alera AI 工作角色統一使用 Agent，頁面名稱與正式元件名稱另列複數例外。"
     },
     "Branch": {
       "source_pattern": "\\bbranch(?:es)?\\b",
@@ -50,7 +51,8 @@
       "source_pattern": "\\btags?\\b",
       "canonical": "Tag",
       "alternate_pattern": "標籤",
-      "reason": "經典版 Git Tag 操作多數保留 Tag；工作區與自動化標籤另列語境例外。"
+      "plural_pattern": "(?<!\\{)\\btags\\b(?!\\})",
+      "reason": "Git Tag 操作文字統一保留單數 Tag；工作區與自動化標籤另列語境例外。"
     },
     "Command": {
       "source_pattern": "\\bcommands?\\b",
@@ -62,7 +64,8 @@
       "source_pattern": "\\bprofiles?\\b",
       "canonical": "Profile",
       "alternate_pattern": "設定檔",
-      "reason": "經典版多數保留 Profile；Alera Profile 統一保留英文，Shell 設定檔另列語境例外。"
+      "plural_pattern": "(?<!\\{)\\bprofiles\\b(?!\\})",
+      "reason": "Alera Profile 統一保留單數英文；安裝元件正式名稱與 Shell 設定檔另列語境例外。"
     }
   }
 }

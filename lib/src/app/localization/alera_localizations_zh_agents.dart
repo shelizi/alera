@@ -36,7 +36,7 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Some model costs may be unavailable because pricing could not be loaded.':
       '由於無法載入定價，部分模型成本可能無法取得。',
 
-  'Profiles': 'Profiles',
+  'Profiles': 'Profile',
   'Grouped': '分組',
   'Models': '模型',
   'Tokens': 'Token',
@@ -68,7 +68,7 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Refresh Worktrees': '重新整理工作樹',
   'Confirm Before Closing Busy Terminals': '關閉忙碌終端機前確認',
   'Ask for confirmation before closing tabs with running processes or active agents.':
-      '關閉仍有執行中程序或作用中 Agents 的分頁前先要求確認。',
+      '關閉仍有執行中程序或作用中 Agent 的分頁前先要求確認。',
   'Close Unsaved Editor?': '關閉未儲存的編輯器？',
   'Close Unsaved Editors?': '關閉未儲存的編輯器分頁？',
   'Stop Running Agent?': '停止執行中的 Agent？',

@@ -119,6 +119,82 @@ const strings = <String, List<String>>{
         self.assertIn("手機", issues[0])
         self.assertIn("代理", issues[0])
 
+    def test_vocabulary_rejects_plural_forms_except_named_pages_and_components(self):
+        vocabulary = {
+            "Agent": {
+                "source_pattern": r"\bagents?\b",
+                "canonical": "Agent",
+                "alternate_pattern": "代理",
+                "plural_pattern": r"(?<!\{)\bagents\b(?!\})",
+                "reason": "Use singular Agent.",
+            },
+            "Profile": {
+                "source_pattern": r"\bprofiles?\b",
+                "canonical": "Profile",
+                "alternate_pattern": "設定檔",
+                "plural_pattern": r"(?<!\{)\bprofiles\b(?!\})",
+                "reason": "Use singular Profile.",
+            },
+            "Tag": {
+                "source_pattern": r"\btags?\b",
+                "canonical": "Tag",
+                "alternate_pattern": "標籤",
+                "plural_pattern": r"(?<!\{)\btags\b(?!\})",
+                "reason": "Use singular Tag.",
+            },
+        }
+        skill_sentence = (
+            "Install or update the CLI and Orchestration skills. "
+            "The extra Agent Profiles skill is separate."
+        )
+        catalogs = {
+            "classic": {
+                "Agents": "Agents",
+                "Select agents": "請 Agents 開啟終端機",
+                "Profiles": "多個 Profiles",
+                "Tags": "共 {total} 個 Tags",
+                "Agent Profiles Skill": "Agent Profiles Skill",
+                skill_sentence: "Agent Profiles Skill is separate.",
+                "Agent Profile Tag placeholders": "{agents} {profiles} {tags}",
+            },
+            "mobile": {},
+            "web": {},
+            "gpui": {},
+        }
+        exceptions = [
+            {
+                "term": "Agent",
+                "source": "Agents",
+                "reason": "Navigation page title.",
+                "allow_plural": True,
+            },
+            {
+                "term": "Profile",
+                "source": "Agent Profiles Skill",
+                "reason": "Installable skill component name.",
+                "allow_plural": True,
+            },
+            {
+                "term": "Profile",
+                "source": skill_sentence,
+                "reason": "Refers to the named installable skill component.",
+                "allow_plural": True,
+            },
+            {
+                "term": "Tag",
+                "source": "Tags",
+                "reason": "Legacy contextual exception does not allow plural English.",
+            },
+        ]
+
+        issues = _validate_vocabulary(catalogs, vocabulary, exceptions)
+
+        self.assertEqual(len(issues), 3)
+        self.assertTrue(any("Select agents" in issue for issue in issues))
+        self.assertTrue(any("Profiles" in issue for issue in issues))
+        self.assertTrue(any("Tags" in issue for issue in issues))
+        self.assertEqual(_validate_term_exceptions(catalogs, vocabulary, exceptions), [])
+
     def test_vocabulary_allows_reasoned_context_exception(self):
         catalogs = {
             "classic": {"Management Agent": "管理代理"},

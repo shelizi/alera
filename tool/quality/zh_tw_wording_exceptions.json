@@ -8,8 +8,26 @@
   "term_exceptions": [
     {
       "term": "Agent",
+      "source": "Agents",
+      "allow_plural": true,
+      "reason": "「Agents」是側邊導覽與手機底部的正式頁面名稱，不是一般句子中的多個 Agent。"
+    },
+    {
+      "term": "Agent",
       "source_pattern": "\\bmanagement\\s+agent\\b",
       "reason": "Management Agent 是管理聊天功能的專名；此功能沿用既有譯名「管理代理」，不套用一般 Agent 詞彙。"
+    },
+    {
+      "term": "Profile",
+      "source": "Agent Profiles Skill",
+      "allow_plural": true,
+      "reason": "Agent Profiles Skill 是可安裝的 Alera Skill 元件正式名稱，保留識別字中的複數拼法。"
+    },
+    {
+      "term": "Profile",
+      "source": "Install or update the CLI and Orchestration skills. The extra Agent Profiles skill is separate.",
+      "allow_plural": true,
+      "reason": "此處提及正式元件名稱 Agent Profiles Skill，保留元件識別字中的複數拼法。"
     },
     {
       "term": "Branch",

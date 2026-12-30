@@ -533,12 +533,12 @@ _version: 2
   ja: "Host が起動しました。保存したタブに再接続しています…"
 "Alera CLI not installed; cannot list Agent Profiles":
   en: "Alera CLI not installed; cannot list Agent Profiles"
-  zh-TW: "尚未安裝 Alera CLI，無法列出 Agent Profiles"
+  zh-TW: "尚未安裝 Alera CLI，無法列出 Agent Profile"
   zh-CN: "尚未安装 Alera CLI，无法列出 Agent 配置文件"
   ja: "Alera CLI がインストールされていないため、Agent プロファイルを一覧表示できません"
 "Listing Host Agent Profiles…":
   en: "Listing Host Agent Profiles…"
-  zh-TW: "正在列出 Host 的 Agent Profiles…"
+  zh-TW: "正在列出 Host 的 Agent Profile…"
   zh-CN: "正在列出 Host 的 Agent 配置文件…"
   ja: "Host の Agent プロファイルを取得しています…"
 "Pane changed; reopen New Agent":
@@ -2059,7 +2059,7 @@ _version: 2
   ja: "ローカルタグを削除"
 "Only the reviewed local tag is deleted. Remote tags and working files are unchanged.":
   en: "Only the reviewed local tag is deleted. Remote tags and working files are unchanged."
-  zh-TW: "只刪除已確認的本機 Tags，遠端 Tags 與工作檔案不變。"
+  zh-TW: "只刪除已確認的本機 Tag，遠端 Tag 與工作檔案不變。"
   zh-CN: "只删除已确认的本地标签，远程标签与工作文件不变。"
   ja: "確認済みのローカルタグだけを削除します。リモートのタグと作業ファイルは変わりません。"
 "Delete Merged Branch":
@@ -4853,12 +4853,12 @@ _version: 2
   ja: "Runtime Host が履歴同期の変更を拒否しました"
 "Runtime Host unavailable. Check that Classic/Host is running, then refresh Agent Profiles.":
   en: "Runtime Host unavailable. Check that Classic/Host is running, then refresh Agent Profiles."
-  zh-TW: "Runtime Host 無法使用。請確認經典版或 Host 正在執行，再重新整理 Agent Profiles。"
+  zh-TW: "Runtime Host 無法使用。請確認經典版或 Host 正在執行，再重新整理 Agent Profile。"
   zh-CN: "Runtime Host 无法使用。请确认经典版或 Host 正在运行，再刷新 Agent 配置文件。"
   ja: "Runtime Host を利用できません。クラシック版または Host が実行中か確認し、エージェントプロファイルを更新してください。"
 "Alera CLI or required Host resource is missing. Verify CLI path and refresh Agent Profiles.":
   en: "Alera CLI or required Host resource is missing. Verify CLI path and refresh Agent Profiles."
-  zh-TW: "缺少 Alera CLI 或必要的 Host 資源。請確認 CLI 路徑並重新整理 Agent Profiles。"
+  zh-TW: "缺少 Alera CLI 或必要的 Host 資源。請確認 CLI 路徑並重新整理 Agent Profile。"
   zh-CN: "缺少 Alera CLI 或必要的 Host 资源。请确认 CLI 路径并刷新 Agent 配置文件。"
   ja: "Alera CLI または必要な Host リソースがありません。CLI のパスを確認し、エージェントプロファイルを更新してください。"
 "Host denied the request. Check permissions and Provider sign-in separately; login status is not verified.":

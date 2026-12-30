@@ -1599,7 +1599,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Copy SHA': ['複製 SHA', '复制 SHA', 'SHA をコピー'],
   'History: {name}': ['歷程：{name}', '历史：{name}', '履歴: {name}'],
-  'Manage Git tags': ['管理 Git Tags', '管理 Git 标签', 'Git タグを管理'],
+  'Manage Git tags': ['管理 Git Tag', '管理 Git 标签', 'Git タグを管理'],
   'Browse a branch': ['瀏覽分支', '浏览分支', 'ブランチを参照'],
   'Show commit list': ['顯示 Commit 清單', '显示 Commit 列表', 'コミット一覧を表示'],
   'Show Git Graph': ['顯示 Git Graph', '显示 Git Graph', 'Git グラフを表示'],
@@ -2058,7 +2058,7 @@ const mobileStrings = <String, List<String>>{
   'Current branch': ['目前分支', '当前分支', '現在のブランチ'],
   'Switch': ['切換', '切换', '切り替え'],
   'Manage branches': ['管理分支', '管理分支', 'ブランチを管理'],
-  'Git tags': ['Git Tags', 'Git 标签', 'Git タグ'],
+  'Git tags': ['Git Tag', 'Git 标签', 'Git タグ'],
   'Merge / conflicts': ['合併／衝突', '合并／冲突', 'マージ・競合'],
   'Staged Changes': ['已暫存異動', '已暂存变更', 'ステージ済みの変更'],
   'More Git Actions': ['更多 Git 操作', '更多 Git 操作', 'その他の Git 操作'],
@@ -2459,7 +2459,7 @@ const mobileStrings = <String, List<String>>{
     'Agent タブを使用するにはホストを更新してください',
   ],
   'No matching Agents or Profiles': [
-    '沒有符合的 Agent 或 Profiles',
+    '沒有符合的 Agent 或 Profile',
     '没有匹配的 Agent 或配置文件',
     '一致する Agent またはプロファイルがありません',
   ],
@@ -2470,7 +2470,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Installed Agents': ['已安裝的 Agent', '已安装的 Agent', 'インストール済み Agent'],
   'Saved Agent Profiles': [
-    '已儲存的 Agent Profiles',
+    '已儲存的 Agent Profile',
     '已保存的 Agent 配置文件',
     '保存済み Agent プロファイル',
   ],
@@ -2523,7 +2523,7 @@ const mobileStrings = <String, List<String>>{
   'Retry Agent open': ['重試開啟 Agent', '重试打开 Agent', 'Agent の起動を再試行'],
   'Discard pending request': ['捨棄待確認請求', '放弃待确认请求', '確認待ちリクエストを破棄'],
   'Search Agents or Profiles': [
-    '搜尋 Agent 或 Profiles',
+    '搜尋 Agent 或 Profile',
     '搜索 Agent 或配置文件',
     'Agent またはプロファイルを検索',
   ],
@@ -3282,7 +3282,7 @@ const mobileStrings = <String, List<String>>{
   'No default': ['無預設', '无默认', '既定値なし'],
   'Configured on Host': ['已在主機設定', '已在主机配置', 'ホストで設定済み'],
   'Could not load Agent Profiles. Close and retry.': [
-    '無法載入 Agent Profiles。請關閉後再試。',
+    '無法載入 Agent Profile。請關閉後再試。',
     '无法加载 Agent 配置文件。请关闭后重试。',
     'Agent プロファイルを読み込めませんでした。閉じて再試行してください。',
   ],
@@ -3742,7 +3742,7 @@ const mobileStrings = <String, List<String>>{
   'Move Earlier': ['向前移動', '向前移动', '前へ移動'],
   'Move Later': ['向後移動', '向后移动', '後へ移動'],
   'Default account and ordered CCS profiles.': [
-    '預設帳號與排序的 CCS Profiles。',
+    '預設帳號與排序的 CCS Profile。',
     '默认账号与排序的 CCS 配置文件。',
     '既定アカウントと CCS プロファイルの順序。',
   ],
@@ -3883,7 +3883,7 @@ const mobileStrings = <String, List<String>>{
   'Edit': ['編輯', '编辑', '編集'],
   'Add': ['新增', '添加', '追加'],
   'Compare': ['比較', '比较', '比較'],
-  'Interrupt selected agents?': ['中斷所選 Agents？', '中断所选代理？', '選択したエージェントを中断しますか？'],
+  'Interrupt selected agents?': ['中斷所選 Agent？', '中断所选代理？', '選択したエージェントを中断しますか？'],
   'Interrupt {count} reviewed Agent tasks across workspaces. Terminals stay open.':
       [
         '將跨工作區中斷 {count} 個已檢閱的代理工作。終端機會保持開啟。',
@@ -3905,7 +3905,7 @@ const mobileStrings = <String, List<String>>{
   'Review interrupts': ['檢閱中斷請求', '查看中断请求', '中断内容を確認'],
   'Active tasks': ['執行中的工作', '运行中的任务', '実行中のタスク'],
   'Filter agents and workspaces': [
-    '篩選 Agents 和工作區',
+    '篩選 Agent 和工作區',
     '筛选代理和工作区',
     'エージェントとワークスペースを絞り込む',
   ],
@@ -3936,12 +3936,12 @@ const mobileStrings = <String, List<String>>{
     '確認済み {count} / {total}',
   ],
   'Could not load agents. Refresh to retry.': [
-    '無法載入 Agents。請重新整理以重試。',
+    '無法載入 Agent。請重新整理以重試。',
     '无法加载代理。请刷新重试。',
     'エージェントを読み込めません。更新して再試行してください。',
   ],
-  'Loading agents…': ['正在載入 Agents…', '正在加载代理…', 'エージェントを読み込み中…'],
-  'No eligible agents match': ['沒有符合條件的 Agents', '没有符合条件的代理', '条件に合うエージェントはありません'],
+  'Loading agents…': ['正在載入 Agent…', '正在加载代理…', 'エージェントを読み込み中…'],
+  'No eligible agents match': ['沒有符合條件的 Agent', '没有符合条件的代理', '条件に合うエージェントはありません'],
   'Run changed · select again': [
     '執行狀態已變更 · 請重新選取',
     '运行状态已变化 · 请重新选择',
@@ -5239,7 +5239,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Upstream': ['上游', '上游', '上流'],
   'Cannot verify local tags. Refresh or return to Source Control.': [
-    '無法驗證本機 Tags。請重新整理或返回原始檔控制。',
+    '無法驗證本機 Tag。請重新整理或返回原始檔控制。',
     '无法验证本地标签。请刷新或返回源代码管理。',
     'ローカルタグを確認できません。更新するかソース管理に戻ってください。',
   ],
@@ -5278,9 +5278,9 @@ const mobileStrings = <String, List<String>>{
     '无法检查标签操作。请刷新仓库状态。',
     'タグ操作を確認できません。リポジトリの状態を更新してください。',
   ],
-  'Refresh tags': ['重新整理 Tags', '刷新标签', 'タグを更新'],
+  'Refresh tags': ['重新整理 Tag', '刷新标签', 'タグを更新'],
   '{count} local tags · HEAD {id}': [
-    '{count} 個本機 Tags · HEAD {id}',
+    '{count} 個本機 Tag · HEAD {id}',
     '{count} 个本地标签 · HEAD {id}',
     'ローカルタグ {count} 件 · HEAD {id}',
   ],
@@ -5297,7 +5297,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Create tag': ['建立 Tag', '创建标签', 'タグを作成'],
   'Search tag or OID': ['搜尋 Tag 或 OID', '搜索标签或 OID', 'タグまたは OID を検索'],
-  'No matching tags': ['沒有相符的 Tags', '没有相符的标签', '一致するタグはありません'],
+  'No matching tags': ['沒有相符的 Tag', '没有相符的标签', '一致するタグはありません'],
   'Annotated': ['附註', '附注', '注釈付き'],
   'Lightweight': ['輕量', '轻量', '軽量'],
   'Delete local tag': ['刪除本機 Tag', '删除本地标签', 'ローカルタグを削除'],
@@ -5307,7 +5307,7 @@ const mobileStrings = <String, List<String>>{
         '无法验证远程标签。请检查主机认证资料并刷新，或返回源代码管理。',
         'リモートタグを確認できません。ホストの認証情報を確認して更新するか、ソース管理に戻ってください。',
       ],
-  'Fetch missing tags': ['擷取缺少的 Tags', '获取缺少的标签', '不足しているタグを取得'],
+  'Fetch missing tags': ['擷取缺少的 Tag', '获取缺少的标签', '不足しているタグを取得'],
   'Fetch tag': ['擷取 Tag', '获取标签', 'タグを取得'],
   'Push tag': ['推送 Tag', '推送标签', 'タグをプッシュ'],
   'Delete remote tag': ['刪除遠端 Tag', '删除远程标签', 'リモートタグを削除'],
@@ -5319,7 +5319,7 @@ const mobileStrings = <String, List<String>>{
         '確認済みのリモートタグのみ削除します。ローカルタグは保持します。',
       ],
   'Create the exact remote tag. Existing remote tags are never overwritten.': [
-    '建立指定的遠端 Tags，不會覆寫現有遠端 Tags。',
+    '建立指定的遠端 Tag，不會覆寫現有遠端 Tag。',
     '创建指定的远程标签，不会覆写现有远程标签。',
     '指定のリモートタグを作成します。既存タグは上書きしません。',
   ],
@@ -5350,8 +5350,8 @@ const mobileStrings = <String, List<String>>{
     '異なるオブジェクト（上書きなし）',
   ],
   'Delete remote': ['刪除遠端標籤', '删除远程标签', 'リモートタグを削除'],
-  'Remote tags': ['遠端 Tags', '远程标签', 'リモートタグ'],
-  'Refresh remote tags': ['重新整理遠端 Tags', '刷新远程标签', 'リモートタグを更新'],
+  'Remote tags': ['遠端 Tag', '远程标签', 'リモートタグ'],
+  'Refresh remote tags': ['重新整理遠端 Tag', '刷新远程标签', 'リモートタグを更新'],
   'Select configured remote': ['選取已設定的遠端', '选取已设置的远程', '設定済みリモートを選択'],
   'No supported configured remotes.': [
     '沒有已設定且支援的遠端。',
@@ -5359,7 +5359,7 @@ const mobileStrings = <String, List<String>>{
     '対応するリモートが設定されていません。',
   ],
   '{count} local or remote tags': [
-    '{count} 個本機或遠端 Tags',
+    '{count} 個本機或遠端 Tag',
     '{count} 个本地或远程标签',
     'ローカルまたはリモートのタグ {count} 件',
   ],
@@ -5369,7 +5369,7 @@ const mobileStrings = <String, List<String>>{
     '現在の Git 状態ではタグを書き込めません。',
   ],
   'Fetch missing tags ({count})': [
-    '擷取缺少的 Tags（{count}）',
+    '擷取缺少的 Tag（{count}）',
     '获取缺少的标签（{count}）',
     '不足するタグを取得（{count}）',
   ],
@@ -6690,11 +6690,11 @@ const mobileStrings = <String, List<String>>{
     'ローカルタグ {name} を削除しました。',
   ],
   'Tag deletion not confirmed. Refresh tags before retrying.': [
-    '尚未確認 Tags 刪除結果。請重新整理 Tags 後再試。',
+    '尚未確認 Tag 刪除結果。請重新整理 Tag 後再試。',
     '尚未确认标签删除结果。请刷新标签后再试。',
     'タグの削除は未確認です。更新して再試行してください。',
   ],
-  'Fetch tags': ['擷取 Tags', '获取标签', 'タグをフェッチ'],
+  'Fetch tags': ['擷取 Tag', '获取标签', 'タグをフェッチ'],
   'Push {name} to {remote}.\n\nObject: {oid}\n\nExisting different remote tags will not be overwritten.':
       [
         '將 {name} 推送至 {remote}。\n\n物件：{oid}\n\n不會覆寫指向不同物件的現有遠端標籤。',
@@ -6713,7 +6713,7 @@ const mobileStrings = <String, List<String>>{
     '{name} を {remote} にプッシュしました。',
   ],
   'Fetched tags from {remote}.': [
-    '已從 {remote} 擷取 Tags。',
+    '已從 {remote} 擷取 Tag。',
     '已从 {remote} 获取标签。',
     '{remote} からタグを取得しました。',
   ],
@@ -6730,7 +6730,7 @@ const mobileStrings = <String, List<String>>{
     '参照を変更する前に現在の Git 操作を完了してください。',
   ],
   'Local Git tags. Deleting a tag here does not delete it from a remote.': [
-    '此處僅管理本機 Git Tags。刪除 Tags 不會刪除遠端 Tags。',
+    '此處僅管理本機 Git Tag。刪除 Tag 不會刪除遠端 Tag。',
     '此处仅管理本地 Git 标签。删除标签不会删除远程标签。',
     'ローカル Git タグです。ここで削除してもリモートのタグは削除されません。',
   ],
@@ -6742,12 +6742,12 @@ const mobileStrings = <String, List<String>>{
   'Tag message': ['Tag 訊息', '标签消息', 'タグメッセージ'],
   'Find tag or commit': ['尋找 Tag 或提交', '寻找标签或提交', 'タグまたはコミットを検索'],
   '{count} of {total} tags': [
-    '共 {total} 個 Tags，顯示 {count} 個',
+    '共 {total} 個 Tag，顯示 {count} 個',
     '共 {total} 个标签，显示 {count} 个',
     '全 {total} タグ中 {count} 件を表示',
   ],
   'Showing a bounded tag list. Use desktop for tags outside this list.': [
-    'Tags 清單僅顯示部分項目。其他 Tags 請使用桌面版。',
+    'Tag 清單僅顯示部分項目。其他 Tag 請使用桌面版。',
     '标签列表仅显示部分项目。其他标签请使用桌面版。',
     'タグ一覧の表示件数には上限があります。他のタグはデスクトップ版で確認してください。',
   ],
@@ -9183,7 +9183,7 @@ const mobileStrings = <String, List<String>>{
     'プロジェクトを確認中… · 読み取り専用キャッシュ一覧',
   ],
   'Checking agents… · Cached read-only list': [
-    '正在確認 Agents… · 唯讀快取清單',
+    '正在確認 Agent… · 唯讀快取清單',
     '正在检查代理… · 只读缓存列表',
     'エージェントを確認中… · 読み取り専用キャッシュ一覧',
   ],

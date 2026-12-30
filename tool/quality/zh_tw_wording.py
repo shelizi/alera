@@ -70,9 +70,12 @@ def _vocabulary() -> dict[str, dict[str, str]]:
             )
         source_pattern = str(entry["source_pattern"])
         alternate_pattern = str(entry["alternate_pattern"])
+        plural_pattern = str(entry.get("plural_pattern", ""))
         try:
             re.compile(source_pattern, re.IGNORECASE)
             re.compile(alternate_pattern, re.IGNORECASE)
+            if plural_pattern:
+                re.compile(plural_pattern, re.IGNORECASE)
         except re.error as error:
             raise WordingError(f"Invalid pattern for vocabulary term {term!r}: {error}") from error
         result[str(term)] = {
@@ -81,6 +84,8 @@ def _vocabulary() -> dict[str, dict[str, str]]:
             "alternate_pattern": alternate_pattern,
             "reason": str(entry["reason"]),
         }
+        if plural_pattern:
+            result[str(term)]["plural_pattern"] = plural_pattern
     return result
 
 
@@ -97,7 +102,7 @@ def _exceptions() -> dict[str, str]:
     return result
 
 
-def _term_exceptions() -> list[dict[str, str]]:
+def _term_exceptions() -> list[dict[str, object]]:
     raw = _load_json(EXCEPTIONS_PATH, {"exceptions": [], "term_exceptions": []})
     entries = raw.get("term_exceptions", [])
     if not isinstance(entries, list):
@@ -108,6 +113,9 @@ def _term_exceptions() -> list[dict[str, str]]:
     for entry in entries:
         if not isinstance(entry, dict) or not entry.get("term") or not entry.get("reason"):
             raise WordingError("Each term exception needs a term and a non-empty reason")
+        allow_plural = entry.get("allow_plural", False)
+        if not isinstance(allow_plural, bool):
+            raise WordingError("A term exception 'allow_plural' field must be boolean")
         selectors = []
         if entry.get("source"):
             selectors.append(("source", str(entry["source"])))
@@ -137,6 +145,7 @@ def _term_exceptions() -> list[dict[str, str]]:
                     "term": str(entry["term"]),
                     selector: value,
                     "reason": str(entry["reason"]),
+                    "allow_plural": allow_plural,
                 }
             )
     return result
@@ -161,7 +170,11 @@ def _validate_terms(catalogs: dict[str, dict[str, str]], terms: dict[str, dict[s
     return issues
 
 
-def _term_exception_matches(source: str, term: str, exceptions: list[dict[str, str]]) -> bool:
+def _term_exception_matches(
+    source: str,
+    term: str,
+    exceptions: list[dict[str, object]],
+) -> bool:
     for entry in exceptions:
         if entry["term"] != term:
             continue
@@ -173,15 +186,33 @@ def _term_exception_matches(source: str, term: str, exceptions: list[dict[str, s
     return False
 
 
+def _plural_exception_matches(
+    source: str,
+    term: str,
+    exceptions: list[dict[str, object]],
+) -> bool:
+    for entry in exceptions:
+        if entry["term"] != term or entry.get("allow_plural") is not True:
+            continue
+        if entry.get("source") == source:
+            return True
+        pattern = entry.get("source_pattern")
+        if isinstance(pattern, str) and re.search(pattern, source, re.IGNORECASE):
+            return True
+    return False
+
+
 def _validate_vocabulary(
     catalogs: dict[str, dict[str, str]],
     vocabulary: dict[str, dict[str, str]],
-    exceptions: list[dict[str, str]],
+    exceptions: list[dict[str, object]],
 ) -> list[str]:
     issues = []
     for term, entry in vocabulary.items():
         source_pattern = re.compile(entry["source_pattern"], re.IGNORECASE)
         alternate_pattern = re.compile(entry["alternate_pattern"], re.IGNORECASE)
+        plural_text = entry.get("plural_pattern")
+        plural_pattern = re.compile(plural_text, re.IGNORECASE) if plural_text else None
         matched_source = False
         for surface in SURFACES:
             for source, translation in catalogs[surface].items():
@@ -189,14 +220,22 @@ def _validate_vocabulary(
                     continue
                 matched_source = True
                 alternate = alternate_pattern.search(translation)
-                if alternate is None:
-                    continue
-                if _term_exception_matches(source, term, exceptions):
-                    continue
-                issues.append(
-                    f"{SURFACE_LABELS[surface]} {source!r}: use {entry['canonical']!r} "
-                    f"for {term}, found {alternate.group(0)!r}"
-                )
+                if alternate is not None and not _term_exception_matches(
+                    source, term, exceptions
+                ):
+                    issues.append(
+                        f"{SURFACE_LABELS[surface]} {source!r}: use {entry['canonical']!r} "
+                        f"for {term}, found {alternate.group(0)!r}"
+                    )
+            if plural_pattern is not None:
+                plural = plural_pattern.search(translation)
+                if plural is not None and not _plural_exception_matches(
+                    source, term, exceptions
+                ):
+                    issues.append(
+                        f"{SURFACE_LABELS[surface]} {source!r}: use singular "
+                        f"{entry['canonical']!r} for {term}, found {plural.group(0)!r}"
+                    )
         if not matched_source:
             issues.append(f"Vocabulary term {term!r} matches no source in any surface")
     return issues
@@ -205,7 +244,7 @@ def _validate_vocabulary(
 def _validate_term_exceptions(
     catalogs: dict[str, dict[str, str]],
     vocabulary: dict[str, dict[str, str]],
-    exceptions: list[dict[str, str]],
+    exceptions: list[dict[str, object]],
 ) -> list[str]:
     sources = set().union(*(catalog.keys() for catalog in catalogs.values()))
     issues = []
@@ -300,7 +339,7 @@ def render_report(
     terms: dict[str, dict[str, str]],
     vocabulary: dict[str, dict[str, str]],
     exceptions: dict[str, str],
-    term_exceptions: list[dict[str, str]],
+    term_exceptions: list[dict[str, object]],
 ) -> str:
     lines = [
         "# 繁體中文用詞差異",
@@ -368,8 +407,8 @@ def render_report(
             "",
             "## 詞彙語境例外",
             "",
-            "| 詞彙 | 英文原文／比對樣式 | 保留理由 |",
-            "| --- | --- | --- |",
+            "| 詞彙 | 英文原文／比對樣式 | 容許複數 | 保留理由 |",
+            "| --- | --- | --- | --- |",
         ]
     )
     for entry in term_exceptions:
@@ -380,7 +419,9 @@ def render_report(
             else f"符合樣式 `{entry['source_pattern']}`"
         )
         lines.append(
-            f"| {_cell(entry['term'])} | {_cell(selector)} | {_cell(entry['reason'])} |"
+            f"| {_cell(str(entry['term']))} | {_cell(selector)} | "
+            f"{'是' if entry.get('allow_plural') is True else '否'} | "
+            f"{_cell(str(entry['reason']))} |"
         )
     if not term_exceptions:
         lines.append("| 無 | - | - |")
@@ -389,7 +430,7 @@ def render_report(
             "",
             "## 檢查規則",
             "",
-            "檢查會掃描各版本所有含詞彙原文的繁中目錄，阻擋同義詞偏離、無理由的語境例外、既有差異內容改變或新增差異。確認差異確實來自不同語境時，才在 `tool/quality/zh_tw_wording_exceptions.json` 加入逐項原因；修正或審核後以 `--update` 更新基準與本清單。",
+            "檢查會掃描各版本所有含詞彙原文的繁中目錄，阻擋同義詞偏離、未授權的複數形式、無理由的語境例外、既有差異內容改變或新增差異。確認差異確實來自不同語境時，才在 `tool/quality/zh_tw_wording_exceptions.json` 加入逐項原因；修正或審核後以 `--update` 更新基準與本清單。",
             "",
             "本次沒有執行 Flutter、Dart 或 Cargo 測試；此清單只反映靜態目錄比對結果。",
             "",
@@ -418,7 +459,7 @@ def _write_update(
     terms: dict[str, dict[str, str]],
     vocabulary: dict[str, dict[str, str]],
     exceptions: dict[str, str],
-    term_exceptions: list[dict[str, str]],
+    term_exceptions: list[dict[str, object]],
 ) -> None:
     issues = _validate_terms(catalogs, terms)
     issues.extend(_validate_vocabulary(catalogs, vocabulary, term_exceptions))
@@ -441,7 +482,7 @@ def _check(
     terms: dict[str, dict[str, str]],
     vocabulary: dict[str, dict[str, str]],
     exceptions: dict[str, str],
-    term_exceptions: list[dict[str, str]],
+    term_exceptions: list[dict[str, object]],
 ) -> None:
     issues = _validate_terms(catalogs, terms)
     issues.extend(_validate_vocabulary(catalogs, vocabulary, term_exceptions))

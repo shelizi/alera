@@ -16,7 +16,7 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'Projects': '專案',
   'Mobile Devices': '行動裝置',
   'Remote Hosts': '遠端主機',
-  'Agent Profiles': 'Agent Profiles',
+  'Agent Profiles': 'Agent Profile',
 
   // Settings groups and common rows.
   'Language': '語言',
@@ -279,7 +279,7 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'Storage, safety, runtime, diagnostics and updates.': '儲存空間、安全性、執行環境、診斷與更新。',
   'Agent hooks, notifications and Alera skills.': 'Agent Hook、通知與 Alera 技能。',
   'Provider usage, Claude profiles and credential environment.':
-      '供應商用量、Claude Profiles 與憑證環境。',
+      '供應商用量、Claude Profile 與憑證環境。',
   'Local agent assistance for commits, pull requests, diffs, workspace identity, and speech.':
       '用於 Commit、Pull Request、差異、工作區識別與語音的本機 Agent 輔助。',
   'Local, Codex subscription, and OpenAI-compatible speech-to-text.':
@@ -324,7 +324,7 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'Command mode is for advanced or unsupported CLI options. Use an interactive command that can accept a dispatch and report completion.':
       'Command 模式適用於進階或尚未支援的 CLI 選項。請使用可接收派送工作並回報完成狀態的互動式指令。',
   'Profiles sharing a quota group drain the same usage bucket. Alera never measures this; it only avoids falling back inside the same group. Leave empty if unsure.':
-      '共用同一配額群組的 Profiles 會消耗相同的用量額度。Alera 不會量測額度，只會避免在同群組內進行 fallback；若不確定請留空。',
+      '共用同一配額群組的 Profile 會消耗相同的用量額度。Alera 不會量測額度，只會避免在同群組內進行 fallback；若不確定請留空。',
 
   // Recent workspace and agent settings.
   'Workspaces': '工作區',
@@ -503,7 +503,7 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'All Alera Skills': '所有 Alera Skills',
   'Alera CLI Skill': 'Alera CLI 技能',
   'Alera Orchestration Skill': 'Alera 協調技能',
-  'Agent Profiles Skill': 'Agent Profiles 技能',
+  'Agent Profiles Skill': 'Agent Profiles Skill',
   'Codex Hooks': 'Codex 狀態 Hook',
   'Claude Code Hooks': 'Claude Code 狀態 Hook',
   'GitHub Copilot Hooks': 'GitHub Copilot 狀態 Hook',
@@ -522,7 +522,7 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'Claude Code Quotas': 'Claude Code 配額',
   'Claude Default Quotas': 'Claude 預設帳號配額',
   'Claude Default in Usage': '在用量中顯示 Claude 預設帳號',
-  'Claude CCS Profiles': 'Claude CCS Profiles',
+  'Claude CCS Profiles': 'Claude CCS Profile',
   'Quota Credential Environment': '配額憑證環境',
   'Kimi API Key Variable': 'Kimi API Key 環境變數',
   'Agent And Model': 'Agent 與模型',
@@ -562,7 +562,7 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'Install optional skills for specialized Alera workflows.':
       '安裝適用於特定 Alera 工作流程的選用 Skills。',
   'Research models and design, manage, and validate quota-aware Agent Profiles.':
-      '研究模型，並設計、管理及驗證具配額感知能力的 Agent Profiles。',
+      '研究模型，並設計、管理及驗證具配額感知能力的 Agent Profile。',
   'Managed hooks let terminal tabs show agent state.':
       '受管理的 Hook 可讓終端機分頁顯示 Agent 狀態。',
   'Use an Alera-managed Codex runtime home with status hooks.':
@@ -604,7 +604,7 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'Also notify when an agent finishes a turn.': 'Agent 完成一個回合時也通知。',
   'Keep this computer and display awake during agent work.':
       'Agent 工作期間讓此電腦與顯示器保持喚醒。',
-  'Agent profiles unavailable': '無法取得 Agent Profiles',
+  'Agent profiles unavailable': '無法取得 Agent Profile',
   'No agent profiles': '尚無 Agent Profile',
   'How this agent is launched for a dispatched task.':
       '設定此 Agent 接收派送工作時的啟動方式。',

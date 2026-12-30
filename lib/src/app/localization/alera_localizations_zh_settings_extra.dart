@@ -252,8 +252,8 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Ignore Additional Directories': '忽略額外目錄',
   'Do not load additional directories configured by fx.': '不要載入 fx 設定的額外目錄。',
   'Record Session': '記錄工作階段',
-  'Agent profiles unavailable': '無法取得 Agent Profiles',
-  'No agent profiles': '沒有 Agent Profiles',
+  'Agent profiles unavailable': '無法取得 Agent Profile',
+  'No agent profiles': '沒有 Agent Profile',
   'Declare a profile to let a run dispatch work to it.': '建立 Profile，讓執行工作可以派送給它。',
   'Agent profile order could not be saved': '無法儲存 Agent Profile 順序',
   'Confirm Reduced Protections': '確認降低保護',
@@ -284,7 +284,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
       '安裝適用於特定 Alera 工作流程的選用 Skills。',
   'Agent Profiles Skill': 'Agent Profiles Skill',
   'Research models and design, manage, and validate quota-aware Agent Profiles.':
-      '研究模型，並設計、管理與驗證具配額感知能力的 Agent Profiles。',
+      '研究模型，並設計、管理與驗證具配額感知能力的 Agent Profile。',
   'Agent Executables': 'Agent 執行檔',
   'Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.':
       '覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設指令。',
@@ -353,13 +353,13 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Claude Code Quotas': 'Claude Code 配額',
   'Claude Default Quotas': 'Claude 預設帳號配額',
   'Query the default Claude account separately from configured CCS profiles.':
-      '將預設 Claude 帳號與已設定的 CCS Profiles 分開查詢。',
+      '將預設 Claude 帳號與已設定的 CCS Profile 分開查詢。',
   'Claude Default in Usage': '在 Usage 顯示 Claude 預設帳號',
   'Include the default Claude account in Usage independently of quota polling.':
       '不受配額輪詢設定影響，獨立決定是否在 Usage 顯示預設 Claude 帳號。',
-  'Claude CCS Profiles': 'Claude CCS Profiles',
+  'Claude CCS Profiles': 'Claude CCS Profile',
   'Add CCS profiles and choose which ones appear in Usage.':
-      '新增 CCS Profiles，並選擇哪些要顯示在 Usage。',
+      '新增 CCS Profile，並選擇哪些要顯示在 Usage。',
   'Credential Environment': '憑證環境變數',
   'Configure environment variable names for the active workspace host.':
       '設定作用中工作區 Host 使用的環境變數名稱。',
@@ -388,7 +388,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Remove Account': '移除帳號',
   'work or an absolute directory': '工作目錄或絕對路徑',
   'Configure the default Claude account, CCS profiles, and independent account directories.':
-      '設定預設 Claude 帳號、CCS Profiles 與獨立帳號目錄。',
+      '設定預設 Claude 帳號、CCS Profile 與獨立帳號目錄。',
   'Add a CCS instance name or an absolute CLAUDE_CONFIG_DIR. Switch accounts from the quota card.':
       '新增 CCS 實例名稱或絕對 CLAUDE_CONFIG_DIR 路徑，並從配額卡片切換帳號。',
   'Add signed-in CODEX_HOME directories. Choose the active account from its quota card.':

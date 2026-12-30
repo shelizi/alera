@@ -75,7 +75,7 @@
     "ja": "既定値に戻す"
   },
   "Host Agent Profiles": {
-    "zh-TW": "Host Agent Profiles",
+    "zh-TW": "Host Agent Profile",
     "zh-CN": "Host Agent 配置文件",
     "ja": "Host Agent プロファイル"
   },
@@ -95,7 +95,7 @@
     "ja": "Claude"
   },
   "Claude Profiles": {
-    "zh-TW": "Claude Profiles",
+    "zh-TW": "Claude Profile",
     "zh-CN": "Claude 配置文件",
     "ja": "Claude プロファイル"
   },

@@ -51,8 +51,8 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Discard Changes': '放棄變更',
   'Unsaved changes': '有未儲存的變更',
   'Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk.':
-      '選擇允許其他電腦執行的 Agent Profiles。會跳過權限提示的 Profiles 必須逐一確認所有風險。',
-  'No agent profiles found.': '找不到 Agent Profiles。',
+      '選擇允許其他電腦執行的 Agent Profile。會跳過權限提示的 Profile 必須逐一確認所有風險。',
+  'No agent profiles found.': '找不到 Agent Profile。',
   'No Risks Reported': '無已知風險',
   'Needs Confirmation': '需要重新確認',
   'Confirmed': '已確認',
@@ -101,7 +101,7 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Forget': '忘記',
   'Limit Access For {name}': '限制「{name}」的範圍',
   'Restrict this computer to a subset of the projects and agent profiles allowed above. It can never exceed global limits.':
-      '將這台電腦限制在上述已允許的專案與 Agent Profiles 子集合內，不可超過全域上限。',
+      '將這台電腦限制在上述已允許的專案與 Agent Profile 子集合內，不可超過全域上限。',
   'All Allowed Projects': '所有已允許的專案',
   'All Allowed Agents': '所有已允許的 Agent',
   'Revoke {name}?': '確定要撤銷「{name}」？',

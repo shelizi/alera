@@ -368,7 +368,7 @@ _version: 2
   ja: "{0} 件の Agent プロファイルを利用できます"
 "Agent Profiles unavailable: {error}":
   en: "Agent Profiles unavailable: {error}"
-  zh-TW: "無法取得 Agent Profiles：{error}"
+  zh-TW: "無法取得 Agent Profile：{error}"
   zh-CN: "无法取得 Agent 配置文件：{error}"
   ja: "Agent プロファイルを取得できません：{error}"
 "Agent launch not confirmed: {guidance} Check the registered Workspace or the New Tab recovery menu before retrying; the Host might have created the tab.":
@@ -872,7 +872,7 @@ _version: 2
 # native_git_ref_menu_ui.rs
 "Push only this reviewed tag object to remote {remote}. No force or other tags will be pushed.":
   en: "Push only this reviewed tag object to remote {remote}. No force or other tags will be pushed."
-  zh-TW: "只將這個已確認的 Tags 推送到遠端 {remote}，不強制推送，也不推送其他 Tags。"
+  zh-TW: "只將這個已確認的 Tag 推送到遠端 {remote}，不強制推送，也不推送其他 Tag。"
   zh-CN: "只将这个已确认的标签推送到远程 {remote}，不强制推送，也不推送其他标签。"
   ja: "確認済みのこのタグだけをリモート {remote} にプッシュします。強制プッシュや他のタグのプッシュは行いません。"
 "Switch from {current_branch} to a new local branch at this exact reviewed commit and configure its upstream. Existing local branches are never overwritten. Save, commit, or stash any changes first.":
@@ -1583,12 +1583,12 @@ _version: 2
   ja: "テキストアクションに失敗しました: {error}"
 "Deleted local tag {name}; remote tags and working files unchanged":
   en: "Deleted local tag {name}; remote tags and working files unchanged"
-  zh-TW: "已刪除本機 Tags {name}；遠端 Tags 和工作檔案沒有變更"
+  zh-TW: "已刪除本機 Tag {name}；遠端 Tag 和工作檔案沒有變更"
   zh-CN: "已删除本地标签 {name}；远程标签和工作文件没有更改"
   ja: "ローカルタグ {name} を削除しました。リモートタグと作業ファイルは変更されていません"
 "Pushed exact tag {name} to {remote}; no force or other tags pushed":
   en: "Pushed exact tag {name} to {remote}; no force or other tags pushed"
-  zh-TW: "已將 Tags {name} 推送到 {remote}；沒有強制推送，也沒有推送其他 Tags"
+  zh-TW: "已將 Tag {name} 推送到 {remote}；沒有強制推送，也沒有推送其他 Tag"
   zh-CN: "已将标签 {name} 推送到 {remote}；没有强制推送，也没有推送其他标签"
   ja: "タグ {name} を {remote} にプッシュしました。強制プッシュや他のタグのプッシュはしていません"
 "Checked out {branch} at reviewed {remote}; upstream configured":
