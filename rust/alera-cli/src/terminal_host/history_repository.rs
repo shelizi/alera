@@ -10,7 +10,10 @@ use super::buffer::{append_deque_tail as append_tail, copy_deque_tail, retain_de
 pub use super::history_store::TerminalHostCheckpoint;
 use super::history_store::{RestoredCheckpoint, TerminalHostHistoryStore};
 
-const HISTORY_FLUSH_CONCURRENCY: usize = 2;
+/// SQLite takes one writer at a time. A second flush would only wait for the
+/// first one while it holds the connection that the Host needs to open a
+/// terminal, and everything in its queue would wait too.
+const HISTORY_FLUSH_CONCURRENCY: usize = 1;
 const HISTORY_RETRY_DELAY: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
@@ -894,6 +897,55 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(persisted.buffer, b"tail");
+        }
+        pool.close().await;
+        repository.inner.store.close_for_test().await;
+    }
+
+    #[tokio::test]
+    async fn opening_a_terminal_does_not_wait_for_a_slow_flush() {
+        let dir = tempfile::tempdir().unwrap();
+        let repository = TerminalHostHistoryRepository::open(dir.path())
+            .await
+            .unwrap();
+        repository.queue_checkpoint(checkpoint("closed", b""), 64);
+        repository.queue_output("closed".into(), 0, b"earlier".to_vec(), 64);
+        assert!(repository.flush_pending(Duration::from_secs(5)).await);
+
+        // Holds the write lock the way a slow trim does.
+        let pool = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(
+                dir.path()
+                    .join(super::super::history_store::HISTORY_DATABASE_FILE_NAME),
+            ),
+        )
+        .await
+        .unwrap();
+        let slow = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        for session in ["s1", "s2", "s3"] {
+            repository.queue_checkpoint(checkpoint(session, b""), 4);
+            repository.queue_output(session.into(), 0, b"old".to_vec(), 4);
+            repository.queue_output(session.into(), 1, b"new".to_vec(), 4);
+            repository.queue_trim(session, 4);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (next, restored) = tokio::time::timeout(Duration::from_secs(2), async {
+            (
+                repository.next_output_sequence("closed").await.unwrap(),
+                repository.read("closed", 64).await.unwrap().unwrap(),
+            )
+        })
+        .await
+        .expect("a waiting flush must leave a connection for reading");
+        assert_eq!(next, 1);
+        assert_eq!(restored.buffer, b"earlier");
+        assert!(!repository.lock_sessions().is_empty());
+
+        slow.rollback().await.unwrap();
+        assert!(repository.flush_pending(Duration::from_secs(10)).await);
+        for session in ["s1", "s2", "s3"] {
+            let persisted = repository.read(session, 64).await.unwrap().unwrap();
+            assert_eq!(persisted.buffer, b"dnew");
         }
         pool.close().await;
         repository.inner.store.close_for_test().await;
