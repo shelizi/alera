@@ -67,7 +67,7 @@ const mobileStrings = <String, List<String>>{
     '読み込んだ比較に変更ファイルはありません。',
   ],
   'Could not open working-tree diff: {error}': [
-    '無法開啟工作樹差異：{error}',
+    '無法開啟工作目錄差異：{error}',
     '无法打开工作树差异：{error}',
     '作業ツリーの差分を開けませんでした: {error}',
   ],
@@ -76,7 +76,7 @@ const mobileStrings = <String, List<String>>{
     '没有可显示的变更文件。',
     '表示できる変更ファイルがありません。',
   ],
-  'No working-tree changes': ['工作樹沒有異動', '工作树没有变更', '作業ツリーに変更はありません'],
+  'No working-tree changes': ['工作目錄沒有異動', '工作树没有变更', '作業ツリーに変更はありません'],
   'Previous changed area': ['上一個異動區段', '上一个变更区段', '前の変更区分'],
   'Next changed area': ['下一個異動區段', '下一个变更区段', '次の変更区分'],
   'Refresh changed files': ['重新整理異動檔案', '刷新变更文件', '変更ファイルを更新'],
@@ -1469,7 +1469,7 @@ const mobileStrings = <String, List<String>>{
     'Git 差分を読み込めません: {error}',
   ],
   'Combined diff · HEAD vs working tree': [
-    '合併差異 · HEAD 與工作樹',
+    '合併差異 · HEAD 與工作目錄',
     '合并差异 · HEAD 与工作树',
     '統合差分 · HEAD と作業ツリー',
   ],
@@ -2035,7 +2035,7 @@ const mobileStrings = <String, List<String>>{
     'ステージ済みプレビュー · 全体スキャン失敗。更新して操作を有効にしてください。',
   ],
   'Staged preview · Scanning working tree…': [
-    '暫存預覽 · 正在掃描工作樹…',
+    '暫存預覽 · 正在掃描工作目錄…',
     '暂存预览 · 正在扫描工作树…',
     'ステージ済みプレビュー · 作業ツリーをスキャン中…',
   ],
@@ -2091,11 +2091,11 @@ const mobileStrings = <String, List<String>>{
     'プレビューにステージ済み変更なし',
   ],
   'Working tree has not been verified.': [
-    '工作樹尚未驗證。',
+    '工作目錄尚未驗證。',
     '工作树尚未验证。',
     '作業ツリーは未確認です。',
   ],
-  'Working tree clean': ['工作樹乾淨', '工作树干净', '作業ツリーはクリーンです'],
+  'Working tree clean': ['工作目錄乾淨', '工作树干净', '作業ツリーはクリーンです'],
   'No uncommitted changes.': ['沒有未提交異動。', '没有未提交变更。', '未コミットの変更はありません。'],
   '{group} ({count})': [
     '{group}（{count}）',
@@ -4214,7 +4214,7 @@ const mobileStrings = <String, List<String>>{
     '已保存内容 · 未提交的行单独标记',
     '保存内容 · 未コミットの行は別途表示',
   ],
-  'Committed content at HEAD': ['HEAD 的提交內容', 'HEAD 的提交内容', 'HEAD のコミット内容'],
+  'Committed content at HEAD': ['HEAD 的 Commit 內容', 'HEAD 的提交内容', 'HEAD のコミット内容'],
   '{count} / {total} lines · HEAD {head}': [
     '{count} / {total} 行 · HEAD {head}',
     '{count} / {total} 行 · HEAD {head}',
@@ -4628,7 +4628,7 @@ const mobileStrings = <String, List<String>>{
         'システムに端末上のコピーを渡します。編集してもホストのファイルは変わりません。',
       ],
   'Switch branch in place?': [
-    '在原工作樹切換分支？',
+    '就地切換分支？',
     '在原工作树切换分支？',
     '同じワークツリーでブランチを切り替えますか？',
   ],
@@ -4698,7 +4698,7 @@ const mobileStrings = <String, List<String>>{
     '{branch} をお気に入りから削除',
   ],
   'Favorite {branch}': ['收藏 {branch}', '收藏 {branch}', '{branch} をお気に入りに追加'],
-  'Switch Branch in Place': ['在原工作樹切換分支', '在原工作树切换分支', '同じワークツリーで切り替え'],
+  'Switch Branch in Place': ['就地切換分支', '在原工作树切换分支', '同じワークツリーで切り替え'],
   'Open Another Branch': ['開啟其他分支', '打开其他分支', '別のブランチを開く'],
   'Refresh shared favorites': ['重新整理共用收藏', '刷新共享收藏', '共有のお気に入りを更新'],
   'Search local branches': ['搜尋本機分支', '搜索本地分支', 'ローカルブランチを検索'],
@@ -5399,7 +5399,7 @@ const mobileStrings = <String, List<String>>{
   'Ignore file': ['忽略檔案', '忽略文件', 'ファイルを無視'],
   'Save staged and unstaged tracked changes. Untracked files stay in the working tree.':
       [
-        '儲存已追蹤檔案的暫存與未暫存變更。未追蹤檔案會留在工作樹。',
+        '儲存已追蹤檔案的暫存與未暫存變更。未追蹤檔案會留在工作目錄。',
         '保存已跟踪文件的暂存与未暂存变更。未跟踪文件会留在工作树。',
         '追跡ファイルのステージ済みと未ステージの変更を保存します。未追跡ファイルは作業ツリーに残ります。',
       ],
@@ -5531,7 +5531,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Create a tracking branch at the locally known commit. Requires a clean working tree. Existing branches are not reset; terminals stay open. No fetch or push.':
       [
-        '以本機已知的 Commit 建立追蹤分支。工作樹須無變更。現有分支不會重設，終端機保持開啟，不會擷取或推送。',
+        '以本機已知的 Commit 建立追蹤分支。工作目錄須無變更。現有分支不會重設，終端機保持開啟，不會擷取或推送。',
         '以本地已知的提交创建跟踪分支。工作树须无变更。现有分支不会重设，终端保持打开，不会获取或推送。',
         'ローカルで把握したコミットから追跡ブランチを作成します。作業ツリーに変更がないことが必要です。既存ブランチのリセットやフェッチ、プッシュは行わず、ターミナルは開いたままです。',
       ],
@@ -5552,7 +5552,7 @@ const mobileStrings = <String, List<String>>{
         'リモートブランチをチェックアウトできません。ローカルの競合、未コミットの変更、上流設定を確認してください。',
       ],
   'Fetch the latest tip of {upstream} and fast-forward the current worktree ({branch}). The remote tip may be newer than the cached branch list. The upstream stays unchanged; local changes and divergent history are rejected.': [
-    '擷取 {upstream} 最新提交並快轉目前 Worktree（{branch}）。遠端可能比快取清單更新。上游不變，有本機變更或歷史分歧時會拒絕操作。',
+    '擷取 {upstream} 最新 Commit 並快轉目前 Worktree（{branch}）。遠端可能比快取清單更新。上游不變，有本機變更或歷史分歧時會拒絕操作。',
     '获取 {upstream} 最新提交并快进当前工作树（{branch}）。远程可能比缓存列表更新。上游不变，有本地变更或历史分歧时会拒绝操作。',
     '{upstream} の最新コミットを取得し現在のワークツリー（{branch}）を早送りします。リモートがキャッシュより新しい場合があります。上流は変更せず、ローカル変更や履歴の分岐があれば拒否します。',
   ],
@@ -6329,13 +6329,13 @@ const mobileStrings = <String, List<String>>{
   ],
   'Stage and commit this checkout only. Shared branch management is unavailable.':
       [
-        '僅能在此工作樹暫存及提交。無法管理共用分支。',
+        '僅能在此 Worktree 暫存及提交。無法管理共用分支。',
         '仅能在此工作树暂存及提交。无法管理共享分支。',
         'この作業ツリーのみステージとコミットが可能です。共有ブランチは管理できません。',
       ],
   'Stage and unstage this checkout only. Commit requires an eligible attached branch.':
       [
-        '僅能在此工作樹暫存及取消暫存。Commit 須使用符合條件的已簽出分支。',
+        '僅能在此 Worktree 暫存及取消暫存。Commit 須使用符合條件的已簽出分支。',
         '仅能在此工作树暂存及取消暂存。提交须使用符合条件的已检出分支。',
         'この作業ツリーのみステージと解除が可能です。コミットには対象ブランチのチェックアウトが必要です。',
       ],
@@ -6555,7 +6555,7 @@ const mobileStrings = <String, List<String>>{
     '現在の Git 操作を完了してから同期してください。',
   ],
   'Working tree has local changes. Commit or stash before pulling.': [
-    '工作樹有本機變更。拉取前請先提交或存入 Stash。',
+    '工作目錄有本機變更。拉取前請先提交或存入 Stash。',
     '工作树有本地变更。拉取前请先提交或存入 Stash。',
     'ローカル変更があります。プルする前にコミットまたはスタッシュしてください。',
   ],
@@ -6858,7 +6858,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.':
       [
-        '在指定 Commit 上重播目前分支。Commit ID 可能變更。若有衝突會中止重定基底。',
+        '在指定 Commit 上重播目前分支。Commit ID 可能變更。若有衝突會中止 Rebase。',
         '在指定提交上重放当前分支。提交 ID 可能变更。若有冲突会中止变基。',
         '指定したコミットに現在のブランチをリベースします。コミット ID が変わる場合があります。競合時は中止します。',
       ],
@@ -6870,7 +6870,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase.':
       [
-        '在已檢閱的目標上重播目前分支的 Commit。Commit ID 可能變更。若有衝突會中止重定基底。',
+        '在已檢閱的目標上重播目前分支的 Commit。Commit ID 可能變更。若有衝突會中止 Rebase。',
         '在已检查的目标上重放当前分支的提交。提交 ID 可能变更。若有冲突会中止变基。',
         '確認した対象に現在のブランチをリベースします。コミット ID が変わる場合があります。競合時は中止します。',
       ],
@@ -7025,7 +7025,7 @@ const mobileStrings = <String, List<String>>{
   'Archive format': ['封存格式', '封存格式', 'アーカイブ形式'],
   'Only the selected committed tree is exported. Maximum archive size: 64 MiB.':
       [
-        '僅匯出所選提交的目錄樹。封存檔上限為 64 MiB。',
+        '僅匯出所選 Commit 的目錄樹。封存檔上限為 64 MiB。',
         '仅导出所选提交的目录树。归档文件上限为 64 MiB。',
         '選択したコミットのツリーのみ書き出します。上限は 64 MiB です。',
       ],
@@ -7053,9 +7053,9 @@ const mobileStrings = <String, List<String>>{
     '请更新主机以使用此 AI 审查范围。',
     'この AI レビュー範囲を使うにはホストを更新してください。',
   ],
-  'All working-tree changes': ['所有工作樹變更', '所有工作树变更', '作業ツリーのすべての変更'],
+  'All working-tree changes': ['所有工作目錄變更', '所有工作树变更', '作業ツリーのすべての変更'],
   'Review all working-tree changes': [
-    '審查所有工作樹變更',
+    '審查所有工作目錄變更',
     '审查所有工作树变更',
     '作業ツリーの変更をすべてレビュー',
   ],
@@ -7116,7 +7116,7 @@ const mobileStrings = <String, List<String>>{
   'All changed files': ['所有變更的檔案', '所有变更的文件', 'すべての変更ファイル'],
   'Only the original committed diff is sent to the configured AI agent. The working tree is not included and no code is modified.':
       [
-        '僅將原始提交差異傳送給已設定的 AI Agent。不包含工作樹，也不會修改程式碼。',
+        '僅將原始 Commit 差異傳送給已設定的 AI Agent。不包含工作目錄，也不會修改程式碼。',
         '仅将原始提交差异传送给已设置的 AI 代理。不包含工作树，也不会修改代码。',
         '設定済みの AI エージェントに元のコミット差分のみ送信します。作業ツリーは含めず、コードも変更しません。',
       ],

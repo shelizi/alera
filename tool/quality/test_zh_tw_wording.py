@@ -252,6 +252,7 @@ const strings = <String, List<String>>{
                 "Checkout Commit": "Checkout 此 Commit",
                 "Merge Commit": "Merge Commit",
                 "Rebase": "重定基底",
+                "Rebased {0} onto {1}": "已將 {0} 變基到 {1}",
                 "Stash description": "暫藏說明",
                 "Worktree": "工作樹",
                 "No remote": "Remote",
@@ -263,7 +264,7 @@ const strings = <String, List<String>>{
                     "Soft 和 Mixed 重設會保留工作檔案。進行其他整合作業前，請先提交或暫存變更。"
                 ),
                 "Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.": (
-                    "將目前分支重定基底到這筆 Commit。Commit ID 可能變更；發生衝突時會中止 Rebase。"
+                    "將目前分支 Rebase 到這筆 Commit。Commit ID 可能變更；發生衝突時會中止 Rebase。"
                 ),
                 "Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.": (
                     "Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新移除。"
@@ -292,9 +293,13 @@ const strings = <String, List<String>>{
 
         issues = _validate_vocabulary(catalogs, vocabulary, _term_exceptions())
 
-        self.assertEqual(len(issues), len(git_terms))
+        self.assertEqual(len(issues), len(git_terms) + 1)
         for term in git_terms:
             self.assertTrue(any(f"for {term}," in issue for issue in issues))
+        rebase_issues = [issue for issue in issues if "for Rebase," in issue]
+        self.assertEqual(len(rebase_issues), 2)
+        self.assertTrue(any("重定基底" in issue for issue in rebase_issues))
+        self.assertTrue(any("變基" in issue for issue in rebase_issues))
 
     def test_branch_rule_covers_singular_words_without_matching_placeholders(self):
         vocabulary = {

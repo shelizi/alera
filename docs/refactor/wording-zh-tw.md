@@ -555,8 +555,6 @@
 | Push | Push the selected branch to its configured upstream only. No checkout or force push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
 | Push | 符合樣式 `No remote push is performed\.` | 否 | 此句描述不執行遠端推送的動作，保留自然的動詞「推送」。 |
 | Pull | 符合樣式 `\bpull\s+requests?\b` | 否 | Pull Request 是程式碼審查功能專名，不是 Pull 操作；保留其既有譯法。 |
-| Rebase | Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase. | 否 | 完整句中的 rebase 是操作描述而非按鈕或選單名稱，保留自然的「重定基底」。 |
-| Rebase | Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase. | 否 | 完整句中的 rebase 是操作描述而非按鈕或選單名稱，保留自然的「重定基底」。 |
 | Stash | Commit, stash or discard the changes in this workspace first. | 否 | 完整句中的 stash 作動詞時保留自然的「暫存」或「暫藏」；Git Stash 項目與按鈕仍統一使用 Stash。 |
 | Stash | Fetch the current branch's configured upstream and fast-forward the reviewed HEAD and working tree only. Save, commit, or stash changes first. Divergent history is refused; no merge commit or rebase. | 否 | 完整句中的 stash 作動詞時保留自然的「暫存」或「暫藏」；Git Stash 項目與按鈕仍統一使用 Stash。 |
 | Stash | Switch from {current_branch} to a new local branch at this exact reviewed commit and configure its upstream. Existing local branches are never overwritten. Save, commit, or stash any changes first. | 否 | 完整句中的 stash 作動詞時保留自然的「暫存」或「暫藏」；Git Stash 項目與按鈕仍統一使用 Stash。 |

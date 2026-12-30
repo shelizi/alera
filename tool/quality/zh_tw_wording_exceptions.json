@@ -155,14 +155,6 @@
       "reason": "Pull Request 是程式碼審查功能專名，不是 Pull 操作；保留其既有譯法。"
     },
     {
-      "term": "Rebase",
-      "sources": [
-        "Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.",
-        "Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase."
-      ],
-      "reason": "完整句中的 rebase 是操作描述而非按鈕或選單名稱，保留自然的「重定基底」。"
-    },
-    {
       "term": "Stash",
       "sources": [
         "Commit, stash or discard the changes in this workspace first.",

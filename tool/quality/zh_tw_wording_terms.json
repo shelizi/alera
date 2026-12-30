@@ -98,7 +98,7 @@
       "reason": "經典版 Git 合併操作多使用合併；此處統一使用繁中合併。"
     },
     "Rebase": {
-      "source_pattern": "(?<!\\{)\\brebase\\b(?!\\})",
+      "source_pattern": "(?<!\\{)\\brebase(?:d|s|ing)?\\b(?!\\})",
       "canonical": "Rebase",
       "alternate_pattern": "重定基底|變基",
       "reason": "經典版 Rebase 操作多保留英文；按鈕、選單和確認文字統一使用 Rebase。"

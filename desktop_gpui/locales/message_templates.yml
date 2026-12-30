@@ -1708,7 +1708,7 @@ _version: 2
   ja: "競合が発生したため {what} を中止しました。"
 "Rebased {0} onto {1} ({2} local commit(s)); original tip kept in {3}":
   en: "Rebased {0} onto {1} ({2} local commit(s)); original tip kept in {3}"
-  zh-TW: "已將 {0} 重定基底到 {1}（{2} 個本機 Commit）；原本的位置保留在 {3}"
+  zh-TW: "已將 {0} Rebase 到 {1}（{2} 個本機 Commit）；原本的位置保留在 {3}"
   zh-CN: "已将 {0} 变基到 {1}（{2} 个本地提交）；原本的位置保留在 {3}"
   ja: "{0} を {1} にリベースしました (ローカルコミット {2} 件)。元の位置は {3} に保持されています"
 "Soft reset {0} from {1} to {2}; index and worktree untouched (reflog available)":

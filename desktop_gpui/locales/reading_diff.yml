@@ -131,7 +131,7 @@ _version: 2
   ja: "テキスト変更のないチャンクをスキップしました"
 "Review uses the original committed diff. Binary and metadata-only changes are not reviewed, and findings require human verification.":
   en: "Review uses the original committed diff. Binary and metadata-only changes are not reviewed, and findings require human verification."
-  zh-TW: "審查會使用原始已提交差異。二進位與僅中繼資料的變更不會進行審查，所有結果皆須人工確認。"
+  zh-TW: "審查會使用原始 Commit 差異。二進位與僅中繼資料的變更不會進行審查，所有結果皆須人工確認。"
   zh-CN: "审查使用原始已提交差异。二进制和仅元数据的变更不会被审查，所有结果均需人工确认。"
   ja: "レビューには元のコミット差分を使用します。バイナリやメタデータのみの変更は対象外で、結果は人の確認が必要です。"
 "No actionable findings were returned for the reviewed textual diff.":
@@ -251,7 +251,7 @@ _version: 2
   ja: "ファイル全体を表示できません"
 "Committed differences - read-only":
   en: "Committed differences - read-only"
-  zh-TW: "已提交差異 - 唯讀"
+  zh-TW: "Commit 差異 - 唯讀"
   zh-CN: "已提交差异 - 只读"
   ja: "コミット済み差分 - 読み取り専用"
 "Hunk":

@@ -233,7 +233,7 @@ _version: 2
   ja: "ファイルを開く"
 "Open committed source-side original as a read-only tab":
   en: "Open committed source-side original as a read-only tab"
-  zh-TW: "以唯讀分頁開啟此提交的原始檔案"
+  zh-TW: "以唯讀分頁開啟此 Commit 的原始檔案"
   zh-CN: "以只读标签页打开此提交的原始文件"
   ja: "このコミットの元のファイルを読み取り専用タブで開く"
 "Open Pull Requests in browser":
