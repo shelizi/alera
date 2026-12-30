@@ -184,7 +184,13 @@ async fn pending_dispatch_expires_and_outgoing_files_track_progress() {
     assert_eq!(store.peer_counts(source).await.unwrap(), (0, 0));
     let msg = store.room_message(&message).await.unwrap().unwrap();
     assert_eq!(msg.delivery, Some(RoomDelivery::Failed));
-    assert_eq!(msg.problem.as_deref(), Some("attachments_expired"));
+    assert_eq!(
+        msg.problem.as_deref(),
+        Some("The files did not finish arriving within 24 hours.")
+    );
+    // The other computer still gets the code.
+    let ended = store.peer_pending_dispatch(source, &cmd).await.unwrap().unwrap();
+    assert_eq!(ended.problem.as_deref(), Some("attachments_expired"));
 
     let out_cmd = uuid_str();
     let file_id = uuid_str();

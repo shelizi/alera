@@ -224,6 +224,9 @@ pub(super) async fn post_remote_event(
         State::Failed if event["code"] == "prompt_not_deliverable" => {
             "The task text cannot be given to this Agent.".to_owned()
         }
+        State::Failed if event["code"] == "attachments_expired" => {
+            "The files did not finish arriving within 24 hours.".to_owned()
+        }
         State::Failed => "The other computer could not start the Agent.".to_owned(),
         State::NeedsInput | State::Accepted | State::Stopped | State::Lost | State::Uncertain => {
             String::new()

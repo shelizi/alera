@@ -252,6 +252,16 @@ fn outgoing_row(row: &SqliteRow) -> Result<RemoteOutgoingFile> {
     })
 }
 
+/// What people read of a code that the other computer is told.
+fn told_problem(code: &str) -> Option<&'static str> {
+    match code {
+        "stopped" => None,
+        "attachments_expired" => Some("The files did not finish arriving within 24 hours."),
+        "task_too_large" => Some("The message and attached file paths exceed 4096 bytes."),
+        _ => Some("The Agent could not be started."),
+    }
+}
+
 /// The chat keeps the names and says that the files are gone.
 async fn mark_files_removed(
     connection: &mut SqliteConnection,
@@ -757,7 +767,7 @@ impl RuntimeStore {
             "UPDATE roomMessages SET delivery=?, problem=? WHERE id=?",
         )
         .bind(delivery)
-        .bind(problem)
+        .bind(problem.and_then(told_problem))
         .bind(&message_id)
         .execute(&mut *tx)
         .await?;

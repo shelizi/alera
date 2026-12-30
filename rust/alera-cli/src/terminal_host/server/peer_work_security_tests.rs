@@ -634,3 +634,35 @@ async fn cancelling_files_of_work_that_just_began_tells_its_version() {
     }
     drain(actor).await;
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_task_of_another_computer_is_never_sent_again_to_the_lead() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.dispatch",
+            with_file(&command, &file, b"hello"),
+        )
+        .await
+        .unwrap();
+    let store = actor.runtime_store.clone();
+    let ended = store
+        .expire_peer_pending_dispatches(chrono::Utc::now() + chrono::Duration::hours(25))
+        .await
+        .unwrap();
+    let message = ended[0].1.clone();
+    let retried = Box::pin(actor.dispatch_management_agent(
+        "managementAgent.retryRoomMessage",
+        &json!({"messageId":message}),
+    ))
+    .await;
+    assert!(retried.is_err());
+    let kept = store.room_message(&message).await.unwrap().unwrap();
+    assert_eq!(kept.delivery, Some(alera_core::runtime::RoomDelivery::Failed));
+}
