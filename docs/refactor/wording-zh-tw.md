@@ -18,9 +18,18 @@
 | Unpin Tab | 取消釘選分頁 | 經典版、手機、網頁、GPUI | 同一個工作區的分頁操作，統一使用分頁。 |
 | Agent | Agent | 經典版、手機、網頁、GPUI | 經典版多數保留單數 Agent；一般 Alera AI 工作角色統一使用 Agent，頁面名稱與正式元件名稱另列複數例外。 |
 | Branch | 分支 | 經典版、手機、網頁、GPUI | Git 分支概念在各版本統一譯為分支；格式佔位符如 {branch} 維持原樣。 |
+| Checkout | 簽出 | 經典版、手機、GPUI | 經典版 Checkout 按鈕與確認視窗都使用簽出；同一操作的選單和狀態文字也統一使用簽出。 |
 | Command | 指令 | 經典版、手機、網頁、GPUI | 經典版多數使用指令；一般 command 統一譯為指令。 |
+| Commit | Commit | 經典版、手機、網頁、GPUI | 經典版 Git 畫面多保留 Commit；Git 操作與物件名稱統一使用 Commit，未提交狀態與完整句中的動詞另保留自然譯法。 |
+| Merge | 合併 | 經典版、手機、網頁、GPUI | 經典版 Git 合併操作多使用合併；此處統一使用繁中合併。 |
 | Profile | Profile | 經典版、手機、網頁、GPUI | Alera Profile 統一保留單數英文；安裝元件正式名稱與 Shell 設定檔另列語境例外。 |
+| Pull | Pull | 經典版、手機、網頁、GPUI | 經典版 Git 畫面多保留 Pull；操作文字統一使用 Pull，Pull Request 專名與完整句中的動詞另列例外。 |
+| Push | Push | 經典版、手機、網頁、GPUI | 經典版 Git 畫面多保留 Push；按鈕、選單與確認文字統一使用 Push，完整句中的動詞推送另列例外。 |
+| Rebase | Rebase | 經典版、手機、網頁、GPUI | 經典版 Rebase 操作多保留英文；按鈕、選單和確認文字統一使用 Rebase。 |
+| Remote | 遠端 | 經典版、手機、網頁、GPUI | 經典版 Git 遠端參照多譯為遠端；統一使用遠端，格式佔位符維持原樣。 |
+| Stash | Stash | 經典版、手機、網頁、GPUI | 經典版 Stash 操作多保留英文；Git Stash 項目與按鈕統一使用 Stash，完整句中的動詞另列例外。 |
 | Tag | Tag | 經典版、手機、網頁、GPUI | Git Tag 操作文字統一保留單數 Tag；工作區與自動化標籤另列語境例外。 |
+| Worktree | Worktree | 經典版、手機、網頁、GPUI | 經典版多保留 Git Worktree 專名；Git Worktree 一律使用 Worktree，工作目錄另列語境例外。 |
 
 ## 繁中譯法不同的原文
 
@@ -52,7 +61,7 @@
 | Also notify when an agent finishes. Most agents report the end of a turn, not the end of a task, so this notifies on every reply. | Agent 完成時也通知。多數 Agent 回報的是一個回合結束而非整個工作結束，因此每次回覆都會通知。 | （未收錄） | （未收錄） | Agent 完成時也發出通知。多數 Agent 回報的是一輪對話結束，而非整個工作結束，因此每次回覆都可能通知。 | 暫不統一，待人工確認 | 待確認 |
 | Always required because removal closes all tabs, stops running processes, and discards unsaved changes. | 此確認一律必要，因為移除會關閉所有分頁、停止執行中的程序並捨棄未儲存變更。 | （未收錄） | （未收錄） | 移除會關閉所有分頁、停止執行中的程序並捨棄未儲存變更，因此一律需要確認。 | 暫不統一，待人工確認 | 待確認 |
 | Amend | 修改 Commit | （未收錄） | （未收錄） | 修改 | 暫不統一，待人工確認 | 待確認 |
-| Amend Commit | 修改 Commit | （未收錄） | （未收錄） | 修改上次提交 | 暫不統一，待人工確認 | 待確認 |
+| Amend Commit | 修改 Commit | （未收錄） | （未收錄） | 修改上次 Commit | 暫不統一，待人工確認 | 待確認 |
 | Amp Hooks | Amp 狀態 Hook | （未收錄） | （未收錄） | Amp Hooks | 暫不統一，待人工確認 | 待確認 |
 | Antigravity Hooks | Antigravity 狀態 Hook | （未收錄） | （未收錄） | Antigravity Hooks | 暫不統一，待人工確認 | 待確認 |
 | API Token | API Token | API 權杖 | （未收錄） | API Token | 建議參考：API Token | 待確認 |
@@ -90,9 +99,6 @@
 | Check Environment | 檢查環境 | 檢查環境變數 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Check whether each configured variable exists without reading its secret value. | 檢查各已設定的環境變數是否存在，不讀取其 Secret 值。 | （未收錄） | （未收錄） | 只檢查各設定變數是否存在，不讀取其 Secret 值。 | 暫不統一，待人工確認 | 待確認 |
 | Checking... | 檢查中… | 檢查中… | 檢查中… | 檢查中... | 建議參考：檢查中… | 待確認 |
-| Checkout Commit | Checkout 此 Commit | （未收錄） | （未收錄） | 簽出此提交 | 暫不統一，待人工確認 | 待確認 |
-| Checkout Commit? | 要簽出此 Commit 嗎？ | （未收錄） | （未收錄） | 要簽出此提交嗎？ | 暫不統一，待人工確認 | 待確認 |
-| Checkout Remote Branch | Checkout 遠端分支 | 簽出遠端分支 | （未收錄） | 簽出遠端分支 | 建議參考：簽出遠端分支 | 待確認 |
 | Cherry pick was aborted because of conflicts. | Cherry-pick 因衝突而中止。 | （未收錄） | （未收錄） | 因發生衝突，已中止 Cherry pick。 | 暫不統一，待人工確認 | 待確認 |
 | Choose A Value | 選擇一個值 | 選擇值 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Choose what to do with active runs. | 選擇如何處理目前執行中的工作。 | 選擇如何處理執行中的作業。 | （未收錄） | 選擇如何處理目前執行中的工作。 | 建議參考：選擇如何處理目前執行中的工作。 | 待確認 |
@@ -111,16 +117,10 @@
 | Close Unsaved Editors? | 關閉未儲存的編輯器分頁？ | （未收錄） | （未收錄） | 要關閉未儲存的編輯器嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Codex Hooks | Codex 狀態 Hook | （未收錄） | （未收錄） | Codex Hooks | 暫不統一，待人工確認 | 待確認 |
 | Commands run from the new linked workspace. | 從新的 linked workspace 執行的指令。 | （未收錄） | （未收錄） | 在新建立的連結工作區中執行的指令。 | 暫不統一，待人工確認 | 待確認 |
-| Commit | Commit | 提交 | Commit | 提交 | 暫不統一，待人工確認 | 待確認 |
-| Commit &amp; Push | Commit 並 Push | （未收錄） | Commit 並 Push | 提交並推送 | 建議參考：Commit 並 Push | 待確認 |
-| Commit &amp; Sync | Commit 並同步 | （未收錄） | Commit 並同步 | 提交並同步 | 建議參考：Commit 並同步 | 待確認 |
-| Commit Actions | Commit 操作 | （未收錄） | （未收錄） | 提交操作 | 暫不統一，待人工確認 | 待確認 |
-| Commit Amend | 修改上一筆 Commit | （未收錄） | （未收錄） | 修改上次提交 | 暫不統一，待人工確認 | 待確認 |
-| Commit Changes... | Commit 變更... | （未收錄） | （未收錄） | 提交變更... | 暫不統一，待人工確認 | 待確認 |
-| Commit Graph | Commit 圖譜 | （未收錄） | Commit 圖譜 | 提交圖 | 建議參考：Commit 圖譜 | 待確認 |
-| Commit Hash | Commit 雜湊值 | （未收錄） | （未收錄） | 提交雜湊 | 暫不統一，待人工確認 | 待確認 |
-| Commit Subject | Commit 主旨 | （未收錄） | （未收錄） | 提交主旨 | 暫不統一，待人工確認 | 待確認 |
-| Commits | （未收錄） | （未收錄） | Commits | 提交紀錄 | 暫不統一，待人工確認 | 待確認 |
+| Commit Amend | 修改上一筆 Commit | （未收錄） | （未收錄） | 修改上次 Commit | 暫不統一，待人工確認 | 待確認 |
+| Commit Graph | Commit 圖譜 | （未收錄） | Commit 圖譜 | Commit 圖 | 建議參考：Commit 圖譜 | 待確認 |
+| Commit Hash | Commit 雜湊值 | （未收錄） | （未收錄） | Commit 雜湊 | 暫不統一，待人工確認 | 待確認 |
+| Commits | （未收錄） | （未收錄） | Commits | Commit 紀錄 | 暫不統一，待人工確認 | 待確認 |
 | Compact | 縮小 | 精簡 | 縮小 | 縮小 | 建議參考：縮小 | 待確認 |
 | Compact review and CI status for workspaces backed by a hosted Git repository. | 為使用託管 Git Repository 的工作區顯示精簡的審查與 CI 狀態。 | （未收錄） | （未收錄） | 顯示由託管 Git Repository 支援之工作區的精簡檢閱與 CI 狀態。 | 暫不統一，待人工確認 | 待確認 |
 | Compare Files with Current Branch | 與目前分支比較檔案差異 | （未收錄） | （未收錄） | 與目前分支比較檔案 | 暫不統一，待人工確認 | 待確認 |
@@ -128,6 +128,7 @@
 | Compare With Branch... | 與分支比較… | （未收錄） | （未收錄） | 與指定分支比較… | 暫不統一，待人工確認 | 待確認 |
 | Compare with Branch... | 與其他分支比較… | （未收錄） | （未收錄） | 與分支比較... | 暫不統一，待人工確認 | 待確認 |
 | Completed | 完成時間 | 已完成 | 已完成 | 已完成 | 建議參考：已完成 | 待確認 |
+| Configuration is stored in your Alera account and can be read by the service. Review custom commands and prompts for embedded secrets. Credentials and device permissions stay local. | 設定會儲存在你的 Alera 帳戶中，服務可讀取這些設定。請檢查自訂指令與提示詞是否包含機密資訊；憑證與裝置權限仍只保留在本機。 | 設定儲存於 Alera 帳號且服務可讀取。請檢查自訂指令與提示詞是否包含機敏資訊。憑證與裝置權限留在本機。 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Configure environment variable names for the active workspace host. | 設定目前工作區 Host 使用的環境變數名稱。 | （未收錄） | （未收錄） | 設定作用中工作區 Host 使用的環境變數名稱。 | 暫不統一，待人工確認 | 待確認 |
 | Configure the agent, model, reasoning and instructions for this prompt. | 設定此 Prompt 使用的 Agent、模型、推理強度與指示。 | （未收錄） | （未收錄） | 設定此提示詞使用的 Agent、模型、推理與指示。 | 暫不統一，待人工確認 | 待確認 |
 | Confirm Project Removal | 確認移除專案 | 移除專案前確認 | 確認移除專案 | 確認移除專案 | 建議參考：確認移除專案 | 待確認 |
@@ -136,11 +137,10 @@
 | Connected through your Alera account. Disable Remote Access to disconnect these devices. | 這些裝置透過你的 Alera 帳號連線；停用遠端存取即可中斷連線。 | （未收錄） | （未收錄） | 透過你的 Alera 帳號連線。停用「遠端存取」即可中斷這些裝置。 | 暫不統一，待人工確認 | 待確認 |
 | Context | Context | 上下文 | （未收錄） | Context | 建議參考：Context | 待確認 |
 | Continue Active | 繼續目前執行 | 讓執行中的作業繼續 | （未收錄） | 繼續目前執行 | 建議參考：繼續目前執行 | 待確認 |
-| Copy Commit Hash | 複製 Commit Hash | （未收錄） | （未收錄） | 複製提交雜湊 | 暫不統一，待人工確認 | 待確認 |
-| Copy Commit Subject | 複製 Commit 主旨 | （未收錄） | （未收錄） | 複製提交主旨 | 暫不統一，待人工確認 | 待確認 |
+| Copy Commit Hash | 複製 Commit Hash | （未收錄） | （未收錄） | 複製 Commit 雜湊 | 暫不統一，待人工確認 | 待確認 |
 | Could not paste clipboard image. | 無法貼上剪貼簿圖片。 | （未收錄） | （未收錄） | 無法貼上剪貼簿中的圖片。 | 暫不統一，待人工確認 | 待確認 |
 | Create Local Branch | 新增本機分支 | （未收錄） | 新增本機分支 | 新增分支 | 建議參考：新增本機分支 | 待確認 |
-| Creates a new commit that reverts the changes in {commit} "{subject}". | 將建立新的 Commit，還原 {commit}「{subject}」造成的變更。 | （未收錄） | （未收錄） | 會建立一個新提交，還原 {commit}「{subject}」的變更。 | 暫不統一，待人工確認 | 待確認 |
+| Creates a new commit that reverts the changes in {commit} "{subject}". | 將建立新的 Commit，還原 {commit}「{subject}」造成的變更。 | （未收錄） | （未收錄） | 會建立一個新 Commit，還原 {commit}「{subject}」的變更。 | 暫不統一，待人工確認 | 待確認 |
 | Creating... | （未收錄） | （未收錄） | 建立中... | 正在建立… | 暫不統一，待人工確認 | 待確認 |
 | Credential Availability | 憑證可用狀態 | （未收錄） | （未收錄） | 憑證可用性 | 暫不統一，待人工確認 | 待確認 |
 | Credential Environment | 憑證環境 | 憑證環境變數 | （未收錄） | 憑證環境變數 | 建議參考：憑證環境變數 | 待確認 |
@@ -154,7 +154,7 @@
 | Deleted | 已刪除 | 刪除 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Description | 說明 | 描述 | 說明 | 說明 | 建議參考：說明 | 待確認 |
 | Detached HEAD | （未收錄） | 分離 HEAD | 分離 HEAD | 分離的 HEAD | 建議參考：分離 HEAD | 待確認 |
-| Detaches HEAD at {commit} "{subject}". Commits made in this state do not belong to a branch. | 會在 {commit}「{subject}」進入 detached HEAD 狀態；此後的 Commit 不屬於任何分支。 | （未收錄） | （未收錄） | 會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的提交不屬於任何分支。 | 暫不統一，待人工確認 | 待確認 |
+| Detaches HEAD at {commit} "{subject}". Commits made in this state do not belong to a branch. | 會在 {commit}「{subject}」進入 detached HEAD 狀態；此後的 Commit 不屬於任何分支。 | （未收錄） | （未收錄） | 會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的 Commit 不屬於任何分支。 | 暫不統一，待人工確認 | 待確認 |
 | Devin Hooks | Devin 狀態 Hook | （未收錄） | （未收錄） | Devin Hooks | 暫不統一，待人工確認 | 待確認 |
 | Disable Grok Build web search and web fetch tools. | 停用 Grok Build 的網頁搜尋與網頁擷取工具。 | （未收錄） | （未收錄） | 停用 Grok Build 的網路搜尋與 Web Fetch 工具。 | 暫不統一，待人工確認 | 待確認 |
 | Disable Shortcut | 停用快速鍵 | （未收錄） | （未收錄） | 停用快捷鍵 | 暫不統一，待人工確認 | 待確認 |
@@ -163,8 +163,6 @@
 | Discard All Changes? | 要捨棄所有變更嗎？ | （未收錄） | （未收錄） | 捨棄所有變更？ | 暫不統一，待人工確認 | 待確認 |
 | Done | 完成 | 完成 | 完成 | 已完成 | 建議參考：完成 | 待確認 |
 | Draw how many agents are waiting for review onto the tray icon itself. Linux only; macOS and Windows show that count on the Dock or taskbar. | 直接在系統匣圖示上顯示等待審查的 Agent 數量。僅限 Linux；macOS 與 Windows 會在 Dock 或工作列顯示。 | （未收錄） | （未收錄） | 直接在系統匣圖示顯示等待檢閱的 Agent 數量。僅限 Linux；macOS 與 Windows 會顯示在 Dock 或工作列。 | 暫不統一，待人工確認 | 待確認 |
-| Drop Commit | 移除 Commit | （未收錄） | （未收錄） | 移除提交 | 暫不統一，待人工確認 | 待確認 |
-| Drop Commit? | 要移除此 Commit 嗎？ | （未收錄） | （未收錄） | 要移除此提交嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Drop was aborted because of conflicts. | 移除 Commit 因衝突而中止。 | （未收錄） | （未收錄） | 因發生衝突，已中止移除提交。 | 暫不統一，待人工確認 | 待確認 |
 | Duration | 時間長度 | 時長 | 時間長度 | 時間長度 | 建議參考：時間長度 | 待確認 |
 | Effective Policy | 生效政策 | 生效的政策 | （未收錄） | 生效政策 | 建議參考：生效政策 | 待確認 |
@@ -240,6 +238,7 @@
 | Kimi API Key Variable | Kimi API Key 環境變數 | Kimi API 金鑰變數 | （未收錄） | Kimi API Key 變數 | 暫不統一，待人工確認 | 待確認 |
 | Language Intelligence | 語言智慧 | （未收錄） | （未收錄） | 語言智慧功能 | 暫不統一，待人工確認 | 待確認 |
 | Leave the app-launched sidecar running after a clean quit. Persistent CLI runtimes are never stopped by quitting, and unexpected exits always leave the host up. | 應用程式正常結束後仍讓其啟動的 sidecar 保持執行。持久化 CLI Runtime 不會因結束應用程式而停止，非預期退出也會保留 Host。 | （未收錄） | （未收錄） | 正常結束應用程式後，保留由應用程式啟動的 Sidecar。持久型 CLI Runtime 不會因退出而停止，非預期退出也會保留 Host。 | 暫不統一，待人工確認 | 待確認 |
+| Leaving this screen without applying keeps your configuration unchanged. If upload fails after applying, local changes remain pending. | 離開此畫面而不套用時，設定會保持不變。若套用後上傳失敗，本機變更會保留為待上傳狀態。 | 未套用即離開此畫面，設定保持不變。若套用後上傳失敗，本機異動將保留為待處理。 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Let terminal applications replace the system clipboard. | 允許終端機應用程式取代系統剪貼簿內容。 | （未收錄） | （未收錄） | 允許終端機應用程式覆寫系統剪貼簿。 | 暫不統一，待人工確認 | 待確認 |
 | Lifecycle of the local runtime host that owns terminal sessions. | 管理終端機工作階段的本機 Runtime Host 生命週期。 | （未收錄） | （未收錄） | 管理終端機工作階段之本機 Runtime Host 的生命週期。 | 暫不統一，待人工確認 | 待確認 |
 | Link | 連結 | 綁定 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
@@ -254,7 +253,6 @@
 | Match whole word | 全字符合 | （未收錄） | （未收錄） | 全字拼寫須相符 | 暫不統一，待人工確認 | 待確認 |
 | Maximum Autopilot Continues | Autopilot 繼續次數上限 | （未收錄） | （未收錄） | Autopilot 自動繼續上限 | 暫不統一，待人工確認 | 待確認 |
 | Maximum Scheduled Runs (Optional) | 最大排程執行次數（選填） | 最多排程執行次數（選填） | （未收錄） | 最大排程執行次數（選填） | 建議參考：最大排程執行次數（選填） | 待確認 |
-| Merge Commit? | 要合併此 Commit 嗎？ | （未收錄） | （未收錄） | 要合併此提交嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Merge {branch} into {current}? | 要將 {branch} 合併至 {current} 嗎？ | （未收錄） | （未收錄） | 要將 {branch} 合併到 {current} 嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Merge {commit} into {branch}? | 要將 {commit} 合併至 {branch} 嗎？ | （未收錄） | （未收錄） | 要將 {commit} 合併到 {branch} 嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Merged Branch Visibility | 已合併分支顯示 | （未收錄） | 已合併分支的顯示方式 | 已合併分支顯示 | 建議參考：已合併分支顯示 | 待確認 |
@@ -280,9 +278,8 @@
 | No active offers | 目前沒有有效邀請 | （未收錄） | （未收錄） | 沒有作用中的配對邀請 | 暫不統一，待人工確認 | 待確認 |
 | No changes | （未收錄） | 沒有異動 | （未收錄） | 沒有變更 | 暫不統一，待人工確認 | 待確認 |
 | No commands match | 沒有符合的指令： | （未收錄） | （未收錄） | 沒有符合的指令 | 暫不統一，待人工確認 | 待確認 |
-| No commits yet | 尚無 Commit | （未收錄） | （未收錄） | 尚無提交 | 暫不統一，待人工確認 | 待確認 |
 | No copy rules | 尚無複製規則 | 沒有複製規則 | （未收錄） | 尚無複製規則 | 建議參考：尚無複製規則 | 待確認 |
-| No favorite branch commits | 沒有我的最愛分支提交 | （未收錄） | 我的最愛分支沒有提交 | （未收錄） | 暫不統一，待人工確認 | 待確認 |
+| No favorite branch commits | 沒有我的最愛分支 Commit | （未收錄） | 我的最愛分支沒有 Commit | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | No matches | 沒有符合的結果 | 沒有符合項目 | 沒有符合的結果 | 沒有相符項目 | 建議參考：沒有符合的結果 | 待確認 |
 | No matching sessions | 沒有符合的對話 | 沒有符合的 Session | 沒有符合的對話 | 沒有符合的對話 | 建議參考：沒有符合的對話 | 待確認 |
 | No paired devices | 尚無已配對裝置 | （未收錄） | （未收錄） | 沒有已配對裝置 | 暫不統一，待人工確認 | 待確認 |
@@ -293,7 +290,7 @@
 | Only the first changed files are shown. | 只顯示前面一部分變更的檔案。 | 只顯示前面一部分變更的檔案。 | 只顯示前面的變更檔案。 | 只顯示前面一部分變更的檔案。 | 建議參考：只顯示前面一部分變更的檔案。 | 待確認 |
 | Open | 開啟 | 開啟中 | 開啟 | 開啟 | 建議參考：開啟 | 待確認 |
 | Open Comment Location | 開啟留言位置 | 開啟留言對應位置 | （未收錄） | 開啟留言位置 | 建議參考：開啟留言位置 | 待確認 |
-| Open Commit Graph | 開啟 Commit 圖譜 | （未收錄） | 開啟 Commit 圖譜 | 開啟提交圖 | 建議參考：開啟 Commit 圖譜 | 待確認 |
+| Open Commit Graph | 開啟 Commit 圖譜 | （未收錄） | 開啟 Commit 圖譜 | 開啟 Commit 圖 | 建議參考：開啟 Commit 圖譜 | 待確認 |
 | Open in Browser | 在瀏覽器中開啟 | 在瀏覽器開啟 | 在瀏覽器中開啟 | 在瀏覽器中開啟 | 建議參考：在瀏覽器中開啟 | 待確認 |
 | Open source file | 開啟來源檔 | （未收錄） | （未收錄） | 開啟原始檔案 | 暫不統一，待人工確認 | 待確認 |
 | Open Usage | 開啟用量 | （未收錄） | （未收錄） | 查看用量 | 暫不統一，待人工確認 | 待確認 |
@@ -327,14 +324,11 @@
 | Prompt template contains an unmatched closing delimiter. | 提示詞範本包含未配對的結束分隔符。 | 提示詞範本有未配對的結束符號。 | （未收錄） | 提示範本包含未配對的結尾分隔符。 | 暫不統一，待人工確認 | 待確認 |
 | Prompt template contains an unterminated variable. | 提示詞範本包含未結束的變數。 | 提示詞範本中的變數未閉合。 | （未收錄） | 提示範本包含未結束的變數。 | 暫不統一，待人工確認 | 待確認 |
 | Publish Branch | 發佈分支 | （未收錄） | 發佈分支 | 發布分支 | 建議參考：發佈分支 | 待確認 |
-| Pull | Pull | 拉取 | Pull | 拉取 | 暫不統一，待人工確認 | 待確認 |
-| Pull Branch | 拉取此分支 | （未收錄） | Pull 分支 | 拉取此分支 | 建議參考：拉取此分支 | 待確認 |
-| Pull into Current Branch | Pull 到目前分支 | 拉取至目前分支 | （未收錄） | 拉取到目前分支 | 暫不統一，待人工確認 | 待確認 |
+| Pull Branch | Pull 此分支 | （未收錄） | Pull 分支 | Pull 此分支 | 建議參考：Pull 此分支 | 待確認 |
+| Pull into Current Branch | Pull 到目前分支 | Pull 至目前分支 | （未收錄） | Pull 到目前分支 | 建議參考：Pull 到目前分支 | 待確認 |
 | Pull Requests | Pull Requests | Pull Request | Pull Requests | Pull Requests | 建議參考：Pull Requests | 待確認 |
-| Pull stopped with merge conflicts. Resolve them to finish the merge. | Pull 發生合併衝突，請解決衝突以完成合併。 | （未收錄） | （未收錄） | 拉取時發生合併衝突。請解決衝突以完成合併。 | 暫不統一，待人工確認 | 待確認 |
-| Push | Push | 推送 | Push | 推送 | 暫不統一，待人工確認 | 待確認 |
-| Push Branch | 推送此分支 | （未收錄） | Push 分支 | 推送此分支 | 建議參考：推送此分支 | 待確認 |
-| Push Tag | Push Tag | （未收錄） | （未收錄） | 推送 Tag | 暫不統一，待人工確認 | 待確認 |
+| Pull stopped with merge conflicts. Resolve them to finish the merge. | Pull 發生合併衝突，請解決衝突以完成合併。 | （未收錄） | （未收錄） | Pull 時發生合併衝突。請解決衝突以完成合併。 | 暫不統一，待人工確認 | 待確認 |
+| Push Branch | Push 此分支 | （未收錄） | Push 分支 | Push 此分支 | 建議參考：Push 此分支 | 待確認 |
 | Queue | 排入佇列 | 加入佇列 | （未收錄） | 排入佇列 | 建議參考：排入佇列 | 待確認 |
 | Queue Cap (Maximum 10) | 佇列上限（最多 10） | 佇列容量（最多 10） | （未收錄） | 佇列上限（最多 10） | 建議參考：佇列上限（最多 10） | 待確認 |
 | Queued | 已排入佇列 | 已排入佇列 | 排隊中 | 排隊中 | 暫不統一，待人工確認 | 待確認 |
@@ -342,13 +336,10 @@
 | Quotas | 配額 | 額度 | （未收錄） | 配額 | 建議參考：配額 | 待確認 |
 | Re-read the login shell PATH so tools installed since the runtime started resolve in new terminals. | 重新讀取 Login Shell 的 PATH，讓 Runtime 啟動後新安裝的工具可在新終端機中解析。 | （未收錄） | （未收錄） | 重新讀取 Login Shell 的 PATH，讓 Runtime 啟動後新安裝的工具可在新終端機中找到。 | 暫不統一，待人工確認 | 待確認 |
 | Realtime Model | Realtime 模型 | 即時模型 | （未收錄） | Realtime 模型 | 建議參考：Realtime 模型 | 待確認 |
-| Rebase | Rebase | 重定基底 | Rebase | Rebase | 建議參考：Rebase | 待確認 |
-| Rebase Current Branch Onto This Commit | 將目前分支 Rebase 到此 Commit | （未收錄） | （未收錄） | 將目前分支 Rebase 到此提交 | 暫不統一，待人工確認 | 待確認 |
 | Rebase was aborted because of conflicts. | Rebase 因衝突而中止。 | （未收錄） | （未收錄） | 因發生衝突，已中止 Rebase。 | 暫不統一，待人工確認 | 待確認 |
 | Rebase {branch} onto {commit} "{subject}". This rewrites the current branch history. | 要將 {branch} Rebase 到 {commit}「{subject}」。這會重寫目前分支的歷史紀錄。 | （未收錄） | （未收錄） | 會將 {branch} Rebase 到 {commit}「{subject}」。這會改寫目前分支的歷史。 | 暫不統一，待人工確認 | 待確認 |
 | Recent | （未收錄） | 最近使用 | 最近使用 | 最近活動 | 建議參考：最近使用 | 待確認 |
-| Refresh Commits | 重新整理 Commits | （未收錄） | 重新整理 Commits | 重新整理提交 | 建議參考：重新整理 Commits | 待確認 |
-| Refresh Worktrees | 重新整理工作樹 | （未收錄） | （未收錄） | 重新整理 Worktree | 暫不統一，待人工確認 | 待確認 |
+| Refresh Commits | 重新整理 Commits | （未收錄） | 重新整理 Commits | 重新整理 Commit | 建議參考：重新整理 Commits | 待確認 |
 | Refreshing quotas | （未收錄） | （未收錄） | 正在重新整理額度 | 正在重新整理配額 | 暫不統一，待人工確認 | 待確認 |
 | Register the CLI command and install agent instructions. | 註冊 CLI 指令並安裝 Agent 指示。 | （未收錄） | （未收錄） | 註冊 CLI 指令並安裝 Agent 操作指引。 | 暫不統一，待人工確認 | 待確認 |
 | Remove Queued Message | 移除佇列訊息 | 移除排隊訊息 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
@@ -367,8 +358,7 @@
 | Retry Backoff (Seconds) | 重試退避（秒） | 重試等待時間（秒） | （未收錄） | 重試退避（秒） | 建議參考：重試退避（秒） | 待確認 |
 | Retry Pending Upload | 重試待上傳項目 | 重試待處理上傳 | （未收錄） | 重試待上傳項目 | 建議參考：重試待上傳項目 | 待確認 |
 | Revert | 還原 | 反轉提交 | （未收錄） | 還原 | 建議參考：還原 | 待確認 |
-| Revert Commit | Revert 此 Commit | （未收錄） | Revert 此 Commit | 還原此提交 | 建議參考：Revert 此 Commit | 待確認 |
-| Revert Commit? | 要還原此 Commit 嗎？ | （未收錄） | （未收錄） | 要還原此提交嗎？ | 暫不統一，待人工確認 | 待確認 |
+| Revert Commit | Revert 此 Commit | （未收錄） | Revert 此 Commit | 還原此 Commit | 建議參考：Revert 此 Commit | 待確認 |
 | Review | 檢視 | 確認 | 確認 | 檢視 | 暫不統一，待人工確認 | 是：此原文跨越檢視頁面、變更審查和確認操作；不同畫面的動作不完全相同，先保留現有譯法，待各處能用更具體的英文原文區分後再統一。 |
 | Review Changes | 檢視變更 | 檢視異動 | （未收錄） | 檢視變更 | 建議參考：檢視變更 | 待確認 |
 | Review Mode | 審查模式 | （未收錄） | （未收錄） | 檢閱模式 | 暫不統一，待人工確認 | 待確認 |
@@ -380,6 +370,7 @@
 | Sandbox Devin exec-tool processes where supported. | 在支援的平台上，將 Devin exec-tool 程序置於沙盒中執行。 | （未收錄） | （未收錄） | 在支援的平台上將 Devin exec-tool 程序置於 Sandbox。 | 暫不統一，待人工確認 | 待確認 |
 | Save Token | 儲存 Token | 儲存權杖 | （未收錄） | 儲存 Token | 建議參考：儲存 Token | 待確認 |
 | Save unsaved editor buffers before changing Git | 變更 Git 前請先儲存未儲存的編輯器內容 | （未收錄） | （未收錄） | 變更 Git 前請先儲存未儲存的編輯內容 | 暫不統一，待人工確認 | 待確認 |
+| Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused. | 儲存會停止目前的回合，並取代此訊息及之後的所有回覆。已執行的檔案變更與操作不會復原，佇列中的訊息會維持暫停。 | 儲存後會停止目前回合，並以此訊息取代它及後續所有回覆。已執行的檔案操作與動作不會復原。排隊中的訊息會繼續暫停。 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Saving... | （未收錄） | 儲存中… | （未收錄） | 正在儲存... | 暫不統一，待人工確認 | 待確認 |
 | Scrollback Lines | 回捲行數 | （未收錄） | （未收錄） | Scrollback 行數 | 暫不統一，待人工確認 | 待確認 |
 | Search changed files | （未收錄） | 搜尋變更的檔案 | （未收錄） | 搜尋變更檔案 | 暫不統一，待人工確認 | 待確認 |
@@ -424,7 +415,7 @@
 | Speech Processing | 語音處理 | 語音文字處理 | （未收錄） | 語音處理 | 建議參考：語音處理 | 待確認 |
 | Stage | 暫存 | 暫存 | 暫存 | 階段 | 建議參考：暫存 | 待確認 |
 | Start Dictation | 開始聽寫 | 開始語音輸入 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
-| Stash description (optional) | （未收錄） | Stash 描述（選填） | （未收錄） | 暫藏說明（選填） | 暫不統一，待人工確認 | 待確認 |
+| Stash description (optional) | （未收錄） | Stash 描述（選填） | （未收錄） | Stash 說明（選填） | 暫不統一，待人工確認 | 待確認 |
 | Stash popped | 已套用 Stash | 已套用並移除 Stash | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Status Hooks | 狀態 Hook | 狀態 Hooks | （未收錄） | 狀態 Hook | 建議參考：狀態 Hook | 待確認 |
 | Stop Dictation | 停止聽寫 | 停止語音輸入 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
@@ -441,6 +432,7 @@
 | The current branch will be replayed onto "{branch}". | 這會將目前分支的 Commit 重放至「{branch}」。 | （未收錄） | （未收錄） | 目前分支的提交會重新套用到「{branch}」之上。 | 暫不統一，待人工確認 | 待確認 |
 | The host quotes these arguments for the actual platform shell. | Host 會依實際平台 Shell 對這些參數加上適當引號。 | （未收錄） | （未收錄） | Host 會依實際平台 Shell 正確引用這些參數。 | 暫不統一，待人工確認 | 待確認 |
 | The message could not be saved. Your edit is still here. | 無法儲存訊息，你的編輯內容仍保留在這裡。 | 無法儲存訊息，編輯內容仍保留在此。 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
+| This closes all tabs and terminal sessions for "{name}". The workspace, branch, and files will be preserved. | （未收錄） | 將關閉「{name}」所有分頁與終端機工作階段，工作區、分支及檔案會保留。 | （未收錄） | 這會關閉「{name}」的所有分頁與終端機工作階段。工作區、分支與檔案會保留。 | 暫不統一，待人工確認 | 待確認 |
 | This creates a merge or fast-forward on the current branch. | 這會在目前分支建立合併 Commit，或執行快轉合併。 | （未收錄） | （未收錄） | 會在目前分支上建立合併提交或快轉。 | 暫不統一，待人工確認 | 待確認 |
 | This deletes the remote branch and cannot be undone. | 這會刪除遠端分支，且無法復原。 | （未收錄） | （未收錄） | 會刪除遠端分支，且無法復原。 | 暫不統一，待人工確認 | 待確認 |
 | This permanently discards all staged, unstaged and untracked changes in this workspace. | 這會永久捨棄此工作區所有已暫存、未暫存及未追蹤的變更。 | （未收錄） | （未收錄） | 會永久捨棄此工作區中所有已暫存、未暫存與未追蹤的變更。 | 暫不統一，待人工確認 | 待確認 |
@@ -521,6 +513,55 @@
 | Tag | Tags | 否 | 相同英文鍵同時用於 Git Tag 與工作區標籤操作；未拆分來源鍵前保留目前各處可用的「標籤」譯法。 |
 | Tag | Search Graph · author:, sha:, message:, branch:, tag: | 否 | branch: 與 tag: 是 Git Graph 搜尋語法，必須保留可輸入的原始篩選詞。 |
 | Profile | Start shells as login shells so profile files such as ~/.zprofile and ~/.profile are loaded. | 否 | 此處指 Shell 啟動設定檔與實際檔名，不是 Alera 的 Profile 項目；保留「設定檔」。 |
+| Commit | All merge conflicts are resolved. Commit to complete the merge. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Commit only the reviewed staged tree. Unstaged edits and untracked files are not included. No push. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Commit only the reviewed staged tree. Uses the Host Git identity; no push or CLI hooks. Configured signing requires desktop Git. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Commit or stash changes and finish any in-progress Git operation first. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Commit pending changes before switching branches. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Commit or stash all changes and finish other Git operations before continuing. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Commit or stash changes and finish any existing Git operation before integration. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | No staged changes to commit. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Nothing to commit. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Git could not switch branches. If the other branch would overwrite your changes, commit or discard them first. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Soft and Mixed reset preserve working files. Commit or stash changes before other integration operations. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Save, commit, or stash working tree changes before switching, or clear "Switch After Creating". | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Fetch the current branch's configured upstream and fast-forward the reviewed HEAD and working tree only. Save, commit, or stash changes first. Divergent history is refused; no merge commit or rebase. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Switch from {current_branch} to a new local branch at this exact reviewed commit and configure its upstream. Existing local branches are never overwritten. Save, commit, or stash any changes first. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Finish other operations and commit or stash changes before hard reset. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Save or commit tracked changes before applying another stash. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Stage and commit this checkout only. Shared branch management is unavailable. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | This workspace has uncommitted changes, so it was not removed. Commit or discard them first. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Working tree has local changes. Commit or stash before pulling. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Commit, stash or discard the changes in this workspace first. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | AI Commit suggestion generated by {agent_label} using Classic settings. Review before committing. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | The changes of this commit are committed again on the current branch. | 否 | 完整句中的 commit 作動詞時保留自然的「提交」；同句有名詞與動詞時，名詞仍統一使用 Commit。 |
+| Commit | Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions. | 否 | 這是一般回報格式欄位「提交編號」，不是 Git 畫面中的 Commit 名稱。 |
+| Push | Commit only the reviewed staged tree. Unstaged edits and untracked files are not included. No push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Create a lightweight tag pointing to this commit, without checkout or push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Create a separate workspace with a new local tracking branch at this exact cached commit. The current workspace and terminals stay open. No fetch or push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Create a tracking branch at the locally known commit. Requires a clean working tree. Existing branches are not reset; terminals stay open. No fetch or push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Uses the last fetched remote-tracking commit. No automatic fetch, push or upstream changes. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Checkout will detach HEAD and update only this submodule index and working files. Parent index, parent HEAD and existing branches are unchanged. No fetch or push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Publish the reviewed commit and set its upstream. No checkout or force push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Send the reviewed commit {id} to {target} using the Host Git credentials? No force push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | This operation may rewrite local commit history. It does not push changes to a remote. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | /{root}<br>Branch: {branch}<br>{count} staged files<br><br>{message}<br><br>Only the reviewed staged tree will be committed. Unstaged changes stay on disk. No push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Commit only the reviewed staged tree. Uses the Host Git identity; no push or CLI hooks. Configured signing requires desktop Git. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Push only this reviewed tag object to remote {remote}. No force or other tags will be pushed. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Push the reviewed commit to its upstream. No checkout or force push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Push the reviewed local HEAD to the configured upstream. No force push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | Push the selected branch to its configured upstream only. No checkout or force push. | 否 | 完整說明句中的 push 是動作敘述，保留自然的「推送」；按鈕、選單與確認文字統一使用 Push。 |
+| Push | 符合樣式 `No remote push is performed\.` | 否 | 此句描述不執行遠端推送的動作，保留自然的動詞「推送」。 |
+| Pull | 符合樣式 `\bpull\s+requests?\b` | 否 | Pull Request 是程式碼審查功能專名，不是 Pull 操作；保留其既有譯法。 |
+| Stash | Commit, stash or discard the changes in this workspace first. | 否 | 完整句中的 stash 作動詞時保留自然的「暫存」或「暫藏」；Git Stash 項目與按鈕仍統一使用 Stash。 |
+| Stash | Fetch the current branch's configured upstream and fast-forward the reviewed HEAD and working tree only. Save, commit, or stash changes first. Divergent history is refused; no merge commit or rebase. | 否 | 完整句中的 stash 作動詞時保留自然的「暫存」或「暫藏」；Git Stash 項目與按鈕仍統一使用 Stash。 |
+| Stash | Switch from {current_branch} to a new local branch at this exact reviewed commit and configure its upstream. Existing local branches are never overwritten. Save, commit, or stash any changes first. | 否 | 完整句中的 stash 作動詞時保留自然的「暫存」或「暫藏」；Git Stash 項目與按鈕仍統一使用 Stash。 |
+| Stash | Save, commit, or stash working tree changes before switching, or clear "Switch After Creating". | 否 | 完整句中的 stash 作動詞時保留自然的「暫存」或「暫藏」；Git Stash 項目與按鈕仍統一使用 Stash。 |
+| Worktree | Worktree contains the running Runtime Host or its working directory | 否 | 此句的「工作目錄」指 Host 正在使用的目錄，不是 Git Worktree；保留此語境的譯法。 |
+| Worktree | Switch "{name}" from {from} to {to} in the same worktree? Existing terminals remain open and will use the changed working directory. Conflicting local changes are not overwritten. | 否 | 前半句指 Git Worktree，後半句的 working directory 是終端機實際使用的工作目錄；保留兩種語境。 |
+| Tag | Close all tabs and terminals in "{name}" and move it to Archived Workspaces. The workspace, branch, files, tags and section are preserved. | 否 | 此處的 tags 是工作區的分類標籤，不是 Git Tag 物件；保留「標籤」。 |
 
 ## 檢查規則
 

@@ -168,7 +168,7 @@ _version: 2
   ja: "Git の履歴を検索する前に IME の変換を確定してください"
 "Enter commit, author:, sha: or message: terms for full-history search":
   en: "Enter commit, author:, sha: or message: terms for full-history search"
-  zh-TW: "請輸入提交、author:、sha: 或 message: 條件來搜尋完整歷史記錄"
+  zh-TW: "請輸入 Commit、author:、sha: 或 message: 條件來搜尋完整歷史記錄"
   zh-CN: "请输入提交、author:、sha: 或 message: 条件来搜索完整历史记录"
   ja: "全履歴を検索するには、コミット、author:、sha:、message: の条件を入力してください"
 "Select an Explorer file or folder for Git history":
@@ -188,12 +188,12 @@ _version: 2
   ja: "Git Graph"
 "Git commit comparison":
   en: "Git commit comparison"
-  zh-TW: "Git 提交比較"
+  zh-TW: "Git Commit 比較"
   zh-CN: "Git 提交比较"
   ja: "Git コミットの比較"
 "Git commit range comparison":
   en: "Git commit range comparison"
-  zh-TW: "Git 提交範圍比較"
+  zh-TW: "Git Commit 範圍比較"
   zh-CN: "Git 提交范围比较"
   ja: "Git コミット範囲の比較"
 "Branch comparison":
@@ -218,7 +218,7 @@ _version: 2
   ja: "別の操作の前に Git の更新または実行を完了してください"
 "Enter a commit message and stage conflict-free changes first":
   en: "Enter a commit message and stage conflict-free changes first"
-  zh-TW: "請先輸入提交訊息並暫存沒有衝突的變更"
+  zh-TW: "請先輸入 Commit 訊息並暫存沒有衝突的變更"
   zh-CN: "请先输入提交消息并暂存没有冲突的更改"
   ja: "先にコミットメッセージを入力し、競合のない変更をステージしてください"
 "No matching Git changes for this action":
@@ -268,7 +268,7 @@ _version: 2
   ja: "。共有のお気に入りの名前も変更しました"
 "AI Commit generation cancelled; waiting for Agent shutdown":
   en: "AI Commit generation cancelled; waiting for Agent shutdown"
-  zh-TW: "已取消產生 AI 提交訊息，正在等待 Agent 結束"
+  zh-TW: "已取消產生 AI Commit 訊息，正在等待 Agent 結束"
   zh-CN: "已取消生成 AI 提交消息，正在等待 Agent 结束"
   ja: "AI コミットメッセージの生成を中止しました。Agent の終了を待っています"
 "Finish the current Git action or prompt preview first":
@@ -283,17 +283,17 @@ _version: 2
   ja: "生成する前に、ステージ済みの変更の AI プロンプトをプレビューしてください"
 "Generating AI Commit with Classic settings; read-only Agent, no automatic commit...":
   en: "Generating AI Commit with Classic settings; read-only Agent, no automatic commit..."
-  zh-TW: "正在依 Classic 設定產生 AI 提交訊息；Agent 為唯讀，不會自動提交…"
+  zh-TW: "正在依 Classic 設定產生 AI Commit 訊息；Agent 為唯讀，不會自動 Commit…"
   zh-CN: "正在依 Classic 设置生成 AI 提交消息；Agent 为只读，不会自动提交…"
   ja: "Classic の設定で AI コミットメッセージを生成しています。Agent は読み取り専用で、自動コミットは行いません…"
 "AI suggestion not applied: commit message was being edited during generation":
   en: "AI suggestion not applied: commit message was being edited during generation"
-  zh-TW: "未套用 AI 建議：產生期間提交訊息已被編輯"
+  zh-TW: "未套用 AI 建議：產生期間 Commit 訊息已被編輯"
   zh-CN: "未应用 AI 建议：生成期间提交消息已被编辑"
   ja: "AI の提案は適用していません：生成中にコミットメッセージが編集されました"
 "AI suggestion not applied: commit message exceeds the editor limit or is invalid":
   en: "AI suggestion not applied: commit message exceeds the editor limit or is invalid"
-  zh-TW: "未套用 AI 建議：提交訊息超過編輯器上限或無效"
+  zh-TW: "未套用 AI 建議：Commit 訊息超過編輯器上限或無效"
   zh-CN: "未应用 AI 建议：提交消息超过编辑器上限或无效"
   ja: "AI の提案は適用していません：コミットメッセージが上限を超えているか無効です"
 "Cancelled pending staged AI prompt preview":
@@ -1590,7 +1590,7 @@ _version: 2
 # native_compared_file_ui.rs
 "Preview committed file differences":
   en: "Preview committed file differences"
-  zh-TW: "預覽已提交的檔案差異"
+  zh-TW: "預覽 Commit 檔案差異"
   zh-CN: "预览已提交的文件差异"
   ja: "コミット済みファイルの差分をプレビュー"
 # native_detached_terminal_ui.rs
@@ -1718,12 +1718,12 @@ _version: 2
 # native_git_commit_ops_ui.rs
 "\nFast-forward (no merge commit).":
   en: "\nFast-forward (no merge commit)."
-  zh-TW: "\n快轉（沒有合併提交）。"
+  zh-TW: "\n快轉（沒有合併 Commit）。"
   zh-CN: "\n快进（没有合并提交）。"
   ja: "\n早送り（マージコミットなし）。"
 "\nTwo-parent merge commit (conflict-free preview).":
   en: "\nTwo-parent merge commit (conflict-free preview)."
-  zh-TW: "\n雙父合併提交（預覽無衝突）。"
+  zh-TW: "\n雙父合併 Commit（預覽無衝突）。"
   zh-CN: "\n双父合并提交（预览无冲突）。"
   ja: "\n2 つの親を持つマージコミット（プレビューでは競合なし）。"
 "Git Graph changed. Close and reopen this review.":
@@ -1738,47 +1738,47 @@ _version: 2
   ja: "HEAD、Worktree、履歴の安全性を確認しています…"
 "Detach HEAD at the selected commit. Local branch refs remain unchanged. A recovery ref will retain the previous HEAD.":
   en: "Detach HEAD at the selected commit. Local branch refs remain unchanged. A recovery ref will retain the previous HEAD."
-  zh-TW: "將 HEAD 分離到選取的提交。本機分支不變，並以復原參照保留原本的 HEAD。"
+  zh-TW: "將 HEAD 分離到選取的 Commit。本機分支不變，並以復原參照保留原本的 HEAD。"
   zh-CN: "将 HEAD 分离到选择的提交。本地分支不变，并以恢复引用保留原本的 HEAD。"
   ja: "HEAD を選択したコミットに切り離します。ローカルブランチは変わらず、元の HEAD は復元用の参照に残します。"
 "Reset the current local branch, index and tracked files to the reviewed ancestor. Requires a clean worktree; known published commits and protected branches are refused. A recovery ref retains the original tip.":
   en: "Reset the current local branch, index and tracked files to the reviewed ancestor. Requires a clean worktree; known published commits and protected branches are refused. A recovery ref retains the original tip."
-  zh-TW: "將目前的本機分支、索引與已追蹤檔案重設到已確認的上層提交。Worktree 必須沒有變更；已發布的提交與受保護的分支會被拒絕。原本的分支位置以復原參照保留。"
+  zh-TW: "將目前的本機分支、索引與已追蹤檔案重設到已確認的上層 Commit。Worktree 必須沒有變更；已發布的 Commit 與受保護的分支會被拒絕。原本的分支位置以復原參照保留。"
   zh-CN: "将当前的本地分支、索引与已跟踪文件重置到已确认的祖先提交。Worktree 必须没有更改；已发布的提交与受保护的分支会被拒绝。原本的分支位置以恢复引用保留。"
   ja: "現在のローカルブランチ、インデックス、追跡中のファイルを確認済みの祖先にリセットします。Worktree に変更がないことが必要で、公開済みのコミットと保護されたブランチは拒否します。元の先端は復元用の参照に残します。"
 "Remove this commit and replay later linear commits in memory. Conflicts abort before moving HEAD or files. Requires a clean worktree and no known published rewrite. Original tip retained by a recovery ref.":
   en: "Remove this commit and replay later linear commits in memory. Conflicts abort before moving HEAD or files. Requires a clean worktree and no known published rewrite. Original tip retained by a recovery ref."
-  zh-TW: "移除此提交並在記憶體中重新套用之後的線性提交。若有衝突，會在移動 HEAD 或檔案前中止。Worktree 必須沒有變更，且不得改寫已發布的歷史。原本的分支位置以復原參照保留。"
+  zh-TW: "移除此 Commit 並在記憶體中重新套用之後的線性 Commit。若有衝突，會在移動 HEAD 或檔案前中止。Worktree 必須沒有變更，且不得改寫已發布的歷史。原本的分支位置以復原參照保留。"
   zh-CN: "移除此提交并在内存中重新应用之后的线性提交。若有冲突，会在移动 HEAD 或文件前中止。Worktree 必须没有更改，且不得改写已发布的历史。原本的分支位置以恢复引用保留。"
   ja: "このコミットを取り除き、以降の直線的なコミットをメモリ上で再適用します。競合した場合は HEAD やファイルを動かす前に中止します。Worktree に変更がなく、公開済みの履歴を書き換えないことが必要です。元の先端は復元用の参照に残します。"
 "Merge the exact reviewed commit into the current local branch. Requires a clean worktree. Conflicts are refused before changing files or refs; no history is discarded.":
   en: "Merge the exact reviewed commit into the current local branch. Requires a clean worktree. Conflicts are refused before changing files or refs; no history is discarded."
-  zh-TW: "將已確認的提交合併到目前的本機分支。Worktree 必須沒有變更。若有衝突，會在變更檔案或參照前拒絕，不會捨棄任何歷史。"
+  zh-TW: "將已確認的 Commit 合併到目前的本機分支。Worktree 必須沒有變更。若有衝突，會在變更檔案或參照前拒絕，不會捨棄任何歷史。"
   zh-CN: "将已确认的提交合并到当前的本地分支。Worktree 必须没有更改。若有冲突，会在更改文件或引用前拒绝，不会放弃任何历史。"
   ja: "確認済みのコミットを現在のローカルブランチにマージします。Worktree に変更がないことが必要です。競合した場合はファイルや参照を変更する前に拒否し、履歴は破棄しません。"
 "Replay unpublished linear commits onto the exact target. Conflicts abort before changing refs, index or files. Known published commits and protected branches are refused; original tip retained.":
   en: "Replay unpublished linear commits onto the exact target. Conflicts abort before changing refs, index or files. Known published commits and protected branches are refused; original tip retained."
-  zh-TW: "將未發布的線性提交重新套用到指定目標。若有衝突，會在變更參照、索引或檔案前中止。已發布的提交與受保護的分支會被拒絕，並保留原本的分支位置。"
+  zh-TW: "將未發布的線性 Commit 重新套用到指定目標。若有衝突，會在變更參照、索引或檔案前中止。已發布的 Commit 與受保護的分支會被拒絕，並保留原本的分支位置。"
   zh-CN: "将未发布的线性提交重新应用到指定目标。若有冲突，会在更改引用、索引或文件前中止。已发布的提交与受保护的分支会被拒绝，并保留原本的分支位置。"
   ja: "未公開の直線的なコミットを対象の上に再適用します。競合した場合は参照、インデックス、ファイルを変更する前に中止します。公開済みのコミットと保護されたブランチは拒否し、元の先端は残します。"
 "Move the current branch to the reviewed ancestor. Index and working files remain unchanged. Known published commits and protected branches are refused; original tip retained.":
   en: "Move the current branch to the reviewed ancestor. Index and working files remain unchanged. Known published commits and protected branches are refused; original tip retained."
-  zh-TW: "將目前分支移到已確認的上層提交，索引與工作檔案不變。已發布的提交與受保護的分支會被拒絕，並保留原本的分支位置。"
+  zh-TW: "將目前分支移到已確認的上層 Commit，索引與工作檔案不變。已發布的 Commit 與受保護的分支會被拒絕，並保留原本的分支位置。"
   zh-CN: "将当前分支移到已确认的祖先提交，索引与工作文件不变。已发布的提交与受保护的分支会被拒绝，并保留原本的分支位置。"
   ja: "現在のブランチを確認済みの祖先に移動します。インデックスと作業ファイルは変わりません。公開済みのコミットと保護されたブランチは拒否し、元の先端は残します。"
 "Move the current branch and index to the reviewed ancestor. Working files remain unchanged. Known published commits and protected branches are refused; original tip retained.":
   en: "Move the current branch and index to the reviewed ancestor. Working files remain unchanged. Known published commits and protected branches are refused; original tip retained."
-  zh-TW: "將目前分支與索引移到已確認的上層提交，工作檔案不變。已發布的提交與受保護的分支會被拒絕，並保留原本的分支位置。"
+  zh-TW: "將目前分支與索引移到已確認的上層 Commit，工作檔案不變。已發布的 Commit 與受保護的分支會被拒絕，並保留原本的分支位置。"
   zh-CN: "将当前分支与索引移到已确认的祖先提交，工作文件不变。已发布的提交与受保护的分支会被拒绝，并保留原本的分支位置。"
   ja: "現在のブランチとインデックスを確認済みの祖先に移動します。作業ファイルは変わりません。公開済みのコミットと保護されたブランチは拒否し、元の先端は残します。"
 "Apply the selected commit's reviewed changes to the current branch as a new commit. Original author retained; conflicts are refused before writes.":
   en: "Apply the selected commit's reviewed changes to the current branch as a new commit. Original author retained; conflicts are refused before writes."
-  zh-TW: "將選取提交的變更以新提交套用到目前分支，並保留原作者；若有衝突，會在寫入前拒絕。"
+  zh-TW: "將選取 Commit 的變更以新 Commit 套用到目前分支，並保留原作者；若有衝突，會在寫入前拒絕。"
   zh-CN: "将选择提交的更改以新提交应用到当前分支，并保留原作者；若有冲突，会在写入前拒绝。"
   ja: "選択したコミットの変更を、新しいコミットとして現在のブランチに適用します。元の作成者を残し、競合した場合は書き込む前に拒否します。"
 "Create a new commit that reverses the selected commit's reviewed changes. Existing history stays intact; conflicts are refused before writes.":
   en: "Create a new commit that reverses the selected commit's reviewed changes. Existing history stays intact; conflicts are refused before writes."
-  zh-TW: "建立新的提交來還原選取提交的變更。現有歷史不變；若有衝突，會在寫入前拒絕。"
+  zh-TW: "建立新的 Commit 來還原選取 Commit 的變更。現有歷史不變；若有衝突，會在寫入前拒絕。"
   zh-CN: "创建新的提交来还原选择提交的更改。现有历史不变；若有冲突，会在写入前拒绝。"
   ja: "選択したコミットの変更を打ち消す新しいコミットを作成します。既存の履歴は変わらず、競合した場合は書き込む前に拒否します。"
 "Resolving local branch...":
@@ -1793,7 +1793,7 @@ _version: 2
   ja: "ワークスペースのルート"
 "Reviewed commit or workspace changed; refresh Graph":
   en: "Reviewed commit or workspace changed; refresh Graph"
-  zh-TW: "已確認的提交或工作區已變更，請重新整理 Graph"
+  zh-TW: "已確認的 Commit 或工作區已變更，請重新整理 Graph"
   zh-CN: "已确认的提交或工作区已更改，请刷新 Graph"
   ja: "確認済みのコミットまたはワークスペースが変更されました。Graph を更新してください"
 "Archive source changed; reopen the Graph menu":
@@ -1818,12 +1818,12 @@ _version: 2
   ja: "新しい参照名…"
 "Rename the exact local branch. Its commit and upstream are preserved. The shared favorite follows its new name when Host synchronization succeeds.":
   en: "Rename the exact local branch. Its commit and upstream are preserved. The shared favorite follows its new name when Host synchronization succeeds."
-  zh-TW: "重新命名這個本機分支，提交與上游不變。Host 同步成功後，共用的最愛也會使用新名稱。"
+  zh-TW: "重新命名這個本機分支，Commit 與上游不變。Host 同步成功後，共用的最愛也會使用新名稱。"
   zh-CN: "重命名这个本地分支，提交与上游不变。Host 同步成功后，共用的收藏也会使用新名称。"
   ja: "このローカルブランチの名前を変更します。コミットと上流ブランチは変わりません。Host の同期が成功すると、共有のお気に入りも新しい名前になります。"
 "Create a new branch and managed Worktree from the reviewed commit. The current checkout and unsaved editor buffers stay unchanged.":
   en: "Create a new branch and managed Worktree from the reviewed commit. The current checkout and unsaved editor buffers stay unchanged."
-  zh-TW: "從已確認的提交建立新分支與受管理的 Worktree。目前的簽出與未儲存的編輯內容不變。"
+  zh-TW: "從已確認的 Commit 建立新分支與受管理的 Worktree。目前的簽出與未儲存的編輯內容不變。"
   zh-CN: "从已确认的提交创建新分支与受管理的 Worktree。当前的检出与未保存的编辑内容不变。"
   ja: "確認済みのコミットから新しいブランチと管理対象の Worktree を作成します。現在のチェックアウトと未保存の編集内容は変わりません。"
 "Create an annotated tag with your Git identity and message. It is not pushed to a remote.":
@@ -1833,12 +1833,12 @@ _version: 2
   ja: "あなたの Git の情報とメッセージで注釈付きタグを作成します。リモートにはプッシュしません。"
 "Create a local branch pointing to this commit without switching branches.":
   en: "Create a local branch pointing to this commit without switching branches."
-  zh-TW: "建立指向此提交的本機分支，不切換分支。"
+  zh-TW: "建立指向此 Commit 的本機分支，不切換分支。"
   zh-CN: "创建指向此提交的本地分支，不切换分支。"
   ja: "このコミットを指すローカルブランチを作成します。ブランチは切り替えません。"
 "Create a lightweight tag pointing to this commit, without checkout or push.":
   en: "Create a lightweight tag pointing to this commit, without checkout or push."
-  zh-TW: "建立指向此提交的輕量 Tag，不簽出也不推送。"
+  zh-TW: "建立指向此 Commit 的輕量 Tag，不簽出也不推送。"
   zh-CN: "创建指向此提交的轻量标签，不检出也不推送。"
   ja: "このコミットを指す軽量タグを作成します。チェックアウトもプッシュもしません。"
 "Graph context changed. Close and reopen this dialog.":
@@ -1900,7 +1900,7 @@ _version: 2
   ja: "ソース（旧）"
 "Committed reference · old":
   en: "Committed reference · old"
-  zh-TW: "已提交的參照 · 舊"
+  zh-TW: "Commit 參照 · 舊"
   zh-CN: "已提交的引用 · 旧"
   ja: "コミット済みの参照 · 旧"
 "Target (new)":
@@ -1965,7 +1965,7 @@ _version: 2
   ja: "Git の比較を読み込み中"
 "Loading committed file revision and working file…":
   en: "Loading committed file revision and working file…"
-  zh-TW: "正在載入已提交的版本與工作檔案…"
+  zh-TW: "正在載入 Commit 版本與工作檔案…"
   zh-CN: "正在加载已提交的版本与工作文件…"
   ja: "コミット済みのリビジョンと作業ファイルを読み込み中…"
 "Complete file":
@@ -2037,7 +2037,7 @@ _version: 2
   ja: "… プレビューの行数の上限に達しました"
 "Reverse committed branch tips and Diff additions/deletions":
   en: "Reverse committed branch tips and Diff additions/deletions"
-  zh-TW: "對調兩個分支的提交位置與差異的新增／刪除"
+  zh-TW: "對調兩個分支的 Commit 位置與差異的新增／刪除"
   zh-CN: "对调两个分支的提交位置与差异的添加／删除"
   ja: "両ブランチのコミットと差分の追加／削除を入れ替え"
 "Close Git Graph comparison (does not change Git or Editor state)":
@@ -2079,7 +2079,7 @@ _version: 2
   ja: "設定された上流を取得し、使用中でないこのブランチだけを早送りします。チェックアウトもマージもしません。"
 "Pull Current Branch":
   en: "Pull Current Branch"
-  zh-TW: "拉取目前分支"
+  zh-TW: "Pull 目前分支"
   zh-CN: "拉取当前分支"
   ja: "現在のブランチをプル"
 "Fetch the current branch's configured upstream and fast-forward the reviewed HEAD and working tree only. Save, commit, or stash changes first. Divergent history is refused; no merge commit or rebase.":
@@ -2105,7 +2105,7 @@ _version: 2
 # native_git_stash_ui.rs
 "Preview limited; Git restores the entire selected stash.":
   en: "Preview limited; Git restores the entire selected stash."
-  zh-TW: "預覽僅顯示部分內容，Git 會還原整個選取的暫藏。"
+  zh-TW: "預覽僅顯示部分內容，Git 會還原整個選取的 Stash。"
   zh-CN: "预览仅显示部分内容，Git 会还原整个选择的储藏。"
   ja: "プレビューは一部のみです。Git は選択したスタッシュ全体を復元します。"
 "Workspace or Git operation changed. Close and reopen.":
@@ -2120,12 +2120,12 @@ _version: 2
   ja: "（最初の 100 件）"
 "Loading local stash list…":
   en: "Loading local stash list…"
-  zh-TW: "正在載入本機暫藏清單…"
+  zh-TW: "正在載入本機 Stash 清單…"
   zh-CN: "正在加载本地储藏列表…"
   ja: "ローカルのスタッシュ一覧を読み込み中…"
 "Select a stash to review its saved changes.":
   en: "Select a stash to review its saved changes."
-  zh-TW: "選取暫藏以檢視其儲存的變更。"
+  zh-TW: "選取 Stash 以檢視其儲存的變更。"
   zh-CN: "选择储藏以查看其保存的更改。"
   ja: "スタッシュを選択すると、保存された変更を確認できます。"
 "Staged changes":
@@ -2140,7 +2140,7 @@ _version: 2
   ja: "ステージされていない変更"
 "Loading selected stash preview…":
   en: "Loading selected stash preview…"
-  zh-TW: "正在載入選取的暫藏預覽…"
+  zh-TW: "正在載入選取的 Stash 預覽…"
   zh-CN: "正在加载选择的储藏预览…"
   ja: "選択したスタッシュのプレビューを読み込み中…"
 "Finish the current Git operation or save tracked edits before restoring. Preview remains available.":
@@ -2150,7 +2150,7 @@ _version: 2
   ja: "復元する前に、現在の Git の操作を完了するか、追跡中の編集を保存してください。プレビューは利用できます。"
 "Apply keeps the stash. Pop removes only the selected stash after successful apply. Both restore the saved index; conflicting changes may require resolution.":
   en: "Apply keeps the stash. Pop removes only the selected stash after successful apply. Both restore the saved index; conflicting changes may require resolution."
-  zh-TW: "「套用」會保留暫藏；「取出」在成功套用後只移除選取的暫藏。兩者都會還原儲存的索引，有衝突的變更可能需要手動解決。"
+  zh-TW: "「套用」會保留 Stash；「取出」在成功套用後只移除選取的 Stash。兩者都會還原儲存的索引，有衝突的變更可能需要手動解決。"
   zh-CN: "“应用”会保留储藏；“取出”在成功应用后只移除选择的储藏。两者都会还原保存的索引，有冲突的更改可能需要手动解决。"
   ja: "「適用」はスタッシュを残します。「取り出し」は適用に成功した後、選択したスタッシュだけを削除します。どちらも保存されたインデックスを復元し、競合する変更は解決が必要な場合があります。"
 "Pop":
@@ -2160,7 +2160,7 @@ _version: 2
   ja: "取り出し"
 "Save unsaved editor buffers before restoring a stash.":
   en: "Save unsaved editor buffers before restoring a stash."
-  zh-TW: "還原暫藏前請先儲存未儲存的編輯內容。"
+  zh-TW: "還原 Stash 前請先儲存未儲存的編輯內容。"
   zh-CN: "还原储藏前请先保存未保存的编辑内容。"
   ja: "スタッシュを復元する前に未保存の編集内容を保存してください。"
 # native_git_working_boundary_ui.rs
@@ -2181,7 +2181,7 @@ _version: 2
   ja: "HEAD、ステージ済みの内容、作業ファイルを確認しています…"
 "Save reviewed staged and unstaged tracked changes to a recoverable stash. Untracked files remain untouched.":
   en: "Save reviewed staged and unstaged tracked changes to a recoverable stash. Untracked files remain untouched."
-  zh-TW: "將已確認的暫存與未暫存追蹤變更存入可復原的暫藏，未追蹤的檔案不變。"
+  zh-TW: "將已確認的暫存與未暫存追蹤變更存入可復原的 Stash，未追蹤的檔案不變。"
   zh-CN: "将已确认的暂存与未暂存追踪更改存入可恢复的储藏，未跟踪的文件不变。"
   ja: "確認済みのステージ済みと未ステージの追跡中の変更を、復元可能なスタッシュに保存します。未追跡のファイルは変わりません。"
 "Restore reviewed unstaged tracked files from the index. Staged changes and untracked files are preserved. Discarded edits cannot be recovered by Git.":
@@ -2196,7 +2196,7 @@ _version: 2
   ja: "確認済みのステージ済みの内容だけをコミットします。未ステージの編集と未追跡のファイルは含まず、プッシュもしません。"
 "Commit message":
   en: "Commit message"
-  zh-TW: "提交訊息"
+  zh-TW: "Commit 訊息"
   zh-CN: "提交消息"
   ja: "コミットメッセージ"
 # native_global_agents_ui.rs
@@ -3504,7 +3504,7 @@ _version: 2
   ja: "変更をマージ"
 "Enter a commit message before completing the merge":
   en: "Enter a commit message before completing the merge"
-  zh-TW: "完成合併前請先輸入提交訊息"
+  zh-TW: "完成合併前請先輸入 Commit 訊息"
   zh-CN: "完成合并前请先输入提交消息"
   ja: "マージを完了する前にコミットメッセージを入力してください"
 "Workspace changed. Close and reopen the resolver.":
@@ -4778,7 +4778,7 @@ _version: 2
   ja: "現在のブランチをリベース"
 "Stash Tracked Changes":
   en: "Stash Tracked Changes"
-  zh-TW: "儲藏已追蹤的變更"
+  zh-TW: "Stash 已追蹤的變更"
   zh-CN: "储藏已跟踪的更改"
   ja: "追跡中の変更をスタッシュ"
 "Discard Unstaged Changes":
@@ -4788,7 +4788,7 @@ _version: 2
   ja: "未ステージの変更を破棄"
 "Commit Staged Changes":
   en: "Commit Staged Changes"
-  zh-TW: "提交已暫存的變更"
+  zh-TW: "Commit 已暫存的變更"
   zh-CN: "提交已暂存的更改"
   ja: "ステージ済みの変更をコミット"
 "Create Lightweight Tag":
@@ -4803,12 +4803,12 @@ _version: 2
   ja: "注釈付きタグを作成"
 "Applied latest stash; original stash retained until explicitly dropped":
   en: "Applied latest stash; original stash retained until explicitly dropped"
-  zh-TW: "已套用最新的儲藏；在明確移除前會保留原本的儲藏"
+  zh-TW: "已套用最新的 Stash；在明確移除前會保留原本的 Stash"
   zh-CN: "已应用最新的储藏；在明确移除前会保留原本的储藏"
   ja: "最新のスタッシュを適用しました。明示的に削除するまで元のスタッシュは保持されます"
 "Restored and popped latest stash":
   en: "Restored and popped latest stash"
-  zh-TW: "已還原並移除最新的儲藏"
+  zh-TW: "已還原並移除最新的 Stash"
   zh-CN: "已还原并移除最新的储藏"
   ja: "最新のスタッシュを復元して削除しました"
 "local branch":
@@ -5358,17 +5358,17 @@ _version: 2
   ja: "Git Graph の準備を取り消しました"
 "Commit or parent ID is empty":
   en: "Commit or parent ID is empty"
-  zh-TW: "提交或父提交的 ID 是空的"
+  zh-TW: "Commit 或父 Commit 的 ID 是空的"
   zh-CN: "提交或父提交的 ID 是空的"
   ja: "コミットまたは親の ID が空です"
 "Duplicate commit in history":
   en: "Duplicate commit in history"
-  zh-TW: "歷史記錄中有重複的提交"
+  zh-TW: "歷史記錄中有重複的 Commit"
   zh-CN: "历史记录中有重复的提交"
   ja: "履歴に重複したコミットがあります"
 "Repeated commit parent":
   en: "Repeated commit parent"
-  zh-TW: "父提交重複出現"
+  zh-TW: "父 Commit 重複出現"
   zh-CN: "父提交重复出现"
   ja: "コミットの親が重複しています"
 "History is not topological (child before parent)":
@@ -5418,22 +5418,22 @@ _version: 2
   ja: "Git からメインの Worktree が返されませんでした"
 "Git Graph Worktree requires an exact commit SHA":
   en: "Git Graph Worktree requires an exact commit SHA"
-  zh-TW: "從 Git 圖表建立 Worktree 需要完整的提交 SHA"
+  zh-TW: "從 Git 圖表建立 Worktree 需要完整的 Commit SHA"
   zh-CN: "从 Git 图表创建 Worktree 需要完整的提交 SHA"
   ja: "Git グラフから Worktree を作成するには完全なコミット SHA が必要です"
 "Cannot inspect Git repository for selected commit":
   en: "Cannot inspect Git repository for selected commit"
-  zh-TW: "無法檢查所選提交的 Git 儲存庫"
+  zh-TW: "無法檢查所選 Commit 的 Git 儲存庫"
   zh-CN: "无法检查所选提交的 Git 仓库"
   ja: "選択したコミットの Git リポジトリを確認できません"
 "Invalid Git commit ID":
   en: "Invalid Git commit ID"
-  zh-TW: "Git 提交 ID 無效"
+  zh-TW: "Git Commit ID 無效"
   zh-CN: "Git 提交 ID 无效"
   ja: "Git コミット ID が無効です"
 "Selected Git commit does not exist":
   en: "Selected Git commit does not exist"
-  zh-TW: "選取的 Git 提交不存在"
+  zh-TW: "選取的 Git Commit 不存在"
   zh-CN: "选择的 Git 提交不存在"
   ja: "選択した Git コミットは存在しません"
 "Branch name is reserved on Windows":

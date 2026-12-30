@@ -6,8 +6,10 @@ from unittest.mock import patch
 
 from zh_tw_wording import (
     _baseline_issues,
+    _term_exceptions,
     _validate_term_exceptions,
     _validate_vocabulary,
+    _vocabulary,
 )
 from zh_tw_wording_catalogs import (
     CatalogError,
@@ -29,12 +31,19 @@ const strings = <String, List<String>>{
     '新功能',
     '新機能',
   ],
+  'Multiline opening':
+      [
+    '多行開啟陣列',
+    '多行开启数组',
+    '複数行配列',
+  ],
 };
 """
         )
 
         self.assertEqual(catalog["Close Tab"][0], "關閉分頁")
         self.assertEqual(catalog["What's new"][0], "顯示 ] 但不結束清單")
+        self.assertEqual(catalog["Multiline opening"][0], "多行開啟陣列")
 
     def test_finds_only_shared_sources_with_different_values(self):
         mismatches = find_mismatches(
@@ -220,6 +229,77 @@ const strings = <String, List<String>>{
 
         self.assertEqual(_validate_vocabulary(catalogs, vocabulary, exceptions), [])
         self.assertEqual(_validate_term_exceptions(catalogs, vocabulary, exceptions), [])
+
+    def test_git_vocabulary_rejects_mixed_terms_and_allows_context_exceptions(self):
+        git_terms = (
+            "Commit",
+            "Push",
+            "Pull",
+            "Checkout",
+            "Merge",
+            "Rebase",
+            "Stash",
+            "Worktree",
+            "Remote",
+        )
+        all_vocabulary = _vocabulary()
+        vocabulary = {term: all_vocabulary[term] for term in git_terms}
+        catalogs = {
+            "classic": {
+                "Commit": "提交",
+                "Push": "推送",
+                "Pull": "拉取",
+                "Checkout Commit": "Checkout 此 Commit",
+                "Merge Commit": "Merge Commit",
+                "Rebase": "重定基底",
+                "Rebased {0} onto {1}": "已將 {0} 變基到 {1}",
+                "Stash description": "暫藏說明",
+                "Worktree": "工作樹",
+                "No remote": "Remote",
+                "Pull Request": "提取請求",
+                "All merge conflicts are resolved. Commit to complete the merge.": (
+                    "所有合併衝突皆已解決。請提交以完成合併。"
+                ),
+                "Soft and Mixed reset preserve working files. Commit or stash changes before other integration operations.": (
+                    "Soft 和 Mixed 重設會保留工作檔案。進行其他整合作業前，請先提交或暫存變更。"
+                ),
+                "Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.": (
+                    "將目前分支 Rebase 到這筆 Commit。Commit ID 可能變更；發生衝突時會中止 Rebase。"
+                ),
+                "Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.": (
+                    "Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新移除。"
+                ),
+                "This operation may rewrite local commit history. It does not push changes to a remote.": (
+                    "此操作可能改寫本機 Commit 歷史，不會將變更推送至遠端。"
+                ),
+                "Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.": (
+                    "僅上層索引會記錄此 Commit。兩個儲存庫均不會簽出、提交或推送。不包含尚未提交的子模組檔案。"
+                ),
+                "Commit, stash or discard the changes in this workspace first.": (
+                    "請先提交、暫藏或捨棄這個工作區的變更。"
+                ),
+                "Worktree contains the running Runtime Host or its working directory": (
+                    "此 Worktree 包含正在執行的 Host 或它的工作目錄"
+                ),
+                'Switch "{name}" from {from} to {to} in the same worktree? Existing terminals remain open and will use the changed working directory. Conflicting local changes are not overwritten.': (
+                    "要在同一 Worktree 將「{name}」從 {from} 切換到 {to} 嗎？現有終端機會保持開啟並使用變更後的工作目錄。不會覆寫有衝突的本機變更。"
+                ),
+                "Remote {remote}": "遠端 {remote}",
+            },
+            "mobile": {},
+            "web": {},
+            "gpui": {},
+        }
+
+        issues = _validate_vocabulary(catalogs, vocabulary, _term_exceptions())
+
+        self.assertEqual(len(issues), len(git_terms) + 1)
+        for term in git_terms:
+            self.assertTrue(any(f"for {term}," in issue for issue in issues))
+        rebase_issues = [issue for issue in issues if "for Rebase," in issue]
+        self.assertEqual(len(rebase_issues), 2)
+        self.assertTrue(any("重定基底" in issue for issue in rebase_issues))
+        self.assertTrue(any("變基" in issue for issue in rebase_issues))
 
     def test_branch_rule_covers_singular_words_without_matching_placeholders(self):
         vocabulary = {

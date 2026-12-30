@@ -338,7 +338,7 @@ _version: 2
   ja: "マージする前に未保存の編集内容を保存してください"
 "Save unsaved editor buffers before reviewing a commit operation":
   en: "Save unsaved editor buffers before reviewing a commit operation"
-  zh-TW: "檢視提交操作前請先儲存未儲存的編輯內容"
+  zh-TW: "檢視 Commit 操作前請先儲存未儲存的編輯內容"
   zh-CN: "查看提交操作前请先保存未保存的编辑内容"
   ja: "コミット操作を確認する前に未保存の編集内容を保存してください"
 "Wait for the current favorites synchronization before renaming":

@@ -1132,7 +1132,7 @@ _version: 2
   ja: "開く"
 "Open each Alera worktree as a separate editor window instead of reusing the last one.":
   en: "Open each Alera worktree as a separate editor window instead of reusing the last one."
-  zh-TW: "每個 Alera 工作樹都在獨立的編輯器視窗中開啟，而不重用上一個視窗。"
+  zh-TW: "每個 Alera Worktree 都在獨立的編輯器視窗中開啟，而不重用上一個視窗。"
   zh-CN: "每个 Alera 工作树都在独立的编辑器窗口中打开，而不重用上一个窗口。"
   ja: "直前のウィンドウを再利用せず、Alera のワークツリーごとに別のエディターウィンドウで開きます。"
 "Open Logs Folder":
@@ -1232,7 +1232,7 @@ _version: 2
   ja: "プロジェクトごとのワークスペース設定。"
 "Periodically fetch remote branch information for Git projects. Does not pull, merge, or modify local files.":
   en: "Periodically fetch remote branch information for Git projects. Does not pull, merge, or modify local files."
-  zh-TW: "定期 Fetch Git 專案的遠端分支資訊，不會 Pull、Merge 或修改本機檔案。"
+  zh-TW: "定期 Fetch Git 專案的遠端分支資訊，不會 Pull、合併或修改本機檔案。"
   zh-CN: "定期 Fetch Git 项目的远端分支信息，不会 Pull、Merge 或修改本地文件。"
   ja: "Git プロジェクトのリモートブランチ情報を定期的に Fetch します。Pull、Merge、ローカルファイルの変更は行いません。"
 "Permanently remove trashed definitions after this many days.":

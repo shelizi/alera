@@ -65,7 +65,7 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Modified': '修改後',
   'Empty': '空白',
   'Deleted': '已刪除',
-  'Refresh Worktrees': '重新整理工作樹',
+  'Refresh Worktrees': '重新整理 Worktree',
   'Confirm Before Closing Busy Terminals': '關閉忙碌終端機前確認',
   'Ask for confirmation before closing tabs with running processes or active agents.':
       '關閉仍有執行中程序或作用中 Agent 的分頁前先要求確認。',
@@ -229,7 +229,7 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Open Check': '開啟檢查',
   'Pull Request Actions': 'Pull Request 操作',
   'Merge Using Project Settings': '使用專案設定合併',
-  'Create Merge Commit': '建立 Merge Commit',
+  'Create Merge Commit': '建立合併 Commit',
   'Squash and Merge': 'Squash 並合併',
   'Rebase and Merge': 'Rebase 並合併',
   'Close Pull Request': '關閉 Pull Request',
@@ -266,9 +266,9 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Suggested pull request': '建議的 Pull Request',
   'CLI not found': '找不到 CLI',
   'Not authenticated': '尚未驗證身分',
-  'No remote': '沒有 Remote',
+  'No remote': '沒有遠端',
   'This repository has no remote to detect a provider from.':
-      '此 Repository 沒有 Remote，無法據此偵測 Provider。',
+      '此 Repository 沒有遠端，無法據此偵測 Provider。',
   'Provider not detected': '未偵測到 Provider',
   'Could not detect the git hosting provider. Set it in project settings.':
       '無法偵測 Git Hosting Provider，請在專案設定中指定。',
@@ -300,7 +300,7 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Pinned workspace': '已釘選工作區',
   'Workspace path copied': '已複製工作區路徑',
   'Workspace slept': '工作區已休眠',
-  'No git remote configured for this workspace.': '此工作區未設定 Git remote。',
+  'No git remote configured for this workspace.': '此工作區未設定 Git 遠端。',
   'Could not open the browser.': '無法開啟瀏覽器。',
   'This editor tab has no file.': '此編輯器分頁沒有檔案。',
   'No commits yet': '尚無 Commit',

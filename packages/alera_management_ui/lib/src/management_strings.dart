@@ -1060,7 +1060,7 @@ const managementStrings = <String, List<String>>{
     'Bot のアーカイブ状態を変更できませんでした。',
   ],
   'Could not save the worktree destination.': [
-    '無法儲存工作樹目的地。',
+    '無法儲存 Worktree 目的地。',
     '无法保存工作树目标。',
     'ワークツリーの移動先を保存できませんでした。',
   ],
@@ -1614,12 +1614,12 @@ const managementStrings = <String, List<String>>{
     'この Agent は起動しなかったため、続きから始められる会話がありません。',
   ],
   'The worktree of this Agent is archived.': [
-    '這個 Agent 的工作樹已封存。',
+    '這個 Agent 的 Worktree 已封存。',
     '这个 Agent 的工作树已归档。',
     'この Agent のワークツリーはアーカイブされています。',
   ],
   'The Terminal of this Agent was moved to another worktree.': [
-    '這個 Agent 的終端機已移到另一個工作樹。',
+    '這個 Agent 的終端機已移到另一個 Worktree。',
     '这个 Agent 的终端已移到另一个工作树。',
     'この Agent のターミナルは別のワークツリーに移動されました。',
   ],
@@ -1629,7 +1629,7 @@ const managementStrings = <String, List<String>>{
     'この Agent は再び開けません。',
   ],
   'The worktree does not exist any more.': [
-    '工作樹已不存在。',
+    'Worktree 已不存在。',
     '工作树已不存在。',
     'ワークツリーはもう存在しません。',
   ],
@@ -1854,7 +1854,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Another Agent worked in the same worktree, so some changes may not be from this one.':
       [
-        '同時有其他 Agent 在同一個工作樹工作，所以部分修改可能不是它做的。',
+        '同時有其他 Agent 在同一個 Worktree 工作，所以部分修改可能不是它做的。',
         '同时有其他 Agent 在同一个工作树工作，所以部分修改可能不是它做的。',
         '同じワークツリーで別の Agent も作業していたため、一部の変更は別の Agent のものかもしれません。',
       ],
@@ -1877,7 +1877,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Files with uncommitted changes in its worktree: {count}. They stay as they are.':
       [
-        '它的工作樹有 {count} 個檔案的修改還沒提交，會保持原樣。',
+        '它的 Worktree 有 {count} 個檔案的修改還沒提交，會保持原樣。',
         '它的工作树有 {count} 个文件的修改还没提交，会保持原样。',
         'ワークツリーに未コミットの変更があるファイルが {count} 個あります。そのまま残ります。',
       ],
@@ -1892,7 +1892,7 @@ const managementStrings = <String, List<String>>{
     'Agent を閉じられませんでした。ターミナルを開いて確認してください。',
   ],
   'The Agent could not be opened again. Its worktree may be in use.': [
-    '無法重新開啟這個 Agent，它的工作樹可能正在使用中。',
+    '無法重新開啟這個 Agent，它的 Worktree 可能正在使用中。',
     '无法重新打开这个 Agent，它的工作树可能正在使用中。',
     'Agent を再開できませんでした。ワークツリーが使用中の可能性があります。',
   ],
@@ -2146,12 +2146,12 @@ const managementStrings = <String, List<String>>{
     'ターミナルで回答を待っています。',
   ],
   'Its worktree has {count} changes that are not committed.': [
-    '它的工作樹有 {count} 項修改還沒提交。',
+    '它的 Worktree 有 {count} 項修改還沒提交。',
     '它的工作树有 {count} 项修改还没提交。',
     'ワークツリーに未コミットの変更が {count} 件あります。',
   ],
   'Git could not tell whether its worktree has open changes.': [
-    'Git 無法判斷它的工作樹是否還有未提交的修改。',
+    'Git 無法判斷它的 Worktree 是否還有未提交的修改。',
     'Git 无法判断它的工作树是否还有未提交的修改。',
     'ワークツリーに未コミットの変更があるか Git で確認できませんでした。',
   ],
@@ -2174,12 +2174,12 @@ const managementStrings = <String, List<String>>{
         '確認した後にこの Agent が別の作業を始めたため、閉じませんでした。',
       ],
   'This Terminal was moved from another worktree. Close its tab instead.': [
-    '這個終端機是從別的工作樹移過來的，請改為關閉它的分頁。',
+    '這個終端機是從別的 Worktree 移過來的，請改為關閉它的分頁。',
     '这个终端是从别的工作树移过来的，请改为关闭它的标签页。',
     'このターミナルは別のワークツリーから移動されています。代わりにタブを閉じてください。',
   ],
   'The worktree is being changed.': [
-    '這個工作樹正在變更中，請稍後再試。',
+    '這個 Worktree 正在變更中，請稍後再試。',
     '这个工作树正在更改中，请稍后再试。',
     'ワークツリーは変更中です。後でもう一度お試しください。',
   ],
@@ -2630,7 +2630,7 @@ const managementStrings = <String, List<String>>{
     'このフォルダーは Git 管理外のため、比較する変更がありません。',
   ],
   'This repository has no commits yet.': [
-    '這個儲存庫還沒有任何提交。',
+    '這個儲存庫還沒有任何 Commit。',
     '这个仓库还没有任何提交。',
     'このリポジトリにはまだコミットがありません。',
   ],
@@ -2646,7 +2646,7 @@ const managementStrings = <String, List<String>>{
     '比較する基準ブランチが見つかりませんでした。',
   ],
   'This branch has no commits that {base} does not have.': [
-    '這個分支沒有 {base} 沒有的提交，內容沒有差異。',
+    '這個分支沒有 {base} 沒有的 Commit，內容沒有差異。',
     '这个分支没有 {base} 没有的提交，内容没有差异。',
     'このブランチには {base} にないコミットはありません。',
   ],
@@ -3104,7 +3104,7 @@ const managementStrings = <String, List<String>>{
     '相手のコンピューターに届きませんでした。',
   ],
   'The other computer could not start the Agent. Its worktree may be in use.': [
-    '另一台電腦無法啟動 Agent，工作樹可能正在使用中。',
+    '另一台電腦無法啟動 Agent，Worktree 可能正在使用中。',
     '另一台电脑无法启动 Agent，工作树可能正在使用中。',
     '相手のコンピューターで Agent を起動できませんでした。ワークツリーが使用中の可能性があります。',
   ],
@@ -3170,7 +3170,7 @@ const managementStrings = <String, List<String>>{
     '相手のコンピューターはこのプロジェクトを提供しなくなりました。',
   ],
   'The other computer does not offer this worktree any more.': [
-    '另一台電腦不再提供這個工作樹。',
+    '另一台電腦不再提供這個 Worktree。',
     '另一台电脑不再提供这个工作树。',
     '相手のコンピューターはこのワークツリーを提供しなくなりました。',
   ],

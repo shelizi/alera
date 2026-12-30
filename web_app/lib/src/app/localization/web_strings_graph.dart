@@ -11,7 +11,7 @@ const graphStrings = <String, List<String>>{
   ],
   'Base branch': ['基準分支', '基准分支', '比較元ブランチ'],
   'Branch Perspective': ['分支檢視', '分支视图', 'ブランチビュー'],
-  'Commit {id}': ['提交 {id}', '提交 {id}', 'コミット {id}'],
+  'Commit {id}': ['Commit {id}', '提交 {id}', 'コミット {id}'],
   'Compare': ['比較', '比较', '比較'],
   'Compare {base}...{head}': [
     '比較 {base}...{head}',
@@ -49,7 +49,7 @@ const graphStrings = <String, List<String>>{
   'Modified Files': ['修改的檔案', '修改的文件', '変更されたファイル'],
   'No changes in this comparison.': ['此比較沒有變更。', '此比较没有变更。', 'この比較に変更はありません。'],
   'No favorite branch commits': [
-    '我的最愛分支沒有提交',
+    '我的最愛分支沒有 Commit',
     '收藏的分支没有提交',
     'お気に入りブランチのコミットがありません',
   ],

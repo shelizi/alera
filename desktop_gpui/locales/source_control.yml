@@ -112,27 +112,27 @@ _version: 2
   ja: "ステージ"
 "Commit & Push":
   en: "Commit & Push"
-  zh-TW: "提交並推送"
+  zh-TW: "Commit 並 Push"
   zh-CN: "提交并推送"
   ja: "コミットしてプッシュ"
 "Commit & Sync":
   en: "Commit & Sync"
-  zh-TW: "提交並同步"
+  zh-TW: "Commit 並同步"
   zh-CN: "提交并同步"
   ja: "コミットして同期"
 "Commit Amend":
   en: "Commit Amend"
-  zh-TW: "修改上次提交"
+  zh-TW: "修改上次 Commit"
   zh-CN: "修改上次提交"
   ja: "直前のコミットを修正"
 "Pull":
   en: "Pull"
-  zh-TW: "拉取"
+  zh-TW: "Pull"
   zh-CN: "拉取"
   ja: "プル"
 "Amend Commit":
   en: "Amend Commit"
-  zh-TW: "修改上次提交"
+  zh-TW: "修改上次 Commit"
   zh-CN: "修改上次提交"
   ja: "直前のコミットを修正"
 "Amend":
@@ -357,7 +357,7 @@ _version: 2
   ja: "スタッシュ中"
 "popping stash":
   en: "popping stash"
-  zh-TW: "套用儲藏中"
+  zh-TW: "正在取出 Stash"
   zh-CN: "应用储藏中"
   ja: "スタッシュを適用中"
 "checking out":
@@ -372,7 +372,7 @@ _version: 2
   ja: "上流と同期しました"
 "Pull stopped with merge conflicts. Resolve them to finish the merge.":
   en: "Pull stopped with merge conflicts. Resolve them to finish the merge."
-  zh-TW: "拉取時發生合併衝突。請解決衝突以完成合併。"
+  zh-TW: "Pull 時發生合併衝突。請解決衝突以完成合併。"
   zh-CN: "拉取时发生合并冲突。请解决冲突以完成合并。"
   ja: "プル中にマージの競合が発生しました。競合を解決してマージを完了してください。"
 "Pulled {0} into {1}":

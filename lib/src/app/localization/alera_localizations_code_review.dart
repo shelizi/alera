@@ -17,11 +17,11 @@ const Map<String, String> _traditionalChineseCodeReview = <String, String>{
   'Review uses the original committed diff, not the current working tree or condensed preview. '
       'The selected Agent receives the diff only. It does not modify code. '
       'Binary and metadata-only changes are not reviewed, and findings require human verification.':
-      '審查會使用原始已提交差異，而非目前工作目錄或精簡預覽。'
+      '審查會使用原始 Commit 差異，而非目前工作目錄或精簡預覽。'
       '所選 Agent 只會收到差異內容，不會修改程式碼。'
       '二進位與僅中繼資料的變更不會進行審查，所有結果皆須人工確認。',
   'Agent default': 'Agent 預設值',
-  'Preparing committed diff...': '正在準備已提交差異...',
+  'Preparing committed diff...': '正在準備 Commit 差異...',
   'Canceling...': '正在取消...',
   'Reviewed {completed} / {total} chunks': '已審查 {completed} / {total} 個區塊',
   'Select Run review to send the diff to the configured Agent.':

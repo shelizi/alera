@@ -270,7 +270,7 @@
     "ja": "ターミナル背景の不透明度です。"
   },
   "Open each Alera worktree as a separate editor window instead of reusing the last one.": {
-    "zh-TW": "每個 Alera 工作樹都在獨立的編輯器視窗中開啟，而不重用上一個視窗。",
+    "zh-TW": "每個 Alera Worktree 都在獨立的編輯器視窗中開啟，而不重用上一個視窗。",
     "zh-CN": "每个 Alera 工作树都在独立的编辑器窗口中打开，而不重用上一个窗口。",
     "ja": "直前のウィンドウを再利用せず、Alera のワークツリーごとに別のエディターウィンドウで開きます。"
   },

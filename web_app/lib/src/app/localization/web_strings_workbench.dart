@@ -245,7 +245,7 @@ const workbenchStrings = <String, List<String>>{
   ],
   'No agents match.': ['沒有相符的 Agent。', '没有匹配的 Agent。', '一致する Agent はありません。'],
   'No commit has changed this file.': [
-    '沒有提交變更過這個檔案。',
+    '沒有 Commit 變更過這個檔案。',
     '没有提交更改过此文件。',
     'このファイルを変更したコミットはありません。',
   ],
@@ -700,12 +700,12 @@ const workbenchStrings = <String, List<String>>{
     '主机没有确认已继续会话。',
     'ホストがセッションの再開を確認しませんでした。',
   ],
-  'Choose Worktree': ['選擇工作樹', '选择工作树', 'ワークツリーを選択'],
-  'Go to Worktree': ['前往工作樹', '前往工作树', 'ワークツリーへ移動'],
-  'Choose a Project and Worktree': ['選擇專案與工作樹', '选择项目与工作树', 'プロジェクトとワークツリーを選択'],
-  'Clear Worktree': ['清除工作樹', '清除工作树', 'ワークツリーを解除'],
+  'Choose Worktree': ['選擇 Worktree', '选择工作树', 'ワークツリーを選択'],
+  'Go to Worktree': ['前往 Worktree', '前往工作树', 'ワークツリーへ移動'],
+  'Choose a Project and Worktree': ['選擇專案與 Worktree', '选择项目与工作树', 'プロジェクトとワークツリーを選択'],
+  'Clear Worktree': ['清除 Worktree', '清除工作树', 'ワークツリーを解除'],
   'The files of this worktree can be mentioned with @ in the chat.': [
-    '在對話中可以用 @ 提到這個工作樹的檔案。',
+    '在對話中可以用 @ 提到這個 Worktree 的檔案。',
     '在对话中可以用 @ 提到此工作树的文件。',
     'チャットでこのワークツリーのファイルを @ で参照できます。',
   ],
@@ -744,13 +744,13 @@ const workbenchStrings = <String, List<String>>{
   ],
   'Commits of the branch {branch} that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.':
       [
-        '分支 {branch} 有 {count} 個提交尚未合併到預設分支，也沒有推送。刪除分支後會遺失這些內容。',
+        '分支 {branch} 有 {count} 個 Commit 尚未合併到預設分支，也沒有推送。刪除分支後會遺失這些內容。',
         '分支 {branch} 有 {count} 个提交尚未合并到默认分支，也没有推送。删除分支后会丢失这些内容。',
         'ブランチ {branch} には、デフォルトブランチに未マージで、プッシュもされていないコミットが {count} 件あります。削除すると失われます。',
       ],
   'It is not known whether the branch {branch} is merged. Commits that exist only there are lost when it is deleted.':
       [
-        '無法判斷分支 {branch} 是否已合併。只存在於這個分支的提交會在刪除後遺失。',
+        '無法判斷分支 {branch} 是否已合併。只存在於這個分支的 Commit 會在刪除後遺失。',
         '无法判断分支 {branch} 是否已合并。只存在于这个分支的提交会在删除后丢失。',
         'ブランチ {branch} がマージ済みか判断できません。このブランチにしかないコミットは、削除すると失われます。',
       ],

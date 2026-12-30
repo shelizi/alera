@@ -66,6 +66,60 @@
       "alternate_pattern": "設定檔",
       "plural_pattern": "(?<!\\{)\\bprofiles\\b(?!\\})",
       "reason": "Alera Profile 統一保留單數英文；安裝元件正式名稱與 Shell 設定檔另列語境例外。"
+    },
+    "Commit": {
+      "source_pattern": "(?<!\\{)\\bcommits?\\b(?!\\})",
+      "canonical": "Commit",
+      "alternate_pattern": "(?<!未)提交",
+      "reason": "經典版 Git 畫面多保留 Commit；Git 操作與物件名稱統一使用 Commit，未提交狀態與完整句中的動詞另保留自然譯法。"
+    },
+    "Push": {
+      "source_pattern": "(?<!\\{)\\bpush(?:es)?\\b(?!\\})",
+      "canonical": "Push",
+      "alternate_pattern": "推送",
+      "reason": "經典版 Git 畫面多保留 Push；按鈕、選單與確認文字統一使用 Push，完整句中的動詞推送另列例外。"
+    },
+    "Pull": {
+      "source_pattern": "(?<!\\{)\\bpulls?\\b(?!\\})",
+      "canonical": "Pull",
+      "alternate_pattern": "拉取|提取",
+      "reason": "經典版 Git 畫面多保留 Pull；操作文字統一使用 Pull，Pull Request 專名與完整句中的動詞另列例外。"
+    },
+    "Checkout": {
+      "source_pattern": "(?<!\\{)\\bcheckouts?\\b(?!\\})",
+      "canonical": "簽出",
+      "alternate_pattern": "\\bCheckout\\b",
+      "reason": "經典版 Checkout 按鈕與確認視窗都使用簽出；同一操作的選單和狀態文字也統一使用簽出。"
+    },
+    "Merge": {
+      "source_pattern": "(?<!\\{)\\bmerge\\b(?!\\})",
+      "canonical": "合併",
+      "alternate_pattern": "\\bMerge\\b",
+      "reason": "經典版 Git 合併操作多使用合併；此處統一使用繁中合併。"
+    },
+    "Rebase": {
+      "source_pattern": "(?<!\\{)\\brebase(?:d|s|ing)?\\b(?!\\})",
+      "canonical": "Rebase",
+      "alternate_pattern": "重定基底|變基",
+      "reason": "經典版 Rebase 操作多保留英文；按鈕、選單和確認文字統一使用 Rebase。"
+    },
+    "Stash": {
+      "source_pattern": "(?<!\\{)\\bstash(?:es)?\\b(?!\\})",
+      "canonical": "Stash",
+      "alternate_pattern": "暫藏|儲藏",
+      "reason": "經典版 Stash 操作多保留英文；Git Stash 項目與按鈕統一使用 Stash，完整句中的動詞另列例外。"
+    },
+    "Worktree": {
+      "source_pattern": "(?<!\\{)\\bworktrees?\\b(?!\\})",
+      "canonical": "Worktree",
+      "alternate_pattern": "工作樹|工作目錄",
+      "reason": "經典版多保留 Git Worktree 專名；Git Worktree 一律使用 Worktree，工作目錄另列語境例外。"
+    },
+    "Remote": {
+      "source_pattern": "(?<!\\{)\\bremotes?\\b(?!\\})",
+      "canonical": "遠端",
+      "alternate_pattern": "(?<!\\{)\\bremotes?\\b(?!\\})",
+      "reason": "經典版 Git 遠端參照多譯為遠端；統一使用遠端，格式佔位符維持原樣。"
     }
   }
 }
