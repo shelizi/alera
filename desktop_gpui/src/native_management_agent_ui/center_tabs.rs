@@ -195,7 +195,9 @@ impl Workbench {
             BotChatEvent::OpenWorker { workspace, tab } => self.open_worker(workspace, tab, cx),
             BotChatEvent::OpenFile(link) => self.open_chat_file(link.clone(), cx),
             BotChatEvent::RunCommand(command) => self.run_chat_command(command, cx),
-            BotChatEvent::Review { target, view } => self.open_chat_review(target.clone(), *view, cx),
+            BotChatEvent::Review { target, view } => {
+                self.open_chat_review(target.clone(), *view, cx)
+            }
             BotChatEvent::OpenMessage(id) => {
                 self.open_bot_chat(ROOM_TAB, true, cx);
                 if let Some(hub) = self.bot_tabs.panels.get(ROOM_TAB) {
@@ -322,7 +324,10 @@ impl Workbench {
                 self.bot_tabs.panels.insert(chat.clone(), page);
             }
         }
-        let projects = self.runtime_catalog.iter().flat_map(|catalog| &catalog.projects);
+        let projects = self
+            .runtime_catalog
+            .iter()
+            .flat_map(|catalog| &catalog.projects);
         let projects = projects.map(|project| ChatProject {
             id: project.id.clone(),
             name: project.name.clone(),
@@ -444,7 +449,10 @@ impl Workbench {
 
     /// The panel of the page that has the conversation.
     pub(super) fn bot_chat_page(&self) -> Option<Entity<NativeManagementPanel>> {
-        self.bot_tabs.panels.get(&self.bot_tabs.state.active).cloned()
+        self.bot_tabs
+            .panels
+            .get(&self.bot_tabs.state.active)
+            .cloned()
     }
 
     /// Leads to what the tab showed last. Selected again it leads to the group
@@ -466,7 +474,11 @@ impl Workbench {
         let tooltip = label.clone();
         let color = if selected { TEXT } else { MUTED };
         let badge = (count > 0).then(|| {
-            let count = if count > 99 { "99+".to_owned() } else { count.to_string() };
+            let count = if count > 99 {
+                "99+".to_owned()
+            } else {
+                count.to_string()
+            };
             div()
                 .id("native-chat-tab-count")
                 .px(px(5.))
@@ -490,12 +502,24 @@ impl Workbench {
             .on_click(cx.listener(|view, _, _, cx| view.open_chat_tab(cx)));
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let chat = crate::native_chat_cover_smoke::note_place(chat);
-        Some(div().flex_shrink_0().flex().items_center().pl_2().child(chat).children(self.chat_file_tabs(cx)))
+        Some(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .pl_2()
+                .child(chat)
+                .children(self.chat_file_tabs(cx)),
+        )
     }
 
     /// Covers all panes. None shows them.
     pub(crate) fn workspace_cover(&self) -> Option<gpui::AnyElement> {
-        let cover = div().id("native-bot-center-page").flex_1().min_w_0().min_h_0();
+        let cover = div()
+            .id("native-bot-center-page")
+            .flex_1()
+            .min_w_0()
+            .min_h_0();
         if let Some(shown) = self.shown_chat_file() {
             return Some(cover.child(self.chat_files.view(shown)?).into_any_element());
         }
@@ -509,7 +533,9 @@ pub(crate) fn capture_window(window: &Window, name: &str) {
     #[cfg(feature = "terminal-visual-smoke")]
     if let Some(directory) = std::env::var_os("ALERA_CHAT_CAPTURE_DIR") {
         let image = window.render_to_image().expect("read the window back");
-        image.save(PathBuf::from(directory).join(format!("{name}.png"))).expect("save the picture");
+        image
+            .save(PathBuf::from(directory).join(format!("{name}.png")))
+            .expect("save the picture");
     }
     #[cfg(not(feature = "terminal-visual-smoke"))]
     let _ = (window, name);

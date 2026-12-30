@@ -90,7 +90,11 @@ fn model_change_notice(locale: UiLocale, text: &str) -> Option<String> {
     Some(management_template(
         locale,
         "Model change for {title}: {changes} ({outcome}).",
-        &[("title", title), ("changes", &changes), ("outcome", &outcome)],
+        &[
+            ("title", title),
+            ("changes", &changes),
+            ("outcome", &outcome),
+        ],
     ))
 }
 
@@ -165,7 +169,10 @@ mod tests {
             "要關閉 Claude「Fix \"CI\"? now」嗎？ 它還在工作。 它的工作樹有 2 項修改還沒提交。"
         );
         let said = |text| host_words(UiLocale::TraditionalChinese, text);
-        assert_eq!(said("This turn ended without an answer."), "這一輪結束了，但沒有回答。");
+        assert_eq!(
+            said("This turn ended without an answer."),
+            "這一輪結束了，但沒有回答。"
+        );
         assert_eq!(said("The turn ended."), "The turn ended.");
         assert_eq!(told("Close Codex?"), "要關閉 Codex 嗎？");
         assert_eq!(told("Close the door? Or not."), "Close the door? Or not.");

@@ -66,7 +66,9 @@ pub(super) fn also_unaccepted(
     if open.len() > MAX_NAMED {
         text.push_str("These are the oldest. alera.list_assignments shows all.\n");
     }
-    text.push_str("Check each and accept it, or say with alera.keep_assignment_open why it has to wait.\n");
+    text.push_str(
+        "Check each and accept it, or say with alera.keep_assignment_open why it has to wait.\n",
+    );
     text
 }
 
@@ -170,7 +172,10 @@ impl ServerActor {
         }
         let mut held = HashMap::new();
         for (bot, chat, items) in chats {
-            if !items.iter().any(|(_, _, since, after)| *since + *after <= now) {
+            if !items
+                .iter()
+                .any(|(_, _, since, after)| *since + *after <= now)
+            {
                 items
                     .iter()
                     .for_each(|(_, _, since, after)| look(*since + *after));
@@ -209,17 +214,23 @@ impl ServerActor {
     /// Whether the chat that would get the reminder does something, or waits
     /// for the user. One that is closed is free.
     async fn bot_is_busy(&self, bot: &str, chat: &str) -> Result<bool> {
-        let all = self.bots().await.map_err(|error| anyhow::anyhow!("{error}"))?;
+        let all = self
+            .bots()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
         let Some(bot) = all.bot(bot) else {
             return Ok(false);
         };
         let Some(target) = self.wake_target(&all, bot, chat).await? else {
             return Ok(false);
         };
-        Ok(self.management_agent.named_status(&target).is_some_and(|live| {
-            let phase = live["phase"].as_str().unwrap_or_default();
-            !matches!(phase, "" | "ready" | "stopped" | "failed") || waits_for_user(&live)
-        }))
+        Ok(self
+            .management_agent
+            .named_status(&target)
+            .is_some_and(|live| {
+                let phase = live["phase"].as_str().unwrap_or_default();
+                !matches!(phase, "" | "ready" | "stopped" | "failed") || waits_for_user(&live)
+            }))
     }
 
     pub(super) async fn set_report_reminder(&self, payload: &Value) -> HostResult<Value> {
@@ -246,16 +257,18 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         self.notice_bot_work(&item.bot_id);
-        Ok(json!({"kind":"assignmentKeptOpen","assignmentId":id,"openReason":reason.trim(),
-            "note":"Alera reminds you of it again only after its next report. Accept it yourself once the reason is gone."}))
+        Ok(
+            json!({"kind":"assignmentKeptOpen","assignmentId":id,"openReason":reason.trim(),
+            "note":"Alera reminds you of it again only after its next report. Accept it yourself once the reason is gone."}),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::bot_wake_message::{compose, Update};
-    use super::super::bot_worker_dispatch_tests::Fixture;
     use super::super::bot_wake_queue_tests::{report, sent, tick, waiting, waking};
+    use super::super::bot_worker_dispatch_tests::Fixture;
     use super::super::bot_worker_tracking_tests::{hook, working};
     use super::super::room_delivery_tests::call;
     use super::*;
@@ -298,8 +311,14 @@ mod tests {
             .collect();
         let text = also_unaccepted(&open, &links, now);
         assert!(text.contains("not accepted yet: 7\n"), "{text}");
-        assert!(text.contains("- Work 0Status: accepted (id-0), reported 3 hours ago\n"), "{text}");
-        assert!(text.contains("(id-1), reported 3 hours ago, Link: alera-message:m\n"), "{text}");
+        assert!(
+            text.contains("- Work 0Status: accepted (id-0), reported 3 hours ago\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("(id-1), reported 3 hours ago, Link: alera-message:m\n"),
+            "{text}"
+        );
         assert!(text.contains("id-4") && !text.contains("id-5"), "{text}");
         assert!(text.contains("alera.list_assignments"));
         assert!(!also_unaccepted(&open[..5], &links, now).contains("alera.list_assignments"));
@@ -316,7 +335,10 @@ mod tests {
         };
         let (message, used) = compose(&[update], &text);
         assert_eq!(used, 1);
-        assert!(message.contains("reported 3 hours ago, not accepted yet"), "{message}");
+        assert!(
+            message.contains("reported 3 hours ago, not accepted yet"),
+            "{message}"
+        );
         assert!(message.contains("alera.keep_assignment_open"));
         assert!(message.find("not accepted yet: 7") > message.find("Status: "));
         assert!(!message.contains("Done."), "the report was told before");
@@ -338,7 +360,9 @@ mod tests {
         let wakes = store.queued_bot_wakes().await.unwrap();
         assert_eq!(wakes.len(), 1);
         assert!(wakes[0].is_current(&item));
-        let detail = actor.wake_detail(&wakes[0], &item, at + Duration::hours(2)).await;
+        let detail = actor
+            .wake_detail(&wakes[0], &item, at + Duration::hours(2))
+            .await;
         assert_eq!(detail.unwrap().as_deref(), Some("2 hours ago"));
     }
 
@@ -359,14 +383,20 @@ mod tests {
         let mut fixture = waking().await;
         let start = Utc::now();
         let at = |minutes| start + Duration::minutes(minutes);
-        let free = |fixture: &Fixture| fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        let free = |fixture: &Fixture| {
+            fixture
+                .actor
+                .management_agent
+                .test_end_turn(&fixture.generation)
+        };
         report(&fixture, 1, "First", start).await;
         ticks(&mut fixture, start).await;
         free(&fixture);
         // Other news names it, and does not start the time anew.
         report(&fixture, 2, "Second", at(4)).await;
         ticks(&mut fixture, at(4)).await;
-        assert!(told(&fixture).contains("not accepted yet: 1\n- Task 1 (work-1), reported 4 minutes ago"));
+        assert!(told(&fixture)
+            .contains("not accepted yet: 1\n- Task 1 (work-1), reported 4 minutes ago"));
         free(&fixture);
         ticks(&mut fixture, at(9)).await;
         assert_eq!(sent(&fixture).len(), 2);
@@ -375,7 +405,10 @@ mod tests {
         ticks(&mut fixture, at(10)).await;
         assert_eq!(sent(&fixture).len(), 3);
         let text = told(&fixture);
-        assert!(text.contains("Title: Task 1") && text.contains("Title: Task 2"), "{text}");
+        assert!(
+            text.contains("Title: Task 1") && text.contains("Title: Task 2"),
+            "{text}"
+        );
         assert!(!text.contains("Also reported"), "{text}");
         free(&fixture);
         ticks(&mut fixture, at(15)).await;
@@ -383,13 +416,22 @@ mod tests {
 
         // One is explained. The other is brought up again.
         let store = fixture.actor.runtime_store.clone();
-        store.note_open_reason("work-2", "Waits for a release", at(16)).await.unwrap();
+        store
+            .note_open_reason("work-2", "Waits for a release", at(16))
+            .await
+            .unwrap();
         ticks(&mut fixture, at(21)).await;
         assert_eq!(sent(&fixture).len(), 4);
         let text = told(&fixture);
-        assert!(text.contains("Title: Task 1") && !text.contains("Title: Task 2"), "{text}");
+        assert!(
+            text.contains("Title: Task 1") && !text.contains("Title: Task 2"),
+            "{text}"
+        );
         free(&fixture);
-        store.note_open_reason("work-1", "Waits as well", at(22)).await.unwrap();
+        store
+            .note_open_reason("work-1", "Waits as well", at(22))
+            .await
+            .unwrap();
         ticks(&mut fixture, at(300)).await;
         assert_eq!(sent(&fixture).len(), 4);
         assert!(waiting(&fixture).await.is_empty());
@@ -408,7 +450,10 @@ mod tests {
             assert!(waiting(&fixture).await.is_empty(), "{minutes}");
         }
         ticks(&mut fixture, at(20)).await;
-        fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        fixture
+            .actor
+            .management_agent
+            .test_end_turn(&fixture.generation);
         // Free again, and still not before the time is over.
         ticks(&mut fixture, at(29)).await;
         assert_eq!(sent(&fixture).len(), 1);
@@ -424,7 +469,10 @@ mod tests {
         let at = |minutes| start + Duration::minutes(minutes);
         report(&fixture, 1, "First", start).await;
         ticks(&mut fixture, start).await;
-        fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        fixture
+            .actor
+            .management_agent
+            .test_end_turn(&fixture.generation);
         let store = fixture.actor.runtime_store.clone();
         store.pause_bot_dispatch(&fixture.bot).await.unwrap();
         for minutes in [10, 20, 40] {
@@ -432,7 +480,10 @@ mod tests {
         }
         assert_eq!(sent(&fixture).len(), 1);
         assert_eq!(waiting(&fixture).await.len(), 1);
-        store.resume_bot_dispatch(&fixture.bot, at(41)).await.unwrap();
+        store
+            .resume_bot_dispatch(&fixture.bot, at(41))
+            .await
+            .unwrap();
         ticks(&mut fixture, at(41)).await;
         assert_eq!(sent(&fixture).len(), 2);
     }
@@ -442,14 +493,21 @@ mod tests {
         let mut fixture = waking().await;
         let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
         assert_eq!(rooms["room"]["remindMinutes"], 10);
-        assert!(call(&mut fixture, "setRoomReminder", json!({"minutes":2})).await.is_err());
-        call(&mut fixture, "setRoomReminder", json!({"minutes":25})).await.unwrap();
+        assert!(call(&mut fixture, "setRoomReminder", json!({"minutes":2}))
+            .await
+            .is_err());
+        call(&mut fixture, "setRoomReminder", json!({"minutes":25}))
+            .await
+            .unwrap();
         let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
         assert_eq!(rooms["room"]["remindMinutes"], 25);
         let start = Utc::now();
         report(&fixture, 1, "First", start).await;
         ticks(&mut fixture, start).await;
-        fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        fixture
+            .actor
+            .management_agent
+            .test_end_turn(&fixture.generation);
         ticks(&mut fixture, start + Duration::minutes(24)).await;
         assert_eq!(sent(&fixture).len(), 1);
         ticks(&mut fixture, start + Duration::minutes(25)).await;
@@ -463,8 +521,8 @@ mod tests {
         agent: &str,
         started_at: DateTime<Utc>,
     ) {
-        use alera_core::runtime::{BotAssignmentEvent, NewBotAssignment};
         use crate::terminal_host::session::Session;
+        use alera_core::runtime::{BotAssignmentEvent, NewBotAssignment};
         let session = Session::driver_test_stub(id, 80, 24);
         let instance = session.instance_id();
         let tab_id = session.tab_id.clone();
@@ -509,7 +567,12 @@ mod tests {
         let mut fixture = waking().await;
         let start = super::super::host_status::host_started_at();
         let at = |minutes| start + Duration::minutes(minutes);
-        let free = |fixture: &Fixture| fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        let free = |fixture: &Fixture| {
+            fixture
+                .actor
+                .management_agent
+                .test_end_turn(&fixture.generation)
+        };
         running_worker(&mut fixture, "devin-1", "Migrate storage", "Devin", start).await;
         let store = fixture.actor.runtime_store.clone();
         let before_rooms: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages")
@@ -526,14 +589,20 @@ mod tests {
         assert!(text.contains("Assignment: devin-1"), "{text}");
         assert!(text.contains("Agent: Devin"), "{text}");
         assert!(text.contains("Title: Migrate storage"), "{text}");
-        assert!(text.contains("working continuously for 30 minutes"), "{text}");
+        assert!(
+            text.contains("working continuously for 30 minutes"),
+            "{text}"
+        );
         assert!(text.contains("ALERA_OK"), "{text}");
         assert!(!text.contains("<worker-report>"), "{text}");
         let after_rooms: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages")
             .fetch_one(store.pool())
             .await
             .unwrap();
-        assert_eq!(before_rooms, after_rooms, "reminder must not post to room chat");
+        assert_eq!(
+            before_rooms, after_rooms,
+            "reminder must not post to room chat"
+        );
 
         free(&fixture);
         ticks(&mut fixture, at(59)).await;
@@ -603,7 +672,12 @@ mod tests {
         let mut fixture = waking().await;
         let start = super::super::host_status::host_started_at();
         let at = |minutes| start + Duration::minutes(minutes);
-        let free = |fixture: &Fixture| fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        let free = |fixture: &Fixture| {
+            fixture
+                .actor
+                .management_agent
+                .test_end_turn(&fixture.generation)
+        };
         running_worker(&mut fixture, "w-1", "First task", "Devin", start).await;
         running_worker(&mut fixture, "w-2", "Second task", "Claude", at(2)).await;
 
@@ -624,7 +698,10 @@ mod tests {
         ticks(&mut fixture, at(40)).await;
         assert_eq!(sent(&fixture).len(), 2);
         let text = told(&fixture);
-        assert!(text.contains("Assignment: w-1") && text.contains("Assignment: w-2"), "{text}");
+        assert!(
+            text.contains("Assignment: w-1") && text.contains("Assignment: w-2"),
+            "{text}"
+        );
     }
 
     #[tokio::test]

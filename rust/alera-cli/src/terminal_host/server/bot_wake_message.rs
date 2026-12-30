@@ -167,9 +167,16 @@ fn section(update: &Update) -> String {
         text.push_str(&format!("\n{}\n", quoted(&update.detail)));
     }
     text.push_str(&from_user(&update.from_user));
-    let reports = matches!(update.cause, BotWakeCause::Reported | BotWakeCause::CheckRequested);
+    let reports = matches!(
+        update.cause,
+        BotWakeCause::Reported | BotWakeCause::CheckRequested
+    );
     if reports && !item.background.is_empty() {
-        let mut kinds: Vec<_> = item.background.iter().map(|task| line(&task.kind)).collect();
+        let mut kinds: Vec<_> = item
+            .background
+            .iter()
+            .map(|task| line(&task.kind))
+            .collect();
         kinds.sort();
         kinds.dedup();
         text.push_str(&format!(

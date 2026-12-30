@@ -1,8 +1,14 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
+    center_tabs::BotChatEvent,
+    chat_completion::completion_rows,
+    chat_list::{at_end, jump_button},
+    composer_view::round_button,
+    rooms::NOT_SENT,
+    rooms_board::RoomPanel,
     rooms_projects::ProjectList,
-    center_tabs::BotChatEvent, rooms::NOT_SENT,
-    chat_completion::completion_rows, composer_view::round_button, rooms_board::RoomPanel, chat_list::{at_end, jump_button}, transcript_view::column, *,
+    transcript_view::column,
+    *,
 };
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
@@ -104,11 +110,11 @@ impl NativeManagementPanel {
     /// `picker` leads back to the list, which is not beside the room.
     pub(super) fn room_view(&self, picker: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         // The settings of the lead show their errors themselves.
-        let error = self.rooms.error.filter(|_| {
-            self.rooms.lead_form.is_none() && self.rooms.checks.is_none()
-        });
-        let uncovered =
-            self.rooms.relations.is_none() && self.room_panel() == RoomPanel::Messages;
+        let error = self
+            .rooms
+            .error
+            .filter(|_| self.rooms.lead_form.is_none() && self.rooms.checks.is_none());
+        let uncovered = self.rooms.relations.is_none() && self.room_panel() == RoomPanel::Messages;
         let pins = uncovered.then(|| self.room_pins(cx)).flatten();
         div()
             .key_context("AleraManagementRoom")
@@ -286,24 +292,36 @@ impl NativeManagementPanel {
         });
         let board = self.room_can("board").then(|| {
             let here = shown == RoomPanel::Board;
-            let next = if here { RoomPanel::Messages } else { RoomPanel::Board };
+            let next = if here {
+                RoomPanel::Messages
+            } else {
+                RoomPanel::Board
+            };
             let label = self.t("Board");
             icon_button("management-room-board-open", UiIcon::GridView, label, here)
                 .on_click(cx.listener(move |panel, _, _, cx| panel.show_room_panel(next, cx)))
         });
         let agents = self.room_can("followAgents").then(|| {
             let here = shown == RoomPanel::Agents;
-            let next = if here { RoomPanel::Messages } else { RoomPanel::Agents };
+            let next = if here {
+                RoomPanel::Messages
+            } else {
+                RoomPanel::Agents
+            };
             let label = self.t("Agents in the Chat");
-            icon_button("management-room-agents-open", UiIcon::User, label, here)
-                .on_click(cx.listener(move |panel, _, _, cx| {
+            icon_button("management-room-agents-open", UiIcon::User, label, here).on_click(
+                cx.listener(move |panel, _, _, cx| {
                     panel.rooms.agents.problem = None;
                     panel.show_room_panel(next, cx);
                     panel.refresh_room_agents(cx);
-                }))
+                }),
+            )
         });
         let end = |header: gpui::Div| {
-            let header = header.child(div().flex_1()).children(search).children(board);
+            let header = header
+                .child(div().flex_1())
+                .children(search)
+                .children(board);
             let header = header.children(agents);
             let header = header.children(replies);
             header.child(lead).children(as_page)
@@ -424,15 +442,15 @@ impl NativeManagementPanel {
             .worker_link(message)
             .filter(|_| peeked || worker.is_some() || own || message.terminal.is_some());
         if let Some((workspace, tab)) = tab {
-            buttons.push(
-                button(link_label(message)).on_click(cx.listener(move |panel, _, _, cx| {
+            buttons.push(button(link_label(message)).on_click(cx.listener(
+                move |panel, _, _, cx| {
                     panel.rooms.peek = None;
                     cx.emit(BotChatEvent::OpenWorker {
                         workspace: workspace.clone(),
                         tab: tab.clone(),
                     });
-                })),
-            );
+                },
+            )));
         }
         if message.wakes.is_some() && self.has_checks() {
             buttons.push(
@@ -500,8 +518,7 @@ impl NativeManagementPanel {
                 let asks = |id: &str| {
                     let worker = page.workers.get(id);
                     worker.is_some_and(|worker| {
-                        worker.activity == WorkerActivity::Waiting
-                            || worker.worker_bot_id.is_some()
+                        worker.activity == WorkerActivity::Waiting || worker.worker_bot_id.is_some()
                     })
                 };
                 if message
@@ -532,7 +549,9 @@ impl NativeManagementPanel {
     fn room_completions(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let (_, items, selected) = self.room_completion(cx)?;
         let items = items.into_iter();
-        let items = items.map(|offer| (offer.target.name, offer.detail)).collect();
+        let items = items
+            .map(|offer| (offer.target.name, offer.detail))
+            .collect();
         Some(completion_rows(
             "management-room-mentions",
             items,
@@ -619,9 +638,7 @@ impl NativeManagementPanel {
                 }
             }))
             .capture_action(cx.listener(|panel, _: &IndentInline, window, cx| {
-                if panel.accept_room_completion(None, window, cx)
-                    || panel.take_suggestion(cx)
-                {
+                if panel.accept_room_completion(None, window, cx) || panel.take_suggestion(cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -713,9 +730,11 @@ impl NativeManagementPanel {
                             stops,
                             enabled,
                         )
-                        .on_click(cx.listener(move |panel, _, _, cx| match &stop {
-                            Some(lead) => panel.stop_room_answer(lead, cx),
-                            None => panel.send_room_message(cx),
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            match &stop {
+                                Some(lead) => panel.stop_room_answer(lead, cx),
+                                None => panel.send_room_message(cx),
+                            }
                         })),
                     ),
             );

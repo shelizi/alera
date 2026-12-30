@@ -4,11 +4,11 @@
 //! accepts no file paths or account roots from the RPC caller.
 use std::path::PathBuf;
 
-use alera_core::global_agent_search::AgentSessionSearchQuery;
-use alera_core::runtime::{RuntimeStore, MobileDevicePermission};
-use sha2::{Digest, Sha256};
 use super::{ClientKind, ServerActor};
+use alera_core::global_agent_search::AgentSessionSearchQuery;
+use alera_core::runtime::{MobileDevicePermission, RuntimeStore};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::agent_history_sync::search_roots;
 use crate::agent_session_history_scan::RegisteredHistoryWorkspace;
@@ -121,7 +121,9 @@ impl AgentSessionHistoryRequestHandler {
 
 /// Account selectors remain opaque; clients never choose arbitrary file paths.
 pub(super) fn mobile_history_account_key(provider: &str, account: &str) -> String {
-    hex::encode(Sha256::digest(serde_json::to_vec(&(provider, account)).expect("serializable account key")))
+    hex::encode(Sha256::digest(
+        serde_json::to_vec(&(provider, account)).expect("serializable account key"),
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,39 +140,66 @@ impl MobileHistoryConnection {
         match self {
             Self::Relay(id) => Ok(id.clone()),
             Self::Paired(id) => {
-                let device = store.find_mobile_device(id).await
+                let device = store
+                    .find_mobile_device(id)
+                    .await
                     .map_err(|_| HostError::state("Paired device unavailable"))?
-                    .filter(|device| device.revoked_at.is_none() && device.permission == MobileDevicePermission::FullControl)
-                    .ok_or_else(|| HostError::unauthorized("Paired device is no longer authorized"))?;
+                    .filter(|device| {
+                        device.revoked_at.is_none()
+                            && device.permission == MobileDevicePermission::FullControl
+                    })
+                    .ok_or_else(|| {
+                        HostError::unauthorized("Paired device is no longer authorized")
+                    })?;
                 Ok(device.token_hash)
             }
         }
     }
 
     fn id(&self) -> &str {
-        match self { Self::Paired(id) | Self::Relay(id) => id }
+        match self {
+            Self::Paired(id) | Self::Relay(id) => id,
+        }
     }
 }
 
 impl ServerActor {
-    pub(super) fn mobile_history_connection(&self, client_id: u64, verb: &str) -> HostResult<MobileHistoryConnection> {
+    pub(super) fn mobile_history_connection(
+        &self,
+        client_id: u64,
+        verb: &str,
+    ) -> HostResult<MobileHistoryConnection> {
         self.require_auth(client_id)?;
         self.require_request_allowed(client_id, verb)?;
-        let client = self.clients.get(&client_id).ok_or_else(|| HostError::unauthorized("Device disconnected"))?;
+        let client = self
+            .clients
+            .get(&client_id)
+            .ok_or_else(|| HostError::unauthorized("Device disconnected"))?;
         if client.kind != ClientKind::Mobile {
-            return Err(HostError::unauthorized("Mobile history requires an authenticated mobile connection"));
+            return Err(HostError::unauthorized(
+                "Mobile history requires an authenticated mobile connection",
+            ));
         }
-        let id = client.mobile_device_id.as_ref().filter(|id| !id.is_empty())
+        let id = client
+            .mobile_device_id
+            .as_ref()
+            .filter(|id| !id.is_empty())
             .ok_or_else(|| HostError::unauthorized("Mobile identity unavailable"))?;
         if let Some(relay) = &client.relay_client_id {
-            if relay != id { return Err(HostError::unauthorized("Relay identity changed")); }
+            if relay != id {
+                return Err(HostError::unauthorized("Relay identity changed"));
+            }
             Ok(MobileHistoryConnection::Relay(id.clone()))
         } else {
             Ok(MobileHistoryConnection::Paired(id.clone()))
         }
     }
 
-    pub(super) async fn mobile_history_access(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
+    pub(super) async fn mobile_history_access(
+        &self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<Value> {
         let connection = self.mobile_history_connection(client_id, "mobile.agentHistory.access")?;
         connection.current_identity(&self.runtime_store).await?;
         Ok(json!({"enabled":true,"deviceId":connection.id(),
@@ -178,10 +207,20 @@ impl ServerActor {
             "resumeEnabled":true,"expiresAt":null,"authorization":"pairedDevice"}))
     }
 
-    pub(super) fn start_mobile_history_read(&self, client_id: u64, request_id: i64, verb: &str, payload: &Value) -> HostResult<()> {
+    pub(super) fn start_mobile_history_read(
+        &self,
+        client_id: u64,
+        request_id: i64,
+        verb: &str,
+        payload: &Value,
+    ) -> HostResult<()> {
         let connection = self.mobile_history_connection(client_id, verb)?;
         let store = self.runtime_store.clone();
-        let handler = AgentSessionHistoryRequestHandler::new(store.clone(), self.runtime_dir.clone(), self.history_search_state.clone());
+        let handler = AgentSessionHistoryRequestHandler::new(
+            store.clone(),
+            self.runtime_dir.clone(),
+            self.history_search_state.clone(),
+        );
         let payload = payload.clone();
         let preview = verb == "mobile.agentHistory.preview";
         let locate = verb == "mobile.agentHistory.locate";
@@ -299,9 +338,9 @@ mod tests {
 
     #[tokio::test]
     async fn mobile_history_uses_existing_pairing_and_relay_without_grants() {
-        use alera_core::runtime::{MobileDevice, MobileDevicePermission};
+        use super::super::actor_test_harness::{local_client, mobile_client, test_actor};
         use crate::terminal_host::client::ClientHandle;
-        use super::super::actor_test_harness::{mobile_client, local_client, test_actor};
+        use alera_core::runtime::{MobileDevice, MobileDevicePermission};
         use std::collections::HashMap;
         let dir = tempfile::tempdir().unwrap();
         let (local_handle, _local_rx) = ClientHandle::test_channels();
@@ -310,31 +349,69 @@ mod tests {
         let (relay_handle, _relay_rx) = ClientHandle::test_channels();
         let mut relay = mobile_client(relay_handle, "relay");
         relay.relay_client_id = Some("relay".into());
-        let actor = test_actor(&dir, HashMap::from([(1, local_client(local_handle)),
-            (2, mobile_client(phone_handle, "phone")), (3, mobile_client(other_handle, "other")), (4, relay)]), HashMap::new()).await;
+        let actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, local_client(local_handle)),
+                (2, mobile_client(phone_handle, "phone")),
+                (3, mobile_client(other_handle, "other")),
+                (4, relay),
+            ]),
+            HashMap::new(),
+        )
+        .await;
         let store = &actor.runtime_store;
-        store.upsert_mobile_device(MobileDevice {
-            id:"phone".into(), display_name:"Phone".into(), token_hash:"token".into(),
-            public_key_b64:None, permission:MobileDevicePermission::FullControl,
-            paired_at:chrono::Utc::now(), last_seen_at:None, last_ip:None, revoked_at:None,
-        }).await.unwrap();
-        let access=actor.mobile_history_access(2,&json!({})).await.unwrap();
-        assert_eq!(access["enabled"],true);
-        assert_eq!(access["resumeEnabled"],true);
+        store
+            .upsert_mobile_device(MobileDevice {
+                id: "phone".into(),
+                display_name: "Phone".into(),
+                token_hash: "token".into(),
+                public_key_b64: None,
+                permission: MobileDevicePermission::FullControl,
+                paired_at: chrono::Utc::now(),
+                last_seen_at: None,
+                last_ip: None,
+                revoked_at: None,
+            })
+            .await
+            .unwrap();
+        let access = actor.mobile_history_access(2, &json!({})).await.unwrap();
+        assert_eq!(access["enabled"], true);
+        assert_eq!(access["resumeEnabled"], true);
         assert!(access["expiresAt"].is_null());
         assert!(access["workspaceId"].is_null());
-        assert_eq!(actor.mobile_history_access(2,&json!({"workspaceId":"any-workspace"})).await.unwrap()["enabled"],true);
-        assert!(actor.mobile_history_access(3,&json!({})).await.is_err());
-        assert!(actor.mobile_history_access(1,&json!({})).await.is_err());
-        assert_eq!(actor.mobile_history_access(4,&json!({})).await.unwrap()["enabled"],true);
-        for verb in ["mobile.agentHistory.search","mobile.agentHistory.preview","mobile.agentHistory.locate","mobile.agentHistory.resume"] {
-            assert!(actor.mobile_history_connection(2,verb).is_ok());
-            assert!(actor.mobile_history_connection(4,verb).is_ok());
+        assert_eq!(
+            actor
+                .mobile_history_access(2, &json!({"workspaceId":"any-workspace"}))
+                .await
+                .unwrap()["enabled"],
+            true
+        );
+        assert!(actor.mobile_history_access(3, &json!({})).await.is_err());
+        assert!(actor.mobile_history_access(1, &json!({})).await.is_err());
+        assert_eq!(
+            actor.mobile_history_access(4, &json!({})).await.unwrap()["enabled"],
+            true
+        );
+        for verb in [
+            "mobile.agentHistory.search",
+            "mobile.agentHistory.preview",
+            "mobile.agentHistory.locate",
+            "mobile.agentHistory.resume",
+        ] {
+            assert!(actor.mobile_history_connection(2, verb).is_ok());
+            assert!(actor.mobile_history_connection(4, verb).is_ok());
         }
         store.revoke_mobile_device("phone").await.unwrap();
-        assert!(actor.mobile_history_access(2,&json!({})).await.is_err());
-        assert_eq!(mobile_history_account_key("codex","C:/private/account").len(),64);
-        assert_ne!(mobile_history_account_key("codex","C:/private/account"),mobile_history_account_key("claude","C:/private/account"));
+        assert!(actor.mobile_history_access(2, &json!({})).await.is_err());
+        assert_eq!(
+            mobile_history_account_key("codex", "C:/private/account").len(),
+            64
+        );
+        assert_ne!(
+            mobile_history_account_key("codex", "C:/private/account"),
+            mobile_history_account_key("claude", "C:/private/account")
+        );
     }
 
     #[test]

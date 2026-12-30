@@ -1,22 +1,22 @@
 //! Carries messages from the group chats to Bots and workers, and posts what
 //! the Bots answer. A message is marked before it is sent, so a crash can
 //! leave it unknown but never sends it twice.
-use super::lead_settings_requests::provider_of;
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
+use super::keep_warm_asking::CHECK;
+use super::lead_settings_requests::provider_of;
 use super::management_bot_requests::can_continue;
 use super::room_attachments::{for_a_bot, with_files};
 use super::room_commands::Meaning;
-use super::keep_warm_asking::CHECK;
-use super::room_undo::RECALL;
 use super::room_prompt::{compose, Place, TurnReader, ABOUT};
+use super::room_undo::RECALL;
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::Outcome;
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
-    group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
-    RoomMessage, RoomTargetKind,
+    group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat,
+    RoomDelivery, RoomMessage, RoomTargetKind,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -38,7 +38,8 @@ const CHANGING_WORKTREE: &str = "Waits until the change of the worktree is done.
 pub(super) const UNHEARD_WORKER: &str = "Not sent yet: no Agent has reported from this Terminal since Alera connected to it, so Alera cannot tell whether it takes a message. It is sent as soon as the Agent reports.";
 const INTERRUPTED_WORKER: &str = "Not sent yet: the Agent was interrupted, and its input may still hold text. The message is sent after the next turn in its Terminal.";
 const TYPING_WORKER: &str = "Waits until another message to this Agent is typed.";
-const MOVING_WORKER: &str = "Not sent yet: this Terminal is being moved to another worktree or device.";
+const MOVING_WORKER: &str =
+    "Not sent yet: this Terminal is being moved to another worktree or device.";
 pub(super) const OPENING_WORKER: &str = "Waits until the reopened Agent says that it is ready.";
 pub(super) const PHONE_WRITES: &str = "Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.";
 const ASKING_WORKER: &str = "Not sent yet: the worker shows a question or an approval in its Terminal. It is sent after you answered there.";
@@ -83,7 +84,8 @@ pub(super) struct RoomCourier {
     #[cfg(test)]
     pub(super) memory: Option<super::bot_worker_limit::Memory>,
     /// Optional quota exhaustion source for dispatch order selection.
-    pub(super) quota_lookup: Option<std::sync::Arc<dyn super::bot_dispatch_order::QuotaExhaustedLookup>>,
+    pub(super) quota_lookup:
+        Option<std::sync::Arc<dyn super::bot_dispatch_order::QuotaExhaustedLookup>>,
     /// Deterministic profile lookup override for dispatch order unit tests.
     #[cfg(test)]
     pub(super) dispatch_profile_lookup: Option<DispatchProfileLookup>,
@@ -297,17 +299,20 @@ impl ServerActor {
         let chats = store.room_chats().await?;
         self.rooms.unnamed.retain(|chat, _| {
             let mut known = chats.iter();
-            known.any(|known| known.chat_id == *chat)
-                && self.management_agent.named_is_active(chat)
+            known.any(|known| known.chat_id == *chat) && self.management_agent.named_is_active(chat)
         });
         self.rooms
             .opening
             .retain(|chat, _| chats.iter().any(|known| known.chat_id == *chat));
         let open = store.open_room_messages().await?;
-        let active = open.iter().any(|message| !holds.contains_key(&message.id)
-            && !(message.delivery == Some(RoomDelivery::Queued)
-                && message.target.as_ref().is_some_and(|t| self.rooms.rotation.held.as_ref() == Some(&t.id))))
-            || !store.open_room_recalls().await?.is_empty()
+        let active = open.iter().any(|message| {
+            !holds.contains_key(&message.id)
+                && !(message.delivery == Some(RoomDelivery::Queued)
+                    && message
+                        .target
+                        .as_ref()
+                        .is_some_and(|t| self.rooms.rotation.held.as_ref() == Some(&t.id)))
+        }) || !store.open_room_recalls().await?.is_empty()
             || !self.rooms.model_switches.is_empty()
             || !self.rooms.model_menus.is_empty()
             || chats.iter().any(|chat| {
@@ -356,7 +361,9 @@ impl ServerActor {
     /// Says why a Bot that works does not get the message yet.
     async fn explain_wait(&mut self, message: &RoomMessage, bot: &str) -> Result<()> {
         let chats = self.runtime_store.room_chats().await?;
-        let chat = chats.iter().find(|chat| chat.project_id.is_none() && chat.bot_id == bot);
+        let chat = chats
+            .iter()
+            .find(|chat| chat.project_id.is_none() && chat.bot_id == bot);
         let Some(chat) = chat.map(|chat| chat.chat_id.as_str()) else {
             return Ok(());
         };
@@ -454,7 +461,9 @@ impl ServerActor {
                 }
                 if item["event"]["kind"] == "promptRejected"
                     && item["event"]["quotaExhausted"] == true
-                    && self.requeue_lead_turn(&chat, turn.until, &answered, now).await?
+                    && self
+                        .requeue_lead_turn(&chat, turn.until, &answered, now)
+                        .await?
                 {
                     chat.posted_sequence = turn.until;
                     self.notice_room(None);
@@ -578,7 +587,10 @@ impl ServerActor {
         match self.continue_chat_delivery(&mut delivery, now).await {
             DeliveryProgress::Ready { generation } => {
                 let live = self.management_agent.named_status(&chat);
-                if live.as_ref().is_some_and(waits_for_user) || live.as_ref().is_some_and(|l| l["signedOut"] == true) && self.rooms.rotation.checking_chat.as_deref() == Some(&chat) {
+                if live.as_ref().is_some_and(waits_for_user)
+                    || live.as_ref().is_some_and(|l| l["signedOut"] == true)
+                        && self.rooms.rotation.checking_chat.as_deref() == Some(&chat)
+                {
                     if !recall {
                         self.explain_room_message(message, NEEDS_YOU).await?;
                     }
@@ -619,7 +631,11 @@ impl ServerActor {
         let work = self.lead_work_of(&message.id).await?;
         let continuing = message.problem.as_deref() == Some(super::lead_rotation::CONTINUATION);
         // Never replay a slash command against a different provider.
-        let meaning = if continuing { Meaning::Words } else { self.meaning_in(message, chat, work.is_some()) };
+        let meaning = if continuing {
+            Meaning::Words
+        } else {
+            self.meaning_in(message, chat, work.is_some())
+        };
         if meaning == Meaning::Unknown {
             return Ok(());
         }
@@ -662,9 +678,9 @@ impl ServerActor {
             return Ok(());
         }
         let files = for_a_bot(self.files_of(&message.id).await?);
-        let sent = self
-            .management_agent
-            .tell_from_room(generation, text, files, command, &message.id);
+        let sent =
+            self.management_agent
+                .tell_from_room(generation, text, files, command, &message.id);
         let problem = sent.as_ref().err().map(|error| {
             self.management_agent
                 .takes_none(chat)
@@ -672,7 +688,11 @@ impl ServerActor {
         });
         // A refused message was never sent, so the next look tries again.
         let next = if sent.is_ok() { Answering } else { Queued };
-        let problem = if continuing && sent.is_err() { message.problem.clone() } else { problem };
+        let problem = if continuing && sent.is_err() {
+            message.problem.clone()
+        } else {
+            problem
+        };
         store
             .move_room_message(&message.id, Sending, next, problem.as_deref())
             .await?;
@@ -816,9 +836,7 @@ impl ServerActor {
                 return self.explain_room_message(message, ASKING_WORKER).await;
             }
             Err(error) if is_temporary_bring_back_error(&error) => {
-                return self
-                    .explain_room_message(message, &error.to_string())
-                    .await;
+                return self.explain_room_message(message, &error.to_string()).await;
             }
             Err(error) => {
                 let error = error.to_string();
@@ -919,7 +937,8 @@ impl ServerActor {
             !live.moved_workspace_fence.is_empty() || live.portable_prepare.is_some()
         });
         if presence.is_none() {
-            self.sessions.get(session)
+            self.sessions
+                .get(session)
                 .filter(|live| live.unreported_agent().is_some())
                 .and_then(|live| live.first_message_provider().err())
                 .unwrap_or(UNHEARD_WORKER)
@@ -953,7 +972,8 @@ impl ServerActor {
                 self.finish_model_switch_write(id, error.as_deref()).await;
                 return Ok(());
             }
-            if let Some(session_id) = id.strip_prefix(super::terminal_model_menu::TERMINAL_MODEL_MENU)
+            if let Some(session_id) =
+                id.strip_prefix(super::terminal_model_menu::TERMINAL_MODEL_MENU)
             {
                 self.finish_terminal_model_menu_write(session_id, error.as_deref())
                     .await;

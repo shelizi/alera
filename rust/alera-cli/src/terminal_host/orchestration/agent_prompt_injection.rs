@@ -114,10 +114,7 @@ mod tests {
         assert_eq!(sanitize_agent_prompt_text(sample), sample);
         let spoof = build_agent_prompt_paste_bytes("前文\u{009B}201~後文🚀");
         let inner = &spoof[BRACKETED_PASTE_START.len()..spoof.len() - BRACKETED_PASTE_END.len()];
-        assert_eq!(
-            std::str::from_utf8(inner).unwrap(),
-            "前文<0x9B>201~後文🚀"
-        );
+        assert_eq!(std::str::from_utf8(inner).unwrap(), "前文<0x9B>201~後文🚀");
         assert_eq!(
             build_plain_startup_command_bytes("中文\u{009D}標題🚀"),
             "中文<0x9D>標題🚀\r".as_bytes()

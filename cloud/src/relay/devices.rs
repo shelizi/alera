@@ -472,8 +472,14 @@ mod tests {
 
     #[test]
     fn browser_with_model_name_keeps_web_platform() {
-        assert_eq!(device_platform("mobile", "web-123", "Chrome・Windows"), "web");
-        assert_eq!(device_platform("mobile", "inst-1", "Google Pixel 8"), "phone");
+        assert_eq!(
+            device_platform("mobile", "web-123", "Chrome・Windows"),
+            "web"
+        );
+        assert_eq!(
+            device_platform("mobile", "inst-1", "Google Pixel 8"),
+            "phone"
+        );
         assert_eq!(device_platform("runtime", "rt-1", "Office"), "desktop");
     }
 
@@ -492,5 +498,4 @@ mod tests {
         };
         assert!(record.last_connection_time().unwrap().is_none());
     }
-
 }

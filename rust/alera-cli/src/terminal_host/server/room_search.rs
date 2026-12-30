@@ -166,8 +166,8 @@ impl ServerActor {
             .room_search_candidates(&search, snapshot, false, MAX_FUZZY_CANDIDATES + 1)
             .await
             .map_err(stored)?;
-        let limited = exact.len() > MAX_FUZZY_EXACT_RESULTS
-            || candidates.len() as i64 > MAX_FUZZY_CANDIDATES;
+        let limited =
+            exact.len() > MAX_FUZZY_EXACT_RESULTS || candidates.len() as i64 > MAX_FUZZY_CANDIDATES;
         let candidates = candidates
             .into_iter()
             .take(MAX_FUZZY_CANDIDATES as usize)
@@ -375,9 +375,7 @@ fn closest_term(
         ];
         for column in 1..=columns {
             // Check the deadline in batches to bound a single long message.
-            if (column & 0xff) == 0
-                && deadline.is_some_and(|deadline| Instant::now() >= deadline)
-            {
+            if (column & 0xff) == 0 && deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return Err(());
             }
             let deletion = EditCell {

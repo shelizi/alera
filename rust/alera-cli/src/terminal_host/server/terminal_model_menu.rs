@@ -59,7 +59,9 @@ struct SwitchRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum MenuStage {
-    Queued { wait_reason: Option<&'static str> },
+    Queued {
+        wait_reason: Option<&'static str>,
+    },
     WritingSlash,
     OpeningPicker {
         deadline: Instant,
@@ -67,7 +69,9 @@ enum MenuStage {
         moves: usize,
         next_action_at: Instant,
     },
-    Confirming { deadline: Instant },
+    Confirming {
+        deadline: Instant,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -210,7 +214,11 @@ impl ServerActor {
         Ok(live.instance_id())
     }
 
-    fn terminal_menu_wait_reason(&self, session_id: &str, session_instance: u64) -> Option<&'static str> {
+    fn terminal_menu_wait_reason(
+        &self,
+        session_id: &str,
+        session_instance: u64,
+    ) -> Option<&'static str> {
         let live = self.sessions.get(session_id)?;
         if !live.running() || live.instance_id() != session_instance {
             return Some("closed");
@@ -222,9 +230,7 @@ impl ServerActor {
             return Some("phoneWriting");
         }
         if let Some(presence) = self.agent_presence.get(session_id) {
-            if presence.state != AgentPresenceState::Done
-                || presence.interrupted == Some(true)
-            {
+            if presence.state != AgentPresenceState::Done || presence.interrupted == Some(true) {
                 return Some("busy");
             }
             if self.agent_presence.asks_the_user(session_id) {
@@ -247,7 +253,10 @@ impl ServerActor {
         session_instance: u64,
         command: &str,
     ) -> Result<(), &'static str> {
-        let Some(permit) = self.agent_presence.terminal_management_input_permit(session_id) else {
+        let Some(permit) = self
+            .agent_presence
+            .terminal_management_input_permit(session_id)
+        else {
             return Err("Another message is currently being sent to this Terminal.");
         };
         let Some(session) = self.sessions.get_mut(session_id) else {
@@ -339,7 +348,10 @@ impl ServerActor {
                         session_id,
                     });
                 });
-                (self.rooms.models.last(&agent_type).unwrap_or_default(), true)
+                (
+                    self.rooms.models.last(&agent_type).unwrap_or_default(),
+                    true,
+                )
             }
         } else {
             (Default::default(), false)
@@ -427,11 +439,9 @@ impl ServerActor {
             ));
         }
         if req.effort.is_some() && !support.effort {
-            return Err(HostError::format(
-                support
-                    .reason
-                    .unwrap_or("Switching thinking level is not supported for this Agent."),
-            ));
+            return Err(HostError::format(support.reason.unwrap_or(
+                "Switching thinking level is not supported for this Agent.",
+            )));
         }
         let mut model_name: Option<String> = None;
         if let Some(ref model_id) = req.model {
@@ -458,17 +468,13 @@ impl ServerActor {
         }
         let steps = user_switch_steps(
             &agent_type,
-            req.model
-                .as_deref()
-                .map(|id| (id, model_name.as_deref())),
+            req.model.as_deref().map(|id| (id, model_name.as_deref())),
             req.effort.as_deref(),
         );
         if steps.is_empty() {
-            return Err(HostError::format(
-                support
-                    .reason
-                    .unwrap_or("Live model switching is not supported for this Agent."),
-            ));
+            return Err(HostError::format(support.reason.unwrap_or(
+                "Live model switching is not supported for this Agent.",
+            )));
         }
         let native_id = self
             .agent_presence
@@ -645,7 +651,8 @@ impl ServerActor {
         }
         match entry.stage.clone() {
             MenuStage::Queued { wait_reason: prev } => {
-                let wait = self.terminal_menu_wait_reason(&entry.session_id, entry.session_instance);
+                let wait =
+                    self.terminal_menu_wait_reason(&entry.session_id, entry.session_instance);
                 if let Some(reason) = wait {
                     if prev != Some(reason) {
                         entry.stage = MenuStage::Queued {
@@ -683,12 +690,8 @@ impl ServerActor {
                     return false;
                 };
                 if Instant::now() >= deadline {
-                    let _ = self.send_menu_key(
-                        &entry.session_id,
-                        entry.session_instance,
-                        "Esc",
-                        false,
-                    );
+                    let _ =
+                        self.send_menu_key(&entry.session_id, entry.session_instance, "Esc", false);
                     self.settle_menu_result(
                         entry.clone(),
                         "failed",
@@ -712,13 +715,7 @@ impl ServerActor {
                     // Wait for redraw before sending another navigation key.
                     return true;
                 }
-                match inspect_picker_screen(
-                    &raw,
-                    dims,
-                    &target_id,
-                    target_name.as_deref(),
-                    moves,
-                ) {
+                match inspect_picker_screen(&raw, dims, &target_id, target_name.as_deref(), moves) {
                     PickerState::NotOpen => true,
                     PickerState::Move { down } => {
                         let key = if down { "Down" } else { "Up" };

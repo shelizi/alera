@@ -6,7 +6,10 @@ use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::{
     management_acp::ManagementProvider,
-    runtime::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot, MobileDevicePermission},
+    runtime::{
+        ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot,
+        MobileDevicePermission,
+    },
 };
 use serde_json::{json, Value};
 
@@ -63,7 +66,18 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
-            &["text", "author", "projectId", "from", "until", "beforeSequence", "fuzzy", "searchSnapshot", "searchOffset", "limit"],
+            &[
+                "text",
+                "author",
+                "projectId",
+                "from",
+                "until",
+                "beforeSequence",
+                "fuzzy",
+                "searchSnapshot",
+                "searchOffset",
+                "limit",
+            ],
             false,
             false,
         ),
@@ -71,14 +85,25 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomReview" => (
-            &["workspaceId", "workspaceInstanceId", "assignmentId", "messageId"],
+            &[
+                "workspaceId",
+                "workspaceInstanceId",
+                "assignmentId",
+                "messageId",
+            ],
             false,
             false,
         ),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
-            &["projectId", "workspaceId", "beforeSequence", "limit", "have"],
+            &[
+                "projectId",
+                "workspaceId",
+                "beforeSequence",
+                "limit",
+                "have",
+            ],
             false,
             false,
         ),
@@ -101,7 +126,16 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments", "model", "effort"],
+            &[
+                "messageId",
+                "projectId",
+                "workspaceId",
+                "profileId",
+                "text",
+                "attachments",
+                "model",
+                "effort",
+            ],
             false,
             false,
         ),
@@ -118,7 +152,11 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
         "setBotReportFormat" => (&["format"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
-        "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
+        "setRoomKeepWarm" => (
+            &["enabled", "idleHours", "silentMinutes", "agents"],
+            false,
+            false,
+        ),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "ensureRoomLead" => (&["name", "instructions", "recheck"], false, false),
         "saveRoomLead" => (
@@ -211,7 +249,14 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments", "meanwhile", "projectId"],
+            &[
+                "managementSessionId",
+                "generation",
+                "text",
+                "attachments",
+                "meanwhile",
+                "projectId",
+            ],
             true,
             true,
         ),
@@ -271,17 +316,59 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "leadTodos" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
-        | "events" => mode != Disabled,
+        | "bots" | "leadTodos" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations"
+        | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview"
+        | "searchRoomMessages" | "toolDetail" | "attachmentContent" | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
-        "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
-        | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
-        | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "saveLeadTodo" | "deleteLeadTodo" | "switchAgent"
-        | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
-        | "answerRoomQuestion" | "dismissRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
-        | "followRoomAgent" | "unfollowRoomAgent" | "askLeadToCheck"
-        | "startRoomWorker" | "roomAgentModels" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setRoomSearchFuzzy" | "setBotWakesADay" | "setBotWorkerLimit" | "setBotDispatchOrder" | "setBotReportFormat" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        "createSession"
+        | "updateSession"
+        | "startSession"
+        | "prompt"
+        | "cancel"
+        | "stopRoomAnswer"
+        | "stop"
+        | "flushHistory"
+        | "setConfigOption"
+        | "saveBots"
+        | "createBotSession"
+        | "saveBotSchedule"
+        | "deleteBotSchedule"
+        | "runBotSchedule"
+        | "saveLeadTodo"
+        | "deleteLeadTodo"
+        | "switchAgent"
+        | "rewindSession"
+        | "forkBotSession"
+        | "uploadAttachment"
+        | "postRoomMessage"
+        | "answerRoomQuestion"
+        | "dismissRoomQuestion"
+        | "pinRoomMessage"
+        | "acceptAssignment"
+        | "stopAssignment"
+        | "followRoomAgent"
+        | "unfollowRoomAgent"
+        | "askLeadToCheck"
+        | "startRoomWorker"
+        | "roomAgentModels"
+        | "sendRoomMessageNow"
+        | "cancelRoomMessage"
+        | "retryRoomMessage"
+        | "markRoomRead"
+        | "setRoomLiveReplies"
+        | "setRoomUndo"
+        | "setRoomSearchFuzzy"
+        | "setBotWakesADay"
+        | "setBotWorkerLimit"
+        | "setBotDispatchOrder"
+        | "setBotReportFormat"
+        | "setRoomReminder"
+        | "setRoomKeepWarm"
+        | "recallRoomMessage"
+        | "setRoomLead"
+        | "ensureRoomLead"
+        | "saveRoomLead"
+        | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }
@@ -532,9 +619,10 @@ impl ServerActor {
                 }
             }
             "roomMessages" | "roomRelations" | "searchRoomMessages" | "postRoomMessage"
-            | "startRoomWorker"
-            | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage" | "recallRoomMessage"
-            | "answerRoomQuestion" => super::room_attachments::hide_paths(&mut result),
+            | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage"
+            | "retryRoomMessage" | "recallRoomMessage" | "answerRoomQuestion" => {
+                super::room_attachments::hide_paths(&mut result)
+            }
             "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {
                 if let Some(obj) = result.as_object_mut() {

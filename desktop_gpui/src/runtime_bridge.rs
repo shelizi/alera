@@ -1,9 +1,12 @@
 //! Optional bridge to the *existing* Alera CLI Runtime Host.
 //! No RPC token parsing, direct SQLite access, host startup, or PTY spawning.
 //! The CLI owns authentication, version negotiation and request semantics.
-use crate::worktree_progress::{BranchRemoval, RemovalOutcome, UnmergedBranch, WorktreeStep};
-use crate::host_tab_pins::{parse_pin_readback, parse_pin_snapshot, parse_title_readback, parse_title_generation_readback, valid_host_title, HostTabPinSnapshot};
+use crate::host_tab_pins::{
+    parse_pin_readback, parse_pin_snapshot, parse_title_generation_readback, parse_title_readback,
+    valid_host_title, HostTabPinSnapshot,
+};
 use crate::sidebar_manual_order::SidebarOrderPrefs;
+use crate::worktree_progress::{BranchRemoval, RemovalOutcome, UnmergedBranch, WorktreeStep};
 use alera_core::child_process::windowless_command;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -16,16 +19,18 @@ use std::time::{Duration, Instant};
 
 #[path = "runtime_bridge_settings_responses.rs"]
 mod settings_responses;
-use settings_responses::{validate_desktop_settings_response, validate_private_preference_response};
+use settings_responses::{
+    validate_desktop_settings_response, validate_private_preference_response,
+};
 
 #[path = "runtime_bridge_project_responses.rs"]
 mod project_responses;
+use project_responses::{
+    parse_git_favorites_reply, parse_host_project_settings_document, parse_scoped_git_favorites,
+};
 pub use project_responses::{
     parse_workspace_git_favorites, HostProjectConfigOrigin, HostProjectSettingsDocument,
     WorkspaceGitFavorites,
-};
-use project_responses::{
-    parse_git_favorites_reply, parse_host_project_settings_document, parse_scoped_git_favorites,
 };
 
 const MAX_RESPONSE_BYTES: u64 = 128 * 1024;
@@ -119,10 +124,8 @@ impl RuntimeCliBridge {
             executable.clone(),
             runtime_dir.clone(),
         );
-        let rpc_client = crate::native_rpc_client::NativeRpcClient::new(
-            executable.clone(),
-            runtime_dir.clone(),
-        );
+        let rpc_client =
+            crate::native_rpc_client::NativeRpcClient::new(executable.clone(), runtime_dir.clone());
         Self {
             executable,
             runtime_dir,
@@ -150,7 +153,9 @@ impl RuntimeCliBridge {
         }
         match self.rpc_client.request(method, payload) {
             Ok(value) => Ok(value),
-            Err(error) if error.kind == crate::native_rpc_client::RpcErrorKind::UnsupportedBridge => {
+            Err(error)
+                if error.kind == crate::native_rpc_client::RpcErrorKind::UnsupportedBridge =>
+            {
                 fallback()
             }
             Err(error) => Err(error.into_io()),
@@ -177,8 +182,11 @@ impl RuntimeCliBridge {
         &self.runtime_dir
     }
 
-    pub fn owns_management_relay(&self, relay:&crate::management_runtime_bridge::ManagementRelay)->bool {
-        relay.matches(&self.executable,&self.runtime_dir)
+    pub fn owns_management_relay(
+        &self,
+        relay: &crate::management_runtime_bridge::ManagementRelay,
+    ) -> bool {
+        relay.matches(&self.executable, &self.runtime_dir)
     }
 
     /// Read Classic's Host quota snapshot. Native never starts a Host, reads
@@ -414,10 +422,20 @@ impl RuntimeCliBridge {
 
     /// Internal subprocess parameters; the Agent adapter still checks for an
     /// existing Host and can invoke only strict no-start CLI verbs.
-    pub fn open_external_terminal(&self, handle: &str, workspace: &str, tab: &str, title: &str, git_bash: Option<&Path>) -> io::Result<&'static str> {
-        use crate::external_terminal::{valid_id, ExternalAttachTarget, open_verified_terminal};
+    pub fn open_external_terminal(
+        &self,
+        handle: &str,
+        workspace: &str,
+        tab: &str,
+        title: &str,
+        git_bash: Option<&Path>,
+    ) -> io::Result<&'static str> {
+        use crate::external_terminal::{open_verified_terminal, valid_id, ExternalAttachTarget};
         if ![handle, workspace, tab].iter().all(|id| valid_id(id)) {
-            return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid external terminal identity"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "Invalid external terminal identity",
+            ));
         }
         let response = self.terminal_json(&[
             OsString::from("external-attach-target"),
@@ -426,7 +444,13 @@ impl RuntimeCliBridge {
             OsString::from(format!("--expected-tab-id={tab}")),
         ])?;
         let target = ExternalAttachTarget::parse(response, handle, workspace, tab)?;
-        open_verified_terminal(&self.executable, &self.runtime_dir, &target, title, git_bash)
+        open_verified_terminal(
+            &self.executable,
+            &self.runtime_dir,
+            &target,
+            title,
+            git_bash,
+        )
     }
 
     pub(crate) fn agent_cli_paths(&self) -> (&Path, &Path) {
@@ -471,10 +495,29 @@ impl RuntimeCliBridge {
     }
 
     /// Explicit, bounded summary action on the selected registered conversation.
-    pub fn summarize_agent_context(&self, workspace: &str, tab: &str, session: &str, conversation: &str, report_at: Option<&str>) -> io::Result<()> {
-        let mut args: Vec<OsString> = ["context-summarize", "--workspace-id", workspace,
-            "--tab-id", tab, "--session-id", session, "--conversation-id", conversation,
-            "--confirm-summary"].into_iter().map(OsString::from).collect();
+    pub fn summarize_agent_context(
+        &self,
+        workspace: &str,
+        tab: &str,
+        session: &str,
+        conversation: &str,
+        report_at: Option<&str>,
+    ) -> io::Result<()> {
+        let mut args: Vec<OsString> = [
+            "context-summarize",
+            "--workspace-id",
+            workspace,
+            "--tab-id",
+            tab,
+            "--session-id",
+            session,
+            "--conversation-id",
+            conversation,
+            "--confirm-summary",
+        ]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
         if let Some(at) = report_at {
             args.extend([OsString::from("--report-at"), OsString::from(at)]);
         } else {
@@ -571,29 +614,57 @@ impl RuntimeCliBridge {
             (Some("history-messages"), false) => {
                 // Only the exact consented, read-only original-history request.
                 matches!(args.len(), 8 | 10)
-                    && [(1, "--workspace-id"), (3, "--tab-id"), (5, "--max-messages"),
-                        (7, "--confirm-read")].iter().all(|(index, flag)|
-                            args[*index] == OsString::from(flag))
-                    && [2, 4].iter().all(|index| args[*index].to_str().is_some_and(|id|
-                        !id.is_empty() && id.len() <= 256 && !id.starts_with('-')
-                            && !id.chars().any(char::is_control)))
+                    && [
+                        (1, "--workspace-id"),
+                        (3, "--tab-id"),
+                        (5, "--max-messages"),
+                        (7, "--confirm-read"),
+                    ]
+                    .iter()
+                    .all(|(index, flag)| args[*index] == OsString::from(flag))
+                    && [2, 4].iter().all(|index| {
+                        args[*index].to_str().is_some_and(|id| {
+                            !id.is_empty()
+                                && id.len() <= 256
+                                && !id.starts_with('-')
+                                && !id.chars().any(char::is_control)
+                        })
+                    })
                     && args[6] == OsString::from("30")
-                    && (args.len() == 8 || (args[8] == OsString::from("--before")
-                        && args[9].to_str().and_then(|value| value.parse::<u64>().ok())
-                            .is_some_and(|cursor| cursor > 0)))
+                    && (args.len() == 8
+                        || (args[8] == OsString::from("--before")
+                            && args[9]
+                                .to_str()
+                                .and_then(|value| value.parse::<u64>().ok())
+                                .is_some_and(|cursor| cursor > 0)))
             }
             (Some("context-summarize"), false) => {
                 matches!(args.len(), 11 | 12)
-                    && ["--workspace-id", "--tab-id", "--session-id", "--conversation-id"]
-                        .iter().enumerate().all(|(index, flag)| {
-                            args[1 + index * 2] == OsString::from(flag)
-                                && args[2 + index * 2].to_str().is_some_and(|id| !id.is_empty()
-                                    && id.len() <= 256 && !id.chars().any(char::is_control))
-                        })
+                    && [
+                        "--workspace-id",
+                        "--tab-id",
+                        "--session-id",
+                        "--conversation-id",
+                    ]
+                    .iter()
+                    .enumerate()
+                    .all(|(index, flag)| {
+                        args[1 + index * 2] == OsString::from(flag)
+                            && args[2 + index * 2].to_str().is_some_and(|id| {
+                                !id.is_empty()
+                                    && id.len() <= 256
+                                    && !id.chars().any(char::is_control)
+                            })
+                    })
                     && args[9] == OsString::from("--confirm-summary")
                     && ((args.len() == 11 && args[10] == OsString::from("--overall"))
-                        || (args.len() == 12 && args[10] == OsString::from("--report-at")
-                            && args[11].to_str().is_some_and(|at| !at.is_empty() && at.len() <= 64 && !at.chars().any(char::is_control))))
+                        || (args.len() == 12
+                            && args[10] == OsString::from("--report-at")
+                            && args[11].to_str().is_some_and(|at| {
+                                !at.is_empty()
+                                    && at.len() <= 64
+                                    && !at.chars().any(char::is_control)
+                            })))
             }
             (Some("history-clear"), false) => args.len() == 1,
             // Workspace listing and terminal creation are Host requests with
@@ -601,26 +672,47 @@ impl RuntimeCliBridge {
             (Some("workspaces"), false) => args.len() == 1,
             (Some("external-attach-target"), false) => {
                 args.len() == 4
-                    && ["--handle=", "--expected-workspace-id=", "--expected-tab-id="]
-                        .iter().enumerate().all(|(index, prefix)| {
-                            args[index + 1].to_str().and_then(|value| value.strip_prefix(prefix))
-                                .is_some_and(crate::external_terminal::valid_id)
-                        })
-            },
+                    && [
+                        "--handle=",
+                        "--expected-workspace-id=",
+                        "--expected-tab-id=",
+                    ]
+                    .iter()
+                    .enumerate()
+                    .all(|(index, prefix)| {
+                        args[index + 1]
+                            .to_str()
+                            .and_then(|value| value.strip_prefix(prefix))
+                            .is_some_and(crate::external_terminal::valid_id)
+                    })
+            }
             (Some("create"), false) => is_create_terminal_args(args),
             (Some("create-agent"), false) => is_create_agent_terminal_args(args),
             (Some("resize"), false) => is_resize_terminal_args(args),
             (Some("close-verified"), false) => {
                 args.len() == 5
-                    && ["--handle=", "--expected-workspace-id=", "--expected-tab-id="]
-                        .iter().enumerate().all(|(i, prefix)| {
-                            args[i + 1].to_str().and_then(|s| s.strip_prefix(prefix))
-                                .is_some_and(|s| !s.is_empty() && s.len() <= 128
-                                    && s.bytes().all(|b| b.is_ascii_alphanumeric()
-                                        || matches!(b, b'-' | b'_' | b'.' | b':')))
-                        })
-                    && matches!(args[4].to_str(),Some("--confirm-close"|"--inspect-only"))
-            },
+                    && [
+                        "--handle=",
+                        "--expected-workspace-id=",
+                        "--expected-tab-id=",
+                    ]
+                    .iter()
+                    .enumerate()
+                    .all(|(i, prefix)| {
+                        args[i + 1]
+                            .to_str()
+                            .and_then(|s| s.strip_prefix(prefix))
+                            .is_some_and(|s| {
+                                !s.is_empty()
+                                    && s.len() <= 128
+                                    && s.bytes().all(|b| {
+                                        b.is_ascii_alphanumeric()
+                                            || matches!(b, b'-' | b'_' | b'.' | b':')
+                                    })
+                            })
+                    })
+                    && matches!(args[4].to_str(), Some("--confirm-close" | "--inspect-only"))
+            }
             _ => false,
         };
         if !allowed {
@@ -674,9 +766,7 @@ impl RuntimeCliBridge {
         };
         let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
             let mut bytes = Vec::new();
-            stdout
-                .take(output_limit + 1)
-                .read_to_end(&mut bytes)?;
+            stdout.take(output_limit + 1).read_to_end(&mut bytes)?;
             Ok(bytes)
         });
         let deadline = if matches!(
@@ -715,17 +805,18 @@ impl RuntimeCliBridge {
     /// Read exactly six non-secret Classic/Native shared settings through the
     /// already running Host; this does not read RuntimeStore SQLite directly.
     pub fn desktop_settings_snapshot(&self) -> io::Result<Value> {
-        let response = self.rpc_json_with_fallback(
-            "desktopSettings.get",
-            serde_json::json!({}),
-            || self.desktop_settings_command(&[OsString::from("get")]),
-        )?;
+        let response =
+            self.rpc_json_with_fallback("desktopSettings.get", serde_json::json!({}), || {
+                self.desktop_settings_command(&[OsString::from("get")])
+            })?;
         validate_desktop_settings_response(Some("get"), &response)?;
         Ok(response)
     }
 
     pub fn has_runtime_control_file(&self) -> bool {
-        ["host.json", "runtime-host.json"].iter().any(|name| self.runtime_dir.join(name).is_file())
+        ["host.json", "runtime-host.json"]
+            .iter()
+            .any(|name| self.runtime_dir.join(name).is_file())
     }
 
     pub fn prepare_runtime_quit(&self, force_instance: Option<&str>) -> io::Result<Value> {
@@ -734,21 +825,37 @@ impl RuntimeCliBridge {
         }
         let mut args = vec![OsString::from("runtime-quit")];
         if let Some(instance) = force_instance {
-            if uuid::Uuid::parse_str(instance).is_err() { return Err(io::Error::other("Invalid Runtime identity")); }
+            if uuid::Uuid::parse_str(instance).is_err() {
+                return Err(io::Error::other("Invalid Runtime identity"));
+            }
             args.extend([OsString::from("--force-instance"), OsString::from(instance)]);
         }
         self.desktop_settings_command(&args)
     }
 
-    pub fn archive_idle_workspaces(&self, expected_days: u64, ids: &[String]) -> io::Result<Vec<String>> {
-        if !(1..=36_500).contains(&expected_days) || ids.len() > 32 { return Err(io::Error::other("Invalid archive candidates")); }
-        for id in ids { validate_catalog_identifier(id)?; }
+    pub fn archive_idle_workspaces(
+        &self,
+        expected_days: u64,
+        ids: &[String],
+    ) -> io::Result<Vec<String>> {
+        if !(1..=36_500).contains(&expected_days) || ids.len() > 32 {
+            return Err(io::Error::other("Invalid archive candidates"));
+        }
+        for id in ids {
+            validate_catalog_identifier(id)?;
+        }
         let response = self.desktop_settings_command(&[
-            OsString::from("auto-archive-idle"), OsString::from("--expected-days"), OsString::from(expected_days.to_string()),
-            OsString::from("--workspace-ids"), OsString::from(serde_json::to_string(ids)?),
+            OsString::from("auto-archive-idle"),
+            OsString::from("--expected-days"),
+            OsString::from(expected_days.to_string()),
+            OsString::from("--workspace-ids"),
+            OsString::from(serde_json::to_string(ids)?),
         ])?;
-        let archived: Vec<String> = serde_json::from_value(response["archivedWorkspaceIds"].clone())?;
-        if archived.len() > ids.len() || archived.iter().any(|id| !ids.contains(id)) { return Err(io::Error::other("Unexpected archive readback")); }
+        let archived: Vec<String> =
+            serde_json::from_value(response["archivedWorkspaceIds"].clone())?;
+        if archived.len() > ids.len() || archived.iter().any(|id| !ids.contains(id)) {
+            return Err(io::Error::other("Unexpected archive readback"));
+        }
         Ok(archived)
     }
 
@@ -761,122 +868,326 @@ impl RuntimeCliBridge {
     }
 
     pub fn local_mobile_gateway_set(&self, expected: &Value, enabled: bool) -> io::Result<Value> {
-        self.desktop_settings_command(&[OsString::from("mobile-gateway-set"), OsString::from("--expected"),
-            OsString::from(serde_json::to_string(expected)?), OsString::from("--enabled"), OsString::from(enabled.to_string())])
+        self.desktop_settings_command(&[
+            OsString::from("mobile-gateway-set"),
+            OsString::from("--expected"),
+            OsString::from(serde_json::to_string(expected)?),
+            OsString::from("--enabled"),
+            OsString::from(enabled.to_string()),
+        ])
     }
 
-    pub fn local_mobile_gateway_configure(&self, expected:&Value, mode:&str, host:&str,port:u16,netbird:&str)->io::Result<Value>{
-        let mut args=vec![OsString::from("mobile-gateway-configure"),OsString::from("--expected"),OsString::from(serde_json::to_string(expected)?),OsString::from("--mode"),OsString::from(mode),OsString::from("--port"),OsString::from(port.to_string()),OsString::from("--netbird"),OsString::from(netbird)];
-        if !host.trim().is_empty(){args.push(OsString::from(format!("--host={host}")));}
+    pub fn local_mobile_gateway_configure(
+        &self,
+        expected: &Value,
+        mode: &str,
+        host: &str,
+        port: u16,
+        netbird: &str,
+    ) -> io::Result<Value> {
+        let mut args = vec![
+            OsString::from("mobile-gateway-configure"),
+            OsString::from("--expected"),
+            OsString::from(serde_json::to_string(expected)?),
+            OsString::from("--mode"),
+            OsString::from(mode),
+            OsString::from("--port"),
+            OsString::from(port.to_string()),
+            OsString::from("--netbird"),
+            OsString::from(netbird),
+        ];
+        if !host.trim().is_empty() {
+            args.push(OsString::from(format!("--host={host}")));
+        }
         self.desktop_settings_command(&args)
     }
 
-    pub fn local_mobile_pairing_create(&self,expected:&Value,name:&str,endpoint:&str,minutes:u16)->io::Result<Value>{
-        let mut args=vec![OsString::from("mobile-pairing-create"),OsString::from("--expected"),OsString::from(serde_json::to_string(expected)?),OsString::from("--minutes"),OsString::from(minutes.to_string())];
-        if !name.trim().is_empty(){args.push(OsString::from(format!("--name={name}")));}
-        if !endpoint.trim().is_empty(){args.push(OsString::from(format!("--endpoint={endpoint}")));}
+    pub fn local_mobile_pairing_create(
+        &self,
+        expected: &Value,
+        name: &str,
+        endpoint: &str,
+        minutes: u16,
+    ) -> io::Result<Value> {
+        let mut args = vec![
+            OsString::from("mobile-pairing-create"),
+            OsString::from("--expected"),
+            OsString::from(serde_json::to_string(expected)?),
+            OsString::from("--minutes"),
+            OsString::from(minutes.to_string()),
+        ];
+        if !name.trim().is_empty() {
+            args.push(OsString::from(format!("--name={name}")));
+        }
+        if !endpoint.trim().is_empty() {
+            args.push(OsString::from(format!("--endpoint={endpoint}")));
+        }
         self.desktop_settings_command(&args)
     }
 
-    pub fn install_skill(&self,skill:&str,runner:&str)->io::Result<Value>{
-        if crate::skill_install::package(skill).is_none() || !matches!(runner,"auto"|"npx"|"bunx") {return Err(io::Error::other("Invalid skill or runner"));}
-        let value=self.desktop_settings_command(&[OsString::from("skill-install"),OsString::from("--skill"),OsString::from(skill),OsString::from("--runner"),OsString::from(runner)])?;
-        if value["skill"]!=skill{return Err(io::Error::other("Skill installation result did not match request"));}
+    pub fn install_skill(&self, skill: &str, runner: &str) -> io::Result<Value> {
+        if crate::skill_install::package(skill).is_none()
+            || !matches!(runner, "auto" | "npx" | "bunx")
+        {
+            return Err(io::Error::other("Invalid skill or runner"));
+        }
+        let value = self.desktop_settings_command(&[
+            OsString::from("skill-install"),
+            OsString::from("--skill"),
+            OsString::from(skill),
+            OsString::from("--runner"),
+            OsString::from(runner),
+        ])?;
+        if value["skill"] != skill {
+            return Err(io::Error::other(
+                "Skill installation result did not match request",
+            ));
+        }
         Ok(value)
     }
 
-    pub fn automations(&self,operation:&str,id:Option<&str>,review:Option<&Value>,include_trashed:bool)->io::Result<Value>{
-        if !matches!(operation,"list"|"show"|"pause"|"pauseCancel"|"resume"|"approve"|"trash"|"restore"){return Err(io::Error::other("Invalid Automation operation"));}
-        let mut args=vec![OsString::from("automations"),OsString::from("--operation"),OsString::from(operation)];
-        if let Some(id)=id{validate_catalog_identifier(id)?;args.push(OsString::from(format!("--id={id}")));}
-        if let Some(review)=review{
-            let revision=review["revision"].as_i64().filter(|v|*v>=0).ok_or_else(||io::Error::other("Invalid reviewed revision"))?;
-            let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid reviewed timestamp"))?;
-            args.push(OsString::from(format!("--revision={revision}")));args.push(OsString::from(format!("--updated={updated}")));
+    pub fn automations(
+        &self,
+        operation: &str,
+        id: Option<&str>,
+        review: Option<&Value>,
+        include_trashed: bool,
+    ) -> io::Result<Value> {
+        if !matches!(
+            operation,
+            "list" | "show" | "pause" | "pauseCancel" | "resume" | "approve" | "trash" | "restore"
+        ) {
+            return Err(io::Error::other("Invalid Automation operation"));
         }
-        if include_trashed{args.push(OsString::from("--include-trashed"));}
+        let mut args = vec![
+            OsString::from("automations"),
+            OsString::from("--operation"),
+            OsString::from(operation),
+        ];
+        if let Some(id) = id {
+            validate_catalog_identifier(id)?;
+            args.push(OsString::from(format!("--id={id}")));
+        }
+        if let Some(review) = review {
+            let revision = review["revision"]
+                .as_i64()
+                .filter(|v| *v >= 0)
+                .ok_or_else(|| io::Error::other("Invalid reviewed revision"))?;
+            let updated = review["updatedAt"]
+                .as_str()
+                .ok_or_else(|| io::Error::other("Invalid reviewed timestamp"))?;
+            args.push(OsString::from(format!("--revision={revision}")));
+            args.push(OsString::from(format!("--updated={updated}")));
+        }
+        if include_trashed {
+            args.push(OsString::from("--include-trashed"));
+        }
         self.desktop_settings_command(&args)
     }
 
-    pub fn automation_policy_settings(&self,kind:&str,id:&str,request:Option<&Value>)->io::Result<Value>{
+    pub fn automation_policy_settings(
+        &self,
+        kind: &str,
+        id: &str,
+        request: Option<&Value>,
+    ) -> io::Result<Value> {
         validate_catalog_identifier(id)?;
-        let operation=match(kind,request.is_some()){
-            ("agent",false)=>"agentPolicy",("project",false)=>"projectPolicy",("agent",true)=>"saveAgentPolicy",("project",true)=>"saveProjectPolicy",
-            _=>return Err(io::Error::other("Invalid automation policy scope")),
+        let operation = match (kind, request.is_some()) {
+            ("agent", false) => "agentPolicy",
+            ("project", false) => "projectPolicy",
+            ("agent", true) => "saveAgentPolicy",
+            ("project", true) => "saveProjectPolicy",
+            _ => return Err(io::Error::other("Invalid automation policy scope")),
         };
-        let bytes=request.map(serde_json::to_vec).transpose()?;
-        let response=self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation),OsString::from(format!("--id={id}"))],bytes.as_deref())?;
-        if response["id"]!=id||response["policyKind"]!=kind{return Err(io::Error::other("Automation policy identity mismatch"));}
-        if let Some(request)=request{if response["policy"]!=request["policy"]{return Err(io::Error::other("Automation policy result not confirmed"));}}
+        let bytes = request.map(serde_json::to_vec).transpose()?;
+        let response = self.desktop_settings_command_with_input(
+            &[
+                OsString::from("automations"),
+                OsString::from("--operation"),
+                OsString::from(operation),
+                OsString::from(format!("--id={id}")),
+            ],
+            bytes.as_deref(),
+        )?;
+        if response["id"] != id || response["policyKind"] != kind {
+            return Err(io::Error::other("Automation policy identity mismatch"));
+        }
+        if let Some(request) = request {
+            if response["policy"] != request["policy"] {
+                return Err(io::Error::other("Automation policy result not confirmed"));
+            }
+        }
         Ok(response)
     }
 
-    pub fn automation_run_action(&self,operation:&str,id:&str,review:&Value)->io::Result<Value>{
-        if !matches!(operation,"cancelRun"|"resumeWaiting"|"extendWaiting"){return Err(io::Error::other("Invalid run control"));}
-        validate_catalog_identifier(id)?;
-        let run_id=review["id"].as_str().ok_or_else(||io::Error::other("Missing run ID"))?;
-        validate_catalog_identifier(run_id)?;
-        let token=review["controlToken"].as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or_else(||io::Error::other("Missing run review token"))?;
-        let bytes=serde_json::to_vec(&serde_json::json!({"id":run_id,"controlToken":token}))?;
-        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation),OsString::from(format!("--id={id}"))],Some(&bytes))
-    }
-
-    pub fn automation_transfer(&self,operation:&str,request:Option<&Value>)->io::Result<Value>{
-        if !matches!(operation,"export"|"inspectImport"|"import"){return Err(io::Error::other("Invalid automation transfer operation"));}
-        let bytes=request.map(serde_json::to_vec).transpose()?;
-        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation)],bytes.as_deref())
-    }
-
-    pub fn run_automation_now(&self,id:&str,review:&Value,options:&Value)->io::Result<Value>{
-        validate_catalog_identifier(id)?;
-        let revision=review["revision"].as_i64().ok_or_else(||io::Error::other("Invalid automation revision"))?;
-        let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid automation revision time"))?;
-        let bytes=serde_json::to_vec(options)?;
-        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from("runNow"),
-            OsString::from(format!("--id={id}")),OsString::from(format!("--revision={revision}")),OsString::from(format!("--updated={updated}"))],Some(&bytes))
-    }
-
-    pub fn save_automation(&self,id:Option<&str>,review:Option<&Value>,document:&Value)->io::Result<Value>{
-        let mut args=vec![OsString::from("automations"),OsString::from("--operation"),OsString::from("save")];
-        if let Some(id)=id{
-            validate_catalog_identifier(id)?;
-            let review=review.ok_or_else(||io::Error::other("Missing automation revision"))?;
-            let revision=review["revision"].as_i64().ok_or_else(||io::Error::other("Invalid automation revision"))?;
-            let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid automation revision time"))?;
-            args.extend([OsString::from(format!("--id={id}")),OsString::from(format!("--revision={revision}")),OsString::from(format!("--updated={updated}"))]);
+    pub fn automation_run_action(
+        &self,
+        operation: &str,
+        id: &str,
+        review: &Value,
+    ) -> io::Result<Value> {
+        if !matches!(operation, "cancelRun" | "resumeWaiting" | "extendWaiting") {
+            return Err(io::Error::other("Invalid run control"));
         }
-        let bytes=serde_json::to_vec(document)?;
-        self.desktop_settings_command_with_input(&args,Some(&bytes))
-    }
-
-    pub fn quota_settings(&self,edit:Option<&Value>)->io::Result<Value>{
-        let mut args=vec![OsString::from("quota-settings")];
-        let bytes=edit.map(serde_json::to_vec).transpose()?;
-        if edit.is_some(){args.push(OsString::from("--edit"));}
-        self.desktop_settings_command_with_input(&args,bytes.as_deref())
-    }
-
-    pub fn remote_hosts(&self,operation:&str,request:Option<&Value>)->io::Result<Value>{
-        if !matches!(operation,"list"|"save"|"remove"|"plan"|"bootstrap"|"cancel"){return Err(io::Error::other("Invalid Remote Hosts operation"));}
-        let input=request.map(serde_json::to_vec).transpose()?;
-        self.desktop_settings_command_with_input(&[OsString::from("remote-hosts"),OsString::from("--operation"),OsString::from(operation)],input.as_deref())
-    }
-
-    pub fn local_mobile_device_action(&self, action: &str, id: &str, name: Option<&str>) -> io::Result<Value> {
         validate_catalog_identifier(id)?;
-        if !matches!(action,"cancel"|"revoke"|"delete"|"rename") { return Err(io::Error::other("Invalid mobile action")); }
-        let mut args = vec![OsString::from("mobile-device-action"),OsString::from("--action"),OsString::from(action),OsString::from("--id"),OsString::from(id)];
-        if let Some(name) = name { args.push(OsString::from(format!("--name={name}"))); }
+        let run_id = review["id"]
+            .as_str()
+            .ok_or_else(|| io::Error::other("Missing run ID"))?;
+        validate_catalog_identifier(run_id)?;
+        let token = review["controlToken"]
+            .as_str()
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(|| io::Error::other("Missing run review token"))?;
+        let bytes = serde_json::to_vec(&serde_json::json!({"id":run_id,"controlToken":token}))?;
+        self.desktop_settings_command_with_input(
+            &[
+                OsString::from("automations"),
+                OsString::from("--operation"),
+                OsString::from(operation),
+                OsString::from(format!("--id={id}")),
+            ],
+            Some(&bytes),
+        )
+    }
+
+    pub fn automation_transfer(
+        &self,
+        operation: &str,
+        request: Option<&Value>,
+    ) -> io::Result<Value> {
+        if !matches!(operation, "export" | "inspectImport" | "import") {
+            return Err(io::Error::other("Invalid automation transfer operation"));
+        }
+        let bytes = request.map(serde_json::to_vec).transpose()?;
+        self.desktop_settings_command_with_input(
+            &[
+                OsString::from("automations"),
+                OsString::from("--operation"),
+                OsString::from(operation),
+            ],
+            bytes.as_deref(),
+        )
+    }
+
+    pub fn run_automation_now(
+        &self,
+        id: &str,
+        review: &Value,
+        options: &Value,
+    ) -> io::Result<Value> {
+        validate_catalog_identifier(id)?;
+        let revision = review["revision"]
+            .as_i64()
+            .ok_or_else(|| io::Error::other("Invalid automation revision"))?;
+        let updated = review["updatedAt"]
+            .as_str()
+            .ok_or_else(|| io::Error::other("Invalid automation revision time"))?;
+        let bytes = serde_json::to_vec(options)?;
+        self.desktop_settings_command_with_input(
+            &[
+                OsString::from("automations"),
+                OsString::from("--operation"),
+                OsString::from("runNow"),
+                OsString::from(format!("--id={id}")),
+                OsString::from(format!("--revision={revision}")),
+                OsString::from(format!("--updated={updated}")),
+            ],
+            Some(&bytes),
+        )
+    }
+
+    pub fn save_automation(
+        &self,
+        id: Option<&str>,
+        review: Option<&Value>,
+        document: &Value,
+    ) -> io::Result<Value> {
+        let mut args = vec![
+            OsString::from("automations"),
+            OsString::from("--operation"),
+            OsString::from("save"),
+        ];
+        if let Some(id) = id {
+            validate_catalog_identifier(id)?;
+            let review = review.ok_or_else(|| io::Error::other("Missing automation revision"))?;
+            let revision = review["revision"]
+                .as_i64()
+                .ok_or_else(|| io::Error::other("Invalid automation revision"))?;
+            let updated = review["updatedAt"]
+                .as_str()
+                .ok_or_else(|| io::Error::other("Invalid automation revision time"))?;
+            args.extend([
+                OsString::from(format!("--id={id}")),
+                OsString::from(format!("--revision={revision}")),
+                OsString::from(format!("--updated={updated}")),
+            ]);
+        }
+        let bytes = serde_json::to_vec(document)?;
+        self.desktop_settings_command_with_input(&args, Some(&bytes))
+    }
+
+    pub fn quota_settings(&self, edit: Option<&Value>) -> io::Result<Value> {
+        let mut args = vec![OsString::from("quota-settings")];
+        let bytes = edit.map(serde_json::to_vec).transpose()?;
+        if edit.is_some() {
+            args.push(OsString::from("--edit"));
+        }
+        self.desktop_settings_command_with_input(&args, bytes.as_deref())
+    }
+
+    pub fn remote_hosts(&self, operation: &str, request: Option<&Value>) -> io::Result<Value> {
+        if !matches!(
+            operation,
+            "list" | "save" | "remove" | "plan" | "bootstrap" | "cancel"
+        ) {
+            return Err(io::Error::other("Invalid Remote Hosts operation"));
+        }
+        let input = request.map(serde_json::to_vec).transpose()?;
+        self.desktop_settings_command_with_input(
+            &[
+                OsString::from("remote-hosts"),
+                OsString::from("--operation"),
+                OsString::from(operation),
+            ],
+            input.as_deref(),
+        )
+    }
+
+    pub fn local_mobile_device_action(
+        &self,
+        action: &str,
+        id: &str,
+        name: Option<&str>,
+    ) -> io::Result<Value> {
+        validate_catalog_identifier(id)?;
+        if !matches!(action, "cancel" | "revoke" | "delete" | "rename") {
+            return Err(io::Error::other("Invalid mobile action"));
+        }
+        let mut args = vec![
+            OsString::from("mobile-device-action"),
+            OsString::from("--action"),
+            OsString::from(action),
+            OsString::from("--id"),
+            OsString::from(id),
+        ];
+        if let Some(name) = name {
+            args.push(OsString::from(format!("--name={name}")));
+        }
         self.desktop_settings_command(&args)
     }
 
-    pub fn reload_shell_environment(&self)->io::Result<Value>{
+    pub fn reload_shell_environment(&self) -> io::Result<Value> {
         self.desktop_settings_command(&[OsString::from("shell-environment-reload")])
     }
 
     /// Read the exact registered current workspace, without creating a Host.
-    pub fn mobile_language_approval_snapshot(&self, root: &Path) -> io::Result<alera_core::language_navigation::approval::DesktopApprovalSnapshot> {
-        use alera_core::language_navigation::approval::{DesktopApprovalSnapshot, WorkspaceRequest};
+    pub fn mobile_language_approval_snapshot(
+        &self,
+        root: &Path,
+    ) -> io::Result<alera_core::language_navigation::approval::DesktopApprovalSnapshot> {
+        use alera_core::language_navigation::approval::{
+            DesktopApprovalSnapshot, WorkspaceRequest,
+        };
         let workspaces = self.list_registered_workspaces()?;
         let workspace_id = crate::terminal::select_registered_host_workspace(root, &workspaces)?;
         let request = WorkspaceRequest { workspace_id };
@@ -891,7 +1202,8 @@ impl RuntimeCliBridge {
     }
 
     pub fn review_mobile_language_approval(
-        &self, request: &alera_core::language_navigation::approval::DesktopApprovalEdit,
+        &self,
+        request: &alera_core::language_navigation::approval::DesktopApprovalEdit,
     ) -> io::Result<alera_core::language_navigation::approval::DesktopApprovalEdit> {
         request.validate(false)?;
         let review: alera_core::language_navigation::approval::DesktopApprovalEdit =
@@ -901,7 +1213,8 @@ impl RuntimeCliBridge {
     }
 
     pub fn apply_mobile_language_approval(
-        &self, request: &alera_core::language_navigation::approval::DesktopApprovalEdit,
+        &self,
+        request: &alera_core::language_navigation::approval::DesktopApprovalEdit,
     ) -> io::Result<alera_core::language_navigation::approval::DesktopApprovalSnapshot> {
         request.validate(true)?;
         let receipt: alera_core::language_navigation::approval::DesktopApprovalSnapshot =
@@ -910,25 +1223,42 @@ impl RuntimeCliBridge {
         Ok(receipt)
     }
 
-    fn mobile_language_approval_command(&self, operation: &str, request: &impl serde::Serialize) -> io::Result<Value> {
+    fn mobile_language_approval_command(
+        &self,
+        operation: &str,
+        request: &impl serde::Serialize,
+    ) -> io::Result<Value> {
         let bytes = serde_json::to_vec(request)?;
         if bytes.len() > 16384 {
-            return Err(io::Error::other("Local language approval request exceeded limit"));
+            return Err(io::Error::other(
+                "Local language approval request exceeded limit",
+            ));
         }
-        self.desktop_settings_command_with_input(&[
-            OsString::from("mobile-language-approval"), OsString::from("--operation"), OsString::from(operation)
-        ], Some(&bytes))
+        self.desktop_settings_command_with_input(
+            &[
+                OsString::from("mobile-language-approval"),
+                OsString::from("--operation"),
+                OsString::from(operation),
+            ],
+            Some(&bytes),
+        )
     }
 
     pub fn workspace_directory_snapshot(&self) -> io::Result<Value> {
         self.desktop_settings_command(&[OsString::from("workspace-directory-get")])
     }
 
-    pub fn workspace_directory_set(&self, expected_revision: i64, value: Option<&str>) -> io::Result<Value> {
+    pub fn workspace_directory_set(
+        &self,
+        expected_revision: i64,
+        value: Option<&str>,
+    ) -> io::Result<Value> {
         self.desktop_settings_command(&[
             OsString::from("workspace-directory-set"),
-            OsString::from("--expected-revision"), OsString::from(expected_revision.to_string()),
-            OsString::from("--value"), OsString::from(serde_json::to_string(&value)?),
+            OsString::from("--expected-revision"),
+            OsString::from(expected_revision.to_string()),
+            OsString::from("--value"),
+            OsString::from(serde_json::to_string(&value)?),
         ])
     }
 
@@ -1042,7 +1372,11 @@ impl RuntimeCliBridge {
 
     /// Separate verbs ensure an older Host cannot silently interpret a
     /// scoped request as the registered workspace's root scope.
-    pub fn git_favorites_for_directory(&self,root:&Path,directory:&str)->io::Result<WorkspaceGitFavorites>{
+    pub fn git_favorites_for_directory(
+        &self,
+        root: &Path,
+        directory: &str,
+    ) -> io::Result<WorkspaceGitFavorites> {
         let root_str = root.to_str().ok_or_else(|| {
             io::Error::new(ErrorKind::InvalidInput, "Workspace path is not valid UTF-8")
         })?;
@@ -1060,19 +1394,37 @@ impl RuntimeCliBridge {
             },
         )?;
         validate_desktop_settings_response(Some("favorites-scoped-get"), &response)?;
-        parse_scoped_git_favorites(&response,directory)
+        parse_scoped_git_favorites(&response, directory)
     }
 
-    pub fn git_favorites_cas_for_directory(&self,root:&Path,directory:&str,scope:&str,expected:&[String],value:&[String])->io::Result<WorkspaceGitFavorites>{
-        let response=self.desktop_settings_command(&[
-            OsString::from("favorites-scoped-set"),OsString::from("--root-path"),root.as_os_str().to_owned(),
-            OsString::from("--directory"),OsString::from(directory),
-            OsString::from("--expected-scope"),OsString::from(scope),
-            OsString::from("--expected"),OsString::from(serde_json::to_string(expected)?),
-            OsString::from("--value"),OsString::from(serde_json::to_string(value)?),
+    pub fn git_favorites_cas_for_directory(
+        &self,
+        root: &Path,
+        directory: &str,
+        scope: &str,
+        expected: &[String],
+        value: &[String],
+    ) -> io::Result<WorkspaceGitFavorites> {
+        let response = self.desktop_settings_command(&[
+            OsString::from("favorites-scoped-set"),
+            OsString::from("--root-path"),
+            root.as_os_str().to_owned(),
+            OsString::from("--directory"),
+            OsString::from(directory),
+            OsString::from("--expected-scope"),
+            OsString::from(scope),
+            OsString::from("--expected"),
+            OsString::from(serde_json::to_string(expected)?),
+            OsString::from("--value"),
+            OsString::from(serde_json::to_string(value)?),
         ])?;
-        let parsed=parse_scoped_git_favorites(&response,directory)?;
-        if parsed.scope_key!=scope || parsed.branches!=value{return Err(io::Error::new(ErrorKind::InvalidData,"Scoped favorites readback changed"));}
+        let parsed = parse_scoped_git_favorites(&response, directory)?;
+        if parsed.scope_key != scope || parsed.branches != value {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Scoped favorites readback changed",
+            ));
+        }
         Ok(parsed)
     }
 
@@ -1084,11 +1436,17 @@ impl RuntimeCliBridge {
     ) -> io::Result<()> {
         let input = serde_json::to_vec(paths)?;
         let response = self.desktop_settings_command_with_input(
-            &[OsString::from("publish-agent-executables"), OsString::from("--stdin")],
+            &[
+                OsString::from("publish-agent-executables"),
+                OsString::from("--stdin"),
+            ],
             Some(&input),
         )?;
         if response["published"] != true || response["count"].as_u64() != Some(paths.len() as u64) {
-            return Err(io::Error::new(ErrorKind::InvalidData, "Agent executable publication not confirmed"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Agent executable publication not confirmed",
+            ));
         }
         Ok(())
     }
@@ -1144,26 +1502,27 @@ impl RuntimeCliBridge {
         ];
         // Keep both previous read-only wire contracts intact. Never
         // downgrade a mutation to an unguarded operation or retry on timeout/offline.
-        let fetch_pin_list = |include_titles: bool, include_generation: bool| -> io::Result<Value> {
-            let mut cli_args = args.to_vec();
-            if include_titles {
-                cli_args.push(OsString::from("--include-titles"));
-            }
-            if include_generation {
-                cli_args.push(OsString::from("--include-title-generation"));
-            }
-            let value = self.rpc_json_with_fallback(
-                "tab.pin.list",
-                serde_json::json!({
-                    "workspaceId": workspace_id,
-                    "includeTitles": include_titles,
-                    "includeTitleGeneration": include_generation,
-                }),
-                || self.desktop_settings_command(&cli_args),
-            )?;
-            validate_desktop_settings_response(Some("pin-list"), &value)?;
-            Ok(value)
-        };
+        let fetch_pin_list =
+            |include_titles: bool, include_generation: bool| -> io::Result<Value> {
+                let mut cli_args = args.to_vec();
+                if include_titles {
+                    cli_args.push(OsString::from("--include-titles"));
+                }
+                if include_generation {
+                    cli_args.push(OsString::from("--include-title-generation"));
+                }
+                let value = self.rpc_json_with_fallback(
+                    "tab.pin.list",
+                    serde_json::json!({
+                        "workspaceId": workspace_id,
+                        "includeTitles": include_titles,
+                        "includeTitleGeneration": include_generation,
+                    }),
+                    || self.desktop_settings_command(&cli_args),
+                )?;
+                validate_desktop_settings_response(Some("pin-list"), &value)?;
+                Ok(value)
+            };
         let should_downgrade = |error: &io::Error| {
             !matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::NotConnected)
         };
@@ -1211,21 +1570,38 @@ impl RuntimeCliBridge {
         Ok(next)
     }
 
-    pub fn host_tab_title_compare_and_set(&self, observed: &HostTabPinSnapshot, title: &str) -> io::Result<HostTabPinSnapshot> {
+    pub fn host_tab_title_compare_and_set(
+        &self,
+        observed: &HostTabPinSnapshot,
+        title: &str,
+    ) -> io::Result<HostTabPinSnapshot> {
         if !valid_host_title(title) || observed.title.is_none() {
-            return Err(io::Error::new(ErrorKind::InvalidInput, "Host title unavailable or invalid"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "Host title unavailable or invalid",
+            ));
         }
-        let session = observed.terminal_session_id.as_deref().ok_or_else(||
-            io::Error::new(ErrorKind::InvalidInput, "Tab has no Host Terminal session"))?;
-        let input = serde_json::to_vec(&serde_json::json!({"expectedTitle": observed.title, "title": title.trim()}))?;
-        let value = self.desktop_settings_command_with_input(&[
-            OsString::from("title-set"),
-            OsString::from("--workspace-id"), OsString::from(&observed.workspace_id),
-            OsString::from("--id"), OsString::from(&observed.id),
-            OsString::from("--expected-updated-at"), OsString::from(&observed.updated_at),
-            OsString::from("--expected-terminal-session-id"), OsString::from(session),
-            OsString::from("--stdin"),
-        ], Some(&input))?;
+        let session = observed.terminal_session_id.as_deref().ok_or_else(|| {
+            io::Error::new(ErrorKind::InvalidInput, "Tab has no Host Terminal session")
+        })?;
+        let input = serde_json::to_vec(
+            &serde_json::json!({"expectedTitle": observed.title, "title": title.trim()}),
+        )?;
+        let value = self.desktop_settings_command_with_input(
+            &[
+                OsString::from("title-set"),
+                OsString::from("--workspace-id"),
+                OsString::from(&observed.workspace_id),
+                OsString::from("--id"),
+                OsString::from(&observed.id),
+                OsString::from("--expected-updated-at"),
+                OsString::from(&observed.updated_at),
+                OsString::from("--expected-terminal-session-id"),
+                OsString::from(session),
+                OsString::from("--stdin"),
+            ],
+            Some(&input),
+        )?;
         parse_title_readback(&value, observed, title)
     }
 
@@ -1233,27 +1609,44 @@ impl RuntimeCliBridge {
     pub fn host_tab_use_automatic_title(&self, observed: &HostTabPinSnapshot) -> io::Result<()> {
         let value = self.desktop_settings_command(&[
             OsString::from("title-automatic"),
-            OsString::from("--id"), OsString::from(&observed.id),
+            OsString::from("--id"),
+            OsString::from(&observed.id),
         ])?;
         if value["id"].as_str() != Some(observed.id.as_str()) {
-            return Err(io::Error::new(ErrorKind::InvalidData, "Host title readback mismatch"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Host title readback mismatch",
+            ));
         }
         Ok(())
     }
 
     /// Short queue acknowledgement; the Host owns the model process.
-    pub fn host_tab_generate_title(&self, observed: &HostTabPinSnapshot) -> io::Result<HostTabPinSnapshot> {
-        let generation = observed.title_generation.as_ref()
+    pub fn host_tab_generate_title(
+        &self,
+        observed: &HostTabPinSnapshot,
+    ) -> io::Result<HostTabPinSnapshot> {
+        let generation = observed
+            .title_generation
+            .as_ref()
             .filter(|state| state.valid() && !state.pending())
-            .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "Host title generation unavailable"))?;
-        let session = observed.terminal_session_id.as_deref()
+            .ok_or_else(|| {
+                io::Error::new(ErrorKind::InvalidInput, "Host title generation unavailable")
+            })?;
+        let session = observed
+            .terminal_session_id
+            .as_deref()
             .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "Host Tab has no session"))?;
         let value = self.desktop_settings_command(&[
             OsString::from("title-generate"),
-            OsString::from("--workspace-id"), OsString::from(&observed.workspace_id),
-            OsString::from("--id"), OsString::from(&observed.id),
-            OsString::from("--terminal-session-id"), OsString::from(session),
-            OsString::from("--expected-title-guard"), OsString::from(&generation.guard),
+            OsString::from("--workspace-id"),
+            OsString::from(&observed.workspace_id),
+            OsString::from("--id"),
+            OsString::from(&observed.id),
+            OsString::from("--terminal-session-id"),
+            OsString::from(session),
+            OsString::from("--expected-title-guard"),
+            OsString::from(&generation.guard),
         ])?;
         parse_title_generation_readback(&value, observed)
     }
@@ -1272,8 +1665,12 @@ impl RuntimeCliBridge {
         }
         if matches!(path, "keyboard.overrides" | "keyboard.terminalPolicy")
             && (!alera_core::desktop_settings_contract::cli_set_value_allowed(path, expected)
-                || !alera_core::desktop_settings_contract::cli_set_value_allowed(path, next)) {
-            return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid or oversized shared keyboard setting"));
+                || !alera_core::desktop_settings_contract::cli_set_value_allowed(path, next))
+        {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "Invalid or oversized shared keyboard setting",
+            ));
         }
         let snapshot = self.rpc_json_with_fallback(
             "desktopSettings.compareAndSet",
@@ -1309,7 +1706,10 @@ impl RuntimeCliBridge {
         if !matches!(kind, "project" | "workspace")
             || !matches!(mode, "name" | "recent" | "activity" | "manual")
         {
-            return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid sidebar sort"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "Invalid sidebar sort",
+            ));
         }
         let response = self.desktop_settings_command(&[
             OsString::from("sidebar-sort-set"),
@@ -1322,7 +1722,10 @@ impl RuntimeCliBridge {
         if (kind == "project" && prefs.project_sort != mode)
             || (kind == "workspace" && prefs.workspace_sort != mode)
         {
-            return Err(io::Error::new(ErrorKind::InvalidData, "Sidebar sort was not confirmed"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Sidebar sort was not confirmed",
+            ));
         }
         Ok(prefs)
     }
@@ -1367,39 +1770,104 @@ impl RuntimeCliBridge {
     }
 
     pub fn private_cloud_set_origin(&self, origin: &str) -> io::Result<Value> {
-        self.desktop_settings_command(&["private-cloud-set-origin".into(), "--origin".into(), origin.into()])
+        self.desktop_settings_command(&[
+            "private-cloud-set-origin".into(),
+            "--origin".into(),
+            origin.into(),
+        ])
     }
 
-    pub fn private_cloud_set_enabled(&self, expected_origin: &str, enabled: bool) -> io::Result<Value> {
-        self.desktop_settings_command(&["private-cloud-set-enabled".into(), "--expected-origin".into(), expected_origin.into(), "--enabled".into(), enabled.to_string().into()])
+    pub fn private_cloud_set_enabled(
+        &self,
+        expected_origin: &str,
+        enabled: bool,
+    ) -> io::Result<Value> {
+        self.desktop_settings_command(&[
+            "private-cloud-set-enabled".into(),
+            "--expected-origin".into(),
+            expected_origin.into(),
+            "--enabled".into(),
+            enabled.to_string().into(),
+        ])
     }
 
     pub fn private_cloud_sign_in(&self, provider: &str) -> io::Result<Value> {
-        if !matches!(provider, "google" | "github") { return Err(io::Error::other("Unsupported sign-in provider")); }
-        self.desktop_settings_command(&["private-cloud-sign-in".into(), "--provider".into(), provider.into()])
+        if !matches!(provider, "google" | "github") {
+            return Err(io::Error::other("Unsupported sign-in provider"));
+        }
+        self.desktop_settings_command(&[
+            "private-cloud-sign-in".into(),
+            "--provider".into(),
+            provider.into(),
+        ])
     }
 
-    pub fn private_cloud_sign_in_local(&self, expected_origin: &str, login: &str, password: &str) -> io::Result<Value> {
+    pub fn private_cloud_sign_in_local(
+        &self,
+        expected_origin: &str,
+        login: &str,
+        password: &str,
+    ) -> io::Result<Value> {
         // Never pass credentials through argv, environment or the command log.
         #[derive(serde::Serialize)]
-        #[serde(rename_all="camelCase")]
-        struct LocalSignIn<'a> { expected_origin: &'a str, login: &'a str, password: &'a str }
-        let mut input = serde_json::to_vec(&LocalSignIn { expected_origin, login, password })
-            .map_err(|_| io::Error::other("Invalid local sign-in input"))?;
-        let result = self.desktop_settings_command_with_input(&["private-cloud-sign-in-local".into(), "--stdin".into()], Some(&input));
-        for byte in &mut input { unsafe { std::ptr::write_volatile(byte, 0) } }
+        #[serde(rename_all = "camelCase")]
+        struct LocalSignIn<'a> {
+            expected_origin: &'a str,
+            login: &'a str,
+            password: &'a str,
+        }
+        let mut input = serde_json::to_vec(&LocalSignIn {
+            expected_origin,
+            login,
+            password,
+        })
+        .map_err(|_| io::Error::other("Invalid local sign-in input"))?;
+        let result = self.desktop_settings_command_with_input(
+            &["private-cloud-sign-in-local".into(), "--stdin".into()],
+            Some(&input),
+        );
+        for byte in &mut input {
+            unsafe { std::ptr::write_volatile(byte, 0) }
+        }
         result
     }
 
-    pub fn private_cloud_preferences(&self, action:&str, origin:&str, account:&str, operation:&Value)->io::Result<Value>{
-        if !matches!(action,"review"|"history"|"apply"|"retry"|"bots-review"|"bots-history"|"bots-apply"|"bots-retry") {
+    pub fn private_cloud_preferences(
+        &self,
+        action: &str,
+        origin: &str,
+        account: &str,
+        operation: &Value,
+    ) -> io::Result<Value> {
+        if !matches!(
+            action,
+            "review"
+                | "history"
+                | "apply"
+                | "retry"
+                | "bots-review"
+                | "bots-history"
+                | "bots-apply"
+                | "bots-retry"
+        ) {
             return Err(io::Error::other("Unsupported preference action"));
         }
-        let input=serde_json::to_vec(&serde_json::json!({
+        let input = serde_json::to_vec(&serde_json::json!({
             "accountId":account,"expectedOrigin":origin,"operation":operation,
-        })).map_err(|_|io::Error::other("Invalid preference request"))?;
-        if input.len()>16384 { return Err(io::Error::other("Preference request too large")); }
-        self.desktop_settings_command_with_input(&["private-cloud-preferences".into(),"--action".into(),action.into(),"--stdin".into()],Some(&input))
+        }))
+        .map_err(|_| io::Error::other("Invalid preference request"))?;
+        if input.len() > 16384 {
+            return Err(io::Error::other("Preference request too large"));
+        }
+        self.desktop_settings_command_with_input(
+            &[
+                "private-cloud-preferences".into(),
+                "--action".into(),
+                action.into(),
+                "--stdin".into(),
+            ],
+            Some(&input),
+        )
     }
 
     pub fn private_cloud_sign_out(&self) -> io::Result<Value> {
@@ -1414,7 +1882,11 @@ impl RuntimeCliBridge {
         self.desktop_settings_command_with_input(args, None)
     }
 
-    fn desktop_settings_command_with_input(&self, args: &[OsString], input: Option<&[u8]>) -> io::Result<Value> {
+    fn desktop_settings_command_with_input(
+        &self,
+        args: &[OsString],
+        input: Option<&[u8]>,
+    ) -> io::Result<Value> {
         if !self.runtime_dir.join("host.json").is_file()
             && !self.runtime_dir.join("runtime-host.json").is_file()
         {
@@ -1431,37 +1903,49 @@ impl RuntimeCliBridge {
             .arg("--runtime-dir")
             .arg(&self.runtime_dir)
             .args(args)
-            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = command.spawn()?;
         if let Some(input) = input {
-            if let Err(error) = child.stdin.take().ok_or_else(|| io::Error::other("Settings CLI stdin missing"))
-                .and_then(|mut pipe| pipe.write_all(input)) {
+            if let Err(error) = child
+                .stdin
+                .take()
+                .ok_or_else(|| io::Error::other("Settings CLI stdin missing"))
+                .and_then(|mut pipe| pipe.write_all(input))
+            {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(error);
             }
         }
-        let limit = if args.first().and_then(|arg|arg.to_str())==Some("automations") { 1024 * 1024 } else if args.iter().any(|arg| arg == "--include-titles") { 512 * 1024 } else { MAX_RESPONSE_BYTES };
+        let limit = if args.first().and_then(|arg| arg.to_str()) == Some("automations") {
+            1024 * 1024
+        } else if args.iter().any(|arg| arg == "--include-titles") {
+            512 * 1024
+        } else {
+            MAX_RESPONSE_BYTES
+        };
         let stdout = child
             .stdout
             .take()
             .ok_or_else(|| io::Error::other("Settings CLI stdout missing"))?;
         let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
             let mut bytes = Vec::new();
-            stdout
-                .take(limit + 1)
-                .read_to_end(&mut bytes)?;
+            stdout.take(limit + 1).read_to_end(&mut bytes)?;
             Ok(bytes)
         });
-        let timeout=match args.first().and_then(|arg|arg.to_str()){
-            Some("skill-install")=>Duration::from_secs(190),
-            Some("shell-environment-reload")=>Duration::from_secs(35),
-            Some("private-cloud-sign-in-local")=>Duration::from_secs(25),
-            Some("private-cloud-preferences")=>Duration::from_secs(70),
-            Some("mobile-language-approval")=>Duration::from_secs(30),
-            _=>PROBE_TIMEOUT,
+        let timeout = match args.first().and_then(|arg| arg.to_str()) {
+            Some("skill-install") => Duration::from_secs(190),
+            Some("shell-environment-reload") => Duration::from_secs(35),
+            Some("private-cloud-sign-in-local") => Duration::from_secs(25),
+            Some("private-cloud-preferences") => Duration::from_secs(70),
+            Some("mobile-language-approval") => Duration::from_secs(30),
+            _ => PROBE_TIMEOUT,
         };
         let status = match wait_with_timeout(&mut child, timeout) {
             Ok(status) => status,
@@ -1485,10 +1969,13 @@ impl RuntimeCliBridge {
         let response: Value = serde_json::from_slice(&bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         if args.first().and_then(|arg| arg.to_str()) == Some("private-cloud-preferences") {
-            let action = args.get(2).and_then(|arg|arg.to_str()).unwrap_or_default();
+            let action = args.get(2).and_then(|arg| arg.to_str()).unwrap_or_default();
             validate_private_preference_response(action, &response)?;
         } else {
-            validate_desktop_settings_response(args.first().and_then(|arg| arg.to_str()), &response)?;
+            validate_desktop_settings_response(
+                args.first().and_then(|arg| arg.to_str()),
+                &response,
+            )?;
         }
         Ok(response)
     }
@@ -1533,11 +2020,9 @@ impl RuntimeCliBridge {
             }
         };
         if self.has_control_file() {
-            let value = self.rpc_json_with_fallback(
-                method,
-                serde_json::json!({}),
-                || self.catalog_list_cli(noun),
-            )?;
+            let value = self.rpc_json_with_fallback(method, serde_json::json!({}), || {
+                self.catalog_list_cli(noun)
+            })?;
             return Ok(wrap_catalog_list_response(kind, value));
         }
         self.catalog_list_cli(noun)
@@ -2408,7 +2893,10 @@ impl RuntimeCliBridge {
         validate_catalog_identifier(record_id)?;
         validate_display_name(name)?;
         let (method, payload) = if noun == "project" {
-            ("project.rename", serde_json::json!({ "id": record_id, "name": name }))
+            (
+                "project.rename",
+                serde_json::json!({ "id": record_id, "name": name }),
+            )
         } else {
             (
                 "workspace.rename",
@@ -2444,10 +2932,18 @@ impl RuntimeCliBridge {
 
     /// False as well while the Host cannot answer.
     pub fn host_can_delete_branches(&self) -> bool {
-        self.runtime_status_bytes().ok()
+        self.runtime_status_bytes()
+            .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .is_some_and(|status| status["host"]["runtimeCapabilities"].as_array()
-                .is_some_and(|known| known.iter().any(|name| name == "workspaceRemovalBranchChoiceV1")))
+            .is_some_and(|status| {
+                status["host"]["runtimeCapabilities"]
+                    .as_array()
+                    .is_some_and(|known| {
+                        known
+                            .iter()
+                            .any(|name| name == "workspaceRemovalBranchChoiceV1")
+                    })
+            })
     }
 
     /// Host-managed cleanup of a *registered* worktree, never a direct Git
@@ -2474,10 +2970,15 @@ impl RuntimeCliBridge {
             manager.preflight_remove(target)?
         };
         // Never remove the checkout that hosts this UI or its CLI binary.
-        for location in [std::env::current_exe(), dunce::canonicalize(&self.executable)] {
+        for location in [
+            std::env::current_exe(),
+            dunce::canonicalize(&self.executable),
+        ] {
             if let Ok(path) = location.and_then(|path| dunce::canonicalize(path)) {
                 if path.starts_with(&target) {
-                    return Err(io::Error::other("Worktree contains the running Alera executable"));
+                    return Err(io::Error::other(
+                        "Worktree contains the running Alera executable",
+                    ));
                 }
             }
         }
@@ -2485,15 +2986,25 @@ impl RuntimeCliBridge {
             &self.catalog_list_json("project")?,
             &self.catalog_list_json("workspace")?,
         )?;
-        let mut matches = catalog.workspaces.iter()
+        let mut matches = catalog
+            .workspaces
+            .iter()
             .chain(catalog.unlisted.iter().filter(|_| continued))
             .filter(|entry| entry.path == target);
-        let workspace = matches.next().ok_or_else(|| io::Error::other("Worktree registration changed"))?;
+        let workspace = matches
+            .next()
+            .ok_or_else(|| io::Error::other("Worktree registration changed"))?;
         if workspace.id != workspace_id || matches.next().is_some() {
-            return Err(io::Error::other("Worktree registration is ambiguous or changed"));
+            return Err(io::Error::other(
+                "Worktree registration is ambiguous or changed",
+            ));
         }
         let root = dunce::canonicalize(project_root)?;
-        if !catalog.projects.iter().any(|project| project.id == workspace.project_id && project.root == root) {
+        if !catalog
+            .projects
+            .iter()
+            .any(|project| project.id == workspace.project_id && project.root == root)
+        {
             return Err(io::Error::other("Worktree project changed"));
         }
         let mut command = windowless_command(&self.executable);
@@ -2505,12 +3016,20 @@ impl RuntimeCliBridge {
             .arg("remove")
             .arg("--id")
             .arg(workspace_id)
-            .arg(if branch.is_some() { "--delete-merged-branch" } else { "--keep-branch" })
+            .arg(if branch.is_some() {
+                "--delete-merged-branch"
+            } else {
+                "--keep-branch"
+            })
             .arg("--expected-clean-path")
             .arg(&target)
             .arg("--close-sessions")
-            .args(branch.and_then(|branch| branch.confirmed_tip.as_ref()).into_iter()
-                .flat_map(|tip| ["--confirm-unmerged", tip.as_str()]))
+            .args(
+                branch
+                    .and_then(|branch| branch.confirmed_tip.as_ref())
+                    .into_iter()
+                    .flat_map(|tip| ["--confirm-unmerged", tip.as_str()]),
+            )
             .env("ALERA_WORKSPACE_PROGRESS", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -2523,7 +3042,9 @@ impl RuntimeCliBridge {
         let mut unmerged = None;
         if let Some(stdout) = child.stdout.take() {
             for line in io::BufRead::lines(io::BufReader::new(stdout)) {
-                let Ok(line) = serde_json::from_str::<Value>(&line?) else { continue };
+                let Ok(line) = serde_json::from_str::<Value>(&line?) else {
+                    continue;
+                };
                 if let Some(step) = line["progress"].as_str().and_then(WorktreeStep::from_host) {
                     on_step(step);
                 }
@@ -2560,8 +3081,11 @@ impl RuntimeCliBridge {
 
     /// Export only version facts, never the complete Host status document.
     pub fn diagnostics_metadata(&self) -> Value {
-        let payload: Value = self.runtime_status_bytes().ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let payload: Value = self
+            .runtime_status_bytes()
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
         let host = &payload["host"];
         serde_json::json!({
             "version": host["runtimeHostVersion"].as_str(),
@@ -2571,7 +3095,9 @@ impl RuntimeCliBridge {
         })
     }
 
-    pub fn diagnostics_log_directory(&self) -> PathBuf { self.runtime_dir.join("logs") }
+    pub fn diagnostics_log_directory(&self) -> PathBuf {
+        self.runtime_dir.join("logs")
+    }
 
     pub(crate) fn runtime_status_bytes(&self) -> io::Result<Vec<u8>> {
         if !self.has_control_file() {
@@ -2670,8 +3196,8 @@ fn parse_quota_enabled_order(response: &Value) -> io::Result<Vec<String>> {
         ));
     }
     let allowed = [
-        "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
-        "opencode", "vibe",
+        "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin", "opencode",
+        "vibe",
     ];
     let mut safe = Vec::<String>::new();
     for value in order {
@@ -2721,36 +3247,63 @@ fn validate_display_name(name: &str) -> io::Result<()> {
 
 /// Only exact terminal create forms; never accept arbitrary CLI arguments.
 fn is_create_terminal_args(args: &[OsString]) -> bool {
-    let valid=args.get(1).and_then(|arg|arg.to_str()).and_then(|arg|arg.strip_prefix("--workspace-id="))
+    let valid = args
+        .get(1)
+        .and_then(|arg| arg.to_str())
+        .and_then(|arg| arg.strip_prefix("--workspace-id="))
         .is_some_and(crate::external_terminal::valid_id);
-    if !valid{return false;}
-    let mut tail=args[2..].iter();
-    let first=tail.next();
-    let shell=if first.is_some_and(|arg|arg=="--if-empty"){tail.next()}else{first};
-    if tail.next().is_some(){return false;}
+    if !valid {
+        return false;
+    }
+    let mut tail = args[2..].iter();
+    let first = tail.next();
+    let shell = if first.is_some_and(|arg| arg == "--if-empty") {
+        tail.next()
+    } else {
+        first
+    };
+    if tail.next().is_some() {
+        return false;
+    }
     match shell {
-        None=>true,
-        Some(value)=>value.to_str().and_then(|arg|arg.strip_prefix("--desktop-shell="))
-            .is_some_and(|shell|shell=="auto"||alera_core::windows_terminal_shell::valid_pwsh_shape(shell)),
+        None => true,
+        Some(value) => value
+            .to_str()
+            .and_then(|arg| arg.strip_prefix("--desktop-shell="))
+            .is_some_and(|shell| {
+                shell == "auto" || alera_core::windows_terminal_shell::valid_pwsh_shape(shell)
+            }),
     }
 }
 
 #[cfg(test)]
 #[test]
-fn powershell7_terminal_create_allowlist_only_accepts_fixed_desktop_shell_shapes(){
-    use crate::terminal::{create_terminal_verb,create_desktop_shell_terminal_verb};
-    assert!(is_create_terminal_args(&create_terminal_verb("ws-123").unwrap()));
-    for initial in [true,false]{
-        let args=create_desktop_shell_terminal_verb("ws-123","auto",initial).unwrap();
+fn powershell7_terminal_create_allowlist_only_accepts_fixed_desktop_shell_shapes() {
+    use crate::terminal::{create_desktop_shell_terminal_verb, create_terminal_verb};
+    assert!(is_create_terminal_args(
+        &create_terminal_verb("ws-123").unwrap()
+    ));
+    for initial in [true, false] {
+        let args = create_desktop_shell_terminal_verb("ws-123", "auto", initial).unwrap();
         assert!(is_create_terminal_args(&args));
-        let mut injected=args.clone();
+        let mut injected = args.clone();
         injected.push("--command=echo nope".into());
         assert!(!is_create_terminal_args(&injected));
     }
-    for invalid in ["pwsh","pwsh.exe","cmd.exe","auto --command=bad","../pwsh.exe"] {
-        assert!(create_desktop_shell_terminal_verb("ws-123",invalid,false).is_err());
+    for invalid in [
+        "pwsh",
+        "pwsh.exe",
+        "cmd.exe",
+        "auto --command=bad",
+        "../pwsh.exe",
+    ] {
+        assert!(create_desktop_shell_terminal_verb("ws-123", invalid, false).is_err());
     }
-    let legacy=vec!["create".into(),"--workspace-id=ws-123".into(),"--if-empty".into()];
+    let legacy = vec![
+        "create".into(),
+        "--workspace-id=ws-123".into(),
+        "--if-empty".into(),
+    ];
     assert!(is_create_terminal_args(&legacy));
 }
 
@@ -3046,7 +3599,7 @@ fn validate_desktop_settings_cas_readback(
 }
 
 #[cfg(test)]
-#[path="runtime_bridge_git_favorites_smoke.rs"]
+#[path = "runtime_bridge_git_favorites_smoke.rs"]
 mod git_favorites_host_smoke;
 
 #[cfg(test)]
@@ -3068,7 +3621,9 @@ mod tests {
         assert_eq!(parsed.config, serde_json::json!({}));
         reply["origin"] = "future-origin".into();
         assert_eq!(
-            parse_host_project_settings_document(&reply, "fixture").unwrap_err().kind(),
+            parse_host_project_settings_document(&reply, "fixture")
+                .unwrap_err()
+                .kind(),
             ErrorKind::InvalidData,
         );
     }
@@ -3125,27 +3680,54 @@ mod tests {
 
     #[test]
     fn private_preference_cli_readback_requires_matching_action_and_safe_shape() {
-        let review=serde_json::json!({"fingerprint":"a".repeat(64),"reviewStamp":"b".repeat(64),"headRevision":null,"sourceRevision":null,"pending":false,"differences":[
+        let review = serde_json::json!({"fingerprint":"a".repeat(64),"reviewStamp":"b".repeat(64),"headRevision":null,"sourceRevision":null,"pending":false,"differences":[
             {"path":"/desktop/settings/terminal/fontSize","local":16,"remote":null,"defaultChoice":"local"}
         ]});
-        assert!(validate_private_preference_response("review",&review).is_ok());
-        assert!(validate_private_preference_response("history",&review).is_err());
-        assert!(validate_private_preference_response("review",&serde_json::json!({"values":{}})).is_err());
-        let mut bad=review.clone();
-        bad["differences"][0]["local"]=serde_json::json!("untrusted command");
-        assert!(validate_private_preference_response("review",&bad).is_err());
-        let mut bad=review.clone();
-        bad["differences"][0]["path"]=serde_json::json!("/shared/agentProfiles/items/secret");
-        assert!(validate_private_preference_response("review",&bad).is_err());
-        let mut bad=review.clone();
-        bad["reviewStamp"]=serde_json::json!("invalid");
-        assert!(validate_private_preference_response("review",&bad).is_err());
-        assert!(validate_private_preference_response("history",&serde_json::json!({"revisions":[3,2,1]})).is_ok());
-        assert!(validate_private_preference_response("history",&serde_json::json!({"revisions":[1,2]})).is_err());
-        assert!(validate_private_preference_response("apply",&serde_json::json!({"localApplied":true,"pending":true})).is_ok());
-        assert!(validate_private_preference_response("apply",&serde_json::json!({"pending":false})).is_err());
-        assert!(validate_private_preference_response("retry",&serde_json::json!({"pending":false})).is_ok());
-        assert!(validate_private_preference_response("retry",&serde_json::json!({"pending":true})).is_err());
+        assert!(validate_private_preference_response("review", &review).is_ok());
+        assert!(validate_private_preference_response("history", &review).is_err());
+        assert!(
+            validate_private_preference_response("review", &serde_json::json!({"values":{}}))
+                .is_err()
+        );
+        let mut bad = review.clone();
+        bad["differences"][0]["local"] = serde_json::json!("untrusted command");
+        assert!(validate_private_preference_response("review", &bad).is_err());
+        let mut bad = review.clone();
+        bad["differences"][0]["path"] = serde_json::json!("/shared/agentProfiles/items/secret");
+        assert!(validate_private_preference_response("review", &bad).is_err());
+        let mut bad = review.clone();
+        bad["reviewStamp"] = serde_json::json!("invalid");
+        assert!(validate_private_preference_response("review", &bad).is_err());
+        assert!(validate_private_preference_response(
+            "history",
+            &serde_json::json!({"revisions":[3,2,1]})
+        )
+        .is_ok());
+        assert!(validate_private_preference_response(
+            "history",
+            &serde_json::json!({"revisions":[1,2]})
+        )
+        .is_err());
+        assert!(validate_private_preference_response(
+            "apply",
+            &serde_json::json!({"localApplied":true,"pending":true})
+        )
+        .is_ok());
+        assert!(validate_private_preference_response(
+            "apply",
+            &serde_json::json!({"pending":false})
+        )
+        .is_err());
+        assert!(validate_private_preference_response(
+            "retry",
+            &serde_json::json!({"pending":false})
+        )
+        .is_ok());
+        assert!(validate_private_preference_response(
+            "retry",
+            &serde_json::json!({"pending":true})
+        )
+        .is_err());
     }
 
     #[test]
@@ -3173,8 +3755,10 @@ mod tests {
         let verb = Some("publish-agent-executables");
         for count in [0, 2] {
             assert!(validate_desktop_settings_response(
-                verb, &serde_json::json!({"published":true,"count":count})
-            ).is_ok());
+                verb,
+                &serde_json::json!({"published":true,"count":count})
+            )
+            .is_ok());
         }
         for invalid in [
             serde_json::json!({"values":{}}),
@@ -3309,31 +3893,53 @@ mod tests {
     }
 
     #[test]
-    fn root_favorites_reply_rejects_malformed_scopes_and_ambiguous_lists(){
+    fn root_favorites_reply_rejects_malformed_scopes_and_ambiguous_lists() {
         use serde_json::json;
-        let valid=json!({"scopeKey":"[\"p\",null]","branches":["main","refs/remotes/origin/main"],"present":true});
-        let parsed=parse_workspace_git_favorites(&valid).unwrap();
-        assert_eq!(parsed.scope_key,"[\"p\",null]");
-        assert_eq!(parsed.branches,["main","refs/remotes/origin/main"]);
-        for scope in ["p","[\"p\",\"nested\"]","[\"p\", null]","[\"\",null]"] {
-            assert!(parse_workspace_git_favorites(&json!({"scopeKey":scope,"branches":[]})).is_err());
+        let valid = json!({"scopeKey":"[\"p\",null]","branches":["main","refs/remotes/origin/main"],"present":true});
+        let parsed = parse_workspace_git_favorites(&valid).unwrap();
+        assert_eq!(parsed.scope_key, "[\"p\",null]");
+        assert_eq!(parsed.branches, ["main", "refs/remotes/origin/main"]);
+        for scope in ["p", "[\"p\",\"nested\"]", "[\"p\", null]", "[\"\",null]"] {
+            assert!(
+                parse_workspace_git_favorites(&json!({"scopeKey":scope,"branches":[]})).is_err()
+            );
         }
-        for branches in [json!(["main","main"]),json!([""]),json!(["-bad"]),json!([3]),json!((0..81).map(|i|format!("branch-{i}")).collect::<Vec<_>>())]{
-            assert!(parse_workspace_git_favorites(&json!({"scopeKey":"[\"p\",null]","branches":branches})).is_err());
+        for branches in [
+            json!(["main", "main"]),
+            json!([""]),
+            json!(["-bad"]),
+            json!([3]),
+            json!((0..81).map(|i| format!("branch-{i}")).collect::<Vec<_>>()),
+        ] {
+            assert!(parse_workspace_git_favorites(
+                &json!({"scopeKey":"[\"p\",null]","branches":branches})
+            )
+            .is_err());
         }
     }
 
     #[test]
-    fn scoped_favorites_reply_must_contain_exact_requested_directory(){
-        let response=serde_json::json!({"scopeKey":"[\"p\",\"nested/repo\"]","branches":["topic"]});
-        let parsed=parse_scoped_git_favorites(&response,"nested/repo/src").unwrap();
-        assert_eq!(parsed.relative_root.as_deref(),Some("nested/repo"));
-        assert!(parse_scoped_git_favorites(&response,"nested/repo").is_ok());
-        for path in ["nested/repo2","nested","../nested/repo","nested/repo/../repo","nested\\repo"]{
-            assert!(parse_scoped_git_favorites(&response,path).is_err());
+    fn scoped_favorites_reply_must_contain_exact_requested_directory() {
+        let response =
+            serde_json::json!({"scopeKey":"[\"p\",\"nested/repo\"]","branches":["topic"]});
+        let parsed = parse_scoped_git_favorites(&response, "nested/repo/src").unwrap();
+        assert_eq!(parsed.relative_root.as_deref(), Some("nested/repo"));
+        assert!(parse_scoped_git_favorites(&response, "nested/repo").is_ok());
+        for path in [
+            "nested/repo2",
+            "nested",
+            "../nested/repo",
+            "nested/repo/../repo",
+            "nested\\repo",
+        ] {
+            assert!(parse_scoped_git_favorites(&response, path).is_err());
         }
         assert!(parse_workspace_git_favorites(&response).is_err());
-        assert!(parse_scoped_git_favorites(&serde_json::json!({"scopeKey":"[\"p\",null]","branches":["main"]}),"src").is_ok());
+        assert!(parse_scoped_git_favorites(
+            &serde_json::json!({"scopeKey":"[\"p\",null]","branches":["main"]}),
+            "src"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -3512,16 +4118,37 @@ mod tests {
     fn external_attach_preflight_is_bounded_and_never_starts_host() {
         let dir = tempfile::tempdir().unwrap();
         let bridge = RuntimeCliBridge::new(dir.path().join("missing-cli"), dir.path());
-        let valid = ["external-attach-target", "--handle=pty-1", "--expected-workspace-id=ws-1", "--expected-tab-id=tab-1"];
+        let valid = [
+            "external-attach-target",
+            "--handle=pty-1",
+            "--expected-workspace-id=ws-1",
+            "--expected-tab-id=tab-1",
+        ];
         let args: Vec<OsString> = valid.iter().map(OsString::from).collect();
-        assert_eq!(bridge.terminal_json(&args).unwrap_err().kind(), ErrorKind::NotConnected);
+        assert_eq!(
+            bridge.terminal_json(&args).unwrap_err().kind(),
+            ErrorKind::NotConnected
+        );
         for bad in [
             vec!["external-attach-target", "--handle=pty-1"],
-            vec!["external-attach-target", "--handle=pty-1", "--expected-workspace-id=ws-1", "--expected-tab-id=--evil"],
-            vec!["attach-verified", "--handle=pty-1", "--expected-workspace-id=ws-1", "--expected-tab-id=tab-1"],
+            vec![
+                "external-attach-target",
+                "--handle=pty-1",
+                "--expected-workspace-id=ws-1",
+                "--expected-tab-id=--evil",
+            ],
+            vec![
+                "attach-verified",
+                "--handle=pty-1",
+                "--expected-workspace-id=ws-1",
+                "--expected-tab-id=tab-1",
+            ],
         ] {
             let args: Vec<OsString> = bad.iter().map(OsString::from).collect();
-            assert_eq!(bridge.terminal_json(&args).unwrap_err().kind(), ErrorKind::PermissionDenied);
+            assert_eq!(
+                bridge.terminal_json(&args).unwrap_err().kind(),
+                ErrorKind::PermissionDenied
+            );
         }
         assert!(!dir.path().join("runtime-host.json").exists());
         assert!(!dir.path().join("host.json").exists());
@@ -3584,23 +4211,54 @@ mod tests {
     fn original_history_pages_require_exact_read_consent_and_never_start_host() {
         let dir = tempfile::tempdir().unwrap();
         let bridge = RuntimeCliBridge::new(dir.path().join("missing-cli"), dir.path());
-        let base: Vec<OsString> = ["history-messages", "--workspace-id", "worktree",
-            "--tab-id", "tab", "--max-messages", "30", "--confirm-read"]
-            .iter().map(OsString::from).collect();
+        let base: Vec<OsString> = [
+            "history-messages",
+            "--workspace-id",
+            "worktree",
+            "--tab-id",
+            "tab",
+            "--max-messages",
+            "30",
+            "--confirm-read",
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
         for before in [None, Some(4096)] {
-            assert_eq!(bridge.read_resumed_agent_messages("worktree", "tab", before)
-                .unwrap_err().kind(), ErrorKind::NotConnected);
+            assert_eq!(
+                bridge
+                    .read_resumed_agent_messages("worktree", "tab", before)
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::NotConnected
+            );
         }
-        assert_eq!(bridge.terminal_json_with_input(&base, b"unexpected").unwrap_err().kind(), ErrorKind::PermissionDenied);
-        let mut no_consent = base.clone(); no_consent.pop();
-        let mut oversized = base.clone(); oversized[6] = "60".into();
-        let mut wrong_id = base.clone(); wrong_id[4] = "--confirm-read".into();
+        assert_eq!(
+            bridge
+                .terminal_json_with_input(&base, b"unexpected")
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+        let mut no_consent = base.clone();
+        no_consent.pop();
+        let mut oversized = base.clone();
+        oversized[6] = "60".into();
+        let mut wrong_id = base.clone();
+        wrong_id[4] = "--confirm-read".into();
         for args in [no_consent, oversized, wrong_id] {
-            assert_eq!(bridge.terminal_json(&args).unwrap_err().kind(), ErrorKind::PermissionDenied);
+            assert_eq!(
+                bridge.terminal_json(&args).unwrap_err().kind(),
+                ErrorKind::PermissionDenied
+            );
         }
         for cursor in ["0", "-1", "not-a-number", "18446744073709551616"] {
-            let mut args = base.clone(); args.extend(["--before", cursor].iter().map(OsString::from));
-            assert_eq!(bridge.terminal_json(&args).unwrap_err().kind(), ErrorKind::PermissionDenied);
+            let mut args = base.clone();
+            args.extend(["--before", cursor].iter().map(OsString::from));
+            assert_eq!(
+                bridge.terminal_json(&args).unwrap_err().kind(),
+                ErrorKind::PermissionDenied
+            );
         }
         assert!(!dir.path().join("host.json").exists());
         assert!(!dir.path().join("runtime-host.json").exists());
@@ -3762,13 +4420,17 @@ mod tests {
         let workspaces = wrap_catalog_list_response("workspaces", serde_json::json!([]));
         let tags = wrap_catalog_list_response("tags", serde_json::json!([]));
         let sections = wrap_catalog_list_response("workspaceSections", serde_json::json!([]));
-        let mut catalog = crate::runtime_catalog::parse_runtime_catalog(&projects, &workspaces).unwrap();
+        let mut catalog =
+            crate::runtime_catalog::parse_runtime_catalog(&projects, &workspaces).unwrap();
         crate::runtime_catalog::attach_runtime_tags(&mut catalog, &tags).unwrap();
         crate::runtime_catalog::attach_runtime_sections(&mut catalog, &sections).unwrap();
         assert!(catalog.projects.is_empty());
         assert!(catalog.workspaces.is_empty());
         // Already-wrapped CLI fallback responses pass through untouched.
         let cli_shape = serde_json::json!({"kind": "projects", "items": [], "filters": {}});
-        assert_eq!(wrap_catalog_list_response("projects", cli_shape.clone()), cli_shape);
+        assert_eq!(
+            wrap_catalog_list_response("projects", cli_shape.clone()),
+            cli_shape
+        );
     }
 }

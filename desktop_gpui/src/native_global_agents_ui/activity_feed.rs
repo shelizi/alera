@@ -152,16 +152,11 @@ pub(crate) fn filtered_agent_types_empty(
         .flex_col()
         .items_center()
         .gap_2()
-        .child(
-            div()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(format!(
-                    "{}: {}",
-                    tr(locale, "No Agents match the selected types"),
-                    selected_labels.join(", ")
-                )),
-        )
+        .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+            "{}: {}",
+            tr(locale, "No Agents match the selected types"),
+            selected_labels.join(", ")
+        )))
         .child(
             native_components::compact_action(id, tr(locale, "Clear Filter"), true)
                 .on_click(move |_, _, cx| on_clear(cx)),
@@ -521,9 +516,9 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |menu, _, cx| {
-            let chat = owner.upgrade().and_then(|view| {
-                view.read(cx).tab_agent_item(&row.tab_id, owner.clone())
-            });
+            let chat = owner
+                .upgrade()
+                .and_then(|view| view.read(cx).tab_agent_item(&row.tab_id, owner.clone()));
             let item = |label: &str, mark: AgentActivityMark, turn: Option<AgentTurn>| {
                 let owner = owner.clone();
                 PopupMenuItem::new(tr(locale, label))
@@ -869,7 +864,9 @@ fn feed_row(
                                 .when(row.assigned, |line| line.child(tag("Assigned")))
                                 .when(in_chat, |line| {
                                     let label = management_tr(locale, "In the Chat");
-                                    line.child(native_components::status_tag(label, ELEVATED, MUTED))
+                                    line.child(native_components::status_tag(
+                                        label, ELEVATED, MUTED,
+                                    ))
                                 })
                                 .when(row.interrupted, |line| line.child(tag("Interrupted"))),
                         )

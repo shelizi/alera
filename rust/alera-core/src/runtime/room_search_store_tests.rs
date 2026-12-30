@@ -94,9 +94,7 @@ async fn fuzzy_room_candidates_keep_filters_and_a_fixed_snapshot() {
         .await
         .unwrap();
     assert_eq!(candidates.len(), 2);
-    assert!(
-        candidates
-            .iter()
-            .all(|message| message.sequence <= snapshot)
-    );
+    assert!(candidates
+        .iter()
+        .all(|message| message.sequence <= snapshot));
 }

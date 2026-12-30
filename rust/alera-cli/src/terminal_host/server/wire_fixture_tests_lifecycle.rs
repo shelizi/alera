@@ -250,7 +250,8 @@ async fn guarded_desktop_runtime_quit_refuses_persistent_and_stale_instances() {
         &dir,
         HashMap::from([(1, local_client(handle))]),
         HashMap::from([("s1".to_string(), Session::driver_test_stub("s1", 80, 24))]),
-    ).await;
+    )
+    .await;
     let instance = super::host_status::app_quit_instance();
     for (id, persistent, reviewed) in [(90, true, instance), (91, false, "stale-instance")] {
         actor.config.persistent = persistent;
@@ -261,7 +262,10 @@ async fn guarded_desktop_runtime_quit_refuses_persistent_and_stale_instances() {
         ).await;
         assert_eq!(response["ok"], false);
         assert!(events.is_empty() && markers.is_empty());
-        assert!(response["error"].as_str().unwrap().contains("no longer owns"));
+        assert!(response["error"]
+            .as_str()
+            .unwrap()
+            .contains("no longer owns"));
     }
     actor.config.persistent = false;
     let (response, events, markers) = exchange(
@@ -271,7 +275,10 @@ async fn guarded_desktop_runtime_quit_refuses_persistent_and_stale_instances() {
     ).await;
     assert_eq!(response["ok"], false);
     assert!(events.is_empty() && markers.is_empty());
-    assert!(response["error"].as_str().unwrap().contains("1 active terminal session"));
+    assert!(response["error"]
+        .as_str()
+        .unwrap()
+        .contains("1 active terminal session"));
 }
 
 #[tokio::test]

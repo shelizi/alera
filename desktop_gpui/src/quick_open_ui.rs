@@ -1,15 +1,14 @@
 //! Shared form input backed by GPUI Kit's standard Input and Textarea.
 //! Only the invisible Terminal IME sink keeps the bespoke native capture.
 //! The adapter preserves Alera's existing query, focus and Host submit contracts.
+use crate::native_ui_language::ui_locale;
 use alera_gpui_desktop::editor::{byte_to_utf16, utf16_to_byte};
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use alera_gpui_desktop::terminal::TerminalTextCommitGate;
-use crate::native_ui_language::ui_locale;
 use gpui::{
-    div, prelude::*, px, relative, App, Bounds, Context, Element, ElementId,
-    ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId,
-    InspectorElementId, LayoutId, Pixels, Point, Style, Subscription, UTF16Selection,
-    Window,
+    div, prelude::*, px, relative, App, Bounds, Context, Element, ElementId, ElementInputHandler,
+    Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
+    LayoutId, Pixels, Point, Style, Subscription, UTF16Selection, Window,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use std::collections::VecDeque;
@@ -200,7 +199,8 @@ impl NativeFormInput {
 macro_rules! watch_native_form {
     ($owner:expr, $state:expr, $window:expr, $cx:expr) => {{
         $owner.native_subscriptions.push($cx.observe_in(
-            &$state, $window,
+            &$state,
+            $window,
             |this, state, window, cx| {
                 if this.native_value_dirty {
                     return;
@@ -223,7 +223,8 @@ macro_rules! watch_native_form {
             },
         ));
         $owner.native_subscriptions.push($cx.subscribe_in(
-            &$state, $window,
+            &$state,
+            $window,
             |this, state, event: &InputEvent, window, cx| {
                 if this.native_value_dirty {
                     return;
@@ -363,10 +364,14 @@ impl QuickOpenInput {
     }
 
     /// Automation prompt and advanced policy documents preserve multiline text.
-    pub fn automation_input(placeholder: impl Into<String>, multiline: bool, cx: &mut Context<Self>) -> Self {
-        let mut input=Self::with_placeholder(placeholder,cx);
-        input.multiline_mode=multiline;
-        input.max_input_bytes=if multiline {128*1024}else{4096};
+    pub fn automation_input(
+        placeholder: impl Into<String>,
+        multiline: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut input = Self::with_placeholder(placeholder, cx);
+        input.multiline_mode = multiline;
+        input.max_input_bytes = if multiline { 128 * 1024 } else { 4096 };
         input
     }
 
@@ -533,7 +538,11 @@ impl QuickOpenInput {
     /// cached composing flag may lag an OS unmark_text callback. Reconcile
     /// a completed edit, but reject this action if it saw a different value:
     /// a result list or confirmation ticket must first be rebuilt for it.
-    pub(super) fn form_action_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn form_action_ready(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.terminal_mode || self.marked.is_some() {
             return false;
         }
@@ -785,13 +794,14 @@ impl QuickOpenInput {
             // thereafter the standard widget owns the real caret and focus.
             self.focus = self.focus.clone().tab_stop(false);
             let proxy = self.focus.clone();
-            self.native_subscriptions.push(cx.on_focus(&proxy, window, |this, window, cx| {
-                if this.focus.is_focused(window) {
-                    if let Some(form) = &this.native_form {
-                        window.focus(&form.focus_handle(cx), cx);
+            self.native_subscriptions
+                .push(cx.on_focus(&proxy, window, |this, window, cx| {
+                    if this.focus.is_focused(window) {
+                        if let Some(form) = &this.native_form {
+                            window.focus(&form.focus_handle(cx), cx);
+                        }
                     }
-                }
-            }));
+                }));
             if self.focus.is_focused(window) {
                 cx.defer_in(window, |this, window, cx| {
                     if this.focus.is_focused(window) {
@@ -802,21 +812,27 @@ impl QuickOpenInput {
                 });
             }
         }
-
     }
 
     /// Mount the real Kit input before requesting focus from an action.
     pub(super) fn focus_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.terminal_mode { return; }
+        if self.terminal_mode {
+            return;
+        }
         self.ensure_native_form(window, cx);
         window.focus(&self.focus_handle(cx), cx);
     }
 
-    fn render_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_native_form(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         self.ensure_native_form(window, cx);
         let value_dirty = std::mem::take(&mut self.native_value_dirty);
         let locale = ui_locale(cx);
-        let placeholder_dirty = std::mem::take(&mut self.native_placeholder_dirty) | (self.hint_locale != locale);
+        let placeholder_dirty =
+            std::mem::take(&mut self.native_placeholder_dirty) | (self.hint_locale != locale);
         self.hint_locale = locale;
         let form = self.native_form.as_ref().expect("native form initialized");
         let element = match form {
@@ -865,12 +881,13 @@ impl QuickOpenInput {
             .child(element)
             .into_any_element()
     }
-
 }
 
 impl Focusable for QuickOpenInput {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.native_form.as_ref().map(|form| form.focus_handle(cx))
+        self.native_form
+            .as_ref()
+            .map(|form| form.focus_handle(cx))
             .unwrap_or_else(|| self.focus.clone())
     }
 }
@@ -925,8 +942,10 @@ impl EntityInputHandler for QuickOpenInput {
             // Never print user input, only focus/length metadata.
             if self.terminal_mode && focused {
                 crate::win_ime::trace_focused_profile("commit");
-                eprintln!("Alera GPUI TSF: terminal shape event=commit class={}",
-                    crate::win_ime::terminal_ime_text_shape(text));
+                eprintln!(
+                    "Alera GPUI TSF: terminal shape event=commit class={}",
+                    crate::win_ime::terminal_ime_text_shape(text)
+                );
             }
             eprintln!(
                 "Alera GPUI TSF: input event=commit terminal={} focused={} chars={}",
@@ -970,8 +989,10 @@ impl EntityInputHandler for QuickOpenInput {
         if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
             if self.terminal_mode && focused {
                 crate::win_ime::trace_focused_profile("preedit");
-                eprintln!("Alera GPUI TSF: terminal shape event=preedit class={}",
-                    crate::win_ime::terminal_ime_text_shape(text));
+                eprintln!(
+                    "Alera GPUI TSF: terminal shape event=preedit class={}",
+                    crate::win_ime::terminal_ime_text_shape(text)
+                );
             }
             eprintln!(
                 "Alera GPUI TSF: input event=preedit terminal={} focused={} chars={}",
@@ -989,11 +1010,11 @@ impl EntityInputHandler for QuickOpenInput {
         self.replace(range, text, true, cx);
         // Windows IMM supplies the candidate caret in UTF-16 units
         // relative to the new marked span. Preserve it for the native sink.
-        if let (Some(marked),Some(selection))=(self.marked.clone(),selected_range){
-            let composition=&self.text[marked.clone()];
-            let start=utf16_to_byte(composition,selection.start);
-            let end=utf16_to_byte(composition,selection.end).max(start);
-            self.selection=marked.start+start..marked.start+end;
+        if let (Some(marked), Some(selection)) = (self.marked.clone(), selected_range) {
+            let composition = &self.text[marked.clone()];
+            let start = utf16_to_byte(composition, selection.start);
+            let end = utf16_to_byte(composition, selection.end).max(start);
+            self.selection = marked.start + start..marked.start + end;
         }
         if focused {
             window.notify_text_input_changed(&self.focus);
@@ -1142,7 +1163,9 @@ mod tests {
         use super::search_navigation_key;
         for key in ["up", "down", "enter", "return", "escape"] {
             let mut stroke = gpui::Keystroke {
-                key: key.to_owned(), key_char: None, modifiers: gpui::Modifiers::none(),
+                key: key.to_owned(),
+                key_char: None,
+                modifiers: gpui::Modifiers::none(),
             };
             assert!(search_navigation_key(&stroke).is_some(), "{key}");
             stroke.modifiers.shift = true;
@@ -1152,9 +1175,14 @@ mod tests {
             assert_eq!(search_navigation_key(&stroke), None);
         }
         for key in ["left", "right", "backspace", "tab", "a"] {
-            assert_eq!(search_navigation_key(&gpui::Keystroke {
-                key: key.to_owned(), key_char: None, modifiers: gpui::Modifiers::none(),
-            }), None);
+            assert_eq!(
+                search_navigation_key(&gpui::Keystroke {
+                    key: key.to_owned(),
+                    key_char: None,
+                    modifiers: gpui::Modifiers::none(),
+                }),
+                None
+            );
         }
     }
 

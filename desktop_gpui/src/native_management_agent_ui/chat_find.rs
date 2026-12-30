@@ -1,9 +1,9 @@
 //! Find in one chat. Matches are messages, so they stay put while text grows.
 use super::{
-    transcript_rows::{RowKind, TranscriptRow, transcript_rows},
+    transcript_rows::{transcript_rows, RowKind, TranscriptRow},
     *,
 };
-use gpui::{KeyBinding, actions};
+use gpui::{actions, KeyBinding};
 
 actions!(
     alera_bot_chat,

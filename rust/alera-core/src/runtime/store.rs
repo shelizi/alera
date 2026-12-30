@@ -559,7 +559,9 @@ impl RuntimeStore {
         expected_days: i64,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        if !(1..=36_500).contains(&expected_days) { return Ok(false); }
+        if !(1..=36_500).contains(&expected_days) {
+            return Ok(false);
+        }
         let Some(cutoff) = now.checked_sub_signed(chrono::Duration::days(expected_days)) else {
             return Ok(false);
         };
@@ -578,9 +580,17 @@ impl RuntimeStore {
                    WHERE key = 'workspace.activity.' || workspaces.id
                      AND (julianday(value) IS NULL OR julianday(value) > julianday(?)))",
         )
-        .bind(&timestamp).bind(&timestamp).bind(workspace_id)
-        .bind(&cutoff).bind(&cutoff).bind(expected_days.to_string()).bind(&cutoff)
-        .execute(&self.pool).await?.rows_affected() != 0;
+        .bind(&timestamp)
+        .bind(&timestamp)
+        .bind(workspace_id)
+        .bind(&cutoff)
+        .bind(&cutoff)
+        .bind(expected_days.to_string())
+        .bind(&cutoff)
+        .execute(&self.pool)
+        .await?
+        .rows_affected()
+            != 0;
         Ok(changed)
     }
 
@@ -1119,7 +1129,10 @@ impl RuntimeStore {
 
     /// Keep the same identity and status semantics as find_workspace, without
     /// loading display tags, relations, section and other unrelated metadata.
-    pub async fn find_git_read_workspace(&self, workspace_id: &str) -> Result<Option<GitReadWorkspace>> {
+    pub async fn find_git_read_workspace(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Option<GitReadWorkspace>> {
         sqlx::query(
             "SELECT id, instanceId, projectId, name, branch, path, status, sourceBranch,
              archivedAt IS NOT NULL AS archived FROM workspaces WHERE id = ?",
@@ -1133,7 +1146,10 @@ impl RuntimeStore {
 
     /// Active project registrations for branch protection and navigation
     /// hints only. Archived registrations still protect their branch.
-    pub async fn list_git_read_workspaces(&self, project_id: &str) -> Result<Vec<GitReadWorkspace>> {
+    pub async fn list_git_read_workspaces(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<GitReadWorkspace>> {
         sqlx::query(
             "SELECT id, instanceId, projectId, name, branch, path, status, sourceBranch,
              archivedAt IS NOT NULL AS archived FROM workspaces
@@ -1311,9 +1327,10 @@ impl RuntimeStore {
         match rows.as_slice() {
             [] => Ok(None),
             [(None, None, false)] => Ok(Some(Vec::new())),
-            rows if rows.len() <= 256 => Ok(rows.iter().map(|(tab, session, _)| {
-                Some((tab.as_ref()?.clone(), session.as_ref()?.clone()))
-            }).collect()),
+            rows if rows.len() <= 256 => Ok(rows
+                .iter()
+                .map(|(tab, session, _)| Some((tab.as_ref()?.clone(), session.as_ref()?.clone())))
+                .collect()),
             _ => Ok(None),
         }
     }
@@ -1351,16 +1368,17 @@ impl RuntimeStore {
     /// Insert a newly generated default shell only if the Workspace is still
     /// empty. The single SQLite write is the concurrency boundary, not a
     /// preceding list read (which other clients could invalidate).
-    pub async fn insert_initial_terminal_if_empty(
-        &self,
-        tab: &WorkspaceTabRecord,
-    ) -> Result<bool> {
+    pub async fn insert_initial_terminal_if_empty(&self, tab: &WorkspaceTabRecord) -> Result<bool> {
         anyhow::ensure!(
             tab.kind == "terminal"
-                && tab.payload.get("terminalSessionId").and_then(serde_json::Value::as_str)
+                && tab
+                    .payload
+                    .get("terminalSessionId")
+                    .and_then(serde_json::Value::as_str)
                     .is_some_and(|id| !id.is_empty())
                 && ["lastTerminalTabTransfer", "lastTerminalTabExit"]
-                    .iter().all(|key| tab.payload.get(*key).is_none()),
+                    .iter()
+                    .all(|key| tab.payload.get(*key).is_none()),
             "Initial shell must be a new terminal without Host transfer evidence."
         );
         let result = sqlx::query(
@@ -1427,15 +1445,21 @@ impl RuntimeStore {
             }
             // Preserve private desktop shell recovery state through stale
             // UI/Agent title updates, including writers bypassing Host RPC.
-            let shell_key=crate::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY;
-            if let Some(shell)=stored.payload.get(shell_key) {
-                anyhow::ensure!(tab.kind==stored.kind && tab.workspace_id==stored.workspace_id,
-                    "Desktop terminal shell owner cannot change through ordinary upsert");
-                if !tab.payload.is_object(){tab.payload=serde_json::json!({});}
-                tab.payload[shell_key]=shell.clone();
+            let shell_key = crate::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY;
+            if let Some(shell) = stored.payload.get(shell_key) {
+                anyhow::ensure!(
+                    tab.kind == stored.kind && tab.workspace_id == stored.workspace_id,
+                    "Desktop terminal shell owner cannot change through ordinary upsert"
+                );
+                if !tab.payload.is_object() {
+                    tab.payload = serde_json::json!({});
+                }
+                tab.payload[shell_key] = shell.clone();
             } else {
-                anyhow::ensure!(tab.payload.get(shell_key).is_none(),
-                    "An ordinary Tab upsert cannot add a desktop shell recovery record");
+                anyhow::ensure!(
+                    tab.payload.get(shell_key).is_none(),
+                    "An ordinary Tab upsert cannot add a desktop shell recovery record"
+                );
             }
             let protected_evidence = ["lastTerminalTabTransfer", "lastTerminalTabExit"];
             let has_evidence = protected_evidence
@@ -1595,10 +1619,16 @@ impl RuntimeStore {
         title: &str,
     ) -> Result<WorkspaceTabRecord> {
         let title = title.trim();
-        ensure!(!title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control),
-            "Invalid Tab title");
-        ensure!(!workspace_id.is_empty() && !tab_id.is_empty() && !expected_terminal_session_id.is_empty(),
-            "Invalid Tab identity");
+        ensure!(
+            !title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control),
+            "Invalid Tab title"
+        );
+        ensure!(
+            !workspace_id.is_empty()
+                && !tab_id.is_empty()
+                && !expected_terminal_session_id.is_empty(),
+            "Invalid Tab identity"
+        );
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let row = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson FROM workspaceTabs WHERE id = ?",
@@ -1606,20 +1636,36 @@ impl RuntimeStore {
             .ok_or_else(|| anyhow::anyhow!("Tab no longer exists"))?;
         let stored_revision: String = row.try_get("updatedAt")?;
         let mut tab = tab_from_row(row)?;
-        ensure!(tab.workspace_id == workspace_id
-            && matches!(tab.kind.as_str(), "terminal" | "codex")
-            && tab.payload.get("terminalSessionId").and_then(serde_json::Value::as_str)
-                == Some(expected_terminal_session_id), "Tab identity changed");
-        ensure!(tab.updated_at == expected_updated_at && tab.title == expected_title, "Tab revision or title changed");
-        let payload = tab.payload.as_object_mut()
+        ensure!(
+            tab.workspace_id == workspace_id
+                && matches!(tab.kind.as_str(), "terminal" | "codex")
+                && tab
+                    .payload
+                    .get("terminalSessionId")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(expected_terminal_session_id),
+            "Tab identity changed"
+        );
+        ensure!(
+            tab.updated_at == expected_updated_at && tab.title == expected_title,
+            "Tab revision or title changed"
+        );
+        let payload = tab
+            .payload
+            .as_object_mut()
             .ok_or_else(|| anyhow::anyhow!("Invalid Tab payload"))?;
         payload.insert("agentTitleSource".into(), serde_json::json!("manual"));
-        payload.insert("agentTitleRevision".into(), serde_json::json!(Uuid::new_v4().to_string()));
+        payload.insert(
+            "agentTitleRevision".into(),
+            serde_json::json!(Uuid::new_v4().to_string()),
+        );
         payload.insert("agentTitleStatus".into(), serde_json::json!("idle"));
         payload.insert("manualTitle".into(), serde_json::json!(true));
         tab.title = title.to_owned();
         let persisted_at = format_timestamp(std::cmp::max(
-            Utc::now(), tab.updated_at + chrono::Duration::milliseconds(1)));
+            Utc::now(),
+            tab.updated_at + chrono::Duration::milliseconds(1),
+        ));
         let updated = sqlx::query(
             "UPDATE workspaceTabs SET title = ?, updatedAt = ?, payloadJson = ? WHERE id = ? AND workspaceId = ? AND updatedAt = ?",
         ).bind(&tab.title).bind(&persisted_at).bind(serde_json::to_string(&tab.payload)?)
@@ -1803,16 +1849,23 @@ impl RuntimeStore {
             .bind(workspace_id)
             .fetch_one(&mut *tx)
             .await?;
-            ensure!(already_archived == 1, "Only an active linked workspace can be archived");
+            ensure!(
+                already_archived == 1,
+                "Only an active linked workspace can be archived"
+            );
             tx.commit().await?;
             return Ok(false);
         }
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
         keep_tabs_of_work(&mut tx, LeavingTabs::OfWorkspace(workspace_id)).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
-            .bind(workspace_id).execute(&mut *tx).await?;
+            .bind(workspace_id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM workbenchLayouts WHERE workspaceId = ?")
-            .bind(workspace_id).execute(&mut *tx).await?;
+            .bind(workspace_id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -2502,8 +2555,14 @@ mod tests {
     #[tokio::test]
     async fn initial_terminal_insert_is_atomic_and_preserves_any_existing_tab() {
         let (_dir, store) = store().await;
-        store.upsert_workspace(workspace("ws-1", "project-1")).await.unwrap();
-        store.upsert_workspace(workspace("ws-2", "project-1")).await.unwrap();
+        store
+            .upsert_workspace(workspace("ws-1", "project-1"))
+            .await
+            .unwrap();
+        store
+            .upsert_workspace(workspace("ws-2", "project-1"))
+            .await
+            .unwrap();
         let now = Utc::now();
         let tab = |id: &str, workspace_id: &str| WorkspaceTabRecord {
             id: id.into(),
@@ -2526,9 +2585,18 @@ mod tests {
         editor.kind = "editor".into();
         editor.payload = serde_json::json!({});
         store.upsert_workspace_tab(editor).await.unwrap();
-        assert!(!store.insert_initial_terminal_if_empty(&tab("extra", "ws-2")).await.unwrap());
-        assert_eq!(store.list_workspace_tabs("ws-2").await.unwrap()[0].id, "editor");
-        assert!(!store.insert_initial_terminal_if_empty(&tab("orphan", "missing")).await.unwrap());
+        assert!(!store
+            .insert_initial_terminal_if_empty(&tab("extra", "ws-2"))
+            .await
+            .unwrap());
+        assert_eq!(
+            store.list_workspace_tabs("ws-2").await.unwrap()[0].id,
+            "editor"
+        );
+        assert!(!store
+            .insert_initial_terminal_if_empty(&tab("orphan", "missing"))
+            .await
+            .unwrap());
     }
 
     #[tokio::test]
@@ -2561,7 +2629,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(first.payload["pinned"], true);
-        assert_eq!(store.pinned_terminal_tab_identities().await.unwrap(), vec![("ws-1".to_string(), "tab-1".to_string(), "session-1".to_string())]);
+        assert_eq!(
+            store.pinned_terminal_tab_identities().await.unwrap(),
+            vec![(
+                "ws-1".to_string(),
+                "tab-1".to_string(),
+                "session-1".to_string()
+            )]
+        );
         assert_eq!(
             first.updated_at,
             store
@@ -2626,7 +2701,11 @@ mod tests {
             .await
             .unwrap();
         assert!(unpinned.payload.get("pinned").is_none());
-        assert!(store.pinned_terminal_tab_identities().await.unwrap().is_empty());
+        assert!(store
+            .pinned_terminal_tab_identities()
+            .await
+            .unwrap()
+            .is_empty());
         assert_eq!(unpinned.payload["customHostField"]["status"], "running");
         assert!(store
             .compare_and_set_workspace_tab_pin(

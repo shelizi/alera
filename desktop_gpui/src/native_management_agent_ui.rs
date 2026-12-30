@@ -1,7 +1,6 @@
 //! App-global native ACP management panel. Host owns all processes and grants.
 use super::*;
 use alera_gpui_desktop::management_bot_work::{AssignmentState, BotWork};
-use alera_gpui_desktop::management_room_notices::RoomNotice;
 use alera_gpui_desktop::management_center::{
     self, ManagementAttention, ManagementCache, ManagementCaches, ManagementHistoryRow,
     ManagementMessage, ManagementScope,
@@ -9,9 +8,10 @@ use alera_gpui_desktop::management_center::{
 use alera_gpui_desktop::management_markdown::{
     self, Block as MarkdownBlock, Inline as MarkdownInline,
 };
+use alera_gpui_desktop::management_room_notices::RoomNotice;
 use alera_gpui_desktop::management_runtime_bridge::{host_reason, ManagementRelay};
-use alera_gpui_desktop::visual_tokens::AGENT_WORKING;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr};
+use alera_gpui_desktop::visual_tokens::AGENT_WORKING;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeSet,
@@ -24,15 +24,13 @@ mod busy_motion;
 mod cache_time;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
-use center_tabs::BotChatEvent;
-pub(crate) use center_tabs::CenterBotTabs;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 pub(crate) use center_tabs::capture_window;
+use center_tabs::BotChatEvent;
+pub(crate) use center_tabs::CenterBotTabs;
 pub(crate) use floating::ManagementWindow;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod center_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod dock_pointer_smoke;
 mod chat_activity;
 mod chat_branch;
 mod chat_completion;
@@ -40,28 +38,30 @@ mod chat_content;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_features_smoke;
 mod chat_files;
-mod chat_pictures;
+mod chat_find;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_host_smoke;
 mod chat_list;
+mod chat_pictures;
 mod chat_place;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_place_smoke;
 mod chat_project;
 mod chat_reader;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 pub(super) mod chat_review_smoke;
-#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-pub(super) mod file_links_smoke;
-#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-pub(super) mod chat_waiting_smoke;
-mod chat_find;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod chat_host_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod chat_place_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_states_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod chat_waiting_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_workers_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod dock_pointer_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod file_links_smoke;
 pub(super) use chat_find::{bind_chat_keys, ShowChatFind};
 mod chat_header;
 mod chat_queue;
@@ -71,6 +71,9 @@ mod composer_queue;
 mod composer_tray;
 mod composer_view;
 mod dock_place;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod dock_place_smoke;
+mod effort_slider;
 mod floating;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod floating_smoke;
@@ -81,78 +84,75 @@ mod message_actions;
 mod message_rail;
 mod model_menu;
 mod model_menu_parts;
-mod panel_view;
-mod permission_view;
 mod next_message;
 mod open_place;
+mod panel_view;
+mod permission_view;
 mod prompt_queue;
 mod rooms;
 mod rooms_accept;
 #[cfg(all(test, feature = "kit-interaction-smoke"))]
 mod rooms_accepted_smoke;
 mod rooms_agents;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_agents_smoke;
 mod rooms_approval;
 mod rooms_board;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_bots_smoke;
 mod rooms_changes;
-mod rooms_confirm;
 mod rooms_checks;
+mod rooms_close_question;
+mod rooms_confirm;
 mod rooms_drops;
 mod rooms_entry;
 mod rooms_file_links;
 mod rooms_folded;
+mod rooms_kept;
 mod rooms_kinds;
+mod rooms_lead;
+mod rooms_lead_help;
+mod rooms_lead_model;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_lead_smoke;
+mod rooms_outgoing;
+mod rooms_own_answer;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_own_answer_smoke;
 mod rooms_peek;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_peek_smoke;
 mod rooms_pins;
 mod rooms_projects;
-mod rooms_search;
-mod rooms_kept;
-mod rooms_lead;
-mod rooms_lead_help;
-mod rooms_lead_model;
-mod rooms_worker_model;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod rooms_worker_model_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod rooms_agents_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod rooms_bots_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod rooms_own_answer_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod rooms_lead_smoke;
-mod rooms_outgoing;
-mod rooms_close_question;
-mod rooms_own_answer;
 mod rooms_question_view;
-mod effort_slider;
 mod rooms_reading;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_reading_smoke;
 mod rooms_recipient;
-mod rooms_review;
 mod rooms_relations;
-mod rooms_terminal;
-mod rooms_undo;
-mod rooms_view;
-mod rooms_waiting;
-mod rooms_work;
-mod rooms_working;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod rooms_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod dock_place_smoke;
+mod rooms_review;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_scroll_smoke;
-#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
-mod rooms_steady_smoke;
+mod rooms_search;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_select_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_sent_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_steady_smoke;
+mod rooms_terminal;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_tools_smoke;
+mod rooms_undo;
+mod rooms_view;
+mod rooms_waiting;
+mod rooms_work;
+mod rooms_worker_model;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_worker_model_smoke;
+mod rooms_working;
 mod selectable_text;
 mod session_views;
 mod text_reveal;
@@ -756,9 +756,14 @@ impl NativeManagementPanel {
         self.t(source)
     }
     fn display_title(&self, record: &Value) -> String {
-        let row = self.sessions.iter().find(|row| row["record"]["id"] == record["id"]);
+        let row = self
+            .sessions
+            .iter()
+            .find(|row| row["record"]["id"] == record["id"]);
         let title = field(record, "title");
-        let bot = row.map(|row| &row["bot"]).filter(|bot| bot["name"].is_string());
+        let bot = row
+            .map(|row| &row["bot"])
+            .filter(|bot| bot["name"].is_string());
         let Some(bot) = bot else {
             return if title == "New session" && record["revision"] == 0 {
                 self.t("New session")
@@ -773,7 +778,11 @@ impl NativeManagementPanel {
             return name;
         }
         let own = self.bot_title(&name, &title);
-        if title.starts_with(&name) { own } else { format!("{name} · {own}") }
+        if title.starts_with(&name) {
+            own
+        } else {
+            format!("{name} · {own}")
+        }
     }
     /// Titles the Host gives by itself are shown in the language of the app.
     fn bot_title(&self, bot: &str, title: &str) -> String {
@@ -1085,9 +1094,7 @@ impl NativeManagementPanel {
         if self.mode != Mode::Settings
             || self.probe_polls >= 30
             || !(checking || unanswered)
-            || self
-                .last_probe_poll
-                .is_some_and(|at| at.elapsed() < pause)
+            || self.last_probe_poll.is_some_and(|at| at.elapsed() < pause)
         {
             return false;
         }
@@ -2167,11 +2174,18 @@ impl Workbench {
                     state => (ToastTone::Error, state.label()),
                 };
                 let state = management_tr(locale, state);
-                view.show_toast(tone, format!("{} · {state} · {}", notice.name, notice.title), cx);
+                view.show_toast(
+                    tone,
+                    format!("{} · {state} · {}", notice.name, notice.title),
+                    cx,
+                );
             })
             .detach();
             cx.subscribe(&panel, |view, _, event: &BotChatEvent, cx| {
-                if !matches!(event, BotChatEvent::WorkChanged(_) | BotChatEvent::Closed(_)) {
+                if !matches!(
+                    event,
+                    BotChatEvent::WorkChanged(_) | BotChatEvent::Closed(_)
+                ) {
                     view.bring_main_window_forward(cx);
                 }
                 view.on_bot_chat_event(event, cx);
@@ -2203,7 +2217,10 @@ impl Workbench {
         let total = pending.saturating_add(unread as u64);
         let label = management_tr(self.settings_menu_locale, "Management Agent");
         let tooltip = if total > 0 {
-            tr_message(self.settings_menu_locale, &format!("{label} · {pending} pending · {unread} unread"))
+            tr_message(
+                self.settings_menu_locale,
+                &format!("{label} · {pending} pending · {unread} unread"),
+            )
         } else {
             label.clone()
         };

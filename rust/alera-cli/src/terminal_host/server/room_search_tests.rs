@@ -3,7 +3,7 @@ use super::bot_worker_tracking_tests::{hook, working};
 use super::room_attachments_tests::upload;
 use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, post, room};
 use alera_core::runtime::ManagementMobileAccess;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 fn texts(answer: &Value) -> Vec<String> {
     let messages = answer["messages"].as_array().unwrap().iter();
