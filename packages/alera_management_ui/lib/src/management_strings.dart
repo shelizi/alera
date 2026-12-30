@@ -2843,4 +2843,43 @@ const managementStrings = <String, List<String>>{
         '大纲（默认）会请 Agent 只回报提交编号、重点文件、测试结果与风险，失败、改设计或有风险才写细节。完整会维持现状，不附加格式说明。',
         '概要（既定）ではコミットID、主要ファイル、テスト結果、リスクのみを求め、失敗・設計変更・リスク時のみ詳細を記載します。詳細では追加指示なしで従来の形式を維持します。',
       ],
+  'Work from other computers was turned off while 1 dispatched task is still running. Stop it or keep it running?':
+      [
+        '已關閉「允許其他電腦派工」，但仍有 1 項派出的工作在執行。要停止還是保留？',
+        '已关闭“允许其他电脑派工”，但仍有 1 项派出的工作在执行。要停止还是保留？',
+        '他のコンピューターからの作業受付をオフにしましたが、実行中のタスクが 1 件残っています。停止しますか、それとも継続しますか？',
+      ],
+  'Work from other computers was turned off while {count} dispatched tasks are still running. Stop them or keep them running?':
+      [
+        '已關閉「允許其他電腦派工」，但仍有 {count} 項派出的工作在執行。要停止還是保留？',
+        '已关闭“允许其他电脑派工”，但仍有 {count} 项派出的工作在执行。要停止还是保留？',
+        '他のコンピューターからの作業受付をオフにしましたが、実行中のタスクが {count} 件残っています。停止しますか、それとも継続しますか？',
+      ],
+  '{name} was revoked while 1 dispatched task is still running. Stop it or keep it running?':
+      [
+        '已撤銷「{name}」，但仍有 1 項派出的工作在執行。要停止還是保留？',
+        '已撤销“{name}”，但仍有 1 项派出的工作在执行。要停止还是保留？',
+        '「{name}」を取り消しましたが、実行中のタスクが 1 件残っています。停止しますか、それとも継続しますか？',
+      ],
+  '{name} was revoked while {count} dispatched tasks are still running. Stop them or keep them running?':
+      [
+        '已撤銷「{name}」，但仍有 {count} 項派出的工作在執行。要停止還是保留？',
+        '已撤销“{name}”，但仍有 {count} 项派出的工作在执行。要停止还是保留？',
+        '「{name}」を取り消しましたが、実行中のタスクが {count} 件残っています。停止しますか、それとも継続しますか？',
+      ],
+  'Stops the active tasks dispatched by other computers.': [
+    '停止由其他電腦派出且仍在執行的工作。',
+    '停止由其他电脑派出且仍在执行的任务。',
+    '他のコンピューターから送られた実行中のタスクを停止します。',
+  ],
+  'Stops the active tasks dispatched by this computer.': [
+    '停止由這台電腦派出且仍在執行的工作。',
+    '停止由这台电脑派出且仍在执行的任务。',
+    'このコンピューターから送られた実行中のタスクを停止します。',
+  ],
+  'Access stays off, and these tasks keep running.': [
+    '權限維持關閉，這些工作會繼續執行。',
+    '权限维持关闭，这些任务会继续执行。',
+    'アクセスはオフのままにし、これらのタスクは継続します。',
+  ],
 };

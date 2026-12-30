@@ -96,6 +96,26 @@ void main() {
       ),
       '組長額度已用完，已切換 Agent。\nCodex → Claude Code',
     );
+    expect(
+      managementHostWords(
+        ctx,
+        'Laptop A was revoked while 1 dispatched task is still running. Stop it or keep it running?',
+      ),
+      '已撤銷「Laptop A」，但仍有 1 項派出的工作在執行。要停止還是保留？',
+    );
+    expect(
+      managementHostWords(
+        ctx,
+        'Work from other computers was turned off while 3 dispatched tasks are still running. Stop them or keep them running?',
+      ),
+      '已關閉「允許其他電腦派工」，但仍有 3 項派出的工作在執行。要停止還是保留？',
+    );
+    expect(
+      managementAsksToClose(
+        'Laptop A was revoked while 2 dispatched tasks are still running. Stop them or keep them running?',
+      ),
+      isTrue,
+    );
     expect(managementHostWords(ctx, 'Plain message.'), 'Plain message.');
   });
 }

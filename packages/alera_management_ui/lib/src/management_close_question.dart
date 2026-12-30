@@ -74,10 +74,39 @@ String? _modelChangeNotice(BuildContext context, String text) {
   );
 }
 
-bool managementAsksToClose(String text) => _closing.hasMatch(text);
+/// Posted by the Host when peer access is revoked or closed with active tasks.
+final _peerStop = RegExp(
+  r'^(?:(Work from other computers was turned off)|(.+?) was revoked) '
+  r'while (1|(\d+)) dispatched tasks? (?:is|are) still running\. '
+  r'Stop (?:it|them) or keep (?:it|them) running\?$',
+);
+
+bool managementAsksToClose(String text) =>
+    _closing.hasMatch(text) || _peerStop.hasMatch(text);
 
 /// The question in the language of the app. Anything else stays as it is.
 String managementCloseQuestion(BuildContext context, String text) {
+  final peer = _peerStop.firstMatch(text);
+  if (peer != null) {
+    final turnedOff = peer[1] != null;
+    final single = peer[3] == '1';
+    if (turnedOff) {
+      return managementText(
+        context,
+        single
+            ? 'Work from other computers was turned off while 1 dispatched task is still running. Stop it or keep it running?'
+            : 'Work from other computers was turned off while {count} dispatched tasks are still running. Stop them or keep them running?',
+        {'count': peer[4]},
+      );
+    }
+    return managementText(
+      context,
+      single
+          ? '{name} was revoked while 1 dispatched task is still running. Stop it or keep it running?'
+          : '{name} was revoked while {count} dispatched tasks are still running. Stop them or keep them running?',
+      {'name': peer[2], 'count': peer[4]},
+    );
+  }
   final asked = _closing.firstMatch(text);
   if (asked == null) return text;
   final title = asked[2];

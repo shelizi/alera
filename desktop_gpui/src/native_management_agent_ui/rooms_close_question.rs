@@ -14,8 +14,17 @@ static CLOSING: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid pattern")
 });
 
+static PEER_STOP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^(?:(Work from other computers was turned off)|(.+?) was revoked) ",
+        r"while (1|(\d+)) dispatched tasks? (?:is|are) still running\. ",
+        r"Stop (?:it|them) or keep (?:it|them) running\?$",
+    ))
+    .expect("valid pattern")
+});
+
 pub(super) fn asks_to_close(text: &str) -> bool {
-    CLOSING.is_match(text)
+    CLOSING.is_match(text) || PEER_STOP.is_match(text)
 }
 
 /// Posted by the Host for a lead whose turn ended without words.
@@ -87,6 +96,38 @@ fn model_change_notice(locale: UiLocale, text: &str) -> Option<String> {
 
 /// Anything else stays as it is.
 pub(super) fn close_question(locale: UiLocale, text: &str) -> String {
+    if let Some(peer) = PEER_STOP.captures(text) {
+        let single = peer.get(3).is_some_and(|count| count.as_str() == "1");
+        let count = peer.get(4).map_or("1", |count| count.as_str());
+        if peer.get(1).is_some() {
+            return if single {
+                management_tr(
+                    locale,
+                    "Work from other computers was turned off while 1 dispatched task is still running. Stop it or keep it running?",
+                )
+            } else {
+                management_template(
+                    locale,
+                    "Work from other computers was turned off while {count} dispatched tasks are still running. Stop them or keep them running?",
+                    &[("count", count)],
+                )
+            };
+        }
+        let name = peer.get(2).map_or("", |name| name.as_str());
+        return if single {
+            management_template(
+                locale,
+                "{name} was revoked while 1 dispatched task is still running. Stop it or keep it running?",
+                &[("name", name)],
+            )
+        } else {
+            management_template(
+                locale,
+                "{name} was revoked while {count} dispatched tasks are still running. Stop them or keep them running?",
+                &[("name", name), ("count", count)],
+            )
+        };
+    }
     let Some(asked) = CLOSING.captures(text) else {
         return text.to_owned();
     };
@@ -149,5 +190,14 @@ mod tests {
             said("The lead switched because its quota ran out.\nCodex → Claude Code"),
             "組長額度已用完，已切換 Agent。\nCodex → Claude Code"
         );
+        assert_eq!(
+            said("Laptop A was revoked while 1 dispatched task is still running. Stop it or keep it running?"),
+            "已撤銷「Laptop A」，但仍有 1 項派出的工作在執行。要停止還是保留？"
+        );
+        assert_eq!(
+            said("Work from other computers was turned off while 3 dispatched tasks are still running. Stop them or keep them running?"),
+            "已關閉「允許其他電腦派工」，但仍有 3 項派出的工作在執行。要停止還是保留？"
+        );
+        assert!(asks_to_close("Laptop A was revoked while 2 dispatched tasks are still running. Stop them or keep them running?"));
     }
 }

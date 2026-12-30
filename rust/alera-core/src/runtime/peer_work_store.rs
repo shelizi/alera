@@ -133,9 +133,10 @@ impl RuntimeStore {
             .fetch_one(self.pool()).await?)
     }
     /// Active tasks dispatched by one source runtime, or all sources when None.
+    /// Pass `account: None` when closing access while signed out.
     pub async fn active_peer_work(
         &self,
-        account: &str,
+        account: Option<&str>,
         runtime_id: Option<&str>,
     ) -> Result<Vec<ActivePeerWork>> {
         let rows: Vec<(String, String, String, String, String, String, String)> = sqlx::query_as(
@@ -155,7 +156,9 @@ impl RuntimeStore {
             else {
                 continue;
             };
-            if saved_account != account || runtime_id.is_some_and(|id| saved_runtime != id) {
+            if account.is_some_and(|expected| saved_account != expected)
+                || runtime_id.is_some_and(|id| saved_runtime != id)
+            {
                 continue;
             }
             let state: BotAssignmentState = serde_json::from_value(json!(raw_state))?;
