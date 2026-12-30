@@ -346,6 +346,20 @@ async fn pi_validates_against_offered_models_and_sends_model_then_thinking() {
         .actor
         .finish_model_switch_write(&item.id, None)
         .await;
+    let tab = fixture
+        .actor
+        .runtime_store
+        .find_workspace_tab(item.tab_id.as_deref().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        super::agent_title_state::AgentTitleState::read(&tab)
+            .unwrap()
+            .known_model
+            .as_deref(),
+        Some("openai/gpt-5")
+    );
     let texts = room_texts(&fixture).await;
     assert!(
         texts

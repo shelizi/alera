@@ -62,6 +62,18 @@ pub(super) fn refusal(error: &anyhow::Error) -> String {
 }
 
 impl ServerActor {
+    async fn cache_dispatched_model(&self, outcome: &Outcome, model: Option<&str>) {
+        let (Outcome::Applied(receipt), Some(model)) = (outcome, model) else {
+            return;
+        };
+        let Some(tab_id) = receipt["tabId"].as_str() else {
+            return;
+        };
+        if let Err(error) = self.remember_agent_model(tab_id, model).await {
+            tracing::warn!("the dispatched model was not cached: {error}");
+        }
+    }
+
     pub(super) async fn bot_of_chat(&self, chat: Option<&str>) -> HostResult<Option<String>> {
         let Some(chat) = chat else { return Ok(None) };
         Ok(self
@@ -184,6 +196,8 @@ impl ServerActor {
             return match self.launch_agent_profile(Some(client_id), &request).await {
                 Ok(result) => {
                     let outcome = self.started_worker(&workspace.workspace_id, &result);
+                    self.cache_dispatched_model(&outcome, target.choice.model.as_deref())
+                        .await;
                     if let Some(title) = &title {
                         self.name_started(&outcome, title, TitleOrigin::Given).await;
                     }
@@ -287,6 +301,15 @@ impl ServerActor {
                 }
             }
         };
+        self.cache_dispatched_model(&outcome, target.choice.model.as_deref())
+            .await;
+        if let Outcome::Applied(receipt) = &outcome {
+            if let Some(tab_id) = receipt["tabId"].as_str() {
+                if let Err(error) = self.mark_agent_opened_by_lead_bot(bot, tab_id).await {
+                    tracing::warn!("the group-lead start was not marked: {error}");
+                }
+            }
+        }
         if request["peerDispatch"] == true {
             if let Outcome::Applied(receipt) = &mut outcome {
                 receipt["initialPromptSent"] = json!(false);

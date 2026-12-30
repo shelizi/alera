@@ -247,16 +247,44 @@ impl ServerActor {
         if !self.move_recall(message, Queued, Sending).await? {
             return Ok(());
         }
-        let text = format!(
+        let mut text = format!(
             "{} What you say is posted in the group chat.",
             recall_text(message)
         );
+        let agent_changes = match (
+            message
+                .target
+                .as_ref()
+                .filter(|target| target.kind == RoomTargetKind::Bot),
+            message.chat_id.as_deref(),
+        ) {
+            (Some(target), Some(chat)) => {
+                match self.prepare_lead_agent_changes(&target.id, chat).await {
+                    Ok(prepared) => prepared,
+                    Err(error) => {
+                        tracing::warn!("Agent changes were not added to the recalled message: {error}");
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
+        if let Some(prepared) = &agent_changes {
+            super::agent_changes_note::append(&mut text, prepared);
+        }
         let sent =
             self.management_agent
                 .tell_from_room(generation, text, Vec::new(), false, &message.id);
         // A refused one was never sent, so the next look tries again.
         let next = if sent.is_ok() { Delivered } else { Queued };
         self.move_recall(message, Sending, next).await?;
+        if sent.is_ok() {
+            if let Some(prepared) = agent_changes {
+                if let Err(error) = self.commit_lead_agent_changes(prepared).await {
+                    tracing::warn!("Agent changes were sent but their snapshot was not saved: {error}");
+                }
+            }
+        }
         // What was said before in a running turn is read again until it ends,
         // and must not count as the answer a second time.
         if sent.is_ok() && !joins {

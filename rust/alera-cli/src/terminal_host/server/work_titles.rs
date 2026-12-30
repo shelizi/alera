@@ -48,6 +48,45 @@ fn log(error: impl std::fmt::Display) {
 }
 
 impl ServerActor {
+    pub(super) async fn remember_agent_model(&self, tab_id: &str, model: &str) -> HostResult<()> {
+        if model.trim().is_empty() {
+            return Ok(());
+        }
+        let handler = WorkspaceTabStoreHandler::new(&self.runtime_store);
+        let Some(mut tab) = handler.find(tab_id).await? else {
+            return Ok(());
+        };
+        let mut state = AgentTitleState::read(&tab).unwrap_or_else(|| AgentTitleState::new(false));
+        state.known_model = Some(model.to_owned());
+        state.write(&mut tab);
+        handler.upsert(tab).await?;
+        Ok(())
+    }
+
+    pub(super) async fn mark_agent_opened_by_lead(&self, tab_id: &str) -> HostResult<()> {
+        let handler = WorkspaceTabStoreHandler::new(&self.runtime_store);
+        let Some(mut tab) = handler.find(tab_id).await? else {
+            return Ok(());
+        };
+        let mut state = AgentTitleState::read(&tab).unwrap_or_else(|| AgentTitleState::new(false));
+        state.opened_by_lead = true;
+        state.write(&mut tab);
+        handler.upsert(tab).await?;
+        Ok(())
+    }
+
+    pub(super) async fn mark_agent_opened_by_lead_bot(
+        &self,
+        bot_id: &str,
+        tab_id: &str,
+    ) -> HostResult<()> {
+        let state = self.runtime_store.room_state().await.map_err(stored)?;
+        if state.lead_bot_id.as_deref() == Some(bot_id) {
+            self.mark_agent_opened_by_lead(tab_id).await?;
+        }
+        Ok(())
+    }
+
     /// Call when a message with other work was handed to an Agent, before the
     /// Agent can have read it.
     pub(super) async fn await_title(

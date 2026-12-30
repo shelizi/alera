@@ -662,7 +662,7 @@ impl ServerActor {
         if continuing {
             outline.push_str("\nThe previous Agent exhausted its quota on this message. Continue only unfinished work. Check the handoff, existing assignments and actual effects first. Never repeat a completed action or retry an uncertain operation.\n");
         }
-        let text = if command {
+        let mut text = if command {
             message.text.clone()
         } else {
             let others = self.others_asked(&message.id).await?;
@@ -674,6 +674,21 @@ impl ServerActor {
             };
             compose(working, place, &thread, &outline)
         };
+        // A slash command must remain the exact payload understood by the Agent.
+        let agent_changes = if command {
+            None
+        } else {
+            match self.prepare_lead_agent_changes(reader, chat).await {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    tracing::warn!("Agent changes were not added to the group-chat message: {error}");
+                    None
+                }
+            }
+        };
+        if let Some(prepared) = &agent_changes {
+            super::agent_changes_note::append(&mut text, prepared);
+        }
         if !store.send_room_message_to(&message.id, chat).await? {
             return Ok(());
         }
@@ -701,6 +716,13 @@ impl ServerActor {
             store
                 .mark_question_ends_told(&asked.told, Utc::now())
                 .await?;
+        }
+        if sent.is_ok() {
+            if let Some(prepared) = agent_changes {
+                if let Err(error) = self.commit_lead_agent_changes(prepared).await {
+                    tracing::warn!("Agent changes were sent but their snapshot was not saved: {error}");
+                }
+            }
         }
         self.notice_room(message.project_id.as_deref());
         Ok(())

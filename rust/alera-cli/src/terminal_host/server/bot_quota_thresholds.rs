@@ -407,7 +407,18 @@ impl ServerActor {
                     } else if now - *opening.1.get_or_insert(now) >= SETTLE_FOR {
                         let ids: Vec<_> = alerts.iter().map(|a| a.id.clone()).collect();
                         let bodies: Vec<&str> = alerts.iter().map(|a| a.body.as_str()).collect();
-                        let text = format!("{HEAD}\n{}\n{TAIL}", bodies.join("\n\n"));
+                        let mut text = format!("{HEAD}\n{}\n{TAIL}", bodies.join("\n\n"));
+                        let agent_changes =
+                            match self.prepare_lead_agent_changes(&bot.id, &target).await {
+                                Ok(prepared) => prepared,
+                                Err(error) => {
+                                    tracing::warn!("Agent changes were not added to the quota alert: {error}");
+                                    None
+                                }
+                            };
+                        if let Some(prepared) = &agent_changes {
+                            super::agent_changes_note::append(&mut text, prepared);
+                        }
                         self.runtime_store
                             .claim_quota_threshold_alerts(&ids, now)
                             .await?;
@@ -421,6 +432,13 @@ impl ServerActor {
                             .finish_quota_threshold_alerts(&ids, sent.is_ok())
                             .await?;
                         if sent.is_ok() {
+                            if let Some(prepared) = agent_changes {
+                                if let Err(error) = self.commit_lead_agent_changes(prepared).await {
+                                    tracing::warn!(
+                                    "Agent changes were sent but their snapshot was not saved: {error}"
+                                );
+                                }
+                            }
                             self.notice_management_session(&target).await;
                             self.broadcast_authenticated_local(event(
                                 "botWorkChanged",

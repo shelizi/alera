@@ -50,6 +50,7 @@ mod agent_activity_requests_tests;
 mod agent_cache_reading;
 #[cfg(test)]
 mod agent_cache_reading_tests;
+mod agent_changes_note;
 mod agent_context_agy;
 mod agent_context_checkpoint;
 mod agent_context_copilot;

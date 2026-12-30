@@ -96,12 +96,28 @@ impl ServerActor {
         {
             return Ok(false);
         }
-        let sent =
-            self.management_agent
-                .prompt_with(generation, for_the_lead(), Vec::new(), Some("wake"));
+        let mut text = for_the_lead();
+        let agent_changes = match self.prepare_lead_agent_changes(bot, chat).await {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                tracing::warn!("Agent changes were not added to the automatic check: {error}");
+                None
+            }
+        };
+        if let Some(prepared) = &agent_changes {
+            super::agent_changes_note::append(&mut text, prepared);
+        }
+        let sent = self
+            .management_agent
+            .prompt_with(generation, text, Vec::new(), Some("wake"));
         if sent.is_err() {
             self.rooms.warm.fail(chat, now);
             return Ok(false);
+        }
+        if let Some(prepared) = agent_changes {
+            if let Err(error) = self.commit_lead_agent_changes(prepared).await {
+                tracing::warn!("Agent changes were sent but their snapshot was not saved: {error}");
+            }
         }
         store.count_keep_warm_check(chat, today(now)).await?;
         self.notice_management_session(chat).await;

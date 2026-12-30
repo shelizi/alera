@@ -127,12 +127,28 @@ impl PendingModelSwitches {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static TRANSCRIPT_MODEL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn reset_transcript_model_read_count() {
+    TRANSCRIPT_MODEL_READS.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+pub(super) fn transcript_model_read_count() -> usize {
+    TRANSCRIPT_MODEL_READS.with(std::cell::Cell::get)
+}
 pub(super) async fn read_terminal_transcript_model(
     store: &RuntimeStore,
     agent_type: &str,
     workspace_id: &str,
     native_id: &str,
 ) -> (Option<String>, Option<String>) {
+    #[cfg(test)]
+    TRANSCRIPT_MODEL_READS.with(|count| count.set(count.get().saturating_add(1)));
     if agent_type == "copilot" {
         return (agent_context_copilot::read_model(native_id).await, None);
     }
@@ -919,6 +935,23 @@ impl ServerActor {
         label: &str,
         status: &'static str,
     ) {
+        if let Some(model) = entry.requested_model.as_deref() {
+            match self
+                .runtime_store
+                .bot_assignment(&entry.assignment_id)
+                .await
+            {
+                Ok(Some(item)) => {
+                    if let Some(tab_id) = item.tab_id.as_deref() {
+                        if let Err(error) = self.remember_agent_model(tab_id, model).await {
+                            tracing::warn!("the switched model was not cached: {error}");
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => tracing::warn!("the switched model was not cached: {error}"),
+            }
+        }
         self.rooms.model_switches.last_outcomes.insert(
             entry.assignment_id.clone(),
             LastSwitchOutcome {
