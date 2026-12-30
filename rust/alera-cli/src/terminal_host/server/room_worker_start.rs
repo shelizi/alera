@@ -298,6 +298,26 @@ impl ServerActor {
         if item.is_of_a_bot() {
             return Err(HostError::state("Only an Agent in a Terminal can be interrupted. The Bot gets the message by itself."));
         }
+        // Nobody knows of a turn, so there is nothing to interrupt. The usual
+        // way checks the Terminal itself and says what it still waits for.
+        let reported = item
+            .session_id
+            .as_deref()
+            .is_some_and(|session| self.agent_presence.get(session).is_some());
+        if !answers && !reported {
+            self.tell_room_worker(&message, &item.id)
+                .await
+                .map_err(stored)?;
+            let message = store
+                .room_message(id)
+                .await
+                .map_err(stored)?
+                .ok_or_else(|| HostError::state("Message not found."))?;
+            return match (message.delivery, &message.problem) {
+                (Some(Queued), Some(problem)) => Err(HostError::state(problem.clone())),
+                _ => Ok(message),
+            };
+        }
         let session = self.room_worker_input(&item).await?;
         // The key that interrupts could also answer what it shows.
         if !answers && self.agent_presence.asks_the_user(&session) {

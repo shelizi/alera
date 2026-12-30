@@ -5268,5 +5268,15 @@
     "這項 Bot 設定必須由具備聊天室控制權的使用者確認。",
     "这项 Bot 设置必须由具备聊天室控制权的用户确认。",
     "この Bot 設定は、ルームを操作できるユーザーの確認が必要です。"
+  ],
+  "The message is no longer in that state.": [
+    "這則訊息的狀態已經改變。",
+    "这条消息的状态已经改变。",
+    "このメッセージの状態は変わっています。"
+  ],
+  "The worker shows a question or an approval in its Terminal.": [
+    "Worker 正在終端機顯示問題或核准要求。",
+    "Worker 正在终端显示问题或批准请求。",
+    "Worker がターミナルで質問または承認を表示しています。"
   ]
 }

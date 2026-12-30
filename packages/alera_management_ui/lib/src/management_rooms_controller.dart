@@ -119,6 +119,7 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<void>? _reading;
   bool _messagesAgain = false;
   String? _error;
+  ({String message, String error})? _notSentNow;
   static const _notLoaded = 'The group chat could not be loaded. Try again.';
   String? _leadGoesTo;
   final _sent = <String>[];
@@ -724,6 +725,7 @@ class ManagementRoomsController extends ChangeNotifier {
           _reachable = {...?_state?.people.reachable, ...page.reachable};
           _chats = page.chats;
           if (_error == _notLoaded) _error = null;
+          _forgetSentNow();
           _loaded = true;
         } catch (_) {
           if (epoch == _epoch) {
@@ -1247,10 +1249,33 @@ class ManagementRoomsController extends ChangeNotifier {
     () => client.cancelRoomMessage(message.id),
     'The message is already on its way.',
   );
-  Future<bool> sendNow(ManagementRoomMessage message) => _act(
-    () => client.sendRoomMessageNow(message.id),
-    'The worker could not be interrupted. Its state may have changed.',
-  );
+  Future<bool> sendNow(ManagementRoomMessage message) async {
+    final sent = await _act(
+      () => client.sendRoomMessageNow(message.id),
+      'The worker could not be interrupted. Its state may have changed.',
+      reasons: true,
+    );
+    final error = _error;
+    _notSentNow = sent || error == null
+        ? null
+        : (message: message.id, error: error);
+    _forgetSentNow();
+    _notify();
+    return sent;
+  }
+
+  /// Why a message still waits is of no interest once it left the queue.
+  void _forgetSentNow() {
+    final failed = _notSentNow;
+    if (failed == null ||
+        (_byId[failed.message]?.isAny({ManagementRoomDelivery.queued}) ??
+            false)) {
+      return;
+    }
+    _notSentNow = null;
+    if (_error == failed.error) _error = null;
+  }
+
   Future<bool> answer(
     ManagementRoomMessage message,
     List<List<int>> choices, [

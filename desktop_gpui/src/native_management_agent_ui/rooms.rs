@@ -2,7 +2,7 @@
 use super::{
     center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::{show_row, RoomRelations, RoomSeek}, chat_list::{adjacent, at_end, keep_place}, chat_reader::ChatReader, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
-    rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
+    rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, rooms_view::NOT_INTERRUPTED, *,
 };
 use alera_gpui_desktop::{management_citations::cite, message_file_links::link_files};
 use alera_gpui_desktop::management_room_accepted::AcceptedOnCards;
@@ -82,6 +82,8 @@ pub(super) struct NativeRooms {
     pub error: Option<&'static str>,
     /// Why the Host refused what led to the first text, when it said so.
     pub reason: Option<(&'static str, String)>,
+    /// The message that could not be sent at once, which `error` tells.
+    not_sent_now: Option<String>,
     pub busy: bool,
     /// Workers whose result is being accepted, and why it was not.
     pub(super) accepting: std::collections::HashSet<String>,
@@ -196,6 +198,7 @@ impl Default for NativeRooms {
             lead_agents: None,
             error: None,
             reason: None,
+            not_sent_now: None,
             busy: false,
             rows: new_rows(&reader, &stays),
             reader,
@@ -732,6 +735,17 @@ impl NativeManagementPanel {
                 if self.rooms.error == Some(NOT_LOADED) {
                     self.rooms.error = None;
                 }
+                let waits = |id: &String| {
+                    let mut messages = next.messages.iter();
+                    messages.any(|message| message.id == *id && message.is_any(&["queued"]))
+                };
+                if self.rooms.not_sent_now.as_ref().is_some_and(|id| !waits(id)) {
+                    self.rooms.not_sent_now = None;
+                    if self.rooms.error == Some(NOT_INTERRUPTED) {
+                        self.rooms.error = None;
+                        changed = true;
+                    }
+                }
                 self.open_asked_terminal(&next, cx);
                 self.show_page(next);
                 self.rooms.reading.stale = !self.room_window_visible();
@@ -931,6 +945,9 @@ impl NativeManagementPanel {
         }
         self.rooms.busy = true;
         self.rooms.error = None;
+        let sent_now = (method == "sendRoomMessageNow")
+            .then(|| payload["messageId"].as_str().map(str::to_owned))
+            .flatten();
         let relay = self.relay.clone();
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let relay = chat_waiting_smoke::HostOfTest::of(relay, method, &payload);
@@ -944,8 +961,14 @@ impl NativeManagementPanel {
                 panel.rooms.busy = false;
                 panel.rooms.error = done.is_none().then_some(failure);
                 panel.rooms.reason = reason
-                    .filter(|_| matches!(method, "answerRoomQuestion" | "dismissRoomQuestion"))
+                    .filter(|_| {
+                        matches!(
+                            method,
+                            "answerRoomQuestion" | "dismissRoomQuestion" | "sendRoomMessageNow"
+                        )
+                    })
                     .map(|reason| (failure, reason));
+                panel.rooms.not_sent_now = sent_now.filter(|_| done.is_none());
                 panel.rooms.epoch = panel.rooms.epoch.wrapping_add(1);
                 panel.rooms.source.version = None;
                 panel.rooms.looked = None;

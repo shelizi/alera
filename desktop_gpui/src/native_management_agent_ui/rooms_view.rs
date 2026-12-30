@@ -22,7 +22,7 @@ const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to
 /// Below this a heading has no room for a second label.
 const NARROW: f32 = 520.;
 pub(super) const ON_ITS_WAY: &str = "The message is already on its way.";
-const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
+pub(super) const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
 
 /// The color of links in what an Agent writes.
 pub(super) const LINK: u32 = 0x8bb5ed;
