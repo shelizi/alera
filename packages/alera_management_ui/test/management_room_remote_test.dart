@@ -34,19 +34,31 @@ class _Hosts {
     answers['remoteProjects'] = (request) {
       asked.add(request);
       return {
-        'hosts': [studio],
+        'hosts': hostsListed ?? [studio],
       };
     };
     answers['startRemoteRoomWorker'] = (request) {
       sent.add(request);
       if (refusal case final reason?) throw StateError(reason);
-      rooms.say(
-        request['text'] as String,
-        id: request['messageId'] as String,
-        project: _website,
-        more: {'author': 'user', 'authorName': 'You', 'delivery': 'sending'},
-      );
-      return {'message': rooms.messages.last};
+      final id = request['messageId'] as String;
+      final known = rooms.messages.any((message) => message['id'] == id);
+      // The Host begins a message once. A lost answer is the same message.
+      if (!known) {
+        begun.add(id);
+        rooms.say(
+          request['text'] as String,
+          id: id,
+          project: _website,
+          more: {'author': 'user', 'authorName': 'You', 'delivery': 'sending'},
+        );
+      }
+      if (loseAnswer) {
+        loseAnswer = false;
+        throw StateError('The answer did not come back.');
+      }
+      return {
+        'message': rooms.messages.lastWhere((message) => message['id'] == id),
+      };
     };
     answers['stopAssignment'] = (request) {
       stopped.add(request);
@@ -65,8 +77,15 @@ class _Hosts {
   final rooms = Rooms();
   final asked = <ManagementJson>[];
   final sent = <ManagementJson>[];
+  final begun = <String>[];
   final stopped = <ManagementJson>[];
   String? refusal;
+
+  /// Set when the Host stored the message and the answer never arrived.
+  bool loseAnswer = false;
+
+  /// Replaces the computer list. Null keeps [studio].
+  List<ManagementJson>? hostsListed;
   List<ManagementJson> work = [];
   late final ManagementAgentClient client;
   late final controller = ManagementRoomsController(
@@ -163,6 +182,55 @@ final _send = find.byKey(const Key('management-room-send'));
 Future<void> _enterKey(WidgetTester tester) async {
   await tester.sendKeyEvent(LogicalKeyboardKey.enter);
   await settle(tester);
+}
+
+ManagementJson _readyStudio() => {
+  'runtimeId': 'studio-id',
+  'name': 'Studio',
+  'state': 'ready',
+  'problem': null,
+  'projects': [
+    {
+      'id': 'website',
+      'name': 'Website',
+      'worktrees': [
+        {'id': 'tree', 'name': 'main'},
+      ],
+    },
+  ],
+  'profiles': [
+    {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+  ],
+};
+
+/// One Agent, so choosing the project is enough to send.
+Future<_Hosts> _chooseWebsite(WidgetTester tester) async {
+  final hosts = _Hosts()..studio = _readyStudio();
+  await hosts.show(tester);
+  await tester.enterText(input, 'Fix the header #website');
+  await settle(tester);
+  await _enterKey(tester);
+  expect(find.text('# Studio / Website'), findsOneWidget);
+  expect(find.text('New: Claude'), findsOneWidget);
+  expect(hosts.sent, isEmpty);
+  return hosts;
+}
+
+/// The view asks again while a computer is chosen.
+Future<void> _refreshChoice(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 10));
+  await settle(tester);
+}
+
+Future<void> _doesNotSend(WidgetTester tester, _Hosts hosts) async {
+  await _enterKey(tester);
+  await tester.tap(_send, warnIfMissed: false);
+  await settle(tester);
+  expect(hosts.sent, isEmpty);
+  expect(
+    tester.widget<TextField>(input).controller!.text.trim(),
+    'Fix the header',
+  );
 }
 
 void main() {
@@ -441,6 +509,97 @@ void main() {
     );
     await hosts.show(tester);
     expect(find.text('From Laptop'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a choice is kept when the list changes and is not sent', (
+    tester,
+  ) async {
+    final hosts = await _chooseWebsite(tester);
+
+    hosts.studio = {
+      ..._readyStudio(),
+      'projects': <Object?>[],
+    };
+    await _refreshChoice(tester);
+    expect(
+      find.text('The other computer does not offer this project any more.'),
+      findsOneWidget,
+    );
+    await _doesNotSend(tester, hosts);
+
+    hosts
+      ..studio = _readyStudio()
+      ..hostsListed = const <ManagementJson>[];
+    await _refreshChoice(tester);
+    expect(
+      find.text('This computer is not connected to the other one any more.'),
+      findsOneWidget,
+    );
+    await _doesNotSend(tester, hosts);
+
+    hosts
+      ..hostsListed = null
+      ..studio = {
+        ..._readyStudio(),
+        'state': 'offline',
+        'problem': 'The other computer is not connected.',
+      };
+    await _refreshChoice(tester);
+    expect(
+      find.text('The other computer is not connected.'),
+      findsOneWidget,
+    );
+    await _doesNotSend(tester, hosts);
+
+    hosts.studio = {
+      ..._readyStudio(),
+      'projects': [
+        {
+          'id': 'website',
+          'name': 'Website',
+          'worktrees': <Object?>[],
+        },
+      ],
+    };
+    await _refreshChoice(tester);
+    expect(_problem, findsNothing);
+    expect(find.text('Choose a Worktree'), findsOneWidget);
+    expect(find.text('main'), findsNothing);
+    await _doesNotSend(tester, hosts);
+    await close(tester);
+  });
+
+  testWidgets('an answer that does not come back is the same message', (
+    tester,
+  ) async {
+    final hosts = _Hosts()
+      ..loseAnswer = true
+      ..studio = _readyStudio();
+    await hosts.show(tester);
+    await tester.enterText(input, 'Fix the header #website');
+    await settle(tester);
+    await _enterKey(tester);
+    await tester.tap(_send);
+    await settle(tester);
+    expect(find.text('The answer did not come back.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(hosts.begun, hasLength(1));
+    expect(hosts.sent, hasLength(1));
+
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    expect(hosts.sent, hasLength(2));
+    expect(hosts.sent.first['messageId'], hosts.sent.last['messageId']);
+    expect(hosts.begun, <String>[hosts.sent.first['messageId'] as String]);
+    expect(
+      [
+        for (final message in hosts.controller.messages)
+          if (message.text == 'Fix the header') message.id,
+      ],
+      hosts.begun,
+    );
+    expect(find.text('Retry'), findsNothing);
     await close(tester);
   });
 }

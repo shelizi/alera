@@ -4,6 +4,7 @@ use alera_core::runtime::{LocalAleraAccount, NewRemoteRoomWork, RuntimeStore};
 use chrono::{Duration, Utc};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::time::Duration as Elapsed;
 
 const PROJECT: &str = "peer:1a2b-studio:p1";
 
@@ -80,6 +81,59 @@ async fn call(actor: &mut ServerActor, method: &str, payload: Value) -> Result<V
 
 fn event(seq: i64, state: &str) -> Value {
     json!({"seq":seq,"state":state,"report":null,"truncated":false,"at":"2026-12-30T10:00:00Z"})
+}
+
+fn host(list: &Value, id: &str) -> Value {
+    list["hosts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["runtimeId"] == id)
+        .unwrap()
+        .clone()
+}
+
+fn profile() -> Value {
+    json!({"id":"codex","name":"Codex","agentType":"codex"})
+}
+
+fn tree() -> Value {
+    json!({"id":"w1","name":"main"})
+}
+
+fn catalog(projects: Value, profiles: Value) -> Value {
+    json!({"projects":projects,"profiles":profiles,"maxConcurrent":2,"dailyLimit":20})
+}
+
+fn full_catalog() -> Value {
+    let project = json!({"id":"p1","name":"website","worktrees":[tree()]});
+    catalog(json!([project]), json!([profile()]))
+}
+
+fn request(id: &str) -> Value {
+    json!({"messageId":id,"runtimeId":"1a2b-studio","projectId":"p1",
+        "workspaceId":"w1","profileId":"codex","text":"Fix the page"})
+}
+
+async fn offer(store: &RuntimeStore, catalog: &Value) {
+    store
+        .save_peer_catalog("account", "1a2b-studio", "key", Some(catalog))
+        .await
+        .unwrap();
+}
+
+async fn refused(actor: &mut ServerActor, problem: &str) {
+    let id = command();
+    let refused = call(actor, "startRemoteRoomWorker", request(&id)).await;
+    let refused = refused.unwrap_err();
+    assert!(refused.contains(problem), "{refused}");
+    let store = actor.runtime_store.clone();
+    assert!(store.room_message(&id).await.unwrap().is_none());
+}
+
+async fn messages(actor: &mut ServerActor) -> usize {
+    let page = call(actor, "roomMessages", json!({"projectId": PROJECT})).await;
+    page.unwrap()["messages"].as_array().unwrap().len()
 }
 
 #[tokio::test]
@@ -230,4 +284,101 @@ async fn work_there_takes_no_decision_and_no_message_from_here() {
     assert!(post.unwrap_err().contains("takes no further messages yet"));
     let retry = call(&mut actor, "retryRoomMessage", json!({"messageId":id})).await;
     assert!(retry.unwrap_err().contains("no longer in that state"));
+}
+
+/// A known answer is asked for again only after 30 seconds, and only when the
+/// caller asks to refresh. Reading it does not. While an answer is still
+/// awaited, asking again and not asking both say "looking", so that longer
+/// wait is not separated here.
+#[tokio::test]
+async fn a_computer_is_asked_again_only_after_the_fresh_interval() {
+    let (_dir, mut actor) = actor(true).await;
+    tokio::time::pause();
+    actor.remote_host_seen("account".into(), "1a2b-studio".into(), "allowed".into());
+    let studio = |list: &Value| host(list, "1a2b-studio");
+
+    let known = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
+    assert_eq!(studio(&known)["state"], "ready");
+
+    tokio::time::advance(Elapsed::from_secs(29)).await;
+    let asked = call(&mut actor, "remoteProjects", json!({"refresh": true})).await;
+    let asked = asked.unwrap();
+    assert_eq!(studio(&asked)["state"], "ready");
+    assert_eq!(studio(&asked)["projects"][0]["name"], "website");
+
+    tokio::time::advance(Elapsed::from_secs(2)).await;
+    let asked = call(&mut actor, "remoteProjects", json!({"refresh": true})).await;
+    let asked = asked.unwrap();
+    assert_eq!(studio(&asked)["state"], "looking");
+    assert_eq!(studio(&asked)["projects"][0]["name"], "website");
+
+    actor.remote_host_seen("account".into(), "1a2b-studio".into(), "allowed".into());
+    tokio::time::advance(Elapsed::from_secs(31)).await;
+    let known = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
+    assert_eq!(studio(&known)["state"], "ready");
+}
+
+#[tokio::test]
+async fn a_list_that_changes_refuses_what_was_already_chosen() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let project = json!({"id":"p1","name":"website","worktrees":[]});
+    offer(&store, &catalog(json!([]), json!([profile()]))).await;
+    refused(&mut actor, "does not offer this project").await;
+    offer(&store, &catalog(json!([project]), json!([profile()]))).await;
+    refused(&mut actor, "does not offer this worktree").await;
+    let website = json!({"id":"p1","name":"website","worktrees":[tree()]});
+    offer(&store, &catalog(json!([website]), json!([]))).await;
+    refused(&mut actor, "does not offer this Agent").await;
+    store
+        .forget_peer_target("account", "1a2b-studio")
+        .await
+        .unwrap();
+    refused(&mut actor, "not connected to the other one").await;
+
+    store
+        .confirm_peer_target("account", "1a2b-studio", "Studio", "key")
+        .await
+        .unwrap();
+    offer(&store, &full_catalog()).await;
+    let id = command();
+    let sent = call(&mut actor, "startRemoteRoomWorker", request(&id)).await;
+    assert_eq!(sent.unwrap()["message"]["id"], json!(id));
+    offer(&store, &catalog(json!([]), json!([profile()]))).await;
+    let again = call(&mut actor, "startRemoteRoomWorker", request(&id)).await;
+    assert!(again.unwrap_err().contains("does not offer this project"));
+    assert!(store.room_message(&id).await.unwrap().is_some());
+    assert_eq!(messages(&mut actor).await, 1);
+    assert!(store.remote_room_work(&id).await.unwrap().is_some());
+}
+
+/// The answer is the stored message. The same text does not store another
+/// assignment. What would be sent runs in the background and is not counted:
+/// this test never reaches the other computer.
+#[tokio::test]
+async fn the_same_message_is_begun_once_when_the_answer_is_lost() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let body = request(&id);
+    let first = call(&mut actor, "startRemoteRoomWorker", body.clone()).await;
+    let second = call(&mut actor, "startRemoteRoomWorker", body).await;
+    assert_eq!(
+        first.unwrap()["message"]["id"],
+        second.unwrap()["message"]["id"]
+    );
+    let page = call(&mut actor, "roomMessages", json!({"projectId": PROJECT})).await;
+    assert_eq!(page.unwrap()["messages"].as_array().unwrap().len(), 1);
+    assert!(store.remote_room_work(&id).await.unwrap().is_some());
+
+    let mut other = request(&id);
+    other["text"] = json!("Different words");
+    let used = call(&mut actor, "startRemoteRoomWorker", other).await;
+    let used = used.unwrap_err();
+    assert!(used.contains("The message ID is already used"), "{used}");
+    assert_eq!(messages(&mut actor).await, 1);
+    assert_eq!(
+        store.room_message(&id).await.unwrap().unwrap().text,
+        "Fix the page"
+    );
 }

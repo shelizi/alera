@@ -138,6 +138,58 @@ async fn events_are_told_once_and_reach_the_message() {
 }
 
 #[tokio::test]
+async fn a_gap_in_the_events_is_refused_and_keeps_what_was_stored() {
+    let (_dir, store) = store().await;
+    store
+        .begin_remote_room_work(&new("a"), Utc::now())
+        .await
+        .unwrap();
+    store
+        .save_remote_events(TARGET, "a", 0, &[event(1, "preparing")])
+        .await
+        .unwrap();
+    let version = || async {
+        store
+            .remote_room_work("a")
+            .await
+            .unwrap()
+            .unwrap()
+            .version
+    };
+    assert_eq!(version().await, 1);
+    let before = shown(&store).await;
+
+    let skipped = store
+        .save_remote_events(TARGET, "a", 1, &[event(3, "running")])
+        .await;
+    assert!(skipped.unwrap_err().to_string().contains("Missing event"));
+
+    // The first event of this batch is the next number. The skip after it
+    // rolls the whole batch back, so that event is not kept either.
+    let broken = [event(2, "running"), event(4, "reported")];
+    let broken = store.save_remote_events(TARGET, "a", 1, &broken).await;
+    assert!(broken.unwrap_err().to_string().contains("Missing event"));
+    assert_eq!(version().await, 1);
+    assert_eq!(shown(&store).await, before);
+
+    let ahead = store
+        .save_remote_events(TARGET, "a", 5, &[event(6, "running")])
+        .await;
+    assert!(ahead
+        .unwrap_err()
+        .to_string()
+        .contains("Missing earlier events"));
+    assert_eq!(version().await, 1);
+
+    store
+        .save_remote_events(TARGET, "a", 1, &[event(2, "running")])
+        .await
+        .unwrap();
+    assert_eq!(version().await, 2);
+    assert_eq!(shown(&store).await.len(), before.len() + 1);
+}
+
+#[tokio::test]
 async fn a_state_of_a_newer_alera_keeps_the_room_readable() {
     let (_dir, store) = store().await;
     store
