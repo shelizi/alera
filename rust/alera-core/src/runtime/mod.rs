@@ -47,6 +47,7 @@ mod bot_requirement_store_tests;
 mod bot_wake_limit_store;
 mod bot_dispatch_order_store;
 mod bot_worker_limit_store;
+mod bot_report_format_store;
 mod bot_wake_store;
 mod context_compaction;
 mod bot_reminder_store;
@@ -192,6 +193,7 @@ pub use lead_settings_store::{
 pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
 pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
 pub use bot_worker_limit_store::{BotWorkerLimit, BOT_WORKER_LIMIT};
+pub use bot_report_format_store::{BotReportFormat, REPORT_FORMAT_KEY};
 pub use crate::agent_order::{AgentOrderEntry, DISPATCH_ORDER_PATH, MAX_AGENT_ORDER_ENTRIES};
 pub use background_work_store::HeldTurn;
 pub use continued_assignment_store::ContinuedTurn;

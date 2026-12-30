@@ -902,6 +902,7 @@ class ManagementRoomState {
     this.wakesADay,
     this.remindMinutes,
     this.workerLimit,
+    this.reportFormat,
     this.leadOrder,
     this.dispatchOrder,
     this.keepWarm,
@@ -935,6 +936,10 @@ class ManagementRoomState {
     wakesADay: json['wakesADay'] as int?,
     remindMinutes: json['remindMinutes'] as int?,
     workerLimit: json['workerLimit'] as int?,
+    reportFormat: switch (json['reportFormat']) {
+      'outline' || 'full' => json['reportFormat'] as String,
+      _ => null,
+    },
     leadOrder: switch (json['leadOrder']) {
       final List<Object?> items => [
         for (final item in managementItems(items))
@@ -1041,6 +1046,10 @@ class ManagementRoomState {
   /// How many Agents a Bot may have at work at once. Null is no limit, and
   /// also what an older Host says, which lacks the feature of this name.
   final int? workerLimit;
+
+  /// Whether dispatched Agents reply with `'outline'` or `'full'`. Null for
+  /// an older Host.
+  final String? reportFormat;
 
   /// Independent of worker dispatch. Empty disables automatic switching.
   final List<ManagementDispatchOrderEntry>? leadOrder;

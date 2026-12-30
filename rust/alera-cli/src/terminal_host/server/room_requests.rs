@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "leadOrder", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting", "todos"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "leadOrder", "reportFormat", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting", "todos"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -59,6 +59,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.setRoomReminder"
             | "managementAgent.setBotWorkerLimit"
             | "managementAgent.setBotDispatchOrder"
+            | "managementAgent.setBotReportFormat"
             | "managementAgent.setRoomKeepWarm"
             | "managementAgent.recallRoomMessage"
     )
@@ -231,6 +232,7 @@ impl ServerActor {
                 room["workerLimit"] = json!(store.bot_worker_limit().await.map_err(stored)?);
                 room["dispatchOrder"] = json!(store.bot_dispatch_order().await.map_err(stored)?);
                 room["leadOrder"] = json!(self.lead_rotation().await.map_err(stored)?.order);
+                room["reportFormat"] = json!(store.bot_report_format().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
                 self.look_for_lead_settings();
@@ -361,6 +363,7 @@ impl ServerActor {
             "managementAgent.setRoomReminder" => self.set_report_reminder(payload).await,
             "managementAgent.setBotWorkerLimit" => self.set_bot_worker_limit(payload).await,
             "managementAgent.setBotDispatchOrder" => self.set_bot_dispatch_order(payload).await,
+            "managementAgent.setBotReportFormat" => self.set_bot_report_format(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.recallRoomMessage" => {
                 let request: OfMessage = parse(payload)?;

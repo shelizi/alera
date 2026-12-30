@@ -133,6 +133,10 @@ extension ManagementCacheRequests on ManagementAgentClient {
   Future<void> setBotWorkerLimit(int? limit) =>
       request('setBotWorkerLimit', {'limit': limit});
 
+  /// Whether dispatched Agents reply with an outline or the full format.
+  Future<void> setBotReportFormat(String format) =>
+      request('setBotReportFormat', {'format': format});
+
   Future<void> setLeadOrder(List<ManagementDispatchOrderEntry> order) =>
       request('setBotDispatchOrder', {
         'leadOrder': [for (final entry in order) entry.toJson()],

@@ -297,6 +297,9 @@ mod bot_worker_dispatch;
 mod bot_worker_limit;
 #[cfg(test)]
 mod bot_worker_limit_tests;
+mod bot_report_format;
+#[cfg(test)]
+mod bot_report_format_tests;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
 mod agent_key_screen;

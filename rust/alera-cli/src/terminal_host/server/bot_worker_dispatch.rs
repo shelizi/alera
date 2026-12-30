@@ -9,7 +9,8 @@ use crate::management_actions::{ManagementAction, Outcome, WorkerChoice, WorkerT
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::{agent_descriptor, AgentHookStrategy};
 use alera_core::runtime::{
-    BotAssignmentEvent, NewBotAssignment, BOT_ASSIGNMENT_LIMIT, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED,
+    BotAssignmentEvent, BotReportFormat, NewBotAssignment, BOT_ASSIGNMENT_LIMIT, BOT_WORKTREE_BUSY,
+    BOT_WORK_PAUSED,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -17,11 +18,31 @@ use std::collections::HashSet;
 
 /// A worker reads the words of the user as they are. "Let an Agent do this"
 /// made one start another Agent instead of doing the work.
+const FOR_YOU_ROLE: &str = "\n\n[Alera] This task is yours. When the user asks here or later for an Agent or a worker to do something, you are that Agent: do the work yourself in this folder, do not start another Agent because of those words, and report when the work itself is finished.";
 const FOR_YOU: &str = "\n\n[Alera] This task is yours. When the user asks here or later for an Agent or a worker to do something, you are that Agent: do the work yourself in this folder, do not start another Agent because of those words, and report when the work itself is finished. End your final reply with a summary block starting on its own line with ALERA_SUMMARY (outside any code block), at most 1500 characters, covering: what you did and the commit hash if any; test results (state explicitly if tests were not run); anything unfinished, failing, or uncertain (must be included); and anything the user needs to decide.";
 
-/// The words of the user stay as they are.
+/// Short localized outline-report request used when `bots.reportFormat` is `outline`.
+pub(super) fn outline_instruction(language: &str) -> &'static str {
+    match language {
+        "traditionalChinese" => "回報只列大綱：提交編號、重點檔案、測試紀錄路徑與通過／失敗數、未確認或風險；失敗、改設計或有風險才寫細節；無提交或測試（如調查）寫結論與依據位置。",
+        "simplifiedChinese" => "回报只列大纲：提交编号、重点文件、测试日志路径与通过／失败数、未确认或风险；失败、改设计或有风险才写细节；无提交或测试（如调查）写结论与依据位置。",
+        "japanese" => "報告は概要のみ：コミットID、主要ファイル、テスト記録のパスと成功／失敗数、未確認事項・リスク。失敗・設計変更・リスク時のみ詳細を記載。コミットやテストがない作業は結論と根拠の場所を記載。",
+        _ => "Report outline only: commit hash, key files, test log path and pass/fail counts, unverified items or risks. Add details only for failures, design changes, or risks. Without commits or tests (e.g. investigation), give the conclusion and evidence location.",
+    }
+}
+
+/// The words of the user stay as they are; only the trailing Alera notice changes.
+pub(super) fn worker_prompt_with(task: &str, format: BotReportFormat, language: &str) -> String {
+    match format {
+        BotReportFormat::Full => format!("{task}{FOR_YOU}"),
+        BotReportFormat::Outline => format!("{task}{FOR_YOU_ROLE}\n{}", outline_instruction(language)),
+    }
+}
+
+/// Default full-format wrapper retained for legacy prompt-matching tests.
+#[cfg(test)]
 pub(super) fn worker_prompt(task: &str) -> String {
-    format!("{task}{FOR_YOU}")
+    worker_prompt_with(task, BotReportFormat::Full, "english")
 }
 
 /// What a Bot or the user is told when a worker may not start.
@@ -147,9 +168,15 @@ impl ServerActor {
             Ok(bot) => bot,
             Err(_) => return failed("The Bots are unavailable, so no worker was started."),
         };
+        let report_format = self
+            .runtime_store
+            .bot_report_format()
+            .await
+            .unwrap_or_default();
+        let report_language = self.current_report_language().await;
         // The action ID makes the launch idempotent.
         let mut request = json!({"workspaceId":workspace.workspace_id,"profileId":target.profile_id,
-            "prompt":worker_prompt(&text),"clientMutationId":id});
+            "prompt":worker_prompt_with(&text, report_format, &report_language),"clientMutationId":id});
         target.choice.add_to(&mut request);
         let (Some(bot), Some(chat)) = (bot, chat) else {
             return match self.launch_agent_profile(Some(client_id), &request).await {
@@ -189,6 +216,15 @@ impl ServerActor {
         let mut outcome = self
             .launch_recorded_worker(Some(client_id), &bot, id, origin, target, &request)
             .await;
+        if matches!(outcome, Outcome::Applied(_) | Outcome::Uncertain(_)) {
+            if let Err(error) = self
+                .runtime_store
+                .record_bot_report_format_sent(id, report_format)
+                .await
+            {
+                tracing::warn!("report format state was not recorded: {error}");
+            }
+        }
         if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
             &mut outcome
         {
