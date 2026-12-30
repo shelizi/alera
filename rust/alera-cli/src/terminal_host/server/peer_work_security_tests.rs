@@ -85,8 +85,9 @@ fn python_exe() -> std::path::PathBuf {
 pub(crate) fn write_fake_agent(dir: &std::path::Path, delay:u64, gate:&str) -> std::path::PathBuf {
     let script = dir.join("agent.cmd");
     std::fs::write(&script, "@echo off\r\nsetlocal DisableDelayedExpansion\r\n>>\"%~dp0args.txt\" echo(%*\r\n>>\"%~dp0runs.txt\" echo ran\r\nnode \"%~dp0codex\"\r\n").unwrap();
-    // The CLI entry point is recognized by the real process probe. Read raw
-    // console bytes in the child because libuv translates Windows key events.
+    // The CLI entry point is recognized by the real process probe. The fake
+    // Agent uses UTF-8 console input and records raw bytes because libuv
+    // translates Windows key events.
     #[cfg(windows)]
     let python = python_exe();
     #[cfg(not(windows))]
@@ -103,6 +104,7 @@ if os.name=='nt':
     handle=kernel.GetStdHandle(-10)
     mode=wintypes.DWORD()
     assert kernel.GetConsoleMode(handle,ctypes.byref(mode))
+    assert kernel.SetConsoleCP(65001)
     assert kernel.SetConsoleMode(handle,(mode.value|0x0200)&~0x0007)
     kernel.SetConsoleOutputCP(65001)
     def read():
@@ -145,7 +147,11 @@ async fn exercise_cmd(kind:&str) {
     if kind=="exit"{std::fs::write(&script,"@exit /b 1\r\n").unwrap();}
     let script=if kind=="missing"{dir.path().join("missing.cmd")}else{script};
     let pwned = dir.path().join("pwned.txt");
-    let text = format!("a %OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline\u{1b} & echo PWNED>\"{}\"\necho PWNED>\"{}\"",pwned.display(),pwned.display());
+    let text = format!(
+        "請用繁體中文保留「派工順序」與原文。\na %OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline\u{1b} & echo PWNED>\"{}\"\necho PWNED>\"{}\"",
+        pwned.display(),
+        pwned.display()
+    );
     let mut fixture=Fixture::new(true).await;
     let actor=&mut fixture.actor;
     let (tx,mut rx)=tokio::sync::mpsc::unbounded_channel();
@@ -201,7 +207,7 @@ async fn exercise_cmd(kind:&str) {
         assert!(crate::terminal_host::orchestration::agent_prompt_injection::sanitize_agent_prompt_text(&task).contains("%OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline<0x1B>"));
         let mut expected=crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(&task);
         expected.push(b'\r');
-        assert_eq!(String::from_utf8_lossy(&input),String::from_utf8_lossy(&expected));
+        assert_eq!(input, expected);
     }else{
         assert_eq!(result["events"][0]["state"],"failed","{result}");
         assert_eq!(result["events"][0]["code"],"prompt_not_deliverable");
