@@ -42,7 +42,7 @@ final class WorkspaceScratchDrafts {
     } catch (_) {
       return _local.read(tabId);
     }
-    if (!supported || shared == null) {
+    if (!supported) {
       return _local.read(tabId);
     }
     final remote = await shared.readWorkspaceScratch(

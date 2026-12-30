@@ -3,9 +3,67 @@ part of '../managed_agent_hook_installer.dart';
 final _grokManagedAgentHookAdapter = _ManagedAgentHookAdapter(
   jsonDescriptor: (service, scriptFileName, scriptPath) => service
       ._grokDescriptor(scriptFileName: scriptFileName, scriptPath: scriptPath),
+  jsonStatus: (service, agentType) =>
+      service._statusForGrokDescriptors(agentType),
+  jsonInstall: (service, agentType) =>
+      service._installGrokDescriptors(agentType),
+  jsonRemove: (service, agentType) => service._removeGrokDescriptors(agentType),
 );
 
 extension _GrokManagedAgentHook on ManagedAgentHookInstallService {
+  ManagedAgentHookInstallStatus _statusForGrokDescriptors(
+    AgentType agentType,
+  ) => _combineGrokStatuses(
+    agentType,
+    _grokDescriptors().map(
+      (descriptor) => _statusForJsonDescriptor(agentType, descriptor),
+    ),
+  );
+
+  ManagedAgentHookInstallStatus _installGrokDescriptors(AgentType agentType) =>
+      _combineGrokStatuses(
+        agentType,
+        _grokDescriptors().map(
+          (descriptor) => _installJsonDescriptor(agentType, descriptor),
+        ),
+      );
+
+  ManagedAgentHookInstallStatus _removeGrokDescriptors(AgentType agentType) =>
+      _combineGrokStatuses(
+        agentType,
+        _grokDescriptors().map(
+          (descriptor) => _removeJsonDescriptor(agentType, descriptor),
+        ),
+      );
+
+  ManagedAgentHookInstallStatus _combineGrokStatuses(
+    AgentType agentType,
+    Iterable<ManagedAgentHookInstallStatus> results,
+  ) {
+    final statuses = results.toList(growable: false);
+    String? detail;
+    for (final status in statuses) {
+      if (status.detail != null) {
+        detail = status.detail;
+        break;
+      }
+    }
+    final state = statuses.any((status) => status.state == .error)
+        ? ManagedAgentHookInstallState.error
+        : statuses.every((status) => status.state == .installed)
+        ? ManagedAgentHookInstallState.installed
+        : statuses.any((status) => status.managedHooksPresent)
+        ? ManagedAgentHookInstallState.partial
+        : ManagedAgentHookInstallState.notInstalled;
+    return ManagedAgentHookInstallStatus(
+      agentType: agentType,
+      state: state,
+      configPath: statuses.map((status) => status.configPath).join('; '),
+      managedHooksPresent: statuses.any((status) => status.managedHooksPresent),
+      detail: detail,
+    );
+  }
+
   List<_AgentHookDescriptor> _grokDescriptors() {
     final extension = _platform == ManagedAgentHookPlatform.windows
         ? 'cmd'

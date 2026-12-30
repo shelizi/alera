@@ -26,6 +26,27 @@ _ManagedAgentHookAdapter _managedAgentHookAdapterFor(AgentType agentType) {
 }
 
 extension _ManagedAgentHookDescriptors on ManagedAgentHookInstallService {
+  ManagedAgentHookInstallStatus _statusForJsonHooks(AgentType agentType) {
+    final builder = _managedAgentHookAdapterFor(agentType).jsonStatus;
+    return builder == null
+        ? _statusForJsonDescriptor(agentType)
+        : builder(this, agentType);
+  }
+
+  ManagedAgentHookInstallStatus _installJsonHooks(AgentType agentType) {
+    final builder = _managedAgentHookAdapterFor(agentType).jsonInstall;
+    return builder == null
+        ? _installJsonDescriptor(agentType)
+        : builder(this, agentType);
+  }
+
+  ManagedAgentHookInstallStatus _removeJsonHooks(AgentType agentType) {
+    final builder = _managedAgentHookAdapterFor(agentType).jsonRemove;
+    return builder == null
+        ? _removeJsonDescriptor(agentType)
+        : builder(this, agentType);
+  }
+
   ManagedAgentHookInstallStatus _runtimeOnlyStatus(AgentType agentType) {
     final builder = _managedAgentHookAdapterFor(agentType).runtimeOnlyStatus;
     return builder == null
