@@ -190,10 +190,7 @@ final class WorkspaceScratchDrafts {
     if (shared == null || !_sharedTabs.contains(tabId)) {
       return const Stream<WorkspaceScratchDocument?>.empty();
     }
-    return shared.watchWorkspaceScratch(
-      workspaceId: workspaceId,
-      tabId: tabId,
-    );
+    return shared.watchWorkspaceScratch(workspaceId: workspaceId, tabId: tabId);
   }
 
   WorkspaceScratchDocument? confirmedDocument(String tabId) =>
@@ -237,7 +234,8 @@ final class WorkspaceScratchDrafts {
       workspaceId: workspaceId,
       tabId: tabId,
     );
-    if (remote == null) throw StateError('The Host scratch tab no longer exists.');
+    if (remote == null)
+      throw StateError('The Host scratch tab no longer exists.');
     await _local.removeLocalCopy(tabId);
     _conflicts.remove(tabId);
     _rememberConfirmed(tabId, remote);
@@ -245,7 +243,9 @@ final class WorkspaceScratchDrafts {
     return remote;
   }
 
-  Future<WorkspaceScratchDocument> resolveConflictKeepLocal(String tabId) async {
+  Future<WorkspaceScratchDocument> resolveConflictKeepLocal(
+    String tabId,
+  ) async {
     await _waitForWrites(tabId);
     final shared = _shared;
     final conflict = _conflicts[tabId];

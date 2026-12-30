@@ -1514,7 +1514,9 @@ impl ServerActor {
             "tab.scratch.ensure" => {
                 self.require_auth(client_id)?;
                 if self.is_mobile_client(client_id) {
-                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                    return Err(HostError::state(
+                        "Shared scratch is available to desktop clients only.",
+                    ));
                 }
                 let workspace_id = require_string_key(payload, "workspaceId")?;
                 let tab_id = require_string_key(payload, "tabId")?;
@@ -1530,7 +1532,9 @@ impl ServerActor {
             "tab.scratch.read" => {
                 self.require_auth(client_id)?;
                 if self.is_mobile_client(client_id) {
-                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                    return Err(HostError::state(
+                        "Shared scratch is available to desktop clients only.",
+                    ));
                 }
                 let workspace_id = require_string_key(payload, "workspaceId")?;
                 let tab_id = require_string_key(payload, "tabId")?;
@@ -1544,7 +1548,9 @@ impl ServerActor {
             "tab.scratch.write" => {
                 self.require_auth(client_id)?;
                 if self.is_mobile_client(client_id) {
-                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                    return Err(HostError::state(
+                        "Shared scratch is available to desktop clients only.",
+                    ));
                 }
                 let workspace_id = require_string_key(payload, "workspaceId")?;
                 let tab_id = require_string_key(payload, "tabId")?;
@@ -1582,7 +1588,9 @@ impl ServerActor {
             "tab.scratch.remove" => {
                 self.require_auth(client_id)?;
                 if self.is_mobile_client(client_id) {
-                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                    return Err(HostError::state(
+                        "Shared scratch is available to desktop clients only.",
+                    ));
                 }
                 let workspace_id = require_string_key(payload, "workspaceId")?;
                 let tab_id = require_string_key(payload, "tabId")?;
@@ -1599,7 +1607,9 @@ impl ServerActor {
             "tab.scratch.rename" => {
                 self.require_auth(client_id)?;
                 if self.is_mobile_client(client_id) {
-                    return Err(HostError::state("Shared scratch is available to desktop clients only."));
+                    return Err(HostError::state(
+                        "Shared scratch is available to desktop clients only.",
+                    ));
                 }
                 let workspace_id = require_string_key(payload, "workspaceId")?;
                 let tab_id = require_string_key(payload, "tabId")?;
@@ -1607,12 +1617,7 @@ impl ServerActor {
                 let title = require_string_key(payload, "title")?;
                 let tab = self
                     .runtime_store
-                    .rename_workspace_scratch_tab(
-                        &workspace_id,
-                        &tab_id,
-                        &expected_title,
-                        &title,
-                    )
+                    .rename_workspace_scratch_tab(&workspace_id, &tab_id, &expected_title, &title)
                     .await
                     .map_err(|error| HostError::state(error.to_string()))?;
                 self.broadcast_workspace_tabs_changed(Some(&workspace_id));

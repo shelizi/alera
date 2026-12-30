@@ -236,10 +236,9 @@ void main() {
     rooms.client = ManagementAgentClient.mobile(host.request);
     host.asked.clear();
     await changed(tester);
-    expect(
-      host.asked.where((asked) => asked.$1 == 'roomMessages').single.$2,
-      {'limit': managementRemoteRoomPage},
-    );
+    expect(host.asked.where((asked) => asked.$1 == 'roomMessages').single.$2, {
+      'limit': managementRemoteRoomPage,
+    });
     expect(rooms.messages.single.text, 'Hi');
   });
 
@@ -247,10 +246,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    expect(
-      host.asked.where((asked) => asked.$2.containsKey('limit')),
-      isEmpty,
-    );
+    expect(host.asked.where((asked) => asked.$2.containsKey('limit')), isEmpty);
   });
 
   testWidgets('an older Host is not asked for changes twice', (tester) async {

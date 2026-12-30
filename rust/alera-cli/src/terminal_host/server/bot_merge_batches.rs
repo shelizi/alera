@@ -1,18 +1,18 @@
 //! Persistent merge batches of the lead. The Host, not the model, decides
 //! whether the required evidence is fresh enough for a merge.
-use super::ServerActor;
 use super::room_requests::stored;
+use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, Workspace, WorkspaceStatus,
 };
 use chrono::Utc;
 use git2::{
-    BranchType, MergeOptions, Oid, Repository, RepositoryState, StatusOptions, Tree, TreeWalkMode,
-    TreeWalkResult, build::CheckoutBuilder,
+    build::CheckoutBuilder, BranchType, MergeOptions, Oid, Repository, RepositoryState,
+    StatusOptions, Tree, TreeWalkMode, TreeWalkResult,
 };
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 const MAX_BATCHES: usize = 50;

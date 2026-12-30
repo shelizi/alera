@@ -17,7 +17,10 @@ void main() {
       final host = Host()..say('Initial ready reply.');
 
       await tester.pumpWidget(
-        chat(host, platform: ManagementChatPlatform(sessionChanges: changes.stream)),
+        chat(
+          host,
+          platform: ManagementChatPlatform(sessionChanges: changes.stream),
+        ),
       );
       await wait(tester, 1500);
       expect(find.text('Initial ready reply.'), findsOneWidget);
@@ -33,7 +36,10 @@ void main() {
       await wait(tester, 100);
       expect(_statusPolls(host), greaterThan(beforeOwn));
       await wait(tester, 800);
-      expect(find.text('Initial ready reply. External message.'), findsOneWidget);
+      expect(
+        find.text('Initial ready reply. External message.'),
+        findsOneWidget,
+      );
 
       host.say(' Reconnect message.');
       final beforeReconnect = _statusPolls(host);

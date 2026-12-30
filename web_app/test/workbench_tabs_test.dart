@@ -98,10 +98,7 @@ void main() {
   ) async {
     await _open(tester, agentState: 'unknown');
     final dot = tester.widget<AleraStatusDot>(
-      find.descendant(
-        of: _chip('two'),
-        matching: find.byType(AleraStatusDot),
-      ),
+      find.descendant(of: _chip('two'), matching: find.byType(AleraStatusDot)),
     );
     expect(dot.color, AleraTokens.foregroundMuted);
   }, variant: _computer);

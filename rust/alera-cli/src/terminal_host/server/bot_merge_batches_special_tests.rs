@@ -1,5 +1,5 @@
 use super::*;
-use git2::{Signature, build::CheckoutBuilder};
+use git2::{build::CheckoutBuilder, Signature};
 use std::{fs, path::Path};
 use tempfile::TempDir;
 
