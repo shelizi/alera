@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
@@ -369,7 +371,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
     if (items == null) {
       return terminals.hasError
           ? AleraEmptyState(message: context.tr(errorText(terminals.error!)))
-          : const Center(child: CircularProgressIndicator());
+          : const Center(child: ManagementSpinner.indeterminate());
     }
     _tabs = _arranged(items);
     final panes = ref.watch(_panesProvider);

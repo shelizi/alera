@@ -137,7 +137,7 @@ Widget documentContent<T>(
         AleraEmptyState(message: context.tr(errorText(error))),
   ),
   AsyncValue(value: final value?) => build(value),
-  _ => const Center(child: CircularProgressIndicator()),
+  _ => const Center(child: ManagementSpinner.indeterminate()),
 };
 
 class const _FilePane({

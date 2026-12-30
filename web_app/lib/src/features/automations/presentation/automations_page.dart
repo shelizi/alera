@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/automation_client.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
@@ -168,7 +170,7 @@ class _AutomationsPageState extends ConsumerState<AutomationsPage> {
                   message: context.tr(errorText(error)),
                 ),
               AsyncValue(value: final all?) => _list(all),
-              _ => const Center(child: CircularProgressIndicator()),
+              _ => const Center(child: ManagementSpinner.indeterminate()),
             },
           ),
         ],

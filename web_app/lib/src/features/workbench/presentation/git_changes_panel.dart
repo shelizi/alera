@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/page_state.dart';
@@ -423,7 +425,7 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
       return AleraEmptyState(message: context.tr(errorText(error)));
     }
     if (!status.hasValue) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: ManagementSpinner.indeterminate());
     }
     if (lines.isEmpty) {
       return AleraEmptyState(

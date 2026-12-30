@@ -598,7 +598,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     }
     final client = connection.value;
     if (client == null || connection.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: ManagementSpinner.indeterminate());
     }
     return Stack(
       fit: .expand,
@@ -674,7 +674,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       final empty =
           ref.read(workbenchPlaceControllerProvider)?.workspaceId != null &&
               catalog.isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: ManagementSpinner.indeterminate())
           : AleraEmptyState(
               icon: LucideIcons.squareTerminal,
               message: context.tr('Select a workspace to open its terminals.'),

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/page_state.dart';
@@ -316,7 +318,7 @@ class _CommitGraphPaneState extends ConsumerState<CommitGraphPane> {
                 current,
                 wide: box.maxWidth >= _wideFrom,
               ),
-              _ => const Center(child: CircularProgressIndicator()),
+              _ => const Center(child: ManagementSpinner.indeterminate()),
             },
           ),
         ],

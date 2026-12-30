@@ -75,7 +75,7 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
               AleraEmptyState(message: context.tr(errorText(error))),
             AsyncValue(value: final list?) =>
               chosen == null ? _list(list) : _detail(chosen),
-            _ => const Center(child: CircularProgressIndicator()),
+            _ => const Center(child: ManagementSpinner.indeterminate()),
           },
         ),
       ],
@@ -130,7 +130,9 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
       return AleraEmptyState(message: context.tr(errorText(error)));
     }
     final value = detail.value;
-    if (value == null) return const Center(child: CircularProgressIndicator());
+    if (value == null) {
+      return const Center(child: ManagementSpinner.indeterminate());
+    }
     final review = value.review;
     final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
     // Without its first commit GitHub cannot say what a request changes.
@@ -256,7 +258,7 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
           onOpen: widget.onOpen,
           onChanged: () => ref.invalidate(comments),
         ),
-      _ => const Center(child: CircularProgressIndicator()),
+      _ => const Center(child: ManagementSpinner.indeterminate()),
     };
   }
 

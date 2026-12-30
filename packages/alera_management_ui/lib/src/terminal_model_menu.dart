@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_localizations.dart';
+import 'management_transcript_line.dart' show ManagementSpinner;
 
 /// Compact pill showing the active Agent's model and thinking level, or
 /// `'Model'` when unread. Shared by Mobile, Classic, and Web.
@@ -49,7 +50,8 @@ class TerminalModelChip extends StatelessWidget {
                 SizedBox(
                   width: 12,
                   height: 12,
-                  child: CircularProgressIndicator(
+                  child: ManagementSpinner.indeterminate(
+                    size: 12,
                     strokeWidth: 1.5,
                     color: scheme.primary,
                   ),
@@ -329,7 +331,7 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: ManagementSpinner.indeterminate()),
                 )
               else if (state != null) ...[
                 if (!state.canSwitch)

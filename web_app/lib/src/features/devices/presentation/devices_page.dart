@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
@@ -106,7 +108,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
           action: FilledButton(onPressed: refresh, child: const Tr('Retry')),
         ),
         AsyncValue(value: final devices?) => _list(devices),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const Center(child: ManagementSpinner.indeterminate()),
       },
     );
   }
