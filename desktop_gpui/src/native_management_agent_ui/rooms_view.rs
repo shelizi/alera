@@ -230,11 +230,17 @@ impl NativeManagementPanel {
         }
         let news = last > self.rooms.seen.get() || self.first_unread().is_some();
         let jump = cx.listener(|panel, _: &gpui::ClickEvent, _, cx| {
-            panel.rooms.reader.follow(&panel.rooms.rows);
-            cx.notify();
+            panel.jump_room_to_latest(cx);
         });
         let news = news.then(|| self.t("New Messages"));
         jump_button(self.locale, rows, news, jump)
+    }
+
+    pub(super) fn jump_room_to_latest(&mut self, cx: &mut Context<Self>) {
+        self.rooms.stays.take();
+        self.rooms.seek = None;
+        self.rooms.reader.follow(&self.rooms.rows);
+        cx.notify();
     }
 
     pub(super) fn room_as_page(
