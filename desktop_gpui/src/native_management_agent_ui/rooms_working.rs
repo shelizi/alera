@@ -248,7 +248,8 @@ impl NativeManagementPanel {
     pub(super) fn room_working(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let (busy, reports) = (self.room_busy(), self.room_reports());
         let waiting = self.waiting_count();
-        if busy.is_empty() && reports.is_empty() && waiting == 0 {
+        let other = self.other_running_agents();
+        if busy.is_empty() && reports.is_empty() && waiting == 0 && other.is_empty() {
             return None;
         }
         // What waits for the user, who asks the lead, or ends it without one.
@@ -291,6 +292,27 @@ impl NativeManagementPanel {
                     let rows = some.iter().map(|one| self.report_row(one, cx));
                     div().child(self.list_heading(&self.t(label))).children(rows.collect::<Vec<_>>())
                 }).collect::<Vec<_>>())
+                .children((!other.is_empty()).then(|| {
+                    let problem = self.rooms.agents.problem.map(|problem| {
+                        div()
+                            .px(px(6.))
+                            .py_1()
+                            .text_xs()
+                            .text_color(rgb(AGENT_BLOCKED))
+                            .child(self.t(problem))
+                    });
+                    let rows = other.iter().map(|agent| {
+                        div()
+                            .px(px(6.))
+                            .text_xs()
+                            .child(self.room_agent_row(agent, "room-other-agent", cx))
+                    });
+                    div()
+                        .id("management-room-other-agents")
+                        .child(self.list_heading(&self.t("Other Running Agents")))
+                        .children(problem)
+                        .children(rows.collect::<Vec<_>>())
+                }))
         });
         let (mut text, mut marks) = (String::new(), Vec::new());
         let ended = finished.iter().filter(|(_, _, some, _)| !some.is_empty());
@@ -306,6 +328,10 @@ impl NativeManagementPanel {
             let from = text.len();
             text.push_str(&part);
             marks.push((from..text.len(), tinted(color)));
+        }
+        if text.is_empty() && !other.is_empty() {
+            text = self.t("Other Running Agents");
+            marks.push((0..text.len(), tinted(MUTED)));
         }
         let only = busy.first().filter(|_| busy.len() == 1);
         let time = only.and_then(|one| elapsed(one.since.as_deref()));

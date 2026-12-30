@@ -197,11 +197,24 @@ impl ServerActor {
     /// `bot` and `chat` say who is told, see `USER_ASSIGNMENTS`.
     pub(super) async fn follow_terminal(
         &self,
+        owner: (String, String),
+        workspace_id: &str,
+        tab_id: &str,
+        handle: &str,
+        title: Option<String>,
+    ) -> HostResult<BotAssignment> {
+        self.follow_terminal_with_activity(owner, workspace_id, tab_id, handle, title, None)
+            .await
+    }
+
+    pub(super) async fn follow_terminal_with_activity(
+        &self,
         (bot, chat): (String, String),
         workspace_id: &str,
         tab_id: &str,
         handle: &str,
         title: Option<String>,
+        forced_activity: Option<FollowedActivity>,
     ) -> HostResult<BotAssignment> {
         let workspace = self.management_workspace_target(workspace_id).await?;
         let session = self
@@ -243,13 +256,13 @@ impl ServerActor {
         let fixed = self.runtime_store.fixed_tab_titles(&[tab_id]).await;
         let mut fixed = fixed.map_err(stored)?;
         let title = title.or_else(|| fixed.remove(tab_id).map(|(title, _)| title));
-        let activity = match presence {
+        let activity = forced_activity.clone().unwrap_or_else(|| match presence {
             None => FollowedActivity::Silent,
             Some(seen) if seen.state == AgentPresenceState::Done => {
                 FollowedActivity::Finished(seen.last_assistant_message.clone())
             }
             Some(_) => FollowedActivity::Working,
-        };
+        });
         let item = self
             .runtime_store
             .follow_agent(
@@ -282,7 +295,10 @@ impl ServerActor {
         if item.state == BotAssignmentState::Running {
             self.remember_work_start(&item).await;
         }
-        if waits {
+        let needs_watch = waits
+            || (forced_activity == Some(FollowedActivity::Working)
+                && presence.is_none_or(|seen| seen.state != AgentPresenceState::Working));
+        if needs_watch {
             self.expect_bot_worker(&item.id, Utc::now())
                 .await
                 .map_err(stored)?;

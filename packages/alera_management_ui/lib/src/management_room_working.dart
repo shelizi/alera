@@ -36,6 +36,8 @@ class ManagementRoomWorking extends StatefulWidget {
     this.touch = false,
     this.askLead,
     this.isAsking,
+    this.otherAgentsSection,
+    this.hasOtherAgents = false,
   });
 
   /// Asks the lead to check a report. Null for whoever may only read.
@@ -47,6 +49,11 @@ class ManagementRoomWorking extends StatefulWidget {
   final List<ManagementRoomWaitingQuestion> questions;
   final List<ManagementRoomWaitingApproval> approvals;
   final List<ManagementRoomReport> reports;
+
+  /// Running Agents not in the chat yet, shown below chat work without
+  /// affecting the working count.
+  final Widget? otherAgentsSection;
+  final bool hasOtherAgents;
 
   /// Shows all work. Null while it is shown, and for an older Host.
   final VoidCallback? openBoard;
@@ -188,6 +195,14 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
           }),
           style: const TextStyle(color: ManagementColors.done),
         ),
+      if (working == 0 &&
+          waits == 0 &&
+          checking.isEmpty &&
+          unchecked.isEmpty &&
+          open.isEmpty &&
+          own.isEmpty &&
+          widget.hasOtherAgents)
+        TextSpan(text: managementText(context, 'Other Running Agents')),
     ];
     // The keyboard of a phone leaves little of the chat. The view tells of it
     // even where a sheet has already made room for it.
@@ -264,6 +279,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         onTap: () => _leave(report.open),
                       ),
                   ],
+                  if (widget.otherAgentsSection case final other?) other,
                 ],
               ),
             ),
