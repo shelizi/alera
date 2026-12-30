@@ -1190,10 +1190,12 @@ impl RuntimeStore {
         .bind(workspace_id)
         .fetch_optional(&self.pool)
         .await?;
-        match row {
-            Some(row) => Ok(Some(self.workspace_from_row(row).await?)),
-            None => Ok(None),
-        }
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        // The row mapper no longer queries tags itself. One id still goes
+        // through the same batched lookup the workspace lists use.
+        Ok(self.workspace_rows(vec![row]).await?.into_iter().next())
     }
 
     pub async fn upsert_workspace(&self, mut workspace: Workspace) -> Result<Workspace> {
