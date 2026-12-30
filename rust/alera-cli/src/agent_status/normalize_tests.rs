@@ -379,6 +379,21 @@ fn grok_stop_cancelled_is_marked_interrupted() {
 }
 
 #[test]
+fn grok_end_turn_reads_the_snake_case_final_reply() {
+    let status = normalize_hook_event(
+        &event(
+            "grok",
+            "Stop",
+            json!({"reason":"end_turn","last_assistant_message":"Committed"}),
+        ),
+        None,
+    )
+    .expect("Grok end-of-turn Stop");
+    assert_eq!(status.state, AgentPresenceState::Done);
+    assert_eq!(status.last_assistant_message.as_deref(), Some("Committed"));
+}
+
+#[test]
 fn grok_session_end_stop_is_not_a_turn_completion() {
     for reason in ["channel_closed", "shutdown"] {
         assert!(

@@ -183,6 +183,9 @@ impl ServerActor {
             return;
         }
         let previous = self.agent_presence.get(&event.terminal_session_id);
+        // A child prompt belongs to work beside the parent. The parent keeps
+        // the task it was already given.
+        let kept_prompt = beside.then(|| previous.map(|entry| entry.prompt.clone())).flatten();
         let normalized = if awaits_input {
             Some(NormalizedAgentStatus::awaits_input())
         } else {
@@ -367,7 +370,7 @@ impl ServerActor {
                         "state": normalized.state.as_str(),
                         "stateStartedAt": state_started_at,
                         "updatedAt": now,
-                        "prompt": normalized.prompt,
+                        "prompt": kept_prompt.as_deref().unwrap_or(normalized.prompt.as_str()),
                         "toolName": normalized.tool_name,
                         "toolInput": normalized.tool_input,
                         "lastAssistantMessage": normalized.last_assistant_message,

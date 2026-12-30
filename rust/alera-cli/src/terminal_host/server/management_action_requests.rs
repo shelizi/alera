@@ -107,6 +107,8 @@ impl ServerActor {
                 self.read_own_assignment(generation, &assignment_id, report_offset, report_limit, include_full_requirements).await?,
             ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
                 self.accept_own_assignment(generation, &assignment_id, evidence).await?,
+            ExtraRequest::StopAssignment { assignment_id } =>
+                self.stop_own_assignment(generation, &assignment_id).await?,
             ExtraRequest::KeepAssignmentOpen { assignment_id, reason } =>
                 self.keep_own_assignment_open(generation, &assignment_id, &reason).await?,
             ExtraRequest::Work(request) => self.handle_bot_work_tool(generation, request).await?,

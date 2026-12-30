@@ -1,3 +1,4 @@
+use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
 use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::session::Session;
@@ -194,6 +195,93 @@ async fn grok_child_activity_does_not_steal_or_finish_the_parent_assignment() {
 
     hook(&mut fixture, "grok", &parent, "UserPromptSubmit", "").await;
     assert_eq!(item(&fixture).await.state, State::Running);
+}
+
+#[tokio::test]
+async fn grok_end_turn_reports_once_from_the_snake_case_reply_and_can_be_told_again() {
+    let parent = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("grok").await;
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .set_metadata("settings.agents.agentStatusHooks", r#"{"grok":true}"#)
+        .await
+        .unwrap();
+    hook(&mut fixture, "grok", &parent, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .handle_agent_hook_event(AgentHookEvent {
+            terminal_session_id: "recipient".into(),
+            workspace_id: "workspace".into(),
+            tab_id: "tab-recipient".into(),
+            agent_type: "grok".into(),
+            event_name: Some("Stop".into()),
+            payload: json!({
+                "hook_event_name": "Stop",
+                "session_id": parent,
+                "cwd": fixture.dir.path(),
+                "reason": "end_turn",
+                "last_assistant_message": "Committed"
+            }),
+        })
+        .await;
+    let reported = item(&fixture).await;
+    assert_eq!(reported.state, State::Reported);
+    assert_eq!(reported.report.as_deref(), Some("Committed"));
+    assert_eq!(wakes(&fixture).await, 1);
+    fixture
+        .actor
+        .handle_agent_hook_event(AgentHookEvent {
+            terminal_session_id: "recipient".into(),
+            workspace_id: "workspace".into(),
+            tab_id: "tab-recipient".into(),
+            agent_type: "grok".into(),
+            event_name: Some("Stop".into()),
+            payload: json!({
+                "hook_event_name": "Stop",
+                "session_id": parent,
+                "reason": "channel_closed"
+            }),
+        })
+        .await;
+    assert_eq!(item(&fixture).await.state, State::Reported);
+    assert_eq!(item(&fixture).await.turn_sequence, 1);
+    assert_eq!(wakes(&fixture).await, 1);
+    let workspace = fixture
+        .actor
+        .management_workspace_target("workspace")
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .capture_management_agent_input(workspace, "tab-recipient", "recipient")
+        .expect("a finished Grok still takes another message");
+}
+
+#[tokio::test]
+async fn a_lead_can_stop_a_worker_that_never_reports() {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working_on(&id, "grok").await;
+    let stopped = tool(
+        &mut fixture,
+        "alera.stop_assignment",
+        json!({"assignmentId": id}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stopped["assignment"]["state"], "stopped");
+    assert!(stopped["note"]
+        .as_str()
+        .unwrap()
+        .contains("Nothing was accepted"));
+    let again = tool(
+        &mut fixture,
+        "alera.stop_assignment",
+        json!({"assignmentId": id}),
+    )
+    .await
+    .unwrap_err();
+    assert!(again.contains("not active"), "{again}");
+    assert_eq!(wakes(&fixture).await, 0);
 }
 
 #[tokio::test]

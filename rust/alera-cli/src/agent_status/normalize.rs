@@ -354,10 +354,13 @@ fn assistant_message(event: &AgentHookEvent, name: &str) -> Option<String> {
             ],
         );
     }
+    // Grok's Stop envelope sends Claude's `last_assistant_message` beside
+    // `lastAssistantMessage`. Either spelling is the final reply.
     first_string(
         &event.payload,
         &[
             "lastAssistantMessage",
+            "last_assistant_message",
             "assistant_message",
             "assistantMessage",
         ],

@@ -302,6 +302,26 @@ impl ServerActor {
         }
     }
 
+    /// Ends one of this Bot's workers that never became reported. The slot is
+    /// freed and nothing is accepted. A busy Terminal is interrupted first.
+    pub(super) async fn stop_own_assignment(
+        &mut self,
+        generation: &str,
+        id: &str,
+    ) -> HostResult<Value> {
+        self.own_assignment(generation, id).await?;
+        self.stop_worker(id).await?;
+        let item = self.own_assignment(generation, id).await?;
+        let mut value = for_bot(&item, false);
+        value["progress"] = json!(self.progress(&item).await?);
+        value["link"] = json!(self.link_of_work(id).await?);
+        Ok(json!({
+            "kind": "assignment",
+            "assignment": value,
+            "note": "The worker was stopped and its slot is free. Nothing was accepted."
+        }))
+    }
+
     pub(super) async fn accept_own_assignment(
         &self,
         generation: &str,
