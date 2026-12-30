@@ -459,3 +459,29 @@ async fn peer_dispatch_approved_source_can_stop_after_scope_leaves() {
     );
     drain(actor).await;
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn received_files_stay_when_the_database_cannot_name_them() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let fixture = Fixture::new(true).await;
+    let actor = &fixture.actor;
+    let folder = actor
+        .runtime_dir
+        .join("peer-files")
+        .join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("shot.png"), b"kept").unwrap();
+    sqlx::query("ALTER TABLE peerIncomingFiles RENAME TO unreadable")
+        .execute(actor.runtime_store.pool())
+        .await
+        .unwrap();
+    actor.cleanup_peer_files().await;
+    assert!(folder.join("shot.png").exists());
+    sqlx::query("ALTER TABLE unreadable RENAME TO peerIncomingFiles")
+        .execute(actor.runtime_store.pool())
+        .await
+        .unwrap();
+    actor.cleanup_peer_files().await;
+    assert!(!folder.exists());
+}

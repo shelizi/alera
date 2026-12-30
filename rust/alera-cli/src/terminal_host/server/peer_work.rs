@@ -247,16 +247,22 @@ impl ServerActor {
             .await
             .unwrap_or_default();
         to_remove.extend(pruned);
-        let live = store
-            .active_peer_file_assignment_ids()
-            .await
-            .unwrap_or_default();
+        // Without this list every folder would look like a leftover.
+        let live = match store.active_peer_file_assignment_ids().await {
+            Ok(live) => Some(live),
+            Err(error) => {
+                tracing::warn!("folders of received files were not looked at: {error}");
+                None
+            }
+        };
         let changed = !to_remove.is_empty();
         let _ = tokio::task::spawn_blocking(move || {
             for assignment_id in to_remove {
                 delete_peer_assignment_dir(&runtime_dir, &assignment_id);
             }
-            cleanup_orphan_peer_dirs(&runtime_dir, &live);
+            if let Some(live) = live {
+                cleanup_orphan_peer_dirs(&runtime_dir, &live);
+            }
         })
         .await;
         if changed {
