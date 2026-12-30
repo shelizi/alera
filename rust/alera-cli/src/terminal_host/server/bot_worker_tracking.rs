@@ -113,6 +113,11 @@ impl ServerActor {
                 store.set_bot_assignment_last_error(&item.id, None).await?;
             }
         }
+        if status.state == AgentPresenceState::Done && under_way && status.failed {
+            store
+                .note_failed_turn(&item.id, status.report.as_deref())
+                .await?;
+        }
         if status.state == AgentPresenceState::Done
             && under_way
             && (!status.interrupted || status.failed || self.session_has_quota_menu(status.session))
@@ -134,11 +139,6 @@ impl ServerActor {
             {
                 return Ok(());
             }
-        }
-        if status.state == AgentPresenceState::Done && under_way && status.failed {
-            store
-                .note_failed_turn(&item.id, status.report.as_deref())
-                .await?;
         }
         let event = match status.state {
             AgentPresenceState::Working if item.state == State::Running => {

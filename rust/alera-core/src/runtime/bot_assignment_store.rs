@@ -6,6 +6,7 @@ use super::{
     bot_assignment_report_store::{delete_orphan_reports, delete_reports_for_bot, save_report},
     bot_followed_store::FOLLOWED_AGENT,
     bot_lead_work_store::WorkChain,
+    bot_quota_pause_store::has_open_quota_pause,
     bot_requirement_store::add_requirement,
     bot_worker_limit_store::worker_limit,
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
@@ -458,7 +459,11 @@ pub(super) async fn advance(
     if let Some(cause) = BotWakeCause::after(next).filter(|_| item.bot_id != USER_ASSIGNMENTS) {
         enqueue(connection, &item, cause, now).await?;
     }
-    if next == State::Stopped && untold && item.bot_id != USER_ASSIGNMENTS {
+    if next == State::Stopped
+        && untold
+        && item.bot_id != USER_ASSIGNMENTS
+        && !has_open_quota_pause(&mut *connection, id).await?
+    {
         enqueue_interrupted(connection, &item, now).await?;
     }
     post_assignment_event(connection, &item, before, now).await?;

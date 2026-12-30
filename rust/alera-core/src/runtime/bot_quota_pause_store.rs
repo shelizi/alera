@@ -8,7 +8,7 @@ use super::{
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{sqlite::SqliteRow, Row};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 use std::collections::HashMap;
 
 const MAX_REASON_CHARS: usize = 400;
@@ -113,6 +113,19 @@ fn pause_from_row(row: &SqliteRow) -> Result<BotQuotaPause> {
         stopped_at: parse_timestamp(&row.try_get::<String, _>("stoppedAt")?),
         updated_at: parse_timestamp(&row.try_get::<String, _>("updatedAt")?),
     })
+}
+
+pub(super) async fn has_open_quota_pause(
+    connection: &mut SqliteConnection,
+    assignment_id: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar::<_, i64>(
+        "SELECT EXISTS(SELECT 1 FROM botQuotaPauses WHERE assignmentId=? AND resumedAt IS NULL)",
+    )
+    .bind(assignment_id)
+    .fetch_one(connection)
+    .await?
+        != 0)
 }
 
 impl RuntimeStore {
