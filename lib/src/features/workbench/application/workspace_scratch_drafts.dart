@@ -36,13 +36,16 @@ final class WorkspaceScratchDrafts {
 
   Future<String?> read(String tabId) async {
     final shared = _shared;
+    if (shared == null) {
+      return _local.read(tabId);
+    }
     bool supported;
     try {
-      supported = shared != null && await shared.supportsSharedScratch();
+      supported = await shared.supportsSharedScratch();
     } catch (_) {
       return _local.read(tabId);
     }
-    if (!supported || shared == null) {
+    if (!supported) {
       return _local.read(tabId);
     }
     final remote = await shared.readWorkspaceScratch(
@@ -234,8 +237,9 @@ final class WorkspaceScratchDrafts {
       workspaceId: workspaceId,
       tabId: tabId,
     );
-    if (remote == null)
+    if (remote == null) {
       throw StateError('The Host scratch tab no longer exists.');
+    }
     await _local.removeLocalCopy(tabId);
     _conflicts.remove(tabId);
     _rememberConfirmed(tabId, remote);
