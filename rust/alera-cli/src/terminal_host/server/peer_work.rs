@@ -358,8 +358,6 @@ impl ServerActor {
                 if kind == "peer.dispatch" && saved != payload {
                     return Err("command_conflict");
                 }
-            } else if stop == Some(0) {
-                return Err("invalid_request");
             }
             assignment
         } else {

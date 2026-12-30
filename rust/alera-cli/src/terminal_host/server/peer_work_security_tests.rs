@@ -599,3 +599,38 @@ async fn a_refused_start_with_files_ends_and_frees_the_space() {
     assert_eq!(told["events"][0]["code"], "prompt_not_deliverable");
     assert!(actor.sessions.is_empty());
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn cancelling_files_of_work_that_just_began_tells_its_version() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    let task = with_file(&command, &file, b"hello");
+    for (kind, payload) in [
+        ("peer.dispatch", task),
+        ("peer.file", chunk(&command, &file, b"hello")),
+    ] {
+        actor
+            .authorized_peer_work(peer("key"), kind, payload)
+            .await
+            .unwrap();
+    }
+    // It was sent before the other computer knew of the start.
+    let mut version = json!(0);
+    for state in ["preparing", "stopped"] {
+        let told = actor
+            .authorized_peer_work(
+                peer("key"),
+                "peer.stop",
+                json!({"commandId":command,"version":version}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(told["events"][0]["state"], state, "{told}");
+        version = told["version"].clone();
+    }
+    drain(actor).await;
+}
