@@ -1,6 +1,6 @@
 # Work From Other Computers
 
-This describes how one Host lets another Host of the same account connect, and what it lets it do. An approved computer can dispatch a user task, read its changes and stop it. The group chat sends such tasks in the shared panel. Lead dispatch, messages to a running task and file transfer are later stages.
+This describes how one Host lets another Host of the same account connect, and what it lets it do. An approved computer can dispatch a user task, read its changes and stop it. The group chat sends such tasks in the shared panel and in GPUI, and attaches files with group chat messages when both computers support `peerFilesV1` (see [User Work](#user-work)). Lead dispatch and messages to a running task are later stages.
 
 ## Words
 

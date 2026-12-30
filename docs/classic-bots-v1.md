@@ -34,6 +34,10 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 * The lead knows all Agents, also those you started. Ask it to follow one, and it hears when that Agent finishes, needs an answer or fails, and can give it another instruction.
 * A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message. When the state of the worker is unknown, nothing is interrupted: the message goes out if its Terminal shows an empty prompt, or stays in the queue and the reason is shown.
 * A worker that reports shows **Accept**, because a report is not yet a checked result. The line above the message box lists the work that nobody accepted yet, and each entry leads to its card. Paired phones that may control Management Agent can accept too.
+* The lead keeps a Host-persisted **Lead Todo List** (up to 100 items, short single-line title up to 80 characters, optional expandable details up to 500 characters) separate from an Agent's in-memory plan, and can schedule countdown or cron reminders that arrive in the group chat.
+* Group chat messages can be searched (including fuzzy search when supported). **Dispatch Order** and **Lead Agent Order** configure quota-aware worker selection and lead failover, alongside worker limits, report format, and unchecked-report reminders. Detected model menus are available in order rows.
+* The lead can track multi-branch integrations with persistent merge batches (`alera.create_merge_batch`, `alera.add_merge_batch_branch`, `alera.record_merge_check`, `alera.get_merge_batch`, `alera.merge_batch_branch`); see [Merge Batches](management-agent-acp.md#merge-batches).
+* With a self-hosted server and approved peer computers under **Settings > Other Computers**, the group chat can dispatch user tasks and attachments (`peerFilesV1`, up to 20 files at 25 MiB each and 1 GiB per source) to another computer; see [Work From Other Computers](peer-access.md) for permissions and known limits.
 
 ## Purpose and memory
 

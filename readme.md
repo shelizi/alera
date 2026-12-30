@@ -108,7 +108,7 @@ Open multiple terminals per workspace, organised in tabs. Run Claude Code in one
 
 Managed lifecycle hooks for Claude, Codex, Grok Build, Amp, OpenCode, Antigravity, Cursor, Copilot, Pi, Devin, fx and Mistral Vibe stream agent events into Alera. You can see which agents are **idle, working, or waiting on input** without staring at every terminal.
 
-**Global Agents** lists every agent of all projects in one place, whoever started it: the ones that need you first, then finished turns, then the ones still working. Unread results are kept by the runtime host, so a turn that finished while no app was open still shows up, and reading it in one window marks it as read on your other desktops and paired phones. The same page can switch to a board, and can search earlier Claude Code and Codex conversations once you turn on local indexing, and resume one in a new tab.
+**Global Agents** lists every agent of all projects in one place, whoever started it: the ones that need you first, then the ones still working, then finished turns. Unread results are kept by the runtime host, so a turn that finished while no app was open still shows up, and reading it in one window marks it as read on your other desktops and paired phones. The same page and the group chat board support multi-select filtering by agent type, can switch between list and board views, and can search earlier Claude Code and Codex conversations once you turn on local indexing, and resume one in a new tab.
 
 ### 💬 Bots & group chat
 
@@ -116,10 +116,14 @@ A **Bot** is a persistent assistant with its own name, purpose, agent, chats, an
 
 The **Group Chat** is one chat for all projects, with a project filter for reading:
 
-- Write to a Bot or worker with `@`, choose a project with `#`, or address nobody and let the **Lead** answer. The agent, model, and effort of the lead can be changed below the message
-- Start workers from saved Agent Profiles or directly from the installed agent CLIs. Their questions and reports come back to the chat, and names link to their terminals
-- Answer questions by choosing from buttons or in your own words
-- Ask the lead to follow an agent you started yourself, and it hears when that agent finishes, needs an answer, or fails
+- Write to a Bot or worker with `@`, choose a project with `#`, or address nobody and let the **Lead** answer. One message can address multiple Bots, and you can search group chat messages (with a fuzzy-search toggle). The agent, model, and effort of the lead can be changed below the message
+- Start workers from saved Agent Profiles or directly from the installed agent CLIs. Their questions and reports come back to the chat, and names link to their terminals. You can also switch a running Agent's model and effort from supported terminal tab menus
+- Answer questions by choosing from buttons or in your own words, and ask the lead to check a report or delegate work to another Bot
+- Ask the lead to follow an agent you started yourself (or add another running agent to the chat), and it hears when that agent finishes, needs an answer, or fails
+- Keep an ordered **Lead Todo List** on the host (separate from an agent's in-memory plan), with short single-line titles (up to 80 characters), optional expandable details (up to 500 characters), and up to 100 items, alongside countdown and scheduled reminders delivered to the group chat
+- Configure **Dispatch Order**, **Lead Agent Order** (automatic failover when the lead's quota is exhausted), worker limits, report format, and unchecked-report reminder intervals. Detected model menus are available in dispatch order rows
+- Track related branches with host-persisted **Merge Batches**: the lead can record verification, review, and test checks per branch tip and only merge through the batch gate once required checks pass for the current commit (it never pushes or releases)
+- Dispatch user tasks (and, when both hosts support `peerFilesV1`, up to 20 attachments at 25 MiB per file and 1 GiB per source) to another approved computer of the same account via a self-hosted server after comparing a six-digit verification code in **Settings → Other Computers**. Relay traffic shares one connection per host pair and completed attachments are retained for 7 days after the assignment ends; lead dispatch and follow-up messages to running remote tasks are not implemented yet. See [Work From Other Computers](docs/peer-access.md)
 - A report is not treated as success: you or the Bot accept it separately
 
 The runtime host stores the messages and does the dispatching, so the work goes on with the app closed. Every turn uses the plan of the agent behind it. Claude Code and Codex are recommended as lead; other agents are not fully tested in that role. See [Bots](docs/classic-bots-v1.md).
@@ -131,6 +135,8 @@ Run a prompt once or on a cron schedule, in an existing tab, a fresh tab, or a n
 ### 📊 Agent quota tracking
 
 A bottom status bar keeps provider quota usage in sight while agents run: Claude Code and CCS profiles, Codex, Cursor, Devin, OpenCode, Kimi, Grok Build, Antigravity, MiniMax, Mistral Vibe, and Z.ai, resolved locally or remotely. Hover for the detailed breakdown, and know before an agent stalls that you're about to hit a limit.
+
+The group chat lead can read current quota windows through `alera.list_agent_quotas`, with per-window estimated remaining usable duration (calculated as an estimate once readings are at least a minute apart) and remaining-quota threshold reminders (`75%`, `50%`, `25%`, and `10%`). See [Agent Quotas](docs/agent-quotas.md).
 
 **Agent usage** adds up the tokens and API-equivalent cost of Claude Code, Codex, and Grok Build from their local transcripts for the last 7, 30, or 90 days, by day and model.
 
@@ -204,7 +210,7 @@ The published Windows and macOS builds can update themselves from this repositor
 
 A separate Flutter app lives under `mobile/` for Android and iOS. Pairing starts from **Settings → Mobile Devices** in the desktop app or through `alera mobile ...`. The mobile app stores device tokens in platform secure storage and connects directly to the runtime-host mobile WebSocket gateway over your LAN, Tailscale, NetBird, or your own TLS endpoint, so the desktop app does not need to stay open. **Remote Access** is an opt-in fallback through an end-to-end encrypted relay for when no direct path works. Its workspace surface mirrors the desktop sidebar with shared grouping, sorting, filtering, tags, collapse state, pins, workspace activity, direct-workspace agent presence, terminal indicators, and managed-workspace actions. Mobile can also browse the host filesystem, manage projects, rename every workspace tab, configure runtime-portable settings and agent hooks, inspect and configure agent quotas, register the host CLI, and install the Alera agent skills without a desktop process.
 
-Beyond terminals, the phone browses, searches, previews, and edits workspace files, stages and commits changes, shows diffs and the commit graph, and manages automations. It shares the agent list and its read state with the desktop. Bots and the group chat are available once **Paired mobile management access** is allowed in the desktop's Management Agent settings; it is off by default. See the [mobile readme](mobile/readme.md) for the full surface.
+Beyond terminals, the phone browses, searches, previews, and edits workspace files, stages and commits changes, shows diffs and the commit graph, switches supported Agents' model and effort from the terminal tab menu, filters Agents and the group chat board by Agent type, searches group chat messages, and manages automations. It shares the agent list and its read state with the desktop, and its account device list shows device names, last connected IPs, and added/last-connected timestamps. Bots and the group chat are available once **Paired mobile management access** is allowed in the desktop's Management Agent settings; it is off by default. See the [mobile readme](mobile/readme.md) for the full surface.
 
 Agent summaries expand locally per paired host, expose runtime-owned details, open the exact terminal tab, and confirm before closing it. Terminal Quick Keys are phone preferences and can be shared manually through Configuration Sync.
 
@@ -220,7 +226,7 @@ The private server runs as a single instance with Docker Compose, uses SQLite by
 
 ### 🧪 Alera Native (experimental)
 
-`desktop_gpui/` holds a second desktop frontend written in Rust with GPUI. It runs beside the Flutter app and shares its runtime host, so projects, terminals, Bots, and the group chat are the same in both. It has no public release or automatic updates and is developed and tested mainly on Windows. Build it from source with `cargo run --manifest-path desktop_gpui/Cargo.toml -- <path-to-a-project>`; see its [readme](desktop_gpui/README.md).
+`desktop_gpui/` holds a second desktop frontend written in Rust with GPUI. It runs beside the Flutter app and shares its runtime host, so projects, terminals, shared scratch tabs, Bots, and the group chat are the same in both. It also includes **Other Computers** settings, cross-host group-chat dispatch, and expandable lead todo details. It has no public release or automatic updates and is developed and tested mainly on Windows; cross-platform and full real-device verification are still pending. Build it from source with `cargo run --manifest-path desktop_gpui/Cargo.toml -- <path-to-a-project>`; see its [readme](desktop_gpui/README.md).
 
 ### 🛰️ Standalone runtime & remote hosts
 
