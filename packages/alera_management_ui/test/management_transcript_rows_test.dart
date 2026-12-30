@@ -234,10 +234,10 @@ void main() {
     const text = 'The answer arrives in one piece.';
     await tester.pumpWidget(reveal(text, 0));
     expect(find.text(text), findsNothing);
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(shown, inInclusiveRange(1, text.length - 1));
     for (var i = 0; i < 20; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.text(text), findsOneWidget);
     expect(tester.binding.hasScheduledFrame, isFalse);

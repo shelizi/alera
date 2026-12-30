@@ -1,8 +1,8 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'management_chat_cadence.dart';
 import 'management_localizations.dart';
 
 /// Words of the person and of the Agent.
@@ -156,24 +156,45 @@ class _ManagementSteps extends StatefulWidget {
 }
 
 class _ManagementStepsState extends State<_ManagementSteps> {
-  Timer? _timer;
+  bool _listening = false;
   int _frame = 0;
+
+  int get _stepTicks => math.max(
+    1,
+    (widget.every.inMilliseconds / ManagementChatCadence.step.inMilliseconds)
+        .round(),
+  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _timer?.cancel();
-    _timer = MediaQuery.maybeDisableAnimationsOf(context) == true
-        ? null
-        : Timer.periodic(
-            widget.every,
-            (_) => setState(() => _frame = (_frame + 1) % widget.frames),
-          );
+    final disabled = MediaQuery.maybeDisableAnimationsOf(context) == true;
+    if (disabled) {
+      _stopListening();
+    } else if (!_listening) {
+      _listening = true;
+      ManagementChatCadence.instance.addListener(_onTick);
+    }
+  }
+
+  void _onTick() {
+    if (!mounted) {
+      _stopListening();
+      return;
+    }
+    if (ManagementChatCadence.instance.tick % _stepTicks != 0) return;
+    setState(() => _frame = (_frame + 1) % widget.frames);
+  }
+
+  void _stopListening() {
+    if (!_listening) return;
+    _listening = false;
+    ManagementChatCadence.instance.removeListener(_onTick);
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _stopListening();
     super.dispose();
   }
 
