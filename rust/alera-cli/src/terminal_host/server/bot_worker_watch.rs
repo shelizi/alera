@@ -292,6 +292,32 @@ impl ServerActor {
                     message.id
                 )))
             }
+            BotWakeCause::QuotaPaused => {
+                let Some(pause) = store.bot_quota_pause(&item.id).await? else {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                };
+                if pause.resumed_at.is_some() {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                }
+                Ok(Some(super::bot_quota_recovery::quota_wake_detail(
+                    &pause, false,
+                )))
+            }
+            BotWakeCause::QuotaMenuOpen => {
+                let Some(pause) = store.bot_quota_pause(&item.id).await? else {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                };
+                if pause.resumed_at.is_some() || !pause.menu_open {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                }
+                Ok(Some(super::bot_quota_recovery::quota_wake_detail(
+                    &pause, true,
+                )))
+            }
             _ => Ok(Some(String::new())),
         }
     }

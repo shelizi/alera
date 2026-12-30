@@ -39,6 +39,7 @@ mod unaccepted_work_store;
 mod work_title_store;
 mod bot_followed_store;
 mod bot_lead_work_store;
+mod bot_quota_pause_store;
 mod bot_requirement_store;
 #[cfg(test)]
 mod bot_requirement_store_tests;
@@ -193,6 +194,7 @@ pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState
 pub use bot_closing_store::ClosingAgent;
 pub use work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};
 pub use bot_lead_work_store::{WorkChain, BOT_ALREADY_WORKS, BOT_WORKER, NOT_THE_LEAD};
+pub use bot_quota_pause_store::{BotQuotaPause, BotQuotaPauseKind, NewBotQuotaPause};
 pub use room_outline_store::RoomOutline;
 pub use bot_followed_store::{FollowedActivity, FollowedTerminal, FOLLOWED_AGENT};
 pub use room_attachment_store::RoomAttachment;

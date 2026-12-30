@@ -303,6 +303,10 @@ impl ServerActor {
         {
             return Err(HostError::state("This Bot does not follow such an Agent."));
         }
+        self.runtime_store
+            .clear_bot_quota_pause(id)
+            .await
+            .map_err(stored)?;
         self.notice_bot_work(&bot);
         self.notice_room(None);
         self.notice_room_agents();

@@ -170,11 +170,15 @@ mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;
 mod bot_chat_delivery;
+mod bot_quota_recovery;
+#[cfg(test)]
+mod bot_quota_recovery_tests;
 mod bot_wake_limit;
 #[cfg(test)]
 mod bot_wake_limit_tests;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod quota_screen;
 mod room_citations;
 #[cfg(test)]
 mod room_citations_tests;

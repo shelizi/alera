@@ -100,6 +100,7 @@ impl ServerActor {
         let silent = self.notice_stalled_workers(now).await;
         let held = self.report_held_workers(now).await;
         let open = self.remind_of_unaccepted_work(now).await;
+        let quota = self.process_quota_pauses(now).await;
         let hooks = self.restore_missing_hooks(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
@@ -108,7 +109,15 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
-        let next = next.into_iter().chain(silent).chain(held).chain(open).chain(hooks).chain(warm).min();
+        let next = next
+            .into_iter()
+            .chain(silent)
+            .chain(held)
+            .chain(open)
+            .chain(quota)
+            .chain(hooks)
+            .chain(warm)
+            .min();
         let working = self.runtime_store.has_bot_work_under_way().await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
         self.schedule_shutdown_if_idle();

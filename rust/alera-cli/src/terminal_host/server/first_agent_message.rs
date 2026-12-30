@@ -9,6 +9,7 @@ const REVIEW: &str = "Codex is waiting for the user to review Hooks. Nothing was
 const TRUST: &str =
     "The Agent is waiting for the user to trust this project or folder. Nothing was sent.";
 const LOGIN: &str = "The Agent is waiting for the user to sign in. Nothing was sent.";
+pub(super) const QUOTA_MENU: &str = "The Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.";
 const CONFIRM: &str =
     "The Agent is waiting for user confirmation in its Terminal. Nothing was sent.";
 
@@ -70,6 +71,10 @@ impl Session {
     }
 }
 
+pub(super) fn check_prompt_blockers(raw: &str, dims: (u16, u16)) -> Result<(), &'static str> {
+    check_prompt("", raw, dims, false)
+}
+
 fn check_prompt(
     agent: &str,
     raw: &str,
@@ -112,6 +117,9 @@ fn check_prompt(
         "authorize",
     ]) {
         return Err(LOGIN);
+    }
+    if super::quota_screen::has_quota_menu(&plain) {
+        return Err(QUOTA_MENU);
     }
     if has(&[
         "confirm",

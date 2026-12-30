@@ -97,6 +97,10 @@ fn section(update: &Update) -> String {
             "stopped before its work was done, by an error, an interruption or a closed Terminal"
         }
         BotWakeCause::Undelivered => "a queued message was not delivered",
+        BotWakeCause::QuotaPaused => "paused because its quota or rate limit was reached",
+        BotWakeCause::QuotaMenuOpen => {
+            "reset time arrived, but a quota menu is still open in its Terminal"
+        }
     };
     let mut text = format!(
         "\n{ABOUT}{}\nTitle: {}\nStatus: {status}\n{}: {}\n",
@@ -155,6 +159,12 @@ fn section(update: &Update) -> String {
             "\nA queued instruction did not reach the worker:\n{}\nDo not assume it was acted on. If the outcome is unknown, inspect the worker before sending it again.\n",
             quoted(&update.detail)
         ));
+    }
+    if matches!(
+        update.cause,
+        BotWakeCause::QuotaPaused | BotWakeCause::QuotaMenuOpen
+    ) {
+        text.push_str(&format!("\n{}\n", quoted(&update.detail)));
     }
     text.push_str(&from_user(&update.from_user));
     let reports = matches!(update.cause, BotWakeCause::Reported | BotWakeCause::CheckRequested);

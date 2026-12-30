@@ -886,6 +886,9 @@ impl ServerActor {
                 "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.",
             ));
         }
+        if self.session_has_quota_menu(handle) {
+            return Err(HostError::state(super::first_agent_message::QUOTA_MENU));
+        }
         if self.is_being_typed_into(handle) {
             return Err(HostError::state(
                 "Another message is being typed into this Agent. Nothing was sent; try again in a moment.",
