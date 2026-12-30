@@ -198,6 +198,7 @@ class const WorkbenchTabChip({
     .blocked => AleraTokens.error,
     .working => AleraTokens.info,
     .interrupted || .done => AleraTokens.success,
+    .unknown => AleraTokens.foregroundMuted,
   };
 
   Widget _feedback(BuildContext context) => Material(

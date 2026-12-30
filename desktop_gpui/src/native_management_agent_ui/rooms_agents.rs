@@ -236,7 +236,7 @@ impl NativeManagementPanel {
         let (state, tint) = match busy {
             _ if agent.closed => ("Tab Closed", MUTED),
             Some(waits) => busy_label(waits),
-            None => ("Idle", MUTED),
+            None => (agent.quiet_label(), MUTED),
         };
         let note = agent.problem_note();
         let note = note.or(agent.lost().then_some("Does Not Report to the Chat"));

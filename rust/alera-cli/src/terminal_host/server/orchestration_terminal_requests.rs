@@ -140,6 +140,12 @@ impl ServerActor {
             "builtinMcpStatus": self.mcp_ui.connection_status(session_id, session.running()),
             "agentType": agent_type,
             "displayAgentType": display_agent_type(session, agent_type),
+            // Not `agentType`, which only a Hook or verified history may set.
+            "unreportedAgentType": if presence.is_none() {
+                Self::restored_unreported_agent(session)
+            } else {
+                None
+            },
             "agentState": presence.map(|entry| entry.state.as_str()),
             "stateStartedAt": presence.map(|entry| entry.state_started_at),
             "updatedAt": presence.map(|entry| entry.updated_at),

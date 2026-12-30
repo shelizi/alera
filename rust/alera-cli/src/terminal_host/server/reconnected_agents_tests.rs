@@ -301,6 +301,37 @@ async fn stopped_work_gets_nothing_typed_into_a_plain_shell() {
     assert!(typed().is_none());
     assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Queued));
     let now = json!({"messageId":message["id"]});
-    let _ = super::super::room_delivery_tests::call(&mut fixture, "sendRoomMessageNow", now).await;
+    let refused = super::super::room_delivery_tests::call(&mut fixture, "sendRoomMessageNow", now)
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("no Agent has reported"),
+        "{refused}"
+    );
     assert!(typed().is_none());
+    assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Queued));
+}
+
+/// Nothing is known to interrupt, so the prompt on the screen decides.
+#[tokio::test]
+async fn send_now_reaches_an_agent_whose_status_is_unknown() {
+    let mut fixture = finished("codex", "Stop", "Done").await;
+    take_over(&mut fixture, Some("codex"));
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.agent_identity.declared = Some("codex".into());
+    session.agent_identity.first_message_sent = false;
+    let mut typed = session.capture_test_input();
+    let to = json!({"target":{"kind":"assignment","id":WORKER}});
+    let message = post(&mut fixture, "Go on", to).await.unwrap();
+    assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Queued));
+    assert!(typed().is_none());
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.append_output(include_bytes!("first_message_samples/codex-3.ansi"));
+    let now = json!({"messageId":message["id"]});
+    super::super::room_delivery_tests::call(&mut fixture, "sendRoomMessageNow", now)
+        .await
+        .unwrap();
+    let (text, _) = typed().unwrap();
+    let text = String::from_utf8(text).unwrap();
+    assert!(text.contains("Go on") && !text.contains('\x03'));
 }

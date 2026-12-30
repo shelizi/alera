@@ -85,6 +85,15 @@ impl RoomAgent {
         }
     }
 
+    /// What an Agent is called that neither works nor asks anything.
+    pub fn quiet_label(&self) -> &'static str {
+        if self.state == WorkerActivity::Done {
+            "Idle"
+        } else {
+            "State Unknown"
+        }
+    }
+
     pub fn place(&self) -> String {
         let parts = [&self.project, &self.workspace].into_iter();
         let parts = parts.filter(|part| !part.is_empty()).cloned();
@@ -152,6 +161,10 @@ fn management_room_agents_offer_only_what_the_host_accepts() {
         read_room_agents(&json!({"agents":[agent]})).unwrap().remove(0)
     };
     let open = agent(json!({}));
+    assert_eq!(open.quiet_label(), "Idle");
+    for silent in [json!({"state":null}), json!({"state":"unknown"})] {
+        assert_eq!(agent(silent).quiet_label(), "State Unknown");
+    }
     assert_eq!((open.name(), open.place().as_str()), ("Docs", "App / main"));
     let (label, method, request) = open.change().unwrap();
     assert_eq!((label, method), ("Add to Chat", "followRoomAgent"));

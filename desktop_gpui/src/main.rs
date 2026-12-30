@@ -12301,14 +12301,17 @@ impl Workbench {
             } else {
                 None
             });
+        let agent_state = tab
+            .agent_state
+            .map(|state| AgentVisualState::from_hook(state, tab.interrupted))
+            .or_else(|| {
+                let session = tab.verified_agent_session(host_sessions)?;
+                AgentVisualState::for_session(session, inventory_current)
+            });
         let agent_tooltip = if inventory_current {
             tab.verified_agent_brand(host_sessions).map(|agent_type| {
-                let state = tab
-                    .agent_state
-                    .map(|state| {
-                        AgentVisualState::from_hook(state, tab.interrupted)
-                            .tooltip(agent_type, locale)
-                    })
+                let state = agent_state
+                    .map(|state| state.tooltip(agent_type, locale))
                     .unwrap_or_else(|| {
                         native_agent_quota_ui::classic_agent_display_name(agent_type).to_owned()
                     });
@@ -12382,8 +12385,7 @@ impl Workbench {
             .and_then(|generation| generation.status_label());
         let identity = tab.identity;
         let status_color = if tab.kind == WorkbenchTabKind::Agent && tab.running {
-            tab.agent_state
-                .map(|state| AgentVisualState::from_hook(state, tab.interrupted).color())
+            agent_state.map(AgentVisualState::color)
         } else {
             None
         };

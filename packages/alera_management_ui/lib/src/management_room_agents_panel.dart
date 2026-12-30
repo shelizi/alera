@@ -264,7 +264,8 @@ class _AgentRow extends StatelessWidget {
         'Waits for Your Answer',
         ManagementColors.waiting,
       ),
-      _ => ('Idle', null),
+      ManagementWorkerActivity.done => ('Idle', null),
+      ManagementWorkerActivity.unknown => ('State Unknown', null),
     };
     final problem = agent.inChat ? null : managementRoomAgentProblem(agent);
     final note = switch (agent) {

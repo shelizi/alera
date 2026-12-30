@@ -209,7 +209,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn badges_mark_live_and_unread_agents_but_not_viewed_or_unknown_ones() {
+    fn badges_mark_live_silent_and_unread_agents_but_not_viewed_ones() {
         assert_eq!(agent_icon_badge(None, false), None);
         assert_eq!(agent_icon_badge(Some(AgentVisualState::Done), false), None);
         assert_eq!(
@@ -221,6 +221,7 @@ mod tests {
             AgentVisualState::Waiting,
             AgentVisualState::Blocked,
             AgentVisualState::Interrupted,
+            AgentVisualState::Unknown,
         ] {
             assert_eq!(agent_icon_badge(Some(state), false), Some(AgentIconBadge::State(state)));
         }

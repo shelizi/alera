@@ -289,6 +289,8 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "peerAccess.answer" => &["requestId", "code", "agreed"],
         "peerAccess.limitSource" => &["runtimeId", "projectIds", "profileIds"],
         "peerAccess.revoke" | "peerAccess.forgetSource" => &["runtimeId", "activeWork"],
+        "terminalModel.get" | "terminalModel.cancel" => &["workspaceId", "tabId", "sessionId"],
+        "terminalModel.switch" => &["workspaceId", "tabId", "sessionId", "model", "effort"],
         _ => return Err(anyhow!("Unsupported RPC method")),
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
@@ -489,6 +491,22 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 }
             }
         }
+        "terminalModel.get" | "terminalModel.switch" | "terminalModel.cancel" => {
+            if !valid_id(&payload["workspaceId"], 256)
+                || !valid_id(&payload["tabId"], 256)
+                || !valid_id(&payload["sessionId"], 256)
+            {
+                return Err(anyhow!("Invalid terminal model target"));
+            }
+            // The Host checks which models and levels the Agent offers.
+            if ["model", "effort"]
+                .iter()
+                .filter_map(|key| fields.get(*key))
+                .any(|value| !valid_display_name(value, 256))
+            {
+                return Err(anyhow!("Invalid terminal model choice"));
+            }
+        }
         "peerAccess.answer" => {
             let code_ok = payload["code"]
                 .as_str()
@@ -563,6 +581,9 @@ fn translate_method(method: &str) -> &'static str {
         "peerAccess.limitSource" => "peerAccess.limitSource",
         "peerAccess.revoke" => "peerAccess.revoke",
         "peerAccess.forgetSource" => "peerAccess.forgetSource",
+        "terminalModel.get" => "terminalModel.get",
+        "terminalModel.switch" => "terminalModel.switch",
+        "terminalModel.cancel" => "terminalModel.cancel",
         _ => unreachable!("validated allowlist"),
     }
 }
@@ -818,6 +839,66 @@ mod tests {
         let mut extra_settings = valid_settings.clone();
         extra_settings["token"] = json!("secret");
         assert!(validate_envelope(&json!({"id":33,"method":"peerAccess.update","payload":{"expected":valid_settings,"settings":extra_settings}})).is_err());
+    }
+
+    #[test]
+    fn terminal_model_menu_requests_are_bounded() {
+        let target = json!({"workspaceId":"ws-1","tabId":"tab-1","sessionId":"s-1"});
+        let with = |extra: Value| {
+            let mut payload = target.clone();
+            payload
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            payload
+        };
+        let accepts = |method: &str, payload: Value| {
+            validate_envelope(&json!({"id":1,"method":method,"payload":payload})).is_ok()
+        };
+        assert!(accepts("terminalModel.get", target.clone()));
+        assert!(accepts("terminalModel.cancel", target.clone()));
+        assert!(accepts(
+            "terminalModel.switch",
+            with(json!({"model":"claude-opus-5[1m]","effort":"high"}))
+        ));
+        assert!(accepts("terminalModel.switch", with(json!({"effort":"high"}))));
+        assert!(!accepts("terminalModel.get", with(json!({"model":"opus"}))));
+        assert!(!accepts("terminalModel.get", json!({"sessionId":"s-1"})));
+        assert!(!accepts("terminalModel.switch", with(json!({"model":"a\nb"}))));
+        assert!(!accepts("terminalModel.switch", with(json!({"text":"rm"}))));
+    }
+
+    /// GPUI got "rejected by allowlist" for a menu whose Host side was ready.
+    #[test]
+    fn every_host_request_named_by_gpui_passes_the_allowlist() {
+        let gpui = include_str!("../../../desktop_gpui/src/runtime_bridge.rs");
+        let host = concat!(
+            include_str!("terminal_host/server/request_route_policy.rs"),
+            include_str!("terminal_host/server/requests.rs")
+        );
+        let methods: std::collections::BTreeSet<&str> = gpui
+            .split('"')
+            .filter(|text| {
+                text.contains('.')
+                    && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.')
+                    && host.contains(&format!("\"{text}\""))
+            })
+            .collect();
+        assert!(
+            methods.contains("terminalModel.switch") && methods.len() > 20,
+            "the names of the requests were not found: {methods:?}"
+        );
+        for method in methods {
+            let request = json!({"id":1,"method":method,"payload":{}});
+            if let Err(error) = validate_envelope(&request) {
+                assert_ne!(
+                    error.to_string(),
+                    "Unsupported RPC method",
+                    "{method} is used by GPUI but not allowed here"
+                );
+            }
+            assert_eq!(translate_method(method), method);
+        }
     }
 
     #[test]

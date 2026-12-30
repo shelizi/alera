@@ -146,6 +146,9 @@ pub(super) struct TerminalModelMenuUiState {
     snapshots: HashMap<String, ModelMenuSnapshot>,
     loading: Option<String>,
     busy: bool,
+    /// The panel closes by itself only after the switch of this Terminal went
+    /// well, because the Host may accept it and still fail to send it.
+    awaiting_result: Option<String>,
     error: Option<String>,
     draft_model: Option<String>,
     draft_effort: Option<String>,
@@ -213,6 +216,7 @@ impl Workbench {
             return;
         };
         let handle = target.handle.clone();
+        let poll_target = target.clone();
         let payload = json!({
             "workspaceId": target.workspace_id(),
             "tabId": target.tab_id(),
@@ -242,7 +246,26 @@ impl Workbench {
                             view.terminal_model_menu.draft_model = snap.current_model.clone();
                             view.terminal_model_menu.draft_effort = snap.current_effort.clone();
                         }
-                        view.terminal_model_menu.snapshots.insert(handle, snap);
+                        let pending = snap.pending.is_some();
+                        let failed = snap
+                            .last_result
+                            .as_ref()
+                            .is_some_and(|result| result.status == "failed");
+                        view.terminal_model_menu
+                            .snapshots
+                            .insert(handle.clone(), snap);
+                        if view.terminal_model_menu.awaiting_result.as_deref()
+                            == Some(handle.as_str())
+                        {
+                            if pending {
+                                view.look_again_at_model_switch(poll_target, cx);
+                            } else {
+                                view.terminal_model_menu.awaiting_result = None;
+                                if !failed && view.terminal_model_menu_shows(&handle) {
+                                    view.terminal_model_menu.open_target = None;
+                                }
+                            }
+                        }
                     }
                     Err(error) => {
                         view.terminal_model_menu.error = Some(error.to_string());
@@ -254,13 +277,42 @@ impl Workbench {
         .detach();
     }
 
+    fn terminal_model_menu_shows(&self, handle: &str) -> bool {
+        self.terminal_model_menu
+            .open_target
+            .as_ref()
+            .is_some_and(|(_, target)| target.handle == handle)
+    }
+
+    /// Only while the panel is open. Opening it again reads the state anyway.
+    fn look_again_at_model_switch(
+        &mut self,
+        target: TerminalTabContextTarget,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(400))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.terminal_model_menu_shows(&target.handle)
+                    && view.terminal_model_menu.awaiting_result.as_deref()
+                        == Some(target.handle.as_str())
+                {
+                    view.refresh_terminal_model_menu(&target, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     fn send_terminal_model_action(
         &mut self,
         method: &'static str,
         target: TerminalTabContextTarget,
         model: Option<String>,
         effort: Option<String>,
-        close_after: bool,
+        follow_result: bool,
         cx: &mut Context<Self>,
     ) {
         let Some(bridge) = self.runtime_bridge.clone() else {
@@ -287,9 +339,8 @@ impl Workbench {
                 view.terminal_model_menu.busy = false;
                 match result {
                     Ok(_) => {
-                        if close_after {
-                            view.terminal_model_menu.open_target = None;
-                        }
+                        view.terminal_model_menu.awaiting_result =
+                            follow_result.then(|| target.handle.clone());
                         view.refresh_terminal_model_menu(&target, cx);
                     }
                     Err(error) => {

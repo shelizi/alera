@@ -88,6 +88,9 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
 
   /// Only the answer to the last question counts.
   int _request = 0;
+
+  /// The Host did not keep the choice between exact and fuzzy.
+  bool _fuzzyFailed = false;
   Timer? _typing;
 
   ManagementRoomSearchState get _state => widget.state;
@@ -204,6 +207,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     final previous = _state.fuzzy == true;
     if (previous == enabled) return;
     setState(() {
+      _fuzzyFailed = false;
       _state
         ..fuzzy = enabled
         ..searchSnapshot = null
@@ -213,7 +217,10 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
       await widget.rooms.client.setRoomSearchFuzzy(enabled);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _state.fuzzy = previous);
+      setState(() {
+        _state.fuzzy = previous;
+        _fuzzyFailed = true;
+      });
       return;
     }
     if (mounted) await _search();
@@ -406,6 +413,15 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
             ],
           ),
         ),
+        if (_fuzzyFailed)
+          Padding(
+            key: const Key('management-room-search-fuzzy-failed'),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: ManagementText(
+              'The setting could not be changed. Try again.',
+              style: muted?.copyWith(color: theme.colorScheme.error),
+            ),
+          ),
         if (_state.searchLimited)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),

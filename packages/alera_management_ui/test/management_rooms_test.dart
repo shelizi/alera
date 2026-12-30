@@ -1094,6 +1094,39 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('why a message still waits goes away once it was sent', (
+    tester,
+  ) async {
+    const reason = 'Not sent yet: the Agent is silent.';
+    final rooms = Rooms()
+      ..say(
+        'Go on',
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'queued',
+          'target': {'kind': 'assignment', 'id': worker, 'name': 'Someone'},
+        },
+      );
+    rooms.host.answers['sendRoomMessageNow'] = (_) => throw StateError(reason);
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    await tester.tap(find.text('Send Now'));
+    await settle(tester);
+    expect(find.text(reason), findsOneWidget);
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(find.text(reason), findsOneWidget);
+
+    rooms.messages.last['delivery'] = 'delivered';
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(find.text(reason), findsNothing);
+    await close(tester);
+  });
+
   const leadButton = Key('management-room-lead');
   const instructionsField = Key('management-lead-instructions');
   const saveButton = Key('management-lead-save');

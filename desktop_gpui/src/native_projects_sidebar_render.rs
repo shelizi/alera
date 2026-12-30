@@ -596,8 +596,13 @@ impl Workbench {
                                                 let target = entry.path.clone();
                                                 let sidebar_agents = sidebar_agents_by_workspace
                                                     .get(&target).map(Vec::as_slice).unwrap_or_default();
-                                                let workspace_agent_state = sidebar_agents.iter()
-                                                    .find_map(|(_, _, _, _, state, _, _)| *state);
+                                                // One nobody has heard of must not hide what another does.
+                                                let mut agent_states = sidebar_agents.iter()
+                                                    .filter_map(|(_, _, _, _, state, _, _)| *state);
+                                                let first_agent_state = agent_states.clone().next();
+                                                let workspace_agent_state = agent_states
+                                                    .find(|state| *state != AgentVisualState::Unknown)
+                                                    .or(first_agent_state);
                                                 let workspace_done_unread = sidebar_agents.iter().any(|(_, _, _, _, _, unread, _)| *unread);
 
                                                 let active = workspace_root == target;

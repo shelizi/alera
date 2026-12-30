@@ -37,6 +37,10 @@ use crate::terminal_host::resources::{
 mod listener;
 use listener::RecoveryAcceptLoop;
 
+#[path = "pty_worker_history_alignment.rs"]
+mod history_alignment;
+pub(super) const MAX_HISTORY_BYTES: usize = history_alignment::MAX_HISTORY_BYTES;
+
 #[cfg(windows)]
 #[path = "pty_worker_acl.rs"]
 mod acl;
@@ -115,6 +119,10 @@ struct WorkerRecord {
     // Additive schema-2 field. Old workers omit it; old hosts ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shell_creation_filetime: Option<u64>,
+    // Additive as well. Older workers forward and count the startup cursor
+    // query that the Host removes, so their cursors may be 4 bytes ahead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    answers_startup_query: bool,
     port: u16,
     token: String,
 }
@@ -241,15 +249,22 @@ pub(super) struct WorkerAttachment {
     pub(super) shell_creation_filetime: Option<u64>,
     pub(super) replay_start_cursor: u64,
     pub(super) working_directory: String,
+    /// Output that was read during the handshake and still has to be shown.
+    pub(super) unread_output: Vec<u8>,
+    /// The Host must not answer the startup cursor query of this terminal.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) startup_query_settled: bool,
 }
 
 /// None means there is no live worker and a new shell may be spawned. If a
 /// worker still exists, every protocol/authorization failure is a hard error.
+/// `history` is the saved output that ends at `resume_cursor`.
 pub(super) fn attach_existing(
     runtime_dir: &Path,
     session_id: &str,
     tab_id: &str,
     resume_cursor: u64,
+    history: &[u8],
 ) -> HostResult<Option<WorkerAttachment>> {
     let Some(record) = read_record(&manifest_path(runtime_dir, session_id))? else {
         return Ok(None);
@@ -293,10 +308,16 @@ pub(super) fn attach_existing(
     stream
         .set_write_timeout(Some(CONNECTION_TIMEOUT))
         .map_err(|error| HostError::state(error.to_string()))?;
+    let probe_bytes = if cfg!(windows) && !record.answers_startup_query {
+        history_alignment::probe_bytes(resume_cursor, history)
+    } else {
+        0
+    };
+    let requested_cursor = resume_cursor - probe_bytes;
     let request = serde_json::to_vec(&AuthRequest {
         session_id: session_id.to_string(),
         token: record.token.clone(),
-        resume_cursor,
+        resume_cursor: requested_cursor,
     })
     .map_err(|error| HostError::state(error.to_string()))?;
     write_frame(&mut stream, b'A', &request).map_err(|error| {
@@ -312,11 +333,19 @@ pub(super) fn attach_existing(
         ));
     }
     let shell_pid = u32::from_le_bytes(header[1..5].try_into().unwrap());
-    let replay_start_cursor = u64::from_le_bytes(header[5..13].try_into().unwrap());
-    if shell_pid != record.shell_pid || replay_start_cursor < resume_cursor {
+    let mut replay_start_cursor = u64::from_le_bytes(header[5..13].try_into().unwrap());
+    if shell_pid != record.shell_pid || replay_start_cursor < requested_cursor {
         return Err(HostError::state(
             "PTY worker returned inconsistent stream or shell identity",
         ));
+    }
+    let mut alignment = history_alignment::Alignment::default();
+    if replay_start_cursor < resume_cursor {
+        let overlap = (resume_cursor - replay_start_cursor) as usize;
+        alignment = history_alignment::align(&mut stream, history, overlap).map_err(|error| {
+            HostError::state(format!("PTY worker output cannot be continued: {error}"))
+        })?;
+        replay_start_cursor = resume_cursor;
     }
     // Open and seal the process after authenticating; a recycled PID or
     // replaced executable cannot satisfy both this check and the stored time.
@@ -351,6 +380,8 @@ pub(super) fn attach_existing(
         shell_creation_filetime: record.shell_creation_filetime,
         replay_start_cursor,
         working_directory: record.working_directory,
+        unread_output: alignment.unread,
+        startup_query_settled: record.answers_startup_query || alignment.found,
     }))
 }
 
@@ -451,6 +482,7 @@ impl WorkerRecoveryServer {
             worker_start_time,
             shell_pid,
             shell_creation_filetime,
+            answers_startup_query: true,
             port: listener.local_addr()?.port(),
             token: uuid::Uuid::new_v4().to_string(),
         };

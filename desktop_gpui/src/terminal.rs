@@ -1679,6 +1679,13 @@ pub fn parse_terminal_list(value: &Value) -> io::Result<Vec<TerminalSession>> {
             .get("agentType")
             .and_then(Value::as_str)
             .filter(|agent| agent.len() <= 64)
+            // Taken over from an earlier Host and silent since. It is listed
+            // without a state, like the Agents page of the phone does.
+            .or_else(|| {
+                item.get("unreportedAgentType")
+                    .and_then(Value::as_str)
+                    .filter(|agent| running && !agent.trim().is_empty() && agent.len() <= 64)
+            })
             .map(ToString::to_string);
         // The status is trustworthy only for a live, positively identified
         // Agent. A plain Terminal or stopped PTY has no current Hook state.
@@ -3766,12 +3773,15 @@ impl TerminalDock {
             // The Host may list a running PTY before its first Agent Hook.
             // A redacted, authenticated delta with the same session/workspace/
             // tab identity may identify it without creating or moving a PTY.
-            // Never allow a different Agent adapter to clear or overwrite it.
-            if session
-                .agent_type
-                .as_ref()
-                .zip(change.agent_type.as_ref())
-                .is_some_and(|(known, incoming)| known != incoming)
+            // Never allow a different Agent adapter to clear or overwrite it,
+            // unless no Hook has said yet which Agent it is.
+            let reported = session.agent_state.is_some() || session.agent_updated_at.is_some();
+            if reported
+                && session
+                    .agent_type
+                    .as_ref()
+                    .zip(change.agent_type.as_ref())
+                    .is_some_and(|(known, incoming)| known != incoming)
             {
                 continue;
             }
@@ -3812,9 +3822,7 @@ impl TerminalDock {
                 || session.interrupted != next_interrupted
                 || session.agent_updated_at.as_deref() != Some(change.updated_at.as_str())
             {
-                if session.agent_type.is_none() {
-                    session.agent_type = change.agent_type.clone();
-                }
+                session.agent_type = change.agent_type.clone();
                 session.agent_state = change.state;
                 session.interrupted = next_interrupted;
                 session.agent_state_started_at = Some(change.state_started_at.clone());
@@ -6290,6 +6298,47 @@ mod tests {
             [Some("claude"), Some("codex"), None, None]
         );
         assert_eq!(parsed[0].agent_type, None);
+    }
+
+    #[test]
+    fn an_agent_that_has_not_reported_is_listed_with_an_unknown_state() {
+        use crate::agent_status_visual::AgentVisualState;
+        let mut dock = TerminalDock::for_workspace(34);
+        let inventory = json!({"items":[
+            {"handle":"pty-1","workspaceId":"w1","tabId":"t1","running":true,"agentType":null,
+             "displayAgentType":"codex","unreportedAgentType":"codex","agentState":null},
+            {"handle":"pty-2","workspaceId":"w1","tabId":"t2","running":true,"agentType":null,
+             "displayAgentType":"codex","unreportedAgentType":null,"agentState":null}
+        ]});
+        assert!(dock.apply_session_list(34, parse_terminal_list(&inventory).unwrap()));
+        assert_eq!(dock.sessions[0].agent_type.as_deref(), Some("codex"));
+        assert_eq!(dock.sessions[0].agent_state, None);
+        assert_eq!(
+            AgentVisualState::for_session(&dock.sessions[0], true),
+            Some(AgentVisualState::Unknown)
+        );
+        assert_eq!(dock.sessions[1].agent_type, None);
+        assert_eq!(AgentVisualState::for_session(&dock.sessions[1], true), None);
+
+        // The first Hook decides, also when another Agent was started there.
+        let at = "2026-12-30T12:00:00Z";
+        assert!(dock.apply_agent_presence_changes(&[AgentPresenceChange {
+            session_id: "pty-1".into(),
+            workspace_id: "w1".into(),
+            tab_id: "t1".into(),
+            agent_type: Some("claude".into()),
+            state: Some(AgentActivityState::Working),
+            state_started_at: at.into(),
+            updated_at: at.into(),
+            interrupted: false,
+            context_changed: false,
+            removed: false,
+        }]));
+        assert_eq!(dock.sessions[0].agent_type.as_deref(), Some("claude"));
+        assert_eq!(
+            AgentVisualState::for_session(&dock.sessions[0], true),
+            Some(AgentVisualState::Working)
+        );
     }
 
     #[test]

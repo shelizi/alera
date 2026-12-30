@@ -33,6 +33,7 @@ class const _WorkspaceStatusIndicator({
         : switch (state) {
             'waiting' || 'blocked' => AleraIcons.notifications,
             'done' => AleraIcons.success,
+            'unknown' => AleraIcons.inactive,
             _ => AleraIcons.success,
           };
     return Icon(icon, size: 13, color: color);

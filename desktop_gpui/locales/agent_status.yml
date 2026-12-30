@@ -26,6 +26,11 @@ _version: 2
   zh-TW: "已中斷"
   zh-CN: "已中断"
   ja: "中断"
+"State Unknown":
+  en: "State Unknown"
+  zh-TW: "狀態不明"
+  zh-CN: "状态不明"
+  ja: "状態不明"
 "Done":
   en: "Done"
   zh-TW: "已完成"

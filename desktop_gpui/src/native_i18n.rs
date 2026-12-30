@@ -1117,6 +1117,7 @@ mod tests {
             "Blocked",
             "Interrupted",
             "Done",
+            "State Unknown",
         ] {
             assert_eq!(tr(UiLocale::English, source), source);
             for locale in [

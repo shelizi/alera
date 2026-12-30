@@ -54,9 +54,9 @@ impl ServerActor {
         if let Some((cols, rows)) = viewport {
             session.resize(cols, rows);
         }
-        if driver_changed {
-            self.agent_presence.revoke_management_input(session_id);
-        }
+        // Management input goes on: whoever only opens a Terminal has not typed
+        // anything, and stopping between a text and its Enter leaves the text
+        // in the input. Typing revokes it where the bytes are queued.
         if driver_changed || dims_changed {
             self.broadcast_driver_changed(session_id);
         }
@@ -226,6 +226,25 @@ mod tests {
         assert_eq!(event["payload"]["driver"]["deviceName"], "a phone");
         assert_eq!(event["payload"]["cols"], 48);
         assert_eq!(event["payload"]["rows"], 22);
+    }
+
+    #[tokio::test]
+    async fn looking_at_a_terminal_does_not_cut_off_what_is_being_sent_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (handle, _rx) = ClientHandle::test_channels();
+        let mut actor = actor(&dir, HashMap::from([(2, mobile_client(handle, "a"))])).await;
+        let permit = actor
+            .agent_presence
+            .terminal_management_input_permit("s1")
+            .unwrap();
+
+        // Closing the model menu gives the web terminal the focus.
+        actor.claim_mobile_driver(2, "s1", Some((48, 22)));
+        assert_eq!(actor.sessions["s1"].driver, mobile_driver("a", 2));
+        assert!(permit.is_valid());
+
+        actor.agent_presence.invalidate_management_input("s1");
+        assert!(!permit.is_valid(), "typing still stops it");
     }
 
     #[tokio::test]

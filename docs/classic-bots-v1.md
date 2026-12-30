@@ -32,7 +32,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 * With an older Host the lead is only named and cannot be changed, or its model can only be chosen in its own chat.
 * A Bot or a worker can ask with choices. Several questions have a tab each and are shown one at a time. Every tab can be opened and every answer changed until they are sent, and **Review** lists all of them before **Send Answer**. **Other** is the last choice of every question and opens a field for your own answer. It is needed there before you can go on, and with several choices it can be given besides them. What is chosen or written stays when the chat is read again, scrolled away or left. Choose one or several options and press **Send Answer**, or use **Reply** to answer all of it in your own words. Answering a worker interrupts what it shows in its Terminal and types the answer.
 * The lead knows all Agents, also those you started. Ask it to follow one, and it hears when that Agent finishes, needs an answer or fails, and can give it another instruction.
-* A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message.
+* A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message. When the state of the worker is unknown, nothing is interrupted: the message goes out if its Terminal shows an empty prompt, or stays in the queue and the reason is shown.
 * A worker that reports shows **Accept**, because a report is not yet a checked result. The line above the message box lists the work that nobody accepted yet, and each entry leads to its card. Paired phones that may control Management Agent can accept too.
 
 ## Purpose and memory

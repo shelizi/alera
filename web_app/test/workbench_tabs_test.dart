@@ -44,6 +44,7 @@ Future<TabsClient> _open(
   List<String> tabs = const ['one', 'two', 'three'],
   Size window = const Size(1200, 700),
   ThemeData? theme,
+  String agentState = 'working',
 }) async {
   tester.view
     ..physicalSize = window
@@ -51,7 +52,11 @@ Future<TabsClient> _open(
   addTearDown(tester.view.reset);
   final client = TabsClient([for (final tab in tabs) terminalTab(tab)]);
   await tester.pumpWidget(
-    tabsApp(client, agents: [agent('two', tabsWorkspace)], theme: theme),
+    tabsApp(
+      client,
+      agents: [agent('two', tabsWorkspace, state: agentState)],
+      theme: theme,
+    ),
   );
   _container(tester).read(workbenchPlaceControllerProvider.notifier)
     ..openHost(fixtureHost)
@@ -88,6 +93,19 @@ Future<void> _menu(WidgetTester tester, String tab, String entry) async {
 }
 
 void main() {
+  testWidgets('an Agent that has not reported has a neutral dot', (
+    tester,
+  ) async {
+    await _open(tester, agentState: 'unknown');
+    final dot = tester.widget<AleraStatusDot>(
+      find.descendant(
+        of: _chip('two'),
+        matching: find.byType(AleraStatusDot),
+      ),
+    );
+    expect(dot.color, AleraTokens.foregroundMuted);
+  }, variant: _computer);
+
   testWidgets('a tab is dragged to a place, a side and another pane', (
     tester,
   ) async {

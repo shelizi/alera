@@ -317,6 +317,18 @@ async fn recovered_agents_appear_as_unknown_in_presence_items_without_shells() {
         assert!(row["stateStartedAt"].is_null());
     }
     assert!(rows.iter().all(|row| row["handle"] != "shell"));
+
+    // GPUI reads this list, where nothing unverified becomes the identity.
+    let listed = actor.orchestration_terminals(&json!({}));
+    for row in listed["items"].as_array().unwrap() {
+        let agent = &row["unreportedAgentType"];
+        if row["handle"] == "shell" {
+            assert!(agent.is_null());
+        } else {
+            assert_eq!(agent, "grok");
+        }
+        assert!(row["agentType"].is_null() && row["agentState"].is_null());
+    }
 }
 
 #[tokio::test]
