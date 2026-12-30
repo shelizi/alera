@@ -11,7 +11,9 @@ use super::{
     bot_wake_store::{enqueue_answered, enqueue_undelivered, from_column, to_column},
     keep_warm_store::KEEP_WARM_TABLE,
     lead_settings_store::SYNCED_BOTS_TABLE,
-    room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
+    room_attachment_store::{
+        attach, RoomAttachment, ROOM_ATTACHMENT_TABLE, ROOM_REPORT_PICTURE_TABLE,
+    },
     room_copy_store::{copy_for, keep_also_answered, ROOM_COPY_TABLES},
     room_notice_store::{note, RoomNoticeKind, ROOM_NOTICE_TABLE},
     room_outline_store::ROOM_OUTLINE_TABLE,
@@ -151,6 +153,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     tx.commit().await?;
     sqlx::query(ROOM_NOTICE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
+    sqlx::query(ROOM_REPORT_PICTURE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
     sqlx::query(ROOM_OUTLINE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_TERMINAL_TABLE).execute(pool).await?;
@@ -1110,6 +1113,19 @@ impl RuntimeStore {
         said_at: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<bool> {
+        Ok(self
+            .post_worker_step_id(item, text, said_at, now)
+            .await?
+            .is_some())
+    }
+
+    pub async fn post_worker_step_id(
+        &self,
+        item: &BotAssignment,
+        text: &str,
+        said_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<Option<String>> {
         let text = shorten(text);
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let ended = match &item.tab_id {
@@ -1118,7 +1134,7 @@ impl RuntimeStore {
         };
         // Older words may already be there as a part of other work.
         if said_at <= item.created_at || ended.is_some_and(|ended| said_at <= ended) {
-            return Ok(false);
+            return Ok(None);
         }
         let last: Option<(String, String)> = sqlx::query_as("SELECT text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND text<>'' ORDER BY sequence DESC LIMIT 1")
             .bind(&item.id).fetch_optional(&mut *tx).await?;
@@ -1126,12 +1142,12 @@ impl RuntimeStore {
         // were posted, they are new.
         let known = last.is_some_and(|(last, at)| last == text && said_at <= parse_timestamp(&at));
         if text.is_empty() || known {
-            return Ok(false);
+            return Ok(None);
         }
         let origin = origin_of(&mut tx, &item.id).await?;
         let stored = insert_step(&mut tx, item, None, &text, origin, now).await?;
         tx.commit().await?;
-        Ok(stored.is_some())
+        Ok(stored)
     }
 
     pub async fn save_room_lead(&self, bot: &str, asks_first: bool) -> Result<()> {
@@ -1237,6 +1253,22 @@ impl RuntimeStore {
         step: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<bool> {
+        Ok(self
+            .post_room_answer_ids(chat, until, answer, questions, state, step, now)
+            .await?
+            .is_some())
+    }
+
+    pub async fn post_room_answer_ids(
+        &self,
+        chat: &RoomChat,
+        until: i64,
+        answer: Option<RoomAnswer>,
+        questions: &[String],
+        state: RoomDelivery,
+        step: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Vec<String>>> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let moved = sqlx::query(
             "UPDATE roomChats SET postedSequence=? WHERE chatId=? AND postedSequence=?",
@@ -1247,7 +1279,7 @@ impl RuntimeStore {
         .execute(&mut *tx)
         .await?;
         if moved.rows_affected() != 1 {
-            return Ok(false);
+            return Ok(None);
         }
         let pinned: Option<String> =
             sqlx::query_scalar("SELECT pinnedAt FROM roomPins WHERE messageId=?")
@@ -1264,6 +1296,7 @@ impl RuntimeStore {
         if !work.is_empty() {
             // The end of work is its report, and is not said a second time.
             let said = answer.as_ref().map_or("", |answer| answer.text.as_str());
+            let mut ids = Vec::new();
             for work in &work {
                 end_work_turn(&mut tx, work, said, state == RoomDelivery::Answered, now).await?;
                 if pinned.is_some() {
@@ -1273,10 +1306,20 @@ impl RuntimeStore {
                         .execute(&mut *tx)
                         .await?;
                 }
+                if let Some(msg_id) = sqlx::query_scalar::<_, String>(
+                    "SELECT id FROM roomMessages WHERE assignmentId=? AND author='worker' ORDER BY sequence DESC LIMIT 1",
+                )
+                .bind(work)
+                .fetch_optional(&mut *tx)
+                .await?
+                {
+                    ids.push(msg_id);
+                }
             }
             tx.commit().await?;
-            return Ok(true);
+            return Ok(Some(ids));
         }
+        let mut ids = Vec::new();
         if let Some(answer) = answer {
             // An answer about a worker quotes what the worker did last. That the
             // Bot accepted it is not news from the worker.
@@ -1297,9 +1340,10 @@ impl RuntimeStore {
                     .execute(&mut *tx)
                     .await?;
             }
+            ids.push(id);
         }
         tx.commit().await?;
-        Ok(true)
+        Ok(Some(ids))
     }
 
     /// Posts what an Agent said about messages while its turn goes on. Does
@@ -1311,17 +1355,40 @@ impl RuntimeStore {
         questions: &[String],
         now: DateTime<Utc>,
     ) -> Result<bool> {
+        Ok(self
+            .post_early_room_answer_ids(chat, answer, questions, now)
+            .await?
+            .is_some())
+    }
+
+    pub async fn post_early_room_answer_ids(
+        &self,
+        chat: &RoomChat,
+        answer: RoomAnswer,
+        questions: &[String],
+        now: DateTime<Utc>,
+    ) -> Result<Option<Vec<String>>> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let Some(last) = settle_answered(&mut tx, questions, RoomDelivery::Answered).await? else {
-            return Ok(false);
+            return Ok(None);
         };
         let work = works_of(&mut tx, questions).await?;
         if !work.is_empty() {
+            let mut ids = Vec::new();
             for work in &work {
                 end_work_turn(&mut tx, work, &answer.text, true, now).await?;
+                if let Some(msg_id) = sqlx::query_scalar::<_, String>(
+                    "SELECT id FROM roomMessages WHERE assignmentId=? AND author='worker' ORDER BY sequence DESC LIMIT 1",
+                )
+                .bind(work)
+                .fetch_optional(&mut *tx)
+                .await?
+                {
+                    ids.push(msg_id);
+                }
             }
             tx.commit().await?;
-            return Ok(true);
+            return Ok(Some(ids));
         }
         let quoted = find(&mut tx, last).await?;
         let id = uuid::Uuid::new_v4().to_string();
@@ -1329,6 +1396,6 @@ impl RuntimeStore {
         note(&mut tx, &id, RoomNoticeKind::Reply).await?;
         keep_also_answered(&mut tx, &id, questions, Some(last)).await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(Some(vec![id]))
     }
 }

@@ -125,6 +125,7 @@ impl ServerActor {
             return;
         }
         self.rooms.enabled = true;
+        self.cleanup_orphan_report_pictures().await;
         self.handle_room_tick(Utc::now()).await;
     }
 
@@ -433,6 +434,7 @@ impl ServerActor {
                         .post_room_step(&chat, &id, said, question, now)
                         .await?
                     {
+                        self.attach_report_pictures(&id).await;
                         self.notice_room(None);
                     }
                 }
@@ -443,10 +445,13 @@ impl ServerActor {
                         about: None,
                     };
                     // Read again until the turn ends, but posted once.
-                    if store
-                        .post_early_room_answer(&chat, answer, &reply.answers, now)
+                    if let Some(ids) = store
+                        .post_early_room_answer_ids(&chat, answer, &reply.answers, now)
                         .await?
                     {
+                        for id in &ids {
+                            self.attach_report_pictures(id).await;
+                        }
                         self.notice_lead_work(&reply.answers).await?;
                         self.notice_room(None);
                     }
@@ -486,11 +491,14 @@ impl ServerActor {
                 });
                 let step = turn.step.map(|step| step_id(&chat.chat_id, step));
                 let step = step.as_deref();
-                let posted = store
-                    .post_room_answer(&chat, turn.until, answer, &answered, state, step, now)
-                    .await?;
-                if !posted {
+                let Some(ids) = store
+                    .post_room_answer_ids(&chat, turn.until, answer, &answered, state, step, now)
+                    .await?
+                else {
                     return Ok(());
+                };
+                for id in &ids {
+                    self.attach_report_pictures(id).await;
                 }
                 chat.posted_sequence = turn.until;
                 self.notice_lead_work(&answered).await?;

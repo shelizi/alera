@@ -6,7 +6,8 @@ use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, RoomMessage, RoomTargetKind, WorkspaceTabRecord,
+    comparable_source_path, BotAssignment, BotAssignmentState, RoomMessage, RoomTargetKind,
+    WorkspaceTabRecord,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -107,6 +108,10 @@ impl ServerActor {
         let terminals = store.room_terminals(&ids).await.map_err(stored)?;
         let worktrees = store.shown_worktrees(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
+        let report_sources = match files.is_empty() {
+            true => HashMap::new(),
+            false => store.report_picture_sources(&ids).await.map_err(stored)?,
+        };
         let named_files = self.files_named_in(messages).await?;
         let key = match files.is_empty() && named_files.is_empty() {
             true => String::new(),
@@ -183,7 +188,18 @@ impl ServerActor {
                 add_references(&key, &message.id, &mut value["attachments"]);
             }
             if let Some(named) = named_files.get(&message.id) {
-                value["namedFiles"] = json!(named.files);
+                let copied = report_sources.get(&message.id);
+                let visible_named: Vec<_> = named
+                    .files
+                    .iter()
+                    .filter(|file| {
+                        copied.is_none_or(|sources| {
+                            !sources.contains(&comparable_source_path(&file.path))
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                value["namedFiles"] = json!(visible_named);
                 add_references(&key, &message.id, &mut value["namedFiles"]);
                 for file in value["namedFiles"].as_array_mut().into_iter().flatten() {
                     let path = file["path"].as_str().unwrap_or_default();
