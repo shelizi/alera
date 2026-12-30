@@ -312,6 +312,8 @@ pub struct MobileDevice {
     #[serde(default)]
     pub last_seen_at: Option<DateTime<Utc>>,
     #[serde(default)]
+    pub last_ip: Option<String>,
+    #[serde(default)]
     pub revoked_at: Option<DateTime<Utc>>,
 }
 

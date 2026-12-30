@@ -71,7 +71,10 @@ pub(crate) struct DeviceRecord {
     pub name: String,
     pub public_key: Option<Vec<u8>>,
     pub relay_enabled: bool,
+    pub created_at: i64,
     pub updated_at: i64,
+    pub last_connected_at: Option<i64>,
+    pub last_ip: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -84,7 +87,9 @@ struct DeviceSummary {
     public_key: Option<String>,
     approved: bool,
     online: bool,
+    created_at: DateTime<chrono::Utc>,
     last_seen_at: DateTime<chrono::Utc>,
+    last_ip: Option<String>,
 }
 #[derive(Serialize)]
 pub(crate) struct DeviceList {
@@ -328,8 +333,14 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
             .map(|r| {
                 Ok(DeviceSummary {
                     online: r.kind == ClientKind::Runtime.as_str() && online.contains(&r.id),
-                    last_seen_at: DateTime::from_timestamp(r.updated_at, 0)
+                    created_at: DateTime::from_timestamp(r.created_at, 0)
                         .ok_or_else(|| ApiError::internal(anyhow::anyhow!("invalid timestamp")))?,
+                    last_seen_at: DateTime::from_timestamp(
+                        r.last_connected_at.unwrap_or(r.updated_at),
+                        0,
+                    )
+                    .ok_or_else(|| ApiError::internal(anyhow::anyhow!("invalid timestamp")))?,
+                    last_ip: r.last_ip,
                     public_key: r.public_key.map(|key| URL_SAFE_NO_PAD.encode(key)),
                     approved: r.relay_enabled,
                     platform: device_platform(&r.kind, &r.id, &r.name),
@@ -362,7 +373,10 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
             .filter_map(|r| {
                 Some(PeerHostSummary {
                     online: online.contains(&r.id),
-                    last_seen_at: DateTime::from_timestamp(r.updated_at, 0)?,
+                    last_seen_at: DateTime::from_timestamp(
+                        r.last_connected_at.unwrap_or(r.updated_at),
+                        0,
+                    )?,
                     relay_public_key: URL_SAFE_NO_PAD.encode(r.public_key?),
                     id: r.id,
                     name: r.name,
@@ -449,5 +463,12 @@ mod tests {
             test_proof(&device, public.as_ref(), &fields).unwrap(),
             "NQzqiWMZPEf_DESggT1OARHfjT2MlYccIULauuQM_rQ"
         );
+    }
+
+    #[test]
+    fn browser_with_model_name_keeps_web_platform() {
+        assert_eq!(device_platform("mobile", "web-123", "Chrome・Windows"), "web");
+        assert_eq!(device_platform("mobile", "inst-1", "Google Pixel 8"), "phone");
+        assert_eq!(device_platform("runtime", "rt-1", "Office"), "desktop");
     }
 }

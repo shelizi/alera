@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+import 'package:alera_mobile/src/features/accounts/domain/cloud_device.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/accounts/infra/mobile_cloud_sign_in.dart';
+import 'package:alera_mobile/src/features/accounts/infra/mobile_device_name.dart';
 import 'package:alera_mobile/src/features/accounts/application/relay_identity_controller.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -20,14 +22,15 @@ class CloudAccountsController extends _$CloudAccountsController {
     return ref.watch(cloudAccountRepositoryProvider).loadSessions();
   }
 
-  Future<String> redeemEnrollment(
-    String code, {
-    String deviceName = 'Alera Mobile',
-  }) async {
+  Future<String> redeemEnrollment(String code, {String? deviceName}) async {
     final normalized = code.trim();
     if (normalized.isEmpty) {
       throw const FormatException('Enrollment code is required');
     }
+    final resolvedDeviceName =
+        (deviceName != null && deviceName.trim().isNotEmpty)
+        ? formatMobileDeviceName(deviceName)
+        : await readMobileDeviceName();
     final repository = ref.read(cloudAccountRepositoryProvider);
     final installationId = await repository.getOrCreateInstallationId();
     final result = await ref
@@ -35,7 +38,7 @@ class CloudAccountsController extends _$CloudAccountsController {
         .redeemEnrollment(
           code: normalized,
           deviceId: installationId,
-          deviceName: deviceName,
+          deviceName: resolvedDeviceName,
         );
     final current = await future;
     final previous = current
@@ -72,6 +75,15 @@ class CloudAccountsController extends _$CloudAccountsController {
         accountId,
         ref.read(aleraRelayCloudApiProvider).discoverRuntimes,
       );
+
+  Future<List<CloudDevice>> listDevices(String accountId) =>
+      withSession(accountId, (session) {
+        final api = ref.read(aleraCloudApiProvider);
+        if (api is! HttpAleraCloudApi) {
+          throw StateError('Device list is unavailable for this server.');
+        }
+        return api.listDevices(session);
+      });
 
   Future<void> updateRuntimePreferences({
     required String accountId,

@@ -617,4 +617,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Later': '稍後',
   'Online': '在線',
   'Approved': '已核准',
+  'IP': 'IP',
+  'Added': '新增時間',
+  'Last connected': '最後連線',
 };

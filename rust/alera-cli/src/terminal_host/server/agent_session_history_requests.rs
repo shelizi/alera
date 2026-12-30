@@ -316,7 +316,7 @@ mod tests {
         store.upsert_mobile_device(MobileDevice {
             id:"phone".into(), display_name:"Phone".into(), token_hash:"token".into(),
             public_key_b64:None, permission:MobileDevicePermission::FullControl,
-            paired_at:chrono::Utc::now(), last_seen_at:None, revoked_at:None,
+            paired_at:chrono::Utc::now(), last_seen_at:None, last_ip:None, revoked_at:None,
         }).await.unwrap();
         let access=actor.mobile_history_access(2,&json!({})).await.unwrap();
         assert_eq!(access["enabled"],true);

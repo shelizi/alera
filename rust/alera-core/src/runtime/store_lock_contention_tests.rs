@@ -439,6 +439,7 @@ async fn pairing_and_path_changes_wait_for_another_writer() {
                         permission: MobileDevicePermission::FullControl,
                         paired_at: now,
                         last_seen_at: None,
+                        last_ip: None,
                         revoked_at: None,
                     },
                 )

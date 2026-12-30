@@ -97,6 +97,7 @@ fn mobile_projection(data: &Value, status: &Value) -> Option<Value> {
             "permission":safe_text(&d["permission"],64)?,
             "pairedAt":safe_text(&d["pairedAt"],64)?,
             "lastSeenAt":optional_text(&d["lastSeenAt"],64)?,
+            "lastIp":optional_text(&d["lastIp"],64)?,
             "revokedAt":optional_text(&d["revokedAt"],64)?}));
     }
     seen.clear();
@@ -301,10 +302,11 @@ mod tests{
     #[test]
     fn local_mobile_projection_omits_all_credential_material(){
         let data=json!({"settings":{"enabled":true,"remoteAccessEnabled":false,"bindHost":"127.0.0.1","port":6768,"endpointMode":"loopback","netbirdEndpoint":"ip","serverPublicKeyB64":"KEY"},
-        "devices":[{"id":"fixture","displayName":"Test phone","permission":"fullControl","pairedAt":"2026-01-01T00:00:00Z","revokedAt":null,"lastSeenAt":null,"deviceToken":"SECRET"}],
+        "devices":[{"id":"fixture","displayName":"Test phone","permission":"fullControl","pairedAt":"2026-01-01T00:00:00Z","revokedAt":null,"lastSeenAt":null,"lastIp":"203.0.113.42","deviceToken":"SECRET"}],
         "activePairings":[{"id":"offer","endpoint":"ws://127.0.0.1:6768","expectedDeviceName":null,"expiresAt":"2026-01-01T00:00:00Z","pairingSecret":"SECRET"}]});
         let result=mobile_projection(&data,&json!({"mobileGatewayEnabled":true})).unwrap();
         assert_eq!(result["devices"][0]["id"],"fixture");
+        assert_eq!(result["devices"][0]["lastIp"],"203.0.113.42");
         assert!(result["connectedRelayDevices"].is_null());
         assert!(result["gatewayRunning"].as_bool().unwrap());
         assert!(!result.to_string().contains("SECRET"));

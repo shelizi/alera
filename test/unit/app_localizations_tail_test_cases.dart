@@ -502,7 +502,11 @@ void registerAppLocalizationTailTests() {
       contains("context.tr('No additional Claude accounts configured')"),
     );
     expect(quotaSource, contains('context.tr(error)'));
-    expect(deviceSource, contains('context.tr(detail)'));
+    expect(deviceSource, contains("context.tr('IP')"));
+    expect(deviceSource, contains("context.tr('Added')"));
+    expect(deviceSource, contains("context.tr('Last connected')"));
+    expect(deviceSource, contains("context.tr('Unknown')"));
+    expect(deviceSource, contains("context.tr('Connected through relay')"));
     expect(deviceSource, contains("label: context.tr('Revoked')"));
     expect(offerSource, contains('context.tr(_expiryLabel)'));
     expect(cliSource, contains('context.tr(summary)'));

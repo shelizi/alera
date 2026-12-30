@@ -32,14 +32,31 @@ fn local_timestamp(raw: &str) -> Option<String> {
 }
 
 fn device_detail(locale: UiLocale, device: &Value) -> String {
-    let labelled = |label: &str, key: &str| {
-        let time = local_timestamp(device[key].as_str()?)?;
-        Some(format!("{} {time}", tr(locale, label)))
-    };
-    labelled("Revoked", "revokedAt")
-        .or_else(|| labelled("Last seen", "lastSeenAt"))
-        .or_else(|| labelled("Paired", "pairedAt"))
-        .unwrap_or_default()
+    let unknown = tr(locale, "Unknown");
+    let ip = device["lastIp"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&unknown);
+    let added = device["pairedAt"]
+        .as_str()
+        .and_then(local_timestamp)
+        .unwrap_or_else(|| unknown.clone());
+    let last_connected = device["lastSeenAt"]
+        .as_str()
+        .and_then(local_timestamp)
+        .unwrap_or_else(|| unknown.clone());
+    let mut parts = Vec::with_capacity(4);
+    if let Some(revoked) = device["revokedAt"].as_str().and_then(local_timestamp) {
+        parts.push(format!("{} {revoked}", tr(locale, "Revoked")));
+    }
+    parts.push(format!("{}: {ip}", tr(locale, "IP")));
+    parts.push(format!("{}: {added}", tr(locale, "Added")));
+    parts.push(format!(
+        "{}: {last_connected}",
+        tr(locale, "Last connected")
+    ));
+    parts.join(" · ")
 }
 
 fn mode_detail(mode: &str) -> &'static str {
@@ -804,7 +821,6 @@ fn mobile_list_row(
                         div()
                             .text_xs()
                             .text_color(rgb(detail_color))
-                            .truncate()
                             .child(detail),
                     ),
             )
@@ -824,13 +840,19 @@ mod tests {
     }
 
     #[test]
-    fn device_detail_prefers_revoked_then_last_seen() {
+    fn device_detail_includes_ip_added_last_connected_and_revoked() {
         let mut device = serde_json::json!({
             "pairedAt": "2026-01-01T00:00:00Z", "lastSeenAt": null, "revokedAt": null,
         });
-        assert!(device_detail(UiLocale::English, &device).starts_with("Paired "));
+        let detail = device_detail(UiLocale::English, &device);
+        assert!(detail.contains("IP: Unknown"));
+        assert!(detail.contains("Added: 2026-01-"));
+        assert!(detail.contains("Last connected: Unknown"));
+        device["lastIp"] = "203.0.113.10".into();
         device["lastSeenAt"] = "2026-01-02T00:00:00Z".into();
-        assert!(device_detail(UiLocale::English, &device).starts_with("Last seen "));
+        let detail = device_detail(UiLocale::English, &device);
+        assert!(detail.contains("IP: 203.0.113.10"));
+        assert!(detail.contains("Last connected: 2026-01-"));
         device["revokedAt"] = "2026-01-03T00:00:00Z".into();
         assert!(device_detail(UiLocale::English, &device).starts_with("Revoked "));
     }

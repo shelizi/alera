@@ -228,6 +228,7 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         permission TEXT NOT NULL,
         pairedAt TEXT NOT NULL,
         lastSeenAt TEXT,
+        lastIp TEXT,
         revokedAt TEXT
     );",
     "CREATE UNIQUE INDEX IF NOT EXISTS mobileDevicesTokenHashIdx ON mobileDevices(tokenHash);",

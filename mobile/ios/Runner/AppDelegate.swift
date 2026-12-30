@@ -28,6 +28,26 @@ import UIKit
     if let clipboardRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "AleraClipboardPictures") {
       clipboardPictures.register(messenger: clipboardRegistrar.messenger())
     }
+    if let deviceRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "AleraDeviceInfo") {
+      let deviceChannel = FlutterMethodChannel(
+        name: "dev.leynier.alera/device_info",
+        binaryMessenger: deviceRegistrar.messenger()
+      )
+      deviceChannel.setMethodCallHandler { call, result in
+        guard call.method == "getDeviceModel" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let machine = withUnsafePointer(to: &systemInfo.machine) {
+          $0.withMemoryRebound(to: CChar.self, capacity: 1) {
+            String(cString: $0)
+          }
+        }.trimmingCharacters(in: .whitespacesAndNewlines)
+        result(machine.isEmpty ? UIDevice.current.model : machine)
+      }
+    }
     guard let registrar = engineBridge.pluginRegistry.registrar(
       forPlugin: "AleraSpeechCapabilities"
     ) else {

@@ -57,6 +57,7 @@ async fn a_phone_hears_once_that_there_is_more_and_asks_for_what_it_missed() {
             permission: MobileDevicePermission::FullControl,
             paired_at: chrono::Utc::now(),
             last_seen_at: None,
+            last_ip: None,
             revoked_at: None,
         })
         .await

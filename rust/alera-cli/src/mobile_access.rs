@@ -131,6 +131,8 @@ pub struct MobileDeviceSummary {
     pub permission: String,
     pub paired_at: chrono::DateTime<Utc>,
     pub last_seen_at: Option<chrono::DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_ip: Option<String>,
     pub revoked_at: Option<chrono::DateTime<Utc>>,
 }
 
@@ -528,6 +530,7 @@ pub async fn pair_mobile_device(
         permission: MobileDevicePermission::FullControl,
         paired_at: now,
         last_seen_at: Some(now),
+        last_ip: None,
         revoked_at: None,
     };
     let device = store
@@ -541,10 +544,20 @@ pub async fn pair_mobile_device(
     })
 }
 
+#[allow(dead_code)]
 pub async fn authenticate_mobile_device(
     store: &RuntimeStore,
     device_id: &str,
     device_token: &str,
+) -> Result<MobileDeviceSummary> {
+    authenticate_mobile_device_from(store, device_id, device_token, None).await
+}
+
+pub async fn authenticate_mobile_device_from(
+    store: &RuntimeStore,
+    device_id: &str,
+    device_token: &str,
+    peer_ip: Option<&str>,
 ) -> Result<MobileDeviceSummary> {
     let device_id = device_id.trim();
     let device_token = device_token.trim();
@@ -562,7 +575,7 @@ pub async fn authenticate_mobile_device(
         bail!("mobile device token is invalid");
     }
     let device = store
-        .mark_mobile_device_seen_if_active(&device.id, Utc::now())
+        .mark_mobile_device_seen_with_ip(&device.id, Utc::now(), peer_ip)
         .await?
         .ok_or_else(|| anyhow::anyhow!("mobile device has been revoked"))?;
     Ok(MobileDeviceSummary::from(device))
@@ -623,6 +636,7 @@ impl From<MobileDevice> for MobileDeviceSummary {
             permission: device.permission.as_str().to_string(),
             paired_at: device.paired_at,
             last_seen_at: device.last_seen_at,
+            last_ip: device.last_ip,
             revoked_at: device.revoked_at,
         }
     }

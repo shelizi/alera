@@ -305,6 +305,8 @@ impl RuntimeStore {
             "TEXT NOT NULL DEFAULT 'ip'",
         )
         .await?;
+        self.ensure_column("mobileDevices", "lastIp", "TEXT")
+            .await?;
         self.ensure_column(
             "agentProfiles",
             "launchMode",
@@ -769,8 +771,8 @@ impl RuntimeStore {
         }
         sqlx::query(
             "INSERT INTO mobileDevices \
-             (id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, revokedAt) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+             (id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, lastIp, revokedAt) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&device.id)
         .bind(&device.display_name)
@@ -779,6 +781,7 @@ impl RuntimeStore {
         .bind(device.permission.as_str())
         .bind(format_timestamp(device.paired_at))
         .bind(device.last_seen_at.map(format_timestamp))
+        .bind(&device.last_ip)
         .bind(device.revoked_at.map(format_timestamp))
         .execute(&mut *tx)
         .await?;
@@ -789,14 +792,14 @@ impl RuntimeStore {
     pub async fn list_mobile_devices(&self, include_revoked: bool) -> Result<Vec<MobileDevice>> {
         let rows = if include_revoked {
             sqlx::query(
-                "SELECT id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, revokedAt \
+                "SELECT id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, lastIp, revokedAt \
                  FROM mobileDevices ORDER BY pairedAt DESC",
             )
             .fetch_all(&self.pool)
             .await?
         } else {
             sqlx::query(
-                "SELECT id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, revokedAt \
+                "SELECT id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, lastIp, revokedAt \
                  FROM mobileDevices WHERE revokedAt IS NULL ORDER BY pairedAt DESC",
             )
             .fetch_all(&self.pool)
@@ -807,7 +810,7 @@ impl RuntimeStore {
 
     pub async fn find_mobile_device(&self, device_id: &str) -> Result<Option<MobileDevice>> {
         let row = sqlx::query(
-            "SELECT id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, revokedAt \
+            "SELECT id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, lastIp, revokedAt \
              FROM mobileDevices WHERE id = ?",
         )
         .bind(device_id)
@@ -819,11 +822,12 @@ impl RuntimeStore {
     pub async fn upsert_mobile_device(&self, device: MobileDevice) -> Result<MobileDevice> {
         sqlx::query(
             "INSERT INTO mobileDevices \
-             (id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, revokedAt) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+             (id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, lastIp, revokedAt) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
              ON CONFLICT(id) DO UPDATE SET \
              displayName = excluded.displayName, tokenHash = excluded.tokenHash, publicKeyB64 = excluded.publicKeyB64, \
              permission = excluded.permission, lastSeenAt = excluded.lastSeenAt, \
+             lastIp = COALESCE(excluded.lastIp, mobileDevices.lastIp), \
              revokedAt = COALESCE(mobileDevices.revokedAt, excluded.revokedAt)",
         )
         .bind(&device.id)
@@ -833,6 +837,7 @@ impl RuntimeStore {
         .bind(device.permission.as_str())
         .bind(format_timestamp(device.paired_at))
         .bind(device.last_seen_at.map(format_timestamp))
+        .bind(&device.last_ip)
         .bind(device.revoked_at.map(format_timestamp))
         .execute(&self.pool)
         .await?;
@@ -844,11 +849,23 @@ impl RuntimeStore {
         device_id: &str,
         seen_at: DateTime<Utc>,
     ) -> Result<Option<MobileDevice>> {
+        self.mark_mobile_device_seen_with_ip(device_id, seen_at, None)
+            .await
+    }
+
+    pub async fn mark_mobile_device_seen_with_ip(
+        &self,
+        device_id: &str,
+        seen_at: DateTime<Utc>,
+        peer_ip: Option<&str>,
+    ) -> Result<Option<MobileDevice>> {
         let mut tx = self.pool.begin().await?;
         let result = sqlx::query(
-            "UPDATE mobileDevices SET lastSeenAt = ? WHERE id = ? AND revokedAt IS NULL",
+            "UPDATE mobileDevices SET lastSeenAt = ?, lastIp = COALESCE(?, lastIp) \
+             WHERE id = ? AND revokedAt IS NULL",
         )
         .bind(format_timestamp(seen_at))
+        .bind(peer_ip)
         .bind(device_id)
         .execute(&mut *tx)
         .await?;
@@ -857,7 +874,7 @@ impl RuntimeStore {
             return Ok(None);
         }
         let row = sqlx::query(
-            "SELECT id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, revokedAt \
+            "SELECT id, displayName, tokenHash, publicKeyB64, permission, pairedAt, lastSeenAt, lastIp, revokedAt \
              FROM mobileDevices WHERE id = ?",
         )
         .bind(device_id)
@@ -2418,6 +2435,7 @@ fn mobile_device_from_row(row: sqlx::sqlite::SqliteRow) -> Result<MobileDevice> 
         ),
         paired_at: parse_timestamp(row.try_get::<String, _>("pairedAt")?.as_str()),
         last_seen_at,
+        last_ip: row.try_get("lastIp")?,
         revoked_at,
     })
 }

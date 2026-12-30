@@ -33,13 +33,14 @@ pub fn spawn_mobile_gateway_accept_loop(
         // and established sockets from the old mode, not only its listener.
         let mut connections = JoinSet::new();
         loop {
-            let (stream, _) = tokio::select! {
+            let (stream, peer_addr) = tokio::select! {
                 result = listener.accept() => match result {
-                    Ok(stream) => stream,
+                    Ok(accepted) => accepted,
                     Err(_) => break,
                 },
                 _ = connections.join_next(), if !connections.is_empty() => continue,
             };
+            let peer_ip = Some(normalize_peer_ip(peer_addr.ip()).to_string());
             let Ok(permit) = handshakes.clone().try_acquire_owned() else {
                 continue;
             };
@@ -53,9 +54,9 @@ pub fn spawn_mobile_gateway_accept_loop(
                         let stream =
                             tokio::time::timeout(Duration::from_secs(10), tls.accept(stream))
                                 .await??;
-                        accept_mobile_connection(stream, id, inbox, permit).await
+                        accept_mobile_connection(stream, id, peer_ip, inbox, permit).await
                     } else {
-                        accept_mobile_connection(stream, id, inbox, permit).await
+                        accept_mobile_connection(stream, id, peer_ip, inbox, permit).await
                     }
                 }
                 .await;
@@ -67,9 +68,19 @@ pub fn spawn_mobile_gateway_accept_loop(
     })
 }
 
+fn normalize_peer_ip(ip: std::net::IpAddr) -> std::net::IpAddr {
+    match ip {
+        std::net::IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map_or(std::net::IpAddr::V6(v6), std::net::IpAddr::V4),
+        v4 => v4,
+    }
+}
+
 async fn accept_mobile_connection<S: AsyncRead + AsyncWrite + Unpin>(
     stream: S,
     id: u64,
+    peer_ip: Option<String>,
     inbox: UnboundedSender<ServerCommand>,
     permit: tokio::sync::OwnedSemaphorePermit,
 ) -> anyhow::Result<()> {
@@ -82,6 +93,7 @@ async fn accept_mobile_connection<S: AsyncRead + AsyncWrite + Unpin>(
         id,
         handle: ClientHandle::new(control_out_tx, terminal_out_tx),
         kind: ClientKind::Mobile,
+        peer_ip,
     })?;
     mobile_websocket_loop(socket, id, inbox, control_out_rx, terminal_out_rx).await;
     Ok(())

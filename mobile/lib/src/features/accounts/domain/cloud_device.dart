@@ -8,7 +8,9 @@ class const CloudDevice({
   required final String name,
   required final bool approved,
   required final bool online,
-  required final DateTime lastSeenAt,
+  final DateTime? createdAt,
+  final DateTime? lastSeenAt,
+  final String? lastIp,
 
   /// Missing until the device has registered its relay key.
   final String? publicKey,
@@ -22,9 +24,22 @@ class const CloudDevice({
     name: json['name']! as String,
     approved: json['approved'] == true,
     online: json['online'] == true,
-    lastSeenAt: DateTime.parse(json['lastSeenAt']! as String).toUtc(),
+    createdAt: _parseTimestamp(json['createdAt']),
+    lastSeenAt: _parseTimestamp(json['lastSeenAt']),
+    lastIp: _parseOptionalText(json['lastIp']),
     publicKey: json['publicKey'] as String?,
   );
+}
+
+DateTime? _parseTimestamp(Object? value) {
+  if (value is! String || value.trim().isEmpty) return null;
+  return DateTime.tryParse(value)?.toUtc();
+}
+
+String? _parseOptionalText(Object? value) {
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
 }
 
 /// Only the desktop app approves devices.

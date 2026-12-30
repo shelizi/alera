@@ -108,6 +108,7 @@ pub(super) fn fixture_mobile_device() -> MobileDevice {
         permission: MobileDevicePermission::FullControl,
         paired_at,
         last_seen_at: Some(paired_at),
+        last_ip: None,
         revoked_at: None,
     }
 }

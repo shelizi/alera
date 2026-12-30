@@ -2,7 +2,7 @@ use chrono::Utc;
 use serde_json::{json, Value};
 
 use crate::mobile_access::{
-    authenticate_mobile_device, negotiate_mobile_protocol, MOBILE_MIN_PROTOCOL_VERSION,
+    authenticate_mobile_device_from, negotiate_mobile_protocol, MOBILE_MIN_PROTOCOL_VERSION,
     MOBILE_PROTOCOL_VERSION,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -211,10 +211,15 @@ impl ServerActor {
                 }),
             )
         } else {
-            let device = authenticate_mobile_device(
+            let peer_ip = self
+                .clients
+                .get(&client_id)
+                .and_then(|client| client.peer_ip.clone());
+            let device = authenticate_mobile_device_from(
                 &self.runtime_store,
                 &request.device_id,
                 &request.device_token,
+                peer_ip.as_deref(),
             )
             .await
             .map_err(|error| HostError::state(error.to_string()))?;

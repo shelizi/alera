@@ -106,6 +106,7 @@ fn spawn_accept_loop_with_limit(
                     id,
                     handle: ClientHandle::new(control_out_tx, terminal_out_tx),
                     kind: ClientKind::Local,
+                    peer_ip: None,
                 })
                 .is_err()
             {

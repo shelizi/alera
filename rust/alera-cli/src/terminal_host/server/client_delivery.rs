@@ -392,6 +392,7 @@ mod tests {
                     mobile_device_name: None,
                     cloud_device_id: None,
                     relay_client_id: None,
+                    peer_ip: None,
                     app_version: None,
                     follows_notices: None,
                 },

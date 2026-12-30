@@ -48,16 +48,29 @@ void main() {
     await tester.pump(accountDevicesInterval);
     await tester.pumpAndSettle();
     expect(find.text('Approve Device'), findsNothing);
-    expect(find.text('Browser · Waiting for approval\ncd'), findsOneWidget);
+    expect(
+      find.textContaining('Browser · Waiting for approval'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('IP: 203.0.113.10'), findsOneWidget);
+    expect(find.textContaining('Added: 2026-'), findsOneWidget);
+    expect(find.textContaining('Last connected: 2026-'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'IP: Unknown · Added: Unknown · Last connected: Unknown',
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Approve'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('IP: 203.0.113.10'), findsWidgets);
     await tester.tap(find.widgetWithText(FilledButton, 'Approve').last);
     await tester.pumpAndSettle();
     expect(host.changes.single['value'], 'key');
-    expect(find.text('Browser · Approved'), findsOneWidget);
+    expect(find.textContaining('Browser · Approved'), findsOneWidget);
     // This desktop cannot turn itself off, and no desktop can be removed.
-    expect(find.text('Desktop · This desktop'), findsOneWidget);
+    expect(find.textContaining('Desktop · This desktop'), findsOneWidget);
     expect(find.text('Turn Off Access'), findsOneWidget);
     expect(find.text('Remove'), findsOneWidget);
   });
@@ -134,6 +147,9 @@ final class _FakeHost implements RuntimeHostClient {
             'name': 'Alera Web',
             'platform': 'web',
             'approved': browserApproved,
+            'createdAt': '2026-12-30T01:02:00Z',
+            'lastSeenAt': '2026-12-30T02:03:00Z',
+            'lastIp': '203.0.113.10',
             'publicKey': 'key',
             'fingerprint': 'cd',
           },

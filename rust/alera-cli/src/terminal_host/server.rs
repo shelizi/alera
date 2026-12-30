@@ -521,6 +521,8 @@ struct ClientState {
     mobile_device_name: Option<String>,
     cloud_device_id: Option<String>,
     relay_client_id: Option<String>,
+    /// Verified peer IP of a direct mobile gateway socket. Never logged.
+    peer_ip: Option<String>,
     /// What a desktop app calls itself, when it says so.
     app_version: Option<String>,
     /// Set for a phone that wants to hear about notices of the group chat.
@@ -631,7 +633,12 @@ impl ServerActor {
                 request_id,
                 result,
             } => self.peer_host_asked(client_id, request_id, result),
-            ServerCommand::ClientConnected { id, handle, kind } => {
+            ServerCommand::ClientConnected {
+                id,
+                handle,
+                kind,
+                peer_ip,
+            } => {
                 self.clients.insert(
                     id,
                     ClientState {
@@ -644,6 +651,7 @@ impl ServerActor {
                         mobile_device_name: None,
                         cloud_device_id: None,
                         relay_client_id: None,
+                        peer_ip,
                         app_version: None,
                         follows_notices: None,
                     },
