@@ -48,7 +48,7 @@ String? _translateDynamicJapanese(String source) {
     return '$label は必須です。';
   }
   final agentGroupDescription = RegExp(
-    r'^(.+) · (Waiting for input|Blocked|Interrupted|Done \(Unread\)|Done)$',
+    r'^(.+) · (Waiting for input|Blocked|Interrupted|Done \(Unread\)|Done|Status unknown)$',
   ).firstMatch(source);
   if (agentGroupDescription != null) {
     final state = AleraLocalizations._lookupJapanese(

@@ -71,6 +71,7 @@ class const AgentRunStateIndicator({
             AgentStatusState.waiting ||
             AgentStatusState.blocked => AleraIcons.notifications,
             AgentStatusState.working => AleraIcons.sync, // coverage:ignore-line
+            AgentStatusState.unknown => AleraIcons.inactive,
           };
     return Icon(icon, size: size, color: color);
   }
@@ -85,6 +86,7 @@ Color agentRunStateColor(AgentStatusEntry status) {
     AgentStatusState.waiting => AleraTokens.warning,
     AgentStatusState.blocked => AleraTokens.error,
     AgentStatusState.done => AleraTokens.success,
+    AgentStatusState.unknown => AleraTokens.foregroundMuted,
   };
 }
 
@@ -97,5 +99,6 @@ String agentRunStateLabel(AgentStatusEntry status) {
     AgentStatusState.waiting => 'Waiting for input',
     AgentStatusState.blocked => 'Blocked',
     AgentStatusState.done => 'Done',
+    AgentStatusState.unknown => 'Status unknown',
   };
 }

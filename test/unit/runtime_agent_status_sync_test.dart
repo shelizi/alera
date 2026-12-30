@@ -324,6 +324,16 @@ void main() {
       );
     },
   );
+
+  test('decodes unknown state for recovered unreported agents', () {
+    final delta = decodeRuntimeAgentPresenceDelta(<String, Object?>{
+      'changes': <Object?>[
+        _presencePayload(state: 'unknown', updatedAt: '2026-09-10T08:00:02Z'),
+      ],
+    });
+    expect(delta, isNotNull);
+    expect(delta!.upserts.single.state, AgentStatusState.unknown);
+  });
 }
 
 Map<String, Object?> _presencePayload({

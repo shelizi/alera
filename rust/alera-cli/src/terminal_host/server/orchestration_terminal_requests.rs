@@ -166,14 +166,53 @@ impl ServerActor {
         })
     }
 
+    pub(super) fn restored_unreported_agent(session: &Session) -> Option<&'static str> {
+        let restored = session.recovered
+            || session.agent_identity.unheard
+            || session.agent_identity.resumed.is_some();
+        (restored && session.running())
+            .then_some(session.agent_identity.detected)
+            .flatten()
+    }
+
     pub(super) fn agent_presence_items(&self) -> Value {
-        Value::Array(
-            self.present_agents()
-                .map(|(handle, session, presence)| {
-                    self.terminal_item(handle, session, Some(presence))
-                })
-                .collect(),
-        )
+        let mut items: Vec<Value> = self
+            .present_agents()
+            .map(|(handle, session, presence)| {
+                self.terminal_item(handle, session, Some(presence))
+            })
+            .collect();
+        for (handle, session) in &self.sessions {
+            if self.agent_presence.get(handle).is_some() {
+                continue;
+            }
+            let Some(agent) = Self::restored_unreported_agent(session) else {
+                continue;
+            };
+            // Recovered/resumed Agents without a Hook report stay visible as
+            // `unknown` across Desktop, Mobile, and Web. Steering remains off
+            // until a Hook reports a conversation epoch.
+            items.push(json!({
+                "handle": handle,
+                "workspaceId": session.workspace_id,
+                "tabId": session.tab_id,
+                "running": true,
+                "builtinMcpStatus": self.mcp_ui.connection_status(handle, true),
+                "agentType": agent,
+                "displayAgentType": agent,
+                "agentState": "unknown",
+                "stateStartedAt": Value::Null,
+                "updatedAt": Value::Null,
+                "prompt": "",
+                "toolName": Value::Null,
+                "toolInput": Value::Null,
+                "lastAssistantMessage": Value::Null,
+                "contextOverview": Value::Null,
+                "interrupted": Value::Null,
+                "canSteer": false,
+            }));
+        }
+        Value::Array(items)
     }
 
     pub(super) fn active_agent_count(&self) -> usize {

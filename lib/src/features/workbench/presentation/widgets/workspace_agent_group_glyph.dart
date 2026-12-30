@@ -63,6 +63,10 @@ class const WorkspaceAgentGroupGlyph({
         AleraTokens.warning,
       ), // coverage:ignore-line
       WorkspaceAgentGroupKind.done => (AleraIcons.success, AleraTokens.success),
+      WorkspaceAgentGroupKind.unknown => (
+        AleraIcons.inactive,
+        AleraTokens.foregroundMuted,
+      ),
     };
     return Icon(icon, size: size, color: color);
   }
@@ -103,5 +107,6 @@ String workspaceAgentGroupLabel(WorkspaceAgentGroupKind kind) {
     WorkspaceAgentGroupKind.doneUnacked => 'Done (Unread)',
     WorkspaceAgentGroupKind.working => 'Working',
     WorkspaceAgentGroupKind.done => 'Done',
+    WorkspaceAgentGroupKind.unknown => 'Status unknown',
   };
 }

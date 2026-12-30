@@ -16,29 +16,121 @@ use super::agent_title_state::AgentTitleState;
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
 
-/// `project`, or `thread | project`. While it works or loads, an activity sign
-/// leads the title.
+fn is_shell_or_busy_title(title: &str) -> bool {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed
+        .chars()
+        .next()
+        .is_some_and(|ch| ('\u{2800}'..='\u{28FF}').contains(&ch))
+    {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    const SHELL_PREFIXES: &[&str] = &[
+        "administrator:",
+        "cmd.exe",
+        "cmd ",
+        "powershell",
+        "pwsh",
+        "windows powershell",
+        "bash",
+        "zsh",
+        "fish",
+        "sh ",
+        "mintty",
+        "tmux",
+        "codex ",
+    ];
+    if SHELL_PREFIXES.iter().any(|prefix| lower.starts_with(prefix))
+        || matches!(lower.as_str(), "cmd" | "sh" | "codex")
+    {
+        return true;
+    }
+    trimmed.contains('\\')
+        || trimmed.contains(":/")
+        || trimmed.contains("~/")
+        || trimmed.starts_with('/')
+        || trimmed.starts_with('~')
+        || (trimmed.contains('@') && trimmed.contains(':'))
+        || lower.contains(" - codex")
+}
+
+fn strip_ascii_ci_prefix<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = value.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &value[prefix.len()..])
+}
+
+fn strip_ascii_ci_suffix<'a>(value: &'a str, suffix: &str) -> Option<&'a str> {
+    let start = value.len().checked_sub(suffix.len())?;
+    let tail = value.get(start..)?;
+    tail.eq_ignore_ascii_case(suffix)
+        .then(|| &value[..start])
+}
+
+/// `project`, `thread | project`, or `project | thread` (ASCII case-insensitive
+/// for project). Rejects empty, Braille spinner, shell/admin, and path titles.
 fn is_idle_codex_title(title: &str, project: &str) -> bool {
-    if project.is_empty() {
+    let title = title.trim();
+    let project = project.trim();
+    if title.is_empty() || project.is_empty() {
         return false;
     }
-    let thread = title
-        .strip_suffix(project)
-        .and_then(|rest| rest.strip_suffix(" | "));
-    title == project
-        || thread.is_some_and(|thread| thread.chars().next().is_some_and(char::is_alphanumeric))
+    if title.eq_ignore_ascii_case(project) {
+        return true;
+    }
+    if is_shell_or_busy_title(title) {
+        return false;
+    }
+    let thread = strip_ascii_ci_suffix(title, project)
+        .and_then(|rest| rest.strip_suffix(" | "))
+        .or_else(|| {
+            strip_ascii_ci_prefix(title, project).and_then(|rest| rest.strip_prefix(" | "))
+        });
+    thread.is_some_and(|thread| !is_shell_or_busy_title(thread))
+}
+
+fn has_no_screen_blockers(session: &Session) -> bool {
+    let (oldest, end) = session.output_stream_range();
+    let size = end.saturating_sub(oldest).min(65536) as usize;
+    let output = session.exact_tail_bytes(size);
+    super::first_agent_message::check_prompt_blockers(
+        &String::from_utf8_lossy(&output),
+        session.current_dims,
+    )
+    .is_ok()
+}
+
+fn has_idle_codex_screen(session: &Session) -> bool {
+    session
+        .recent_screen_tail(None)
+        .and_then(|raw| {
+            super::first_agent_message::check_idle_prompt("codex", &raw, session.current_dims)
+        })
+        .is_ok()
 }
 
 fn waits(session: &Session) -> bool {
+    if !session.running()
+        || session.agent_identity.resumed != Some("codex")
+        || session.agent_identity.first_message_sent
+    {
+        return false;
+    }
     let project = std::path::Path::new(&session.working_directory)
         .file_name()
         .map(|name| name.to_string_lossy())
         .unwrap_or_default();
-    session.running()
-        && session.agent_identity.resumed == Some("codex")
-        && session
-            .runtime_title()
-            .is_some_and(|title| is_idle_codex_title(title, &project))
+    let Some(title) = session.runtime_title() else {
+        return false;
+    };
+    if is_idle_codex_title(title, &project) {
+        return has_no_screen_blockers(session);
+    }
+    !is_shell_or_busy_title(title) && has_idle_codex_screen(session)
 }
 
 impl ServerActor {

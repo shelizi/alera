@@ -33,7 +33,8 @@ enum GlobalAgentDashboardGroup {
   waiting('Waiting'),
   working('Working'),
   interrupted('Interrupted'),
-  done('Done');
+  done('Done'),
+  unknown('Status unknown');
 
   GlobalAgentDashboardGroup(this.label);
   final String label;
@@ -45,6 +46,7 @@ enum GlobalAgentDashboardGroup {
       AgentStatusState.waiting => waiting,
       AgentStatusState.working => working,
       AgentStatusState.done => done,
+      AgentStatusState.unknown => unknown,
     };
   }
 }

@@ -323,3 +323,372 @@ async fn close_and_agent_exit_notify_bot_while_restart_preserves_queue() {
         Some(RoomDelivery::Queued)
     );
 }
+
+#[tokio::test]
+async fn restored_and_resumed_agents_queue_and_deliver_in_order_once() {
+    use super::super::room_delivery::OPENING_WORKER;
+
+    let codex_idle = include_bytes!("first_message_samples/codex-3.ansi");
+    let grok_idle = include_bytes!("first_message_samples/grok-1.ansi");
+    let review = include_bytes!("first_message_samples/codex-1.ansi");
+    let trust = include_bytes!("first_message_samples/agy-1.ansi");
+
+    // 1. Resumed Codex/Grok without SessionStart wait while loading, explain exact blockers,
+    //    then deliver message 1 once via verified idle screen and hold message 2 until hook report.
+    for (agent, idle_bytes) in [("codex", &codex_idle[..]), ("grok", &grok_idle[..])] {
+        let native = id();
+        let mut fixture = fresh(agent).await;
+        fixture.actor.rooms.enabled = true;
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        let instance = session.instance_id();
+        session.agent_identity.first_message_start = None;
+        session.agent_identity.resumed = Some(agent);
+        session.agent_identity.unheard = true;
+        session.agent_identity.detected = None;
+        fixture
+            .actor
+            .rooms
+            .reopened
+            .insert("recipient".into(), None);
+        let mut typed = session.capture_test_input();
+
+        let first = tool(&mut fixture, "alera.propose_agent_message", propose("first"))
+            .await
+            .unwrap();
+        let second = tool(&mut fixture, "alera.propose_agent_message", propose("second"))
+            .await
+            .unwrap();
+        let first_id = first["messageId"].as_str().unwrap().to_owned();
+        let second_id = second["messageId"].as_str().unwrap().to_owned();
+        assert_eq!(first["reason"], OPENING_WORKER, "{agent}");
+        assert!(typed().is_none(), "{agent}");
+
+        // Exact blockers surface even while reopened / unheard.
+        for (bytes, expected_sub) in [
+            (&review[..], "review Hooks"),
+            (&trust[..], "trust this project"),
+            (&b"Sign in to continue"[..], "sign in"),
+            (
+                &b"Rate limit exceeded\r\n> 1. Upgrade to Pro\r\n2. Switch model"[..],
+                "quota menu",
+            ),
+            (&b"Do you want to proceed?"[..], "confirmation"),
+        ] {
+            let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+            session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
+            session.append_output(bytes);
+            session.agent_identity.detected = Some(agent);
+            fixture.actor.handle_room_tick(Utc::now()).await;
+            let msg = fixture
+                .actor
+                .runtime_store
+                .room_message(&first_id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(msg.delivery, Some(RoomDelivery::Queued), "{agent}");
+            assert!(
+                msg.problem.as_deref().unwrap_or("").contains(expected_sub),
+                "{agent}: {:?}",
+                msg.problem
+            );
+            assert!(typed().is_none(), "{agent}");
+        }
+
+        // Plain shell (detected = None) stays blocked even if idle bytes sit in buffer.
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
+        session.append_output(idle_bytes);
+        session.agent_identity.detected = None;
+        fixture.actor.handle_room_tick(Utc::now()).await;
+        assert!(typed().is_none(), "{agent}");
+
+        // Once the real Agent process is detected with an idle composer, message 1 delivers once.
+        fixture
+            .actor
+            .sessions
+            .get_mut("recipient")
+            .unwrap()
+            .agent_identity
+            .detected = Some(agent);
+        fixture.actor.handle_room_tick(Utc::now()).await;
+        let (bytes, _) = typed().expect("first message delivered");
+        assert!(String::from_utf8(bytes).unwrap().contains("first"), "{agent}");
+        assert!(typed().is_none(), "{agent}");
+        fixture
+            .actor
+            .agent_presence
+            .revoke_management_input("recipient");
+        fixture
+            .actor
+            .finish_management_agent_message("recipient", instance, "room", &first_id, None)
+            .await;
+
+        // Message 2 waits until the Agent reports via hook (no duplicate unverified send).
+        fixture.actor.handle_room_tick(Utc::now()).await;
+        assert!(typed().is_none(), "{agent}");
+        let second_msg = fixture
+            .actor
+            .runtime_store
+            .room_message(&second_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(second_msg.delivery, Some(RoomDelivery::Queued), "{agent}");
+        assert!(
+            second_msg
+                .problem
+                .as_deref()
+                .unwrap_or("")
+                .contains("already submitted"),
+            "{agent}: {:?}",
+            second_msg.problem
+        );
+
+        // First prompt / stop hook marks the Agent idle again, releasing message 2 in order.
+        if agent == "codex" {
+            let rollouts = fixture.dir.path().join("sessions/2026/12/30");
+            std::fs::create_dir_all(&rollouts).unwrap();
+            let rollout = rollouts.join(format!("rollout-2026-12-30T10-00-00-{native}.jsonl"));
+            let meta = json!({"type":"session_meta","payload":{"id":native,"cwd":fixture.dir.path()}});
+            std::fs::write(&rollout, format!("{meta}\n")).unwrap();
+            for (name, extra) in [
+                ("UserPromptSubmit", json!({"prompt":"first"})),
+                ("Stop", json!({"lastAssistantMessage":"Done"})),
+            ] {
+                let mut payload = extra;
+                payload["hook_event_name"] = json!(name);
+                payload["session_id"] = json!(native);
+                payload["transcript_path"] = json!(rollout);
+                payload["cwd"] = json!(fixture.dir.path());
+                fixture
+                    .actor
+                    .handle_agent_hook_event(crate::agent_status::AgentHookEvent {
+                        terminal_session_id: "recipient".into(),
+                        workspace_id: "workspace".into(),
+                        tab_id: "tab-recipient".into(),
+                        agent_type: agent.into(),
+                        event_name: Some(name.into()),
+                        payload,
+                    })
+                    .await;
+            }
+        } else {
+            hook(&mut fixture, agent, &native, "UserPromptSubmit", "first").await;
+            hook(&mut fixture, agent, &native, "Stop", "Done").await;
+        }
+        fixture
+            .actor
+            .rooms
+            .reopened
+            .remove("recipient");
+        fixture.actor.handle_room_tick(Utc::now()).await;
+        let (bytes, _) = typed().expect("second message delivered");
+        assert!(String::from_utf8(bytes).unwrap().contains("second"), "{agent}");
+        assert!(typed().is_none(), "{agent}");
+        let first_msg = fixture
+            .actor
+            .runtime_store
+            .room_message(&first_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first_msg.delivery, Some(RoomDelivery::Answered), "{agent}");
+    }
+
+    // 2. Hook-resumable Agents become ready on SessionStart(source=resume) and deliver once in order.
+    for (agent, event_name, payload) in [
+        ("claude", "SessionStart", json!({"source":"resume"})),
+        ("grok", "session_start", json!({"source":"load"})),
+        ("vibe", "session_start", json!({"source":"resume"})),
+        ("copilot", "SessionStart", json!({"source":"resume"})),
+        ("cursor", "sessionStart", json!({"source":"resume"})),
+        ("devin", "SessionStart", json!({"source":"resume"})),
+        ("amp", "session.start", json!({"source":"resume"})),
+        (
+            "pi",
+            "session_start",
+            json!({"source":"resume","inputReady":true}),
+        ),
+    ] {
+        let native = id();
+        let mut fixture = fresh(agent).await;
+        fixture.actor.rooms.enabled = true;
+        fixture
+            .actor
+            .runtime_store
+            .set_metadata(
+                "settings.agents.agentStatusHooks",
+                &format!(r#"{{"{agent}":true}}"#),
+            )
+            .await
+            .unwrap();
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        session.agent_identity.first_message_start = None;
+        session.agent_identity.resumed = Some(agent);
+        let mut typed = session.capture_test_input();
+
+        let queued = tool(&mut fixture, "alera.propose_agent_message", propose("go"))
+            .await
+            .unwrap();
+        let msg_id = queued["messageId"].as_str().unwrap().to_owned();
+        assert!(typed().is_none(), "{agent}");
+
+        let mut payload = payload;
+        payload["session_id"] = json!(native);
+        fixture
+            .actor
+            .handle_agent_hook_event(crate::agent_status::AgentHookEvent {
+                terminal_session_id: "recipient".into(),
+                workspace_id: "workspace".into(),
+                tab_id: "tab-recipient".into(),
+                agent_type: agent.into(),
+                event_name: Some(event_name.into()),
+                payload,
+            })
+            .await;
+        assert!(
+            fixture.actor.agent_presence.takes_message("recipient"),
+            "{agent} should take messages after resume hook"
+        );
+        // follow_terminal records a silent Agent as Stopped, so room delivery waits AFTER_INTERRUPT (1500ms).
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+        fixture.actor.handle_room_tick(Utc::now()).await;
+        let (bytes, _) = typed().unwrap_or_else(|| {
+            panic!("{agent} should receive queued message")
+        });
+        assert!(String::from_utf8(bytes).unwrap().contains("go"), "{agent}");
+        assert!(typed().is_none(), "{agent}");
+        let msg = fixture
+            .actor
+            .runtime_store
+            .room_message(&msg_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(msg.delivery, Some(RoomDelivery::Sending), "{agent}");
+    }
+
+    // 3. Agents without resumable SessionStart hooks or verified idle captures fail closed.
+    for agent in ["agy", "opencode", "opencode2", "fx"] {
+        let native = id();
+        let mut fixture = fresh(agent).await;
+        fixture.actor.rooms.enabled = true;
+        fixture
+            .actor
+            .runtime_store
+            .set_metadata(
+                "settings.agents.agentStatusHooks",
+                &format!(r#"{{"{agent}":true}}"#),
+            )
+            .await
+            .unwrap();
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        session.agent_identity.first_message_start = None;
+        session.agent_identity.resumed = Some(agent);
+        fixture
+            .actor
+            .rooms
+            .reopened
+            .insert("recipient".into(), None);
+        let mut typed = session.capture_test_input();
+        let queued = tool(&mut fixture, "alera.propose_agent_message", propose("go"))
+            .await
+            .unwrap();
+        assert_eq!(queued["reason"], OPENING_WORKER, "{agent}");
+        fixture
+            .actor
+            .handle_agent_hook_event(crate::agent_status::AgentHookEvent {
+                terminal_session_id: "recipient".into(),
+                workspace_id: "workspace".into(),
+                tab_id: "tab-recipient".into(),
+                agent_type: agent.into(),
+                event_name: Some("SessionStart".into()),
+                payload: json!({"session_id": native, "source": "resume"}),
+            })
+            .await;
+        assert!(
+            fixture.actor.agent_presence.get("recipient").is_none(),
+            "{agent} must not mark ready from unverified SessionStart"
+        );
+        fixture.actor.handle_room_tick(Utc::now()).await;
+        assert!(typed().is_none(), "{agent} must fail closed");
+    }
+}
+
+#[tokio::test]
+async fn recovered_grok_lists_as_unknown_and_accepts_message_and_terminal_input() {
+    let grok_idle = include_bytes!("first_message_samples/grok-1.ansi");
+    let mut fixture = fresh("grok").await;
+    fixture.actor.rooms.enabled = true;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.recovered = true;
+    session.agent_identity.unheard = true;
+    session.agent_identity.resumed = None;
+    session.agent_identity.first_message_start = None;
+    session.agent_identity.declared = Some("grok".into());
+    session.agent_identity.detected = Some("grok");
+    session.append_output(grok_idle);
+    let mut typed = session.capture_test_input();
+
+    let agents = tool(&mut fixture, "alera.list_agents", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(agents["items"][0]["agent"], "grok");
+    assert_eq!(agents["items"][0]["state"], "unknown");
+    let presence = fixture.actor.agent_presence_items();
+    assert_eq!(presence[0]["agentType"], "grok");
+    assert_eq!(presence[0]["agentState"], "unknown");
+    assert_eq!(presence[0]["canSteer"], false);
+
+    // 1. Direct terminal submit succeeds for recovered idle Grok once.
+    let mut request = target();
+    request["mode"] = json!("submit");
+    request["text"] = json!("from terminal");
+    let receipt = tool(&mut fixture, "alera.propose_terminal_input", request)
+        .await
+        .unwrap();
+    let (bytes, enter) = typed().unwrap_or_else(|| panic!("{receipt}"));
+    assert!(String::from_utf8(bytes).unwrap().contains("from terminal"));
+    assert_eq!(enter, b"\r");
+    assert!(typed().is_none());
+
+    // 2. Fresh recovered Grok also accepts propose_agent_message directly.
+    let mut fixture = fresh("grok").await;
+    fixture.actor.rooms.enabled = true;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.recovered = true;
+    session.agent_identity.unheard = true;
+    session.agent_identity.resumed = None;
+    session.agent_identity.first_message_start = None;
+    session.agent_identity.declared = Some("grok".into());
+    session.agent_identity.detected = Some("grok");
+    session.append_output(grok_idle);
+    let mut typed = session.capture_test_input();
+    let receipt = tool(&mut fixture, "alera.propose_agent_message", propose("from message"))
+        .await
+        .unwrap();
+    let (bytes, enter) = typed().unwrap_or_else(|| panic!("{receipt}"));
+    assert!(String::from_utf8(bytes).unwrap().contains("from message"));
+    assert_eq!(enter, b"\r");
+    assert!(typed().is_none());
+
+    // 3. Recovered Grok with declared = None cannot bypass guard via raw terminal input.
+    let mut manual = fresh("grok").await;
+    manual.actor.rooms.enabled = true;
+    let session = manual.actor.sessions.get_mut("recipient").unwrap();
+    session.recovered = true;
+    session.agent_identity.unheard = true;
+    session.agent_identity.declared = None;
+    session.agent_identity.detected = Some("grok");
+    session.agent_identity.first_message_start = None;
+    session.append_output(grok_idle);
+    let mut typed = session.capture_test_input();
+    let mut request = target();
+    request["mode"] = json!("submit");
+    request["text"] = json!("raw bypass");
+    assert!(tool(&mut manual, "alera.propose_terminal_input", request)
+        .await
+        .is_err());
+    assert!(typed().is_none());
+}

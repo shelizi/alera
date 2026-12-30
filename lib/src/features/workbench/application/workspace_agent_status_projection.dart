@@ -220,7 +220,9 @@ bool agentStatusNeedsYou(AgentStatusEntry status) {
   }
   return switch (status.state) {
     AgentStatusState.waiting || AgentStatusState.blocked => true,
-    AgentStatusState.working || AgentStatusState.done => false,
+    AgentStatusState.working ||
+    AgentStatusState.done ||
+    AgentStatusState.unknown => false,
   };
 }
 
@@ -236,5 +238,6 @@ int _workspaceStatusPriority(AgentStatusEntry status) {
     AgentStatusState.waiting => 4,
     AgentStatusState.working => 2,
     AgentStatusState.done => 1,
+    AgentStatusState.unknown => 0,
   };
 }

@@ -72,6 +72,7 @@ AgentAttentionClass _classify(AgentStatusEntry status) {
     AgentStatusState.working => AgentAttentionClass.working,
     AgentStatusState.waiting ||
     AgentStatusState.blocked => AgentAttentionClass.needsYou,
+    AgentStatusState.unknown => AgentAttentionClass.idle,
   };
 }
 

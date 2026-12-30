@@ -9,6 +9,7 @@ enum SidebarAgentState(final String label) {
   doneUnread('Done (Unread)'),
   working('Working'),
   done('Done'),
+  unknown('Status unknown'),
 }
 
 /// An Agent of a workspace, with whether anybody has seen its result.
@@ -33,6 +34,7 @@ class const SidebarAgent({
         .blocked => .blocked,
         .interrupted => .interrupted,
         .working => .working,
+        .unknown => .unknown,
         // The list of finished turns may be behind by a moment.
         .done =>
           turn != null &&

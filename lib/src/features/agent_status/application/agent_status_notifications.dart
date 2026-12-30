@@ -172,8 +172,8 @@ AgentStatusNotification? composeAgentStatusNotification({
     AgentStatusState.blocked => '$agent needs attention',
     AgentStatusState.done => '$agent finished',
     // coverage:ignore-start
-    // _isNotifiableState excludes working entries before notification compose.
-    AgentStatusState.working => agent,
+    // _isNotifiableState excludes working and unknown entries before compose.
+    AgentStatusState.working || AgentStatusState.unknown => agent,
     // coverage:ignore-end
   };
   final body = _notificationLocationBody(
@@ -210,7 +210,7 @@ bool _isNotifiableState(
   return switch (state) {
     AgentStatusState.waiting || AgentStatusState.blocked => true,
     AgentStatusState.done => includeFinished,
-    AgentStatusState.working => false,
+    AgentStatusState.working || AgentStatusState.unknown => false,
   };
 }
 

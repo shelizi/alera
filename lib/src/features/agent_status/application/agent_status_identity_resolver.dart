@@ -19,6 +19,7 @@ AgentStatusIdentityResolution resolveAgentStatusIdentity({
   final inheritedFromActiveTerminal =
       previous != null &&
       previous.state != AgentStatusState.done &&
+      previous.state != AgentStatusState.unknown &&
       previous.agentType != incomingAgentType &&
       !_isStale(previous, receivedAt, staleThreshold) &&
       !shouldTakeOverActiveTerminal;

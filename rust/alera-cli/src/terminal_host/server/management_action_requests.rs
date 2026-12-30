@@ -644,7 +644,13 @@ impl ServerActor {
         let presence = self.agent_presence.get(handle);
         let declared = super::terminal_startup_commands::tab_agent_type(&tab);
         let observed = presence.map(|p| p.agent_type.as_str());
-        let candidates = [observed, session.verified_history_provider.as_deref(), session.agent_identity.declared.as_deref(), declared];
+        let candidates = [
+            observed,
+            session.agent_identity.detected,
+            session.verified_history_provider.as_deref(),
+            session.agent_identity.declared.as_deref(),
+            declared,
+        ];
         // Prefer any known provider over an unknown label so generic input
         // cannot bypass the verified Agent path when its hook is missing.
         let provider = candidates.into_iter().flatten().find(|p| alera_core::agent_descriptor::agent_descriptor(p).is_some())

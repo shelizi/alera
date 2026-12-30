@@ -3017,6 +3017,7 @@ const mobileStrings = <String, List<String>>{
   'Blocked': ['受阻', '受阻', 'ブロック中'],
   'Interrupted': ['已中斷', '已中断', '中断済み'],
   'Working': ['執行中', '运行中', '実行中'],
+  'Status unknown': ['狀態不明', '状态不明', '状態不明'],
   'Hidden': ['已隱藏', '已隐藏', '非表示'],
   'Expand {group}': ['展開 {group}', '展开 {group}', '{group} を展開'],
   'Collapse {group}': ['收合 {group}', '折叠 {group}', '{group} を折りたたむ'],

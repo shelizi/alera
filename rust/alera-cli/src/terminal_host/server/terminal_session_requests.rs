@@ -151,6 +151,9 @@ impl ServerActor {
         )
         .await?;
         let mut restored = restored;
+        restored.agent_identity.declared = super::terminal_startup_commands::tab_agent_type(&stored)
+            .and_then(alera_core::agent_descriptor::canonical_agent_id)
+            .map(str::to_owned);
         restored.agent_identity.unheard = true;
         self.sessions.insert(session_id.to_owned(), restored);
         // Its Agent may be idle, and then reports nothing by itself.

@@ -15,16 +15,45 @@ const CONFIRM: &str =
 
 impl Session {
     pub(super) fn unreported_agent(&self) -> Option<&'static str> {
-        self.agent_identity.first_message_start?;
         let agent = canonical_agent_id(self.agent_identity.declared.as_deref()?)?;
-        (self.running()
-            && !self.recovered
-            && self.agent_identity.resumed.is_none()
-            && self
-                .agent_identity
-                .detected
-                .is_none_or(|seen| seen == agent))
-        .then_some(agent)
+        if !self.running() {
+            return None;
+        }
+        let restored =
+            self.recovered || self.agent_identity.resumed.is_some() || self.agent_identity.unheard;
+        if restored {
+            // Never treat a shell or unverified child process as a restored Agent.
+            return (self.agent_identity.detected == Some(agent)).then_some(agent);
+        }
+        self.agent_identity.first_message_start?;
+        self.agent_identity
+            .detected
+            .is_none_or(|seen| seen == agent)
+            .then_some(agent)
+    }
+
+    pub(super) fn recent_screen_tail(&self, start: Option<u64>) -> Result<String, &'static str> {
+        let (oldest, end) = self.output_stream_range();
+        let size = match start {
+            Some(start) => end.saturating_sub(start),
+            None => end.saturating_sub(oldest),
+        }
+        .min(65536) as usize;
+        // Do not use line-aligned tail snapshots here: skipping to the next
+        // newline can drop row 1 of a fresh screen redraw (such as a trust prompt).
+        let output = self.exact_tail_bytes(size);
+        let slice = if start.is_none() && size == 65536 {
+            // A 64 KiB cap can cut the first UTF-8 codepoint of an older capture.
+            let skip = output
+                .iter()
+                .take(3)
+                .take_while(|byte| (**byte & 0xC0) == 0x80)
+                .count();
+            &output[skip..]
+        } else {
+            &output[..]
+        };
+        std::str::from_utf8(slice).map(str::to_owned).map_err(|_| UNKNOWN)
     }
 
     pub(super) fn first_message_provider(&self) -> Result<&'static str, &'static str> {
@@ -32,17 +61,15 @@ impl Session {
         if self.agent_identity.first_message_sent {
             return Err("The first message was already submitted. Wait for the Agent to report.");
         }
-        let start = self.agent_identity.first_message_start.ok_or(UNKNOWN)?;
         let (oldest, end) = self.output_stream_range();
-        let total = end.saturating_sub(start);
-        let size = total.min(65536) as usize;
-        // Do not use line-aligned tail snapshots here: skipping to the next
-        // newline can drop row 1 of a fresh screen redraw (such as a trust prompt).
-        let output = self.exact_tail_bytes(size);
-        let raw = std::str::from_utf8(&output).map_err(|_| UNKNOWN)?;
-        check_prompt(agent, raw, self.current_dims, true)?;
-        if (start < oldest || total > 65536) && !raw.contains("\x1b[2J") {
-            return Err(UNKNOWN);
+        let start = self.agent_identity.first_message_start;
+        let raw = self.recent_screen_tail(start)?;
+        check_prompt(agent, &raw, self.current_dims, true)?;
+        if let Some(start) = start {
+            let total = end.saturating_sub(start);
+            if (start < oldest || total > 65536) && !raw.contains("\x1b[2J") {
+                return Err(UNKNOWN);
+            }
         }
         if self.agent_identity.detected != Some(agent) {
             return Err("The launched Agent process has not been verified. Nothing was sent.");
@@ -69,6 +96,18 @@ impl Session {
         )
         .is_err()
     }
+}
+
+pub(super) fn is_screen_blocker(reason: &str) -> bool {
+    matches!(reason, REVIEW | TRUST | LOGIN | QUOTA_MENU | CONFIRM)
+}
+
+pub(super) fn check_idle_prompt(
+    agent: &str,
+    raw: &str,
+    dims: (u16, u16),
+) -> Result<(), &'static str> {
+    check_prompt(agent, raw, dims, true)
 }
 
 pub(super) fn check_prompt_blockers(raw: &str, dims: (u16, u16)) -> Result<(), &'static str> {
@@ -305,5 +344,88 @@ mod tests {
         session.agent_identity.first_message_sent = true;
         session.append_output(b"\x1b[2J\x1b[?25l\x1b[HTrust this folder?\x1b[K\r\n\x1b[K\r\n");
         assert!(session.first_message_blocked());
+    }
+
+    #[test]
+    fn restored_sessions_accept_verified_idle_screen_and_fail_closed() {
+        let make = |agent: Option<&str>, detected: Option<&'static str>, mode: &str| {
+            let mut session = Session::driver_test_stub("s1", 80, 24);
+            session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
+            session.agent_identity.declared = agent.map(str::to_owned);
+            session.agent_identity.detected = detected;
+            session.agent_identity.first_message_start = None;
+            match mode {
+                "recovered" => session.recovered = true,
+                "resumed" => session.agent_identity.resumed = agent.and_then(canonical_agent_id),
+                "unheard" => session.agent_identity.unheard = true,
+                _ => {}
+            }
+            session
+        };
+        let grok_idle = include_bytes!("first_message_samples/grok-1.ansi");
+        let agy_trust = include_bytes!("first_message_samples/agy-1.ansi");
+
+        for mode in ["recovered", "resumed", "unheard"] {
+            let mut codex = make(Some("codex"), Some("codex"), mode);
+            codex.append_output(IDLE.as_bytes());
+            assert_eq!(codex.first_message_provider(), Ok("codex"), "{mode}");
+
+            let mut grok = make(Some("grok"), Some("grok"), mode);
+            grok.append_output(grok_idle);
+            assert_eq!(grok.first_message_provider(), Ok("grok"), "{mode}");
+
+            // Plain shell or mismatched child process must never be treated as an Agent.
+            for (declared, detected) in [
+                (None, None),
+                (None, Some("codex")),
+                (Some("codex"), None),
+                (Some("codex"), Some("claude")),
+            ] {
+                let mut shell = make(declared, detected, mode);
+                shell.append_output(IDLE.as_bytes());
+                assert!(shell.unreported_agent().is_none(), "{mode}: {declared:?}/{detected:?}");
+                assert!(shell.first_message_provider().is_err());
+            }
+
+            // Loading screens wait with UNKNOWN.
+            for raw in [&b""[..], b"\x1b[2J", b"\x1b[?25l", b"\x1b[?2026h"] {
+                let mut loading = make(Some("codex"), Some("codex"), mode);
+                loading.append_output(raw);
+                assert_eq!(loading.first_message_provider(), Err(UNKNOWN), "{mode}");
+            }
+
+            // Every blocker returns its explicit explanation.
+            for (bytes, expected) in [
+                (REVIEW_SCREEN.as_bytes(), REVIEW),
+                (&agy_trust[..], TRUST),
+                (&b"Trust this folder?"[..], TRUST),
+                (&b"Sign in to continue"[..], LOGIN),
+                (&b"Rate limit exceeded\r\n> 1. Upgrade to Pro\r\n2. Switch model"[..], QUOTA_MENU),
+                (&b"Do you want to proceed?"[..], CONFIRM),
+            ] {
+                let mut blocked = make(Some("codex"), Some("codex"), mode);
+                blocked.append_output(bytes);
+                assert_eq!(blocked.first_message_provider(), Err(expected), "{mode}");
+            }
+        }
+
+        // Agents without verified idle-screen captures stay fail-closed.
+        for agent in [
+            "claude",
+            "vibe",
+            "copilot",
+            "cursor",
+            "agy",
+            "opencode",
+            "opencode2",
+            "pi",
+            "amp",
+            "devin",
+            "fx",
+        ] {
+            let mut session = make(Some(agent), Some(agent), "unheard");
+            session.append_output(IDLE.as_bytes());
+            assert_eq!(session.first_message_provider(), Err(UNKNOWN), "{agent}");
+        }
     }
 }

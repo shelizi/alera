@@ -35,6 +35,7 @@ Color agentStatusColor(AgentStatusState state) {
     AgentStatusState.waiting => AleraTokens.warning,
     AgentStatusState.blocked => AleraTokens.error,
     AgentStatusState.done => AleraTokens.success,
+    AgentStatusState.unknown => AleraTokens.foregroundMuted,
   };
 }
 
@@ -45,6 +46,7 @@ String agentStatusTooltip(AgentStatusEntry entry) {
     AgentStatusState.waiting => 'waiting',
     AgentStatusState.blocked => 'blocked',
     AgentStatusState.done => entry.interrupted == true ? 'interrupted' : 'done',
+    AgentStatusState.unknown => 'status unknown',
   };
   return '$agent $state';
 }

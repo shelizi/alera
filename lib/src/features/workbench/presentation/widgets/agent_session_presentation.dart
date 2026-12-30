@@ -50,6 +50,7 @@ AgentSessionPresentation? agentSessionPresentation({
           AgentStatusState.blocked => 'Blocked',
           AgentStatusState.working => 'Working',
           AgentStatusState.done => 'Done',
+          AgentStatusState.unknown => 'Status unknown',
         };
   final progress = overview.displayProgress;
   return (

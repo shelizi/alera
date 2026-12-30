@@ -8,7 +8,8 @@ enum AgentStatusState(this.key) {
   working('working'),
   waiting('waiting'),
   blocked('blocked'),
-  done('done');
+  done('done'),
+  unknown('unknown');
 
   final String key;
 }

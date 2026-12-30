@@ -2,7 +2,14 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snaps
 
 /// Display buckets for the compact agent summary. Enum order is display
 /// order: attention-needing states surface first.
-enum WorkspaceAgentGroupKind { waiting, blocked, interrupted, working, done }
+enum WorkspaceAgentGroupKind {
+  waiting,
+  blocked,
+  interrupted,
+  working,
+  done,
+  unknown,
+}
 
 class const WorkspaceAgentRunGroup({
   required final WorkspaceAgentGroupKind kind,
@@ -35,6 +42,7 @@ WorkspaceAgentGroupKind workspaceAgentGroupKind(AgentPresenceSummary status) {
     'waiting' => WorkspaceAgentGroupKind.waiting,
     'blocked' => WorkspaceAgentGroupKind.blocked,
     'working' => WorkspaceAgentGroupKind.working,
+    'unknown' => WorkspaceAgentGroupKind.unknown,
     _ => WorkspaceAgentGroupKind.done,
   };
 }

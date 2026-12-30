@@ -69,7 +69,11 @@ impl ServerActor {
         for workspace in self
             .sessions
             .iter()
-            .filter(|(handle, session)| self.agent_presence.get(handle).is_some() || session.unreported_agent().is_some())
+            .filter(|(handle, session)| {
+                self.agent_presence.get(handle).is_some()
+                    || session.unreported_agent().is_some()
+                    || Self::restored_unreported_agent(session).is_some()
+            })
             .map(|(_, session)| session.workspace_id.clone())
             .collect::<HashSet<_>>()
         {
@@ -94,14 +98,23 @@ impl ServerActor {
         let mut live = HashSet::new();
         for (handle, session) in &self.sessions {
             let presence = self.agent_presence.get(handle);
-            let Some(agent) = presence.map(|p| p.agent_type.as_str()).or_else(|| session.unreported_agent()) else {
+            let Some(agent) = presence
+                .map(|p| p.agent_type.as_str())
+                .or_else(|| session.unreported_agent())
+                .or_else(|| Self::restored_unreported_agent(session))
+            else {
                 continue;
             };
             let Some(mut item) = place(&session.workspace_id) else {
                 continue;
             };
             live.insert(session.tab_id.clone());
-            let state = presence.map_or("notStarted", |p| p.state.as_str());
+            let restored = session.recovered
+                || session.agent_identity.unheard
+                || session.agent_identity.resumed.is_some();
+            let state = presence.map_or(if restored { "unknown" } else { "notStarted" }, |p| {
+                p.state.as_str()
+            });
             item["tabId"] = json!(session.tab_id);
             item["handle"] = json!(handle);
             item["title"] = json!(titles.get(&session.tab_id));

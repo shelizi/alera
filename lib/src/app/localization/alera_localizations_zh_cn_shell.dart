@@ -259,6 +259,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Blocked': '受阻',
   'Interrupted': '已中断',
   'Done (Unread)': '完成（未读）',
+  'Status unknown': '状态不明',
   'Show Agent Runs': '显示 Agent 执行',
   'Hide Agent Runs': '隐藏 Agent 执行',
   'Show Agents As List': '以列表显示 Agent',

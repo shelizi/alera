@@ -231,4 +231,21 @@ void main() {
     expect(back.move(1, (_) => true)?.current, 'b');
     expect(back.visit('d').ids, ['a', 'd']);
   });
+
+  test('recovered agent with unknown state shows Status unknown', () {
+    const presence = AgentPresenceSummary(
+      terminalSessionId: 's1',
+      workspaceId: 'w1',
+      tabId: 't1',
+      agentType: 'grok',
+      state: 'unknown',
+    );
+    final agent = SidebarAgent.of(presence, null);
+    expect(agent.state, SidebarAgentState.unknown);
+    expect(agent.state.label, 'Status unknown');
+    expect(
+      agent.description((s, [p = const {}]) => s),
+      'Grok Build · Status unknown',
+    );
+  });
 }

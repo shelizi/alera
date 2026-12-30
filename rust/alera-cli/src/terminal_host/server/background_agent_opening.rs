@@ -203,6 +203,9 @@ impl ServerActor {
         }
         if self.agent_presence.get(handle).is_none() {
             let session = self.sessions.get(handle);
+            if session.is_some_and(|live| live.first_message_provider().is_ok()) {
+                return Ok(false);
+            }
             return Ok(session.is_some_and(|live| live.agent_identity.resumed.is_some()));
         }
         Ok(!self.is_ready_again(handle) || self.is_being_typed_into(handle))
@@ -251,7 +254,15 @@ impl ServerActor {
                 });
                 return;
             }
-            Ok(true) => Err(HostError::state(NOT_READY)),
+            Ok(true) => {
+                let reason = recipient(&payload)
+                    .and_then(|(_, _, handle)| self.sessions.get(&handle))
+                    .filter(|live| live.unreported_agent().is_some())
+                    .and_then(|live| live.first_message_provider().err())
+                    .filter(|why| super::first_agent_message::is_screen_blocker(why))
+                    .unwrap_or(NOT_READY);
+                Err(HostError::state(reason))
+            }
             Ok(false) => {
                 self.handle_management_mcp_request(client_id, "managementMcp.call", &payload)
                     .await

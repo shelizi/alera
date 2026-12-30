@@ -261,6 +261,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Blocked': '受阻',
   'Interrupted': '已中斷',
   'Done (Unread)': '完成（未讀）',
+  'Status unknown': '狀態不明',
   'Show Agent Runs': '顯示 Agent 執行',
   'Hide Agent Runs': '隱藏 Agent 執行',
   'Show Agents As List': '以列表顯示 Agent',

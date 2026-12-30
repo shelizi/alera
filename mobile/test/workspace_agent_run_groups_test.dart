@@ -52,4 +52,19 @@ void main() {
   test('empty presence yields no groups', () {
     expect(groupWorkspaceAgentRuns(const <AgentPresenceSummary>[]), isEmpty);
   });
+
+  test('unknown state stays unknown instead of done', () {
+    final groups = groupWorkspaceAgentRuns(<AgentPresenceSummary>[
+      _presence(state: 'unknown', agentType: 'grok', handle: '1'),
+      _presence(state: 'done', agentType: 'claude', handle: '2'),
+    ]);
+
+    expect(
+      groups.map((group) => group.kind).toList(),
+      <WorkspaceAgentGroupKind>[
+        WorkspaceAgentGroupKind.done,
+        WorkspaceAgentGroupKind.unknown,
+      ],
+    );
+  });
 }

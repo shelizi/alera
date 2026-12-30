@@ -176,6 +176,7 @@ void main() {
       0,
       0,
       0,
+      0,
     ]);
     final fixedEmpty = groupGlobalAgentLiveRows(
       const <GlobalAgentLiveRow>[],
