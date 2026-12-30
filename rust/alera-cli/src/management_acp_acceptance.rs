@@ -297,7 +297,7 @@ async fn prompt_evidence(
                     proof.remote_error = Some(code);
                     return Ok(proof);
                 }
-                Some(AcpEvent::Joined(_)) | None => {}
+                Some(AcpEvent::Joined(_) | AcpEvent::ToolsRenewed(_)) | None => {}
             }
         }
     })

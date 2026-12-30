@@ -91,6 +91,23 @@ async fn a_message_that_was_just_sent_is_known_to_have_arrived_or_not() {
 }
 
 #[tokio::test]
+async fn the_group_chat_says_which_bot_kept_its_earlier_tools() {
+    let mut fixture = room().await;
+    let (chat, bot) = (fixture.chat.clone(), fixture.bot.clone());
+    for chat in [chat.as_str(), "unknown"] {
+        let note = "It goes on.";
+        fixture.actor.post_tools_note(chat, note).await.unwrap();
+    }
+    let pool = fixture.actor.runtime_store.pool();
+    let notes: Vec<String> =
+        sqlx::query_scalar("SELECT authorId FROM roomMessages WHERE text='It goes on.'")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(notes, [bot]);
+}
+
+#[tokio::test]
 async fn a_notice_that_did_not_arrive_is_sent_again_and_another_is_not() {
     let start = Utc::now();
     let sent_at = start + Duration::seconds(20);

@@ -4,6 +4,7 @@ use super::{
     bounded,
     choices::{Choices, Model},
     claude_tools as tools, initialized, parts, Outbox, Part, Translator, SIGNED_OUT,
+    TOOLS_FORMER, TOOLS_NEW,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -35,6 +36,9 @@ enum Asked {
     Initialize,
     Settings,
     Servers,
+    /// Newer tools of Alera, and the earlier ones when those did not start.
+    NewTools { id: Value, servers: Value },
+    FormerTools { id: Value },
     Model { id: Value, value: String },
     Effort { id: Value, value: String },
     Title,
@@ -84,6 +88,12 @@ pub(super) struct Claude {
     /// Without an account it still lists models, but not those of the user.
     #[serde(default)]
     signed_out: bool,
+    /// Servers to exchange, once nothing uses the ones that run.
+    #[serde(default)]
+    renewal: Option<(Value, Value)>,
+    /// It works on something nobody in the chat asked for.
+    #[serde(default)]
+    on_its_own: bool,
 }
 
 impl Claude {
@@ -133,6 +143,25 @@ impl Claude {
                 &id,
                 json!({"sessionId":self.session,"configOptions":self.choices.options(),
                     "_meta":{SIGNED_OUT:self.signed_out}}),
+            );
+        }
+    }
+
+    /// A call to a server that is taken away would end without an answer.
+    fn renew(&mut self, out: &mut Outbox) {
+        // One of an earlier Host may still put its former server back.
+        let exchanging = self.asked.values().any(|asked| {
+            matches!(asked, Asked::NewTools { .. } | Asked::FormerTools { .. })
+        });
+        if exchanging || self.turn.is_some() || self.on_its_own || self.opening.is_some() {
+            return;
+        }
+        if let Some((id, servers)) = self.renewal.take() {
+            let wanted = tools::servers(&servers);
+            self.ask(
+                out,
+                json!({"subtype":"mcp_set_servers","servers":wanted}),
+                Asked::NewTools { id, servers },
             );
         }
     }
@@ -245,10 +274,27 @@ impl Claude {
             }
             // Without these the conversation works, only without Alera's tools.
             Asked::Servers => {
-                let failed = result["errors"].as_object().is_some_and(|e| !e.is_empty());
-                if !done || failed {
+                if !done || !started(result) {
                     tracing::warn!("Claude Code did not accept the tools of Alera");
                 }
+            }
+            // It ends the earlier server first, so that has to come back.
+            Asked::NewTools { id, servers } => {
+                if done && started(result) {
+                    self.servers = servers;
+                    return out.reply(&id, json!({"tools":TOOLS_NEW}));
+                }
+                let former = tools::servers(&self.servers);
+                self.ask(
+                    out,
+                    json!({"subtype":"mcp_set_servers","servers":former}),
+                    Asked::FormerTools { id },
+                );
+            }
+            Asked::FormerTools { id } => {
+                let back = done && started(result);
+                let now = if back { json!(TOOLS_FORMER) } else { Value::Null };
+                out.reply(&id, json!({"tools":now}));
             }
             Asked::Settings => {
                 // Like in a terminal: automatic review unless the person
@@ -595,6 +641,10 @@ impl Translator for Claude {
                 }
             }
             Some(super::SUGGEST) => self.suggests = true,
+            Some(super::RENEW_TOOLS) => {
+                self.renewal = Some((id, params["mcpServers"].clone()));
+                self.renew(out);
+            }
             Some(_) if !id.is_null() => out.refuse(&id, -32601, "Not supported"),
             Some(_) => {}
             None => self.decided(out, &id, &message["result"]["outcome"]),
@@ -604,8 +654,15 @@ impl Translator for Claude {
     fn agent(&mut self, message: Value, out: &mut Outbox) {
         // What a helper says and does belongs to the call that started it.
         let helper = !message["parent_tool_use_id"].is_null();
+        let speaks = matches!(message["type"].as_str(), Some("stream_event" | "assistant"));
+        if speaks && !helper && self.turn.is_none() {
+            self.on_its_own = true;
+        }
         match message["type"].as_str() {
-            Some("control_response") => self.answered(out, &message["response"]),
+            Some("control_response") => {
+                self.answered(out, &message["response"]);
+                self.renew(out);
+            }
             Some("control_request") => self.requested(out, &message),
             Some("control_cancel_request") => {
                 if let Some(id) = message["request_id"].as_str() {
@@ -616,7 +673,11 @@ impl Translator for Claude {
             Some("assistant") if !helper => self.wrote(out, &message["message"]),
             Some("user") if message["isReplay"] == true => self.joined(out, &message["uuid"]),
             Some("user") if !helper => self.returned(out, &message),
-            Some("result") => self.finished(out, &message),
+            Some("result") => {
+                self.on_its_own = false;
+                self.finished(out, &message);
+                self.renew(out);
+            }
             Some("prompt_suggestion") if self.suggests => out.update(
                 &self.session,
                 crate::management_acp_transport::suggestion_update(&message["suggestion"]),
@@ -637,6 +698,11 @@ impl Translator for Claude {
             }
         }
     }
+}
+
+/// Whether every server that was set runs.
+fn started(result: &Value) -> bool {
+    result["errors"].as_object().is_none_or(|e| e.is_empty())
 }
 
 fn models(list: &Value) -> Vec<Model> {

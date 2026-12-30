@@ -151,7 +151,7 @@ pub(super) fn reclaim_when_idle(shared: &Shared, commands: &mpsc::Sender<Command
     reclaim_after(shared, commands, IDLE_RECLAIM);
 }
 
-fn reclaim_after(shared: &Shared, commands: &mpsc::Sender<Command>, idle: Duration) {
+pub(super) fn reclaim_after(shared: &Shared, commands: &mpsc::Sender<Command>, idle: Duration) {
     let shared = Arc::downgrade(shared);
     let commands = commands.downgrade();
     tokio::spawn(async move {

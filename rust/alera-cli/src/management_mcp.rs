@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 const TOKEN_ENV: &str = "ALERA_MANAGEMENT_MCP_TOKEN";
 const GENERATION_ENV: &str = "ALERA_MANAGEMENT_MCP_GENERATION";
 pub(crate) const COMPAT_ENV: &str = "ALERA_MANAGEMENT_MCP_COMPAT";
+/// Only tells one server from the next. The server itself does not read it.
+pub(crate) const TOOLS_ENV: &str = "ALERA_MANAGEMENT_MCP_TOOLS";
 const VERSION: &str = "2025-06-18";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

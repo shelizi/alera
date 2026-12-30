@@ -159,6 +159,15 @@ pub enum AcpEvent {
         code: i64,
         quota_exhausted: bool,
     },
+    ToolsRenewed(ToolsNow),
+}
+
+/// The tools of Alera an Agent has after it was offered newer ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolsNow {
+    New,
+    Former,
+    Missing,
 }
 
 /// One ACP process owns one management conversation; a future Host actor
@@ -186,6 +195,8 @@ pub struct AcpSession<R, W> {
     /// Whether this Agent is asked what the user may write next.
     suggests: bool,
     suggestion: u64,
+    /// The request for newer tools that was not answered yet.
+    renewal: Option<String>,
     ledger: Option<Arc<Ledger>>,
     /// Requests of the Host before this one, whose answers mean nothing now.
     strays: std::ops::Range<u64>,
@@ -220,6 +231,8 @@ struct Saved {
 
 /// Its answer is optional, so it must not be mistaken for that of a request.
 const SUGGESTION_ID: &str = "alera-suggestion-";
+/// Neither must one that an earlier Host asked for.
+const RENEWAL_ID: &str = "alera-tools-";
 
 fn answers_suggestion(id: &Value) -> bool {
     id.as_str().is_some_and(|id| id.starts_with(SUGGESTION_ID))
@@ -253,6 +266,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             failed: false,
             suggests: false,
             suggestion: 0,
+            renewal: None,
             ledger: None,
             strays: 0..0,
         })
@@ -606,6 +620,27 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         self.wire.send(&request).await
     }
 
+    #[cfg(test)]
+    pub(crate) fn test_as_native(&mut self) {
+        self.native = true;
+    }
+
+    /// Only for a program that can exchange its tools. The conversation goes on
+    /// meanwhile, and the answer comes as `AcpEvent::ToolsRenewed`.
+    pub async fn renew_tools(&mut self, servers: &[acp::StdioMcpServer]) -> Result<(), AcpError> {
+        if self.failed || !self.native {
+            return Err(AcpError::InvalidState);
+        }
+        let id = format!("{RENEWAL_ID}{}", uuid::Uuid::new_v4());
+        let request = json!({"jsonrpc":"2.0","id":id,
+            "method":crate::management_native::RENEW_TOOLS,"params":{"mcpServers":servers}});
+        self.failed = true;
+        self.wire.send(&request).await?;
+        self.failed = false;
+        self.renewal = Some(id);
+        Ok(())
+    }
+
     /// Only for a program that takes a message while it works. Without a
     /// running turn the message starts one.
     pub async fn join_prompt(&mut self, text: &str, extra: Vec<Value>) -> Result<(), AcpError> {
@@ -753,6 +788,20 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 return Ok(text
                     .filter(|text| newest && text.is_string())
                     .map(|text| AcpEvent::Update(suggestion_update(&text))));
+            }
+            Incoming::Response { id, result }
+                if id.as_str().is_some_and(|id| id.starts_with(RENEWAL_ID)) =>
+            {
+                if self.renewal.as_deref() != id.as_str() {
+                    return Ok(None);
+                }
+                self.renewal = None;
+                let now = match result.as_ref().ok().and_then(|r| r["tools"].as_str()) {
+                    Some(management_native::TOOLS_NEW) => ToolsNow::New,
+                    Some(management_native::TOOLS_FORMER) => ToolsNow::Former,
+                    _ => ToolsNow::Missing,
+                };
+                return Ok(Some(AcpEvent::ToolsRenewed(now)));
             }
             Incoming::Response { id, .. }
                 if id.as_u64().is_some_and(|id| self.strays.contains(&id)) => {}
@@ -929,6 +978,7 @@ pub(crate) fn forget_terminal(command: &mut Command) {
         "ALERA_MANAGEMENT_MCP_TOKEN",
         "ALERA_MANAGEMENT_MCP_GENERATION",
         crate::management_mcp::COMPAT_ENV,
+        crate::management_mcp::TOOLS_ENV,
         "ALERA_RUNTIME_DIR",
     ] {
         command.env_remove(key);
@@ -1080,6 +1130,7 @@ impl AcpProcess {
             failed: false,
             suggests: saved.suggests,
             suggestion: saved.suggestion,
+            renewal: None,
             ledger: Some(connected.ledger),
             strays: saved.next_id..next_id,
         };

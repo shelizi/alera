@@ -32,6 +32,11 @@ pub(crate) use ledger::{Ledger, Progress};
 pub(crate) const SIGN_IN: &str = "alera/signIn";
 /// Tells a program, before it starts, that suggestions are shown.
 pub(crate) const SUGGEST: &str = "alera/suggest";
+/// Exchanges the servers with the tools of an open conversation. The answer
+/// says which ones run then: `TOOLS_NEW`, `TOOLS_FORMER` or neither.
+pub(crate) const RENEW_TOOLS: &str = "alera/renewTools";
+pub(crate) const TOOLS_NEW: &str = "new";
+pub(crate) const TOOLS_FORMER: &str = "former";
 /// The stop reason of a message that became part of the turn before it.
 pub(crate) const JOINED: &str = "alera/joined";
 const MAX_TEXT: usize = 64 * 1024;
