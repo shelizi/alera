@@ -227,15 +227,15 @@ def _validate_vocabulary(
                         f"{SURFACE_LABELS[surface]} {source!r}: use {entry['canonical']!r} "
                         f"for {term}, found {alternate.group(0)!r}"
                     )
-            if plural_pattern is not None:
-                plural = plural_pattern.search(translation)
-                if plural is not None and not _plural_exception_matches(
-                    source, term, exceptions
-                ):
-                    issues.append(
-                        f"{SURFACE_LABELS[surface]} {source!r}: use singular "
-                        f"{entry['canonical']!r} for {term}, found {plural.group(0)!r}"
-                    )
+                if plural_pattern is not None:
+                    plural = plural_pattern.search(translation)
+                    if plural is not None and not _plural_exception_matches(
+                        source, term, exceptions
+                    ):
+                        issues.append(
+                            f"{SURFACE_LABELS[surface]} {source!r}: use singular "
+                            f"{entry['canonical']!r} for {term}, found {plural.group(0)!r}"
+                        )
         if not matched_source:
             issues.append(f"Vocabulary term {term!r} matches no source in any surface")
     return issues
