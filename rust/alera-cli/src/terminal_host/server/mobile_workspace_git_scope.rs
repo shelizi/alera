@@ -347,8 +347,9 @@ pub(super) async fn handle(
 
 #[cfg(test)]
 mod tests {
+    use super::super::mobile_workspace_test_fixture::register_main_workspace;
     use super::*;
-    use alera_core::runtime::{LOCAL_HOST_ID, Project, ProjectKind, Workspace, WorkspaceKind};
+    use alera_core::runtime::Workspace;
 
     fn init_repo(path: &Path, original: &str) -> Repository {
         std::fs::create_dir_all(path).unwrap();
@@ -433,43 +434,7 @@ mod tests {
         let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &workspace).await;
         async fn request(
             store: &RuntimeStore,
             branch: &str,
@@ -1244,43 +1209,7 @@ mod tests {
         let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &workspace).await;
         let anchor = json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,"expectedHeadOid":head.to_string()});
         async fn list(store: &RuntimeStore, anchor: &Value) -> Value {
             stash::handle(10, store, WorkspaceGitScopeStashList, anchor)
@@ -1722,43 +1651,7 @@ mod tests {
         let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &workspace).await;
         async fn request(
             store: &RuntimeStore,
             branch: &str,
@@ -2842,43 +2735,7 @@ mod tests {
         let store = RuntimeStore::open_for_test(&temp.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &workspace).await;
         let mut saved_module_status = Value::Null;
         for (root, kind, head, branch, expected) in [
             (
@@ -3893,43 +3750,7 @@ mod tests {
         let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: workspace.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &workspace).await;
         let request = json!({"workspaceId":"ws","gitRoot":"packages/inner"});
         let status = handle(&store, WorkspaceGitScopeStatus, &request)
             .await

@@ -407,56 +407,20 @@ pub(super) async fn handle(
 
 #[cfg(test)]
 mod tests {
+    use super::super::mobile_workspace_test_fixture::register_main_workspace;
     use super::*;
     use alera_core::workspace_files::open_workspace_file_root;
 
     #[tokio::test]
     async fn reviewed_rpc_uploads_binary_and_empty_files_and_never_clobbers() {
         use MobileWorkspaceFileOperation::*;
-        use alera_core::runtime::{LOCAL_HOST_ID, Project, ProjectKind, WorkspaceKind};
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("workspace");
         std::fs::create_dir_all(root.join("assets")).unwrap();
         let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: root.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: root.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &root).await;
         let owner = 987654002;
         let bytes = [0u8, 255, 128, 13, 10];
         let request = json!({"workspaceId":"ws","relativeDirectory":"assets","name":"data.bin","sizeBytes":bytes.len()});
