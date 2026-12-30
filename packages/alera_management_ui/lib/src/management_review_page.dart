@@ -8,6 +8,7 @@ import 'management_localizations.dart';
 import 'management_place_line.dart';
 import 'management_review_buttons.dart';
 import 'management_room_changes_card.dart';
+import 'management_transcript_line.dart' show ManagementSpinner;
 
 /// Which changes of a worktree are shown.
 enum ManagementReviewScope { branch, work, uncommitted }
@@ -258,7 +259,7 @@ class _ManagementReviewPageState extends State<ManagementReviewPage> {
   Widget _body(BuildContext context, ManagementReview? review) {
     if (review == null) {
       return _error == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: ManagementSpinner.indeterminate())
           : _note(context, _reason);
     }
     switch (review.state) {

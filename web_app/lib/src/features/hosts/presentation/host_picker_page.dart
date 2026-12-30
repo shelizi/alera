@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
@@ -156,7 +158,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
       body: switch (hosts) {
         // A repeated check keeps the page that is already there.
         AsyncValue(isLoading: true, hasValue: false, hasError: false) =>
-          const Center(child: CircularProgressIndicator()),
+          const Center(child: ManagementSpinner.indeterminate()),
         AsyncValue(error: BrowserApprovalRequired()) => AleraEmptyState(
           icon: LucideIcons.shieldCheck,
           title: context.tr('Approve This Browser'),

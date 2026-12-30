@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
@@ -52,7 +54,7 @@ class _BranchListState extends State<BranchList> {
         padding: const EdgeInsets.all(AleraTokens.space12),
         child: Tr(errorText(error)),
       ),
-      _ => const Center(child: CircularProgressIndicator()),
+      _ => const Center(child: ManagementSpinner.indeterminate()),
     },
   );
 

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
@@ -213,7 +215,7 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
       valueListenable: _session.phase,
       builder: (context, phase, _) => switch (phase) {
         // Mounting the view states its size, which must wait for the replay.
-        .attaching => const Center(child: CircularProgressIndicator()),
+        .attaching => const Center(child: ManagementSpinner.indeterminate()),
         .failed => AleraEmptyState(
           message: context.tr(errorText(_session.error!)),
           action: FilledButton(

@@ -12,6 +12,7 @@ import 'management_file_lines.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_place_line.dart';
+import 'management_transcript_line.dart' show ManagementSpinner;
 
 /// Shows a file of a message in a tab where the app has some, and over the
 /// window elsewhere. What Alera cannot show goes to its own program. [place]
@@ -310,7 +311,7 @@ class _ManagementFilePreviewState extends State<ManagementFilePreview> {
         button(Icons.close, 'Close', () => Navigator.of(context).pop()),
     ];
     final body = switch (shown) {
-      _Loading() => const Center(child: CircularProgressIndicator()),
+      _Loading() => const Center(child: ManagementSpinner.indeterminate()),
       _Note(:final text) => _note(context, text),
       _View(:final view) => view,
       _Picture(:final image) => _picture(context, image),

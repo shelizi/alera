@@ -1,3 +1,5 @@
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
@@ -66,7 +68,8 @@ class const HistoryBar({
             if (busy)
               const SizedBox.square(
                 dimension: AleraTokens.iconSm,
-                child: CircularProgressIndicator(
+                child: ManagementSpinner.indeterminate(
+                  size: AleraTokens.iconSm,
                   strokeWidth: AleraWebTokens.strokeThin,
                 ),
               ),

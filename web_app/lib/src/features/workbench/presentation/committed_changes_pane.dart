@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/page_state.dart';
@@ -168,7 +170,8 @@ class _CommittedChangesPaneState extends ConsumerState<CommittedChangesPane> {
               icon: _updating
                   ? const SizedBox.square(
                       dimension: AleraTokens.space16,
-                      child: CircularProgressIndicator(
+                      child: ManagementSpinner.indeterminate(
+                        size: AleraTokens.space16,
                         strokeWidth: AleraWebTokens.strokeThin,
                       ),
                     )

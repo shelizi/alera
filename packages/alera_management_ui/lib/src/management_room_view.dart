@@ -1794,7 +1794,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       children: [
         const SizedBox.square(
           dimension: 12,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: ManagementSpinner.indeterminate(size: 12, strokeWidth: 2),
         ),
         const SizedBox(width: 8),
         Expanded(

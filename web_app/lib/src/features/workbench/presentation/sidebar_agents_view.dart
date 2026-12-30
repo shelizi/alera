@@ -1,5 +1,7 @@
-import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/hover_builder.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
@@ -35,7 +37,8 @@ class const SidebarAgentGlyph({
         child: icon == null
             ? SizedBox.square(
                 dimension: size - AleraTokens.space2,
-                child: CircularProgressIndicator(
+                child: ManagementSpinner.indeterminate(
+                  size: size - AleraTokens.space2,
                   strokeWidth: AleraWebTokens.strokeThin,
                   color: color,
                 ),

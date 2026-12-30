@@ -206,7 +206,9 @@ class _AgentHistoryDialogState extends ConsumerState<AgentHistoryDialog> {
 
   Widget _list() {
     final found = _found;
-    if (_searching) return const Center(child: CircularProgressIndicator());
+    if (_searching) {
+      return const Center(child: ManagementSpinner.indeterminate());
+    }
     if (_error case final error?) {
       return AleraEmptyState(message: context.tr(errorText(error)));
     }
@@ -280,7 +282,8 @@ class _AgentHistoryDialogState extends ConsumerState<AgentHistoryDialog> {
             icon: _opening
                 ? const SizedBox.square(
                     dimension: AleraTokens.space16,
-                    child: CircularProgressIndicator(
+                    child: ManagementSpinner.indeterminate(
+                      size: AleraTokens.space16,
                       strokeWidth: AleraWebTokens.strokeThin,
                     ),
                   )
@@ -364,7 +367,7 @@ class _MessagesState extends State<_Messages> {
             style: const TextStyle(color: AleraTokens.error),
           ),
         if (_busy)
-          const Center(child: CircularProgressIndicator())
+          const Center(child: ManagementSpinner.indeterminate())
         else if (_before != null || _error != null)
           TextButton(
             onPressed: () => unawaited(_load()),

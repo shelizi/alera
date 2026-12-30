@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsRole;
 
 import 'management_chat_cadence.dart';
 import 'management_localizations.dart';
@@ -217,25 +218,68 @@ class ManagementPulse extends StatelessWidget {
 }
 
 class ManagementSpinner extends StatelessWidget {
-  const ManagementSpinner({super.key, this.size = 14});
+  const ManagementSpinner({
+    super.key,
+    this.size = 14,
+    this.color,
+    this.strokeWidth = 1.5,
+  }) : _indeterminate = false,
+       semanticsLabel = null,
+       semanticsValue = null;
+
+  /// Uses Material loading defaults while advancing at the shared cadence.
+  const ManagementSpinner.indeterminate({
+    super.key,
+    this.size = 36,
+    this.color,
+    this.strokeWidth,
+    this.semanticsLabel,
+    this.semanticsValue,
+  }) : _indeterminate = true;
+
   final double size;
+  final Color? color;
+  final double? strokeWidth;
+  final String? semanticsLabel;
+  final String? semanticsValue;
+  final bool _indeterminate;
 
   @override
-  Widget build(BuildContext context) => _ManagementSteps(
-    every: const Duration(milliseconds: 200),
-    frames: 8,
-    builder: (frame) => Transform.rotate(
-      angle: frame * math.pi / 4,
-      child: SizedBox.square(
-        dimension: size,
-        child: CircularProgressIndicator(
-          value: 0.3,
-          strokeWidth: 1.5,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final indicatorTheme = ProgressIndicatorTheme.of(context);
+    final spinner = _ManagementSteps(
+      every: const Duration(milliseconds: 200),
+      frames: 8,
+      builder: (frame) => Transform.rotate(
+        angle: frame * math.pi / 4,
+        child: SizedBox.square(
+          dimension: size,
+          child: CircularProgressIndicator(
+            value: 0.3,
+            strokeWidth:
+                strokeWidth ??
+                (_indeterminate ? indicatorTheme.strokeWidth ?? 4 : 1.5),
+            color:
+                color ??
+                (_indeterminate
+                    ? indicatorTheme.color ?? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant),
+          ),
         ),
       ),
-    ),
-  );
+    );
+
+    if (!_indeterminate) return spinner;
+
+    return Semantics(
+      label: semanticsLabel,
+      value: semanticsValue,
+      role: SemanticsRole.loadingSpinner,
+      // The fixed arc is decorative; expose the original indeterminate role.
+      child: ExcludeSemantics(child: spinner),
+    );
+  }
 }
 
 /// What the Agent thought before it went on, closed until someone asks.
