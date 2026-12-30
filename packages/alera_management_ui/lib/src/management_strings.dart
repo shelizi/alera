@@ -2863,6 +2863,17 @@ const managementStrings = <String, List<String>>{
         'Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。',
         'Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。',
       ],
+  'Details': ['詳細資料', '详细信息', '詳細'],
+  'Show details for {title}': [
+    '查看「{title}」的細節',
+    '查看“{title}”的详情',
+    '「{title}」の詳細を表示',
+  ],
+  'Hide details for {title}': [
+    '收合「{title}」的細節',
+    '收起“{title}”的详情',
+    '「{title}」の詳細を隠す',
+  ],
   'Waiting for: {title}': ['等待中：{title}', '等待中：{title}', '待機中：{title}'],
   'Ready: {title}': ['已就緒：{title}', '已就绪：{title}', '準備完了：{title}'],
   'Mark as Pending': ['標為待做', '标为待办', '未完了に戻す'],

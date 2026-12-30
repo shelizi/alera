@@ -24,6 +24,8 @@ final class ManagementLeadTodo {
   const ManagementLeadTodo({
     required this.id,
     required this.order,
+    required this.title,
+    required this.details,
     required this.content,
     required this.status,
     this.assignmentId,
@@ -37,13 +39,28 @@ final class ManagementLeadTodo {
   static ManagementLeadTodo? fromJson(Object? input) {
     if (input is! Map ||
         input['id'] is! String ||
-        input['content'] is! String) {
+        (input['title'] is! String &&
+            input['details'] is! String &&
+            input['content'] is! String)) {
       return null;
     }
+    final content = switch (input['content']) {
+      final String value => value,
+      _ => input['details'] is String ? input['details'] as String : '',
+    };
+    final details = switch (input['details']) {
+      final String value => value,
+      _ => content,
+    };
+    final rawTitle = input['title'];
     return ManagementLeadTodo(
       id: input['id'] as String,
       order: input['order'] is int ? input['order'] as int : 0,
-      content: input['content'] as String,
+      title: rawTitle is String && rawTitle.trim().isNotEmpty
+          ? rawTitle
+          : _legacyTitle(content),
+      details: details,
+      content: content,
       status: ManagementLeadTodoStatus.fromWire(input['status']),
       assignmentId: input['assignmentId'] as String?,
       assignmentTitle: input['assignmentTitle'] as String?,
@@ -56,6 +73,10 @@ final class ManagementLeadTodo {
 
   final String id;
   final int order;
+  final String title;
+  final String details;
+
+  /// Kept for callers reading the Host's legacy `content` field.
   final String content;
   final ManagementLeadTodoStatus status;
   final String? assignmentId;
@@ -68,4 +89,9 @@ final class ManagementLeadTodo {
   bool get isWaiting =>
       waitForAssignmentId != null &&
       const {'preparing', 'running', 'needsInput'}.contains(waitState);
+
+  static String _legacyTitle(String content) {
+    final firstLine = content.trim().split(RegExp(r'\r\n|\n|\r')).first.trim();
+    return String.fromCharCodes(firstLine.runes.take(80));
+  }
 }

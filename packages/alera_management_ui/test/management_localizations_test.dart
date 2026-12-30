@@ -75,6 +75,22 @@ void main() {
       '8 件中 3 件',
     );
   });
+  test('todo detail actions have Traditional Chinese translations', () {
+    const locale = Locale('zh', 'TW');
+    expect(managementTranslate(locale, 'Details'), '詳細資料');
+    expect(
+      managementTranslate(locale, 'Show details for {title}', {
+        'title': '檢查建置',
+      }),
+      '查看「檢查建置」的細節',
+    );
+    expect(
+      managementTranslate(locale, 'Hide details for {title}', {
+        'title': '檢查建置',
+      }),
+      '收合「檢查建置」的細節',
+    );
+  });
   testWidgets(
     'mobile system locale changes update label without replacing child state',
     (tester) async {

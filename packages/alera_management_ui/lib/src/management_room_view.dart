@@ -197,6 +197,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// Whether the open Agents are followed, for the suggestions.
   bool _looksForAgents = false;
   bool _todosOpen = false;
+  String? _expandedTodoId;
 
   /// The project chosen after a `#`.
   String? _about;
@@ -1729,7 +1730,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final todos = _rooms.todos;
     final tasks = [
       for (final todo in todos)
-        (content: todo.content, status: todo.status.trayStatus),
+        (content: todo.title, status: todo.status.trayStatus),
     ];
     Widget action(
       String key,
@@ -1763,6 +1764,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           tasks: tasks,
           open: _todosOpen,
           onToggle: () => setState(() => _todosOpen = !_todosOpen),
+          itemDetails: (index, _) => todos[index].details,
+          itemExpanded: (index, _) => _expandedTodoId == todos[index].id,
+          onItemToggle: (index, _) {
+            setState(() {
+              final id = todos[index].id;
+              _expandedTodoId = _expandedTodoId == id ? null : id;
+            });
+          },
           itemSubtitle: (index, _) {
             final todo = todos[index];
             final waitTitle = todo.waitTitle ?? todo.waitForAssignmentId;

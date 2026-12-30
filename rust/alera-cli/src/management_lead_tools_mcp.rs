@@ -1,6 +1,7 @@
 //! Compact MCP tools for a Bot's timers/schedules and ordered todo list.
 use alera_core::runtime::{
     LeadTodoPatch, LeadTodoStatus, MAX_COUNTDOWN_SECONDS, MAX_LEAD_TODO_CONTENT_CHARS,
+    MAX_LEAD_TODO_TITLE_CHARS,
 };
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
@@ -82,17 +83,27 @@ pub(crate) fn catalog() -> Vec<Value> {
         ),
         tool(
             LIST_TODOS,
-            "List this Bot's ordered todo items (separate from live.plan). Works only in a chat of a Bot.",
+            "List this Bot's unfinished and completed ordered todos with short titles and optional content details (separate from live.plan). The order is only a reference; choose any item that fits the current situation. Works only in a chat of a Bot.",
             json!({}),
             &[],
             true,
         ),
         tool(
             UPSERT_TODO,
-            "Add or update an item in this Bot's ordered todo list. Omit id to add (content required); pass id to edit, change status, reorder (0-based order), or link/clear assignmentId or waitForAssignmentId (pass null to clear). Unchanged items are not repeatedly reminded.",
+            "Add or update an item in this Bot's ordered todo list. Keep title short (at most 80 characters) and put all remaining information in optional content details. The order is only a reference; choose any item that fits the current situation. Omit id to add; pass id to edit, change status, reorder (0-based order), or link/clear assignmentId or waitForAssignmentId (pass null to clear). Older title-less requests remain accepted: the first line of content becomes the title and the full content remains in details. At turn end or when waited-for work reports a result, Alera sends one reminder with every unfinished todo when at least one can start; waiting and in-progress items are included with their state. Unchanged lists and wait states are not repeatedly reminded.",
             json!({
                 "id": id(),
-                "content": {"type":"string","minLength":1,"maxLength":MAX_LEAD_TODO_CONTENT_CHARS},
+                "title": {
+                    "type":"string",
+                    "minLength":1,
+                    "maxLength":MAX_LEAD_TODO_TITLE_CHARS,
+                    "description":"Short one-line title. Put all remaining information in optional content details."
+                },
+                "content": {
+                    "type":"string",
+                    "maxLength":MAX_LEAD_TODO_CONTENT_CHARS,
+                    "description":"Optional details for the todo, not its title."
+                },
                 "status": {"type":"string","enum":["pending","inProgress","completed"]},
                 "order": {"type":"integer","minimum":0},
                 "assignmentId": nullable_id(),
@@ -128,6 +139,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         DELETE_SCHEDULE | DELETE_TODO => &["id"],
         UPSERT_TODO => &[
             "id",
+            "title",
             "content",
             "status",
             "order",
@@ -182,6 +194,23 @@ fn text_field(
             })
             .map(|text| Some(text.to_owned()))
             .ok_or("Invalid text argument"),
+    }
+}
+
+fn todo_details(args: &Map<String, Value>) -> Result<Option<String>, &'static str> {
+    match args.get("content") {
+        None => Ok(None),
+        Some(value) => {
+            let text = value.as_str().ok_or("Invalid todo details")?.trim();
+            if text.chars().count() > MAX_LEAD_TODO_CONTENT_CHARS
+                || text
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            {
+                return Err("Invalid todo details");
+            }
+            Ok(Some(text.to_owned()))
+        }
     }
 }
 
@@ -254,9 +283,10 @@ impl LeadToolRequest {
             },
             UPSERT_TODO => {
                 let id = args.get("id").map(|value| uuid(Some(value))).transpose()?;
-                let content = text_field(args, "content", MAX_LEAD_TODO_CONTENT_CHARS, false)?;
-                if id.is_none() && content.is_none() {
-                    return Err("Adding a todo requires content");
+                let title = text_field(args, "title", MAX_LEAD_TODO_TITLE_CHARS, false)?;
+                let content = todo_details(args)?;
+                if id.is_none() && title.is_none() && content.as_deref().is_none_or(str::is_empty) {
+                    return Err("Adding a todo requires a short title or content details");
                 }
                 let status = args
                     .get("status")
@@ -276,6 +306,7 @@ impl LeadToolRequest {
                     .transpose()?;
                 Self::UpsertTodo(LeadTodoPatch {
                     id,
+                    title,
                     content,
                     status,
                     order,
@@ -285,5 +316,79 @@ impl LeadToolRequest {
             }
             _ => return Err("Unknown management tool"),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn todo_tool_descriptions_and_schema_explain_short_titles_and_details() {
+        let tools = catalog();
+        let list = tools
+            .iter()
+            .find(|tool| tool["name"] == LIST_TODOS)
+            .unwrap();
+        assert!(list["description"]
+            .as_str()
+            .unwrap()
+            .contains("short title"));
+        assert!(list["description"].as_str().unwrap().contains("details"));
+        assert!(list["description"]
+            .as_str()
+            .unwrap()
+            .contains("The order is only a reference"));
+
+        let upsert = tools
+            .iter()
+            .find(|tool| tool["name"] == UPSERT_TODO)
+            .unwrap();
+        assert_eq!(
+            upsert["inputSchema"]["properties"]["title"]["maxLength"],
+            MAX_LEAD_TODO_TITLE_CHARS
+        );
+        assert!(upsert["description"]
+            .as_str()
+            .unwrap()
+            .contains("put all remaining information in optional content details"));
+        assert!(upsert["description"]
+            .as_str()
+            .unwrap()
+            .contains("waiting and in-progress items are included with their state"));
+    }
+
+    #[test]
+    fn todo_upsert_parses_title_details_and_legacy_content_only_requests() {
+        let args = serde_json::from_value::<Map<String, Value>>(json!({
+            "title": "Run checks",
+            "content": "Verify the build.\nKeep the report."
+        }))
+        .unwrap();
+        let LeadToolRequest::UpsertTodo(patch) =
+            LeadToolRequest::parse(UPSERT_TODO, &args).unwrap()
+        else {
+            panic!("Expected an upsert todo request");
+        };
+        assert_eq!(patch.title.as_deref(), Some("Run checks"));
+        assert_eq!(
+            patch.content.as_deref(),
+            Some("Verify the build.\nKeep the report.")
+        );
+
+        let legacy = serde_json::from_value::<Map<String, Value>>(json!({
+            "content": "Run old task\nPreserve this detail"
+        }))
+        .unwrap();
+        let LeadToolRequest::UpsertTodo(patch) =
+            LeadToolRequest::parse(UPSERT_TODO, &legacy).unwrap()
+        else {
+            panic!("Expected a legacy upsert todo request");
+        };
+        assert!(patch.title.is_none());
+        assert_eq!(
+            patch.content.as_deref(),
+            Some("Run old task\nPreserve this detail")
+        );
     }
 }

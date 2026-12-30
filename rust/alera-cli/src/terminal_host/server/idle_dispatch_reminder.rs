@@ -152,7 +152,15 @@ fn agent_name(item: &BotAssignment) -> String {
 pub(super) fn idle_dispatch_text(todos: &[&LeadTodo], agents: &[NamedAgent]) -> (String, String) {
     let mut body = String::from("These todos can start and have not been dispatched:\n");
     for todo in todos.iter().take(MAX_NAMED) {
-        body.push_str(&format!("- {}\n", short_line(&todo.content)));
+        body.push_str(&format!("- {}\n", todo.title));
+        if !todo.content.is_empty() {
+            body.push_str("  Details:\n");
+            for line in todo.content.lines() {
+                body.push_str("    ");
+                body.push_str(line);
+                body.push('\n');
+            }
+        }
     }
     if todos.len() > MAX_NAMED {
         body.push_str(&format!(
