@@ -150,6 +150,33 @@ impl ServerActor {
             }
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
+            WorkRequest::ReadTerminalScreen {
+                workspace_id,
+                tab_id,
+                handle,
+            } => {
+                self.read_terminal_screen_for_lead(generation, &workspace_id, &tab_id, &handle)
+                    .await
+            }
+            WorkRequest::SendAgentKeys {
+                workspace_id,
+                tab_id,
+                handle,
+                screen_id,
+                keys,
+                reason,
+            } => {
+                self.send_agent_keys_for_lead(
+                    generation,
+                    &workspace_id,
+                    &tab_id,
+                    &handle,
+                    &screen_id,
+                    &keys,
+                    &reason,
+                )
+                .await
+            }
             WorkRequest::CheckAssignment { .. }
             | WorkRequest::Changes { .. }
             | WorkRequest::CloseAgent { .. }

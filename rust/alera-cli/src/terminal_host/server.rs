@@ -280,6 +280,10 @@ mod bot_worker_limit;
 mod bot_worker_limit_tests;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
+mod agent_key_screen;
+mod agent_keys;
+#[cfg(test)]
+mod agent_keys_tests;
 mod work_titles;
 mod bot_unaccepted_work;
 mod lead_check;

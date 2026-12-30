@@ -70,6 +70,43 @@ impl Session {
     }
 }
 
+pub(super) const HOOK_REVIEW_PHRASES: &[&str] = &[
+    "hooks need review",
+    "hooks are new or changed",
+    "review hooks",
+];
+pub(super) const TRUST_PHRASES: &[&str] = &[
+    "trust this",
+    "trust the contents",
+    "trust files",
+    "trust the files",
+    "folder trust",
+];
+pub(super) const LOGIN_PHRASES: &[&str] = &[
+    "sign in",
+    "sign-in",
+    "log in",
+    "login",
+    "authenticate",
+    "authentication",
+    "api key",
+    "authorize",
+];
+pub(super) const CONFIRM_PHRASES: &[&str] = &[
+    "confirm",
+    "permission required",
+    "grant permission",
+    "allow ",
+    "do you ",
+    "would you ",
+    "press enter",
+    "yes/no",
+    "y/n",
+    "accept ",
+    "continue?",
+    "select an option",
+];
+
 fn check_prompt(
     agent: &str,
     raw: &str,
@@ -85,49 +122,16 @@ fn check_prompt(
     let visible = screen.contents().to_ascii_lowercase();
     let plain = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     let has = |words: &[&str]| words.iter().any(|word| plain.contains(word));
-    if has(&[
-        "hooks need review",
-        "hooks are new or changed",
-        "review hooks",
-    ]) {
+    if has(HOOK_REVIEW_PHRASES) {
         return Err(REVIEW);
     }
-    if has(&[
-        "trust this",
-        "trust the contents",
-        "trust files",
-        "trust the files",
-        "folder trust",
-    ]) {
+    if has(TRUST_PHRASES) {
         return Err(TRUST);
     }
-    if has(&[
-        "sign in",
-        "sign-in",
-        "log in",
-        "login",
-        "authenticate",
-        "authentication",
-        "api key",
-        "authorize",
-    ]) {
+    if has(LOGIN_PHRASES) {
         return Err(LOGIN);
     }
-    if has(&[
-        "confirm",
-        "permission required",
-        "grant permission",
-        "allow ",
-        "do you ",
-        "would you ",
-        "press enter",
-        "yes/no",
-        "y/n",
-        "accept ",
-        "continue?",
-        "select an option",
-    ]) || plain.replace("always-approve", "").contains("approve")
-    {
+    if has(CONFIRM_PHRASES) || plain.replace("always-approve", "").contains("approve") {
         return Err(CONFIRM);
     }
 

@@ -1085,6 +1085,7 @@ async fn call_host_once(
         let deadline = match tool {
             Some(name) if name.starts_with("alera.propose_") => 180_000,
             Some("alera.search_agent_sessions") => 60_000,
+            Some("alera.read_terminal_screen" | "alera.send_agent_keys") => 10_000,
             Some(name) if crate::management_work_mcp::is_lookup(name) => 30_000,
             // It may have to open the Terminal of the Agent first.
             Some("alera.message_worker") => 30_000,
@@ -1267,7 +1268,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 62);
+        assert_eq!(tools.len(), 64);
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({})).is_ok());
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({"token": "x"})).is_err());
         for tool in tools {
@@ -1290,6 +1291,7 @@ mod tests {
                         | "alera.reorder_sent_messages"
                         | "alera.set_requirement_state"
                         | "alera.close_agent"
+                        | "alera.send_agent_keys"
                 )
             {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);

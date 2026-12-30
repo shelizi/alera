@@ -609,7 +609,7 @@ impl ServerActor {
         }
     }
 
-    async fn capture_management_terminal_target(
+    pub(super) async fn capture_management_terminal_target(
         &self,
         workspace: WorkspaceTarget,
         tab_id: &str,

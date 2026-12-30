@@ -117,6 +117,9 @@ pub enum PtyWriteCompletion {
         session_instance_id: u64,
         active: Arc<AtomicBool>,
     },
+    LeadKeyInput {
+        session_instance_id: u64,
+    },
     #[cfg(windows)]
     ConPtyStartupCursorResponse {
         session_instance_id: u64,

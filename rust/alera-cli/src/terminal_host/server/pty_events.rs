@@ -293,6 +293,9 @@ impl ServerActor {
             | PtyWriteCompletion::TerminalPulse {
                 session_instance_id,
                 ..
+            }
+            | PtyWriteCompletion::LeadKeyInput {
+                session_instance_id,
             } => {
                 // Internal writes only report errors; they never trigger startup submission.
                 let current = self.sessions.get(&session_id).map(Session::instance_id);
