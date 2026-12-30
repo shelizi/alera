@@ -155,11 +155,16 @@ fn question(
 fn left_behind(changes: Option<usize>) -> String {
     match changes {
         Some(0) => String::new(),
-        Some(1) => " 1 file in its worktree is not committed and stays as it is. Tell the user.".into(),
-        Some(n) => {
-            format!(" {n} files in its worktree are not committed and stay as they are. Tell the user.")
+        Some(1) => {
+            " 1 file in its worktree is not committed and stays as it is. Tell the user.".into()
         }
-        None => " Git could not tell whether its worktree has uncommitted changes. Tell the user.".into(),
+        Some(n) => {
+            format!(
+                " {n} files in its worktree are not committed and stay as they are. Tell the user."
+            )
+        }
+        None => " Git could not tell whether its worktree has uncommitted changes. Tell the user."
+            .into(),
     }
 }
 
@@ -449,17 +454,28 @@ impl ServerActor {
             .mcp_auto_approve;
         if agent.working_on.is_none() && !reviews {
             self.close_agent_tab(&agent).await?;
+            if let Err(error) = self
+                .suppress_lead_closed_agent_change(&agent.workspace_id, &agent.tab_id)
+                .await
+            {
+                tracing::warn!("the group-lead close was not suppressed: {error}");
+            }
             let note = "The Agent has ended and its tab is closed. Its conversation stays.";
             return Ok(json!({"kind":"agentClosed","tabId":agent.tab_id,
                 "uncommittedFiles":changes,"note":format!("{note}{}", left_behind(changes))}));
         }
         let title = work.map(|item| item.title.clone());
-        let title = title.unwrap_or_else(|| tab.as_ref().map_or_else(String::new, |tab| tab.title.clone()));
+        let title = title.unwrap_or_else(|| {
+            tab.as_ref()
+                .map_or_else(String::new, |tab| tab.title.clone())
+        });
         let agent_type = self.agent_presence.get(&agent.session_id);
         let name = match (work, agent_type) {
             (Some(item), _) => item.profile_name.clone(),
-            (None, Some(seen)) => agent_descriptor(&seen.agent_type)
-                .map_or_else(|| seen.agent_type.clone(), |known| known.display_name.into()),
+            (None, Some(seen)) => agent_descriptor(&seen.agent_type).map_or_else(
+                || seen.agent_type.clone(),
+                |known| known.display_name.into(),
+            ),
             (None, None) => "this Agent".into(),
         };
         let asked = question(
@@ -585,8 +601,8 @@ impl ServerActor {
                     let work = self
                         .work_of(&agent.session_id, agent.session_instance)
                         .await?;
-                    let now = self
-                        .working_on(&agent.session_id, work.first().map(|item| item.state));
+                    let now =
+                        self.working_on(&agent.session_id, work.first().map(|item| item.state));
                     (now.is_some() && now != agent.working_on)
                         .then(|| HostError::state(BUSY_ELSEWHERE))
                 }
@@ -732,9 +748,7 @@ impl ServerActor {
             return false;
         };
         since.get_or_insert_with(tokio::time::Instant::now);
-        event.is_some_and(|name| {
-            name.replace('_', "").eq_ignore_ascii_case("sessionstart")
-        })
+        event.is_some_and(|name| name.replace('_', "").eq_ignore_ascii_case("sessionstart"))
     }
 }
 

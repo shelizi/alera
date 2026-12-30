@@ -1,6 +1,6 @@
 //! Desktop-owned management conversation RPC, separate from Terminal MCP.
-use crate::management_agent::{AboutProject, 
-    adapter_discovery_details, AdapterFileStamp, ManagerError,
+use crate::management_agent::{
+    adapter_discovery_details, AboutProject, AdapterFileStamp, ManagerError,
 };
 use crate::management_native::{find_launch, Patience};
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -15,6 +15,18 @@ fn manager_error(error: ManagerError) -> HostError {
     match error {
         ManagerError::Input => HostError::format(error.to_string()),
         _ => HostError::state(error.to_string()),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ManagementAgentCaller {
+    Desktop,
+    Mobile,
+}
+
+impl ManagementAgentCaller {
+    pub(super) fn opened_by_lead(self) -> bool {
+        self == Self::Desktop
     }
 }
 
@@ -69,8 +81,27 @@ impl ServerActor {
         request_type: &str,
         payload: &Value,
     ) -> HostResult<Value> {
+        self.dispatch_management_agent_from(request_type, payload, ManagementAgentCaller::Desktop)
+            .await
+    }
+
+    pub(super) async fn dispatch_mobile_management_agent(
+        &mut self,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        self.dispatch_management_agent_from(request_type, payload, ManagementAgentCaller::Mobile)
+            .await
+    }
+
+    async fn dispatch_management_agent_from(
+        &mut self,
+        request_type: &str,
+        payload: &Value,
+        caller: ManagementAgentCaller,
+    ) -> HostResult<Value> {
         let mut answer = self
-            .dispatch_management_request(request_type, payload)
+            .dispatch_management_request(request_type, payload, caller)
             .await?;
         if matches!(
             request_type,
@@ -95,6 +126,7 @@ impl ServerActor {
         &mut self,
         request_type: &str,
         payload: &Value,
+        caller: ManagementAgentCaller,
     ) -> HostResult<Value> {
         if super::management_session_requests::is_session_request(request_type) {
             let mut answer = self
@@ -105,7 +137,9 @@ impl ServerActor {
             }
             if request_type == "managementAgent.switchAgent" && answer.is_ok() {
                 if let Some(id) = payload["managementSessionId"].as_str() {
-                    self.manual_lead_choice(id).await.map_err(super::room_requests::stored)?;
+                    self.manual_lead_choice(id)
+                        .await
+                        .map_err(super::room_requests::stored)?;
                 }
                 self.follow_lead_change();
             }
@@ -120,7 +154,9 @@ impl ServerActor {
         if super::room_requests::is_room_request(request_type) {
             let method = request_type.trim_start_matches("managementAgent.");
             let (payload, have) = super::room_updates::take_have(method, payload);
-            let answer = self.handle_room_request(request_type, &payload).await?;
+            let answer = self
+                .handle_room_request(request_type, &payload, caller)
+                .await?;
             return Ok(self.rooms.updates.since(have, answer));
         }
         if super::management_bot_requests::is_bot_request(request_type) {
@@ -386,7 +422,12 @@ impl ServerActor {
                 if payload["meanwhile"] == true {
                     return self
                         .management_agent
-                        .tell_meanwhile(required(payload, "generation")?, text.to_owned(), attached, project)
+                        .tell_meanwhile(
+                            required(payload, "generation")?,
+                            text.to_owned(),
+                            attached,
+                            project,
+                        )
                         .map_err(|error| HostError::state(error.to_string()));
                 }
                 self.management_agent.prompt_about(

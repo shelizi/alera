@@ -28,12 +28,19 @@ pub(super) struct AgentTitleState {
     pub conversation_id: String,
     pub agent: Option<String>,
     pub native_id: Option<String>,
+    /// Last model selected at dispatch or by a completed model switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_model: Option<String>,
+    /// This tab was opened by the active group lead's worker-start tool.
+    #[serde(default)]
+    pub opened_by_lead: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_transcript_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agy_transcript_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) local_native_terminal_checkpoint: Option<super::local_native_terminal_checkpoint::LocalNativeTerminalCheckpoint>,
+    pub(super) local_native_terminal_checkpoint:
+        Option<super::local_native_terminal_checkpoint::LocalNativeTerminalCheckpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) local_native_terminal_launch_started: Option<String>,
     pub retired: Vec<String>,
@@ -65,6 +72,8 @@ impl AgentTitleState {
             conversation_id: Uuid::new_v4().to_string(),
             agent: None,
             native_id: None,
+            known_model: None,
+            opened_by_lead: false,
             codex_transcript_path: None,
             agy_transcript_path: None,
             local_native_terminal_checkpoint: None,
@@ -117,6 +126,12 @@ impl AgentTitleState {
             || matches!((self.native_id.as_deref(), native_id), (Some(old), Some(new)) if old != new)
             || (self.closed && native_id.is_some() && native_id != self.native_id.as_deref());
         if changed {
+            let known_model = if self.agent.as_deref() == Some(agent) {
+                self.known_model.take()
+            } else {
+                None
+            };
+            let opened_by_lead = self.opened_by_lead;
             let mut retired = std::mem::take(&mut self.retired);
             let mut prompts = std::mem::take(&mut self.retired_prompts);
             let mut contexts = std::mem::take(&mut self.retired_contexts);
@@ -148,6 +163,8 @@ impl AgentTitleState {
             let local_launch = self.local_native_terminal_launch_started.take();
             let automatic = self.automatic.take();
             *self = Self::new(true);
+            self.known_model = known_model;
+            self.opened_by_lead = opened_by_lead;
             self.automatic = automatic;
             self.local_native_terminal_launch_started = local_launch;
             self.retired = retired;
@@ -272,9 +289,13 @@ mod tests {
     fn new_conversation_rearms_but_late_events_do_not_restore_old_identity() {
         let mut state = AgentTitleState::new(false);
         state.observe("codex", Some("one"), "Old", 0);
+        state.known_model = Some("cached-model".into());
+        state.opened_by_lead = true;
         state.observe("codex", Some("two"), "New", 42);
         assert!(state.eligible);
         assert_eq!(state.cursor, Some(42));
+        assert_eq!(state.known_model.as_deref(), Some("cached-model"));
+        assert!(state.opened_by_lead);
         assert!(!state.observe("codex", Some("one"), "Late", 80));
         assert_eq!(state.initial_prompt, "New");
     }
@@ -301,7 +322,10 @@ mod tests {
         let context = restored.context_overview.unwrap();
         assert_eq!(context.goal, "Task 18");
         assert_eq!(context.progress, "Report 18");
-        assert_eq!(context.report_summary.as_deref(), Some("Transient AI summary"));
+        assert_eq!(
+            context.report_summary.as_deref(),
+            Some("Transient AI summary")
+        );
         assert_eq!(
             restored.agy_transcript_path.as_deref(),
             Some("account-A/18/transcript.jsonl")
@@ -317,5 +341,27 @@ mod tests {
         assert!(!state.eligible);
         state.observe("pi", Some("native"), "Bind", 120);
         assert!(!state.eligible);
+    }
+
+    #[test]
+    fn lead_open_marker_and_known_model_survive_private_tab_state() {
+        let now = chrono::Utc::now();
+        let mut tab = WorkspaceTabRecord {
+            id: "tab".into(),
+            workspace_id: "workspace".into(),
+            kind: "terminal".into(),
+            title: "Worker".into(),
+            created_at: now,
+            updated_at: now,
+            payload: json!({}),
+        };
+        let mut state = AgentTitleState::new(false);
+        state.opened_by_lead = true;
+        state.known_model = Some("cached-model".into());
+        state.write(&mut tab);
+
+        let decoded = AgentTitleState::read(&tab).unwrap();
+        assert!(decoded.opened_by_lead);
+        assert_eq!(decoded.known_model.as_deref(), Some("cached-model"));
     }
 }

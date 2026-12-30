@@ -142,12 +142,7 @@ impl ServerActor {
                 return Err("not_found");
             }
             if store
-                .peer_command_rekeyed(
-                    &peer.account_id,
-                    &peer.runtime_id,
-                    &peer.public_key,
-                    &id,
-                )
+                .peer_command_rekeyed(&peer.account_id, &peer.runtime_id, &peer.public_key, &id)
                 .await
                 .map_err(|_| "unavailable")?
             {
@@ -167,7 +162,7 @@ impl ServerActor {
                 "text":t.text
             }))
             .map_err(|_| "invalid_request")?;
-            self.start_scoped_worker(request, Some((&owner, &id, &payload.to_string())))
+            self.start_scoped_worker(request, Some((&owner, &id, &payload.to_string())), false)
                 .await
                 .map_err(|error| {
                     if error.error_code()

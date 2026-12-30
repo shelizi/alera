@@ -1,11 +1,11 @@
 //! Workers a person starts from a group chat, and messages that do not wait
 //! until a worker is free.
-use super::work_titles::TitleOrigin;
 use super::bot_worker_dispatch::refusal;
 use super::dispatch_profiles::{dispatch_profile, dispatch_profiles, is_saved};
 use super::room_attachments::with_files;
 use super::room_delivery::ROOM_GENERATION;
 use super::room_requests::{check_peer_task_text, check_text, stored};
+use super::work_titles::TitleOrigin;
 use super::worker_choices::launch_choices;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::{Outcome, WorkerChoice, WorkerTarget};
@@ -91,13 +91,19 @@ impl ServerActor {
 
     /// The message is the task of the new worker. Sending the same request
     /// again only returns what was stored.
-    pub(super) async fn start_room_worker(&mut self, request: Start) -> HostResult<RoomMessage> {
-        self.start_scoped_worker(request, None).await
+    pub(super) async fn start_room_worker(
+        &mut self,
+        request: Start,
+        opened_by_lead: bool,
+    ) -> HostResult<RoomMessage> {
+        self.start_scoped_worker(request, None, opened_by_lead)
+            .await
     }
     pub(super) async fn start_scoped_worker(
         &mut self,
         request: Start,
         peer: Option<(&str, &str, &str)>,
+        opened_by_lead: bool,
     ) -> HostResult<RoomMessage> {
         let text = if peer.is_some() {
             check_peer_task_text(&request.message_id, &request.text)?
@@ -197,6 +203,15 @@ impl ServerActor {
                     &launch,
                 )
                 .await;
+            if opened_by_lead {
+                if let Outcome::Applied(receipt) = &outcome {
+                    if let Some(tab_id) = receipt["tabId"].as_str() {
+                        if let Err(error) = self.mark_agent_opened_by_lead(tab_id).await {
+                            tracing::warn!("the group-lead start was not marked: {error}");
+                        }
+                    }
+                }
+            }
             if matches!(outcome, Outcome::Applied(_) | Outcome::Uncertain(_)) {
                 if let Err(error) = store
                     .record_bot_report_format_sent(&id, report_format)
@@ -207,7 +222,8 @@ impl ServerActor {
             }
             if peer.is_some() {
                 if let Outcome::Applied(receipt) = &outcome {
-                    self.await_peer_start(&id, &request.message_id, receipt).await;
+                    self.await_peer_start(&id, &request.message_id, receipt)
+                        .await;
                 }
                 if let Outcome::Failed(receipt) = &outcome {
                     if receipt["code"] == super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE {
@@ -235,7 +251,10 @@ impl ServerActor {
                 ),
             };
             if peer.is_some() && matches!(outcome, Outcome::Applied(_)) {
-                let message = store.room_message(&request.message_id).await.map_err(stored)?
+                let message = store
+                    .room_message(&request.message_id)
+                    .await
+                    .map_err(stored)?
                     .ok_or_else(|| HostError::state("Message not found."))?;
                 self.notice_room(message.project_id.as_deref());
                 return Ok(message);
@@ -503,7 +522,12 @@ impl ServerActor {
         Ok(())
     }
 
-    pub(super) fn queue_room_text(&mut self, session: &str, id: &str, text: &str) -> HostResult<()> {
+    pub(super) fn queue_room_text(
+        &mut self,
+        session: &str,
+        id: &str,
+        text: &str,
+    ) -> HostResult<()> {
         let permit = self
             .agent_presence
             .terminal_management_input_permit(session)

@@ -174,7 +174,10 @@ async fn refuses_unsupported_agents_foreign_work_and_invalid_choices() {
     )
     .await
     .unwrap_err();
-    assert!(err.contains("Codex") && err.to_lowercase().contains("restart"), "{err}");
+    assert!(
+        err.contains("Codex") && err.to_lowercase().contains("restart"),
+        "{err}"
+    );
 
     let foreign = tool(
         &mut fixture,
@@ -193,10 +196,7 @@ async fn refuses_unsupported_agents_foreign_work_and_invalid_choices() {
     )
     .await
     .unwrap_err();
-    assert!(
-        err_model.to_lowercase().contains("restart"),
-        "{err_model}"
-    );
+    assert!(err_model.to_lowercase().contains("restart"), "{err_model}");
     let err_effort = tool(
         &mut fixture,
         "alera.set_agent_model",
@@ -346,6 +346,20 @@ async fn pi_validates_against_offered_models_and_sends_model_then_thinking() {
         .actor
         .finish_model_switch_write(&item.id, None)
         .await;
+    let tab = fixture
+        .actor
+        .runtime_store
+        .find_workspace_tab(item.tab_id.as_deref().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        super::agent_title_state::AgentTitleState::read(&tab)
+            .unwrap()
+            .known_model
+            .as_deref(),
+        Some("openai/gpt-5")
+    );
     let texts = room_texts(&fixture).await;
     assert!(
         texts
@@ -460,7 +474,8 @@ async fn acp_bot_validates_and_saves_choice_per_chat_without_changing_defaults()
     .unwrap();
     assert_eq!(receipt["targetKind"], "acpBot");
     assert_eq!(receipt["status"], "savedForNextStart");
-    let chat_opts = known_options::of_chat(&folder, &worker_chat_id, ManagementProvider::Claude, true);
+    let chat_opts =
+        known_options::of_chat(&folder, &worker_chat_id, ManagementProvider::Claude, true);
     assert_eq!(chat_opts[0].current_value, "claude-opus");
     assert_eq!(chat_opts[1].current_value, "high");
     let global_defaults = known_options::read(&folder, ManagementProvider::Claude);
