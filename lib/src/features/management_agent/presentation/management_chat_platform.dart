@@ -199,6 +199,18 @@ Stream<String?> managementSessionChanges(RuntimeHostClient host) => host
     )
     .map((event) => event.payload['managementSessionId'] as String?);
 
+/// Conversations of Bots that changed, and null when the Bots did or a Host is
+/// connected again.
+Stream<String?> managementBotChanges(RuntimeHostClient host) => host
+    .runtimeEvents
+    .where(
+      (event) =>
+          event.name == 'managementBotsChanged' ||
+          event.name == 'managementSessionChanged' ||
+          event.name == aleraRuntimeHostConnectedEvent,
+    )
+    .map((event) => event.payload['managementSessionId'] as String?);
+
 /// Projects with changed messages in the group chat, and null when any may
 /// have changed.
 Stream<String?> managementRoomChanges(RuntimeHostClient host) => host

@@ -230,6 +230,7 @@ final class ManagementBots {
     this.bots = const [],
     this.schedules = const [],
     this.leadId,
+    this.changesAnnounced = false,
   });
 
   factory ManagementBots.fromJson(ManagementJson json) {
@@ -247,6 +248,7 @@ final class ManagementBots {
           ManagementBotSchedule.fromJson(row),
       ]),
       leadId: json['leadBotId'] as String?,
+      changesAnnounced: json['changesAnnounced'] == true,
     );
   }
 
@@ -256,6 +258,9 @@ final class ManagementBots {
 
   /// The lead of the group chat, which always stays.
   final String? leadId;
+
+  /// Whether the Host tells of every change of these.
+  final bool changesAnnounced;
 }
 
 enum ManagementBotRunResult { running, needsYou, done, failed, missed }

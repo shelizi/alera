@@ -456,6 +456,15 @@ class ManagementRoomsController extends ChangeNotifier {
   bool isOutgoing(ManagementRoomMessage message) =>
       message.sequence == ManagementRoomOutgoing.sequence;
 
+  /// Whether the Host tells of everything shown here, so catching up can wait.
+  /// Signing in to an Agent or installing one happens outside of it.
+  bool get changesAnnounced =>
+      _roomsKnown &&
+      _error != _notLoaded &&
+      _state?.changesAnnounced == true &&
+      _state?.leadMissing == null &&
+      _state?.lead?.signedOut != true;
+
   /// Catches up with whatever was not announced, such as while the Host was
   /// away.
   void refresh() {
@@ -628,6 +637,9 @@ class ManagementRoomsController extends ChangeNotifier {
     if (!_disposed && peers.isNotEmpty) _remote.follow();
   }
 
+  /// Whether the last look at the rooms was answered.
+  bool _roomsKnown = false;
+
   Future<void> _readRooms() async {
     _readingRooms = true;
     try {
@@ -637,6 +649,7 @@ class ManagementRoomsController extends ChangeNotifier {
           client.rooms(_copies),
           client.bots(),
         ).wait;
+        _roomsKnown = true;
         if (state != null &&
             managementSameJson(state.source, _state?.source) &&
             managementSameJson(
@@ -680,6 +693,7 @@ class ManagementRoomsController extends ChangeNotifier {
         _notify();
       } while (_roomsAgain && !_disposed);
     } on ParallelWaitError catch (error) {
+      _roomsKnown = false;
       if ('${error.errors}'.contains('Unknown management')) _supported = false;
       _notify();
     } finally {

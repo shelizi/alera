@@ -53,6 +53,7 @@ class ManagementBotsPane extends ConsumerWidget {
       ),
       client: ManagementAgentClient(host.runtimeRequest),
       workChanges: managementWorkChanges(host),
+      botChanges: managementBotChanges(host),
       maxListHeight: maxListHeight,
       worktrees: worktrees,
       isCurrentWorktree: (target) =>
@@ -92,6 +93,7 @@ class _ManagementBotsSection extends StatefulWidget {
     super.key,
     required this.client,
     required this.workChanges,
+    required this.botChanges,
     required this.visibleChat,
     required this.maxListHeight,
     required this.worktrees,
@@ -104,6 +106,7 @@ class _ManagementBotsSection extends StatefulWidget {
 
   final ManagementAgentClient client;
   final Stream<String?> workChanges;
+  final Stream<String?> botChanges;
   final String? visibleChat;
   final double maxListHeight;
   final List<ManagementBotWorktreeChoice> worktrees;
@@ -119,16 +122,15 @@ class _ManagementBotsSection extends StatefulWidget {
 
 class _ManagementBotsSectionState extends State<_ManagementBotsSection>
     with WidgetsBindingObserver {
-  static const _presenceInterval = Duration(seconds: 4);
-
-  late final _controller = ManagementBotsController(widget.client)
-    ..addListener(_changed);
+  late final _controller = ManagementBotsController(
+    widget.client,
+    changes: widget.botChanges,
+  )..addListener(_changed);
   late final _work = ManagementBotWorkController(
     widget.client,
     widget.workChanges,
   )..addListener(_workChanged);
   Timer? _presence;
-  StreamSubscription<String?>? _connections;
   bool _expanded = true;
   bool _searching = false;
   bool _showArchived = false;
@@ -146,17 +148,12 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
     WidgetsBinding.instance.addObserver(this);
     unawaited(_controller.sync());
     _watchPresence();
-    // Without an ID the Host was connected, which may be its first answer.
-    _connections = widget.workChanges
-        .where((bot) => bot == null)
-        .listen((_) => unawaited(_controller.sync()));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _presence?.cancel();
-    unawaited(_connections?.cancel());
     _work.dispose();
     _controller
       ..removeListener(_changed)
@@ -221,8 +218,8 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
 
   void _watchPresence() {
     _presence ??= Timer.periodic(
-      _presenceInterval,
-      (_) => unawaited(_controller.sync()),
+      ManagementBotsController.pollEvery,
+      (_) => unawaited(_controller.poll()),
     );
   }
 
@@ -232,8 +229,10 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
         state == AppLifecycleState.paused) {
       _presence?.cancel();
       _presence = null;
+      _controller.shown = false;
     } else if (state == AppLifecycleState.resumed && _presence == null) {
       _watchPresence();
+      _controller.shown = true;
       unawaited(_controller.sync());
     }
   }

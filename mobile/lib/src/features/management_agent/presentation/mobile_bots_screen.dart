@@ -64,8 +64,6 @@ class MobileBotsScreen extends StatefulWidget {
 }
 
 class _MobileBotsScreenState extends State<MobileBotsScreen> {
-  static const _interval = Duration(seconds: 4);
-
   final _gate = GlobalKey<MobileManagementGateState>();
   late final _controller = ManagementBotsController(
     MobileBotsClient(
@@ -75,7 +73,11 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
       () => _gate.currentState?.access,
     ),
     hostChoosesAgent: true,
+    changes: _changes.stream,
   )..addListener(_changed);
+  // The page is built before the access that tells of changes.
+  final _changes = StreamController<String?>.broadcast();
+  StreamSubscription<String?>? _followed;
   Timer? _poll;
   Object? _connection;
   bool _showArchived = false;
@@ -85,12 +87,16 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
   @override
   void initState() {
     super.initState();
-    _poll = Timer.periodic(_interval, (_) => _refresh());
+    _poll = Timer.periodic(ManagementBotsController.pollEvery, (_) {
+      if (_connection != null) unawaited(_controller.poll());
+    });
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    unawaited(_followed?.cancel());
+    unawaited(_changes.close());
     _controller
       ..removeListener(_changed)
       ..dispose();
@@ -108,11 +114,13 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
 
   /// Loads as soon as a connection is authorized instead of at the next tick.
   void _connected(MobileManagementScope scope) {
+    _followed ??= scope.botChanges.listen(_changes.add);
     final next = scope.connected && scope.access != null
         ? scope.connection
         : null;
     if (identical(next, _connection)) return;
     _connection = next;
+    _controller.shown = next != null;
     if (next != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
     }

@@ -1001,6 +1001,14 @@ A session view with `changesAnnounced` promises the event `managementSessionChan
 - GPUI follows the same rules in its dock and in the chat tabs, with its own pace of 0.65 seconds whenever they do not apply. `native-management-bridge` passes the events on and says so with `announcesChanges` in its `connected` frame; without it the app keeps asking. The panels are never told: each compares the journal of the relay (`management_session_changes.rs`) with what it has read, so no view updates another. A quiet panel sends no request and draws nothing, but still does the local steps that otherwise follow an answer (`chat_changes.rs`).
 - A new field in either answer that can change while the Agent does not work MUST be told as well, or it shows up to 15 seconds late.
 
+The Bot list and the group chat work the same way (`management_change_notices.rs` in the Host).
+
+- `bots` with `changesAnnounced` promises `managementBotsChanged` for everything in that answer: Bots, schedules with their last run, and which Bot leads. It carries only `revision`, which does not grow when a schedule or the lead changes, so an app reads again whatever the number is. It goes to the desktop apps and to phones that may ask for `bots`. Titles, phases and waiting questions of the chats come from `sessions` and are told by `managementSessionChanged`.
+- Classic, the phone and the browser then ask every 16 seconds instead of every 4 (`ManagementBotsController.poll`). They ask at once after a notice about a Bot or one of its chats, but at most once a second, and after a reconnect or when the app comes back to the screen. A notice during a running look causes another one. Without the promise in `bots` and in every conversation, or after an error, they ask every 4 seconds as before.
+- `room.changesAnnounced` in `rooms` promises `roomsChanged` for everything the group chat shows. That includes what its Agents do, and the projects, worktrees and Agents that work can start with, which `notice_room_after` derives from the events about those. The shared group chat then catches up every minute instead of every 10 seconds, or every 30 on a touch device. It keeps the old pace while the lead is signed out or no Agent can lead, because that is solved outside Alera. Projects of other computers are looked for as often as before.
+- Whoever changes a Bot, a schedule or the lead MUST save first and call `notice_bots` or `notice_lead` after it. A new field of `rooms` that can change MUST be followed by `notice_room`.
+- GPUI does not follow these two notices yet.
+
 ### Tool details, attachments, rewind and forks
 
 A session view with `chatVersion` 1 supports everything below. All of it is additive.

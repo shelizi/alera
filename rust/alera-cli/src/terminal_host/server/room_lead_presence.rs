@@ -141,7 +141,8 @@ impl ServerActor {
         let lead = state.lead_bot_id.as_deref().and_then(|id| bots.bot(id));
         // It is always there. An earlier version could archive it.
         if let Some(id) = lead.filter(|bot| bot.archived).map(|bot| bot.id.clone()) {
-            self.runtime_store
+            let saved = self
+                .runtime_store
                 .edit_management_bots(None, |all| {
                     for bot in all.bots.iter_mut().filter(|bot| bot.id == id) {
                         bot.archived = false;
@@ -149,6 +150,7 @@ impl ServerActor {
                     Ok(())
                 })
                 .await?;
+            self.notice_bots(saved.revision).await;
             self.look_at_lead_in(Duration::ZERO);
             return Ok(());
         }

@@ -17,7 +17,25 @@ typedef ManagementBotDraft = ({
 /// processes are never managed here: the Host opens them for a message and
 /// closes them again when idle.
 class ManagementBotsController extends ChangeNotifier {
-  ManagementBotsController(this._client, {this.hostChoosesAgent = false});
+  /// [changes] names a conversation that changed, or is null when the Bots or
+  /// anything else may have.
+  ManagementBotsController(
+    this._client, {
+    this.hostChoosesAgent = false,
+    Stream<String?>? changes,
+  }) {
+    _changes = changes?.listen(_heard, onError: (Object _) {});
+  }
+
+  /// How often the owner calls [poll] while the list is on screen.
+  static const pollEvery = Duration(seconds: 4);
+
+  /// Of so many polls, one asks a Host that tells of changes. It finds what a
+  /// lost notice left out.
+  static const _quietPolls = 4;
+
+  /// Notices of a busy Agent are read together.
+  static const _apart = Duration(seconds: 1);
 
   static const maxBots = 100;
 
@@ -32,6 +50,20 @@ class ManagementBotsController extends ChangeNotifier {
   bool _loaded = false;
   bool _verified = false;
   bool _refreshing = false;
+  StreamSubscription<String?>? _changes;
+
+  /// Whether the last answers promised a notice for every change.
+  bool _announced = false;
+  int _polls = 0;
+
+  /// Whether something changed after the running look was sent.
+  bool _outdated = false;
+  Timer? _rest;
+  bool _afterRest = false;
+
+  /// False while nobody can see the list. The owner calls [sync] when it is
+  /// seen again.
+  bool shown = true;
   Future<void>? _loading;
 
   /// Why the last try of the first load failed.
@@ -61,6 +93,8 @@ class ManagementBotsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _rest?.cancel();
+    unawaited(_changes?.cancel());
     super.dispose();
   }
 
@@ -109,6 +143,38 @@ class ManagementBotsController extends ChangeNotifier {
     return sync();
   }
 
+  void _heard(String? chat) {
+    if (_disposed || !shown) return;
+    if (chat != null &&
+        _loaded &&
+        !_bots.any((bot) => bot.sessionIds.contains(chat))) {
+      return;
+    }
+    // Anything may have been missed, such as while the Host was away.
+    if (chat == null) _announced = false;
+    if (_rest != null) {
+      _afterRest = true;
+      return;
+    }
+    _rest = Timer(_apart, () {
+      _rest = null;
+      if (!_afterRest) return;
+      _afterRest = false;
+      _heard(null);
+    });
+    if (_refreshing) {
+      _outdated = true;
+    } else {
+      unawaited(sync());
+    }
+  }
+
+  /// Called every [pollEvery]. A Host that announces changes is asked rarely.
+  Future<void> poll() async {
+    if (_changes != null && _announced && ++_polls < _quietPolls) return;
+    await sync();
+  }
+
   /// Brings the Bots up to date, also when they could not be loaded yet. Made
   /// for timers and new connections: the reason of a failure stays on screen
   /// until a try succeeds, and one that was dismissed does not come back.
@@ -144,23 +210,34 @@ class ManagementBotsController extends ChangeNotifier {
   Future<void> refresh() async {
     if (_refreshing || !_loaded || _disposed) return;
     _refreshing = true;
+    _polls = 0;
     try {
-      final tail = _tail;
-      final latest = await _client.bots();
-      // An edit that started meanwhile already has something newer.
-      if (identical(tail, _tail) && latest.revision >= _saved.revision) {
-        _saved = latest;
-        _notify();
-      }
-      if (_bots.any((bot) => bot.sessionIds.isNotEmpty)) await _readChats();
+      do {
+        _outdated = false;
+        final tail = _tail;
+        final latest = await _client.bots();
+        // An edit that started meanwhile already has something newer.
+        final current =
+            identical(tail, _tail) && latest.revision >= _saved.revision;
+        if (current) {
+          _saved = latest;
+          _notify();
+        }
+        var announced = current && latest.changesAnnounced;
+        if (_bots.any((bot) => bot.sessionIds.isNotEmpty)) {
+          announced = await _readChats() && announced;
+        }
+        _announced = announced;
+      } while (_outdated && !_disposed);
     } catch (_) {
-      _verified = false;
+      _verified = _announced = false;
     } finally {
       _refreshing = false;
     }
   }
 
-  Future<void> _readChats() async {
+  /// Whether the Host tells of every change of them.
+  Future<bool> _readChats() async {
     final rows = await _client.sessions(includeArchived: true);
     final owned = {for (final bot in _bots) ...bot.sessionIds};
     final next = <String, ManagementBotChat>{};
@@ -169,9 +246,11 @@ class ManagementBotsController extends ChangeNotifier {
       if (chat != null && owned.contains(chat.id)) next[chat.id] = chat;
     }
     _verified = true;
-    if (mapEquals(next, _chats)) return;
-    _chats = next;
-    _notify();
+    if (!mapEquals(next, _chats)) {
+      _chats = next;
+      _notify();
+    }
+    return rows.every((row) => row['changesAnnounced'] == true);
   }
 
   ManagementBot _find(String id) => _bots.firstWhere(

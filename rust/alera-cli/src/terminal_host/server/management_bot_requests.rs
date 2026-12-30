@@ -6,7 +6,6 @@ use crate::management_agent::keeping::Heard;
 use crate::management_bot_instructions::conversation_folder;
 use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use crate::terminal_host::protocol::event;
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::{
     validate_schedule, AutomationSchedule, BotScheduleResult, ManagementBot, ManagementBotSchedule,
@@ -385,7 +384,10 @@ impl ServerActor {
                 })
                 .await
             {
-                Ok(saved) => latest = saved,
+                Ok(saved) => {
+                    self.notice_bots(saved.revision).await;
+                    latest = saved;
+                }
                 Err(error) => tracing::warn!(source, "saved Bots were not taken over: {error}"),
             }
         }
@@ -403,10 +405,7 @@ impl ServerActor {
             .edit_management_bots(expected, edit)
             .await
             .map_err(store_error)?;
-        self.broadcast_authenticated(event(
-            "managementBotsChanged",
-            json!({"revision":saved.revision}),
-        ));
+        self.notice_bots(saved.revision).await;
         // The chats of a Bot take over its name and pin.
         for bot in &saved.bots {
             let old = before.as_ref().and_then(|all| all.bot(&bot.id));
@@ -557,6 +556,8 @@ impl ServerActor {
         let state = self.runtime_store.room_state().await;
         let mut all = json!(all);
         all["leadBotId"] = json!(state.map_err(store_error)?.lead_bot_id);
+        // Promises `managementBotsChanged` for everything shown here.
+        all["changesAnnounced"] = json!(true);
         Ok(all)
     }
 
@@ -693,7 +694,7 @@ impl ServerActor {
                         .await;
                 }
                 self.wake_bot_schedules();
-                Ok(json!(saved))
+                self.with_lead(saved).await
             }
             "managementAgent.deleteBotSchedule" => {
                 let request: ScheduleId = parse(payload)?;
@@ -711,7 +712,7 @@ impl ServerActor {
                     })
                     .await?;
                 self.wake_bot_schedules();
-                Ok(json!(saved))
+                self.with_lead(saved).await
             }
             "managementAgent.runBotSchedule" => {
                 let request: ScheduleId = parse(payload)?;
@@ -766,7 +767,8 @@ impl ServerActor {
                     self.begin_bot_run(item).await;
                 }
                 self.wake_bot_schedules();
-                Ok(json!(self.bots().await?))
+                let all = self.bots().await?;
+                self.with_lead(all).await
             }
             _ => Err(HostError::format("Unknown Bot request.")),
         }
@@ -828,6 +830,7 @@ impl ServerActor {
             .await;
         match settled {
             Ok(all) => {
+                self.notice_bots(all.revision).await;
                 self.bot_schedules.keeps_host = all
                     .schedules
                     .iter()

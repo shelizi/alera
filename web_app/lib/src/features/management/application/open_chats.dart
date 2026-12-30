@@ -17,22 +17,32 @@ part 'open_chats.g.dart';
 /// there is nothing in it.
 @riverpod
 Raw<ManagementBotsController> managementBots(Ref ref, String runtimeId) {
-  const refreshEvery = Duration(seconds: 4);
   final access = managementAccessProvider(runtimeId);
   // What was read goes together with the access.
   ref.watch(access.select((scope) => scope.access == null));
   final controller = ManagementBotsController(
     ref.watch(access.notifier).client,
     hostChoosesAgent: true,
+    changes: ref.watch(access.notifier).botChanges,
   );
   void refresh() {
     if (!ref.mounted || !ref.read(access).connected) return;
     unawaited(controller.sync());
   }
 
-  final timer = Timer.periodic(refreshEvery, (_) {
-    // Nobody can see the list of a hidden page.
-    if (WidgetsBinding.instance.lifecycleState != .hidden) refresh();
+  // Nobody can see the list of a hidden page.
+  controller.shown = WidgetsBinding.instance.lifecycleState != .hidden;
+  final lifecycle = AppLifecycleListener(
+    onHide: () => controller.shown = false,
+    onShow: () {
+      controller.shown = true;
+      refresh();
+    },
+  );
+  final timer = Timer.periodic(ManagementBotsController.pollEvery, (_) {
+    if (controller.shown && ref.mounted && ref.read(access).connected) {
+      unawaited(controller.poll());
+    }
   });
   ref
     // Loads as soon as the Host agrees instead of at the next tick.
@@ -41,6 +51,7 @@ Raw<ManagementBotsController> managementBots(Ref ref, String runtimeId) {
     })
     ..onDispose(() {
       timer.cancel();
+      lifecycle.dispose();
       controller.dispose();
     });
   unawaited(Future.microtask(refresh));

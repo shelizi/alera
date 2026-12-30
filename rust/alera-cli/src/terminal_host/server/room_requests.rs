@@ -278,6 +278,8 @@ impl ServerActor {
                 room["leadOrder"] = json!(self.lead_rotation().await.map_err(stored)?.order);
                 room["reportFormat"] = json!(store.bot_report_format().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
+                // Promises `roomsChanged` for everything shown here.
+                room["changesAnnounced"] = json!(true);
                 room["features"] = json!(FEATURES);
                 room["fuzzySearch"] = json!(store.room_search_fuzzy().await.map_err(stored)?);
                 self.look_for_lead_settings();
@@ -400,7 +402,7 @@ impl ServerActor {
                     .set_room_lead(request.bot_id.as_deref())
                     .await
                     .map_err(stored)?;
-                self.notice_room(None);
+                self.notice_lead().await;
                 Ok(json!({"saved":true}))
             }
             "managementAgent.ensureRoomLead" => self.ensure_room_lead(parse(payload)?).await,

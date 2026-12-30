@@ -227,6 +227,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// The Host announces every change. This only catches up with what was
   /// missed, less often where it costs mobile data.
   Timer? _catchUp;
+
+  /// With a Host that promises to tell, catching up waits this long.
+  static const _quiet = Duration(minutes: 1);
   late final AppLifecycleListener _lifecycle;
 
   ManagementRoomsController get _rooms => widget.controller;
@@ -237,12 +240,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _draft.addListener(_draftChanged);
     _files.addListener(_redraw);
     _rooms.addListener(_changed);
-    _catchUp = Timer.periodic(Duration(seconds: widget.touch ? 30 : 10), (_) {
+    final every = Duration(seconds: widget.touch ? 30 : 10);
+    var waited = Duration.zero;
+    _catchUp = Timer.periodic(every, (_) {
       final state = WidgetsBinding.instance.lifecycleState;
       if (state == null ||
           state == AppLifecycleState.resumed ||
           state == AppLifecycleState.inactive) {
-        _rooms.refresh();
+        waited += every;
+        if (!_rooms.changesAnnounced || waited >= _quiet) {
+          waited = Duration.zero;
+          _rooms.refresh();
+        }
         if (_remote != null) _rooms.lookForRemoteProjects();
       }
     });
