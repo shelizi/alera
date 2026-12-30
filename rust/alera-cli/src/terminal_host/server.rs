@@ -1104,7 +1104,9 @@ impl ServerActor {
                 agent,
                 reply,
             } => {
-                let _ = reply.send(self.peer_submit_ready(session_id, instance, agent));
+                let allowed = self.peer_submit_allowed(session_id, instance, agent);
+                let allowed = Box::pin(allowed).await;
+                let _ = reply.send(allowed);
             }
             ServerCommand::PeerStartupCheck {
                 session_id,

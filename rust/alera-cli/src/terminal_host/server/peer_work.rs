@@ -1,5 +1,6 @@
 use super::ServerActor;
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
+use alera_core::runtime::PeerSourceState;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -64,7 +65,63 @@ fn capacity(c: &Catalog, (active, today): (i64, i64)) -> Result<(), &'static str
     Ok(())
 }
 
+/// The computer whose task may not be given to an Agent any more.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct RefusedSource {
+    pub runtime_id: String,
+    pub name: String,
+}
+
 impl ServerActor {
+    /// Asked again right before the Agent gets the task, because everything can
+    /// change while it starts. What cannot be read is refused.
+    pub(super) async fn check_peer_task(&self, assignment: &str) -> Result<(), RefusedSource> {
+        let mut about = RefusedSource::default();
+        match self.peer_task_allowed(assignment, &mut about).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(about),
+            Err(error) => {
+                tracing::warn!("the permission of a peer task was not read: {error}");
+                Err(about)
+            }
+        }
+    }
+
+    async fn peer_task_allowed(
+        &self,
+        assignment: &str,
+        about: &mut RefusedSource,
+    ) -> anyhow::Result<bool> {
+        let store = &self.runtime_store;
+        let Some((source, body)) = store.peer_command_of(assignment).await? else {
+            return Ok(false);
+        };
+        let (account, runtime, key): (String, String, String) = serde_json::from_str(&source)?;
+        about.runtime_id = runtime;
+        // `standing` would take the old key of this work for a changed one and
+        // turn a newer approval off, so the approval is only read here.
+        let sources = store.peer_sources(&account).await?;
+        let source = sources
+            .into_iter()
+            .find(|source| source.runtime_id == about.runtime_id);
+        let Some(source) = source else {
+            return Ok(false);
+        };
+        about.name.clone_from(&source.name);
+        let signed_in = store.alera_account().await?;
+        if !self.account_push.private_cloud_enabled
+            || signed_in.is_none_or(|own| own.account_id != account)
+            || source.public_key != key
+            || source.state != PeerSourceState::Allowed
+        {
+            return Ok(false);
+        }
+        let asked = task(serde_json::from_str(&body)?).map_err(anyhow::Error::msg)?;
+        // Also fails while the whole list is closed.
+        let catalog = self.account_push.peer_access.catalog(&source).await?;
+        Ok(authorize(&catalog, &asked).is_ok())
+    }
+
     pub(super) async fn peer_work(
         &mut self,
         peer: PeerIdentity,

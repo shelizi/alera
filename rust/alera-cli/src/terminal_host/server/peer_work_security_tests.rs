@@ -52,8 +52,21 @@ fn body(id: &str, text: &str) -> Value {
 }
 
 #[cfg(feature = "isolated-host-conformance")]
-async fn allow(actor: &ServerActor, key: &str) {
+async fn allow(actor: &mut ServerActor, key: &str) {
     let store = actor.runtime_store.clone();
+    actor.account_push.private_cloud_enabled = true;
+    let now = chrono::Utc::now();
+    let account = alera_core::runtime::LocalAleraAccount {
+        account_id: "account".into(),
+        email: "peer@example.test".into(),
+        providers: Vec::new(),
+        runtime_id: "here".into(),
+        cloud_base_url: "http://127.0.0.1:9".into(),
+        signed_in_at: now,
+        access_token_expires_at: now + chrono::Duration::hours(1),
+        push_subscription_count: 0,
+    };
+    store.set_alera_account(&account).await.unwrap();
     let mut settings = store.peer_access_settings().await.unwrap();
     settings.enabled = true;
     settings.project_ids.insert("project".into());
@@ -491,6 +504,11 @@ async fn closing_access_stops_a_task_the_agent_does_not_have_yet() {
             .unwrap();
         assert_eq!(status["activeWorkAction"], json!(choice));
         assert_eq!(actor.waits_for_peer_task(&assignment), choice.is_some());
+        // What the user kept is not stopped by the look before the task.
+        let start = actor.agent_identity_probe.peer_starts.keys().next();
+        if let Some(start) = start.cloned() {
+            assert!(actor.may_give_peer_task(&start).await);
+        }
         let item = store.bot_assignment(&assignment).await.unwrap().unwrap();
         assert_eq!(json!(item.state), state);
         drain(actor).await;
@@ -535,5 +553,59 @@ async fn failed_starts_and_a_new_key_do_not_reset_the_daily_limit() {
     for (account, runtime) in [("account", "other"), ("other", "source")] {
         let counts = store.peer_counts(account, runtime, "").await.unwrap();
         assert_eq!(counts, (0, 0));
+    }
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_task_is_not_given_after_its_permission_is_gone() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    for change in ["none", "project", "profile", "source", "account", "key"] {
+        let mut fixture = Fixture::new(true).await;
+        let actor = &mut fixture.actor;
+        allow(actor, "key").await;
+        let id = uuid::Uuid::new_v4().to_string();
+        actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", body(&id, "hello"))
+            .await
+            .unwrap();
+        let store = actor.runtime_store.clone();
+        let owner = json!(["account", "source", "key"]).to_string();
+        let (assignment, _) = store.peer_command(&owner, &id).await.unwrap().unwrap();
+        let start = actor.agent_identity_probe.peer_starts.keys().next();
+        let start = start.unwrap().clone();
+
+        let mut settings = store.peer_access_settings().await.unwrap();
+        match change {
+            "project" => {
+                settings.project_ids = ["other".to_owned()].into_iter().collect();
+            }
+            "profile" => settings.profiles.clear(),
+            "source" => {
+                let none = Default::default();
+                store
+                    .limit_peer_source("account", "source", Some(&none), None)
+                    .await
+                    .unwrap();
+            }
+            "account" => store.clear_alera_account().await.unwrap(),
+            "key" => store
+                .approve_peer_source("account", "source", "Name", "new")
+                .await
+                .unwrap(),
+            _ => {}
+        }
+        store.set_peer_access_settings(&settings).await.unwrap();
+
+        let given = actor.may_give_peer_task(&start).await;
+        assert_eq!(given, change == "none", "{change}");
+        assert_eq!(actor.waits_for_peer_task(&assignment), given, "{change}");
+        let item = store.bot_assignment(&assignment).await.unwrap().unwrap();
+        let state = if given { "preparing" } else { "stopped" };
+        assert_eq!(json!(item.state), state, "{change}");
+        // Looking at old work leaves the newer approval alone.
+        let source = store.peer_sources("account").await.unwrap().remove(0);
+        assert_eq!(json!(source.state), "allowed", "{change}");
+        drain(actor).await;
     }
 }

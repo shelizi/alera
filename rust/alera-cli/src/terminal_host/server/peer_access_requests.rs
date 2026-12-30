@@ -498,10 +498,15 @@ impl ServerActor {
                             "stoppedAssignmentIds": stopped,
                         }))
                     }
-                    Some(ActiveWorkAction::Keep) => Some(json!({
-                        "activeWork": active,
-                        "activeWorkAction": "keep",
-                    })),
+                    Some(ActiveWorkAction::Keep) => {
+                        for item in &active {
+                            self.keep_peer_start(&item.assignment_id);
+                        }
+                        Some(json!({
+                            "activeWork": active,
+                            "activeWorkAction": "keep",
+                        }))
+                    }
                     None => {
                         let ids: Vec<String> = active
                             .iter()

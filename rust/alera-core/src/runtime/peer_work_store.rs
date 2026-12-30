@@ -136,6 +136,16 @@ impl RuntimeStore {
                 .await?,
         )
     }
+    /// Who asked for this work, as `[account, runtime, key]`, and the request.
+    pub async fn peer_command_of(&self, assignment: &str) -> Result<Option<(String, String)>> {
+        Ok(
+            sqlx::query_as("SELECT source,body FROM peerCommands WHERE assignment=?")
+                .bind(assignment)
+                .fetch_optional(self.pool())
+                .await?,
+        )
+    }
+
     /// The open work of a computer and the other starts it asked for today. Its
     /// key does not matter, so a new approval begins no new count.
     pub async fn peer_counts(
