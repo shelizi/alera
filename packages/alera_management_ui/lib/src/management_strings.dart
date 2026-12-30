@@ -3507,4 +3507,5 @@ const managementStrings = <String, List<String>>{
         'Agent 正在终端等待用户确认，尚未发送。',
         'Agent はターミナルで確認を待っています。何も送信されていません。',
       ],
+  'Too many attachments.': ['附件數量過多。', '附件数量过多。', '添付ファイルが多すぎます。'],
 };
