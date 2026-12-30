@@ -232,7 +232,10 @@ async fn the_card_names_the_computer_and_its_last_known_state() {
 
     // Offline: the last state stays, and nobody claims that it still works.
     let offline = Some("The other computer is not connected.");
-    store.set_remote_room_contact(&id, offline).await.unwrap();
+    store
+        .set_remote_room_contact(&id, None, offline)
+        .await
+        .unwrap();
     let board = call(&mut actor, "roomBoard", json!({"projectId":PROJECT})).await;
     let work = board.unwrap()["assignments"][0].clone();
     assert_eq!(
@@ -294,7 +297,7 @@ async fn the_same_computer_paired_again_keeps_its_work() {
     assert_eq!(card(&mut actor).await["remote"]["contact"], Value::Null);
     assert_eq!(
         store.remote_pending(&target).await.unwrap(),
-        [(id.clone(), 2)]
+        [(id.clone(), 2, 0)]
     );
     call(&mut actor, "stopAssignment", json!({"assignmentId":id}))
         .await
@@ -312,12 +315,12 @@ async fn an_unknown_result_is_asked_for_and_not_sent_again() {
     // It is on its way, so an answer would say nothing yet.
     let early = call(&mut actor, "checkRemoteWork", ask.clone()).await;
     assert!(early.unwrap_err().contains("no longer in that state"));
+    store.begin_remote_send(&target, &id).await.unwrap();
+    let offline = Some("The other computer is not connected.");
     store
-        .remote_pending_state(&target, &id, true)
+        .settle_remote_room_work(&id, None, offline)
         .await
         .unwrap();
-    let offline = Some("The other computer is not connected.");
-    store.settle_remote_room_work(&id, offline).await.unwrap();
 
     let remote = card(&mut actor).await["remote"].clone();
     assert_eq!(
@@ -333,11 +336,11 @@ async fn an_unknown_result_is_asked_for_and_not_sent_again() {
     assert!(refused.unwrap_err().contains("no longer in that state"));
 
     // The other computer said that it never came.
+    store.remote_never_arrived(&target, &id, 1).await.unwrap();
     store
-        .remote_pending_state(&target, &id, false)
+        .settle_remote_room_work(&id, None, None)
         .await
         .unwrap();
-    store.settle_remote_room_work(&id, None).await.unwrap();
     let done = call(&mut actor, "checkRemoteWork", ask).await;
     assert!(done.unwrap_err().contains("no longer in that state"));
     store
@@ -497,4 +500,25 @@ async fn the_same_message_is_begun_once_when_the_answer_is_lost() {
         store.room_message(&id).await.unwrap().unwrap().text,
         "Fix the page"
     );
+}
+
+#[tokio::test]
+async fn work_of_an_earlier_key_keeps_its_explanation() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let target = begin(&store, &id).await;
+    store
+        .save_remote_events(&target, &id, 0, &[event(1, "running")])
+        .await
+        .unwrap();
+    store.remote_out_of_reach(&target, &id).await.unwrap();
+    assert!(store.remote_pending(&target).await.unwrap().is_empty());
+    let work = card(&mut actor).await;
+    assert_eq!(work["state"], "running");
+    let contact = work["remote"]["contact"].as_str().unwrap();
+    assert!(contact.contains("this computer got a new key"), "{contact}");
+    assert_eq!(work["remote"]["canCheck"], false);
+    let stop = call(&mut actor, "stopAssignment", json!({"assignmentId":id})).await;
+    assert!(stop.unwrap_err().contains("this computer got a new key"));
 }

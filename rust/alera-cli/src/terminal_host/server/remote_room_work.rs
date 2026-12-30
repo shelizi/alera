@@ -1,8 +1,8 @@
 //! Work the user sends to another computer from the group chat, and what is
 //! shown of it. The other computer checks every request itself and owns the
 //! work. This one never guesses how it stands there.
-use super::peer_access_requests::{look, peer_failure};
-use super::remote_work::{follow, key, local};
+use super::peer_access_requests::{look, peer_failure, SOURCE_CHANGED};
+use super::remote_work::{follow, key, to_target};
 use super::room_attachments::check_worker_text;
 use super::room_page::{start_of, MAX_START};
 use super::room_requests::{check_text, stored};
@@ -172,6 +172,7 @@ pub(super) async fn remote_work_followed(
     store: &RuntimeStore,
     command: &str,
     before: i64,
+    attempt: Option<i64>,
     result: &HostResult<Value>,
 ) -> bool {
     let followed = async {
@@ -182,10 +183,12 @@ pub(super) async fn remote_work_followed(
         let problem = result.as_ref().err().map(words);
         let missing = matches!(result, Err(error) if error.error_code() == Some("not_found"));
         if missing && work.version == 0 {
-            changed |= store.settle_remote_room_work(command, None).await?;
+            changed |= store
+                .settle_remote_room_work(command, attempt, None)
+                .await?;
         }
         changed |= store
-            .set_remote_room_contact(command, problem.as_deref())
+            .set_remote_room_contact(command, attempt, problem.as_deref())
             .await?;
         anyhow::Ok(changed)
     };
@@ -198,13 +201,15 @@ pub(super) async fn remote_work_followed(
 /// Whether there is something to ask for. What is being sent right now may not
 /// be there yet, and what surely never arrived is not asked for.
 fn follows(work: &RemoteRoomWork) -> bool {
-    work.open && !(work.version == 0 && work.state == "preparing")
+    work.open && !work.out_of_reach && !(work.version == 0 && work.state == "preparing")
 }
 
 fn show(work: &RemoteRoomWork, known: &Known) -> Value {
     let host = known.names.get(&work.runtime_id).unwrap_or(&work.host_name);
     let contact = if !work.open {
         None
+    } else if work.out_of_reach {
+        Some(SOURCE_CHANGED)
     } else if !known.signed_in {
         Some(SIGNED_OUT)
     } else if !known.keys.contains(&work.target) {
@@ -504,7 +509,7 @@ impl ServerActor {
             .await;
         let (message, first) = begun.map_err(stored)?;
         if first {
-            self.send_remote_work(account, new.runtime_id, new.message_id, new.body);
+            self.send_remote_work(account, target, new.message_id, new.body);
             self.notice_room(None);
         }
         Ok(message)
@@ -524,27 +529,29 @@ impl ServerActor {
         let Some(body) = body.map_err(stored)? else {
             return Err(HostError::state("The message is no longer in that state."));
         };
-        self.send_remote_work(account, work.runtime_id, id.to_owned(), body);
+        self.send_remote_work(account, target, id.to_owned(), body);
         self.notice_room(None);
         let message = store.room_message(id).await.map_err(stored)?;
         message.ok_or_else(missing)
     }
 
-    fn send_remote_work(&self, account: String, runtime_id: String, id: String, body: String) {
+    fn send_remote_work(&self, account: String, target: PeerTarget, id: String, body: String) {
         let service = self.account_push.service.clone();
         let store = self.runtime_store.clone();
         let inbox = self.inbox.downgrade();
         tokio::spawn(async move {
-            let mut body: Value = serde_json::from_str(&body).unwrap_or_default();
-            body["runtimeId"] = json!(runtime_id);
-            let sent = local(&service, &store, &account, "peerHosts.dispatch", body).await;
+            let body: Value = serde_json::from_str(&body).unwrap_or_default();
+            let kind = "peerHosts.dispatch";
+            let sent = to_target(&service, &store, &account, &target, kind, body).await;
             let problem = sent.as_ref().err().map(words);
             // Does nothing when the other computer already told of the work.
-            let settled = store.settle_remote_room_work(&id, problem.as_deref()).await;
+            let settled = store
+                .settle_remote_room_work(&id, None, problem.as_deref())
+                .await;
             if let Err(error) = settled {
                 tracing::error!("a message to another computer was not settled: {error}");
             }
-            remote_work_followed(&store, &id, 0, &sent).await;
+            remote_work_followed(&store, &id, 0, None, &sent).await;
             if let Some(inbox) = inbox.upgrade() {
                 let _ = inbox.send(ServerCommand::RemoteWorkChanged);
             }
@@ -571,8 +578,9 @@ impl ServerActor {
         let service = self.account_push.service.clone();
         let inbox = self.inbox.downgrade();
         tokio::spawn(async move {
-            let told = follow(&service, &store, &account, &target, &id, work.version).await;
-            remote_work_followed(&store, &id, work.version, &told).await;
+            let (seen, attempt) = (work.version, work.attempt);
+            let told = follow(&service, &store, &account, &target, &id, seen, attempt).await;
+            remote_work_followed(&store, &id, seen, Some(attempt), &told).await;
             drop(check);
             if let Some(inbox) = inbox.upgrade() {
                 let _ = inbox.send(ServerCommand::RemoteWorkChanged);
@@ -595,6 +603,9 @@ impl ServerActor {
         if !active(&work.state) {
             return Err(HostError::state("This worker is not active any more."));
         }
+        if work.out_of_reach {
+            return Err(HostError::state(SOURCE_CHANGED));
+        }
         let (account, target, _) = self.remote_target(&work.runtime_id).await?;
         if key(&account, &target) != work.target {
             return Err(HostError::state(OTHER_KEY));
@@ -615,10 +626,11 @@ impl ServerActor {
                     problem = None;
                     break;
                 }
-                let body =
-                    json!({"runtimeId":work.runtime_id,"commandId":id,"version":work.version});
-                let asked = local(&service, &store, &account, "peerHosts.stop", body).await;
-                remote_work_followed(&store, &id, work.version, &asked).await;
+                let body = json!({"commandId":id,"version":work.version});
+                let kind = "peerHosts.stop";
+                let asked = to_target(&service, &store, &account, &target, kind, body).await;
+                let attempt = Some(work.attempt);
+                remote_work_followed(&store, &id, work.version, attempt, &asked).await;
                 if let Err(error) = asked {
                     problem = Some(words(&error));
                     break;

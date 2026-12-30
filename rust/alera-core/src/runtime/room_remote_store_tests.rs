@@ -80,7 +80,7 @@ async fn events_are_told_once_and_reach_the_message() {
     );
 
     // What is being sent is not asked for at the same time.
-    store.remote_pending_state(TARGET, "a", true).await.unwrap();
+    store.begin_remote_send(TARGET, "a").await.unwrap();
     assert!(store.remote_pending(TARGET).await.unwrap().is_empty());
 
     let events = [event(1, "preparing"), event(2, "running")];
@@ -207,15 +207,15 @@ async fn only_what_surely_did_not_arrive_may_be_sent_again() {
             .await
             .unwrap();
     }
-    store
-        .remote_pending_state(TARGET, "maybe", true)
-        .await
-        .unwrap();
+    store.begin_remote_send(TARGET, "maybe").await.unwrap();
     let settle = |id: &'static str| {
         let store = store.clone();
         async move {
             let offline = Some("The other computer is not connected.");
-            store.settle_remote_room_work(id, offline).await.unwrap()
+            store
+                .settle_remote_room_work(id, None, offline)
+                .await
+                .unwrap()
         }
     };
     assert!(settle("never").await && settle("maybe").await);
@@ -240,10 +240,13 @@ async fn only_what_surely_did_not_arrive_may_be_sent_again() {
 
     // Asked later, it says that it never got it.
     store
-        .remote_pending_state(TARGET, "maybe", false)
+        .remote_never_arrived(TARGET, "maybe", 1)
         .await
         .unwrap();
-    assert!(store.settle_remote_room_work("maybe", None).await.unwrap());
+    assert!(store
+        .settle_remote_room_work("maybe", Some(1), None)
+        .await
+        .unwrap());
     assert_eq!(
         delivery(&store, "maybe").await.0,
         Some(RoomDelivery::Failed)
@@ -259,10 +262,7 @@ async fn a_host_that_ended_knows_what_never_left() {
             .await
             .unwrap();
     }
-    store
-        .remote_pending_state(TARGET, "maybe", true)
-        .await
-        .unwrap();
+    store.begin_remote_send(TARGET, "maybe").await.unwrap();
     assert!(store.begin_remote_room_stop("maybe").await.unwrap());
     assert!(!store.begin_remote_room_stop("maybe").await.unwrap());
     store.settle_interrupted_room_messages().await.unwrap();
@@ -304,4 +304,77 @@ async fn work_without_a_message_stays_out_of_the_group_chat() {
         .unwrap();
     assert!(store.last_room_event("a").await.unwrap().is_none());
     assert!(store.remote_room_projects().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_old_answer_does_not_change_a_later_attempt() {
+    let (_dir, store) = store().await;
+    store
+        .begin_remote_room_work(&new("a"), Utc::now())
+        .await
+        .unwrap();
+    let first = store.begin_remote_send(TARGET, "a").await.unwrap();
+    store
+        .settle_remote_room_work("a", None, Some("Away"))
+        .await
+        .unwrap();
+    // Two questions leave. One answer comes, and the user sends it again.
+    let asked = store.remote_pending(TARGET).await.unwrap();
+    assert_eq!(asked, [("a".to_owned(), 0, first)]);
+    let late = || async {
+        store
+            .remote_never_arrived(TARGET, "a", first)
+            .await
+            .unwrap();
+        let settled = store.settle_remote_room_work("a", Some(first), None).await;
+        let away = Some("The other computer does not know this work.");
+        let told = store.set_remote_room_contact("a", Some(first), away).await;
+        (settled.unwrap(), told.unwrap())
+    };
+    assert_eq!(late().await, (true, true));
+    assert!(store.retry_remote_room_work("a").await.unwrap().is_some());
+
+    // The other answer finds it before, while and after it is sent.
+    assert_eq!(late().await, (false, false));
+    assert_eq!(delivery(&store, "a").await.0, Some(RoomDelivery::Sending));
+    let second = store.begin_remote_send(TARGET, "a").await.unwrap();
+    assert!(second > first);
+    assert_eq!(late().await, (false, false));
+    let work = store.remote_room_work("a").await.unwrap().unwrap();
+    assert_eq!(
+        (work.open, work.attempt, work.contact_problem),
+        (true, second, None)
+    );
+    store
+        .settle_remote_room_work("a", None, Some("Away"))
+        .await
+        .unwrap();
+    assert_eq!(late().await, (false, false));
+    assert_eq!(delivery(&store, "a").await.0, Some(RoomDelivery::Uncertain));
+    assert_eq!(
+        store.remote_pending(TARGET).await.unwrap(),
+        [("a".to_owned(), 0, second)]
+    );
+}
+
+#[tokio::test]
+async fn work_out_of_reach_is_not_asked_for_any_more() {
+    let (_dir, store) = store().await;
+    for id in ["a", "b"] {
+        store
+            .begin_remote_room_work(&new(id), Utc::now())
+            .await
+            .unwrap();
+        store.begin_remote_send(TARGET, id).await.unwrap();
+        store
+            .save_remote_events(TARGET, id, 0, &[event(1, "running")])
+            .await
+            .unwrap();
+    }
+    store.remote_out_of_reach(TARGET, "a").await.unwrap();
+    let asked = store.remote_pending(TARGET).await.unwrap();
+    assert_eq!(asked, [("b".to_owned(), 1, 1)]);
+    let work = store.remote_room_work("a").await.unwrap().unwrap();
+    assert!(work.open && work.out_of_reach);
+    assert_eq!(work.state, "running");
 }

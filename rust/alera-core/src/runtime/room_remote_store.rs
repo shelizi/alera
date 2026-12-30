@@ -95,6 +95,10 @@ pub struct RemoteRoomWork {
     pub version: i64,
     /// Whether something may still change.
     pub open: bool,
+    /// How often it was sent.
+    pub attempt: i64,
+    /// The other computer keeps it for an earlier key of this one.
+    pub out_of_reach: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +112,8 @@ pub struct RemoteRoomProject {
 const WORK: &str = "SELECT w.*,
     m.delivery AS sent,
     COALESCE(a.pending,0) AS pending,
+    COALESCE(a.attempt,0) AS attempt,
+    COALESCE(a.outOfReach,0) AS outOfReach,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command ORDER BY seq DESC LIMIT 1) AS lastEvent,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.state')='reported' ORDER BY seq DESC LIMIT 1) AS lastReport,
     (SELECT id FROM roomMessages e WHERE e.assignmentId=w.command AND e.event='reported' ORDER BY sequence DESC LIMIT 1) AS reportMessageId
@@ -160,6 +166,8 @@ fn work(row: &SqliteRow) -> Result<RemoteRoomWork> {
         reported_at: text_of(&report, "at"),
         report: text_of(&report, "report"),
         report_message_id: row.try_get("reportMessageId")?,
+        attempt: row.try_get("attempt")?,
+        out_of_reach: row.try_get("outOfReach")?,
         version: last["seq"].as_i64().unwrap_or(0),
     })
 }
@@ -338,6 +346,11 @@ impl RuntimeStore {
         if moved.rows_affected() != 1 {
             return Ok(None);
         }
+        // An answer that is still on its way was about the time before.
+        sqlx::query("UPDATE remoteAssignments SET attempt=attempt+1 WHERE command=?1 AND target=(SELECT target FROM roomRemoteWork WHERE command=?1)")
+            .bind(command)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "UPDATE roomRemoteWork SET contactProblem=NULL,stopProblem=NULL WHERE command=?",
         )
@@ -350,10 +363,12 @@ impl RuntimeStore {
 
     /// What became of a message the other computer did not confirm: unknown as
     /// long as it may have arrived, and failed when it surely did not. True
-    /// when something changed.
+    /// when something changed. An answer names the attempt it is about and
+    /// changes no later one. The sender itself needs no `attempt`.
     pub async fn settle_remote_room_work(
         &self,
         command: &str,
+        attempt: Option<i64>,
         problem: Option<&str>,
     ) -> Result<bool> {
         let changed = sqlx::query("UPDATE roomMessages SET
@@ -362,27 +377,33 @@ impl RuntimeStore {
             WHERE id=?1 AND delivery IN ('sending','uncertain')
                 AND EXISTS(SELECT 1 FROM roomRemoteWork WHERE command=?1)
                 AND NOT EXISTS(SELECT 1 FROM remoteReports WHERE command=?1)
-                AND (delivery='sending' OR NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=?1 AND a.pending=1))")
+                AND (delivery='sending' OR NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=?1 AND a.pending=1))
+                AND (?5 IS NULL OR EXISTS(SELECT 1 FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=?1 AND a.attempt=?5))")
             .bind(command)
             .bind(problem)
             .bind(CLOSED)
             .bind(NOT_ARRIVED)
+            .bind(attempt)
             .execute(self.pool())
             .await?;
         Ok(changed.rows_affected() == 1)
     }
 
-    /// True when it is another problem than before.
+    /// True when it is another problem than before. See
+    /// [`Self::settle_remote_room_work`] for `attempt`.
     pub async fn set_remote_room_contact(
         &self,
         command: &str,
+        attempt: Option<i64>,
         problem: Option<&str>,
     ) -> Result<bool> {
         let changed = sqlx::query(
-            "UPDATE roomRemoteWork SET contactProblem=?1 WHERE command=?2 AND contactProblem IS NOT ?1",
+            "UPDATE roomRemoteWork SET contactProblem=?1 WHERE command=?2 AND contactProblem IS NOT ?1
+                AND (?3 IS NULL OR EXISTS(SELECT 1 FROM remoteAssignments a WHERE a.target=roomRemoteWork.target AND a.command=?2 AND a.attempt=?3))",
         )
         .bind(problem)
         .bind(command)
+        .bind(attempt)
         .execute(self.pool())
         .await?;
         Ok(changed.rows_affected() == 1)

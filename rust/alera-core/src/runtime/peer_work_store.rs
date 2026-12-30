@@ -80,6 +80,16 @@ impl RuntimeStore {
             sqlx::query(sql)
             .execute(self.pool()).await?;
         }
+        // How often it was sent, so an answer about an earlier time is known.
+        self.ensure_column("remoteAssignments", "attempt", "INTEGER NOT NULL DEFAULT 0")
+            .await?;
+        // The other computer keeps it for an earlier key of this one.
+        self.ensure_column(
+            "remoteAssignments",
+            "outOfReach",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
         Ok(())
     }
 
@@ -353,20 +363,37 @@ impl RuntimeStore {
         Ok(())
     }
     /// Without what is being sent right now. The other computer may not have it
-    /// yet, and its answer would read as if it never came.
-    pub async fn remote_pending(&self, target: &str) -> Result<Vec<(String, i64)>> {
-        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0) FROM remoteAssignments a WHERE target=? AND pending=1 AND NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending')")
+    /// yet, and its answer would read as if it never came. With the last event
+    /// and the attempt an answer is about.
+    pub async fn remote_pending(&self, target: &str) -> Result<Vec<(String, i64, i64)>> {
+        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0),attempt FROM remoteAssignments a WHERE target=? AND pending=1 AND outOfReach=0 AND NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending')")
             .bind(target)
             .fetch_all(self.pool()).await?)
     }
-    pub async fn remote_pending_state(&self, target: &str, id: &str, pending: bool) -> Result<()> {
-        sqlx::query("UPDATE remoteAssignments SET pending=? WHERE target=? AND command=? AND NOT EXISTS(SELECT 1 FROM remoteReports WHERE target=? AND command=?)")
-            .bind(pending)
+    /// Counts one more time it is sent. From now on it may have arrived.
+    pub async fn begin_remote_send(&self, target: &str, id: &str) -> Result<i64> {
+        Ok(sqlx::query_scalar("UPDATE remoteAssignments SET attempt=attempt+1,pending=CASE WHEN EXISTS(SELECT 1 FROM remoteReports r WHERE r.target=remoteAssignments.target AND r.command=remoteAssignments.command) THEN pending ELSE 1 END WHERE target=? AND command=? RETURNING attempt")
             .bind(target)
             .bind(id)
+            .fetch_one(self.pool()).await?)
+    }
+    /// The other computer does not have it. That says nothing of a later
+    /// attempt than the one it was asked about.
+    pub async fn remote_never_arrived(&self, target: &str, id: &str, attempt: i64) -> Result<()> {
+        sqlx::query("UPDATE remoteAssignments SET pending=0 WHERE target=?1 AND command=?2 AND attempt=?3 AND NOT EXISTS(SELECT 1 FROM remoteReports WHERE target=?1 AND command=?2)")
             .bind(target)
             .bind(id)
+            .bind(attempt)
             .execute(self.pool()).await?;
+        Ok(())
+    }
+    /// It exists there, but no question about it can be answered any more.
+    pub async fn remote_out_of_reach(&self, target: &str, id: &str) -> Result<()> {
+        sqlx::query("UPDATE remoteAssignments SET outOfReach=1 WHERE target=? AND command=?")
+            .bind(target)
+            .bind(id)
+            .execute(self.pool())
+            .await?;
         Ok(())
     }
     pub async fn remote_work(&self, target: &str) -> Result<Vec<(String, String, i64, bool)>> {
