@@ -123,8 +123,11 @@ async fn fuzzy_search_preference_is_shared_with_read_only_phones() {
     let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
     assert_eq!(rooms["room"]["fuzzySearch"], true);
 
-    let disabled = from_phone(&mut fixture, "setRoomSearchFuzzy", json!({"enabled":false}));
-    disabled.await.unwrap();
+    let refused = from_phone(&mut fixture, "setRoomSearchFuzzy", json!({"enabled":false})).await;
+    assert!(refused.is_err());
+    call(&mut fixture, "setRoomSearchFuzzy", json!({"enabled":false}))
+        .await
+        .unwrap();
     let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
     assert_eq!(rooms["room"]["fuzzySearch"], false);
 }

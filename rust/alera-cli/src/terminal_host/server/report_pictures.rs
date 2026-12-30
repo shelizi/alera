@@ -251,7 +251,11 @@ pub(super) fn extract_report_images(
     let mut raw_candidates = Vec::new();
     raw_candidates.extend(extract_markdown_targets(text));
     raw_candidates.extend(extract_inline_file_urls(text));
-    raw_candidates.extend(candidates(text));
+    raw_candidates.extend(
+        candidates(text)
+            .into_iter()
+            .filter(|candidate| !candidate.trim_start().starts_with("![")),
+    );
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut results: Vec<ExtractedImage> = Vec::new();
