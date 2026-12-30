@@ -275,24 +275,11 @@ impl PeerContext {
             }
             let Some(envelope) = fragments.accept(&packet.payload)? else {
                 if partial_since.is_none() {
-                    assembly_reservation = Some(tokio::select! {
-                        _ = &mut connected.writer => {
-                            connected.reason = DisconnectReason::TransportWriteFailed;
-                            anyhow::bail!("relay peer writer stopped");
-                        }
-                        _ = &mut connected.request_worker => {
-                            anyhow::bail!("relay peer request worker stopped");
-                        }
-                        _ = lifetime.wait_stopped() => {
-                            anyhow::bail!("relay peer stopped");
-                        }
-                        _ = tokio::time::sleep_until(authorization_deadline(lifetime)) => {
-                            anyhow::bail!("relay authorization expired");
-                        }
-                        reservation = self.budget.reserve_bytes_async(1024 * 1024) => {
-                            reservation.ok_or_else(|| anyhow::anyhow!("relay assembly budget closed"))?
-                        }
-                    });
+                    assembly_reservation = Some(
+                        self.budget
+                            .reserve_assembly()
+                            .ok_or_else(|| anyhow::anyhow!("relay assembly budget exceeded"))?,
+                    );
                     partial_since = Some(tokio::time::Instant::now());
                 }
                 continue;

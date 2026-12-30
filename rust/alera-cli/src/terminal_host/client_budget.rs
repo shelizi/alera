@@ -4,6 +4,13 @@ use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub const RELAY_PEER_BYTES: usize = 4 * 1024 * 1024;
+/// Room of one peer for putting fragmented requests together, apart from what it
+/// is sent. Requests that wait for the Host take up to half of it, so there is
+/// always room for the next one.
+pub const RELAY_REQUEST_BYTES: usize = 2 * RELAY_ASSEMBLY_BYTES;
+/// The largest encrypted Relay message.
+pub const RELAY_ASSEMBLY_BYTES: usize = 1024 * 1024;
+/// All peers together, whatever their own budgets still allow.
 pub const RELAY_RUNTIME_BYTES: usize = 32 * 1024 * 1024;
 /// Raw terminal bytes of one reply. As base64 inside JSON they fit the encrypted
 /// Relay message of 1 MiB, and its 13 frames fit the 16 the Relay keeps for a
@@ -13,6 +20,7 @@ pub const RELAY_RAW_SNAPSHOT_BYTES: usize = 448 * 1024;
 #[derive(Clone, Debug)]
 pub struct ClientBudget {
     peer: Arc<Semaphore>,
+    requests: Arc<Semaphore>,
     exhausted: Arc<std::sync::atomic::AtomicBool>,
     runtime: Arc<Semaphore>,
     window: Arc<RelaySendWindow>,
@@ -29,6 +37,7 @@ impl ClientBudget {
     pub fn new(runtime: Arc<Semaphore>) -> Self {
         Self {
             peer: Arc::new(Semaphore::new(RELAY_PEER_BYTES)),
+            requests: Arc::new(Semaphore::new(RELAY_REQUEST_BYTES)),
             runtime,
             exhausted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             window: Arc::default(),
@@ -78,15 +87,12 @@ impl ClientBudget {
         self.reserve_places(bytes, None)
     }
 
-    pub async fn reserve_bytes_async(&self, bytes: usize) -> Option<Arc<FrameReservation>> {
-        let bytes = u32::try_from(bytes).ok()?;
-        let peer = self.peer.clone().acquire_many_owned(bytes).await.ok()?;
-        let runtime = self.runtime.clone().acquire_many_owned(bytes).await.ok()?;
-        Some(Arc::new(FrameReservation {
-            _peer: peer,
-            _runtime: runtime,
-            _places: None,
-        }))
+    /// Room for one fragmented request, or None when this peer has to go.
+    ///
+    /// Never wait for it: a waiting semaphore keeps every permit that is left,
+    /// so all other peers would fail to reserve and be disconnected as well.
+    pub fn reserve_assembly(&self) -> Option<Arc<FrameReservation>> {
+        self.reserve_from(&self.requests, RELAY_ASSEMBLY_BYTES, None)
     }
 
     fn reserve_places(
@@ -94,8 +100,17 @@ impl ClientBudget {
         bytes: usize,
         places: Option<OutputPlaces>,
     ) -> Option<Arc<FrameReservation>> {
+        self.reserve_from(&self.peer, bytes, places)
+    }
+
+    fn reserve_from(
+        &self,
+        own: &Arc<Semaphore>,
+        bytes: usize,
+        places: Option<OutputPlaces>,
+    ) -> Option<Arc<FrameReservation>> {
         let bytes = u32::try_from(bytes).ok()?;
-        let peer = self.peer.clone().try_acquire_many_owned(bytes).ok()?;
+        let peer = own.clone().try_acquire_many_owned(bytes).ok()?;
         let runtime = self.runtime.clone().try_acquire_many_owned(bytes).ok()?;
         Some(Arc::new(FrameReservation {
             _peer: peer,
@@ -253,5 +268,71 @@ mod tests {
         assert_eq!(runtime.available_permits(), 0);
         reservations.pop();
         assert!(peers[8].reserve_bytes(RELAY_PEER_BYTES).is_some());
+    }
+
+    #[test]
+    fn a_large_request_does_not_compete_with_waiting_output() {
+        let runtime = Arc::new(Semaphore::new(RELAY_RUNTIME_BYTES));
+        let budget = ClientBudget::new(runtime.clone());
+        let output = budget.reserve_bytes(RELAY_PEER_BYTES - 1024).unwrap();
+        let mut waiting = budget.reserve_assembly().unwrap();
+        // The next fragments and small replies still find room meanwhile.
+        assert!(budget.reserve_bytes(1024).is_some());
+        // The largest request may wait while the next one is put together.
+        Arc::get_mut(&mut waiting)
+            .unwrap()
+            .shrink_to(RELAY_ASSEMBLY_BYTES);
+        let next = budget.reserve_assembly().unwrap();
+        // One peer cannot take more than its two budgets.
+        assert!(budget.reserve_assembly().is_none());
+        assert_eq!(
+            RELAY_RUNTIME_BYTES - runtime.available_permits(),
+            RELAY_PEER_BYTES - 1024 + RELAY_REQUEST_BYTES
+        );
+        drop((output, waiting, next));
+        assert_eq!(runtime.available_permits(), RELAY_RUNTIME_BYTES);
+        assert_eq!(budget.peer.available_permits(), RELAY_PEER_BYTES);
+        assert_eq!(budget.requests.available_permits(), RELAY_REQUEST_BYTES);
+    }
+
+    #[test]
+    fn a_request_without_shared_room_takes_nothing_from_other_peers() {
+        let runtime = Arc::new(Semaphore::new(RELAY_RUNTIME_BYTES));
+        let peer = || ClientBudget::new(runtime.clone());
+        let mut held = Vec::new();
+        for _ in 0..7 {
+            held.push(peer().reserve_bytes(RELAY_PEER_BYTES).unwrap());
+        }
+        held.push(
+            peer()
+                .reserve_bytes(RELAY_PEER_BYTES - RELAY_ASSEMBLY_BYTES / 2)
+                .unwrap(),
+        );
+        let (refused, other) = (peer(), peer());
+        assert!(refused.reserve_assembly().is_none());
+        assert_eq!(runtime.available_permits(), RELAY_ASSEMBLY_BYTES / 2);
+        assert_eq!(refused.requests.available_permits(), RELAY_REQUEST_BYTES);
+        let reply = other.reserve(ClientFrame::Json(serde_json::json!({"ok":true})));
+        assert!(reply.is_ok());
+        assert!(!other.is_exhausted());
+        drop((reply, held));
+        assert_eq!(runtime.available_permits(), RELAY_RUNTIME_BYTES);
+        assert!(refused.reserve_assembly().is_some());
+    }
+
+    #[test]
+    fn many_peers_cannot_put_together_more_than_the_shared_budget() {
+        let runtime = Arc::new(Semaphore::new(RELAY_RUNTIME_BYTES));
+        let peers = (0..40)
+            .map(|_| ClientBudget::new(runtime.clone()))
+            .collect::<Vec<_>>();
+        let held = peers
+            .iter()
+            .filter_map(ClientBudget::reserve_assembly)
+            .collect::<Vec<_>>();
+        assert_eq!(held.len(), RELAY_RUNTIME_BYTES / RELAY_ASSEMBLY_BYTES);
+        assert_eq!(runtime.available_permits(), 0);
+        drop(held);
+        assert_eq!(runtime.available_permits(), RELAY_RUNTIME_BYTES);
     }
 }

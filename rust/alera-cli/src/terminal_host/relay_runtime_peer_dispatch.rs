@@ -1,4 +1,4 @@
-use super::client_budget::FrameReservation;
+use super::client_budget::{FrameReservation, RELAY_ASSEMBLY_BYTES, RELAY_REQUEST_BYTES};
 use super::server::{AccessDesk, ServerCommand};
 use crate::terminal_host::client::{ClientFrame, ClientHandle};
 use crate::terminal_host::relay_send_window::RelaySendWindow;
@@ -12,11 +12,10 @@ use tokio::sync::{
 pub(super) const MAX_OUTSTANDING_HOST_REQUESTS: usize = 32;
 // The worker may hold one request and the reader may hold one while backpressured.
 pub(super) const HOST_REQUEST_QUEUE_CAPACITY: usize = MAX_OUTSTANDING_HOST_REQUESTS - 2;
-// Queued requests plus one in-progress assembly use at most half the peer budget.
-pub(super) const HOST_REQUEST_QUEUE_BYTES: usize = 2 * 1024 * 1024;
-const MAX_PENDING_HOST_REQUEST_BYTES: usize = 1024 * 1024;
+const MAX_PENDING_HOST_REQUEST_BYTES: usize = RELAY_ASSEMBLY_BYTES;
+// Queued requests leave room in the request budget for one more assembly.
 pub(super) const HOST_REQUEST_QUEUE_PERMITS_BYTES: usize =
-    HOST_REQUEST_QUEUE_BYTES - MAX_PENDING_HOST_REQUEST_BYTES;
+    RELAY_REQUEST_BYTES - MAX_PENDING_HOST_REQUEST_BYTES;
 
 pub(super) struct QueuedHostRequest {
     line: String,
@@ -370,7 +369,7 @@ mod tests {
             for fragment in fragments {
                 let message = reassembler.accept(&fragment).unwrap();
                 if message.is_none() && assembly.is_none() {
-                    assembly = Some(budget.reserve_bytes(1024 * 1024).unwrap());
+                    assembly = Some(budget.reserve_assembly().unwrap());
                 }
                 if message.is_some() {
                     assembled = message;
@@ -385,16 +384,10 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let outbound_data = budget.reserve_bytes(3 * 1024 * 1024).unwrap();
-        let waiting_budget = budget.clone();
-        let next_assembly =
-            tokio::spawn(async move { waiting_budget.reserve_bytes_async(1024 * 1024).await });
-        tokio::task::yield_now().await;
-        assert!(!next_assembly.is_finished());
-        drop(outbound_data);
-        let next_assembly = next_assembly.await.unwrap();
+        let outbound_data = budget.reserve_bytes(3 * 1024 * 1024 + 512 * 1024).unwrap();
+        let next_assembly = budget.reserve_assembly();
         assert!(next_assembly.is_some());
-        drop(next_assembly);
+        drop((outbound_data, next_assembly));
 
         slow_done.send(()).unwrap();
         for expected in lines {
