@@ -195,15 +195,17 @@ impl ServerActor {
             }
             assignment
         } else {
-            if kind != "peer.dispatch" {
-                return Err("not_found");
-            }
-            if store
+            let rekeyed = store
                 .peer_command_rekeyed(&peer.account_id, &peer.runtime_id, &peer.public_key, &id)
                 .await
-                .map_err(|_| "unavailable")?
-            {
-                return Err("command_conflict");
+                .map_err(|_| "unavailable")?;
+            // "not_found" allows the source to send it again, so it is said
+            // only of work that never came.
+            match (kind, rekeyed) {
+                ("peer.dispatch", false) => {}
+                ("peer.dispatch", true) => return Err("command_conflict"),
+                (_, true) => return Err("source_changed"),
+                (_, false) => return Err("not_found"),
             }
             let catalog = catalog.as_ref().ok_or("unavailable")?;
             let (account, runtime) = (&peer.account_id, &peer.runtime_id);

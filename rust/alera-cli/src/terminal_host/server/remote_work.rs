@@ -133,7 +133,8 @@ async fn exchange(
                 .map_err(stored)?;
         }
         if kind == "peer.dispatch"
-            && matches!(&response,Err(PeerError::Told(code)) if code!="unavailable" && code!="start_refused")
+            // After a conflict the work exists there, so it did arrive.
+            && matches!(&response,Err(PeerError::Told(code)) if !matches!(code.as_str(), "unavailable" | "start_refused" | "command_conflict"))
         {
             store
                 .remote_pending_state(&target, &id, false)
@@ -157,6 +158,20 @@ async fn exchange(
             .request("peer.events", json!({"commandId":id,"after":after}))
             .await;
     }
+}
+
+/// Asks for what is new of work that was sent before. It starts nothing, and
+/// "not_found" says that the work never arrived.
+pub(super) async fn follow(
+    service: &AleraAccountService,
+    store: &RuntimeStore,
+    account: &str,
+    target: &PeerTarget,
+    id: &str,
+    after: i64,
+) -> HostResult<Value> {
+    let body = json!({"commandId":id,"after":after});
+    exchange(service, store, account, target, "peer.events", body).await
 }
 
 pub(super) async fn local(
@@ -292,15 +307,7 @@ impl ServerActor {
                             .await
                             .unwrap_or_default()
                         {
-                            let result = exchange(
-                                &service,
-                                &store,
-                                account,
-                                &t,
-                                "peer.events",
-                                json!({"commandId":id,"after":after}),
-                            )
-                            .await;
+                            let result = follow(&service, &store, account, &t, &id, after).await;
                             if remote_work_followed(&store, &id, after, &result).await {
                                 if let Some(inbox) = inbox.upgrade() {
                                     let _ = inbox.send(ServerCommand::RemoteWorkChanged);

@@ -318,13 +318,9 @@ impl RuntimeStore {
         Ok((message, true))
     }
 
-    /// Takes a message that never arrived up again and returns what to ask.
-    /// None when it is no longer in that state.
-    pub async fn retry_remote_room_work(
-        &self,
-        command: &str,
-        target: &str,
-    ) -> Result<Option<String>> {
+    /// Takes a message that never arrived up again and returns what to ask the
+    /// same computer. None when it is no longer in that state.
+    pub async fn retry_remote_room_work(&self, command: &str) -> Result<Option<String>> {
         let mut tx = self.begin_write().await?;
         let body: Option<String> = sqlx::query_scalar(
             "SELECT a.body FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=? AND a.pending=0 AND NOT EXISTS(SELECT 1 FROM remoteReports r WHERE r.command=w.command)",
@@ -342,17 +338,9 @@ impl RuntimeStore {
         if moved.rows_affected() != 1 {
             return Ok(None);
         }
-        // The computer may have been paired again with another key.
-        sqlx::query("INSERT OR IGNORE INTO remoteAssignments(target,command,body) VALUES(?,?,?)")
-            .bind(target)
-            .bind(command)
-            .bind(&body)
-            .execute(&mut *tx)
-            .await?;
         sqlx::query(
-            "UPDATE roomRemoteWork SET target=?,contactProblem=NULL,stopProblem=NULL WHERE command=?",
+            "UPDATE roomRemoteWork SET contactProblem=NULL,stopProblem=NULL WHERE command=?",
         )
-        .bind(target)
         .bind(command)
         .execute(&mut *tx)
         .await?;

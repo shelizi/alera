@@ -70,6 +70,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.startRoomWorker"
             | "managementAgent.startRemoteRoomWorker"
             | "managementAgent.remoteProjects"
+            | "managementAgent.checkRemoteWork"
             | "managementAgent.sendRoomMessageNow"
             | "managementAgent.markRoomRead"
             | "managementAgent.setRoomLiveReplies"
@@ -348,6 +349,7 @@ impl ServerActor {
                 let message = self.start_remote_room_worker(parse(payload)?).await?;
                 self.show_message(&message).await
             }
+            "managementAgent.checkRemoteWork" => self.check_remote_work(parse(payload)?).await,
             "managementAgent.remoteProjects" => self.remote_projects(parse(payload)?).await,
             "managementAgent.sendRoomMessageNow" => {
                 let request: OfMessage = parse(payload)?;

@@ -148,14 +148,7 @@ async fn a_gap_in_the_events_is_refused_and_keeps_what_was_stored() {
         .save_remote_events(TARGET, "a", 0, &[event(1, "preparing")])
         .await
         .unwrap();
-    let version = || async {
-        store
-            .remote_room_work("a")
-            .await
-            .unwrap()
-            .unwrap()
-            .version
-    };
+    let version = || async { store.remote_room_work("a").await.unwrap().unwrap().version };
     assert_eq!(version().await, 1);
     let before = shown(&store).await;
 
@@ -236,19 +229,13 @@ async fn only_what_surely_did_not_arrive_may_be_sent_again() {
         (Some(RoomDelivery::Uncertain), problem)
     );
 
-    assert_eq!(
-        store.retry_remote_room_work("maybe", TARGET).await.unwrap(),
-        None
-    );
-    let body = store
-        .retry_remote_room_work("never", "new key")
-        .await
-        .unwrap();
+    assert_eq!(store.retry_remote_room_work("maybe").await.unwrap(), None);
+    let body = store.retry_remote_room_work("never").await.unwrap();
     assert_eq!(body.as_deref(), Some("{\"commandId\":\"never\"}"));
     let work = store.remote_room_work("never").await.unwrap().unwrap();
     assert_eq!(
         (work.target.as_str(), work.state.as_str()),
-        ("new key", "preparing")
+        (TARGET, "preparing")
     );
 
     // Asked later, it says that it never got it.

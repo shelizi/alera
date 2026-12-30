@@ -1,4 +1,5 @@
 use super::actor_test_harness::{local_client, test_actor};
+use super::remote_room_work::RemoteChecks;
 use super::{ClientHandle, ServerActor};
 use alera_core::runtime::{LocalAleraAccount, NewRemoteRoomWork, RuntimeStore};
 use chrono::{Duration, Utc};
@@ -250,10 +251,117 @@ async fn the_card_names_the_computer_and_its_last_known_state() {
         .confirm_peer_target("account", "1a2b-studio", "Studio", "new key")
         .await
         .unwrap();
-    let refused = call(&mut actor, "stopAssignment", json!({"assignmentId":id})).await;
-    assert!(refused
-        .unwrap_err()
-        .contains("not connected to the other one"));
+    // Another key may be another computer: it never gets the work.
+    for method in ["stopAssignment", "checkRemoteWork"] {
+        let refused = call(&mut actor, method, json!({"assignmentId":id})).await;
+        assert!(refused.unwrap_err().contains("got a new key"), "{method}");
+    }
+    let work = card(&mut actor).await;
+    let contact = work["remote"]["contact"].as_str().unwrap();
+    assert!(contact.contains("got a new key"), "{contact}");
+    assert_eq!(work["remote"]["canCheck"], false);
+    assert_eq!(work["state"], "running");
+}
+
+async fn card(actor: &mut ServerActor) -> Value {
+    let board = call(actor, "roomBoard", json!({"projectId":PROJECT})).await;
+    board.unwrap()["assignments"][0].clone()
+}
+
+/// Only what is decided before anything leaves is seen here.
+#[tokio::test]
+async fn the_same_computer_paired_again_keeps_its_work() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let target = begin(&store, &id).await;
+    let events = [event(1, "preparing"), event(2, "running")];
+    store
+        .save_remote_events(&target, &id, 0, &events)
+        .await
+        .unwrap();
+    let forget = store.forget_peer_target("account", "1a2b-studio").await;
+    assert!(forget.unwrap());
+    let work = card(&mut actor).await;
+    let contact = work["remote"]["contact"].as_str().unwrap();
+    assert!(contact.contains("Connect to it again"), "{contact}");
+    assert_eq!(work["remote"]["canCheck"], false);
+
+    store
+        .confirm_peer_target("account", "1a2b-studio", "Studio", "key")
+        .await
+        .unwrap();
+    assert_eq!(card(&mut actor).await["remote"]["contact"], Value::Null);
+    assert_eq!(
+        store.remote_pending(&target).await.unwrap(),
+        [(id.clone(), 2)]
+    );
+    call(&mut actor, "stopAssignment", json!({"assignmentId":id}))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_unknown_result_is_asked_for_and_not_sent_again() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let target = begin(&store, &id).await;
+    let ask = json!({"assignmentId":id});
+    let retry = json!({"messageId":id});
+    // It is on its way, so an answer would say nothing yet.
+    let early = call(&mut actor, "checkRemoteWork", ask.clone()).await;
+    assert!(early.unwrap_err().contains("no longer in that state"));
+    store
+        .remote_pending_state(&target, &id, true)
+        .await
+        .unwrap();
+    let offline = Some("The other computer is not connected.");
+    store.settle_remote_room_work(&id, offline).await.unwrap();
+
+    let remote = card(&mut actor).await["remote"].clone();
+    assert_eq!(
+        (&remote["arrived"], &remote["canCheck"]),
+        (&json!(false), &json!(true))
+    );
+    let refused = call(&mut actor, "retryRoomMessage", retry.clone()).await;
+    assert!(refused.unwrap_err().contains("no longer in that state"));
+    call(&mut actor, "checkRemoteWork", ask.clone())
+        .await
+        .unwrap();
+    let refused = call(&mut actor, "retryRoomMessage", retry.clone()).await;
+    assert!(refused.unwrap_err().contains("no longer in that state"));
+
+    // The other computer said that it never came.
+    store
+        .remote_pending_state(&target, &id, false)
+        .await
+        .unwrap();
+    store.settle_remote_room_work(&id, None).await.unwrap();
+    let done = call(&mut actor, "checkRemoteWork", ask).await;
+    assert!(done.unwrap_err().contains("no longer in that state"));
+    store
+        .confirm_peer_target("account", "1a2b-studio", "Studio", "new key")
+        .await
+        .unwrap();
+    let other = call(&mut actor, "retryRoomMessage", retry.clone()).await;
+    assert!(other.unwrap_err().contains("Send it as a new message"));
+    store
+        .confirm_peer_target("account", "1a2b-studio", "Studio", "key")
+        .await
+        .unwrap();
+    let again = call(&mut actor, "retryRoomMessage", retry).await.unwrap();
+    assert_eq!(again["message"]["delivery"], "sending");
+}
+
+#[test]
+fn work_is_asked_for_once_at_a_time() {
+    let checks = RemoteChecks::default();
+    let first = checks.begin("a");
+    assert!(first.is_some() && checks.begin("a").is_none());
+    assert!(checks.all().contains("a"));
+    drop(first);
+    assert!(checks.all().is_empty() && checks.begin("a").is_some());
 }
 
 #[tokio::test]

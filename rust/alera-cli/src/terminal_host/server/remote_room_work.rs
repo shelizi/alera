@@ -2,7 +2,7 @@
 //! shown of it. The other computer checks every request itself and owns the
 //! work. This one never guesses how it stands there.
 use super::peer_access_requests::{look, peer_failure};
-use super::remote_work::{key, local};
+use super::remote_work::{follow, key, local};
 use super::room_attachments::check_worker_text;
 use super::room_page::{start_of, MAX_START};
 use super::room_requests::{check_text, stored};
@@ -17,6 +17,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -30,6 +31,11 @@ const MAX_OPEN: i64 = 200;
 
 const SIGNED_OUT: &str = "Sign in to Alera to reach the other computer.";
 const NOT_PAIRED: &str = "This computer is not connected to the other one any more.";
+const NOT_FOLLOWED: &str = "This computer is not connected to the other one any more. Connect to it again to follow this work.";
+/// Another key may be another computer, which must never get hold of the work.
+const OTHER_KEY: &str = "This work began before the other computer got a new key, so it cannot be followed or stopped from here. Open Alera there to see it.";
+const WRITTEN_FOR_OTHER_KEY: &str =
+    "The other computer got a new key after this was written. Send it as a new message.";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -51,6 +57,12 @@ pub(super) struct RemoteProjects {
     refresh: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct CheckRemote {
+    assignment_id: String,
+}
+
 struct Seen {
     at: Instant,
     /// None while the answer is awaited.
@@ -61,12 +73,46 @@ struct Seen {
 #[derive(Default)]
 pub(super) struct RemoteHosts(HashMap<(String, String), Seen>);
 
+/// The work the other computer is asked about because the user wants to know.
+#[derive(Default)]
+pub(super) struct RemoteChecks(Arc<Mutex<HashSet<String>>>);
+
+impl RemoteChecks {
+    /// None while it is asked already.
+    pub(super) fn begin(&self, id: &str) -> Option<RemoteCheck> {
+        let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.insert(id.to_owned()).then(|| RemoteCheck {
+            all: self.0.clone(),
+            id: id.to_owned(),
+        })
+    }
+
+    pub(super) fn all(&self) -> HashSet<String> {
+        let asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.clone()
+    }
+}
+
+/// Ends with the task that asks, however that ends.
+pub(super) struct RemoteCheck {
+    all: Arc<Mutex<HashSet<String>>>,
+    id: String,
+}
+
+impl Drop for RemoteCheck {
+    fn drop(&mut self) {
+        let mut asked = self.all.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.remove(&self.id);
+    }
+}
+
 /// The computers this one may ask, as the user knows them.
 struct Known {
     signed_in: bool,
     targets: Vec<PeerTarget>,
     names: HashMap<String, String>,
     keys: HashSet<String>,
+    checks: HashSet<String>,
 }
 
 fn words(error: &HostError) -> String {
@@ -149,6 +195,12 @@ pub(super) async fn remote_work_followed(
     })
 }
 
+/// Whether there is something to ask for. What is being sent right now may not
+/// be there yet, and what surely never arrived is not asked for.
+fn follows(work: &RemoteRoomWork) -> bool {
+    work.open && !(work.version == 0 && work.state == "preparing")
+}
+
 fn show(work: &RemoteRoomWork, known: &Known) -> Value {
     let host = known.names.get(&work.runtime_id).unwrap_or(&work.host_name);
     let contact = if !work.open {
@@ -156,10 +208,21 @@ fn show(work: &RemoteRoomWork, known: &Known) -> Value {
     } else if !known.signed_in {
         Some(SIGNED_OUT)
     } else if !known.keys.contains(&work.target) {
-        Some(NOT_PAIRED)
+        Some(if known.names.contains_key(&work.runtime_id) {
+            OTHER_KEY
+        } else {
+            NOT_FOLLOWED
+        })
     } else {
         work.contact_problem.as_deref()
     };
+    let checking = known.checks.contains(&work.command);
+    let unsure = contact.is_some() || work.state == "uncertain";
+    let can_check = unsure
+        && !checking
+        && follows(work)
+        && known.signed_in
+        && known.keys.contains(&work.target);
     // What it did last is not what it does while nobody can ask.
     let activity = match work.state.as_str() {
         "running" => "working",
@@ -184,6 +247,7 @@ fn show(work: &RemoteRoomWork, known: &Known) -> Value {
         "activity":activity,"cache":null,"reportMessageId":work.report_message_id,
         "remote":{"runtimeId":work.runtime_id,"hostName":host,
             "projectName":work.project_name,"title":work.title,"contact":contact,
+            "arrived":work.version > 0,"checking":checking,"canCheck":can_check,
             "stopping":work.stopping,"stopProblem":work.stop_problem}})
 }
 
@@ -210,6 +274,7 @@ impl ServerActor {
             signed_in: account.is_some(),
             names: names(&targets),
             keys: keys.collect(),
+            checks: self.rooms.remote_checks.all(),
             targets,
         })
     }
@@ -452,8 +517,11 @@ impl ServerActor {
         let work = store.remote_room_work(id).await.map_err(stored)?;
         let work = work.ok_or_else(missing)?;
         let (account, target, _) = self.remote_target(&work.runtime_id).await?;
-        let body = store.retry_remote_room_work(id, &key(&account, &target));
-        let Some(body) = body.await.map_err(stored)? else {
+        if key(&account, &target) != work.target {
+            return Err(HostError::state(WRITTEN_FOR_OTHER_KEY));
+        }
+        let body = store.retry_remote_room_work(id).await;
+        let Some(body) = body.map_err(stored)? else {
             return Err(HostError::state("The message is no longer in that state."));
         };
         self.send_remote_work(account, work.runtime_id, id.to_owned(), body);
@@ -483,6 +551,37 @@ impl ServerActor {
         });
     }
 
+    /// Asks the other computer now instead of at the next regular look. Only
+    /// its answer decides whether a message may be sent again.
+    pub(super) async fn check_remote_work(&mut self, request: CheckRemote) -> HostResult<Value> {
+        let id = request.assignment_id;
+        let store = self.runtime_store.clone();
+        let work = store.remote_room_work(&id).await.map_err(stored)?;
+        let work = work.ok_or_else(|| HostError::state("Assignment not found"))?;
+        if !follows(&work) {
+            return Err(HostError::state("The message is no longer in that state."));
+        }
+        let (account, target, _) = self.remote_target(&work.runtime_id).await?;
+        if key(&account, &target) != work.target {
+            return Err(HostError::state(OTHER_KEY));
+        }
+        let Some(check) = self.rooms.remote_checks.begin(&id) else {
+            return Ok(json!({}));
+        };
+        let service = self.account_push.service.clone();
+        let inbox = self.inbox.downgrade();
+        tokio::spawn(async move {
+            let told = follow(&service, &store, &account, &target, &id, work.version).await;
+            remote_work_followed(&store, &id, work.version, &told).await;
+            drop(check);
+            if let Some(inbox) = inbox.upgrade() {
+                let _ = inbox.send(ServerCommand::RemoteWorkChanged);
+            }
+        });
+        self.notice_room(None);
+        Ok(json!({}))
+    }
+
     /// The other computer stops only what stands as this one last saw it.
     pub(super) async fn stop_remote_work(&mut self, id: &str) -> HostResult<()> {
         let store = self.runtime_store.clone();
@@ -498,7 +597,7 @@ impl ServerActor {
         }
         let (account, target, _) = self.remote_target(&work.runtime_id).await?;
         if key(&account, &target) != work.target {
-            return Err(HostError::state(NOT_PAIRED));
+            return Err(HostError::state(OTHER_KEY));
         }
         if !store.begin_remote_room_stop(id).await.map_err(stored)? {
             return Ok(());

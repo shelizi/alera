@@ -266,7 +266,9 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "botWork" => (&["botId"], false, false),
         "setBotWorkPaused" => (&["botId", "paused"], false, false),
         "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
-        "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
+        "stopAssignment" | "askLeadToCheck" | "checkRemoteWork" => {
+            (&["assignmentId"], false, false)
+        }
         "setSessionInstructions" => (
             &["managementSessionId", "botId", "name", "purpose"],
             true,

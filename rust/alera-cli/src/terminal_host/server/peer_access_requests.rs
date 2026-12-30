@@ -123,6 +123,7 @@ pub(super) fn peer_failure(error: &PeerError) -> HostError {
             "stop_refused" => "This work cannot be stopped any more.",
             "not_approved" => "The other computer does not accept work from this one any more.",
             "not_found" => "The other computer does not know this work.",
+            "source_changed" => "This work began before this computer got a new key, so it cannot be followed or stopped from here. Open Alera on the other computer to see it.",
             "unavailable" => "The other computer could not answer. Try again in a moment.",
             "invalid_request" | "unknown_request" => "The other computer needs a newer Alera.",
             _ => "The other computer refused the request.",

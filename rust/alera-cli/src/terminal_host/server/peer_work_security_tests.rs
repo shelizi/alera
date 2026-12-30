@@ -371,6 +371,19 @@ async fn peer_dispatch_rekey_is_command_conflict_and_old_key_stops_nothing() {
             .await,
         Err("command_conflict")
     );
+    // It is there, so nobody may read this as a message that never came.
+    for (kind, request) in [
+        ("peer.events", json!({"commandId":id,"after":0})),
+        ("peer.stop", json!({"commandId":id,"version":1})),
+    ] {
+        assert_eq!(
+            actor
+                .authorized_peer_work(peer("key-b"), kind, request)
+                .await,
+            Err("source_changed"),
+            "{kind}"
+        );
+    }
     assert_eq!(actor.sessions.len(), 1);
     assert_eq!(
         actor
