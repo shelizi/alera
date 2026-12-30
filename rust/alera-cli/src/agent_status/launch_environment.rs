@@ -202,9 +202,9 @@ fn apply_native_default_claude_history_route(
     let Some(pinned) = environment.remove("ALERA_ACCOUNT_CLAUDE_NATIVE_DEFAULT") else {
         return Ok(());
     };
-    let requested = std::fs::canonicalize(pinned)
+    let requested = dunce::canonicalize(pinned)
         .map_err(|_| anyhow::anyhow!("Native Claude source directory is missing"))?;
-    let expected = std::fs::canonicalize(native_claude_home)
+    let expected = dunce::canonicalize(native_claude_home)
         .map_err(|_| anyhow::anyhow!("Default Claude home is missing"))?;
     if !same_path(&requested, &expected) {
         anyhow::bail!("Native Claude history source is not the default account directory");
@@ -336,8 +336,7 @@ mod tests {
         let mut environment = BTreeMap::from([
             (
                 "ALERA_ACCOUNT_CLAUDE_NATIVE_DEFAULT".into(),
-                native
-                    .canonicalize()
+                dunce::canonicalize(&native)
                     .unwrap()
                     .to_string_lossy()
                     .into_owned(),

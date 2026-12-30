@@ -49,7 +49,23 @@ class _Hosts {
           request['text'] as String,
           id: id,
           project: _website,
-          more: {'author': 'user', 'authorName': 'You', 'delivery': 'sending'},
+          more: {
+            'author': 'user',
+            'authorName': 'You',
+            'delivery': 'sending',
+            if (request['attachments'] != null)
+              'attachments': [
+                for (final item in request['attachments'] as List<Object?>)
+                  if (item is Map)
+                    {
+                      'name': (item['path'] as String? ?? 'file')
+                          .split(RegExp(r'[\\/]'))
+                          .last,
+                      'path': item['path'],
+                      'image': false,
+                    },
+              ],
+          },
         );
       }
       if (loseAnswer) {
@@ -422,7 +438,9 @@ void main() {
     await tester.tap(find.byKey(const Key('management-room-attach')));
     await settle(tester);
     expect(
-      find.text('Files cannot be sent to another computer yet.'),
+      find.text(
+        'The other computer does not support receiving files yet. Update Alera there.',
+      ),
       findsOneWidget,
     );
     await tester.tap(_send, warnIfMissed: false);
@@ -435,6 +453,100 @@ void main() {
     await tester.tap(_send);
     await settle(tester);
     expect(hosts.sent, hasLength(1));
+    await close(tester);
+  });
+
+  testWidgets('files send when the other computer supports them', (
+    tester,
+  ) async {
+    final hosts = _Hosts();
+    hosts.studio = {
+      ...hosts.studio,
+      'supportsAttachments': true,
+      'profiles': [
+        {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+      ],
+    };
+    await hosts.show(
+      tester,
+      pickFiles: () async => [ManagementAttachment.file(r'C:\work\plan.md')],
+    );
+    await tester.enterText(input, 'Fix the header #website');
+    await settle(tester);
+    await _enterKey(tester);
+    await tester.tap(find.byKey(const Key('management-room-attach')));
+    await settle(tester);
+    expect(_problem, findsNothing);
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent, hasLength(1));
+    expect(hosts.sent.single['attachments'], [
+      {'path': r'C:\work\plan.md'},
+    ]);
+    await close(tester);
+  });
+
+  testWidgets('file transfer progress and waiting states render clearly', (
+    tester,
+  ) async {
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('preparing', {
+          'files': [
+            {
+              'fileId': 'f1',
+              'name': 'done.png',
+              'size': 100,
+              'sentBytes': 100,
+              'state': 'sent',
+            },
+            {
+              'fileId': 'f2',
+              'name': 'patch.diff',
+              'size': 200,
+              'sentBytes': 100,
+              'state': 'sending',
+            },
+          ],
+        }),
+      ]
+      ..rooms.say(
+        'Check this',
+        project: _website,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'assignmentId': 'job',
+          'delivery': 'sending',
+          'attachments': [
+            {'id': 'f1', 'name': 'old.png', 'image': false, 'deleted': true},
+          ],
+          'peerFiles': {
+            'state': 'waitingFiles',
+            'files': [
+              {
+                'fileId': 'f1',
+                'name': 'done.png',
+                'size': 100,
+                'receivedBytes': 100,
+                'state': 'ready',
+              },
+              {
+                'fileId': 'f2',
+                'name': 'patch.diff',
+                'size': 200,
+                'receivedBytes': 100,
+                'state': 'receiving',
+              },
+            ],
+          },
+        },
+      );
+    await hosts.show(tester);
+    expect(find.textContaining('Sending attachment 2/2 (50%)'), findsOneWidget);
+    expect(find.text('Waiting for attachments (1/2)'), findsOneWidget);
+    expect(find.text('old.png (File removed)'), findsOneWidget);
     await close(tester);
   });
 
@@ -650,6 +762,27 @@ void main() {
         if (message.text == 'Fix the header') message.id,
     ], hosts.begun);
     expect(find.text('Retry'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('only the computer that sent work sends it again', (
+    tester,
+  ) async {
+    final hosts = _Hosts(other: false);
+    for (final (text, from) in [('Mine', null), ('Theirs', 'Laptop')]) {
+      hosts.rooms.say(
+        text,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'failed',
+          'from': ?from,
+        },
+      );
+    }
+    await hosts.show(tester);
+    expect(find.text('Theirs'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
     await close(tester);
   });
 }

@@ -25,6 +25,7 @@ use super::{
 pub const RUNTIME_DATABASE_FILE_NAME: &str = "runtime.sqlite";
 pub const LOCAL_HOST_ID: &str = "local";
 const RUNTIME_STORE_MAX_CONNECTIONS: u32 = 4;
+const WORKSPACE_METADATA_BATCH_SIZE: usize = 400;
 // The Host actor and terminal-exit/reconciliation callbacks can briefly
 // contend for SQLite's single WAL writer. Await the write lock rather than
 // failing a user-visible orchestration request during a short burst.
@@ -35,6 +36,15 @@ const MAX_WORKSPACE_SCRATCH_BYTES: usize = 256 * 1024;
 pub struct RuntimeStore {
     pool: SqlitePool,
     pub(super) git_favorites_read_cache: super::git_favorites_store::FavoriteReadCache,
+}
+
+#[derive(Default)]
+struct WorkspaceListMetadata {
+    tag_ids: BTreeMap<String, Vec<String>>,
+    tag_names: BTreeMap<String, Vec<String>>,
+    parent_workspace_ids: BTreeMap<String, Option<String>>,
+    section_ids: BTreeMap<String, Option<String>>,
+    child_counts: BTreeMap<String, i64>,
 }
 
 /// Minimal registry observation for single-workspace, read-only Git routes.
@@ -234,6 +244,7 @@ impl RuntimeStore {
         super::room_store::migrate_rooms(&self.pool).await?;
         self.migrate_peer_access().await?;
         self.migrate_peer_work().await?;
+        self.migrate_peer_files().await?;
         self.migrate_remote_room_work().await?;
         for statement in super::bot_requirement_store::BOT_REQUIREMENT_SCHEMA
             .iter()
@@ -2594,32 +2605,92 @@ impl RuntimeStore {
     }
 
     async fn workspace_rows(&self, rows: Vec<sqlx::sqlite::SqliteRow>) -> Result<Vec<Workspace>> {
-        let mut workspaces = Vec::with_capacity(rows.len());
-        for row in rows {
-            workspaces.push(self.workspace_from_row(row).await?);
+        if rows.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(workspaces)
+
+        let workspace_ids = rows
+            .iter()
+            .map(|row| row.try_get::<String, _>("id"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut metadata = WorkspaceListMetadata::default();
+        for batch in workspace_ids.chunks(WORKSPACE_METADATA_BATCH_SIZE) {
+            let placeholders = vec!["?"; batch.len()].join(", ");
+            let sql = format!(
+                "SELECT workspaceId, tagId FROM workspaceTagAssignments \
+                 WHERE workspaceId IN ({placeholders}) ORDER BY workspaceId ASC, tagId ASC"
+            );
+            let mut query = sqlx::query(&sql);
+            for id in batch {
+                query = query.bind(id.as_str());
+            }
+            for row in query.fetch_all(&self.pool).await? {
+                metadata
+                    .tag_ids
+                    .entry(row.try_get("workspaceId")?)
+                    .or_default()
+                    .push(row.try_get("tagId")?);
+            }
+
+            let sql = format!(
+                "SELECT assignments.workspaceId AS workspaceId, tags.name AS tagName \
+                 FROM workspaceTagAssignments assignments \
+                 JOIN workspaceTags tags ON tags.id = assignments.tagId \
+                 WHERE assignments.workspaceId IN ({placeholders}) \
+                 ORDER BY assignments.workspaceId ASC, tags.name COLLATE NOCASE ASC"
+            );
+            let mut query = sqlx::query(&sql);
+            for id in batch {
+                query = query.bind(id.as_str());
+            }
+            for row in query.fetch_all(&self.pool).await? {
+                metadata
+                    .tag_names
+                    .entry(row.try_get("workspaceId")?)
+                    .or_default()
+                    .push(row.try_get("tagName")?);
+            }
+
+            let sql = format!(
+                "SELECT workspaces.id AS workspaceId, \
+                        parents.parentWorkspaceId AS parentWorkspaceId, \
+                        sections.sectionId AS sectionId, \
+                        (SELECT COUNT(*) FROM workspaceRelations children \
+                         WHERE children.parentWorkspaceId = workspaces.id) AS childCount \
+                 FROM workspaces \
+                 LEFT JOIN workspaceRelations parents \
+                   ON parents.childWorkspaceId = workspaces.id \
+                 LEFT JOIN workspaceSectionAssignments sections \
+                   ON sections.workspaceId = workspaces.id \
+                 WHERE workspaces.id IN ({placeholders})"
+            );
+            let mut query = sqlx::query(&sql);
+            for id in batch {
+                query = query.bind(id.as_str());
+            }
+            for row in query.fetch_all(&self.pool).await? {
+                let id: String = row.try_get("workspaceId")?;
+                metadata.parent_workspace_ids.insert(
+                    id.clone(),
+                    row.try_get::<Option<String>, _>("parentWorkspaceId")?,
+                );
+                metadata
+                    .section_ids
+                    .insert(id.clone(), row.try_get::<Option<String>, _>("sectionId")?);
+                metadata.child_counts.insert(id, row.try_get("childCount")?);
+            }
+        }
+
+        rows.into_iter()
+            .map(|row| Self::workspace_from_row(row, &metadata))
+            .collect()
     }
 
-    async fn workspace_from_row(&self, row: sqlx::sqlite::SqliteRow) -> Result<Workspace> {
+    fn workspace_from_row(
+        row: sqlx::sqlite::SqliteRow,
+        metadata: &WorkspaceListMetadata,
+    ) -> Result<Workspace> {
         let id: String = row.try_get("id")?;
-        let tag_ids = self.tag_ids_for_workspace(&id).await?;
-        let tag_names = self.tag_names_for_workspace(&id).await?;
-        let parent_workspace_id = sqlx::query(
-            "SELECT parentWorkspaceId FROM workspaceRelations WHERE childWorkspaceId = ?",
-        )
-        .bind(&id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(|row| row.try_get("parentWorkspaceId"))
-        .transpose()?;
-        let child_count: i64 = sqlx::query(
-            "SELECT COUNT(*) AS childCount FROM workspaceRelations WHERE parentWorkspaceId = ?",
-        )
-        .bind(&id)
-        .fetch_one(&self.pool)
-        .await?
-        .try_get("childCount")?;
         Ok(Workspace {
             id: id.clone(),
             instance_id: row.try_get("instanceId")?,
@@ -2635,45 +2706,15 @@ impl RuntimeStore {
             source_branch: empty_to_none(row.try_get("sourceBranch")?),
             reuses_existing_branch: row.try_get::<i64, _>("reusesExistingBranch")? == 1,
             is_pinned: row.try_get::<i64, _>("isPinned")? == 1,
-            tag_ids,
-            tag_names,
-            parent_workspace_id,
-            section_id: self.workspace_section_id(&id).await?,
-            child_count,
+            tag_ids: metadata.tag_ids.get(&id).cloned().unwrap_or_default(),
+            tag_names: metadata.tag_names.get(&id).cloned().unwrap_or_default(),
+            parent_workspace_id: metadata.parent_workspace_ids.get(&id).cloned().flatten(),
+            section_id: metadata.section_ids.get(&id).cloned().flatten(),
+            child_count: metadata.child_counts.get(&id).copied().unwrap_or_default(),
             archived_at: row
                 .try_get::<Option<String>, _>("archivedAt")?
                 .map(|value| parse_timestamp(&value)),
         })
-    }
-
-    async fn tag_ids_for_workspace(&self, workspace_id: &str) -> Result<Vec<String>> {
-        let rows = sqlx::query(
-            "SELECT tagId FROM workspaceTagAssignments WHERE workspaceId = ? ORDER BY tagId ASC",
-        )
-        .bind(workspace_id)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| row.try_get("tagId"))
-            .collect::<Result<Vec<String>, _>>()
-            .map_err(Into::into)
-    }
-
-    async fn tag_names_for_workspace(&self, workspace_id: &str) -> Result<Vec<String>> {
-        let rows = sqlx::query(
-            "SELECT tags.name AS tagName \
-             FROM workspaceTagAssignments assignments \
-             JOIN workspaceTags tags ON tags.id = assignments.tagId \
-             WHERE assignments.workspaceId = ? \
-             ORDER BY tags.name COLLATE NOCASE ASC",
-        )
-        .bind(workspace_id)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| row.try_get("tagName"))
-            .collect::<Result<Vec<String>, _>>()
-            .map_err(Into::into)
     }
 
     async fn descendant_ids(&self, workspace_id: &str) -> Result<BTreeSet<String>> {
@@ -3477,6 +3518,66 @@ mod tests {
 
         assert_eq!(workspaces[0].tag_ids, vec!["tag-mobile", "tag-review"]);
         assert_eq!(workspaces[0].tag_names, vec!["Mobile", "Review"]);
+    }
+
+    #[tokio::test]
+    async fn workspace_list_batches_metadata_without_changing_values_or_order() {
+        let (_dir, store) = store().await;
+        store.upsert_project(project("p")).await.unwrap();
+        let now = Utc::now();
+        for (id, offset) in [("parent", 0), ("child-a", 1), ("child-b", 2)] {
+            let mut value = workspace(id, "p");
+            value.created_at = now + chrono::Duration::seconds(offset);
+            value.updated_at = value.created_at;
+            store.upsert_workspace(value).await.unwrap();
+        }
+
+        for (id, name) in [("a-tag", "Alpha"), ("z-tag", "Zeta")] {
+            store
+                .upsert_tag(WorkspaceTag {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    color: None,
+                    created_at: now,
+                    updated_at: now,
+                })
+                .await
+                .unwrap();
+        }
+        store.assign_tag("parent", "z-tag").await.unwrap();
+        store.assign_tag("parent", "a-tag").await.unwrap();
+        store.assign_tag("child-a", "z-tag").await.unwrap();
+        store.link_workspaces("parent", "child-a").await.unwrap();
+        store.link_workspaces("parent", "child-b").await.unwrap();
+        let section = store
+            .create_workspace_section("Focused", "parent")
+            .await
+            .unwrap();
+
+        let workspaces = store.list_workspaces("p").await.unwrap();
+
+        assert_eq!(
+            workspaces
+                .iter()
+                .map(|workspace| workspace.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["parent", "child-a", "child-b"]
+        );
+        assert_eq!(workspaces[0].tag_ids, vec!["a-tag", "z-tag"]);
+        assert_eq!(workspaces[0].tag_names, vec!["Alpha", "Zeta"]);
+        assert_eq!(
+            workspaces[0].section_id.as_deref(),
+            Some(section.id.as_str())
+        );
+        assert_eq!(workspaces[0].child_count, 2);
+        assert_eq!(workspaces[1].parent_workspace_id.as_deref(), Some("parent"));
+        assert_eq!(workspaces[1].tag_ids, vec!["z-tag"]);
+        assert_eq!(workspaces[1].tag_names, vec!["Zeta"]);
+        assert_eq!(workspaces[1].child_count, 0);
+        assert_eq!(workspaces[2].parent_workspace_id.as_deref(), Some("parent"));
+        assert!(workspaces[2].tag_ids.is_empty());
+        assert!(workspaces[2].section_id.is_none());
+        assert_eq!(workspaces[2].child_count, 0);
     }
 
     #[tokio::test]

@@ -679,7 +679,9 @@ mod tests {
         store
             .store_notice(&token, &notice)
             .expect("DPAPI token mapping");
-        let child = std::process::Command::new(std::env::current_exe().expect("test exe"))
+        let child = alera_core::child_process::windowless_command(
+            std::env::current_exe().expect("test exe"),
+        )
             .args([
                 "--exact",
                 "native_toast_activation::tests::h03_com_activation_child_client",

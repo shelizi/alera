@@ -15,7 +15,10 @@ fn command() -> String {
 
 /// No test here reaches a server: what would leave is stored, not sent.
 async fn actor(paired: bool) -> (tempfile::TempDir, ServerActor) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("remote-work-")
+        .tempdir()
+        .unwrap();
     let (client, _output) = ClientHandle::test_channels();
     let clients = HashMap::from([(1, local_client(client))]);
     let mut actor = test_actor(&dir, clients, HashMap::new()).await;
@@ -171,12 +174,18 @@ async fn the_list_shows_what_was_known_without_asking() {
 
 #[tokio::test]
 async fn what_cannot_be_sent_is_refused_before_it_is_stored() {
-    let (_dir, mut actor) = actor(true).await;
+    let (dir, mut actor) = actor(true).await;
     let id = command();
+    let sample = dir.path().join("notes.txt");
+    std::fs::write(&sample, "hello peer").unwrap();
     let good = json!({"messageId":id,"runtimeId":"1a2b-studio","projectId":"p1",
         "workspaceId":"w1","profileId":"codex","text":"Fix the page"});
     for (field, value, problem) in [
-        ("attachments", json!([{"path":"a"}]), "Files cannot be sent"),
+        (
+            "attachments",
+            json!([{"path": sample}]),
+            "does not support receiving files",
+        ),
         (
             "runtimeId",
             json!("other"),
@@ -198,6 +207,85 @@ async fn what_cannot_be_sent_is_refused_before_it_is_stored() {
     actor.account_push.private_cloud_enabled = false;
     let refused = call(&mut actor, "startRemoteRoomWorker", good).await;
     assert!(refused.unwrap_err().contains("Sign in to Alera"));
+}
+
+#[tokio::test]
+async fn remote_attachments_check_capability_secrets_and_persist_metadata() {
+    let (dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let hosts_before = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
+    assert_eq!(hosts_before["hosts"][1]["supportsAttachments"], false);
+
+    store
+        .save_peer_target_features(
+            "account",
+            "1a2b-studio",
+            "key",
+            &[crate::terminal_host::peer_access::PEER_FILES_FEATURE.into()],
+        )
+        .await
+        .unwrap();
+    let hosts_after = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
+    assert_eq!(hosts_after["hosts"][1]["supportsAttachments"], true);
+
+    let secret = dir.path().join(".env");
+    std::fs::write(&secret, "SECRET=1").unwrap();
+    let secret_id = command();
+    let refused = call(
+        &mut actor,
+        "startRemoteRoomWorker",
+        json!({
+            "messageId": secret_id,
+            "runtimeId": "1a2b-studio",
+            "projectId": "p1",
+            "workspaceId": "w1",
+            "profileId": "codex",
+            "text": "Check this",
+            "attachments": [{"path": secret}],
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.contains("secret file"), "{refused}");
+    assert!(store.room_message(&secret_id).await.unwrap().is_none());
+
+    let ok_file = dir.path().join("notes.txt");
+    std::fs::write(&ok_file, "hello peer").unwrap();
+    let ok_id = command();
+    let request = json!({
+        "messageId": ok_id,
+        "runtimeId": "1a2b-studio",
+        "projectId": "p1",
+        "workspaceId": "w1",
+        "profileId": "codex",
+        "text": "Check this",
+        "attachments": [{"path": ok_file}],
+    });
+    let started = call(&mut actor, "startRemoteRoomWorker", request.clone())
+        .await
+        .unwrap();
+    // An app that got no answer asks again.
+    let again = call(&mut actor, "startRemoteRoomWorker", request)
+        .await
+        .unwrap();
+    assert_eq!(again["message"]["id"], started["message"]["id"]);
+    assert_eq!(started["message"]["delivery"], "sending");
+    let outgoing = store.remote_outgoing_files(&ok_id).await.unwrap();
+    assert_eq!(outgoing.len(), 1);
+    assert_eq!(outgoing[0].name, "notes.txt");
+    assert_eq!(outgoing[0].expected_size, 10);
+    let saved_att = store.room_attachments(&[ok_id.as_str()]).await.unwrap();
+    assert_eq!(saved_att[&ok_id].len(), 1);
+
+    let page = call(&mut actor, "roomMessages", json!({"projectId": PROJECT}))
+        .await
+        .unwrap();
+    let files = page["assignments"][0]["remote"]["files"]
+        .as_array()
+        .unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["name"], "notes.txt");
+    assert!(files[0].get("localPath").is_none());
 }
 
 #[tokio::test]

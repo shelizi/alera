@@ -69,8 +69,8 @@ class ManagementRemoteDraft {
       : host.problem ??
             (_project(host) == null
                 ? 'The other computer does not offer this project any more.'
-                : files
-                ? 'Files cannot be sent to another computer yet.'
+                : files && !host.supportsAttachments
+                ? 'The other computer does not support receiving files yet. Update Alera there.'
                 : null);
 
   /// Null until everything is chosen that is still offered.

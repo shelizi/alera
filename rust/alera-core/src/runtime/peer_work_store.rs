@@ -101,11 +101,15 @@ impl RuntimeStore {
         key: &str,
         command: &str,
     ) -> Result<bool> {
-        let rows: Vec<String> =
-            sqlx::query_scalar("SELECT source FROM peerCommands WHERE command=?")
-                .bind(command)
-                .fetch_all(self.pool())
-                .await?;
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT source FROM peerCommands WHERE command=?
+             UNION ALL
+             SELECT source FROM peerPendingDispatches WHERE command=?",
+        )
+        .bind(command)
+        .bind(command)
+        .fetch_all(self.pool())
+        .await?;
         Ok(rows.into_iter().any(|source| {
             serde_json::from_str::<(String, String, String)>(&source).is_ok_and(
                 |(saved_account, saved_runtime, saved_key)| {
@@ -157,10 +161,11 @@ impl RuntimeStore {
         )
     }
 
-    /// The open work of a computer and its starts of today. Its key does not
-    /// matter, so a new approval begins no new count.
+    /// The open work of a computer, with what waits for its files, and its
+    /// starts of today. Its key does not matter, so a new approval begins no
+    /// new count.
     pub async fn peer_counts(&self, account: &str, runtime: &str) -> Result<(i64, i64)> {
-        Ok(sqlx::query_as("SELECT (SELECT count(*) FROM peerCommands c JOIN botAssignments a ON a.id=c.assignment WHERE json_extract(c.source,'$[0]')=?1 AND json_extract(c.source,'$[1]')=?2 AND a.state IN ('preparing','running','needsInput','uncertain')),coalesce((SELECT starts FROM peerDailyStarts WHERE account=?1 AND runtime=?2 AND day=date('now')),0)")
+        Ok(sqlx::query_as("SELECT (SELECT count(*) FROM peerCommands c JOIN botAssignments a ON a.id=c.assignment WHERE json_extract(c.source,'$[0]')=?1 AND json_extract(c.source,'$[1]')=?2 AND a.state IN ('preparing','running','needsInput','uncertain'))+(SELECT count(*) FROM peerPendingDispatches p WHERE json_extract(p.source,'$[0]')=?1 AND json_extract(p.source,'$[1]')=?2 AND p.state IN ('waiting','starting')),coalesce((SELECT starts FROM peerDailyStarts WHERE account=?1 AND runtime=?2 AND day=date('now')),0)")
             .bind(account)
             .bind(runtime)
             .fetch_one(self.pool()).await?)
@@ -363,10 +368,12 @@ impl RuntimeStore {
         Ok(())
     }
     /// Without what is being sent right now. The other computer may not have it
-    /// yet, and its answer would read as if it never came. With the last event
-    /// and the attempt an answer is about.
+    /// yet, and its answer would read as if it never came. A message with files
+    /// stays in that state until all arrived, so whoever asks has to leave out
+    /// those whose files are on their way right now. With the last event and
+    /// the attempt an answer is about.
     pub async fn remote_pending(&self, target: &str) -> Result<Vec<(String, i64, i64)>> {
-        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0),attempt FROM remoteAssignments a WHERE target=? AND pending=1 AND outOfReach=0 AND NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending')")
+        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0),attempt FROM remoteAssignments a WHERE target=? AND pending=1 AND outOfReach=0 AND (EXISTS(SELECT 1 FROM remoteOutgoingFiles f WHERE f.command=a.command) OR NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending'))")
             .bind(target)
             .fetch_all(self.pool()).await?)
     }

@@ -1,5 +1,6 @@
 use super::{
     peer_access_requests::{peer_failure, stored},
+    remote_files::ask_turn,
     remote_room_work::remote_work_followed,
     ServerActor, ServerCommand,
 };
@@ -22,7 +23,7 @@ const MAX_PAGES: usize = 64;
 
 /// The events after `after` and the last one the other computer has. Nothing
 /// it sends is stored before this check.
-fn checked_page(page: &Value, after: i64) -> Option<(&Vec<Value>, i64)> {
+pub(super) fn checked_page(page: &Value, after: i64) -> Option<(&Vec<Value>, i64)> {
     let events = page["events"].as_array()?;
     let version = page["version"].as_i64()?;
     let end = after.checked_add(events.len() as i64)?;
@@ -78,6 +79,16 @@ pub(super) fn key(account: &str, t: &PeerTarget) -> String {
     json!([account, t.runtime_id, t.public_key]).to_string()
 }
 
+/// Whether this refusal proves that the other computer has no such work.
+pub(super) fn never_came(kind: &str, code: &str) -> bool {
+    match code {
+        "not_found" => true,
+        // After a conflict the work exists there, so it did arrive.
+        "unavailable" | "start_refused" | "command_conflict" | "source_changed" => false,
+        _ => kind == "peer.dispatch",
+    }
+}
+
 /// `attempt` is the one a question is about. Sending counts a new one.
 async fn exchange(
     service: &AleraAccountService,
@@ -127,13 +138,7 @@ async fn exchange(
     let mut pages = 0;
     loop {
         if let Err(PeerError::Told(code)) = &response {
-            let missing = match code.as_str() {
-                "not_found" => true,
-                // After a conflict the work exists there, so it did arrive.
-                "unavailable" | "start_refused" | "command_conflict" | "source_changed" => false,
-                _ => kind == "peer.dispatch",
-            };
-            if let Some(attempt) = attempt.filter(|_| missing) {
+            if let Some(attempt) = attempt.filter(|_| never_came(kind, code)) {
                 let gone = store.remote_never_arrived(&target, &id, attempt).await;
                 gone.map_err(stored)?;
             }
@@ -143,6 +148,11 @@ async fn exchange(
             }
         }
         let page = response.map_err(|e| peer_failure(&e))?;
+        // It waits for files and has nothing to report yet.
+        if page["awaitingFiles"] == true {
+            peer.close().await;
+            return Ok(page);
+        }
         let (events, version) =
             checked_page(&page, after).ok_or_else(|| peer_failure(&PeerError::InvalidAnswer))?;
         store
@@ -233,10 +243,15 @@ pub(super) async fn to_target(
         );
     }
     let wire = if kind == "peerHosts.dispatch" {
-        if body.get("attachments").is_some() {
+        let has_attachments = body
+            .get("attachments")
+            .is_some_and(|items| items.as_array().is_some_and(|list| !list.is_empty()));
+        // A list alone has nothing behind it, and the other computer would wait
+        // a day for files that never come.
+        if has_attachments {
             let error = HostError::conflict(
                 "attachments_not_supported",
-                "Attachments cannot be sent to another computer yet.",
+                "Files can only be sent with a message in the group chat.",
                 Value::Null,
             );
             audit_originating(
@@ -284,12 +299,20 @@ pub(super) async fn to_target(
                 return Err(invalid());
             }
         };
+        let has_outgoing_files = version == 0
+            && !store
+                .remote_outgoing_files(&id)
+                .await
+                .map_err(stored)?
+                .is_empty();
         if !store
             .remote_work(&target)
             .await
             .map_err(stored)?
             .iter()
-            .any(|(known, _, v, _)| known == &id && *v == version && version > 0)
+            .any(|(known, _, v, _)| {
+                known == &id && (*v == version && version > 0 || has_outgoing_files && *v == 0)
+            })
         {
             audit_originating(
                 store,
@@ -320,25 +343,61 @@ impl ServerActor {
         let service = self.account_push.service.clone();
         let enabled = self.account_push.private_cloud_enabled;
         let store = self.runtime_store.clone();
+        let runtime_dir = self.runtime_dir.clone();
         let inbox = self.inbox.downgrade();
         tokio::spawn(async move {
             if enabled {
                 if let Ok(Some(account)) = service.local_account().await {
                     let account = &account.account_id;
                     for t in store.peer_targets(account).await.unwrap_or_default() {
-                        for (id, after, attempt) in store
-                            .remote_pending(&key(account, &t))
-                            .await
-                            .unwrap_or_default()
-                        {
+                        let target_key = key(account, &t);
+                        let pending = store.remote_pending(&target_key).await;
+                        for (id, after, attempt) in pending.unwrap_or_default() {
+                            let Some(turn) = ask_turn(&target_key).await else {
+                                break;
+                            };
                             let result =
                                 follow(&service, &store, account, &t, &id, after, attempt).await;
+                            drop(turn);
                             if remote_work_followed(&store, &id, after, Some(attempt), &result)
                                 .await
                             {
                                 if let Some(inbox) = inbox.upgrade() {
                                     let _ = inbox.send(ServerCommand::RemoteWorkChanged);
                                 }
+                            }
+                            // Files that were cut off go on once it is known
+                            // that the other computer still waits for them.
+                            if !matches!(&result, Ok(page) if page["awaitingFiles"] == true) {
+                                continue;
+                            }
+                            let files = store.remote_outgoing_files(&id).await.unwrap_or_default();
+                            let unfinished = |state: &str| matches!(state, "pending" | "sending");
+                            if !files.iter().any(|file| unfinished(&file.state)) {
+                                continue;
+                            }
+                            let known = store.remote_work(&target_key).await.unwrap_or_default();
+                            let body = known.into_iter().find(|(known, ..)| known == &id);
+                            if let Some((_, body, ..)) = body {
+                                // Work on other computers is not kept waiting.
+                                let (service, store) = (service.clone(), store.clone());
+                                let (runtime_dir, inbox) = (runtime_dir.clone(), inbox.clone());
+                                let (account, t) = (account.clone(), t.clone());
+                                tokio::spawn(async move {
+                                    super::remote_files::stream_remote_files(
+                                        &service,
+                                        &store,
+                                        runtime_dir,
+                                        &account,
+                                        &t,
+                                        &id,
+                                        &body,
+                                        true,
+                                        &inbox,
+                                    )
+                                    .await;
+                                });
+                                break;
                             }
                         }
                     }
@@ -394,6 +453,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_list_of_files_without_the_files_is_not_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        store
+            .confirm_peer_target("account", "remote-1", "Build Box", "key-1")
+            .await
+            .unwrap();
+        let feature = crate::terminal_host::peer_access::PEER_FILES_FEATURE.to_owned();
+        store
+            .save_peer_target_features("account", "remote-1", "key-1", &[feature])
+            .await
+            .unwrap();
+        let service = AleraAccountService::new(dir.path().to_path_buf(), store.clone())
+            .await
+            .unwrap();
+        let body = json!({"runtimeId":"remote-1","commandId":uuid::Uuid::new_v4().to_string(),
+            "projectId":"p","workspaceId":"w","profileId":"a","text":"task",
+            "attachments":[{"fileId":uuid::Uuid::new_v4().to_string(),"name":"shot.png",
+                "size":5,"sha256":"a".repeat(64)}]});
+        let refused = local(&service, &store, "account", "peerHosts.dispatch", body).await;
+        assert_eq!(
+            refused.unwrap_err().error_code(),
+            Some("attachments_not_supported")
+        );
+        let target = key("account", &store.peer_targets("account").await.unwrap()[0]);
+        assert!(store.remote_work(&target).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn originating_peer_actions_write_metadata_only_audit_with_90_day_retention() {
         let dir = tempfile::tempdir().unwrap();
         let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
@@ -431,7 +519,12 @@ mod tests {
                 "workspaceId": "w1",
                 "profileId": "worker",
                 "text": secret_text,
-                "attachments": []
+                "attachments": [{
+                    "fileId": uuid::Uuid::new_v4().to_string(),
+                    "name": "notes.txt",
+                    "size": 10,
+                    "sha256": "a".repeat(64)
+                }]
             }),
         )
         .await;

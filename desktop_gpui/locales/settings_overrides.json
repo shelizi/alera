@@ -75,7 +75,7 @@
     "ja": "既定値に戻す"
   },
   "Host Agent Profiles": {
-    "zh-TW": "Host Agent 設定檔",
+    "zh-TW": "Host Agent Profile",
     "zh-CN": "Host Agent 配置文件",
     "ja": "Host Agent プロファイル"
   },
@@ -95,7 +95,7 @@
     "ja": "Claude"
   },
   "Claude Profiles": {
-    "zh-TW": "Claude 設定檔",
+    "zh-TW": "Claude Profile",
     "zh-CN": "Claude 配置文件",
     "ja": "Claude プロファイル"
   },
@@ -120,7 +120,7 @@
     "ja": "外部エディターを確認"
   },
   "Find command bindings.": {
-    "zh-TW": "尋找命令的快捷鍵綁定。",
+    "zh-TW": "尋找指令的快捷鍵綁定。",
     "zh-CN": "查找命令的快捷键绑定。",
     "ja": "コマンドのキー割り当てを検索します。"
   },

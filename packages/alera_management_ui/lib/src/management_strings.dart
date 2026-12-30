@@ -54,7 +54,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Changing model settings…': ['正在切換模型設定…', '正在切换模型设置…', 'モデル設定を変更中…'],
   'Agent did not confirm the configuration change.': [
-    '代理未確認設定變更。',
+    'Agent 未確認設定變更。',
     '代理未确认设置变更。',
     'エージェントが設定変更を確認しませんでした。',
   ],
@@ -74,7 +74,7 @@ const managementStrings = <String, List<String>>{
     '完了したツール呼び出し {count} 件',
   ],
   'Leave blank for Agent-generated title.': [
-    '留空由代理自動命名。',
+    '留空由 Agent 自動命名。',
     '留空由代理自动命名。',
     '空欄にするとエージェントがタイトルを付けます。',
   ],
@@ -85,7 +85,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Management Agent': ['管理代理', '管理代理', '管理エージェント'],
   'You': ['你', '你', 'あなた'],
-  'Agent': ['代理', '代理', 'エージェント'],
+  'Agent': ['Agent', '代理', 'エージェント'],
   'Tool': ['工具', '工具', 'ツール'],
   'Status': ['狀態', '状态', '状態'],
   'assistant': ['代理', '代理', 'エージェント'],
@@ -117,7 +117,7 @@ const managementStrings = <String, List<String>>{
   'cleanup unconfirmed': ['未確認清理完成', '未确认清理完成', '後処理未確認'],
   'Reported status history': ['回報狀態歷程', '报告状态历史', '報告された状態履歴'],
   'No status reported by the Agent.': [
-    '代理尚未回報狀態。',
+    'Agent 尚未回報狀態。',
     '代理尚未报告状态。',
     'エージェントから状態が報告されていません。',
   ],
@@ -215,11 +215,11 @@ const managementStrings = <String, List<String>>{
   'No sessions yet': ['尚無對話', '暂无会话', 'セッションがありません'],
   'No matching sessions': ['沒有符合的對話', '没有匹配的会话', '一致するセッションがありません'],
   'Choose session': ['選擇對話', '选择会话', 'セッションを選択'],
-  'Choose Agent': ['選擇代理', '选择代理', 'エージェントを選択'],
+  'Choose Agent': ['選擇 Agent', '选择代理', 'エージェントを選択'],
   'Back to conversation': ['返回對話', '返回会话', '会話に戻る'],
   'New session': ['新對話', '新会话', '新規セッション'],
   'New session (default Agent)': [
-    '新對話（預設代理）',
+    '新對話（預設 Agent）',
     '新会话（默认代理）',
     '新規セッション（既定のエージェント）',
   ],
@@ -243,7 +243,7 @@ const managementStrings = <String, List<String>>{
     '管理セッションを読み込み中…',
   ],
   'Ask about projects, Agents, settings, or opening a Terminal.': [
-    '可以詢問專案、代理、設定，或請代理開啟終端機。',
+    '可以詢問專案、Agent、設定，或請 Agent 開啟終端機。',
     '可以询问项目、代理、设置，或请代理打开终端。',
     'プロジェクト、エージェント、設定、ターミナルの起動について質問できます。',
   ],
@@ -256,7 +256,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Cancel turn': ['取消本輪對話', '取消本轮会话', 'ターンをキャンセル'],
   'Cancel send': ['取消送出', '取消发送', '送信をキャンセル'],
-  'Starting Agent…': ['正在啟動代理…', '正在启动代理…', 'エージェントを起動中…'],
+  'Starting Agent…': ['正在啟動 Agent…', '正在启动代理…', 'エージェントを起動中…'],
   'Disconnected · cached history only': [
     '已斷線 · 僅顯示快取歷史',
     '已断开 · 仅显示缓存历史',
@@ -327,7 +327,7 @@ const managementStrings = <String, List<String>>{
     '自動送信がタイムアウトしました。下書きは保持されています。',
   ],
   'Agent startup identity changed; draft retained.': [
-    '代理啟動識別已變更，草稿已保留。',
+    'Agent 啟動識別已變更，草稿已保留。',
     '代理启动标识已变更，草稿已保留。',
     '起動対象が変更されました。下書きは保持されています。',
   ],
@@ -337,7 +337,7 @@ const managementStrings = <String, List<String>>{
     '自動送信をキャンセルしました。下書きは保持されています。',
   ],
   'Agent did not become ready; draft retained.': [
-    '代理未就緒，草稿已保留。',
+    'Agent 未就緒，草稿已保留。',
     '代理未就绪，草稿已保留。',
     'エージェントの準備ができませんでした。下書きは保持されています。',
   ],
@@ -428,9 +428,9 @@ const managementStrings = <String, List<String>>{
   ],
   'Loading earlier messages…': ['正在載入較早訊息…', '正在加载较早消息…', '過去のメッセージを読み込み中…'],
   'Load earlier messages': ['載入較早訊息', '加载较早消息', '過去のメッセージを読み込む'],
-  'Default Agent': ['預設代理', '默认代理', '既定のエージェント'],
+  'Default Agent': ['預設 Agent', '默认代理', '既定のエージェント'],
   'Default Agent and ACP adapter': [
-    '預設代理與 ACP 介接器',
+    '預設 Agent 與 ACP 介接器',
     '默认代理与 ACP 适配器',
     '既定のエージェントと ACP アダプター',
   ],
@@ -561,9 +561,9 @@ const managementStrings = <String, List<String>>{
         '适用于此 Host 已验证的配对或 Relay 设备。仅最高权限允许远程审核操作及 ACP 权限。',
         'この Host の認証済みデバイスに適用されます。最上位の権限のみ、操作と ACP 権限のリモート承認が可能です。',
       ],
-  'Allow Agent history search': ['允許代理搜尋歷史', '允许代理搜索历史', 'エージェントの履歴検索を許可'],
-  'Agent history search: On': ['代理歷史搜尋：開啟', '代理历史搜索：开启', '履歴検索：オン'],
-  'Agent history search: Off': ['代理歷史搜尋：關閉', '代理历史搜索：关闭', '履歴検索：オフ'],
+  'Allow Agent history search': ['允許 Agent 搜尋歷史', '允许代理搜索历史', 'エージェントの履歴検索を許可'],
+  'Agent history search: On': ['Agent 歷史搜尋：開啟', '代理历史搜索：开启', '履歴検索：オン'],
+  'Agent history search: Off': ['Agent 歷史搜尋：關閉', '代理历史搜索：关闭', '履歴検索：オフ'],
   'Index bounded previous user-message summaries locally and share matching titles and session identities with the configured management Agent.':
       [
         '在本機建立有限的先前使用者訊息摘要索引，並與已設定的管理代理分享符合的標題與對話識別。',
@@ -626,8 +626,8 @@ const managementStrings = <String, List<String>>{
   ],
   'Review settings changes': ['審核設定變更', '审核设置变更', '設定変更を確認'],
   'Open Terminal': ['開啟終端機', '打开终端', 'ターミナルを開く'],
-  'Resume Agent session': ['恢復代理對話', '恢复代理会话', 'エージェントのセッションを再開'],
-  'Review Agent instruction': ['審核代理指令', '审核代理指令', 'エージェントへの指示を確認'],
+  'Resume Agent session': ['恢復 Agent 對話', '恢复代理会话', 'エージェントのセッションを再開'],
+  'Review Agent instruction': ['審核 Agent 指令', '审核代理指令', 'エージェントへの指示を確認'],
   'Management action': ['管理操作', '管理操作', '管理操作'],
   'Management action: {status}': [
     '管理操作：{status}',
@@ -640,7 +640,7 @@ const managementStrings = <String, List<String>>{
     '正確な指示（一度だけ送信）：',
   ],
   'A delivered receipt does not confirm Agent task completion.': [
-    '已送達的回執不代表代理任務已完成。',
+    '已送達的回執不代表 Agent 任務已完成。',
     '已送达的回执不代表代理任务已完成。',
     '配信済みレシートはタスク完了を保証しません。',
   ],
@@ -656,8 +656,8 @@ const managementStrings = <String, List<String>>{
   ],
   'Approve': ['核准', '批准', '承認'],
   'Decline': ['拒絕', '拒绝', '拒否'],
-  'Agent permission request': ['代理權限請求', '代理权限请求', 'エージェントの権限要求'],
-  'Agent permission': ['代理權限', '代理权限', 'エージェントの権限'],
+  'Agent permission request': ['Agent 權限請求', '代理权限请求', 'エージェントの権限要求'],
+  'Agent permission': ['Agent 權限', '代理权限', 'エージェントの権限'],
   'Details matched to this turn’s tool call.': [
     '詳細資料與本輪工具呼叫相符。',
     '详细信息与本轮工具调用匹配。',
@@ -715,9 +715,13 @@ const managementStrings = <String, List<String>>{
     '对应原生轮次已中断。',
     '対応するターンは中断されました。',
   ],
-  'Agent turn not verified.': ['尚未驗證代理輪次。', '尚未验证代理轮次。', 'エージェントのターンは未確認です。'],
+  'Agent turn not verified.': [
+    '尚未驗證 Agent 輪次。',
+    '尚未验证代理轮次。',
+    'エージェントのターンは未確認です。',
+  ],
   'A bounded Agent report is available to the management conversation.': [
-    '管理對話可取得有限的代理回報。',
+    '管理對話可取得有限的 Agent 回報。',
     '管理会话可获取有限的代理报告。',
     '管理会話で限定的なエージェントレポートを利用できます。',
   ],
@@ -1516,7 +1520,7 @@ const managementStrings = <String, List<String>>{
   'Recommended': ['推薦', '推荐', 'おすすめ'],
   'Not Fully Tested': ['尚未完整測試', '尚未完整测试', '検証は一部のみ'],
   'Model': ['模型', '模型', 'モデル'],
-  'Agent Default': ['代理預設', '代理默认', 'Agent の既定'],
+  'Agent Default': ['Agent 預設值', '代理默认', 'Agent の既定'],
   'Loading models…': ['正在載入模型…', '正在加载模型…', 'モデルを読み込み中…'],
   'The models could not be loaded. Try again.': [
     '無法載入模型，請再試一次。',
@@ -2754,16 +2758,18 @@ const managementStrings = <String, List<String>>{
     '目前没有可用的组长 Agent。消息已排队，等待额度恢复。',
     '利用可能なリーダーのエージェントがありません。利用枠が回復するまでメッセージを保留します。',
   ],
-  'This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.': [
-    '這個 Bot 沒能換到 Alera 的新版工具，會在原本的對話中繼續使用舊版工具。',
-    '这个 Bot 未能换到 Alera 的新版工具，会在原来的对话中继续使用旧版工具。',
-    'この Bot は Alera の新しいツールに切り替えられませんでした。同じ会話で以前のツールを使い続けます。',
-  ],
-  'This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.': [
-    '這個 Bot 在更新時失去了 Alera 工具。閒置時會重新啟動它的程式，並接續原本的對話。',
-    '这个 Bot 在更新时失去了 Alera 工具。空闲时会重新启动它的程序，并继续原来的对话。',
-    'この Bot は更新中に Alera のツールを失いました。待機状態になるとプログラムを再起動し、同じ会話を続けます。',
-  ],
+  'This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.':
+      [
+        '這個 Bot 沒能換到 Alera 的新版工具，會在原本的對話中繼續使用舊版工具。',
+        '这个 Bot 未能换到 Alera 的新版工具，会在原来的对话中继续使用旧版工具。',
+        'この Bot は Alera の新しいツールに切り替えられませんでした。同じ会話で以前のツールを使い続けます。',
+      ],
+  'This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.':
+      [
+        '這個 Bot 在更新時失去了 Alera 工具。閒置時會重新啟動它的程式，並接續原本的對話。',
+        '这个 Bot 在更新时失去了 Alera 工具。空闲时会重新启动它的程序，并继续原来的对话。',
+        'この Bot は更新中に Alera のツールを失いました。待機状態になるとプログラムを再起動し、同じ会話を続けます。',
+      ],
   'Dispatch Order': ['派工順序', '派工顺序', 'ディスパッチ順'],
   'When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.': [
     '未指定 Agent 時，Alera 會照這個順序挑第一個可用的 Agent，跳過未安裝、卡在確認畫面或已知額度用完的項目。留空時維持原本做法。',
@@ -3283,39 +3289,143 @@ const managementStrings = <String, List<String>>{
     '另一台电脑还没有批准连接。',
     '相手のコンピューターは接続を承認していません。',
   ],
-  'This computer is not connected to the other one any more. Connect to it again to follow this work.': [
-    '這台電腦已不再與另一台連線。請重新連線，以繼續追蹤這項工作。',
-    '这台电脑已不再与另一台连接。请重新连接，以继续跟踪这项工作。',
-    'このコンピューターは相手と接続されていません。この作業を追跡するには、もう一度接続してください。',
-  ],
-  'This work began before the other computer got a new key, so it cannot be followed or stopped from here. Open Alera there to see it.': [
-    '這項工作在另一台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在那台電腦上開啟 Alera 查看。',
-    '这项工作在另一台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在那台电脑上打开 Alera 查看。',
-    'この作業は相手のコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手側で Alera を開いて確認してください。',
-  ],
-  'This work began before this computer got a new key, so it cannot be followed or stopped from here. Open Alera on the other computer to see it.': [
-    '這項工作在這台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在另一台電腦上開啟 Alera 查看。',
-    '这项工作在这台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在另一台电脑上打开 Alera 查看。',
-    'この作業はこのコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手のコンピューターで Alera を開いて確認してください。',
-  ],
-  'The other computer got a new key after this was written. Send it as a new message.': [
-    '寫下這則訊息後，另一台電腦換了新金鑰。請改用新訊息傳送。',
-    '写下这条消息后，另一台电脑更换了新密钥。请改用新消息发送。',
-    'このメッセージを書いた後に相手のコンピューターのキーが新しくなりました。新しいメッセージとして送信してください。',
-  ],
+  'This computer is not connected to the other one any more. Connect to it again to follow this work.':
+      [
+        '這台電腦已不再與另一台連線。請重新連線，以繼續追蹤這項工作。',
+        '这台电脑已不再与另一台连接。请重新连接，以继续跟踪这项工作。',
+        'このコンピューターは相手と接続されていません。この作業を追跡するには、もう一度接続してください。',
+      ],
+  'This work began before the other computer got a new key, so it cannot be followed or stopped from here. Open Alera there to see it.':
+      [
+        '這項工作在另一台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在那台電腦上開啟 Alera 查看。',
+        '这项工作在另一台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在那台电脑上打开 Alera 查看。',
+        'この作業は相手のコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手側で Alera を開いて確認してください。',
+      ],
+  'This work began before this computer got a new key, so it cannot be followed or stopped from here. Open Alera on the other computer to see it.':
+      [
+        '這項工作在這台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在另一台電腦上開啟 Alera 查看。',
+        '这项工作在这台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在另一台电脑上打开 Alera 查看。',
+        'この作業はこのコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手のコンピューターで Alera を開いて確認してください。',
+      ],
+  'The other computer got a new key after this was written. Send it as a new message.':
+      [
+        '寫下這則訊息後，另一台電腦換了新金鑰。請改用新訊息傳送。',
+        '写下这条消息后，另一台电脑更换了新密钥。请改用新消息发送。',
+        'このメッセージを書いた後に相手のコンピューターのキーが新しくなりました。新しいメッセージとして送信してください。',
+      ],
   'It is not known whether it arrived.': [
     '不確定是否已送達。',
     '不确定是否已送达。',
     '届いたかどうか不明です。',
   ],
-  'Alera keeps asking. It can be sent again once {name} says that it never got it.': [
-    'Alera 會持續詢問。{name} 回覆沒有收到後，就能重新傳送。',
-    'Alera 会持续询问。{name} 回复没有收到后，就能重新发送。',
-    'Alera は確認を続けます。{name} が受け取っていないと答えると、もう一度送信できます。',
-  ],
+  'Alera keeps asking. It can be sent again once {name} says that it never got it.':
+      [
+        'Alera 會持續詢問。{name} 回覆沒有收到後，就能重新傳送。',
+        'Alera 会持续询问。{name} 回复没有收到后，就能重新发送。',
+        'Alera は確認を続けます。{name} が受け取っていないと答えると、もう一度送信できます。',
+      ],
   'The other computer could not be asked. Try again.': [
     '無法詢問另一台電腦。請再試一次。',
     '无法询问另一台电脑。请再试一次。',
     '相手のコンピューターに確認できませんでした。もう一度お試しください。',
+  ],
+  'The other computer does not support receiving files yet. Update Alera there.':
+      [
+        '另一台電腦還不支援接收檔案，請先更新該台電腦的 Alera。',
+        '另一台电脑还不支持接收文件，请先更新该台电脑的 Alera。',
+        '相手のコンピューターはまだファイル受信に対応していません。そちらの Alera を更新してください。',
+      ],
+  'The other computer is not connected. File transfer paused.': [
+    '另一台電腦未連線，檔案傳送已暫停。',
+    '另一台电脑未连接，文件传输已暂停。',
+    '相手のコンピューターに接続されていません。ファイル送信を一時停止しました。',
+  ],
+  'Sending attachment {index}/{total} ({percent}%)': [
+    '正在傳送附件 {index}/{total}（{percent}%）',
+    '正在发送附件 {index}/{total}（{percent}%）',
+    '添付ファイルを送信中 {index}/{total}（{percent}%）',
+  ],
+  'Waiting for attachments ({done}/{total})': [
+    '等待附件中（{done}/{total}）',
+    '等待附件中（{done}/{total}）',
+    '添付ファイル待ち（{done}/{total}）',
+  ],
+  '{name} could not be sent.': [
+    '無法傳送 {name}。',
+    '无法发送 {name}。',
+    '{name} を送信できませんでした。',
+  ],
+  'File removed': ['檔案已清除', '文件已清除', 'ファイル削除済み'],
+  'A file is larger than 25 MB and cannot be sent.': [
+    '檔案超過 25 MB，無法傳送。',
+    '文件超过 25 MB，无法发送。',
+    'ファイルが 25 MB を超えているため送信できません。',
+  ],
+  'An empty file cannot be sent.': ['無法傳送空檔案。', '无法发送空文件。', '空のファイルは送信できません。'],
+  'A message can send at most 20 files to another computer.': [
+    '傳送到另一台電腦時，每則訊息最多 20 個檔案。',
+    '发送到另一台电脑时，每条消息最多 20 个文件。',
+    '別のコンピューターへは 1 メッセージあたり最大 20 個のファイルを送信できます。',
+  ],
+  'The other computer does not have enough storage space for these files.': [
+    '另一台電腦的空間不足，無法接收這些檔案。',
+    '另一台电脑的空间不足，无法接收这些文件。',
+    '相手のコンピューターにこれらのファイルを保存する空き容量がありません。',
+  ],
+  'A file looks like a secret and was not sent.': [
+    '檔案看起來包含機密資訊，未予傳送。',
+    '文件看起来包含机密信息，未予发送。',
+    '機密情報の可能性があるファイルのため送信しませんでした。',
+  ],
+  'A file could not be verified after transfer.': [
+    '檔案傳送後驗證失敗。',
+    '文件传输后验证失败。',
+    '送信後のファイル検証に失敗しました。',
+  ],
+  'The files did not finish arriving within 24 hours.': [
+    '附件未在 24 小時內傳送完成。',
+    '附件未在 24 小时内传输完成。',
+    '添付ファイルが 24 時間以内に届きませんでした。',
+  ],
+  'The message and attached file paths exceed 4096 bytes.': [
+    '訊息文字與附件路徑合計超過 4096 位元組。',
+    '消息文字与附件路径合计超过 4096 字节。',
+    'メッセージ本文と添付ファイルパスの合計が 4096 バイトを超えています。',
+  ],
+  'The file transfer is out of sync. Try again.': [
+    '檔案傳送進度不一致，請再試一次。',
+    '文件传输进度不一致，请重试。',
+    'ファイル送信の位置が一致しません。もう一度お試しください。',
+  ],
+  'This work is no longer waiting for files.': [
+    '這項工作已不再等待附件。',
+    '这项工作已不再等待附件。',
+    'この作業はもう添付ファイルを待っていません。',
+  ],
+  'A file changed while it was being sent. Send it again.': [
+    '檔案在傳送期間有變動，請重新傳送。',
+    '文件在发送期间有变动，请重新发送。',
+    '送信中にファイルが変更されました。もう一度送信してください。',
+  ],
+  'A file no longer exists.': ['檔案已不存在。', '文件已不存在。', 'ファイルが見つかりません。'],
+  'The other computer rejected a file.': [
+    '另一台電腦拒絕接收檔案。',
+    '另一台电脑拒绝接收文件。',
+    '相手のコンピューターがファイルを拒否しました。',
+  ],
+  'A file path is not allowed.': [
+    '不允許使用這個檔案路徑。',
+    '不允许使用这个文件路径。',
+    'このファイルパスは許可されていません。',
+  ],
+  'Only the other computer can send this again.': [
+    '只有另一台電腦可以重新傳送這則訊息。',
+    '只有另一台电脑可以重新发送这条消息。',
+    '再送信できるのは相手のコンピューターだけです。',
+  ],
+  'The Agent could not be started.': [
+    '無法啟動 Agent。',
+    '无法启动 Agent。',
+    'Agent を起動できませんでした。',
   ],
 };

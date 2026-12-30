@@ -29,7 +29,8 @@ class ManagementFileAccess {
   final _pictures = <String, Future<Uint8List?>>{};
 
   bool opens(ManagementAttachment item) =>
-      item.bytes != null || (local ? item.path != null : item.ref != null);
+      !item.deleted &&
+      (item.bytes != null || (local ? item.path != null : item.ref != null));
 
   /// The same for every row that shows it, so scrolling loads nothing twice.
   Future<Uint8List?> picture(ManagementAttachment item) {

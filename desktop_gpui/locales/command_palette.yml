@@ -26,7 +26,7 @@ _version: 2
   ja: "現在の状態では使用できません"
 "Command context changed; open the palette again":
   en: "Command context changed; open the palette again"
-  zh-TW: "指令情境已變更，請重新開啟命令面板"
+  zh-TW: "指令情境已變更，請重新開啟指令面板"
   zh-CN: "命令情境已更改，请重新打开命令面板"
   ja: "コマンドの状態が変更されました。コマンドパレットを開き直してください"
 "Find whole identifiers in saved files (text search)":

@@ -21,6 +21,8 @@ pub fn checked_workspace_file(root: &Path, relative: &Path) -> Result<PathBuf, S
     Ok(target)
 }
 
+// A configured editor is intentionally launched as a user-facing application.
+#[allow(clippy::disallowed_methods)]
 pub fn launch_external_file(root: &Path, relative: &Path) -> Result<(), String> {
     let target = checked_workspace_file(root, relative)?;
     if let Some(executable) =
@@ -100,7 +102,7 @@ fn launch_os_registered_application(target: &Path) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
+        alera_core::child_process::windowless_command("open")
             .arg(&target)
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -108,7 +110,7 @@ fn launch_os_registered_application(target: &Path) -> Result<(), String> {
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open")
+        alera_core::child_process::windowless_command("xdg-open")
             .arg(&target)
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -237,6 +239,8 @@ fn resolve_editor_candidate(candidate: &Path) -> Option<PathBuf> {
 
 /// A successful spawn is the earliest true external-editor acknowledgment.
 /// Native does not invent an Alera tab or silently switch to OS-default apps.
+// The explicitly selected editor must open for the user who requested it.
+#[allow(clippy::disallowed_methods)]
 pub fn launch_mcp_external_editor(
     root: &Path,
     relative: &Path,
@@ -397,6 +401,8 @@ pub fn prepare_workspace_external_editor_launch(
 impl WorkspaceExternalEditorLaunch {
     /// Recheck the prepared absolute paths immediately before spawning.
     /// A missing/replaced directory does not silently launch another target.
+    // This user-requested editor launch may be a console editor or terminal UI.
+    #[allow(clippy::disallowed_methods)]
     pub fn launch(&self) -> Result<(), String> {
         if dunce::canonicalize(&self.owner_workspace).ok().as_ref() != Some(&self.owner_workspace)
             || checked_workspace_directory(&self.owner_workspace, &self.relative_directory)

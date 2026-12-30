@@ -659,3 +659,274 @@ async fn a_task_is_not_given_after_its_permission_is_gone() {
         drain(actor).await;
     }
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn received_files_stay_when_the_database_cannot_name_them() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let fixture = Fixture::new(true).await;
+    let actor = &fixture.actor;
+    let folder = actor
+        .runtime_dir
+        .join("peer-files")
+        .join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("shot.png"), b"kept").unwrap();
+    sqlx::query("ALTER TABLE peerIncomingFiles RENAME TO unreadable")
+        .execute(actor.runtime_store.pool())
+        .await
+        .unwrap();
+    actor.cleanup_peer_files().await;
+    assert!(folder.join("shot.png").exists());
+    sqlx::query("ALTER TABLE unreadable RENAME TO peerIncomingFiles")
+        .execute(actor.runtime_store.pool())
+        .await
+        .unwrap();
+    actor.cleanup_peer_files().await;
+    assert!(!folder.exists());
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+fn with_file(command: &str, file: &str, content: &[u8]) -> Value {
+    use sha2::Digest as _;
+    let mut task = body(command, "Look at the file");
+    task["attachments"] = json!([{"fileId":file,"name":"note.txt","size":content.len(),
+        "sha256":hex::encode(sha2::Sha256::digest(content))}]);
+    task
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+fn chunk(command: &str, file: &str, content: &[u8]) -> Value {
+    use base64::Engine as _;
+    json!({"commandId":command,"fileId":file,"offset":0,
+        "data":base64::engine::general_purpose::STANDARD.encode(content)})
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn complete_files_wait_for_a_free_place_and_then_start_once() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [first, second, file] = [(); 3].map(|()| uuid::Uuid::new_v4().to_string());
+    let task = with_file(&first, &file, b"hello");
+    for task in [&task, &with_file(&second, &file, b"hello")] {
+        let waiting = actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", task.clone())
+            .await
+            .unwrap();
+        assert_eq!(waiting["awaitingFiles"], true);
+    }
+    let store = actor.runtime_store.clone();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.max_concurrent = 1;
+    store.set_peer_access_settings(&settings).await.unwrap();
+
+    // The other task holds the only place that is left.
+    for _ in 0..2 {
+        let kept = actor
+            .authorized_peer_work(peer("key"), "peer.file", chunk(&first, &file, b"hello"))
+            .await
+            .unwrap();
+        assert_eq!(kept["state"], "ready");
+        assert_eq!(kept["started"], false);
+    }
+    let read = json!({"commandId":first,"after":0});
+    let waiting = actor
+        .authorized_peer_work(peer("key"), "peer.events", read.clone())
+        .await
+        .unwrap();
+    assert_eq!(waiting["awaitingFiles"], true);
+    assert!(actor.sessions.is_empty());
+
+    actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.stop",
+            json!({"commandId":second,"version":0}),
+        )
+        .await
+        .unwrap();
+    let started = actor
+        .authorized_peer_work(peer("key"), "peer.events", read)
+        .await
+        .unwrap();
+    assert_eq!(started["events"][0]["state"], "preparing", "{started}");
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", task)
+        .await
+        .unwrap();
+    assert_eq!(actor.sessions.len(), 1);
+    drain(actor).await;
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_refused_start_with_files_ends_and_frees_the_space() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    set_profile(actor, "amp", "echo").await;
+    allow(actor, "key").await;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.dispatch",
+            with_file(&command, &file, b"hello"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        actor
+            .authorized_peer_work(peer("key"), "peer.file", chunk(&command, &file, b"hello"))
+            .await,
+        Err("prompt_not_deliverable")
+    );
+    let owner = json!(["account", "source", "key"]).to_string();
+    let store = actor.runtime_store.clone();
+    assert_eq!(store.peer_source_reserved_bytes(&owner).await.unwrap(), 0);
+    let told = actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.events",
+            json!({"commandId":command,"after":0}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(told["events"][0]["state"], "failed");
+    assert_eq!(told["events"][0]["code"], "prompt_not_deliverable");
+    assert!(actor.sessions.is_empty());
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn cancelling_files_of_work_that_just_began_tells_its_version() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    let task = with_file(&command, &file, b"hello");
+    for (kind, payload) in [
+        ("peer.dispatch", task),
+        ("peer.file", chunk(&command, &file, b"hello")),
+    ] {
+        actor
+            .authorized_peer_work(peer("key"), kind, payload)
+            .await
+            .unwrap();
+    }
+    // It was sent before the other computer knew of the start.
+    let mut version = json!(0);
+    for state in ["preparing", "stopped"] {
+        let told = actor
+            .authorized_peer_work(
+                peer("key"),
+                "peer.stop",
+                json!({"commandId":command,"version":version}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(told["events"][0]["state"], state, "{told}");
+        version = told["version"].clone();
+    }
+    drain(actor).await;
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_task_of_another_computer_is_never_sent_again_to_the_lead() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.dispatch",
+            with_file(&command, &file, b"hello"),
+        )
+        .await
+        .unwrap();
+    let store = actor.runtime_store.clone();
+    let ended = store
+        .expire_peer_pending_dispatches(chrono::Utc::now() + chrono::Duration::hours(25))
+        .await
+        .unwrap();
+    let message = ended[0].1.clone();
+    let retried = Box::pin(actor.dispatch_management_agent(
+        "managementAgent.retryRoomMessage",
+        &json!({"messageId":message}),
+    ))
+    .await;
+    assert!(retried.is_err());
+    let kept = store.room_message(&message).await.unwrap().unwrap();
+    assert_eq!(
+        kept.delivery,
+        Some(alera_core::runtime::RoomDelivery::Failed)
+    );
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_task_with_files_follows_the_same_limits_as_any_other() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let store = actor.runtime_store.clone();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.daily_limit = 1;
+    settings.max_concurrent = 1;
+    store.set_peer_access_settings(&settings).await.unwrap();
+    let [command, other, file] = [(); 3].map(|()| uuid::Uuid::new_v4().to_string());
+    let task = with_file(&command, &file, b"hello");
+    for _ in 0..3 {
+        actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", task.clone())
+            .await
+            .unwrap();
+        let counts = store.peer_counts("account", "source").await.unwrap();
+        assert_eq!(counts, (1, 1));
+    }
+    let text = body(&other, "hello");
+    let refused = actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", text.clone())
+        .await;
+    assert_eq!(refused, Err("busy"));
+    // Its own count does not keep it from starting.
+    let started = actor
+        .authorized_peer_work(peer("key"), "peer.file", chunk(&command, &file, b"hello"))
+        .await
+        .unwrap();
+    assert_eq!(started["started"], true, "{started}");
+    let counts = store.peer_counts("account", "source").await.unwrap();
+    assert_eq!(counts, (1, 1));
+
+    // The Agent does not get it when the approval ended while it started.
+    let start = actor.agent_identity_probe.peer_starts.keys().next();
+    let start = start.unwrap().clone();
+    assert!(actor.may_give_peer_task(&start).await);
+    settings.project_ids = ["other".to_owned()].into_iter().collect();
+    store.set_peer_access_settings(&settings).await.unwrap();
+    assert!(!actor.may_give_peer_task(&start).await);
+    let counts = store.peer_counts("account", "source").await.unwrap();
+    assert_eq!(counts, (0, 1));
+    drain(actor).await;
+
+    // A new key is the same computer.
+    allow(actor, "new").await;
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.daily_limit = 1;
+    store.set_peer_access_settings(&settings).await.unwrap();
+    let again = with_file(&other, &file, b"hello");
+    for task in [text, again] {
+        let refused = actor
+            .authorized_peer_work(peer("new"), "peer.dispatch", task)
+            .await;
+        assert_eq!(refused, Err("daily_limit"));
+    }
+}

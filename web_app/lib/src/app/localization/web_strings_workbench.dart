@@ -1,6 +1,6 @@
 /// English sources with their zh-TW, zh-CN and ja translations.
 const workbenchStrings = <String, List<String>>{
-  'Agents': ['Agent', 'Agent', 'Agent'],
+  'Agents': ['Agents', 'Agent', 'Agent'],
   'Chats': ['聊天', '聊天', 'チャット'],
   'Copy Selection': ['複製選取內容', '复制所选内容', '選択範囲をコピー'],
   'Show or Hide Keyboard': ['顯示或隱藏鍵盤', '显示或隐藏键盘', 'キーボードを表示または隠す'],
@@ -691,7 +691,7 @@ const workbenchStrings = <String, List<String>>{
     'このホストではブラウザーからセッションを再開できません。',
   ],
   'Add an Agent profile for this program in the desktop settings first.': [
-    '請先在桌面版設定中為這個程式新增 Agent 設定檔。',
+    '請先在桌面版設定中為這個程式新增 Agent Profile。',
     '请先在桌面版设置中为此程序添加 Agent 配置。',
     '先にデスクトップの設定でこのプログラムの Agent プロファイルを追加してください。',
   ],

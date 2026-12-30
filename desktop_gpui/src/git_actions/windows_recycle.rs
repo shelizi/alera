@@ -116,8 +116,16 @@ mod tests {
         std::fs::create_dir(&target).unwrap();
         std::fs::write(target.join("keep.txt"), b"keep").unwrap();
         // Junctions need no privilege, unlike symbolic links.
-        assert!(std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(&link).arg(&target)
-            .output().unwrap().status.success());
+        assert!(
+            alera_core::child_process::windowless_command("cmd")
+                .args(["/d", "/c", "mklink", "/J"])
+                .arg(&link)
+                .arg(&target)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
         recycle(&link, false).expect("Windows must confirm the recycled link");
         assert!(std::fs::symlink_metadata(&link).is_err());
         assert_eq!(std::fs::read(target.join("keep.txt")).unwrap(), b"keep");

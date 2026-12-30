@@ -63,7 +63,7 @@ const gitStrings = <String, List<String>>{
   'Create and Switch': ['建立並切換', '创建并切换', '作成して切り替え'],
   'Create Branch Here': ['在此建立分支', '在此创建分支', 'ここにブランチを作成'],
   'Create Local Branch': ['新增本機分支', '新建本地分支', 'ローカルブランチを作成'],
-  'Create Tag Here': ['在此建立標籤', '在此创建标签', 'ここにタグを作成'],
+  'Create Tag Here': ['在此建立 Tag', '在此创建标签', 'ここにタグを作成'],
   'Current Branch: {branch}': [
     '目前分支：{branch}',
     '当前分支：{branch}',

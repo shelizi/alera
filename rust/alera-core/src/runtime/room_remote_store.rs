@@ -6,6 +6,8 @@ use super::{
     bot_assignment_models::BotAssignmentState,
     bot_assignment_store::title,
     bot_wake_store::from_column,
+    peer_files_store::{insert_outgoing_files, NewRemoteOutgoingFile},
+    room_attachment_store::RoomAttachment,
     room_notice_store::{note, RoomNoticeKind},
     room_store::{find, post, prune, shorten, NewRoomMessage, RoomDelivery, RoomMessage},
     store::format_timestamp,
@@ -232,6 +234,9 @@ pub(super) async fn post_remote_event(
         State::Failed if event["code"] == "prompt_not_deliverable" => {
             "The task text cannot be given to this Agent.".to_owned()
         }
+        State::Failed if event["code"] == "attachments_expired" => {
+            "The files did not finish arriving within 24 hours.".to_owned()
+        }
         State::Failed => "The other computer could not start the Agent.".to_owned(),
         State::NeedsInput | State::Accepted | State::Stopped | State::Lost | State::Uncertain => {
             String::new()
@@ -282,6 +287,19 @@ impl RuntimeStore {
         new: &NewRemoteRoomWork,
         now: DateTime<Utc>,
     ) -> Result<(RoomMessage, bool)> {
+        self.begin_remote_room_work_with_files(new, Vec::new(), &[], now)
+            .await
+    }
+
+    /// The files are stored in the same step. Without them the other computer
+    /// would wait for something this one does not know of.
+    pub async fn begin_remote_room_work_with_files(
+        &self,
+        new: &NewRemoteRoomWork,
+        attachments: Vec<RoomAttachment>,
+        files: &[NewRemoteOutgoingFile],
+        now: DateTime<Utc>,
+    ) -> Result<(RoomMessage, bool)> {
         let mut tx = self.begin_write().await?;
         if let Some(known) = find(&mut tx, &new.message_id).await? {
             let saved: Option<String> = sqlx::query_scalar(
@@ -299,6 +317,7 @@ impl RuntimeStore {
         let message = NewRoomMessage {
             id: new.message_id.clone(),
             text: new.text.clone(),
+            attachments,
             ..Default::default()
         };
         let (message, _) = post(&mut tx, &message, Some(RoomDelivery::Sending), now).await?;
@@ -322,6 +341,7 @@ impl RuntimeStore {
             .bind(format_timestamp(now))
             .execute(&mut *tx)
             .await?;
+        insert_outgoing_files(&mut tx, files, now).await?;
         tx.commit().await?;
         Ok((message, true))
     }
@@ -503,10 +523,21 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT m.id,coalesce(s.name,'Removed computer') FROM roomMessages m JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt JOIN peerCommands c ON c.assignment=a.id LEFT JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?))")
-            .bind(serde_json::to_string(ids)?)
-            .fetch_all(self.pool())
-            .await?;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT m.id,coalesce(s.name,'Removed computer') FROM roomMessages m
+             JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt
+             JOIN peerCommands c ON c.assignment=a.id
+             LEFT JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]')
+             WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?1))
+             UNION ALL
+             SELECT p.messageId,coalesce(s.name,'Removed computer') FROM peerPendingDispatches p
+             LEFT JOIN peerSources s ON s.accountId=json_extract(p.source,'$[0]') AND s.runtimeId=json_extract(p.source,'$[1]')
+             WHERE p.state IN ('waiting','starting','cancelled','failed')
+             AND p.messageId IN (SELECT value FROM json_each(?1))",
+        )
+        .bind(serde_json::to_string(ids)?)
+        .fetch_all(self.pool())
+        .await?;
         Ok(rows.into_iter().collect())
     }
 }

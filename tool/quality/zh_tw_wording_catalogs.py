@@ -12,6 +12,7 @@ LOCALIZATION_ROOT = ROOT / "lib" / "src" / "app" / "localization"
 MOBILE_STRINGS = ROOT / "mobile" / "lib" / "src" / "app" / "localization" / "mobile_strings.dart"
 WEB_LOCALIZATION_ROOT = ROOT / "web_app" / "lib" / "src" / "app" / "localization"
 GPUI_LOCALE_ROOT = ROOT / "desktop_gpui" / "locales"
+GPUI_SETTINGS_OVERRIDES = GPUI_LOCALE_ROOT / "settings_overrides.json"
 MANAGEMENT_STRINGS = ROOT / "packages" / "alera_management_ui" / "l10n" / "management_strings.json"
 
 SURFACES = ("classic", "mobile", "web", "gpui")
@@ -196,20 +197,48 @@ def _yaml_scalar(value: str) -> str:
     return value
 
 
+def _gpui_yaml_translations(path: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    source = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if line.startswith('"') and stripped.endswith(":"):
+            source = json.loads(stripped[:-1])
+            continue
+        if source is None:
+            continue
+        match = re.match(r"^\s+zh-TW:\s*(.*)$", line)
+        if match is not None:
+            result[source] = _yaml_scalar(match.group(1))
+    return result
+
+
 def _gpui_translations() -> dict[str, str]:
     result: dict[str, str] = {}
+    settings_catalog: dict[str, str] = {}
     for path in sorted(GPUI_LOCALE_ROOT.glob("*.yml")):
-        source = None
-        for line in path.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if line.startswith('"') and stripped.endswith(":"):
-                source = json.loads(stripped[:-1])
-                continue
-            if source is None:
-                continue
-            match = re.match(r"^\s+zh-TW:\s*(.*)$", line)
-            if match is not None:
-                result[source] = _yaml_scalar(match.group(1))
+        translations = _gpui_yaml_translations(path)
+        if path.name == "ui.yml":
+            settings_catalog = translations
+        result.update(translations)
+
+    overrides = json.loads(GPUI_SETTINGS_OVERRIDES.read_text(encoding="utf-8"))
+    if not isinstance(overrides, dict):
+        raise CatalogError("GPUI settings overrides must be an object")
+    for source, locales in overrides.items():
+        if not isinstance(locales, dict) or "zh-TW" not in locales:
+            continue
+        translation = locales["zh-TW"]
+        if not isinstance(translation, str):
+            raise CatalogError(f"GPUI zh-TW override for {source!r} must be a string")
+        generated = settings_catalog.get(source)
+        if generated is None:
+            raise CatalogError(f"GPUI settings override {source!r} is absent from generated ui.yml")
+        if generated != translation:
+            raise CatalogError(
+                f"GPUI settings override {source!r} differs from generated ui.yml"
+            )
+        result[source] = translation
     return result
 
 

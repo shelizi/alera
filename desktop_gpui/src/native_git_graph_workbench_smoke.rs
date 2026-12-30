@@ -484,17 +484,13 @@ impl Drop for FavoriteHost{
 }
 impl FavoriteHost{
     fn start(executable:&Path,fixture:&Fixture)->Result<Self,String>{
-        use std::process::{Command,Stdio};
+        use std::process::Stdio;
         require(executable.is_absolute() && executable.is_file(),"explicit ALERA_TEST_CLI_PATH must be an existing absolute executable")?;
         let runtime=std::env::temp_dir().join(format!("alera-graph-favorites-host-{}",uuid::Uuid::new_v4()));
         std::fs::create_dir(&runtime).map_err(|e|e.to_string())?;
         let control=runtime.join("runtime-host.json");
         let token=uuid::Uuid::new_v4().to_string();
-        let mut command=Command::new(executable);
-        #[cfg(windows)]{
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
+        let mut command=alera_core::child_process::windowless_command(executable);
         command.arg("runtime-host").arg("--runtime-dir").arg(&runtime)
             .arg("--control-file").arg(&control).arg("--token").arg(&token)
             .arg("--empty-shutdown-delay-seconds").arg("60")

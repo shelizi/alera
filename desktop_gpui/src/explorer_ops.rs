@@ -4,7 +4,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const MAX_NAME_BYTES: usize = 255;
 /// Upper bound for one Explorer gesture; the OS clipboard has the same bound.
@@ -96,19 +96,19 @@ impl ExplorerFiles {
         let target = self.reveal_target(candidate)?;
         #[cfg(target_os = "windows")]
         let mut command = {
-            let mut command = Command::new("explorer.exe");
+            let mut command = alera_core::child_process::windowless_command("explorer.exe");
             command.arg(format!("/select,{}", target.display()));
             command
         };
         #[cfg(target_os = "macos")]
         let mut command = {
-            let mut command = Command::new("open");
+            let mut command = alera_core::child_process::windowless_command("open");
             command.arg("-R").arg(&target);
             command
         };
         #[cfg(target_os = "linux")]
         let mut command = {
-            let mut command = Command::new("xdg-open");
+            let mut command = alera_core::child_process::windowless_command("xdg-open");
             // No portable select-file flag on Linux file managers.
             command.arg(target.parent().unwrap_or(&target));
             command

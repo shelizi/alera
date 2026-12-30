@@ -814,7 +814,7 @@ mod tests {
         let item = plan.selection(ReplaceSelection::All).unwrap()[0];
         fs::remove_file(dir.join("a.txt")).unwrap();
         fs::remove_dir(&dir).unwrap();
-        let result = std::process::Command::new("cmd.exe")
+        let result = alera_core::child_process::windowless_command("cmd.exe")
             .args(["/D", "/C", "mklink", "/J"])
             .arg(&dir)
             .arg(outside.path())

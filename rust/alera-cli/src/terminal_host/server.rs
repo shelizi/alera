@@ -320,6 +320,7 @@ mod output_resume_tests;
 mod peer_access_interop_tests;
 mod peer_access_requests;
 mod peer_dispatch_shell;
+mod peer_files;
 mod peer_startup;
 mod peer_work;
 mod pi_resume_checkpoint;
@@ -345,6 +346,7 @@ mod quota_screen;
 mod reconnected_agents;
 #[cfg(test)]
 mod relay_catch_up_tests;
+mod remote_files;
 mod remote_relay;
 mod remote_room_work;
 #[cfg(test)]
@@ -661,7 +663,10 @@ impl ServerActor {
                     let _ = reply.send(self.peer_work(peer, &kind, payload).await);
                 }
             }
-            ServerCommand::PeerPoll => self.poll_peer_work(),
+            ServerCommand::PeerPoll => {
+                self.cleanup_peer_files_if_due().await;
+                self.poll_peer_work();
+            }
             ServerCommand::RemoteWorkChanged => self.notice_room(None),
             ServerCommand::RemoteHostSeen {
                 account,

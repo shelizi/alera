@@ -88,7 +88,10 @@ fn reference(key: &str, scope: &str, path: &str) -> String {
 /// `files` in the form a message or the history holds them.
 pub(super) fn add_references(key: &str, scope: &str, files: &mut Value) {
     for file in files.as_array_mut().into_iter().flatten() {
-        if let Some(path) = file["path"].as_str() {
+        if file["deleted"] == true {
+            continue;
+        }
+        if let Some(path) = file["path"].as_str().filter(|path| !path.is_empty()) {
             file["ref"] = json!(reference(key, scope, path));
         }
     }

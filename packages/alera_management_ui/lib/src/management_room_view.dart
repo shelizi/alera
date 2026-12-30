@@ -1452,6 +1452,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       retry:
           control &&
               message.isAny(const {ManagementRoomDelivery.failed}) &&
+              // Work of another computer that never began is sent again there.
+              (message.from == null || target != null) &&
               // Only the computer itself may send work to another one.
               (!remote || !_rooms.client.isRemote) &&
               (outgoing ||
@@ -1484,7 +1486,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               newest &&
               worker?.remote?.stopping != true &&
               (widget.canDecide || _rooms.offers('stopWork')) &&
-              (state?.active ?? false)
+              ((state?.active ?? false) ||
+                  (worker?.remote?.hasPendingFiles ?? false))
           ? () => unawaited(_rooms.stop(worker!))
           : null,
       check: control && !outgoing && remote

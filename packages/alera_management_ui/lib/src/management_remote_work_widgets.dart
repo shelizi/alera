@@ -61,6 +61,7 @@ class ManagementRemoteState extends StatelessWidget {
           remote.contact != null ||
           remote.checking ||
           _maybeLost(item!) ||
+          remote.files.any((file) => !file.done) ||
           item.state == ManagementAssignmentState.unknown,
     null => false,
   };
@@ -74,6 +75,7 @@ class ManagementRemoteState extends StatelessWidget {
   Widget build(BuildContext context) {
     final remote = item.remote!;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final local = MaterialLocalizations.of(context);
     final heard = item.updatedAt?.toLocal();
     final time = heard == null
@@ -88,6 +90,11 @@ class ManagementRemoteState extends StatelessWidget {
               ),
             ),
           ].join(' ');
+    final files = remote.files;
+    final totalFiles = files.length;
+    final doneFiles = files.where((file) => file.done).length;
+    final activeFile = files.where((file) => file.active).firstOrNull;
+    final failedFiles = files.where((file) => file.state == 'failed').toList();
     final lines = [
       if (_maybeLost(item))
         managementText(context, 'It is not known whether it arrived.'),
@@ -107,6 +114,23 @@ class ManagementRemoteState extends StatelessWidget {
         ),
       if (remote.checking && remote.arrived)
         managementText(context, 'Asking the Other Computer…'),
+      if (activeFile != null && remote.contact == null)
+        managementText(
+          context,
+          'Sending attachment {index}/{total} ({percent}%)',
+          {
+            'index': '${(doneFiles + 1).clamp(1, totalFiles)}',
+            'total': '$totalFiles',
+            'percent': '${(activeFile.progress * 100).round()}',
+          },
+        ),
+      for (final file in failedFiles)
+        if (file.problem case final problem?)
+          managementText(context, problem)
+        else
+          managementText(context, '{name} could not be sent.', {
+            'name': file.name,
+          }),
       if (item.state == ManagementAssignmentState.unknown)
         managementText(
           context,
@@ -118,12 +142,75 @@ class ManagementRemoteState extends StatelessWidget {
           'reason': managementText(context, problem),
         }),
     ];
-    return Text(
-      lines.join(' '),
-      key: ValueKey('management-remote-state-${item.id}'),
-      style: theme.textTheme.bodySmall?.copyWith(
-        color: ManagementColors.waiting,
-      ),
+    final hasError = failedFiles.isNotEmpty;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        if (lines.isNotEmpty)
+          Text(
+            lines.join(' '),
+            key: ValueKey('management-remote-state-${item.id}'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: hasError ? colors.error : ManagementColors.waiting,
+            ),
+          ),
+        if (activeFile != null)
+          LinearProgressIndicator(
+            value: activeFile.progress,
+            minHeight: 3,
+            color: colors.primary,
+            backgroundColor: colors.surfaceContainerHighest,
+          ),
+      ],
+    );
+  }
+}
+
+/// Waiting state and per-file progress on the accepting computer (B).
+class ManagementPeerIncomingFiles extends StatelessWidget {
+  const ManagementPeerIncomingFiles(this.incoming, {super.key});
+  final ManagementRemoteIncomingFiles incoming;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final total = incoming.files.length;
+    final done = incoming.files.where((file) => file.done).length;
+    final totalBytes = incoming.files.fold<int>(
+      0,
+      (sum, file) => sum + file.size,
+    );
+    final receivedBytes = incoming.files.fold<int>(
+      0,
+      (sum, file) => sum + file.sentBytes,
+    );
+    final progress = totalBytes <= 0
+        ? 0.0
+        : (receivedBytes / totalBytes).clamp(0.0, 1.0);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(
+          managementText(context, 'Waiting for attachments ({done}/{total})', {
+            'done': '$done',
+            'total': '$total',
+          }),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: ManagementColors.waiting,
+          ),
+        ),
+        LinearProgressIndicator(
+          value: progress,
+          minHeight: 3,
+          color: colors.primary,
+          backgroundColor: colors.surfaceContainerHighest,
+        ),
+      ],
     );
   }
 }

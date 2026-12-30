@@ -915,7 +915,7 @@ impl Workbench {
         } else {
             "xdg-open"
         };
-        match std::process::Command::new(program).arg(root).spawn() {
+        match alera_core::child_process::windowless_command(program).arg(root).spawn() {
             Ok(_) => self.model.set_status("Opened project folder"),
             Err(error) => self
                 .model

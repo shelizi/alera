@@ -368,6 +368,17 @@ impl ServerActor {
                     let message = self.retry_remote_work(&request.message_id).await?;
                     return self.show_message(&message).await;
                 }
+                // It names no Bot, so the lead would take it for a message of
+                // the user of this computer.
+                let theirs = store
+                    .peer_pending_dispatch_by_message(&[request.message_id.as_str()])
+                    .await
+                    .map_err(stored)?;
+                if !theirs.is_empty() {
+                    return Err(HostError::state(
+                        "Only the other computer can send this again.",
+                    ));
+                }
                 self.change_room_message(payload, RoomDelivery::Failed, RoomDelivery::Queued)
                     .await
             }

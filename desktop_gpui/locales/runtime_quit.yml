@@ -26,7 +26,7 @@ _version: 2
   ja: "Runtime には現在 {items}があります。Alera を終了して Runtime を起動したままにするか、強制停止できます。"
 "{count} open agent(s)":
   en: "{count} open agent(s)"
-  zh-TW: "{count} 個開啟中的代理程式"
+  zh-TW: "{count} 個開啟中的 Agent"
   zh-CN: "{count} 个打开中的代理"
   ja: "{count} 件の実行中の Agent"
 "{count} active terminal session(s)":

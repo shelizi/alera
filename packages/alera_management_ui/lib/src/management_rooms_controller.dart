@@ -1153,8 +1153,10 @@ class ManagementRoomsController extends ChangeNotifier {
       _notify();
       return false;
     }
-    if (remote != null && attachments.isNotEmpty) {
-      _error = 'Files cannot be sent to another computer yet.';
+    if (remote != null &&
+        attachments.isNotEmpty &&
+        _remote.of(remote.runtimeId)?.supportsAttachments != true) {
+      _error = 'The other computer does not support receiving files yet. Update Alera there.';
       _notify();
       return false;
     }
@@ -1254,6 +1256,7 @@ class ManagementRoomsController extends ChangeNotifier {
               id: outgoing.id,
               start: remote,
               text: outgoing.text,
+              attachments: outgoing.attachments,
             )
           : startIn == null
           ? client.postRoomMessage(
