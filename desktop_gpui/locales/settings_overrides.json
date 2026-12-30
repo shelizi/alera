@@ -34,16 +34,6 @@
     "zh-CN": "GPUI 暂未提供",
     "ja": "GPUI ではまだ利用できません"
   },
-  "Open Quota Overview": {
-    "zh-TW": "開啟額度總覽",
-    "zh-CN": "打开额度总览",
-    "ja": "利用枠の概要を開く"
-  },
-  "Manage Projects": {
-    "zh-TW": "管理專案",
-    "zh-CN": "管理项目",
-    "ja": "プロジェクト管理"
-  },
   "Enabled": {
     "zh-TW": "已啟用",
     "zh-CN": "已启用",
@@ -53,16 +43,6 @@
     "zh-TW": "已停用",
     "zh-CN": "已停用",
     "ja": "無効"
-  },
-  "Open the existing native project and worktree manager.": {
-    "zh-TW": "開啟現有的原生專案與 Worktree 管理介面。",
-    "zh-CN": "打开现有的原生项目与 Worktree 管理界面。",
-    "ja": "既存のネイティブプロジェクトと Worktree 管理画面を開きます。"
-  },
-  "Open the existing provider/account quota overview and refresh from Runtime Host.": {
-    "zh-TW": "開啟現有供應商／帳號額度總覽，並從 Runtime Host 重新整理。",
-    "zh-CN": "打开现有服务商／账号额度总览，并从 Runtime Host 刷新。",
-    "ja": "既存のプロバイダー／アカウント利用枠を開き、Runtime Host から更新します。"
   },
   "Add": {
     "zh-TW": "新增",
@@ -194,11 +174,6 @@
     "zh-CN": "搜索快捷键",
     "ja": "ショートカットを検索"
   },
-  "Select a project to view workspace options.": {
-    "zh-TW": "選擇專案以檢視工作區選項。",
-    "zh-CN": "选择项目以查看工作区选项。",
-    "ja": "プロジェクトを選んでワークスペースの設定を表示します。"
-  },
   "Show the pairing flow.": {
     "zh-TW": "顯示裝置配對流程。",
     "zh-CN": "显示设备配对流程。",
@@ -241,11 +216,6 @@
     "zh-CN": "终端引擎",
     "ja": "ターミナルエンジン"
   },
-  "Pending offers waiting to be claimed.": {
-    "zh-TW": "等待領取的配對邀請。",
-    "zh-CN": "等待领取的配对邀请。",
-    "ja": "受け取り待ちの招待です。"
-  },
   "Weight used for terminal text.": {
     "zh-CN": "终端文字使用的字重。",
     "ja": "ターミナルの文字に使うフォントの太さです。"
@@ -263,11 +233,6 @@
     "zh-TW": "Alera Native 一律會先顯示將移除的內容並詢問。",
     "zh-CN": "Alera Native 始终会先显示将移除的内容并询问。",
     "ja": "Alera Native は削除する内容を必ず表示して確認します。"
-  },
-  "Generates a one-time QR offer for the Alera mobile app.": {
-    "zh-TW": "為 Alera 行動應用程式產生一次性 QR 配對邀請。",
-    "zh-CN": "为 Alera 移动应用生成一次性 QR 配对邀请。",
-    "ja": "Alera モバイルアプリ用の 1 回限りの QR コードを生成します。"
   },
   "Foreground, background, cursor and selection colors.": {
     "zh-TW": "前景、背景、游標與選取範圍的顏色。",
@@ -406,11 +371,6 @@
     "zh-CN": "终端光标的不透明度。",
     "ja": "ターミナルカーソルの不透明度です。"
   },
-  "WebSocket listener the mobile companion app connects to. Applying changes restarts the gateway and disconnects active sessions.": {
-    "zh-TW": "行動應用程式連接的 WebSocket 監聽器。套用變更會重新啟動閘道並中斷使用中的工作階段。",
-    "zh-CN": "移动应用连接的 WebSocket 监听器。应用更改会重启网关并断开活动会话。",
-    "ja": "モバイルアプリが接続する WebSocket リスナーです。変更を適用するとゲートウェイが再起動し、接続中のセッションが切断されます。"
-  },
   "Speech Messages": {
     "zh-TW": "語音訊息",
     "zh-CN": "语音消息",
@@ -449,5 +409,113 @@
     "zh-TW": "Windows 終端機已會取得目前的環境變數。",
     "zh-CN": "Windows 终端已会获取当前的环境变量。",
     "ja": "Windows のターミナルには現在の環境が既に渡されます。"
+  },
+  "Accept work from other Alera computers on your account.": {
+    "zh-TW": "接受來自同一帳號其他 Alera 電腦的派工。",
+    "zh-CN": "接受来自同一账号其他 Alera 电脑的派工。",
+    "ja": "同じアカウントのほかの Alera コンピューターから作業を受け入れます。"
+  },
+  "Access From Other Computers": {
+    "zh-TW": "接受其他電腦派工",
+    "zh-CN": "接受其他电脑派工",
+    "ja": "ほかのコンピューターからのアクセス"
+  },
+  "Allowed Agents": {
+    "zh-TW": "允許的 Agent",
+    "zh-CN": "允许的 Agent",
+    "ja": "許可する Agent"
+  },
+  "Approved Computers": {
+    "zh-TW": "已批准的電腦",
+    "zh-CN": "已批准的电脑",
+    "ja": "承認済みコンピューター"
+  },
+  "Choose which agent profiles other computers can run.": {
+    "zh-TW": "選擇允許其他電腦執行的 Agent Profile。",
+    "zh-CN": "选择允许其他电脑运行的 Agent 配置文件。",
+    "ja": "ほかのコンピューターが実行できる Agent プロファイルを選択します。"
+  },
+  "Confirm this six-digit code matches the requesting computer before approving.": {
+    "zh-TW": "批准前，請確認這組六位數驗證碼與發起請求的電腦相同。",
+    "zh-CN": "批准前，请确认这组六位数验证码与发起请求的电脑相同。",
+    "ja": "承認する前に、この 6 桁のコードが要求元のコンピューターと一致することを確認してください。"
+  },
+  "Generates a one-time QR offer for the Alera mobile app. The QR is only shown at creation time.": {
+    "zh-TW": "為 Alera 行動應用程式產生一次性 QR 配對邀請。QR 只在建立時顯示。",
+    "zh-CN": "为 Alera 移动应用生成一次性 QR 配对邀请。QR 只在创建时显示。",
+    "ja": "Alera モバイルアプリ用の 1 回限りの QR オファーを生成します。QR は作成時にのみ表示されます。"
+  },
+  "Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.": {
+    "zh-CN": "在 Mistral Vibe 的用户 hooks.toml 中安装由 Alera 管理的 Hook；停用时只移除托管的条目。",
+    "ja": "Mistral Vibe のユーザー hooks.toml に Alera 管理のフックをインストールします。無効にすると管理対象の項目だけを削除します。"
+  },
+  "Keeps this computer and display awake while agents are working. Lid-close behavior follows this device's power settings.": {
+    "zh-CN": "代理工作期间保持电脑和显示器唤醒。合盖行为遵循设备电源设置。",
+    "ja": "エージェントの動作中はコンピューターとディスプレイのスリープを防ぎます。ふたを閉じたときの動作はデバイスの電源設定に従います。"
+  },
+  "Limit, revoke, or forget computers allowed to dispatch work.": {
+    "zh-TW": "限制、撤銷或忘記允許派工的電腦。",
+    "zh-CN": "限制、撤销或忘记允许派工的电脑。",
+    "ja": "作業を送信できるコンピューターの制限、取り消し、削除を行います。"
+  },
+  "Manage approved computers.": {
+    "zh-TW": "管理已批准的電腦。",
+    "zh-CN": "管理已批准的电脑。",
+    "ja": "承認済みコンピューターを管理します。"
+  },
+  "Mistral Vibe Hooks": {
+    "zh-TW": "Mistral Vibe 狀態 Hook",
+    "zh-CN": "Mistral Vibe Hooks",
+    "ja": "Mistral Vibe Hooks"
+  },
+  "Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded.": {
+    "zh-TW": "僅保留過去 90 天的中繼資料（最多 200 筆），不記錄提示詞、檔案內容或路徑。",
+    "zh-CN": "仅保留过去 90 天的元数据（最多 200 条），不记录提示词、文件内容或路径。",
+    "ja": "過去 90 日間のメタデータのみ（最大 200 件）。プロンプト、ファイル内容、パスは記録されません。"
+  },
+  "Other Computers": {
+    "zh-TW": "其他電腦",
+    "zh-CN": "其他电脑",
+    "ja": "ほかのコンピューター"
+  },
+  "Pairing Requests": {
+    "zh-TW": "配對請求",
+    "zh-CN": "配对请求",
+    "ja": "ペアリング要求"
+  },
+  "Pending offers waiting to be claimed. The QR for an existing offer cannot be shown again - cancel it and generate a new one.": {
+    "zh-TW": "等待領取的配對邀請。既有邀請的 QR 無法再次顯示 - 請取消後重新產生。",
+    "zh-CN": "等待领取的配对邀请。已有邀请的 QR 无法再次显示 - 请取消后重新生成。",
+    "ja": "受け取り待ちのオファーです。既存のオファーの QR は再表示できません - キャンセルして新しく生成してください。"
+  },
+  "Recent Activity": {
+    "zh-TW": "近期活動紀錄",
+    "zh-CN": "近期活动记录",
+    "ja": "最近のアクティビティ"
+  },
+  "Review incoming six-digit verification codes.": {
+    "zh-TW": "檢視收到的六位數驗證碼。",
+    "zh-CN": "查看收到的六位数验证码。",
+    "ja": "受信した 6 桁の確認コードを確認します。"
+  },
+  "Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk.": {
+    "zh-TW": "選擇允許其他電腦執行的 Agent Profile。會跳過權限提示的 Profile 必須逐一確認所有風險。",
+    "zh-CN": "选择允许其他电脑运行的 Agent 配置文件。会跳过权限提示的配置文件必须逐一确认所有风险。",
+    "ja": "ほかのコンピューターが実行できる Agent プロファイルを選択します。権限プロンプトを省略するプロファイルは、すべてのリスクの確認が必要です。"
+  },
+  "View 90-day metadata-only peer access history.": {
+    "zh-TW": "檢視過去 90 天的中繼資料活動紀錄。",
+    "zh-CN": "查看过去 90 天的元数据活动记录。",
+    "ja": "過去 90 日間のメタデータ履歴を表示します。"
+  },
+  "WebSocket listener the mobile companion app connects to. Applying changes restarts the gateway and disconnects connected devices.": {
+    "zh-TW": "行動裝置應用程式連線的 WebSocket 監聽器。套用變更會重新啟動閘道並中斷已連線的裝置。",
+    "zh-CN": "移动应用连接的 WebSocket 监听器。应用更改会重启网关并断开已连接的设备。",
+    "ja": "モバイルアプリが接続する WebSocket リスナーです。変更を適用するとゲートウェイが再起動し、接続中のデバイスは切断されます。"
+  },
+  "✓ Alera": {
+    "zh-TW": "✓ Alera",
+    "zh-CN": "✓ Alera",
+    "ja": "✓ Alera"
   }
 }

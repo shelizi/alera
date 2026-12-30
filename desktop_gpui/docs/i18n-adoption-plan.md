@@ -17,7 +17,7 @@ Do not introduce another persistent settings store or wire inert preview rows to
 - The app locale is view-local, deliberately not a process-global mutable setting; existing Kit components are not globally translated.
 - Locale generation: python tool/generate_settings_locales.py
 - Drift check: python tool/generate_settings_locales.py --check
-- Locale coverage: 211 entries for English, zh-TW, zh-CN and ja.
+- Locale coverage: all 394 generated Settings entries have English, zh-TW, zh-CN and ja values.
 
 ## Next phase — shared app locale and GPUI Kit widgets
 
