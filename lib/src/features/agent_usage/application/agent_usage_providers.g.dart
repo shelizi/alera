@@ -144,7 +144,7 @@ final class AgentUsageProvider
   }
 }
 
-String _$agentUsageHash() => r'dd87e1b42ebc9b4721b6ead9531b5207c3fca5e1';
+String _$agentUsageHash() => r'9e744c6fbb74f49ec73928921b9700e61646a7cd';
 
 final class AgentUsageFamily extends $Family
     with
