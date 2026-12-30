@@ -15,17 +15,26 @@ List<ManagementTask> managementTasks(Object? value) => [
         (content: content, status: status),
 ];
 
-/// The plan of the Agent, above the composer while there is work left.
+/// The plan of the Agent (or an ordered lead todo list when [title] and
+/// optional item callbacks are provided), above the composer.
 class ManagementTasksTray extends StatelessWidget {
   const ManagementTasksTray({
     super.key,
     required this.tasks,
     required this.open,
     required this.onToggle,
+    this.title = 'Tasks {done}/{count}',
+    this.itemSubtitle,
+    this.itemTrailing,
+    this.keyPrefix,
   });
   final List<ManagementTask> tasks;
   final bool open;
   final VoidCallback onToggle;
+  final String title;
+  final String? Function(int index, ManagementTask task)? itemSubtitle;
+  final Widget Function(int index, ManagementTask task)? itemTrailing;
+  final String? keyPrefix;
 
   @override
   Widget build(BuildContext context) {
@@ -39,13 +48,14 @@ class ManagementTasksTray extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
+          key: keyPrefix == null ? null : Key('$keyPrefix-toggle'),
           onTap: onToggle,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Row(
               children: [
                 ManagementText(
-                  'Tasks {done}/{count}',
+                  title,
                   values: {'done': done, 'count': tasks.length},
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurface,
@@ -81,7 +91,7 @@ class ManagementTasksTray extends StatelessWidget {
               primary: false,
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
               children: [
-                for (final task in tasks)
+                for (final (index, task) in tasks.indexed)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
@@ -102,15 +112,32 @@ class ManagementTasksTray extends StatelessWidget {
                           ),
                         ),
                         Expanded(
-                          child: Text(
-                            task.content,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: task.status == 'completed'
-                                  ? colors.onSurfaceVariant
-                                  : null,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                task.content,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: task.status == 'completed'
+                                      ? colors.onSurfaceVariant
+                                      : null,
+                                ),
+                              ),
+                              if (itemSubtitle?.call(index, task)
+                                  case final subtitle?)
+                                Text(
+                                  subtitle,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
+                        if (itemTrailing?.call(index, task)
+                            case final trailing?)
+                          trailing,
                       ],
                     ),
                   ),

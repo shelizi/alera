@@ -3,6 +3,7 @@ import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_lead_todo.dart';
 import 'management_review.dart';
 import 'management_room_agent.dart';
 import 'management_room_updates.dart';
@@ -901,6 +902,7 @@ class ManagementRoomState {
     this.wakesADay,
     this.remindMinutes,
     this.workerLimit,
+    this.leadOrder,
     this.dispatchOrder,
     this.keepWarm,
     this.live = const [],
@@ -908,6 +910,7 @@ class ManagementRoomState {
     this.pins = const [],
     this.questions = const [],
     this.waiting = const [],
+    this.todos = const [],
     this.settingsNews,
     this.leadMissing,
     this.source = const {},
@@ -932,6 +935,13 @@ class ManagementRoomState {
     wakesADay: json['wakesADay'] as int?,
     remindMinutes: json['remindMinutes'] as int?,
     workerLimit: json['workerLimit'] as int?,
+    leadOrder: switch (json['leadOrder']) {
+      final List<Object?> items => [
+        for (final item in managementItems(items))
+          ?ManagementDispatchOrderEntry.fromJson(item),
+      ],
+      _ => null,
+    },
     dispatchOrder: switch (json['dispatchOrder']) {
       final List<Object?> items => [
         for (final item in managementItems(items))
@@ -978,6 +988,10 @@ class ManagementRoomState {
             chatId: chat,
             title: item['title'] as String? ?? '',
           ),
+    ],
+    todos: [
+      for (final item in managementItems(json['todos'] ?? const []))
+        ?ManagementLeadTodo.fromJson(item),
     ],
     live: [
       for (final item in managementItems(json['live'] ?? const []))
@@ -1028,6 +1042,9 @@ class ManagementRoomState {
   /// also what an older Host says, which lacks the feature of this name.
   final int? workerLimit;
 
+  /// Independent of worker dispatch. Empty disables automatic switching.
+  final List<ManagementDispatchOrderEntry>? leadOrder;
+
   /// Ordered fallback list used when a worker is proposed without profileId.
   /// Null for an older Host.
   final List<ManagementDispatchOrderEntry>? dispatchOrder;
@@ -1055,6 +1072,7 @@ class ManagementRoomState {
   /// Empty for an older Host.
   final List<ManagementRoomMessage> questions;
   final List<ManagementRoomWaitingBot> waiting;
+  final List<ManagementLeadTodo> todos;
 
   /// Without messages.
   final ManagementRoomPage people;

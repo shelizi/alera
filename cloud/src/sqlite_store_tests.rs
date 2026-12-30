@@ -104,7 +104,7 @@ async fn sqlite_policy_foreign_keys_identity_and_rotation() {
         store.authorize(&runtime(&runtime_peer)).await.unwrap(),
         None
     );
-    assert!(!store.authorize_mobile(&mobile_peer).await.unwrap());
+    assert!(!store.authorize_client(&mobile_peer).await.unwrap());
     assert!(!store
         .admit_lease(&runtime_peer, McpAccess::Read)
         .await
@@ -114,7 +114,7 @@ async fn sqlite_policy_foreign_keys_identity_and_rotation() {
         store.authorize(&runtime(&runtime_peer)).await.unwrap(),
         Some(McpAccess::Read)
     );
-    assert!(store.authorize_mobile(&mobile_peer).await.unwrap());
+    assert!(store.authorize_client(&mobile_peer).await.unwrap());
     let other = Uuid::new_v4();
     store
         .create_account(other, "other@example.test")
@@ -148,12 +148,12 @@ async fn sqlite_policy_foreign_keys_identity_and_rotation() {
         .await
         .is_err());
     assert!(!store
-        .authorize_mobile(&peer(other, Role::Mobile))
+        .authorize_client(&peer(other, Role::Mobile))
         .await
         .unwrap());
     let mut forged = mobile_peer.clone();
     forged.runtime_key = URL_SAFE_NO_PAD.encode([9; 32]);
-    assert!(!store.authorize_mobile(&forged).await.unwrap());
+    assert!(!store.authorize_client(&forged).await.unwrap());
     assert!(matches!(
         store
             .rotate_key(account, Role::Runtime, "runtime", &[9; 32], 1)
@@ -172,7 +172,7 @@ async fn sqlite_policy_foreign_keys_identity_and_rotation() {
         store.authorize(&runtime(&runtime_peer)).await.unwrap(),
         None
     );
-    assert!(!store.authorize_mobile(&mobile_peer).await.unwrap());
+    assert!(!store.authorize_client(&mobile_peer).await.unwrap());
     assert!(matches!(
         store
             .rotate_key(account, Role::Runtime, "runtime", &[2; 32], 1)
@@ -189,12 +189,12 @@ async fn sqlite_policy_foreign_keys_identity_and_rotation() {
     );
     let mut mobile = mobile_peer;
     mobile.runtime_key = newer.runtime_key.clone();
-    assert!(store.authorize_mobile(&mobile).await.unwrap());
+    assert!(store.authorize_client(&mobile).await.unwrap());
     store
         .revoke_device(account, Role::Mobile, "mobile")
         .await
         .unwrap();
-    assert!(!store.authorize_mobile(&mobile).await.unwrap());
+    assert!(!store.authorize_client(&mobile).await.unwrap());
     assert!(store
         .rotate_key(account, Role::Mobile, "mobile", &[3; 32], 2)
         .await
@@ -239,7 +239,7 @@ async fn sqlite_concurrent_replay_and_revocation_survive_reopening() {
         Some(McpAccess::Read)
     );
     assert!(!reopened.admit_lease(&p, McpAccess::Read).await.unwrap());
-    assert!(!reopened.authorize_mobile(&mobile).await.unwrap());
+    assert!(!reopened.authorize_client(&mobile).await.unwrap());
     let mut new = p.clone();
     new.jti = Uuid::new_v4().to_string();
     assert!(reopened.admit_lease(&new, McpAccess::Read).await.unwrap());

@@ -1229,6 +1229,69 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('lead order saves separately from worker dispatch order', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..lead = bot
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'claude',
+        'asksFirst': false,
+      }
+      ..extra = {
+        'features': ['leadOrder', 'dispatchOrder'],
+        'leadOrder': <Object?>[],
+        'dispatchOrder': [
+          {'agent': 'grok'},
+        ],
+      };
+    final requests = <Object?>[];
+    rooms.host.answers['setBotDispatchOrder'] = (request) {
+      requests.add(request['leadOrder']);
+      expect(request.containsKey('order'), isFalse);
+      rooms.extra = {...rooms.extra, 'leadOrder': request['leadOrder']};
+      return {'saved': true};
+    };
+    await openRoom(tester, rooms);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tapSeen(tester, find.byKey(const Key('management-lead-order-add')));
+    }
+    await tester.enterText(
+      find.byKey(const Key('management-lead-order-model-1')),
+      'sonnet',
+    );
+    await tester.enterText(
+      find.byKey(const Key('management-lead-order-effort-1')),
+      'high',
+    );
+    await tapSeen(tester, find.byKey(const Key('management-lead-order-up-1')));
+    await tapSeen(tester, find.byKey(saveButton));
+    await settle(tester);
+    expect(requests, [
+      [
+        {'agent': 'claude', 'model': 'sonnet', 'effort': 'high'},
+        {'agent': 'codex'},
+      ],
+    ]);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tapSeen(
+        tester,
+        find.byKey(const Key('management-lead-order-remove-0')),
+      );
+    }
+    await tapSeen(tester, find.byKey(saveButton));
+    await settle(tester);
+    expect(requests.last, isEmpty);
+    await close(tester);
+  });
+
   testWidgets('dispatch order can be added, reordered, removed, and saved', (
     tester,
   ) async {
@@ -1251,7 +1314,10 @@ void main() {
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
     // An older Host without the feature hides the dispatch order editor.
-    expect(find.byKey(const Key('management-dispatch-order-add')), findsNothing);
+    expect(
+      find.byKey(const Key('management-dispatch-order-add')),
+      findsNothing,
+    );
     await tester.tap(find.byKey(saveButton));
     await tester.pumpAndSettle();
     expect(rooms.saved, hasLength(1));
@@ -1269,8 +1335,14 @@ void main() {
       find.byKey(const Key('management-dispatch-order-empty')),
       findsOneWidget,
     );
-    await tapSeen(tester, find.byKey(const Key('management-dispatch-order-add')));
-    await tapSeen(tester, find.byKey(const Key('management-dispatch-order-add')));
+    await tapSeen(
+      tester,
+      find.byKey(const Key('management-dispatch-order-add')),
+    );
+    await tapSeen(
+      tester,
+      find.byKey(const Key('management-dispatch-order-add')),
+    );
     await tester.enterText(
       find.byKey(const Key('management-dispatch-order-model-1')),
       'sonnet',
@@ -1279,7 +1351,10 @@ void main() {
       find.byKey(const Key('management-dispatch-order-effort-1')),
       'high',
     );
-    await tapSeen(tester, find.byKey(const Key('management-dispatch-order-up-1')));
+    await tapSeen(
+      tester,
+      find.byKey(const Key('management-dispatch-order-up-1')),
+    );
     await tapSeen(tester, find.byKey(saveButton));
     await settle(tester);
 

@@ -1,0 +1,399 @@
+use super::ServerActor;
+use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Task {
+    command_id: String,
+    project_id: String,
+    workspace_id: String,
+    profile_id: String,
+    text: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Cursor {
+    command_id: String,
+    after: i64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Stop {
+    command_id: String,
+    version: i64,
+}
+
+pub(super) fn task(body: Value) -> Result<Task, &'static str> {
+    if body.get("attachments").is_some() {
+        return Err("attachments_not_supported");
+    }
+    let t: Task = serde_json::from_value(body).map_err(|_| "invalid_request")?;
+    if [&t.project_id, &t.workspace_id, &t.profile_id]
+        .iter()
+        .any(|id| id.is_empty() || id.len() > 256 || id.trim() != id.as_str())
+        || t.text.len() > 4096
+        || super::room_requests::check_peer_task_text(&t.command_id, &t.text).is_err()
+    {
+        return Err("invalid_request");
+    }
+    Ok(t)
+}
+fn authorize(c: &Catalog, t: &Task) -> Result<(), &'static str> {
+    let project = c
+        .projects
+        .iter()
+        .find(|p| p.id == t.project_id)
+        .ok_or("project_denied")?;
+    if !project.worktrees.iter().any(|w| w.id == t.workspace_id) {
+        return Err("workspace_denied");
+    }
+    if !c.profiles.iter().any(|p| p.id == t.profile_id) {
+        return Err("profile_denied");
+    }
+    Ok(())
+}
+fn capacity(c: &Catalog, (active, today): (i64, i64)) -> Result<(), &'static str> {
+    if active >= i64::from(c.max_concurrent) {
+        return Err("busy");
+    }
+    if today >= i64::from(c.daily_limit) {
+        return Err("daily_limit");
+    }
+    Ok(())
+}
+
+impl ServerActor {
+    pub(super) async fn peer_work(
+        &mut self,
+        peer: PeerIdentity,
+        kind: &str,
+        payload: Value,
+    ) -> Result<Value, &'static str> {
+        if !self.account_push.private_cloud_enabled
+            || self.peer_account().await.as_deref().ok() != Some(peer.account_id.as_str())
+        {
+            return Err("not_approved");
+        }
+        Box::pin(self.authorized_peer_work(peer, kind, payload)).await
+    }
+    async fn authorized_peer_work(
+        &mut self,
+        peer: PeerIdentity,
+        kind: &str,
+        payload: Value,
+    ) -> Result<Value, &'static str> {
+        let access = &self.account_push.peer_access;
+        let source = match access.standing(&peer).await {
+            Standing::Allowed(source) => source,
+            Standing::Closed if kind == "peer.stop" => match access.approved_source(&peer).await {
+                Some(source) => source,
+                None => return Err("not_approved"),
+            },
+            _ => return Err("not_approved"),
+        };
+        let catalog = if kind == "peer.stop" {
+            None
+        } else {
+            Some(access.catalog(&source).await.map_err(|_| "unavailable")?)
+        };
+        let owner = json!([peer.account_id, peer.runtime_id, peer.public_key]).to_string();
+        let store = self.runtime_store.clone();
+        let (id, after, stop) = match kind {
+            "peer.dispatch" => {
+                let t = task(payload.clone())?;
+                let catalog = catalog.as_ref().ok_or("unavailable")?;
+                authorize(catalog, &t)?;
+                (t.command_id, 0, None)
+            }
+            "peer.events" => {
+                let c: Cursor =
+                    serde_json::from_value(payload.clone()).map_err(|_| "invalid_request")?;
+                if c.after < 0 {
+                    return Err("invalid_request");
+                }
+                (c.command_id, c.after, None)
+            }
+            "peer.stop" => {
+                let s: Stop =
+                    serde_json::from_value(payload.clone()).map_err(|_| "invalid_request")?;
+                if s.version < 1 {
+                    return Err("invalid_request");
+                }
+                (s.command_id, s.version, Some(s.version))
+            }
+            _ => return Err("unknown_request"),
+        };
+        let lookup = || store.peer_command(&owner, &id);
+        let existing = lookup().await.map_err(|_| "unavailable")?;
+        let assignment = if let Some((assignment, body)) = existing {
+            if kind != "peer.stop" {
+                let saved: Value = serde_json::from_str(&body).map_err(|_| "unavailable")?;
+                let catalog = catalog.as_ref().ok_or("unavailable")?;
+                authorize(catalog, &task(saved.clone())?)?;
+                if kind == "peer.dispatch" && saved != payload {
+                    return Err("command_conflict");
+                }
+            }
+            assignment
+        } else {
+            if kind != "peer.dispatch" {
+                return Err("not_found");
+            }
+            if store
+                .peer_command_rekeyed(
+                    &peer.account_id,
+                    &peer.runtime_id,
+                    &peer.public_key,
+                    &id,
+                )
+                .await
+                .map_err(|_| "unavailable")?
+            {
+                return Err("command_conflict");
+            }
+            let catalog = catalog.as_ref().ok_or("unavailable")?;
+            capacity(
+                &catalog,
+                store.peer_counts(&owner).await.map_err(|_| "unavailable")?,
+            )?;
+            let t = task(payload.clone())?;
+            let request = serde_json::from_value(json!({
+                "messageId":uuid::Uuid::new_v4().to_string(),
+                "projectId":t.project_id,
+                "workspaceId":t.workspace_id,
+                "profileId":t.profile_id,
+                "text":t.text
+            }))
+            .map_err(|_| "invalid_request")?;
+            self.start_scoped_worker(request, Some((&owner, &id, &payload.to_string())))
+                .await
+                .map_err(|error| {
+                    if error.error_code()
+                        == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE)
+                    {
+                        super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE
+                    } else {
+                        "start_refused"
+                    }
+                })?;
+            lookup()
+                .await
+                .map_err(|_| "unavailable")?
+                .ok_or("unavailable")?
+                .0
+        };
+        let page = store
+            .peer_events(&assignment, after)
+            .await
+            .map_err(|_| "unavailable")?;
+        if stop == page["version"].as_i64() && stop.is_some() {
+            self.stop_worker(&assignment)
+                .await
+                .map_err(|_| "stop_refused")?;
+            return store
+                .peer_events(&assignment, after)
+                .await
+                .map_err(|_| "unavailable");
+        }
+        Ok(page)
+    }
+}
+
+#[cfg(test)]
+#[path = "peer_work_security_tests.rs"]
+pub(super) mod security_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminal_host::peer_access::scope::*;
+    #[cfg(feature = "isolated-host-conformance")]
+    #[tokio::test]
+    async fn peer_dispatch_checks_scope_replay_and_version_before_effects() {
+        Box::pin(exercise_dispatch()).await;
+    }
+
+    #[cfg(feature = "isolated-host-conformance")]
+    async fn exercise_dispatch() {
+        use crate::terminal_host::peer_access::scope::profile_risks;
+        std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+        let mut fixture = super::super::bot_worker_dispatch_tests::Fixture::new(true).await;
+        let actor = &mut fixture.actor;
+        let store = actor.runtime_store.clone();
+        let p = PeerIdentity {
+            account_id: "account".into(),
+            runtime_id: "source".into(),
+            public_key: "key".into(),
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        let body = json!({"commandId":id,"projectId":"project","workspaceId":"workspace","profileId":"worker","text":"hello"});
+        assert_eq!(
+            actor
+                .peer_work(p.clone(), "peer.dispatch", body.clone())
+                .await,
+            Err("not_approved")
+        );
+        let mut settings = store.peer_access_settings().await.unwrap();
+        settings.enabled = true;
+        settings.project_ids.insert("project".into());
+        let profile = store.find_agent_profile("worker").await.unwrap().unwrap();
+        settings
+            .profiles
+            .insert("worker".into(), profile_risks(&profile));
+        store.set_peer_access_settings(&settings).await.unwrap();
+        for source in ["source", "other"] {
+            store
+                .approve_peer_source("account", source, "Name", "key")
+                .await
+                .unwrap();
+        }
+        let start = actor
+            .authorized_peer_work(p.clone(), "peer.dispatch", body.clone())
+            .await
+            .unwrap();
+        assert_eq!(start["events"][0]["state"], "preparing");
+        assert_eq!(start["version"], 1, "{start}");
+        assert_eq!(
+            actor
+                .authorized_peer_work(p.clone(), "peer.dispatch", body.clone())
+                .await
+                .unwrap(),
+            start
+        );
+        let mut changed = body.clone();
+        changed["text"] = json!("other");
+        assert_eq!(
+            actor
+                .authorized_peer_work(p.clone(), "peer.dispatch", changed)
+                .await,
+            Err("command_conflict")
+        );
+        let other = PeerIdentity {
+            runtime_id: "other".into(),
+            ..p.clone()
+        };
+        let read = json!({"commandId":id,"after":0});
+        let stop = json!({"commandId":id,"version":1});
+        assert_eq!(
+            actor
+                .authorized_peer_work(other.clone(), "peer.events", read.clone())
+                .await,
+            Err("not_found")
+        );
+        assert_eq!(
+            actor
+                .authorized_peer_work(other, "peer.stop", stop.clone())
+                .await,
+            Err("not_found")
+        );
+        let stale = actor
+            .authorized_peer_work(p.clone(), "peer.stop", json!({"commandId":id,"version":2}))
+            .await
+            .unwrap();
+        assert_eq!(stale["version"], 1);
+        let stopped = actor
+            .authorized_peer_work(p.clone(), "peer.stop", stop.clone())
+            .await
+            .unwrap();
+        assert_eq!(stopped["events"][0]["state"], "stopped");
+        assert_eq!(
+            actor
+                .authorized_peer_work(p.clone(), "peer.stop", stop)
+                .await
+                .unwrap(),
+            stopped
+        );
+        assert_eq!(
+            actor
+                .authorized_peer_work(p.clone(), "peer.dispatch", body)
+                .await
+                .unwrap()["version"],
+            2
+        );
+        assert_eq!(actor.sessions.len(), 1);
+        for (_, mut session) in actor.sessions.drain() {
+            let _ = session.terminate(true, &actor.history, 1024);
+        }
+        store
+            .limit_peer_source("account", "source", Some(&Default::default()), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            actor.authorized_peer_work(p, "peer.events", read).await,
+            Err("project_denied")
+        );
+    }
+    fn request() -> Value {
+        json!({"commandId":uuid::Uuid::new_v4().to_string(),"projectId":"p","workspaceId":"w","profileId":"a","text":"task"})
+    }
+    #[test]
+    fn peer_rejects_extra_authority_and_attachments() {
+        for field in ["projectId", "workspaceId", "profileId"] {
+            let mut body = request();
+            body[field] = json!(" id ");
+            assert!(task(body).is_err());
+        }
+        for field in [
+            "accountId",
+            "source",
+            "runtimeId",
+            "publicKey",
+            "model",
+            "effort",
+            "command",
+            "path",
+            "profileRevision",
+            "approved",
+            "attachments",
+        ] {
+            let mut body = request();
+            body[field] = json!(true);
+            assert!(task(body).is_err());
+        }
+        for text in ["".to_string(), "x".repeat(4097)] {
+            let mut body = request();
+            body["text"] = json!(text);
+            assert!(task(body).is_err());
+        }
+        assert!(serde_json::from_value::<Stop>(
+            json!({"commandId":"x","version":1,"assignmentId":"other"})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<Cursor>(
+            json!({"commandId":"x","after":0,"source":"other"})
+        )
+        .is_err());
+    }
+    #[test]
+    fn peer_requires_all_three_grants_and_both_limits() {
+        let mut c = Catalog {
+            max_concurrent: 2,
+            daily_limit: 20,
+            ..Default::default()
+        };
+        let t = task(request()).unwrap();
+        assert_eq!(authorize(&c, &t), Err("project_denied"));
+        c.projects.push(CatalogProject {
+            id: "p".into(),
+            name: String::new(),
+            worktrees: vec![],
+        });
+        assert_eq!(authorize(&c, &t), Err("workspace_denied"));
+        c.projects[0].worktrees.push(CatalogWorktree {
+            id: "w".into(),
+            name: String::new(),
+        });
+        assert_eq!(authorize(&c, &t), Err("profile_denied"));
+        c.profiles.push(CatalogProfile {
+            id: "a".into(),
+            name: String::new(),
+            agent_type: "codex".into(),
+        });
+        assert!(authorize(&c, &t).is_ok());
+        assert_eq!(capacity(&c, (2, 3)), Err("busy"));
+        assert_eq!(capacity(&c, (1, 20)), Err("daily_limit"));
+        assert!(capacity(&c, (1, 19)).is_ok());
+    }
+}

@@ -116,10 +116,15 @@ pub(super) fn classify_quota_text(text: &str) -> Option<BotQuotaPauseKind> {
         "out of credits",
         "usage limit",
         "plan limit",
+        "limit reached",
+        "5-hour limit",
+        "5 hour limit",
+        "weekly limit",
         "reached your",
+        "hit your",
     ];
     let has_quota = quota_words.iter().any(|word| lower.contains(word))
-        && (!lower.contains("reached your")
+        && ((!(lower.contains("reached your") || lower.contains("hit your")))
             || lower.contains("quota")
             || lower.contains("limit")
             || lower.contains("credit"));
@@ -166,7 +171,10 @@ pub(super) fn has_quota_menu(plain: &str) -> bool {
     let menu_markers = [
         "upgrade to ",
         "add credits",
+        "add funds",
+        "buy credits",
         "buy more",
+        "manage plan",
         "purchase",
         "switch model",
         "choose a model",

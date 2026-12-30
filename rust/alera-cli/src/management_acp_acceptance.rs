@@ -293,7 +293,7 @@ async fn prompt_evidence(
                     proof.reason = Some(stop_reason);
                     return Ok(proof);
                 }
-                Some(AcpEvent::PromptRejected { code }) => {
+                Some(AcpEvent::PromptRejected { code, .. }) => {
                     proof.remote_error = Some(code);
                     return Ok(proof);
                 }

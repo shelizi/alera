@@ -45,6 +45,14 @@ A conversation goes on when the Host process is replaced or crashes. Its program
 - Every deliberate end still ends the program: closing the conversation, a normal Host stop or restart, and the idle limit above. The registry `bot-workers` in the runtime directory holds process ids, port and a token for the Worker, private to the user. The snapshot, which contains the management MCP token, is only in memory.
 - `ALERA_BOT_WORKER_PROCESS=0` starts programs as children of the Host again. Probes, Vibe account reading and the unscoped conversation always do.
 
+### Lead Agent Order
+
+Lead Settings has two independent lists. The optional Lead Agent Order applies only to the Bot that leads the group chat. The room advertises `leadOrder` and returns its ordered `{agent, model?, effort?}` rows. Send `setBotDispatchOrder` with `leadOrder` to replace that list, or an empty list to disable it. Omitting `order` leaves worker dispatch unchanged. A manual selection takes precedence over a cached reading for one minute and cancels automatic return.
+
+The Host checks quota without requiring an open desktop. Only a confirmed exhaustion verdict or a quota rejection from the provider can trigger failover. Throttling, a disconnect, an unknown outcome or an ordinary busy turn do not authorize replay. On an explicit rejection the Host advances its history cursor and returns only unanswered messages to the queue in the same transaction. The next Agent receives the usual handoff and is told to verify prior effects before resuming. Message delivery cannot make an external tool's side effects transactional.
+
+The lead skips unavailable candidates, records switches in the room and holds new messages when none is available. It checks again at the earliest known reset and periodically while waiting. Once the first choice reports available quota, recovery waits for an idle conversation with no queued work or pending approvals.
+
 ### Workers of Bots
 
 `alera.propose_worker` in a chat of a Bot stores an assignment before the Agent starts. Its ID is the action ID, so one approval never starts two workers. The states are `preparing`, `running`, `needsInput`, `reported`, `accepted`, `failed`, `lost`, `stopped` and `uncertain`. Only status Hooks of the exact Terminal and conversation change a running assignment. A new worker counts as waiting until its Agent says that it works, because a question before the first turn reaches no Hook. After one minute it becomes `needsInput`.
@@ -237,6 +245,8 @@ Work can go to every saved Agent profile, which are listed first, and to every i
 
 **Model and thinking level of one start** (`worker_choices.rs`, `agent_models.rs`). `startRoomWorker` and `alera.propose_worker` take an optional `model` and `effort`. They replace those values of the profile for this start only, and the saved profile never changes. Without them everything is as the profile says. They become part of the launch that the tab stores, so opening the tab again or resuming its conversation uses them again. A profile with a fixed command, a level the Agent does not know and a model it does not take are refused with the reason before anything starts. `roomAgentModels` and `alera.list_agent_models` tell which models there are. Codex, Cursor and others are asked through their own list command, without a message to a model, and the answer is kept for 10 minutes. Claude Code, Copilot and Vibe have no such command, so Alera lists only names it knows, `complete` is false, and another model is passed on with a note that it could not be checked. Amp takes only a level. The entries of `room.start.agents` and `alera.list_agent_profiles` say with `choosesModel` and `efforts` what can be chosen. An older Host sends neither, and the apps then offer no choice. `agy models` lists an ID, a tab and a name. Only the ID is a model: `listed_model_id` and its Dart mirror `listedModelId` also cut it out of profiles, tabs and settings that were saved with both, without rewriting the profile.
 
+**Reading and switching model of a running assignment** (`agent_model_switch.rs`, `agent_model_switch_plan.rs`). `alera.get_agent_model` reads the current model, thinking level, available options, pending switch, and live switch support of one assignment of the calling Bot (a dispatched worker, an Agent added to the group chat, or a Bot assigned via `alera.assign_bot`). `alera.set_agent_model` switches `model` and/or `effort` for that single assignment without changing user defaults or profiles, refuses unsupported Agents or unoffered values while listing valid choices, never interrupts a running turn (it queues and applies when the turn finishes, returning `appliesWhen`), reads back confirmation where possible (otherwise reports `sent, unconfirmed`), and posts a Bot-authored status note in the group chat. The note uses the same Host-string localization path as other room notices (`managementHostWords` in `management_close_question.dart`, `host_words` in `rooms_close_question.rs`, and `packages/alera_management_ui/l10n/management_strings.json`). ACP Bots reuse `ManagementAgentOwner::set_config_option` (`session/set_config_option` and `session/set_model`), saving choices per chat when inactive without altering `management-agent-options` defaults, and reading back `configOptions` when active. For Terminal Agents, only commands explicitly verified as menu-free and session-only are supported: Copilot (`/model --session <id>`, verified session-only in GitHub's `cli-command-reference.md`, read back from `events.jsonl` `session.model_change`; effort unsupported), Pi (`/model <provider/id>` and `/thinking <level>`, verified `{ persist: false }` in `earendil-works/pi` `interactive-mode.ts` and `docs/models.md`; unconfirmed), and Claude Code `/effort max` only (verified session-only in `code.claude.com/docs/en/model-config.md` unless `CLAUDE_CODE_EFFORT_LEVEL` is set; unconfirmed). Claude Code `/model` and `/effort low|medium|high|xhigh` save to user defaults and are unsupported. Devin (`models.md`, `commands.md`, and `config-file.md` do not confirm that `/model <name>` leaves `config.json` unchanged), Codex (`/model` is picker-only in 0.17.x), Grok Build (`/model` and `/effort` write `~/.grok/config.toml`), Antigravity (`/effort` persists to defaults and `/model` opens a selector), Cursor (not verified as menu-free and session-only), Amp (`Ctrl+S` selector only), fx (picker only, saves per provider), OpenCode and OpenCode 2 (TUI `/models` picker only; HTTP API needs `opencode serve`), and Mistral Vibe (picker only) report that live switching is unsupported and the Agent must be restarted to switch. Read-only current model inspection also reads verified Claude (`message.model`) and Codex (`turn_context`) JSONL transcripts when available.
+
 `roomsChanged` is also sent when the Agent, model or effort of the lead changes and once more when the Agent has confirmed it, so every app shows the same. An app receives only the events it lists: a new one must be added to `runtimeHostEventNames`, which `runtime_host_event_names_conformance_test.dart` compares with the Host.
 
 A message shows in the group chat as soon as it is sent, marked as on its way, and takes its place once the Host has stored it. Messages leave one after the other so the Host stores them in that order, but writing the next one never waits. One that could not be sent keeps its text and offers to send it again with the same ID, which the Host stores only once. An open group chat of the shared interface also reads everything again every 10 seconds, on a phone every 30, and when its window returns, because an event can be missed while the Host is replaced. GPUI asks every 1.2 seconds anyway.
@@ -411,6 +421,21 @@ return `unknown` with a reason when plan quota is exhausted while extra
 balance remains or is unknown. `unknown`, a stale reading and an estimate
 do not count as exhaustion. This tool does not change
 `aleraTerminalHostProtocolVersion`.
+
+Lead key-sending tools (`alera.read_terminal_screen`, `alera.send_agent_keys`)
+are lead-only: `alera.read_terminal_screen` (read-only) returns the rendered
+text screen (not raw ANSI) from `vt100`, a `screenId` that ignores animations
+and elapsed timers, and a fail-closed `classification` (`menu`, `dismissOnly`,
+`permission`, or `restricted`). `alera.send_agent_keys` accepts 1-16 keys
+(`Esc`, `Enter`, `Tab`, `Shift+Tab`, arrow keys, `Backspace`, `Space`, a single
+printable character or digit, or `Ctrl+<a-z>`), verifies `screenId` matches
+the live screen (returning `sent: false` with the new screen if it changed),
+refuses permission approvals, hooks review, ambiguous confirmations, sign-in,
+and billing/upgrade confirmations (allowing only `Esc` or `Ctrl+c` to dismiss
+quota menus that mention billing/upgrade), and allows folder trust/add-folder
+prompts only when every visible path lies inside a registered project or
+worktree. Each sent key sequence posts a redacted note in the group chat with
+the Agent, keys, and reason, and returns the post-key screen.
 
 Settings and reviewed actions:
 

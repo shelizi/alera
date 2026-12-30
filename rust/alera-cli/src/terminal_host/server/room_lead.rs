@@ -88,7 +88,7 @@ pub(super) struct SaveLead {
     model: Option<String>,
 }
 
-fn agent_name(provider: ManagementProvider) -> &'static str {
+pub(super) fn agent_name(provider: ManagementProvider) -> &'static str {
     match provider {
         ManagementProvider::Claude => "Claude Code",
         ManagementProvider::Codex => "Codex",
@@ -284,6 +284,7 @@ impl ServerActor {
         if let Some(model) = &request.model {
             self.choose_lead_model(&chat, request.provider, model)
                 .await?;
+            self.manual_lead_choice(&chat).await.map_err(stored)?;
         }
         if let Some(bot) = saved.bot(&id) {
             self.instruct_chats(bot).await;

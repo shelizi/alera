@@ -165,7 +165,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomUndo" => (&["enabled"], false, false),
         "setBotWakesADay" | "setBotWorkerLimit" => (&["limit"], false, false),
-        "setBotDispatchOrder" => (&["order"], false, false),
+        "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),

@@ -151,6 +151,11 @@ impl ScrollbackBuffer {
         self.slice_from(self.tail_start(max_bytes))
     }
 
+    /// Exact trailing bytes without skipping forward to a newline boundary.
+    pub(super) fn exact_tail(&self, max_bytes: usize) -> Vec<u8> {
+        self.slice_from(self.bytes.len().saturating_sub(max_bytes))
+    }
+
     /// Borrow the exact same aligned tail for callers that can consume two
     /// slices, such as snapshot base64 encoding.
     pub(super) fn tail_slices(&self, max_bytes: usize) -> (&[u8], &[u8]) {

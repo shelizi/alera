@@ -53,6 +53,11 @@ impl AccountCredentialStore {
         self.isolated_test_file = true;
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_isolated_test_file(&self) -> bool {
+        self.isolated_test_file
+    }
+
     pub(crate) async fn load(&self) -> Result<Option<StoredAccountCredential>> {
         let this = self.clone();
         tokio::task::spawn_blocking(move || this.load_blocking())

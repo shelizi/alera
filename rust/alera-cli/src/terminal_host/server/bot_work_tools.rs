@@ -150,10 +150,65 @@ impl ServerActor {
             }
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
+            WorkRequest::Lead(lead_request) => {
+                use crate::management_lead_tools_mcp::LeadToolRequest;
+                match lead_request {
+                    LeadToolRequest::ListSchedules => self.mcp_list_schedules(generation).await,
+                    LeadToolRequest::SetSchedule(spec) => {
+                        self.mcp_set_schedule(generation, spec).await
+                    }
+                    LeadToolRequest::DeleteSchedule { id } => {
+                        self.mcp_delete_schedule(generation, &id).await
+                    }
+                    LeadToolRequest::ListTodos => self.mcp_list_todos(generation).await,
+                    LeadToolRequest::UpsertTodo(patch) => {
+                        self.mcp_upsert_todo(generation, patch).await
+                    }
+                    LeadToolRequest::DeleteTodo { id } => {
+                        self.mcp_delete_todo(generation, &id).await
+                    }
+                }
+            }
+            WorkRequest::SetAgentModel {
+                assignment_id,
+                model,
+                effort,
+            } => {
+                self.set_agent_model(generation, &assignment_id, model, effort)
+                    .await
+            }
+            WorkRequest::ReadTerminalScreen {
+                workspace_id,
+                tab_id,
+                handle,
+            } => {
+                self.read_terminal_screen_for_lead(generation, &workspace_id, &tab_id, &handle)
+                    .await
+            }
+            WorkRequest::SendAgentKeys {
+                workspace_id,
+                tab_id,
+                handle,
+                screen_id,
+                keys,
+                reason,
+            } => {
+                self.send_agent_keys_for_lead(
+                    generation,
+                    &workspace_id,
+                    &tab_id,
+                    &handle,
+                    &screen_id,
+                    &keys,
+                    &reason,
+                )
+                .await
+            }
             WorkRequest::CheckAssignment { .. }
             | WorkRequest::Changes { .. }
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }
+            | WorkRequest::GetAgentModel { .. }
             | WorkRequest::Health => {
                 Err(HostError::state(
                     "This tool requires a deferred request with an explicit request ID.",

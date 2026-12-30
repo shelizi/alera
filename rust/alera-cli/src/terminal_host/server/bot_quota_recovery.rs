@@ -26,8 +26,9 @@ const RECHECK_AFTER: Duration = Duration::seconds(15);
 const TAIL_BYTES: usize = 65536;
 
 fn session_tail(session: &Session) -> String {
-    let (_, a, b) = session.snapshot_tail_segments(TAIL_BYTES);
-    let output = [a, b].concat();
+    // Do not use line-aligned tail snapshots here: skipping to the next
+    // newline can drop row 1 of a redraw containing a quota limit banner.
+    let output = session.exact_tail_bytes(TAIL_BYTES);
     String::from_utf8_lossy(&output).into_owned()
 }
 
@@ -104,8 +105,7 @@ impl ServerActor {
         chunk_len: usize,
     ) -> Option<Osc7501Status> {
         let session = self.sessions.get(session_id)?;
-        let (_, a, b) = session.snapshot_tail_segments(chunk_len.saturating_add(4096));
-        let tail = [a, b].concat();
+        let tail = session.exact_tail_bytes(chunk_len.saturating_add(4096));
         let raw = String::from_utf8_lossy(&tail);
         parse_osc_7501_latest(&raw)
             .filter(|status| status.state == "error" && status.after.len() < chunk_len)

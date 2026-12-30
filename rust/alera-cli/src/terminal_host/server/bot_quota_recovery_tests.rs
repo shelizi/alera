@@ -5,6 +5,8 @@ use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::first_agent_message::{check_prompt_blockers, QUOTA_MENU};
 use super::quota_screen::parse_reset_time;
+use super::agent_key_screen::{classify_screen, render_terminal_screen, ScreenDecision};
+use crate::terminal_host::buffer::ScrollbackBuffer;
 use crate::terminal_host::client::ClientHandle;
 use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
 use crate::terminal_host::session::Session;
@@ -692,4 +694,51 @@ async fn cached_agent_quota_supplies_reset_time_when_screen_omits_it() {
     let pause = store.bot_quota_pause("q-work").await.unwrap().unwrap();
     assert_eq!(pause.resets_at.unwrap().timestamp_millis(), reset_ms);
     assert_eq!(pause.reset_text.as_deref(), Some("from agent quota"));
+}
+
+#[tokio::test]
+async fn quota_menu_on_row_one_is_detected_and_never_receives_enter() {
+    let (mut fixture, mut typed) = setup_waking_worker("agy").await;
+    let now = Utc::now();
+    // Put the quota limit banner on row 1 and avoid "Upgrade to AI Ultra" below
+    // so dropping row 1 would make the screen look like an ordinary menu.
+    let menu = b"\x1b[2J\x1b[HYou've reached your quota limit. Resets in 2 minutes\r\n> Switch model\r\n  Exit\r\n";
+    let mut raw = vec![b'x'; 20];
+    raw.extend_from_slice(menu);
+
+    hook(&mut fixture, "agy", NATIVE, "PreInvocation", "").await;
+    {
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        session.buffer = ScrollbackBuffer::new(menu.len() + 5, &raw);
+    }
+    assert!(fixture.actor.session_has_quota_menu("recipient"));
+    assert!(!fixture.actor.session_screen_safe_to_resume("recipient"));
+
+    let tail = fixture
+        .actor
+        .sessions
+        .get("recipient")
+        .unwrap()
+        .exact_tail_bytes(65536);
+    let rendered = render_terminal_screen(1, &tail, (80, 24)).unwrap();
+    assert!(matches!(
+        classify_screen(&rendered, &[]),
+        ScreenDecision::DismissOnly { .. }
+    ));
+
+    hook(&mut fixture, "agy", NATIVE, "Stop", "").await;
+    let store = fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    let pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
+    assert!(pause.menu_open);
+
+    let message = store
+        .post_bot_instruction("Lead", &item, "Continue now", None, now)
+        .await
+        .unwrap();
+    fixture.actor.handle_room_tick(now).await;
+    let stored_msg = store.room_message(&message.id).await.unwrap().unwrap();
+    assert_eq!(stored_msg.delivery, Some(RoomDelivery::Queued));
+    assert_eq!(stored_msg.problem.as_deref(), Some(QUOTA_MENU_WORKER));
+    assert!(typed().is_none(), "must never send Enter into a row-one quota menu");
 }

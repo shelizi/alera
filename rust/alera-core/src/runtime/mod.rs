@@ -49,6 +49,8 @@ mod bot_dispatch_order_store;
 mod bot_worker_limit_store;
 mod bot_wake_store;
 mod context_compaction;
+mod bot_reminder_store;
+mod lead_todo_store;
 mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
@@ -114,6 +116,10 @@ mod orchestration_stall_store_tests;
 #[cfg(test)]
 mod orchestration_store_tests;
 mod orchestration_task_store;
+mod peer_access_store;
+mod peer_work_store;
+#[cfg(test)]
+mod peer_access_store_tests;
 mod project_clone_job_store;
 mod project_clone_models;
 mod runtime_file_security;
@@ -161,14 +167,18 @@ pub use automation_templates::*;
 pub use desktop_shared_settings::DesktopSettingChange;
 pub use management_preferences::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot};
 pub use management_bot_store::{
-    group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots, BOTS_REVISION_CONFLICT,
-    MAX_BOT_NAME,
+    group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots,
+    BOTS_REVISION_CONFLICT, MAX_BOT_NAME, MAX_COUNTDOWN_SECONDS,
 };
 pub use bot_assignment_models::*;
 pub use bot_assignment_report_store::StoredAssignmentReport;
 pub use bot_assignment_store::{
     BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED,
     MAX_BOT_FAILURES_IN_A_ROW,
+};
+pub use peer_access_store::{
+    PeerAccessSettings, PeerAuditEntry, PeerAuditRecord, PeerSource, PeerSourceState, PeerTarget,
+    MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use lead_check_store::CheckOnItsWay;
@@ -189,6 +199,12 @@ pub use context_compaction::{
     omit_action_text, preview_text, slim_requirement_json, slim_sent_message_json,
     FilteredAssignments, TextPreview, DEFAULT_MESSAGE_PREVIEW_CHARS,
     DEFAULT_REQUIREMENT_PREVIEW_CHARS,
+};
+pub use bot_reminder_store::{BotReminder, BotReminderKind};
+pub use lead_todo_store::{
+    lead_todo_dedupe_key, lead_todo_reminder_key, plan_lead_todo_reminders, LeadTodo,
+    LeadTodoPatch, LeadTodoReminderCandidate, LeadTodoStatus, MAX_LEAD_TODOS,
+    MAX_LEAD_TODO_CONTENT_CHARS,
 };
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};

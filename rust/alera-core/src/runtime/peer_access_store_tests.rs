@@ -1,0 +1,152 @@
+use super::*;
+use chrono::{Duration, Utc};
+use serde_json::json;
+use std::collections::BTreeSet;
+
+async fn store() -> (tempfile::TempDir, RuntimeStore) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    (dir, store)
+}
+
+#[tokio::test]
+async fn nothing_is_open_until_the_user_chose_a_project() {
+    let (_dir, store) = store().await;
+    let mut settings = store.peer_access_settings().await.unwrap();
+    assert_eq!(settings, PeerAccessSettings::default());
+    assert!(!settings.is_open());
+    assert_eq!((settings.max_concurrent, settings.daily_limit), (2, 20));
+    settings.enabled = true;
+    assert!(!settings.is_open());
+    settings.project_ids.insert("p".into());
+    store.set_peer_access_settings(&settings).await.unwrap();
+    assert!(store.peer_access_settings().await.unwrap().is_open());
+    settings.daily_limit = 0;
+    assert!(store.set_peer_access_settings(&settings).await.is_err());
+    // Settings that cannot be read are an error and not the default.
+    store
+        .set_metadata("peerAccess.settings", "{\"enabled\":true}")
+        .await
+        .unwrap();
+    assert!(store.peer_access_settings().await.is_err());
+}
+
+#[tokio::test]
+async fn an_approval_is_for_one_key_of_one_account() {
+    let (_dir, store) = store().await;
+    let look = |account: &'static str, key: &'static str| {
+        let store = store.clone();
+        async move {
+            let found = store.peer_source_with_key(account, "a", key).await.unwrap();
+            found.map(|source| source.state)
+        }
+    };
+    assert_eq!(look("me", "k1").await, None);
+    store
+        .approve_peer_source("me", "a", "A", "k1")
+        .await
+        .unwrap();
+    assert_eq!(look("me", "k1").await, Some(PeerSourceState::Allowed));
+    assert_eq!(look("other", "k1").await, None);
+    let only = BTreeSet::from(["p".to_string()]);
+    assert!(store
+        .limit_peer_source("me", "a", Some(&only), None)
+        .await
+        .unwrap());
+
+    assert_eq!(look("me", "k2").await, Some(PeerSourceState::KeyChanged));
+    // The old key does not bring the approval back.
+    assert_eq!(look("me", "k1").await, Some(PeerSourceState::KeyChanged));
+    store
+        .approve_peer_source("me", "a", "A", "k2")
+        .await
+        .unwrap();
+    assert_eq!(look("me", "k2").await, Some(PeerSourceState::Allowed));
+    let kept = &store.peer_sources("me").await.unwrap()[0];
+    assert_eq!(kept.project_ids.as_ref(), Some(&only));
+
+    assert!(store.revoke_peer_source("me", "a").await.unwrap());
+    assert_eq!(look("me", "k2").await, Some(PeerSourceState::Revoked));
+    assert_eq!(look("me", "k3").await, Some(PeerSourceState::Revoked));
+    assert!(store.forget_peer_source("me", "a").await.unwrap());
+    assert_eq!(look("me", "k2").await, None);
+}
+
+#[tokio::test]
+async fn the_record_is_bounded_by_time_and_per_computer() {
+    let (_dir, store) = store().await;
+    let entry = |host: &str, outcome: &str, work: Option<String>| PeerAuditEntry {
+        runtime_id: host.into(),
+        name: host.into(),
+        action: "peer.hello".into(),
+        work_id: work,
+        outcome: outcome.into(),
+        reason: Some("closed".into()),
+    };
+    let now = Utc::now();
+    let old = now - Duration::days(91);
+    store
+        .record_peer_audit(&entry("old", "ok", None), old)
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        store
+            .record_peer_audit(&entry("a", "refused", None), now)
+            .await
+            .unwrap();
+        store
+            .record_peer_audit(&entry("b", "ok", None), now)
+            .await
+            .unwrap();
+    }
+    let hosts = |all: &[PeerAuditRecord], host: &str| {
+        all.iter().filter(|r| r.entry.runtime_id == host).count()
+    };
+    let all = store.peer_audit(100).await.unwrap();
+    assert_eq!(
+        [hosts(&all, "old"), hosts(&all, "a"), hosts(&all, "b")],
+        [0, 1, 3]
+    );
+
+    sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2100) INSERT INTO peerAudit(at,runtimeId,name,action,outcome) SELECT ?,'b','b','x','ok' FROM n")
+        .bind(super::store::format_timestamp(now)).execute(store.pool()).await.unwrap();
+    store
+        .record_peer_audit(&entry("b", "ok", None), now)
+        .await
+        .unwrap();
+    let all = store.peer_audit(5000).await.unwrap();
+    assert_eq!([hosts(&all, "a"), hosts(&all, "b")], [1, 2000]);
+}
+
+#[tokio::test]
+async fn what_a_computer_offered_belongs_to_its_key() {
+    let (_dir, store) = store().await;
+    store
+        .confirm_peer_target("me", "b", "B", "k1")
+        .await
+        .unwrap();
+    let catalog = json!({"projects":[]});
+    store
+        .save_peer_catalog("me", "b", "k1", Some(&catalog))
+        .await
+        .unwrap();
+    store
+        .save_peer_catalog("me", "b", "k2", None)
+        .await
+        .unwrap();
+    store
+        .confirm_peer_target("me", "b", "B", "k1")
+        .await
+        .unwrap();
+    assert_eq!(
+        store.peer_targets("me").await.unwrap()[0].catalog,
+        Some(catalog)
+    );
+    store
+        .confirm_peer_target("me", "b", "B", "k2")
+        .await
+        .unwrap();
+    let target = &store.peer_targets("me").await.unwrap()[0];
+    assert_eq!((&target.catalog, target.public_key.as_str()), (&None, "k2"));
+    assert!(store.forget_peer_target("me", "b").await.unwrap());
+}

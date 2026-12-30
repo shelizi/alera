@@ -53,6 +53,7 @@ mod management_mcp;
 mod management_mcp_errors;
 mod management_room_mcp;
 mod management_work_mcp;
+mod management_lead_tools_mcp;
 #[cfg(test)]
 mod managed_workspace_removal_tests;
 #[cfg(test)]

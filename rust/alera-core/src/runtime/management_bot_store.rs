@@ -17,6 +17,8 @@ const MAX_BOTS: usize = 200;
 const MAX_SCHEDULES: usize = 200;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PROMPT: usize = 8000;
+/// Largest countdown duration allowed for a one-time timer (30 days).
+pub const MAX_COUNTDOWN_SECONDS: u64 = 30 * 24 * 3600;
 pub const BOTS_REVISION_CONFLICT: &str = "management_bots_revision_conflict";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +111,13 @@ pub struct ManagementBotSchedule {
     pub last_result: Option<BotScheduleResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+    /// When true, due runs enter the Bot's group-chat reminder queue instead of
+    /// opening a standalone schedule chat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deliver_to_group_chat: bool,
+    /// Optional countdown duration in seconds used when created as a countdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub countdown_seconds: Option<u64>,
 }
 
 impl ManagementBotSchedule {
@@ -247,6 +256,12 @@ impl ManagementBots {
                 bail!("Invalid Bot schedule");
             }
             validate_schedule(&item.schedule).map_err(anyhow::Error::msg)?;
+            if item
+                .countdown_seconds
+                .is_some_and(|seconds| !(1..=MAX_COUNTDOWN_SECONDS).contains(&seconds))
+            {
+                bail!("Invalid Bot schedule countdown");
+            }
         }
         if self.schedules.len() > MAX_SCHEDULES {
             bail!("Too many Bot schedules");
@@ -409,6 +424,8 @@ mod tests {
             last_run_at: None,
             last_result: None,
             last_error: None,
+            deliver_to_group_chat: false,
+            countdown_seconds: None,
         }
     }
 

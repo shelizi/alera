@@ -168,6 +168,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// Whether the open Agents are followed, for the suggestions.
   bool _looksForAgents = false;
+  bool _todosOpen = false;
 
   /// The project chosen after a `#`.
   String? _about;
@@ -1413,6 +1414,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
+        if (_rooms.todos.isNotEmpty) _todoTray(context),
         if (widget.canControl)
           // Without a key, a line that appears above would take its place and
           // the text field would start anew.
@@ -1439,6 +1441,100 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         if (!popped && _covered != null) _show(null);
       },
       child: linked,
+    );
+  }
+
+  Widget _todoTray(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final todos = _rooms.todos;
+    final tasks = [
+      for (final todo in todos)
+        (content: todo.content, status: todo.status.trayStatus),
+    ];
+    Widget action(
+      String key,
+      IconData icon,
+      String tooltip,
+      VoidCallback? onPressed,
+    ) => IconButton(
+      key: Key(key),
+      tooltip: managementText(context, tooltip),
+      iconSize: 14,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: colors.onSurfaceVariant,
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: colors.outlineVariant),
+        ),
+        child: ManagementTasksTray(
+          keyPrefix: 'management-room-todos',
+          title: 'Lead Todo {done}/{count}',
+          tasks: tasks,
+          open: _todosOpen,
+          onToggle: () => setState(() => _todosOpen = !_todosOpen),
+          itemSubtitle: (index, _) {
+            final todo = todos[index];
+            final waitTitle = todo.waitTitle ?? todo.waitForAssignmentId;
+            if (waitTitle == null || todo.status == .completed) return null;
+            return managementText(
+              context,
+              todo.isWaiting ? 'Waiting for: {title}' : 'Ready: {title}',
+              {'title': waitTitle},
+            );
+          },
+          itemTrailing: widget.canControl
+              ? (index, _) {
+                  final todo = todos[index];
+                  final done = todo.status == .completed;
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      action(
+                        'management-todo-up-${todo.id}',
+                        Icons.arrow_upward,
+                        'Move Up',
+                        index > 0
+                            ? () => unawaited(_rooms.moveTodo(todo.id, index - 1))
+                            : null,
+                      ),
+                      action(
+                        'management-todo-down-${todo.id}',
+                        Icons.arrow_downward,
+                        'Move Down',
+                        index + 1 < todos.length
+                            ? () => unawaited(_rooms.moveTodo(todo.id, index + 1))
+                            : null,
+                      ),
+                      action(
+                        'management-todo-toggle-${todo.id}',
+                        done ? Icons.replay : Icons.check,
+                        done ? 'Mark as Pending' : 'Mark as Done',
+                        () => unawaited(_rooms.toggleTodoStatus(todo)),
+                      ),
+                      action(
+                        'management-todo-delete-${todo.id}',
+                        Icons.delete_outline,
+                        'Delete Todo',
+                        () => unawaited(_rooms.deleteTodo(todo.id)),
+                      ),
+                    ],
+                  );
+                }
+              : null,
+        ),
+      ),
     );
   }
 

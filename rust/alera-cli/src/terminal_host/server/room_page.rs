@@ -139,14 +139,22 @@ impl ServerActor {
             Some(json!({"authorName":quoted.author_name,"text":start_of(text, MAX_QUOTE)}))
         };
         let with = |message: &RoomMessage| {
+            fn shown_problem(item: &RoomMessage) -> Option<&str> {
+                item.problem
+                    .as_deref()
+                    .filter(|p| *p != super::lead_rotation::CONTINUATION)
+            }
             let mut value = json!(message);
+            if message.problem.as_deref() == Some(super::lead_rotation::CONTINUATION) {
+                value["problem"] = Value::Null;
+            }
             let answered = answered_by(message);
             value["replyTo"] = json!(answered);
             if let Some(copies) = copies.get(&message.id) {
                 let each = |message: &RoomMessage| {
                     let mut shown = json!(message.target);
                     shown["delivery"] = json!(message.delivery);
-                    shown["problem"] = json!(message.problem);
+                    shown["problem"] = json!(shown_problem(message));
                     shown["recall"] = json!(recalls.get(&message.id));
                     shown
                 };

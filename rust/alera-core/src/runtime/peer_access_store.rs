@@ -1,0 +1,414 @@
+//! What other computers of the account may do on this one, and which of them
+//! this computer gives work to. Nothing here is ever synchronized.
+use super::{
+    store::{format_timestamp, parse_timestamp},
+    RuntimeStore,
+};
+use anyhow::{ensure, Result};
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{sqlite::SqliteRow, Row};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) const PEER_ACCESS_SCHEMA: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS peerSources (
+        accountId TEXT NOT NULL,
+        runtimeId TEXT NOT NULL,
+        name TEXT NOT NULL,
+        publicKey TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('allowed','keyChanged','revoked')),
+        projectIds TEXT,
+        profileIds TEXT,
+        approvedAt TEXT NOT NULL,
+        lastSeenAt TEXT,
+        PRIMARY KEY(accountId,runtimeId)
+    )",
+    "CREATE TABLE IF NOT EXISTS peerTargets (
+        accountId TEXT NOT NULL,
+        runtimeId TEXT NOT NULL,
+        name TEXT NOT NULL,
+        publicKey TEXT NOT NULL,
+        catalog TEXT,
+        catalogAt TEXT,
+        confirmedAt TEXT NOT NULL,
+        PRIMARY KEY(accountId,runtimeId)
+    )",
+    "CREATE TABLE IF NOT EXISTS peerAudit (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        runtimeId TEXT NOT NULL,
+        name TEXT NOT NULL,
+        action TEXT NOT NULL,
+        workId TEXT,
+        outcome TEXT NOT NULL,
+        reason TEXT
+    )",
+    "CREATE INDEX IF NOT EXISTS peerAuditByHost ON peerAudit(runtimeId,sequence)",
+];
+
+const SETTINGS_KEY: &str = "peerAccess.settings";
+const AUDIT_DAYS: i64 = 90;
+/// Per computer, so that one cannot push the traces of another out.
+const AUDIT_PER_HOST: i64 = 2000;
+/// The same refusal again within this time is one entry.
+const AUDIT_REPEAT_SECONDS: i64 = 60;
+pub const MAX_PEER_CONCURRENT: u32 = 8;
+pub const MAX_PEER_DAILY: u32 = 200;
+
+/// Off, and without a project, until the user of this computer changes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeerAccessSettings {
+    pub enabled: bool,
+    pub project_ids: BTreeSet<String>,
+    /// Each allowed profile with the risks the user agreed to. A profile that
+    /// has another risk later is not allowed any more.
+    pub profiles: BTreeMap<String, BTreeSet<String>>,
+    pub max_concurrent: u32,
+    pub daily_limit: u32,
+}
+
+impl Default for PeerAccessSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            project_ids: BTreeSet::new(),
+            profiles: BTreeMap::new(),
+            max_concurrent: 2,
+            daily_limit: 20,
+        }
+    }
+}
+
+impl PeerAccessSettings {
+    /// Without a project nothing is offered, so nobody can connect either.
+    pub fn is_open(&self) -> bool {
+        self.enabled && !self.project_ids.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PeerSourceState {
+    Allowed,
+    /// The computer has another key than the one the user approved.
+    KeyChanged,
+    Revoked,
+}
+
+impl PeerSourceState {
+    /// Anything unknown grants nothing.
+    fn from_db(value: &str) -> Self {
+        match value {
+            "allowed" => Self::Allowed,
+            "keyChanged" => Self::KeyChanged,
+            _ => Self::Revoked,
+        }
+    }
+}
+
+/// A computer that may give work to this one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerSource {
+    pub runtime_id: String,
+    pub name: String,
+    pub public_key: String,
+    pub state: PeerSourceState,
+    /// Fewer projects than the settings allow. None is all of those. It can
+    /// only take away, never add.
+    pub project_ids: Option<BTreeSet<String>>,
+    pub profile_ids: Option<BTreeSet<String>>,
+    pub approved_at: DateTime<Utc>,
+    pub last_seen_at: Option<DateTime<Utc>>,
+}
+
+/// A computer the user confirmed on this side.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerTarget {
+    pub runtime_id: String,
+    pub name: String,
+    pub public_key: String,
+    pub catalog: Option<serde_json::Value>,
+    pub catalog_at: Option<DateTime<Utc>>,
+    pub confirmed_at: DateTime<Utc>,
+}
+
+/// Never holds contents or paths.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerAuditEntry {
+    /// Empty for a change of the user on this computer.
+    pub runtime_id: String,
+    pub name: String,
+    pub action: String,
+    pub work_id: Option<String>,
+    pub outcome: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerAuditRecord {
+    pub at: DateTime<Utc>,
+    #[serde(flatten)]
+    pub entry: PeerAuditEntry,
+}
+
+fn ids(row: &SqliteRow, column: &str) -> Result<Option<BTreeSet<String>>> {
+    let stored: Option<String> = row.try_get(column)?;
+    Ok(stored.map(|text| serde_json::from_str(&text)).transpose()?)
+}
+fn time(row: &SqliteRow, column: &str) -> Result<Option<DateTime<Utc>>> {
+    let stored: Option<String> = row.try_get(column)?;
+    Ok(stored.as_deref().map(parse_timestamp))
+}
+
+fn source(row: &SqliteRow) -> Result<PeerSource> {
+    Ok(PeerSource {
+        runtime_id: row.try_get("runtimeId")?,
+        name: row.try_get("name")?,
+        public_key: row.try_get("publicKey")?,
+        state: PeerSourceState::from_db(row.try_get("state")?),
+        project_ids: ids(row, "projectIds")?,
+        profile_ids: ids(row, "profileIds")?,
+        approved_at: time(row, "approvedAt")?.unwrap_or_default(),
+        last_seen_at: time(row, "lastSeenAt")?,
+    })
+}
+
+fn target(row: &SqliteRow) -> Result<PeerTarget> {
+    let catalog: Option<String> = row.try_get("catalog")?;
+    Ok(PeerTarget {
+        runtime_id: row.try_get("runtimeId")?,
+        name: row.try_get("name")?,
+        public_key: row.try_get("publicKey")?,
+        catalog: catalog.and_then(|text| serde_json::from_str(&text).ok()),
+        catalog_at: time(row, "catalogAt")?,
+        confirmed_at: time(row, "confirmedAt")?.unwrap_or_default(),
+    })
+}
+
+impl RuntimeStore {
+    pub(super) async fn migrate_peer_access(&self) -> Result<()> {
+        for statement in PEER_ACCESS_SCHEMA {
+            sqlx::query(*statement).execute(self.pool()).await?;
+        }
+        Ok(())
+    }
+
+    /// An error when they cannot be read. The caller then allows nothing.
+    pub async fn peer_access_settings(&self) -> Result<PeerAccessSettings> {
+        Ok(match self.get_metadata(SETTINGS_KEY).await? {
+            Some(text) => serde_json::from_str(&text)?,
+            None => PeerAccessSettings::default(),
+        })
+    }
+
+    pub async fn set_peer_access_settings(&self, settings: &PeerAccessSettings) -> Result<()> {
+        ensure!(
+            (1..=MAX_PEER_CONCURRENT).contains(&settings.max_concurrent)
+                && (1..=MAX_PEER_DAILY).contains(&settings.daily_limit),
+            "The limit for other computers is out of range"
+        );
+        let text = serde_json::to_string(settings)?;
+        self.set_metadata(SETTINGS_KEY, &text).await
+    }
+
+    pub async fn peer_sources(&self, account: &str) -> Result<Vec<PeerSource>> {
+        let rows =
+            sqlx::query("SELECT * FROM peerSources WHERE accountId=? ORDER BY name,runtimeId")
+                .bind(account)
+                .fetch_all(self.pool())
+                .await?;
+        rows.iter().map(source).collect()
+    }
+
+    /// What the user decided about the computer with this ID and key. Another
+    /// key than the approved one turns the approval off until the user gives
+    /// it again, even when the old key comes back.
+    pub async fn peer_source_with_key(
+        &self,
+        account: &str,
+        runtime: &str,
+        key: &str,
+    ) -> Result<Option<PeerSource>> {
+        sqlx::query("UPDATE peerSources SET state='keyChanged' WHERE accountId=? AND runtimeId=? AND publicKey<>? AND state='allowed'")
+            .bind(account).bind(runtime).bind(key)
+            .execute(self.pool()).await?;
+        let row = sqlx::query("SELECT * FROM peerSources WHERE accountId=? AND runtimeId=?")
+            .bind(account)
+            .bind(runtime)
+            .fetch_optional(self.pool())
+            .await?;
+        row.as_ref().map(source).transpose()
+    }
+
+    pub async fn peer_source_seen(&self, account: &str, runtime: &str) -> Result<()> {
+        sqlx::query("UPDATE peerSources SET lastSeenAt=? WHERE accountId=? AND runtimeId=?")
+            .bind(format_timestamp(Utc::now()))
+            .bind(account)
+            .bind(runtime)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Fewer projects or profiles of an earlier approval stay in force.
+    pub async fn approve_peer_source(
+        &self,
+        account: &str,
+        runtime: &str,
+        name: &str,
+        key: &str,
+    ) -> Result<()> {
+        sqlx::query("INSERT INTO peerSources(accountId,runtimeId,name,publicKey,state,approvedAt) VALUES(?,?,?,?,'allowed',?)
+             ON CONFLICT(accountId,runtimeId) DO UPDATE SET name=excluded.name,publicKey=excluded.publicKey,state='allowed',approvedAt=excluded.approvedAt")
+            .bind(account).bind(runtime).bind(name).bind(key)
+            .bind(format_timestamp(Utc::now()))
+            .execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn limit_peer_source(
+        &self,
+        account: &str,
+        runtime: &str,
+        projects: Option<&BTreeSet<String>>,
+        profiles: Option<&BTreeSet<String>>,
+    ) -> Result<bool> {
+        let text = |ids: Option<&BTreeSet<String>>| ids.map(serde_json::to_string).transpose();
+        let done = sqlx::query(
+            "UPDATE peerSources SET projectIds=?,profileIds=? WHERE accountId=? AND runtimeId=?",
+        )
+        .bind(text(projects)?)
+        .bind(text(profiles)?)
+        .bind(account)
+        .bind(runtime)
+        .execute(self.pool())
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Stays in the list, so the computer cannot simply ask again.
+    pub async fn revoke_peer_source(&self, account: &str, runtime: &str) -> Result<bool> {
+        let done =
+            sqlx::query("UPDATE peerSources SET state='revoked' WHERE accountId=? AND runtimeId=?")
+                .bind(account)
+                .bind(runtime)
+                .execute(self.pool())
+                .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Grants nothing: the computer is unknown again and may ask.
+    pub async fn forget_peer_source(&self, account: &str, runtime: &str) -> Result<bool> {
+        let done = sqlx::query("DELETE FROM peerSources WHERE accountId=? AND runtimeId=?")
+            .bind(account)
+            .bind(runtime)
+            .execute(self.pool())
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    pub async fn record_peer_audit(
+        &self,
+        entry: &PeerAuditEntry,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let repeated: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM peerAudit WHERE runtimeId=? AND action=? AND outcome=? AND reason IS ? AND workId IS ? AND outcome='refused' AND at>?)")
+            .bind(&entry.runtime_id).bind(&entry.action).bind(&entry.outcome)
+            .bind(&entry.reason).bind(&entry.work_id)
+            .bind(format_timestamp(now - Duration::seconds(AUDIT_REPEAT_SECONDS)))
+            .fetch_one(&mut *tx).await?;
+        if repeated {
+            return Ok(());
+        }
+        sqlx::query("INSERT INTO peerAudit(at,runtimeId,name,action,workId,outcome,reason) VALUES(?,?,?,?,?,?,?)")
+            .bind(format_timestamp(now)).bind(&entry.runtime_id).bind(&entry.name)
+            .bind(&entry.action).bind(&entry.work_id).bind(&entry.outcome).bind(&entry.reason)
+            .execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM peerAudit WHERE at<?")
+            .bind(format_timestamp(now - Duration::days(AUDIT_DAYS)))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM peerAudit WHERE runtimeId=?1 AND sequence<=(SELECT sequence FROM peerAudit WHERE runtimeId=?1 ORDER BY sequence DESC LIMIT 1 OFFSET ?2)")
+            .bind(&entry.runtime_id).bind(AUDIT_PER_HOST)
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn peer_audit(&self, limit: u32) -> Result<Vec<PeerAuditRecord>> {
+        let rows = sqlx::query("SELECT * FROM peerAudit ORDER BY sequence DESC LIMIT ?")
+            .bind(limit)
+            .fetch_all(self.pool())
+            .await?;
+        let record = |row: &SqliteRow| {
+            Ok(PeerAuditRecord {
+                at: time(row, "at")?.unwrap_or_default(),
+                entry: PeerAuditEntry {
+                    runtime_id: row.try_get("runtimeId")?,
+                    name: row.try_get("name")?,
+                    action: row.try_get("action")?,
+                    work_id: row.try_get("workId")?,
+                    outcome: row.try_get("outcome")?,
+                    reason: row.try_get("reason")?,
+                },
+            })
+        };
+        rows.iter().map(record).collect()
+    }
+
+    pub async fn peer_targets(&self, account: &str) -> Result<Vec<PeerTarget>> {
+        let rows =
+            sqlx::query("SELECT * FROM peerTargets WHERE accountId=? ORDER BY name,runtimeId")
+                .bind(account)
+                .fetch_all(self.pool())
+                .await?;
+        rows.iter().map(target).collect()
+    }
+
+    /// Another key is another computer, so what it offered is forgotten.
+    pub async fn confirm_peer_target(
+        &self,
+        account: &str,
+        runtime: &str,
+        name: &str,
+        key: &str,
+    ) -> Result<()> {
+        sqlx::query("INSERT INTO peerTargets(accountId,runtimeId,name,publicKey,confirmedAt) VALUES(?,?,?,?,?)
+             ON CONFLICT(accountId,runtimeId) DO UPDATE SET name=excluded.name,confirmedAt=excluded.confirmedAt,
+                 catalog=CASE WHEN publicKey=excluded.publicKey THEN catalog END,
+                 catalogAt=CASE WHEN publicKey=excluded.publicKey THEN catalogAt END,publicKey=excluded.publicKey")
+            .bind(account).bind(runtime).bind(name).bind(key)
+            .bind(format_timestamp(Utc::now()))
+            .execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn save_peer_catalog(
+        &self,
+        account: &str,
+        runtime: &str,
+        key: &str,
+        catalog: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        let at = catalog.map(|_| format_timestamp(Utc::now()));
+        sqlx::query("UPDATE peerTargets SET catalog=?,catalogAt=? WHERE accountId=? AND runtimeId=? AND publicKey=?")
+            .bind(catalog.map(ToString::to_string)).bind(at).bind(account).bind(runtime).bind(key)
+            .execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn forget_peer_target(&self, account: &str, runtime: &str) -> Result<bool> {
+        let done = sqlx::query("DELETE FROM peerTargets WHERE accountId=? AND runtimeId=?")
+            .bind(account)
+            .bind(runtime)
+            .execute(self.pool())
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+}

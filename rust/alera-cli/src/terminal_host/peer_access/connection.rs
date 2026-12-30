@@ -1,0 +1,310 @@
+//! The side that asks: a short encrypted connection to another computer of
+//! the account. It opens for one purpose and closes after it, so no grant has
+//! to be renewed.
+use super::{scope::Catalog, PEER_PROTOCOL_VERSION};
+use crate::terminal_host::{
+    alera_account::{AleraAccountService, CloudRequestError, RelayGrant},
+    relay_connection::relay_request,
+    relay_crypto::{IdentityKeyPair, RelaySession},
+    relay_runtime_auth::{decode_fixed, encode},
+    relay_wire::{self, FragmentReassembler, RelayConfirmation, RelayHello, RelayHelloAck},
+};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use std::time::Duration;
+use tokio::net::TcpStream;
+use tokio_tungstenite::{
+    connect_async_with_config,
+    tungstenite::{protocol::WebSocketConfig, Error, Message},
+    MaybeTlsStream, WebSocketStream,
+};
+
+const OPEN_WITHIN: Duration = Duration::from_secs(20);
+const ANSWER_WITHIN: Duration = Duration::from_secs(15);
+const MAX_FRAME: usize = 1024 * 1024 + 130;
+
+/// Every reason has a text of its own in the apps.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub(crate) enum PeerError {
+    #[error("offline")]
+    Offline,
+    #[error("busy")]
+    Busy,
+    /// The switch over there is off, or no project is chosen.
+    #[error("notAccepting")]
+    NotAccepting,
+    /// It does not know this kind of connection, or refused this computer.
+    #[error("refusedOrOutdated")]
+    Refused,
+    /// This computer waits for its own approval in the account.
+    #[error("thisDeviceNotApproved")]
+    NotApprovedHere,
+    #[error("keyChanged")]
+    KeyChanged,
+    #[error("serverOutdated")]
+    ServerOutdated,
+    #[error("serverUnavailable")]
+    ServerUnavailable,
+    #[error("invalidAnswer")]
+    InvalidAnswer,
+    /// The other computer said why.
+    #[error("{0}")]
+    Told(String),
+}
+
+pub(crate) fn cloud_error(error: anyhow::Error) -> PeerError {
+    match error.downcast_ref::<CloudRequestError>() {
+        Some(cloud) if cloud.is_unknown_endpoint() => PeerError::ServerOutdated,
+        Some(cloud) if cloud.is_unapproved_device() => PeerError::NotApprovedHere,
+        _ => PeerError::ServerUnavailable,
+    }
+}
+
+pub(crate) struct PeerConnection {
+    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    route: String,
+    send: RelaySession,
+    receive: RelaySession,
+    fragments: FragmentReassembler,
+    next: u64,
+    pub account_id: String,
+    /// The key the other side proved to have.
+    pub public_key: String,
+}
+
+fn check(grant: &RelayGrant, own_id: &str, own_key: &str, target: &str) -> Option<String> {
+    let key = grant.runtime_public_key.clone()?;
+    (grant.client_kind == "peer"
+        && grant.client_id == own_id
+        && grant.client_public_key == own_key
+        && grant.runtime_id == target
+        && target != own_id
+        && key != own_key)
+        .then_some(key)
+}
+
+impl PeerConnection {
+    /// With a pinned key nothing is sent to a computer that has another one.
+    pub(crate) async fn open(
+        service: &AleraAccountService,
+        target: &str,
+        pinned: Option<&str>,
+    ) -> Result<Self, PeerError> {
+        tokio::time::timeout(OPEN_WITHIN, Self::connect(service, target, pinned))
+            .await
+            .map_err(|_| PeerError::Offline)?
+    }
+
+    async fn connect(
+        service: &AleraAccountService,
+        target: &str,
+        pinned: Option<&str>,
+    ) -> Result<Self, PeerError> {
+        let identity = service.relay_identity().await.map_err(cloud_error)?;
+        let grant = service.peer_grant(target).await.map_err(|error| {
+            match error.downcast_ref::<CloudRequestError>() {
+                // Turned off or removed in the account.
+                Some(cloud) if cloud.is_permanent_failure() && !cloud.is_unknown_endpoint() => {
+                    PeerError::Refused
+                }
+                _ => cloud_error(error),
+            }
+        })?;
+        let own_id = service.runtime_id();
+        let own_key = encode(identity.public_bytes());
+        let key = check(&grant, own_id, &own_key, target).ok_or(PeerError::ServerOutdated)?;
+        if pinned.is_some_and(|pinned| pinned != key) {
+            return Err(PeerError::KeyChanged);
+        }
+        let request =
+            relay_request(&grant.relay_url, &grant.grant).map_err(|_| PeerError::InvalidAnswer)?;
+        let limits = WebSocketConfig::default()
+            .max_message_size(Some(MAX_FRAME))
+            .max_frame_size(Some(MAX_FRAME));
+        let (socket, _) = connect_async_with_config(request, Some(limits), false)
+            .await
+            .map_err(|error| match error {
+                Error::Http(answer) => match answer.status().as_u16() {
+                    503 => PeerError::Offline,
+                    401 | 403 => PeerError::Refused,
+                    _ => PeerError::Busy,
+                },
+                _ => PeerError::ServerUnavailable,
+            })?;
+        Self::shake_hands(socket, &identity, &grant, key).await
+    }
+
+    async fn shake_hands(
+        mut socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+        identity: &IdentityKeyPair,
+        grant: &RelayGrant,
+        key: String,
+    ) -> Result<Self, PeerError> {
+        let invalid = |_| PeerError::InvalidAnswer;
+        let ephemeral = IdentityKeyPair::generate();
+        let nonce: [u8; 16] = super::pairing::random()[..16].try_into().expect("16 bytes");
+        let route = relay_wire::host_route(&grant.client_id);
+        let hello = RelayHello {
+            version: relay_wire::RELAY_HELLO_VERSION,
+            account_id: grant.account_id.clone(),
+            runtime_id: grant.runtime_id.clone(),
+            client_id: grant.client_id.clone(),
+            key_version: grant.client_key_version,
+            identity_public_key: encode(identity.public_bytes()),
+            ephemeral_public_key: encode(ephemeral.public_bytes()),
+            nonce: encode(nonce),
+            grant: grant.grant.clone(),
+        };
+        let hello = relay_wire::encode_json(&hello).map_err(|_| PeerError::InvalidAnswer)?;
+        send(&mut socket, &route, &hello).await?;
+        let ack = receive(&mut socket, &route).await?;
+        let ack: RelayHelloAck = relay_wire::decode_json(&ack).map_err(invalid)?;
+        if ack.version != relay_wire::RELAY_HELLO_VERSION
+            || ack.runtime_id != grant.runtime_id
+            || ack.client_id != grant.client_id
+            || ack.identity_public_key != key
+            || ack.nonce != encode(nonce)
+        {
+            return Err(PeerError::InvalidAnswer);
+        }
+        let (receive_session, send_session) = relay_wire::derive_peer_sessions(
+            &grant.account_id,
+            true,
+            identity,
+            &ephemeral,
+            decode_fixed(&key).map_err(invalid)?,
+            decode_fixed(&ack.ephemeral_public_key).map_err(invalid)?,
+            &grant.runtime_id,
+            &grant.client_id,
+            &nonce,
+        )
+        .map_err(|_| PeerError::InvalidAnswer)?;
+        receive_session
+            .verify_peer_confirmation(&decode_fixed(&ack.confirmation).map_err(invalid)?)
+            .map_err(|_| PeerError::InvalidAnswer)?;
+        let confirmation = RelayConfirmation {
+            version: relay_wire::RELAY_HELLO_VERSION,
+            confirmation: encode(send_session.confirmation()),
+        };
+        let confirmation = relay_wire::encode_json(&confirmation).map_err(invalid)?;
+        send(&mut socket, &route, &confirmation).await?;
+        Ok(Self {
+            socket,
+            route,
+            send: send_session,
+            receive: receive_session,
+            fragments: Default::default(),
+            next: 1,
+            account_id: grant.account_id.clone(),
+            public_key: key,
+        })
+    }
+
+    pub(crate) async fn request(&mut self, kind: &str, payload: Value) -> Result<Value, PeerError> {
+        tokio::time::timeout(ANSWER_WITHIN, self.exchange(kind, payload))
+            .await
+            .map_err(|_| PeerError::Offline)?
+    }
+
+    async fn exchange(&mut self, kind: &str, payload: Value) -> Result<Value, PeerError> {
+        let id = self.next;
+        self.next += 1;
+        let text = json!({"id":id,"type":kind,"payload":payload}).to_string();
+        let sealed = self
+            .send
+            .seal(text.as_bytes())
+            .map_err(|_| PeerError::InvalidAnswer)?;
+        send(&mut self.socket, &self.route, &sealed).await?;
+        let sealed = loop {
+            let frame = receive(&mut self.socket, &self.route).await?;
+            let whole = self.fragments.accept(&frame);
+            if let Some(whole) = whole.map_err(|_| PeerError::InvalidAnswer)? {
+                break whole;
+            }
+        };
+        let clear = self
+            .receive
+            .open(&sealed)
+            .map_err(|_| PeerError::InvalidAnswer)?;
+        let mut answer: Value =
+            serde_json::from_slice(&clear).map_err(|_| PeerError::InvalidAnswer)?;
+        if answer["id"].as_u64() != Some(id) {
+            return Err(PeerError::InvalidAnswer);
+        }
+        if answer["ok"] == true {
+            return Ok(answer["payload"].take());
+        }
+        let code = answer["error"]["code"].as_str().unwrap_or_default();
+        Err(match code {
+            "not_accepting" => PeerError::NotAccepting,
+            "unsupported_version" | "unknown_request" => PeerError::Refused,
+            // Shown by the apps, so only a plain code passes.
+            code if !code.is_empty()
+                && code.len() <= 40
+                && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') =>
+            {
+                PeerError::Told(code.into())
+            }
+            _ => PeerError::InvalidAnswer,
+        })
+    }
+
+    /// `allowed`, `new` or `keyChanged`, as the other computer sees this one.
+    pub(crate) async fn hello(&mut self, name: &str) -> Result<String, PeerError> {
+        let body = json!({"version":PEER_PROTOCOL_VERSION,"name":name});
+        let answer = self.request("peer.hello", body).await?;
+        match answer["state"].as_str() {
+            Some(state @ ("allowed" | "new" | "keyChanged")) => Ok(state.into()),
+            _ => Err(PeerError::InvalidAnswer),
+        }
+    }
+
+    pub(crate) async fn catalog(&mut self) -> Result<Catalog, PeerError> {
+        let answer = self.request("peer.catalog", json!({})).await?;
+        serde_json::from_value(answer)
+            .ok()
+            .filter(Catalog::is_reasonable)
+            .ok_or(PeerError::InvalidAnswer)
+    }
+
+    pub(crate) async fn close(mut self) {
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.socket.close(None)).await;
+    }
+}
+
+async fn send(
+    socket: &mut WebSocketStream<MaybeTlsStream<TcpStream>>,
+    route: &str,
+    payload: &[u8],
+) -> Result<(), PeerError> {
+    let frame = relay_wire::wrap(route, payload).map_err(|_| PeerError::InvalidAnswer)?;
+    // The server may have closed it with a reason, which `receive` reads.
+    let _ = socket.send(Message::Binary(frame.into())).await;
+    Ok(())
+}
+
+async fn receive(
+    socket: &mut WebSocketStream<MaybeTlsStream<TcpStream>>,
+    route: &str,
+) -> Result<Vec<u8>, PeerError> {
+    loop {
+        match socket.next().await {
+            // Control messages of the server.
+            Some(Ok(Message::Binary(frame))) if frame.starts_with(&[0, 0]) => {}
+            Some(Ok(Message::Binary(frame))) => match relay_wire::unwrap(&frame) {
+                Ok((to, payload)) if to == route => return Ok(payload.to_vec()),
+                _ => return Err(PeerError::InvalidAnswer),
+            },
+            Some(Ok(Message::Close(Some(frame)))) => {
+                return Err(match u16::from(frame.code) {
+                    4005 => PeerError::NotAccepting,
+                    4004 => PeerError::Refused,
+                    4001 | 1013 => PeerError::Busy,
+                    _ => PeerError::Offline,
+                })
+            }
+            Some(Ok(Message::Close(None)) | Err(_)) | None => return Err(PeerError::Offline),
+            Some(Ok(_)) => {}
+        }
+    }
+}

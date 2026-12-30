@@ -296,6 +296,9 @@ impl ServerActor {
                     self.deliver_pending_messages(&session_id).await;
                 }
             }
+            PtyWriteCompletion::PeerPrompt { session_instance_id, .. } => {
+                self.finish_peer_start((session_id, session_instance_id), error.is_none()).await;
+            }
             PtyWriteCompletion::StartupPlain {
                 session_instance_id,
             }
@@ -305,6 +308,9 @@ impl ServerActor {
             | PtyWriteCompletion::TerminalPulse {
                 session_instance_id,
                 ..
+            }
+            | PtyWriteCompletion::LeadKeyInput {
+                session_instance_id,
             } => {
                 // Internal writes only report errors; they never trigger startup submission.
                 let current = self.sessions.get(&session_id).map(Session::instance_id);

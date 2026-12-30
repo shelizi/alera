@@ -20,6 +20,7 @@ pub(super) struct LeadForm {
     /// None from an older Host, and 0 for no limit.
     pub worker_limit: Option<u64>,
     /// None from an older Host.
+    pub lead_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
     pub dispatch_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
 }
 
@@ -159,7 +160,7 @@ impl NativeManagementPanel {
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         let model_hint = self.t("Model (Optional)");
         let effort_hint = self.t("Effort (Optional)");
-        let dispatch_order = self.dispatch_order().map(|entries| {
+        let mut drafts = |entries: Vec<AgentOrderEntry>| {
             entries
                 .into_iter()
                 .map(|entry| {
@@ -171,8 +172,11 @@ impl NativeManagementPanel {
                     )
                 })
                 .collect()
-        });
+        };
+        let dispatch_order = self.dispatch_order().map(&mut drafts);
+        let lead_order = self.lead_order().map(drafts);
         self.rooms.lead_form = Some(LeadForm {
+            lead_order,
             instructions: input,
             asks_first,
             worker_limit: self.worker_limit(),
@@ -185,6 +189,11 @@ impl NativeManagementPanel {
         state.worker_limit.filter(|_| state.can("workerLimit"))
     }
 
+    fn lead_order(&self) -> Option<Vec<AgentOrderEntry>> {
+        let state = self.rooms.state.as_ref()?;
+        state.lead_order.clone().filter(|_|state.can("leadOrder"))
+    }
+
     fn dispatch_order(&self) -> Option<Vec<AgentOrderEntry>> {
         let state = self.rooms.state.as_ref()?;
         state
@@ -194,19 +203,20 @@ impl NativeManagementPanel {
     }
 
     fn dispatch_order_request(&self, cx: &gpui::App) -> Result<Option<Value>, &'static str> {
-        let Some(rows) = self
-            .rooms
-            .lead_form
-            .as_ref()
-            .and_then(|form| form.dispatch_order.as_deref())
-        else {
-            return Ok(None);
-        };
-        let next = dispatch_order::collect_and_validate(rows, cx)?;
-        if self.dispatch_order().as_deref() == Some(next.as_slice()) {
-            return Ok(None);
+        let Some(form) = &self.rooms.lead_form else {return Ok(None);};
+        let mut request = json!({});
+        for (key,rows,original) in [
+            ("order",&form.dispatch_order,self.dispatch_order()),
+            ("leadOrder",&form.lead_order,self.lead_order()),
+        ] {
+            if let Some(rows)=rows {
+                let next=dispatch_order::collect_and_validate(rows,cx)?;
+                if original.as_deref()!=Some(next.as_slice()) {
+                    request[key]=json!(next);
+                }
+            }
         }
-        Ok(Some(json!({"order": next})))
+        Ok((request!=json!({})).then_some(request))
     }
 
     /// None while it stays as it is.
@@ -220,10 +230,8 @@ impl NativeManagementPanel {
     pub(super) fn lead_request(&self, cx: &gpui::App) -> Option<Value> {
         let form = self.rooms.lead_form.as_ref()?;
         let instructions = form.instructions.read(cx);
-        let order_composing = form
-            .dispatch_order
-            .as_deref()
-            .is_some_and(|rows| rows.iter().any(|row| row.composing(cx)));
+        let order_composing = form.dispatch_order.iter().chain(&form.lead_order)
+            .flatten().any(|row|row.composing(cx));
         if instructions.composing() || order_composing || !fits(instructions.query()) {
             return None;
         }
@@ -369,10 +377,12 @@ impl NativeManagementPanel {
                     "How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.",
                 )))
         });
+        let lead_order = form.lead_order.as_deref()
+            .map(|rows| dispatch_order::render_dispatch_order(self, rows, true, busy, cx));
         let order = form
             .dispatch_order
             .as_deref()
-            .map(|rows| dispatch_order::render_dispatch_order(self, rows, busy, cx));
+            .map(|rows| dispatch_order::render_dispatch_order(self, rows, false, busy, cx));
         let checks = self.has_checks().then(|| {
             let open = action("management-lead-checks", self.t("Automatic Checks"), true)
                 .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx)));
@@ -402,6 +412,7 @@ impl NativeManagementPanel {
                 "The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.",
             )))
             .children(limits)
+            .children(lead_order)
             .children(order)
             .children(checks)
     }

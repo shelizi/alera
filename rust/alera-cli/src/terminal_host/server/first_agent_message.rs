@@ -36,8 +36,9 @@ impl Session {
         let (oldest, end) = self.output_stream_range();
         let total = end.saturating_sub(start);
         let size = total.min(65536) as usize;
-        let (_, a, b) = self.snapshot_tail_segments(size);
-        let output = [a, b].concat();
+        // Do not use line-aligned tail snapshots here: skipping to the next
+        // newline can drop row 1 of a fresh screen redraw (such as a trust prompt).
+        let output = self.exact_tail_bytes(size);
         let raw = std::str::from_utf8(&output).map_err(|_| UNKNOWN)?;
         check_prompt(agent, raw, self.current_dims, true)?;
         if (start < oldest || total > 65536) && !raw.contains("\x1b[2J") {
@@ -59,8 +60,7 @@ impl Session {
             return false;
         }
         let size = self.output_stream_range().1.saturating_sub(start).min(8192) as usize;
-        let (_, a, b) = self.snapshot_tail_segments(size);
-        let tail = [a, b].concat();
+        let tail = self.exact_tail_bytes(size);
         check_prompt(
             "",
             &String::from_utf8_lossy(&tail),
@@ -74,6 +74,43 @@ impl Session {
 pub(super) fn check_prompt_blockers(raw: &str, dims: (u16, u16)) -> Result<(), &'static str> {
     check_prompt("", raw, dims, false)
 }
+
+pub(super) const HOOK_REVIEW_PHRASES: &[&str] = &[
+    "hooks need review",
+    "hooks are new or changed",
+    "review hooks",
+];
+pub(super) const TRUST_PHRASES: &[&str] = &[
+    "trust this",
+    "trust the contents",
+    "trust files",
+    "trust the files",
+    "folder trust",
+];
+pub(super) const LOGIN_PHRASES: &[&str] = &[
+    "sign in",
+    "sign-in",
+    "log in",
+    "login",
+    "authenticate",
+    "authentication",
+    "api key",
+    "authorize",
+];
+pub(super) const CONFIRM_PHRASES: &[&str] = &[
+    "confirm",
+    "permission required",
+    "grant permission",
+    "allow ",
+    "do you ",
+    "would you ",
+    "press enter",
+    "yes/no",
+    "y/n",
+    "accept ",
+    "continue?",
+    "select an option",
+];
 
 fn check_prompt(
     agent: &str,
@@ -90,52 +127,19 @@ fn check_prompt(
     let visible = screen.contents().to_ascii_lowercase();
     let plain = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     let has = |words: &[&str]| words.iter().any(|word| plain.contains(word));
-    if has(&[
-        "hooks need review",
-        "hooks are new or changed",
-        "review hooks",
-    ]) {
+    if has(HOOK_REVIEW_PHRASES) {
         return Err(REVIEW);
     }
-    if has(&[
-        "trust this",
-        "trust the contents",
-        "trust files",
-        "trust the files",
-        "folder trust",
-    ]) {
+    if has(TRUST_PHRASES) {
         return Err(TRUST);
     }
-    if has(&[
-        "sign in",
-        "sign-in",
-        "log in",
-        "login",
-        "authenticate",
-        "authentication",
-        "api key",
-        "authorize",
-    ]) {
+    if has(LOGIN_PHRASES) {
         return Err(LOGIN);
     }
     if super::quota_screen::has_quota_menu(&plain) {
         return Err(QUOTA_MENU);
     }
-    if has(&[
-        "confirm",
-        "permission required",
-        "grant permission",
-        "allow ",
-        "do you ",
-        "would you ",
-        "press enter",
-        "yes/no",
-        "y/n",
-        "accept ",
-        "continue?",
-        "select an option",
-    ]) || plain.replace("always-approve", "").contains("approve")
-    {
+    if has(CONFIRM_PHRASES) || plain.replace("always-approve", "").contains("approve") {
         return Err(CONFIRM);
     }
 
@@ -291,5 +295,15 @@ mod tests {
             check(&format!("{IDLE}\x1b[2;3HSign in\x1b[21;3H")),
             Err(LOGIN)
         );
+    }
+
+    #[test]
+    fn first_message_blocked_reads_row_one_right_after_marker() {
+        let mut session = Session::driver_test_stub("s1", 80, 24);
+        session.append_output(b"\x1b[2J\x1b[H> Ask Codex to do anything\r\n? for shortcuts\r\n");
+        session.agent_identity.first_message_start = Some(session.output_stream_range().1);
+        session.agent_identity.first_message_sent = true;
+        session.append_output(b"\x1b[2J\x1b[?25l\x1b[HTrust this folder?\x1b[K\r\n\x1b[K\r\n");
+        assert!(session.first_message_blocked());
     }
 }

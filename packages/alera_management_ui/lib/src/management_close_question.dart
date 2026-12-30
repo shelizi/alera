@@ -14,12 +14,65 @@ final _closing = RegExp(
 /// Posted by the Host for a lead whose turn ended without words.
 const _noAnswer = 'This turn ended without an answer.';
 
+/// Posted by the Host after switching an assignment's model or effort.
+final _modelChange = RegExp(
+  r'^Model change for (.+?): '
+  r'(model [^,()]+(?:, effort [^,()]+)?|effort [^,()]+) '
+  r'\((confirmed|sent, unconfirmed|saved for next start|failed: .+)\)\.$',
+);
+
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
-String managementHostWords(BuildContext context, String text) =>
-    text.trim() == _noAnswer
-    ? managementText(context, _noAnswer)
-    : managementCloseQuestion(context, text);
+String managementHostWords(BuildContext context, String text) {
+  final reason = text.split('\n').first;
+  if (const {
+    'The lead switched because its quota ran out.',
+    'The lead returned to its first choice after quota recovery.',
+    'No lead Agent is available. Messages are queued until quota recovers.',
+  }.contains(reason)) {
+    return managementText(context, reason) + text.substring(reason.length);
+  }
+  if (text.trim() == _noAnswer) {
+    return managementText(context, _noAnswer);
+  }
+  final changed = _modelChangeNotice(context, text);
+  if (changed != null) return changed;
+  return managementCloseQuestion(context, text);
+}
+
+String? _modelChangeNotice(BuildContext context, String text) {
+  final matched = _modelChange.firstMatch(text);
+  if (matched == null) return null;
+  final title = matched[1]!;
+  final rawChanges = matched[2]!;
+  final rawOutcome = matched[3]!;
+  final changes = rawChanges
+      .split(', ')
+      .map((part) {
+        if (part.startsWith('model ')) {
+          return managementText(context, 'model {model}', {
+            'model': part.substring(6),
+          });
+        }
+        if (part.startsWith('effort ')) {
+          return managementText(context, 'effort {effort}', {
+            'effort': part.substring(7),
+          });
+        }
+        return part;
+      })
+      .join(', ');
+  final outcome = rawOutcome.startsWith('failed: ')
+      ? managementText(context, 'failed: {reason}', {
+          'reason': rawOutcome.substring(8),
+        })
+      : managementText(context, rawOutcome);
+  return managementText(
+    context,
+    'Model change for {title}: {changes} ({outcome}).',
+    {'title': title, 'changes': changes, 'outcome': outcome},
+  );
+}
 
 bool managementAsksToClose(String text) => _closing.hasMatch(text);
 

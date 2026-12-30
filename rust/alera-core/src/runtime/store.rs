@@ -209,6 +209,8 @@ impl RuntimeStore {
             .chain(super::bot_quota_pause_store::BOT_QUOTA_PAUSE_SCHEMA)
             .chain(super::quota_threshold_store::QUOTA_THRESHOLD_SCHEMA)
             .chain(super::bot_wake_store::BOT_WAKE_SCHEMA)
+            .chain(super::bot_reminder_store::BOT_REMINDER_SCHEMA)
+            .chain(super::lead_todo_store::LEAD_TODO_SCHEMA)
             .chain(super::agent_activity_store::AGENT_ACTIVITY_SCHEMA)
         {
             sqlx::query(*statement).execute(&self.pool).await?;
@@ -222,6 +224,8 @@ impl RuntimeStore {
         self.ensure_column("agentActivity", "turnOpen", "INTEGER")
             .await?;
         super::room_store::migrate_rooms(&self.pool).await?;
+        self.migrate_peer_access().await?;
+        self.migrate_peer_work().await?;
         for statement in super::bot_requirement_store::BOT_REQUIREMENT_SCHEMA
             .iter()
             .chain(super::bot_closing_store::BOT_CLOSING_SCHEMA)

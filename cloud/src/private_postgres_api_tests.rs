@@ -26,6 +26,9 @@ mod bots;
 #[path = "private_device_scenarios.rs"]
 #[allow(clippy::duplicate_mod)] // Shared by both storage engines.
 mod devices;
+#[path = "private_peer_scenarios.rs"]
+#[allow(clippy::duplicate_mod)] // Shared by both storage engines.
+mod peers;
 type Auth = PrivatePostgresAuth;
 
 struct Fixture {
@@ -920,4 +923,25 @@ async fn private_bots_have_revisions_of_their_own() {
 async fn private_bots_are_checked_and_belong_to_one_account() {
     let f = Fixture::start("alera_private_bots_checked").await;
     bots::bots_are_checked_and_belong_to_one_account(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_hosts_of_an_account_reach_each_other_only_with_a_peer_grant() {
+    let f = Fixture::start("alera_private_peers").await;
+    peers::hosts_of_an_account_reach_each_other_only_with_a_peer_grant(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_a_disabled_host_loses_its_connections_to_other_hosts() {
+    let f = Fixture::start("alera_private_peer_off").await;
+    peers::a_disabled_host_loses_its_connections_to_other_hosts(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_a_phone_cannot_take_the_route_of_a_host() {
+    let f = Fixture::start("alera_private_peer_id").await;
+    peers::a_phone_cannot_take_the_route_of_a_host(f).await;
 }

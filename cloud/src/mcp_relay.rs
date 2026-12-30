@@ -145,7 +145,10 @@ impl McpRelay {
         token: &str,
         path_runtime: &str,
     ) -> Result<crate::mobile_relay::PeerIdentity, RelayError> {
-        use crate::mobile_relay::{PeerIdentity, Role};
+        use crate::{
+            auth::PEER_ROLE,
+            mobile_relay::{PeerIdentity, Role},
+        };
         let verified = self
             .0
             .tokens
@@ -159,10 +162,11 @@ impl McpRelay {
             account: c.account_id,
             runtime: c.runtime_id.clone(),
             client: c.client_id.clone(),
-            role: if c.role == "runtime" {
-                Role::Runtime
-            } else {
-                Role::Mobile
+            role: match c.role.as_str() {
+                "runtime" => Role::Runtime,
+                "mobile" => Role::Mobile,
+                PEER_ROLE => Role::Host,
+                _ => return Err(RelayError::InvalidCredential),
             },
             key_version: c.key_version,
             client_key: c.client_public_key.clone(),

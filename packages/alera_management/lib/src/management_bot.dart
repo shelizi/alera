@@ -255,6 +255,8 @@ final class ManagementBotSchedule {
     this.lastRunAt,
     this.lastResult,
     this.lastError,
+    this.deliverToGroupChat = false,
+    this.countdownSeconds,
   });
 
   factory ManagementBotSchedule.fromJson(ManagementJson json) {
@@ -280,6 +282,10 @@ final class ManagementBotSchedule {
           .where((result) => result.name == json['lastResult'])
           .firstOrNull,
       lastError: json['lastError'] as String?,
+      deliverToGroupChat: json['deliverToGroupChat'] == true,
+      countdownSeconds: json['countdownSeconds'] is int
+          ? json['countdownSeconds'] as int
+          : null,
     );
   }
 
@@ -294,6 +300,8 @@ final class ManagementBotSchedule {
   final DateTime? lastRunAt;
   final ManagementBotRunResult? lastResult;
   final String? lastError;
+  final bool deliverToGroupChat;
+  final int? countdownSeconds;
 
   ManagementJson toRequest({bool? enabled}) => {
     'id': id,
@@ -302,10 +310,20 @@ final class ManagementBotSchedule {
     'prompt': prompt,
     'schedule': timing.toJson(),
     'enabled': enabled ?? this.enabled,
+    'deliverToGroupChat': deliverToGroupChat,
+    if (countdownSeconds != null) 'countdownSeconds': countdownSeconds,
   };
 }
 
-enum ManagementBotFrequency { hourly, daily, weekdays, weekly, once, custom }
+enum ManagementBotFrequency {
+  hourly,
+  daily,
+  weekdays,
+  weekly,
+  once,
+  countdown,
+  custom,
+}
 
 /// When a schedule runs. Anything the simple choices cannot express is kept
 /// as its cron text, so opening and saving never changes the meaning.
@@ -385,10 +403,14 @@ final class ManagementBotTiming {
     ManagementBotFrequency.daily => '$minute $hour * * *',
     ManagementBotFrequency.weekdays => '$minute $hour * * 1-5',
     ManagementBotFrequency.weekly => '$minute $hour * * ${weekday % 7}',
-    ManagementBotFrequency.once || ManagementBotFrequency.custom => cron.trim(),
+    ManagementBotFrequency.once ||
+    ManagementBotFrequency.countdown ||
+    ManagementBotFrequency.custom => cron.trim(),
   };
 
-  ManagementJson toJson() => frequency == ManagementBotFrequency.once
+  ManagementJson toJson() =>
+      frequency == ManagementBotFrequency.once ||
+          frequency == ManagementBotFrequency.countdown
       ? {
           'oneTime': {
             'at': (at ?? DateTime.now()).toUtc().toIso8601String(),
