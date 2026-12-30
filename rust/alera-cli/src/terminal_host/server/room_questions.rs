@@ -235,6 +235,10 @@ impl ServerActor {
             )
             .await
             .map_err(stored)?;
+        if new && request.approved {
+            // The answer saved the Bot, whatever happens to its chat below.
+            self.notice_lead().await;
+        }
 
         let confirmed = store
             .room_questions(&question.id)

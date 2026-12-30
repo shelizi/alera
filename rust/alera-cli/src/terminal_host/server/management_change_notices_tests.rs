@@ -1,8 +1,10 @@
-use super::super::room_delivery_tests::{call, room};
+use super::super::room_delivery_tests::{call, post, room};
+use super::super::room_questions_tests::{bot_creation_room, propose_bot};
 use super::super::ClientState;
 use crate::terminal_host::client::{ClientFrame, ClientHandle};
 use crate::terminal_host::protocol::event;
 use crate::terminal_host::server::actor_test_harness::mobile_client;
+use alera_core::management_acp::ManagementProvider;
 use serde_json::{json, Value};
 
 /// The events an app or a phone gets while `client` is connected.
@@ -68,6 +70,50 @@ async fn another_lead_is_told_to_the_bot_list() {
             .unwrap()
     });
     assert!(names(&told).contains(&"managementBotsChanged"));
+}
+
+#[tokio::test]
+async fn a_confirmed_bot_is_told_even_when_its_chat_is_not_created() {
+    for chat_works in [true, false] {
+        let (mut fixture, _) = bot_creation_room(true).await;
+        let question = propose_bot(&mut fixture, "Review Bot").await["questionId"].clone();
+        let store = fixture.actor.runtime_store.clone();
+        let asked = store.room_questions(question.as_str().unwrap()).await;
+        let draft = asked.unwrap().unwrap().confirm.unwrap().bot_creation;
+        if !chat_works {
+            // The ID is taken by a conversation with another Agent.
+            let chat = draft.unwrap().home_session_id;
+            store
+                .create_management_session(&chat, ManagementProvider::Claude, "Other", false)
+                .await
+                .unwrap();
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let decision = json!({"messageId":id,"questionId":question,"approved":true});
+        let result;
+        let told = told!(fixture, app, {
+            result = call(&mut fixture, "resolveBotCreationQuestion", decision)
+                .await
+                .unwrap()
+        });
+        assert_eq!(result["kind"], "botCreated");
+        assert_eq!(result["chatReady"], chat_works);
+        assert!(names(&told).contains(&"managementBotsChanged"));
+        assert_eq!(store.management_bots().await.unwrap().bots.len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_pinned_message_is_told_to_the_group_chat() {
+    let mut fixture = room().await;
+    let message = post(&mut fixture, "Keep this", json!({})).await.unwrap();
+    for pinned in [true, false] {
+        let pin = json!({"messageId":message["id"],"pinned":pinned});
+        let told = told!(fixture, app, {
+            call(&mut fixture, "pinRoomMessage", pin).await.unwrap()
+        });
+        assert!(names(&told).contains(&"roomsChanged"));
+    }
 }
 
 #[tokio::test]

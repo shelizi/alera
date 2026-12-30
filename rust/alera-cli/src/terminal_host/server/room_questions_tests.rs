@@ -30,7 +30,7 @@ async fn last(fixture: &mut Fixture) -> Value {
     page["messages"].as_array().unwrap().last().unwrap().clone()
 }
 
-async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path::PathBuf) {
+pub(super) async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path::PathBuf) {
     let mut fixture = room_with(auto_approve).await;
     let lead = json!({"projectId":"project","botId":fixture.bot});
     call(&mut fixture, "setRoomLead", lead).await.unwrap();
@@ -67,7 +67,7 @@ fn bot_draft(name: &str) -> Value {
         "model":"m2","effort":"high"})
 }
 
-async fn propose_bot(fixture: &mut Fixture, name: &str) -> Value {
+pub(super) async fn propose_bot(fixture: &mut Fixture, name: &str) -> Value {
     tool(fixture, "alera.propose_bot_creation", bot_draft(name))
         .await
         .unwrap()
