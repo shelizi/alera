@@ -24,6 +24,7 @@ export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
 import 'src/management_chat_settings.dart';
 import 'src/management_chat_settings_controller.dart';
+import 'src/management_chat_sidebar.dart';
 import 'src/management_chat_sync_controller.dart';
 import 'src/management_file_access.dart';
 import 'src/management_empty_chat.dart';
@@ -3180,199 +3181,29 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     await _run(() => _editSession(current, operation));
   }
 
-  Widget _sidebar({bool compact = false}) {
-    final query = _search.text.toLowerCase().trim();
-    final rows = _sessions.where((row) {
-      final record = managementJson(row['record']);
-      return "${managementChatName(context, row)} ${record['title']} ${managementProviderName(record['provider'])} ${record['provider']} ${record['id']}"
-          .toLowerCase()
-          .contains(query);
-    }).toList();
-    if (compact && _waitedFirst.isNotEmpty) {
-      bool first(ManagementJson row) =>
-          _waitedFirst.contains(managementJson(row['record'])['id']);
-      rows.replaceRange(0, rows.length, [
-        ...rows.where(first),
-        ...rows.where((row) => !first(row)),
-      ]);
-    }
-    final waiting = _waiting;
-    return SizedBox(
-      width: compact ? double.infinity : 222,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!compact)
-            Padding(
-              padding: const EdgeInsets.only(left: 10, right: 4),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: ManagementText(
-                      'Sessions',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: managementText(context, 'New session'),
-                    onPressed: _busy || !_canControl
-                        ? null
-                        : () => unawaited(_run(() => _create())),
-                    icon: const Icon(Icons.add, size: 18),
-                  ),
-                  _sessionMenu(_record),
-                ],
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              autofocus: compact && !_touch,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search, size: 18),
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: managementText(context, 'Clear search'),
-                        icon: const Icon(Icons.close, size: 16),
-                        onPressed: () => setState(_search.clear),
-                      ),
-                hintText: managementText(context, 'Search sessions'),
-                isDense: true,
-              ),
-            ),
-          ),
-          if (_rooms case final rooms?)
-            ManagementRoomEntrance(
-              controller: rooms,
-              query: query,
-              onOpen: () {
-                widget.onChosen?.call(null);
-                _openRoom(rooms.project ?? '');
-              },
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-            child: Text(
-              managementText(
-                context,
-                query.isEmpty
-                    ? '{count} sessions'
-                    : '{count} of {total} sessions',
-                {'count': rows.length, 'total': _sessions.length},
-              ),
-              style: Theme.of(context).textTheme.labelSmall,
-            ),
-          ),
-          Expanded(
-            child: rows.isEmpty
-                ? Center(
-                    child: ManagementText(
-                      query.isEmpty
-                          ? 'No sessions yet'
-                          : 'No matching sessions',
-                    ),
-                  )
-                : ListView.builder(
-                    // Choosing a conversation may build another panel.
-                    key: PageStorageKey(
-                      'management-sessions${compact ? '-compact' : ''}',
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    itemCount: rows.length,
-                    itemBuilder: (context, index) {
-                      final row = rows[index];
-                      final record = managementJson(row['record']);
-                      final live = managementJson(row['live']);
-                      final id = record['id'] as String;
-                      final pending = live['pendingApprovals'] as int? ?? 0;
-                      final waits = waiting[id];
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onSecondaryTapDown: (details) => unawaited(
-                          _sessionRowMenu(id, details.globalPosition),
-                        ),
-                        onLongPressStart: (details) => unawaited(
-                          _sessionRowMenu(id, details.globalPosition),
-                        ),
-                        child: ListTile(
-                          dense: true,
-                          selected: !_inRoom && id == _sessionId,
-                          selectedTileColor: Theme.of(context)
-                              .colorScheme
-                              .secondaryContainer,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          key: ValueKey(id),
-                          title: Row(
-                            children: [
-                              if (record['pinned'] == true)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 4),
-                                  child: Icon(
-                                    Icons.push_pin,
-                                    size: 13,
-                                    semanticLabel: managementText(
-                                      context,
-                                      'Pinned',
-                                    ),
-                                  ),
-                                ),
-                              Flexible(
-                                child: Text(
-                                  waits != null
-                                      ? managementChatName(context, row)
-                                      : _sessionLabel(row),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            "${managementRowBot(row)['home'] == true ? '${managementText(context, 'Home Chat')} · ' : ''}${managementProviderName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: waits != null
-                              ? Text(
-                                  waits.pending > 0
-                                      ? managementText(
-                                          context,
-                                          '{count} waiting',
-                                          {'count': waits.pending},
-                                        )
-                                      : managementText(
-                                          context,
-                                          '{count} new results',
-                                          {'count': waits.results},
-                                        ),
-                                  key: ValueKey(('waiting', id)),
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(
-                                        color: ManagementColors.waiting,
-                                      ),
-                                )
-                              : pending > 0
-                              ? Icon(
-                                  Icons.notification_important_outlined,
-                                  size: 16,
-                                  color: Theme.of(context).colorScheme.error,
-                                )
-                              : null,
-                          onTap: () => _select(id),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _sidebar({bool compact = false}) => ManagementChatSidebar(
+    compact: compact,
+    search: _search,
+    sessions: _sessions,
+    waitedFirst: _waitedFirst,
+    waiting: _waiting,
+    rooms: _rooms,
+    sessionMenu: _sessionMenu(_record),
+    inRoom: _inRoom,
+    sessionId: _sessionId,
+    touch: _touch,
+    onCreate: _busy || !_canControl
+        ? null
+        : () => unawaited(_run(() => _create())),
+    onSearchChanged: () => setState(() {}),
+    onClearSearch: () => setState(_search.clear),
+    onChosen: widget.onChosen,
+    openRoom: _openRoom,
+    onSelect: (id) => _select(id),
+    onRowMenu: (id, position) => unawaited(_sessionRowMenu(id, position)),
+    sessionLabel: _sessionLabel,
+    phaseLabel: _phaseLabel,
+  );
 
   /// Opening something settled is a request to read it in place.
   void _toggleRow(bool opening, VoidCallback change) {
