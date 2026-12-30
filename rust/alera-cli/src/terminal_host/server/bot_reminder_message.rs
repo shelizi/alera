@@ -17,6 +17,7 @@ fn reminder_sections(reminders: &[BotReminder]) -> String {
         let label = match reminder.kind {
             BotReminderKind::Schedule => "Timer",
             BotReminderKind::Todo => "Todo",
+            BotReminderKind::IdleDispatch => "Idle agents",
         };
         text.push_str(&format!("\n{label}: {}\n", one_line(&reminder.title)));
         let body = reminder.body.trim();
@@ -89,10 +90,16 @@ mod tests {
                 "Inspect deploy.",
             ),
             sample(BotReminderKind::Todo, "Verify tests", "Next item in order."),
+            sample(
+                BotReminderKind::IdleDispatch,
+                "Open todos",
+                "Worker (codex) in Fixture / Main",
+            ),
         ];
         let text = compose_reminders(&items);
         assert!(text.contains("Timer: CheckStatus\nInspect deploy."));
         assert!(text.contains("Todo: Verify tests\nNext item in order."));
+        assert!(text.contains("Idle agents: Open todos\nWorker (codex) in Fixture / Main"));
         assert!(text.contains("not shown in the group chat"));
         assert!(text.contains("ALERA_OK"));
     }

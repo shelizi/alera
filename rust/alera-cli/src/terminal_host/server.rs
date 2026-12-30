@@ -230,6 +230,9 @@ mod host_service_requests;
 mod host_status;
 #[cfg(test)]
 mod host_status_tests;
+mod idle_dispatch_reminder;
+#[cfg(test)]
+mod idle_dispatch_reminder_tests;
 mod keep_warm;
 mod keep_warm_asking;
 mod keep_warm_plan;
