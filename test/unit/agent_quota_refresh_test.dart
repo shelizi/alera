@@ -89,6 +89,58 @@ void main() {
     expect(refreshed.snapshots.last.error, contains('codex offline'));
     expect(refreshed.snapshots.last.displayName, 'Codex');
   });
+
+  test(
+    'an active Grok with an expired login keeps its last quota and reason',
+    () async {
+      const expiredReason = 'Grok sign-in expired. Sign in with Grok again.';
+      final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+      final client = _ScriptedQuotaClient(<Object?>[
+        <String, Object?>{
+          'snapshots': <Object?>[_grokRow(now, status: 'ok', usedPercent: 36)],
+        },
+        <String, Object?>{
+          'snapshots': <Object?>[
+            _grokRow(now, status: 'error', error: expiredReason),
+          ],
+        },
+      ]);
+      final service = AgentQuotaService(
+        RuntimeProxyClient(
+          processRunner: FakeRecordingProcessRunner(<Object>[]),
+        ),
+        client,
+      );
+
+      final initial = await service.fetch(
+        hostId: 'local',
+        target: null,
+        settings: .defaults,
+        grokExecutablePath: 'fixture/grok.exe',
+      );
+      final refreshed = await service.fetch(
+        hostId: 'local',
+        target: null,
+        settings: .defaults,
+        grokExecutablePath: 'fixture/grok.exe',
+      );
+      final grok = refreshed.snapshot(AgentQuotaProviderId.grok)!;
+
+      expect(
+        initial.snapshot(AgentQuotaProviderId.grok)?.status,
+        AgentQuotaStatus.ok,
+      );
+      expect(grok.status, AgentQuotaStatus.stale);
+      expect(grok.remainingPercent, 64);
+      expect(grok.error, expiredReason);
+      expect(
+        client.requests.every(
+          (request) => request['grokExecutablePath'] == 'fixture/grok.exe',
+        ),
+        isTrue,
+      );
+    },
+  );
 }
 
 Map<String, Object?> _row(String provider, String displayName, int updatedAt) {
@@ -98,6 +150,27 @@ Map<String, Object?> _row(String provider, String displayName, int updatedAt) {
     'displayName': displayName,
     'status': 'ok',
     'updatedAt': updatedAt,
+  };
+}
+
+Map<String, Object?> _grokRow(
+  int updatedAt, {
+  required String status,
+  String? error,
+  double? usedPercent,
+}) {
+  return <String, Object?>{
+    'provider': 'grok',
+    'accountId': 'default',
+    'displayName': 'Grok Build',
+    'status': status,
+    'updatedAt': updatedAt,
+    'error': error,
+    'windows': usedPercent == null
+        ? const <Object?>[]
+        : <Object?>[
+            <String, Object?>{'label': 'Weekly', 'usedPercent': usedPercent},
+          ],
   };
 }
 

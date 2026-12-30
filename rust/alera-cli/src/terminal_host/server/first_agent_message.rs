@@ -160,6 +160,10 @@ const WORKING_PHRASES: &[&str] = &[
     "starting session",
     "loading:",
 ];
+
+fn has_working_phrase(plain: &str) -> bool {
+    WORKING_PHRASES.iter().any(|word| plain.contains(word))
+}
 const ADJACENT_MENU_PHRASES: &[&str] = &[
     "↑/↓",
     "↑↓",
@@ -268,7 +272,7 @@ fn check_adjacent_guard(plain: &str) -> Result<(), &'static str> {
     {
         return Err(CONFIRM);
     }
-    if WORKING_PHRASES.iter().any(|word| plain.contains(word)) {
+    if has_working_phrase(plain) {
         return Err(UNKNOWN);
     }
     Ok(())
@@ -369,9 +373,7 @@ fn check_prompt(
                     .is_some_and(|(_, tail)| !tail.contains("\x1b[?1049h")))
             || screen.hide_cursor()
             || incomplete_paint(raw)
-            || WORKING_PHRASES
-                .iter()
-                .any(|word| composer_and_below.contains(word))
+            || has_working_phrase(&composer_and_below)
         {
             return Err(UNKNOWN);
         }
@@ -403,7 +405,9 @@ fn match_idle_composer(agent: &str, screen: &vt100::Screen, cols: u16) -> Option
         "codex" => codex_prompt(screen, cols),
         "grok" => grok_prompt(screen, cols),
         "agy" => empty_composer_between_rules(screen, cols, ">", true).and_then(|(row, footer)| {
-            (footer.starts_with("? for shortcuts") && footer.contains(" · ")).then(|| {
+            ((footer.starts_with("? for shortcuts") && footer.contains(" · "))
+                || has_working_phrase(&footer))
+            .then(|| {
                 let top = row - 1;
                 ComposerBounds {
                     guard_top: top.saturating_sub(2),
@@ -415,8 +419,10 @@ fn match_idle_composer(agent: &str, screen: &vt100::Screen, cols: u16) -> Option
         }),
         "claude" => {
             empty_composer_between_rules(screen, cols, "❯", true).and_then(|(row, footer)| {
-                (footer.contains("shift+tab to cycle") || footer.contains("for agents")).then(
-                    || {
+                (footer.contains("shift+tab to cycle")
+                    || footer.contains("for agents")
+                    || has_working_phrase(&footer))
+                .then(|| {
                         let top = row - 1;
                         ComposerBounds {
                             guard_top: top.saturating_sub(2),
@@ -424,13 +430,12 @@ fn match_idle_composer(agent: &str, screen: &vt100::Screen, cols: u16) -> Option
                             prompt_row: row,
                             allow_agy_auto_approved: false,
                         }
-                    },
-                )
+                    })
             })
         }
         "devin" => {
             empty_composer_between_rules(screen, cols, "❭", true).and_then(|(row, footer)| {
-                (!footer.contains("starting session") && footer.contains(" · ")).then(|| {
+                (footer.contains(" · ") || has_working_phrase(&footer)).then(|| {
                     let top = row - 1;
                     ComposerBounds {
                         guard_top: top.saturating_sub(2),
@@ -443,8 +448,8 @@ fn match_idle_composer(agent: &str, screen: &vt100::Screen, cols: u16) -> Option
         }
         "copilot" => {
             empty_composer_between_rules(screen, cols, "❯", false).and_then(|(row, footer)| {
-                (!footer.contains("loading:")
-                    && (footer.contains("open sidebar") || footer.contains("/ commands")))
+                ((footer.contains("open sidebar") || footer.contains("/ commands"))
+                    || has_working_phrase(&footer))
                 .then(|| {
                     let top = row - 1;
                     ComposerBounds {
@@ -494,7 +499,7 @@ fn codex_prompt(screen: &vt100::Screen, cols: u16) -> Option<ComposerBounds> {
         return None;
     }
     let bottom_plain = rows_plain(screen, cols, row, screen.size().0, None);
-    FOOTER.is_match(&bottom_plain).then(|| ComposerBounds {
+    (FOOTER.is_match(&bottom_plain) || has_working_phrase(&bottom_plain)).then(|| ComposerBounds {
         guard_top: row.saturating_sub(2),
         top: row,
         prompt_row: row,
@@ -506,7 +511,7 @@ fn grok_prompt(screen: &vt100::Screen, cols: u16) -> Option<ComposerBounds> {
     // A capture can begin midway through a wrapped row. Match the adjacent
     // box edges across wraps, with no typed text between the prompt and edge.
     static BOX: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)┌─+┐ │ > │ └─+ grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ grok build \d+\.\d+\.\d+$").unwrap()
+        Regex::new(r"(?i)┌─+(?:\s+─+)*┐ │ > │ └─+(?:\s+─+)* grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ (?:grok build \d+\.\d+\.\d+|esc to interrupt|esc to cancel|starting session|loading:)$").unwrap()
     });
     let (row, col) = screen.cursor_position();
     let rows = screen.size().0;
