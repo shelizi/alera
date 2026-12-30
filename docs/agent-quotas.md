@@ -62,6 +62,12 @@ The group chat lead can inspect cached quota readings through `alera.list_agent_
 
 Remaining-quota threshold reminders fire at `75%`, `50%`, `25%`, and `10%`, and the lead can automatically fail over along **Lead Agent Order** when exhaustion is confirmed. See [Lead Agent Order](management-agent-acp.md#lead-agent-order) for failover behavior.
 
+The lead is also told when an Agent has quota again (`bot_quota_recovered.rs`), with the period, what is left and the next reset. The time alone is not enough: a new reading made after the reset has to show more quota. The Host makes that reading itself about a minute after the reset, also when no quota view is open. Readings are at least five minutes apart, and a failed one is tried again after the usual 15 minutes. A period with more than `75%` left before its reset is not mentioned, and neither is one whose Agent still cannot work because another whole-Agent limit is used up. In that case the reset of the other limit is reported. Where only limits of model groups are known, one that is used up holds the reminder back too.
+
+Each reset is told once, also after the Host was restarted. One that passed while the Host was off is told after the first reading. Quota reminders that wait at the same time go out together, and they join news about workers that is about to reach the lead. A reminder that was not sent yet is dropped when the quota is used up again.
+
+For an Agent whose quota cannot be read, Alera only knows the reset time the Agent showed when it stopped at its quota. The lead is then told that this time has passed and that the quota is not confirmed. Rate limits shorter than 30 minutes are left out. An Agent without such a time is never mentioned, and account emails are never included.
+
 ## Multiple Accounts And Quick Switching
 
 Add Codex accounts in **Settings > Quotas > Codex Accounts** with a name and an absolute `CODEX_HOME` directory on that host. Add Claude accounts under **Claude Accounts** with either a CCS instance name or an absolute `CLAUDE_CONFIG_DIR` directory. Sign in with the corresponding CLI in each directory first; Alera stores only the names and paths. Credential storage and refresh stay with the CLI. The default account remains available.
