@@ -123,8 +123,16 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(outside.path(), root.join("link")).unwrap();
         #[cfg(windows)]
-        assert!(std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"])
-            .arg(root.join("link")).arg(outside.path()).output().unwrap().status.success());
+        assert!(
+            alera_core::child_process::windowless_command("cmd")
+                .args(["/d", "/c", "mklink", "/J"])
+                .arg(root.join("link"))
+                .arg(outside.path())
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
         let actions = GitActions::open(&root).unwrap();
         let shown = crate::git_inspect::read_file_diff_page_for_area(
             &root, std::path::Path::new("link"), crate::git_inspect::GitChangeArea::Untracked, 0).unwrap();

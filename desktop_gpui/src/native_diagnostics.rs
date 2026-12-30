@@ -80,7 +80,7 @@ pub(super) fn open_log_folder(directory: &Path) -> io::Result<()> {
     let program = PathBuf::from("/usr/bin/open");
     #[cfg(all(unix, not(target_os = "macos")))]
     let program = PathBuf::from("xdg-open");
-    std::process::Command::new(program).arg(directory)
+    alera_core::child_process::windowless_command(program).arg(directory)
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null()).spawn().map(|_| ())
 }

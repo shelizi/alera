@@ -408,7 +408,7 @@ pub async fn switch_observed_managed_workspace_branch(
         }
         let repository = git2::Repository::open(&workspace.path)?;
         let workdir = repository.workdir().ok_or_else(|| anyhow!("Workspace has no Git working tree"))?;
-        if std::fs::canonicalize(workdir)? != std::fs::canonicalize(&workspace.path)? {
+        if dunce::canonicalize(workdir)? != dunce::canonicalize(&workspace.path)? {
             bail!("Registered workspace no longer matches the Git worktree root");
         }
         if core_git::current_branch(&workspace.path)? != observed.expected_branch {

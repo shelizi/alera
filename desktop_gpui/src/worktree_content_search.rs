@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(hit.checked_path().unwrap(), dir.join("a.txt"));
         fs::remove_file(dir.join("a.txt")).unwrap();
         fs::remove_dir(&dir).unwrap();
-        let result = std::process::Command::new("cmd.exe")
+        let result = alera_core::child_process::windowless_command("cmd.exe")
             .args(["/D", "/C", "mklink", "/J"])
             .arg(&dir).arg(&alternate).output().unwrap();
         assert!(result.status.success(), "junction setup failed");

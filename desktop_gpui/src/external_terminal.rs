@@ -310,6 +310,8 @@ fn available_emulators(git_bash: Option<&Path>) -> Vec<(Emulator, PathBuf)> {
     result
 }
 
+// The selected terminal emulator must keep its interactive console visible.
+#[allow(clippy::disallowed_methods)]
 fn launch(invocation: &Invocation) -> io::Result<()> {
     let mut command = Command::new(&invocation.executable);
     command

@@ -531,11 +531,9 @@ pub fn complete_merge_commit(root: &Path, message: &str) -> Result<String, Strin
 mod tests {
     use super::*;
     use std::fs;
-    use std::process::Command;
 
-    #[allow(clippy::disallowed_methods)]
     fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
+        let status = alera_core::child_process::windowless_command("git")
             .args(["-c", "core.autocrlf=false"])
             .args(args)
             .current_dir(dir)

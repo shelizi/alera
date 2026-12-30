@@ -319,7 +319,7 @@ pub fn move_to_os_trash(path: &Path) -> Result<(), String> {
     { windows_recycle::recycle(path, true) }
     #[cfg(target_os = "macos")]
     {
-        let output = std::process::Command::new("osascript")
+        let output = alera_core::child_process::windowless_command("osascript")
             .args([
                 "-e",
                 "on run argv",
@@ -338,7 +338,7 @@ pub fn move_to_os_trash(path: &Path) -> Result<(), String> {
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        let output = std::process::Command::new("gio")
+        let output = alera_core::child_process::windowless_command("gio")
             .arg("trash")
             .arg(path)
             .output()

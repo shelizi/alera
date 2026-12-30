@@ -2,6 +2,7 @@ use alera_core::runtime::WorkspaceTabRecord;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::path::Path;
 use uuid::Uuid;
 
 pub(super) const PRIVATE_KEY: &str = "agentTitleStateV1";
@@ -93,7 +94,13 @@ impl AgentTitleState {
     }
 
     pub fn read(tab: &WorkspaceTabRecord) -> Option<Self> {
-        serde_json::from_value(tab.payload.get(PRIVATE_KEY)?.clone()).ok()
+        let mut state: Self = serde_json::from_value(tab.payload.get(PRIVATE_KEY)?.clone()).ok()?;
+        // Older Hosts persisted std::fs::canonicalize's Windows verbatim prefix.
+        simplify_agy_transcript_path(&mut state.agy_transcript_path);
+        for context in state.retired_contexts.values_mut() {
+            simplify_agy_transcript_path(&mut context.agy_transcript_path);
+        }
+        Some(state)
     }
 
     pub fn write(&self, tab: &mut WorkspaceTabRecord) {
@@ -222,6 +229,16 @@ impl AgentTitleState {
         self.attempted = true;
         self.initial_prompt = prompt;
         self.cursor = Some(cursor);
+    }
+}
+
+pub(super) fn same_agy_transcript_path(expected: &str, incoming: &str) -> bool {
+    dunce::simplified(Path::new(expected)) == dunce::simplified(Path::new(incoming))
+}
+
+fn simplify_agy_transcript_path(path: &mut Option<String>) {
+    if let Some(path) = path {
+        *path = dunce::simplified(Path::new(path)).to_string_lossy().into_owned();
     }
 }
 
@@ -363,5 +380,56 @@ mod tests {
         let decoded = AgentTitleState::read(&tab).unwrap();
         assert!(decoded.opened_by_lead);
         assert_eq!(decoded.known_model.as_deref(), Some("cached-model"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn legacy_agy_paths_match_current_hooks_for_active_and_retired_state() {
+        let current = r"C:\Users\fixture\.agy\brain\conversation\.system_generated\logs\transcript.jsonl";
+        let legacy = format!(r"\\?\{current}");
+        let other_account = r"C:\Users\other\.agy\brain\conversation\.system_generated\logs\transcript.jsonl";
+        let other_file = r"C:\Users\fixture\.agy\brain\conversation\.system_generated\logs\other.jsonl";
+        let mut state = AgentTitleState::new(false);
+        state.agent = Some("agy".into());
+        state.native_id = Some("active".into());
+        state.agy_transcript_path = Some(legacy.clone());
+        state.retired.push("agy:retired".into());
+        state.retired_contexts.insert(
+            "agy:retired".into(),
+            RetiredAgentContext {
+                overview: ContextOverview::default(),
+                report_sources: BTreeMap::new(),
+                codex_transcript_path: None,
+                agy_transcript_path: Some(legacy),
+            },
+        );
+        let now = chrono::Utc::now();
+        let mut tab = WorkspaceTabRecord {
+            id: "tab".into(),
+            workspace_id: "workspace".into(),
+            kind: "terminal".into(),
+            title: "Worker".into(),
+            created_at: now,
+            updated_at: now,
+            payload: json!({}),
+        };
+        state.write(&mut tab);
+
+        let loaded = AgentTitleState::read(&tab).unwrap();
+        let active = loaded.agy_transcript_path.as_deref().unwrap();
+        let archived = loaded.retired_contexts["agy:retired"]
+            .agy_transcript_path
+            .as_deref()
+            .unwrap();
+        assert_eq!(active, current);
+        assert_eq!(archived, current);
+        assert!(same_agy_transcript_path(&legacy, current));
+        assert!(same_agy_transcript_path(active, current));
+        assert!(same_agy_transcript_path(archived, current));
+        assert!(!same_agy_transcript_path(other_account, current));
+        assert!(!same_agy_transcript_path(other_file, current));
+        let mut resumed = loaded;
+        resumed.resume("agy", Some("retired"), 100);
+        assert_eq!(resumed.agy_transcript_path.as_deref(), Some(current));
     }
 }
