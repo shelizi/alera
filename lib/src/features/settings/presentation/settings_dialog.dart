@@ -17,6 +17,7 @@ import 'package:alera/src/features/settings/presentation/panes/ai_dictation_pane
 import 'package:alera/src/features/settings/presentation/panes/application_pane.dart';
 import 'package:alera/src/features/settings/presentation/panes/editor_pane.dart';
 import 'package:alera/src/features/settings/presentation/panes/mobile_devices_pane.dart';
+import 'package:alera/src/features/settings/presentation/panes/peer_access_pane.dart';
 import 'package:alera/src/features/settings/presentation/panes/projects_pane.dart';
 import 'package:alera/src/features/settings/presentation/panes/remote_hosts_pane.dart';
 import 'package:alera/src/features/settings/presentation/panes/terminal_pane.dart';
@@ -225,6 +226,13 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       SettingsGroupSpec(id: 'offers', title: 'Active Pairing Offers'),
       SettingsGroupSpec(id: 'devices', title: 'Paired Devices'),
     ];
+    const peerAccessGroups = <SettingsGroupSpec>[
+      SettingsGroupSpec(id: 'access', title: 'Access From Other Computers'),
+      SettingsGroupSpec(id: 'agents', title: 'Allowed Agents'),
+      SettingsGroupSpec(id: 'pairing', title: 'Pairing Requests'),
+      SettingsGroupSpec(id: 'sources', title: 'Approved Computers'),
+      SettingsGroupSpec(id: 'audit', title: 'Recent Activity'),
+    ];
 
     final sections = <SettingsSectionData>[
       SettingsSectionData(
@@ -394,6 +402,18 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         navGroup: .resources,
         builder: (_) => MobileDevicesSettingsPane(
           groupKeys: _paneKeys('mobileDevices', mobileDeviceGroups),
+        ),
+      ),
+      SettingsSectionData(
+        id: 'peerAccess',
+        title: 'Other Computers',
+        description: 'Accept work from other Alera computers on your account.',
+        icon: AleraIcons.public,
+        entries: peerAccessSearchEntries,
+        groups: peerAccessGroups,
+        navGroup: .resources,
+        builder: (_) => PeerAccessSettingsPane(
+          groupKeys: _paneKeys('peerAccess', peerAccessGroups),
         ),
       ),
       SettingsSectionData(
