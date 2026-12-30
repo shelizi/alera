@@ -518,6 +518,7 @@ mod worktree_file_names;
 
 pub(crate) use disconnect_reason::DisconnectReason;
 pub(crate) use local_native_terminal_checkpoint::portable_grok_home_for_launcher;
+#[cfg(not(test))]
 pub(crate) use local_native_terminal_checkpoint::portable_grok_installation_root_for_launcher;
 pub use management_access_desk::AccessDesk;
 #[cfg(test)]

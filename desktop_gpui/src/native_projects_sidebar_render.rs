@@ -125,7 +125,6 @@ impl Workbench {
             })
             .collect();
         let runtime_catalog_error = self.runtime_catalog_error.clone();
-        let sidebar_pending_action = self.sidebar_pending_action.clone();
         let sidebar_menu_catalog = runtime_catalog.clone();
         let sidebar_rename_input = if self.sidebar_options_modal_open { None } else { self.sidebar_rename_input.clone() };
         let sidebar_create_input = if self.sidebar_options_modal_open { None } else { self.sidebar_create_input.clone() };

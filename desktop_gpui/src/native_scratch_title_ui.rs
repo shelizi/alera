@@ -166,7 +166,7 @@ impl Workbench {
             return true;
         }
         match editor.update(cx, |editor, cx| editor.rename_scratch(instance, &title, cx)) {
-            Ok(Ok(())) => {
+            Ok(()) => {
                 self.sync_mixed_tabs(cx);
                 self.model.set_success_status(tr(
                     self.settings_menu_locale,
@@ -175,7 +175,7 @@ impl Workbench {
                 cx.notify();
                 true
             }
-            Ok(Err(_)) | Err(_) => {
+            Err(_) => {
                 self.model.set_error_status(tr(
                     self.settings_menu_locale,
                     "Scratch title unavailable; refresh and retry",

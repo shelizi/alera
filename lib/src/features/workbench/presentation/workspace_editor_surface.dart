@@ -357,7 +357,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
             .then((_) => _showSharedScratchConflict(tabId))
             .catchError((Object error) {
               if (mounted) {
-                _showToast('Scratch conflict recovery failed: $error', tone: .error);
+                _showToast(
+                  'Scratch conflict recovery failed: $error',
+                  tone: .error,
+                );
               }
             }),
       );
@@ -382,15 +385,15 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
           ),
           actions: <Widget>[
             TextButton(
-              onPressed: () => Navigator.of(context).pop(
-                _SharedScratchConflictChoice.useHost,
-              ),
+              onPressed: () =>
+                  Navigator.of(context)
+                      .pop(_SharedScratchConflictChoice.useHost),
               child: Text(context.tr('Use Host Version')),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(context).pop(
-                _SharedScratchConflictChoice.keepLocal,
-              ),
+              onPressed: () =>
+                  Navigator.of(context)
+                      .pop(_SharedScratchConflictChoice.keepLocal),
               child: Text(context.tr('Keep Local Version')),
             ),
           ],
@@ -414,7 +417,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
       _refreshStateSafely();
     } catch (error) {
       if (mounted && widget.tab.id == tabId) {
-        _showToast('Scratch conflict could not be resolved: $error', tone: .error);
+        _showToast(
+          'Scratch conflict could not be resolved: $error',
+          tone: .error,
+        );
       }
     } finally {
       _sharedDraftConflictShown = false;
@@ -978,11 +984,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     final tabId = widget.tab.id;
     _draftWriteTimer = Timer(const Duration(seconds: 2), () {
       unawaited(
-        _writeScratchDraft(tabId, _controller.text)
-            .catchError(
-              (Object error) =>
-                  _showToast('Draft autosave failed: $error', tone: .error),
-            ),
+        _writeScratchDraft(tabId, _controller.text).catchError(
+          (Object error) =>
+              _showToast('Draft autosave failed: $error', tone: .error),
+        ),
       );
     });
   }

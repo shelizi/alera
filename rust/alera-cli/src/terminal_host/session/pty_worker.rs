@@ -247,7 +247,9 @@ impl MasterPty for WorkerMaster {
             .take()
             .ok_or_else(|| anyhow::anyhow!("PTY worker reader already taken"))?;
         let unread = std::mem::take(&mut *self.unread_output.lock().map_err(|_| lock_error())?);
-        Ok(Box::new(io::Cursor::new(unread).chain(WorkerReader(stream))))
+        Ok(Box::new(
+            io::Cursor::new(unread).chain(WorkerReader(stream)),
+        ))
     }
 
     fn take_writer(&self) -> anyhow::Result<Box<dyn Write + Send>> {
@@ -520,7 +522,8 @@ fn assemble_worker(
         .stream
         .try_clone()
         .map_err(|error| HostError::state(format!("PTY Worker Host acknowledgment: {error}")))?;
-    let (master, reader, writer) = worker_streams(attachment.stream, attachment.unread_output, cols, rows)?;
+    let (master, reader, writer) =
+        worker_streams(attachment.stream, attachment.unread_output, cols, rows)?;
     let child = WorkerChild {
         child: process,
         #[cfg(windows)]

@@ -6944,11 +6944,12 @@ impl Workbench {
         self.scratch_tabs_refresh_request = self.scratch_tabs_refresh_request.wrapping_add(1);
         let request = self.scratch_tabs_refresh_request;
         cx.spawn(async move |view, cx| {
+            let root_for_refresh = root.clone();
             let result = cx
                 .background_spawn(async move {
                     let workspaces = bridge.list_registered_workspaces()?;
                     let workspace_id =
-                        select_registered_host_workspace(&root, &workspaces)?;
+                        select_registered_host_workspace(&root_for_refresh, &workspaces)?;
                     let store = EditorDraftStore::with_host(
                         &state_root,
                         bridge,
@@ -6957,7 +6958,7 @@ impl Workbench {
                     if !store.shared_scratch_enabled() {
                         return Ok::<_, std::io::Error>(None);
                     }
-                    let refreshed = store.restore_shared_scratch(&root)?;
+                    let refreshed = store.restore_shared_scratch(&root_for_refresh)?;
                     Ok(Some((store, refreshed)))
                 })
                 .await;
@@ -7050,7 +7051,7 @@ impl Workbench {
             }
         }
         if let Some(editor) = self.editor.clone() {
-            if let Ok(Err(error)) = editor.update(cx, |editor, cx| {
+            if let Err(error) = editor.update(cx, |editor, cx| {
                 editor.reconcile_shared_scratch_documents(
                     root,
                     primary_documents,
@@ -7066,7 +7067,7 @@ impl Workbench {
             }
         }
         if let Some(editor) = self.secondary_editor.clone() {
-            if let Ok(Err(error)) = editor.update(cx, |editor, cx| {
+            if let Err(error) = editor.update(cx, |editor, cx| {
                 editor.reconcile_shared_scratch_documents(
                     root,
                     secondary_documents,
@@ -18530,9 +18531,6 @@ fn workbench_state(
         model,
         session_store,
         runtime_bridge,
-        scratch_tabs_refresh_loading: false,
-        scratch_tabs_refresh_request: 0,
-        scratch_tabs_last_refresh: Instant::now(),
         recent_workspaces,
         saved_projects,
         native_settings_store,
@@ -19083,6 +19081,9 @@ fn workbench_state(
         detached_host_window: None,
         detached_host_ticket: 0,
         runtime_bridge,
+        scratch_tabs_refresh_loading: false,
+        scratch_tabs_refresh_request: 0,
+        scratch_tabs_last_refresh: Instant::now(),
         status_bar: {
             let workbench = cx.weak_entity();
             cx.new(|_| native_status_bar::StatusBar::new(workbench, quiet))

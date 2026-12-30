@@ -69,6 +69,21 @@ fn chat_step(
     }
     entity.update(cx, |panel, cx| {
         let last_seen = |panel: &NativeManagementPanel, cursor| {
+            let local = &panel.local[CHAT];
+            if local.history_list.is_following_tail() {
+                // GPUI uses item_count as its end anchor, so bounds for rows
+                // before that anchor are unavailable while the tail is followed.
+                let newest = local
+                    .history_rows
+                    .iter()
+                    .position(|row| row.key.ends_with(&format!(":{cursor}")));
+                let footer = local.history_rows.len().checked_sub(1);
+                return newest.zip(footer).is_some_and(|(newest, footer)| {
+                    newest + 1 == footer
+                        && local.history_list.logical_scroll_top().item_ix
+                            == local.history_list.item_count()
+                });
+            }
             let bottom = row(panel, cursor).map(|row| row.1);
             // The end of the list has a little space of its own.
             let there = bottom.is_some_and(|px| (NEWS_IN_VIEW..NEWS_IN_VIEW + 20.).contains(&px));

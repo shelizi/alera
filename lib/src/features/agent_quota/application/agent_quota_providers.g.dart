@@ -129,7 +129,7 @@ final class AgentQuotaSnapshotListProvider
 }
 
 String _$agentQuotaSnapshotListHash() =>
-    r'9becaf70c22b5385966a0c6665c302f1f666168c';
+    r'344e822c420bb8b0c6778fd9629ff5cbcc5a4510';
 
 abstract class _$AgentQuotaSnapshotList
     extends $AsyncNotifier<AgentQuotaState> {

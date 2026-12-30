@@ -2754,16 +2754,18 @@ const managementStrings = <String, List<String>>{
     '目前没有可用的组长 Agent。消息已排队，等待额度恢复。',
     '利用可能なリーダーのエージェントがありません。利用枠が回復するまでメッセージを保留します。',
   ],
-  'This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.': [
-    '這個 Bot 沒能換到 Alera 的新版工具，會在原本的對話中繼續使用舊版工具。',
-    '这个 Bot 未能换到 Alera 的新版工具，会在原来的对话中继续使用旧版工具。',
-    'この Bot は Alera の新しいツールに切り替えられませんでした。同じ会話で以前のツールを使い続けます。',
-  ],
-  'This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.': [
-    '這個 Bot 在更新時失去了 Alera 工具。閒置時會重新啟動它的程式，並接續原本的對話。',
-    '这个 Bot 在更新时失去了 Alera 工具。空闲时会重新启动它的程序，并继续原来的对话。',
-    'この Bot は更新中に Alera のツールを失いました。待機状態になるとプログラムを再起動し、同じ会話を続けます。',
-  ],
+  'This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.':
+      [
+        '這個 Bot 沒能換到 Alera 的新版工具，會在原本的對話中繼續使用舊版工具。',
+        '这个 Bot 未能换到 Alera 的新版工具，会在原来的对话中继续使用旧版工具。',
+        'この Bot は Alera の新しいツールに切り替えられませんでした。同じ会話で以前のツールを使い続けます。',
+      ],
+  'This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.':
+      [
+        '這個 Bot 在更新時失去了 Alera 工具。閒置時會重新啟動它的程式，並接續原本的對話。',
+        '这个 Bot 在更新时失去了 Alera 工具。空闲时会重新启动它的程序，并继续原来的对话。',
+        'この Bot は更新中に Alera のツールを失いました。待機状態になるとプログラムを再起動し、同じ会話を続けます。',
+      ],
   'Dispatch Order': ['派工順序', '派工顺序', 'ディスパッチ順'],
   'When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.': [
     '未指定 Agent 時，Alera 會照這個順序挑第一個可用的 Agent，跳過未安裝、卡在確認畫面或已知額度用完的項目。留空時維持原本做法。',

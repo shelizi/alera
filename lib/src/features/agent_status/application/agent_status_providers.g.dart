@@ -147,7 +147,7 @@ final class ManagedAgentHookInstallServiceProvider
 }
 
 String _$managedAgentHookInstallServiceHash() =>
-    r'aafd6e0c8c42d338e2c10a8251448e339f11b997';
+    r'ac8a3d4cf93cf4ab49c7027669cb1a0b4a2ef1ee';
 
 @ProviderFor(codexRuntimeHomeService)
 final codexRuntimeHomeServiceProvider = CodexRuntimeHomeServiceProvider._();

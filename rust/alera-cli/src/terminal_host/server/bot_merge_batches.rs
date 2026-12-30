@@ -9,10 +9,11 @@ use alera_core::runtime::{
 use chrono::Utc;
 use git2::{
     build::CheckoutBuilder, BranchType, MergeOptions, Oid, Repository, RepositoryState,
-    StatusOptions,
+    StatusOptions, Tree, TreeWalkMode, TreeWalkResult,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 const MAX_BATCHES: usize = 50;
 const MAX_CONFLICTS: usize = 50;
@@ -166,7 +167,7 @@ fn clean_checkout(repo: &Repository) -> Result<(), String> {
     index.read(true).map_err(git_problem)?;
     if index.has_conflicts()
         || index.iter().any(|entry| {
-            !matches!(entry.mode, 0o100644 | 0o100755)
+            !matches!(entry.mode, 0o100644 | 0o100755 | 0o120000 | 0o160000)
                 || (entry.flags & 0xb000) != 0
                 || (entry.flags_extended & 0x6000) != 0
         })
@@ -179,6 +180,9 @@ fn clean_checkout(repo: &Repository) -> Result<(), String> {
     options
         .include_untracked(true)
         .recurse_untracked_dirs(true)
+        // Gitlink contents are outside this checkout's merge surface. A missing
+        // or junction-backed submodule must not block an unrelated file merge.
+        .exclude_submodules(true)
         .include_ignored(false);
     if !repo
         .statuses(Some(&mut options))
@@ -189,6 +193,45 @@ fn clean_checkout(repo: &Repository) -> Result<(), String> {
             "Commit or remove pending changes in the integration worktree before merging."
                 .to_owned(),
         );
+    }
+    Ok(())
+}
+
+fn special_tree_entries(tree: &Tree<'_>) -> Result<BTreeMap<String, (i32, Oid)>, String> {
+    let mut entries = BTreeMap::new();
+    tree.walk(TreeWalkMode::PreOrder, |root, entry| {
+        let mode = entry.filemode();
+        if matches!(mode, 0o120000 | 0o160000) {
+            let path = format!("{}{}", root, String::from_utf8_lossy(entry.name_bytes()));
+            entries.insert(path, (mode, entry.id()));
+        }
+        TreeWalkResult::Ok
+    })
+    .map_err(git_problem)?;
+    Ok(entries)
+}
+
+fn ensure_special_entries_unchanged(
+    repo: &Repository,
+    head: &git2::Commit<'_>,
+    merged_tree_id: Oid,
+) -> Result<(), String> {
+    let before = special_tree_entries(&head.tree().map_err(git_problem)?)?;
+    let merged_tree = repo.find_tree(merged_tree_id).map_err(git_problem)?;
+    let after = special_tree_entries(&merged_tree)?;
+    for (path, entry) in &before {
+        if after.get(path) != Some(entry) {
+            return Err(format!(
+                "The merge would change special Git entry \"{path}\" (submodule or symbolic link); update it manually first."
+            ));
+        }
+    }
+    for path in after.keys() {
+        if !before.contains_key(path) {
+            return Err(format!(
+                "The merge would change special Git entry \"{path}\" (submodule or symbolic link); update it manually first."
+            ));
+        }
     }
     Ok(())
 }
@@ -291,7 +334,9 @@ fn merge_checked(
         .graph_descendant_of(source_oid, head_oid)
         .map_err(git_problem)?;
     let (new_head, tree_id) = if fast_forward {
-        (source_oid, source_commit.tree_id())
+        let tree_id = source_commit.tree_id();
+        ensure_special_entries_unchanged(&repo, &head, tree_id)?;
+        (source_oid, tree_id)
     } else {
         let mut options = MergeOptions::new();
         // Rename guessing is useful for display, but must not silently decide
@@ -309,6 +354,7 @@ fn merge_checked(
             });
         }
         let tree = merged.write_tree_to(&repo).map_err(git_problem)?;
+        ensure_special_entries_unchanged(&repo, &head, tree)?;
         let signature = repo
             .signature()
             .map_err(|_| "Configure Git user.name and user.email before merging.".to_owned())?;
@@ -763,3 +809,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bot_merge_batches_special_tests.rs"]
+mod special_entry_tests;

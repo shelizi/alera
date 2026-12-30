@@ -1463,7 +1463,13 @@ void main() {
       find.byKey(const Key('management-dispatch-order-agent-1')),
     );
     await tester.pumpAndSettle();
-    await tapSeen(tester, find.text('Claude Code'));
+    final agentMenu = find.byType(Scrollable).hitTestable();
+    expect(agentMenu, findsOneWidget);
+    await tester.drag(agentMenu, const Offset(0, 400));
+    await tester.pumpAndSettle();
+    final claudeOption = find.text('Claude Code').hitTestable();
+    expect(claudeOption, findsOneWidget);
+    await tester.tap(claudeOption);
     await tester.pumpAndSettle();
     expect(modelProfiles, contains('installed:grok'));
     await tapSeen(

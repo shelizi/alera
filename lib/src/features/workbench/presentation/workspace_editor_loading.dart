@@ -186,7 +186,10 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
       _watchSharedDraft(tabId);
     } catch (error) {
       if (mounted && widget.tab.id == tabId) {
-        _showToast('Scratch refresh failed; local text is preserved: $error', tone: .error);
+        _showToast(
+          'Scratch refresh failed; local text is preserved: $error',
+          tone: .error,
+        );
       }
     }
   }

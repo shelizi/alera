@@ -692,9 +692,7 @@ void main() {
     await tester.tap(_button);
     await settle(tester);
     final chip = find.byKey(const Key('management-room-search-fuzzy'));
-    final failed = find.byKey(
-      const Key('management-room-search-fuzzy-failed'),
-    );
+    final failed = find.byKey(const Key('management-room-search-fuzzy-failed'));
     expect(failed, findsNothing);
     await tester.tap(chip);
     await settle(tester);

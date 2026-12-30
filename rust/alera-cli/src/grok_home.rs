@@ -43,11 +43,11 @@ pub(crate) fn resolve_grok_home_for_environment(
     #[cfg(test)]
     {
         let _ = environment;
-        return Some(resolve_grok_home(
+        Some(resolve_grok_home(
             configured_executable,
             &BTreeMap::new(),
             Path::new("fixture-home"),
-        ));
+        ))
     }
     #[cfg(not(test))]
     {
@@ -169,11 +169,11 @@ pub(crate) async fn resolve_grok_home_for_host(
 ) -> Option<PathBuf> {
     #[cfg(test)]
     {
-        return Some(resolve_grok_home(
+        Some(resolve_grok_home(
             configured_executable,
             &BTreeMap::new(),
             Path::new("fixture-home"),
-        ));
+        ))
     }
     #[cfg(not(test))]
     {
@@ -204,7 +204,7 @@ pub(crate) async fn resolve_grok_installation_root_for_host(
     #[cfg(test)]
     {
         let _ = configured_executable;
-        return None;
+        None
     }
     #[cfg(not(test))]
     {
@@ -237,7 +237,7 @@ pub(crate) async fn resolve_grok_installation_root_for_host(
 pub(crate) fn resolve_grok_homes_for_host() -> Option<Vec<PathBuf>> {
     #[cfg(test)]
     {
-        return Some(Vec::new());
+        Some(Vec::new())
     }
     #[cfg(not(test))]
     {

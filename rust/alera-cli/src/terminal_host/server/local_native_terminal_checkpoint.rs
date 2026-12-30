@@ -22,6 +22,7 @@ mod native_conversation_path;
 use grok_route::grok_terminal_route;
 pub(super) use grok_route::grok_terminal_route_for_tab;
 pub(crate) use grok_route::portable_grok_home_for_launcher;
+#[cfg(not(test))]
 pub(crate) use grok_route::portable_grok_installation_root_for_launcher;
 use grok_source::verify_grok;
 pub(super) use grok_source::{grok_hook_id, grok_terminal_hook_checkpoint};
