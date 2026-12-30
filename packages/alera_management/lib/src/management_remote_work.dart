@@ -1,5 +1,69 @@
 import 'management_agent_client.dart';
 import 'management_room.dart';
+import 'management_session_cache.dart';
+
+/// Progress metadata for a file transferred between two Hosts.
+class ManagementRemoteFile {
+  const ManagementRemoteFile({
+    required this.fileId,
+    required this.name,
+    required this.size,
+    this.sentBytes = 0,
+    this.state = 'pending',
+    this.problem,
+  });
+
+  static ManagementRemoteFile? fromJson(Object? json) => switch (json) {
+    {'fileId': final String fileId, 'name': final String name} =>
+      ManagementRemoteFile(
+        fileId: fileId,
+        name: name,
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        sentBytes:
+            (json['sentBytes'] as num?)?.toInt() ??
+            (json['receivedBytes'] as num?)?.toInt() ??
+            0,
+        state: json['state'] as String? ?? 'pending',
+        problem: json['problem'] as String?,
+      ),
+    _ => null,
+  };
+
+  final String fileId;
+  final String name;
+  final int size;
+  final int sentBytes;
+  final String state;
+  final String? problem;
+
+  bool get done => state == 'sent' || state == 'ready';
+  bool get active =>
+      state == 'pending' || state == 'sending' || state == 'receiving';
+  double get progress => size <= 0 ? 0 : (sentBytes / size).clamp(0.0, 1.0);
+}
+
+/// Incoming file-wait state attached to a peer message on B before start.
+class ManagementRemoteIncomingFiles {
+  const ManagementRemoteIncomingFiles({
+    required this.state,
+    this.files = const [],
+  });
+
+  static ManagementRemoteIncomingFiles? fromJson(Object? json) =>
+      switch (json) {
+        {'state': final String state} => ManagementRemoteIncomingFiles(
+          state: state,
+          files: [
+            for (final item in managementItems(json['files']))
+              if (ManagementRemoteFile.fromJson(item) case final file?) file,
+          ],
+        ),
+        _ => null,
+      };
+
+  final String state;
+  final List<ManagementRemoteFile> files;
+}
 
 /// Where work runs that was sent to another computer. That computer owns it,
 /// so this is only what it last told.
@@ -12,6 +76,7 @@ class ManagementRemoteWork {
     this.contact,
     this.stopping = false,
     this.stopProblem,
+    this.files = const [],
   });
 
   static ManagementRemoteWork? fromJson(Object? json) => switch (json) {
@@ -24,6 +89,10 @@ class ManagementRemoteWork {
         contact: json['contact'] as String?,
         stopping: json['stopping'] == true,
         stopProblem: json['stopProblem'] as String?,
+        files: [
+          for (final item in managementItems(json['files']))
+            if (ManagementRemoteFile.fromJson(item) case final file?) file,
+        ],
       ),
     _ => null,
   };
@@ -41,6 +110,9 @@ class ManagementRemoteWork {
   /// A stop is on its way there.
   final bool stopping;
   final String? stopProblem;
+  final List<ManagementRemoteFile> files;
+
+  bool get hasPendingFiles => files.any((file) => file.active);
 }
 
 /// Another computer of the account that work can be sent to.
@@ -69,6 +141,7 @@ class ManagementRemoteHost {
     required this.name,
     this.looking = false,
     this.problem,
+    this.supportsAttachments = false,
     this.projects = const [],
     this.profiles = const [],
   });
@@ -79,6 +152,7 @@ class ManagementRemoteHost {
         name: json['name'] as String? ?? '',
         looking: json['state'] == 'looking' || json['state'] == 'unknown',
         problem: json['problem'] as String?,
+        supportsAttachments: json['supportsAttachments'] == true,
         projects: [
           for (final item in managementItems(json['projects']))
             if (item['id'] case final String id)
@@ -111,6 +185,7 @@ class ManagementRemoteHost {
 
   /// Why nothing can be sent there now, as a sentence of the Host.
   final String? problem;
+  final bool supportsAttachments;
   final List<ManagementRemoteProject> projects;
   final List<ManagementRemoteProfile> profiles;
 
@@ -145,6 +220,7 @@ extension ManagementRemoteRequests on ManagementAgentClient {
     required String id,
     required ManagementRemoteStart start,
     required String text,
+    List<ManagementAttachment> attachments = const [],
   }) async {
     final json = await request('startRemoteRoomWorker', {
       'messageId': id,
@@ -153,6 +229,8 @@ extension ManagementRemoteRequests on ManagementAgentClient {
       'workspaceId': start.workspaceId,
       'profileId': start.profileId,
       'text': text,
+      if (attachments.isNotEmpty)
+        'attachments': [for (final item in attachments) item.toRequest()],
     });
     return json['message'] is Map
         ? ManagementRoomMessage.fromJson(managementJson(json['message']))

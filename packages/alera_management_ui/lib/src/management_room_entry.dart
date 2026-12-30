@@ -546,6 +546,11 @@ class ManagementRoomEntry extends StatelessWidget {
                 localFiles: localFiles,
               ),
             ),
+          if (message.peerFiles case final peerFiles?)
+            Padding(
+              padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4),
+              child: ManagementPeerIncomingFiles(peerFiles),
+            ),
           if (changes case final changes?)
             Padding(
               padding: const EdgeInsets.only(left: 20, top: 6),

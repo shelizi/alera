@@ -52,6 +52,7 @@ class ManagementRemoteHosts {
             name: host.name,
             looking: true,
             problem: before,
+            supportsAttachments: host.supportsAttachments,
             projects: host.projects,
             profiles: host.profiles,
           );

@@ -1466,7 +1466,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               newest &&
               worker?.remote?.stopping != true &&
               (widget.canDecide || _rooms.offers('stopWork')) &&
-              (state?.active ?? false)
+              ((state?.active ?? false) ||
+                  (worker?.remote?.hasPendingFiles ?? false))
           ? () => unawaited(_rooms.stop(worker!))
           : null,
       showProject: () => _rooms.open(message.projectId),
