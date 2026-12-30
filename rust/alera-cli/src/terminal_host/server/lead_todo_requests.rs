@@ -88,6 +88,7 @@ pub(super) fn parse_todo_patch(
         bot_id,
         LeadTodoPatch {
             id,
+            title: None,
             content,
             status,
             order,
@@ -97,11 +98,23 @@ pub(super) fn parse_todo_patch(
     ))
 }
 
+fn legacy_todo_content(item: &LeadTodo) -> String {
+    if item.content.is_empty() {
+        return item.title.clone();
+    }
+    if item.content.starts_with(&item.title) {
+        return item.content.clone();
+    }
+    format!("{}\n{}", item.title, item.content)
+}
+
 fn todo_json(item: &LeadTodo, assignments: &HashMap<String, BotAssignment>) -> Value {
     let mut value = json!({
         "id": item.id,
         "order": item.sort_order,
-        "content": item.content,
+        "title": item.title,
+        "details": item.content,
+        "content": legacy_todo_content(item),
         "status": item.status,
     });
     if let Some(aid) = &item.assignment_id {
@@ -125,6 +138,7 @@ fn compact_todo_json(item: &LeadTodo) -> Value {
     let mut value = json!({
         "id": item.id,
         "order": item.sort_order,
+        "title": item.title,
         "content": item.content,
         "status": item.status,
     });
@@ -166,6 +180,10 @@ fn reminder_body(
     }
     if let Some(aid) = &candidate.todo.assignment_id {
         lines.push(format!("Linked assignment: {aid}."));
+    }
+    lines.push(format!("Todo: {}", candidate.todo.title));
+    if !candidate.todo.content.is_empty() {
+        lines.push(format!("Details:\n{}", candidate.todo.content));
     }
     lines.push("Update with alera.upsert_todo when you start or finish it.".to_owned());
     lines.join("\n")
@@ -480,5 +498,73 @@ impl ServerActor {
             self.notice_bot_work(&bot.id);
         }
         Ok(enqueued)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+
+    fn todo(title: &str, content: &str) -> LeadTodo {
+        let now = Utc::now();
+        LeadTodo {
+            id: "todo".into(),
+            bot_id: "bot".into(),
+            sort_order: 0,
+            title: title.into(),
+            content: content.into(),
+            status: LeadTodoStatus::Pending,
+            assignment_id: None,
+            wait_for_assignment_id: None,
+            version: 1,
+            reminded_key: None,
+            last_reminded_at: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn room_payload_keeps_legacy_content_and_adds_title_and_details() {
+        let item = todo("Run checks", "Review the build\nKeep the report");
+        let payload = todo_json(&item, &HashMap::new());
+        assert_eq!(payload["title"], "Run checks");
+        assert_eq!(payload["details"], "Review the build\nKeep the report");
+        assert_eq!(
+            payload["content"],
+            "Run checks\nReview the build\nKeep the report"
+        );
+
+        let legacy = todo("Run checks", "Run checks\nKeep the report");
+        let payload = todo_json(&legacy, &HashMap::new());
+        assert_eq!(payload["content"], legacy.content);
+    }
+
+    #[test]
+    fn old_mobile_save_payloads_without_title_remain_valid() {
+        let payload = json!({"content":"Review build\nPreserve full findings"});
+        let (_, patch) = parse_todo_patch(&payload, false).unwrap();
+        assert!(patch.title.is_none());
+        assert_eq!(
+            patch.content.as_deref(),
+            Some("Review build\nPreserve full findings")
+        );
+    }
+
+    #[test]
+    fn todo_reminders_include_full_details() {
+        let item = todo("Review build", "Check every target\nRecord the full report");
+        let candidate = LeadTodoReminderCandidate {
+            todo: item,
+            reason: "next",
+            key: "todo:1".into(),
+        };
+        let body = reminder_body(&candidate, &HashMap::new());
+        assert!(body.contains("Todo: Review build"), "{body}");
+        assert!(
+            body.contains("Details:\nCheck every target\nRecord the full report"),
+            "{body}"
+        );
     }
 }

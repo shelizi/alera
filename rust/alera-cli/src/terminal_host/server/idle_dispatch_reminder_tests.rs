@@ -82,6 +82,7 @@ fn todo(
         id: id.to_owned(),
         bot_id: "bot".into(),
         sort_order: 0,
+        title: format!("Todo {id}"),
         content: format!("Todo {id}"),
         status,
         assignment_id: assignment.map(str::to_owned),
@@ -214,9 +215,10 @@ fn unknown_confirmation_quota_and_a_closed_terminal_are_not_idle() {
 }
 
 #[test]
-fn the_note_is_short_and_does_not_dispatch() {
+fn the_note_keeps_todo_details_and_does_not_dispatch() {
     let mut long = todo("long", LeadTodoStatus::Pending, None, None);
-    long.content = format!("Ship\n{}", "x".repeat(90));
+    long.title = "Ship".into();
+    long.content = "x".repeat(90);
     let rest = ["b", "c", "d", "e", "f"].map(|id| todo(id, LeadTodoStatus::Pending, None, None));
     let todos = [&long, &rest[0], &rest[1], &rest[2], &rest[3], &rest[4]];
     let agents = vec![NamedAgent {
@@ -227,9 +229,8 @@ fn the_note_is_short_and_does_not_dispatch() {
     }];
     let (title, body) = idle_dispatch_text(&todos, &agents);
     assert_eq!(title, "Open todos, idle agents");
-    assert!(body.contains("Ship") && !body.contains("Ship\n"), "{body}");
-    assert!(!body.contains(&"x".repeat(90)), "{body}");
-    assert!(body.contains("..."), "{body}");
+    assert!(body.contains("- Ship\n"), "{body}");
+    assert!(body.contains(&"x".repeat(90)), "{body}");
     assert!(body.contains("And 1 more. alera.list_todos"), "{body}");
     assert!(
         body.contains("- Worker (codex) in Fixture / Main"),

@@ -10,11 +10,12 @@ use super::{
 use anyhow::{bail, ensure, Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection, SqlitePool};
 use std::collections::HashMap;
 use uuid::Uuid;
 
 pub const MAX_LEAD_TODOS: usize = 100;
+pub const MAX_LEAD_TODO_TITLE_CHARS: usize = 80;
 pub const MAX_LEAD_TODO_CONTENT_CHARS: usize = 500;
 
 pub(super) const LEAD_TODO_SCHEMA: &[&str] = &[
@@ -22,6 +23,7 @@ pub(super) const LEAD_TODO_SCHEMA: &[&str] = &[
         id TEXT PRIMARY KEY,
         botId TEXT NOT NULL,
         sortOrder INTEGER NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
         content TEXT NOT NULL,
         status TEXT NOT NULL,
         assignmentId TEXT,
@@ -68,6 +70,8 @@ pub struct LeadTodo {
     pub id: String,
     pub bot_id: String,
     pub sort_order: i64,
+    pub title: String,
+    /// Optional detail text. The field name remains `content` for legacy callers.
     pub content: String,
     pub status: LeadTodoStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,6 +92,7 @@ pub struct LeadTodo {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LeadTodoPatch {
     pub id: Option<String>,
+    pub title: Option<String>,
     pub content: Option<String>,
     pub status: Option<LeadTodoStatus>,
     pub order: Option<i64>,
@@ -107,6 +112,7 @@ fn todo_from_row(row: &SqliteRow) -> Result<LeadTodo> {
         id: row.try_get("id")?,
         bot_id: row.try_get("botId")?,
         sort_order: row.try_get("sortOrder")?,
+        title: row.try_get("title")?,
         content: row.try_get("content")?,
         status: LeadTodoStatus::from_str(&row.try_get::<String, _>("status")?)?,
         assignment_id: row.try_get("assignmentId")?,
@@ -121,17 +127,57 @@ fn todo_from_row(row: &SqliteRow) -> Result<LeadTodo> {
     })
 }
 
-fn validate_content(raw: &str) -> Result<String> {
+fn validate_title(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
     ensure!(
         !trimmed.is_empty()
-            && trimmed.chars().count() <= MAX_LEAD_TODO_CONTENT_CHARS
+            && trimmed.chars().count() <= MAX_LEAD_TODO_TITLE_CHARS
             && !trimmed
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\t')),
-        "Expected 1-{MAX_LEAD_TODO_CONTENT_CHARS} characters on one line"
+        "Expected 1-{MAX_LEAD_TODO_TITLE_CHARS} characters on one line"
     );
     Ok(trimmed.to_owned())
+}
+
+fn validate_details(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    ensure!(
+        trimmed.chars().count() <= MAX_LEAD_TODO_CONTENT_CHARS
+            && !trimmed
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')),
+        "Expected at most {MAX_LEAD_TODO_CONTENT_CHARS} characters of details"
+    );
+    Ok(trimmed.to_owned())
+}
+
+fn legacy_title(raw: &str) -> Result<String> {
+    let first_line = raw.trim().lines().next().unwrap_or_default().trim();
+    let title: String = first_line
+        .chars()
+        .take(MAX_LEAD_TODO_TITLE_CHARS)
+        .collect();
+    validate_title(&title)
+}
+
+pub(super) async fn migrate_legacy_titles(pool: &SqlitePool) -> Result<()> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let rows = sqlx::query("SELECT id,content FROM leadTodos WHERE trim(title)=''")
+        .fetch_all(&mut *tx)
+        .await?;
+    for row in rows {
+        let id: String = row.try_get("id")?;
+        let content: String = row.try_get("content")?;
+        let title = legacy_title(&content)?;
+        sqlx::query("UPDATE leadTodos SET title=? WHERE id=? AND trim(title)=''")
+            .bind(title)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 fn validate_canonical_id(value: &str, label: &str) -> Result<String> {
@@ -286,6 +332,15 @@ impl RuntimeStore {
         patch: LeadTodoPatch,
         now: DateTime<Utc>,
     ) -> Result<(LeadTodo, Vec<LeadTodo>)> {
+        let title = match patch.title.as_deref() {
+            Some(raw) => Some(validate_title(raw)?),
+            None => patch.content.as_deref().map(legacy_title).transpose()?,
+        };
+        let content = patch
+            .content
+            .as_deref()
+            .map(validate_details)
+            .transpose()?;
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let mut items = load_todos(&mut tx, bot_id).await?;
         if let Some(Some(aid)) = &patch.assignment_id {
@@ -304,10 +359,8 @@ impl RuntimeStore {
         };
         let target_id = if let Some(pos) = existing_pos {
             let current = items[pos].clone();
-            let content = match &patch.content {
-                Some(raw) => validate_content(raw)?,
-                None => current.content.clone(),
-            };
+            let title = title.unwrap_or_else(|| current.title.clone());
+            let content = content.unwrap_or_else(|| current.content.clone());
             let status = patch.status.unwrap_or(current.status);
             let assignment_id = match patch.assignment_id {
                 Some(value) => value,
@@ -317,7 +370,8 @@ impl RuntimeStore {
                 Some(value) => value,
                 None => current.wait_for_assignment_id.clone(),
             };
-            let changed = content != current.content
+            let changed = title != current.title
+                || content != current.content
                 || status != current.status
                 || assignment_id != current.assignment_id
                 || wait_for_assignment_id != current.wait_for_assignment_id;
@@ -329,8 +383,9 @@ impl RuntimeStore {
             let reminded_key = if changed { None } else { current.reminded_key };
             if changed {
                 sqlx::query(
-                    "UPDATE leadTodos SET content=?,status=?,assignmentId=?,waitForAssignmentId=?,version=?,remindedKey=?,updatedAt=? WHERE id=? AND botId=?",
+                    "UPDATE leadTodos SET title=?,content=?,status=?,assignmentId=?,waitForAssignmentId=?,version=?,remindedKey=?,updatedAt=? WHERE id=? AND botId=?",
                 )
+                .bind(&title)
                 .bind(&content)
                 .bind(status.as_str())
                 .bind(&assignment_id)
@@ -367,22 +422,19 @@ impl RuntimeStore {
             if other.is_some() {
                 bail!("This Bot has no such todo.");
             }
-            let content = validate_content(
-                patch
-                    .content
-                    .as_deref()
-                    .context("Describe the todo item.")?,
-            )?;
+            let title = title.context("Provide a short title or todo content.")?;
+            let content = content.unwrap_or_default();
             let status = patch.status.unwrap_or(LeadTodoStatus::Pending);
             let assignment_id = patch.assignment_id.flatten();
             let wait_for_assignment_id = patch.wait_for_assignment_id.flatten();
             let sort_order = items.len() as i64;
             sqlx::query(
-                "INSERT INTO leadTodos(id,botId,sortOrder,content,status,assignmentId,waitForAssignmentId,version,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,1,?,?)",
+                "INSERT INTO leadTodos(id,botId,sortOrder,title,content,status,assignmentId,waitForAssignmentId,version,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,1,?,?)",
             )
             .bind(&id)
             .bind(bot_id)
             .bind(sort_order)
+            .bind(&title)
             .bind(&content)
             .bind(status.as_str())
             .bind(&assignment_id)
@@ -518,6 +570,10 @@ mod tests {
             .unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!((a.sort_order, a.version), (0, 1));
+        assert_eq!(
+            (a.title.as_str(), a.content.as_str()),
+            ("First step", "First step")
+        );
         let (b, list) = store
             .upsert_lead_todo(
                 &bot,
@@ -556,6 +612,155 @@ mod tests {
             (list[0].id.as_str(), list[0].sort_order),
             (a.id.as_str(), 0)
         );
+    }
+
+    #[tokio::test]
+    async fn titles_and_optional_details_are_stored_separately() {
+        let (_dir, store) = store().await;
+        let bot = id(1);
+        let now = Utc::now();
+        let (detailed, _) = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("Run release checks".into()),
+                    content: Some("Verify the build and rollout.".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(detailed.title, "Run release checks");
+        assert_eq!(detailed.content, "Verify the build and rollout.");
+
+        let (brief, _) = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("Review final report".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(brief.title, "Review final report");
+        assert!(brief.content.is_empty());
+
+        let (legacy, _) = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    content: Some("Prepare rollout\nKeep the rollback steps".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(legacy.title, "Prepare rollout");
+        assert_eq!(
+            legacy.content,
+            "Prepare rollout\nKeep the rollback steps"
+        );
+    }
+
+    #[tokio::test]
+    async fn validates_short_single_line_titles_and_detail_size() {
+        let (_dir, store) = store().await;
+        let bot = id(1);
+        let now = Utc::now();
+        let long_title = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("x".repeat(MAX_LEAD_TODO_TITLE_CHARS + 1)),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await;
+        assert!(long_title.is_err());
+
+        let multiline_title = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("First line\nSecond line".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await;
+        assert!(multiline_title.is_err());
+
+        let long_details = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("Review logs".into()),
+                    content: Some("x".repeat(MAX_LEAD_TODO_CONTENT_CHARS + 1)),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await;
+        assert!(long_details.is_err());
+    }
+
+    #[tokio::test]
+    async fn migrates_legacy_todo_title_without_changing_full_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = RuntimeStore::connect(dir.path()).await.unwrap();
+        let todo_id = Uuid::from_u128(2).to_string();
+        let bot_id = id(1);
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            "CREATE TABLE leadTodos (
+                id TEXT PRIMARY KEY,
+                botId TEXT NOT NULL,
+                sortOrder INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                status TEXT NOT NULL,
+                assignmentId TEXT,
+                waitForAssignmentId TEXT,
+                version INTEGER NOT NULL DEFAULT 1,
+                remindedKey TEXT,
+                lastRemindedAt TEXT,
+                createdAt TEXT NOT NULL,
+                updatedAt TEXT NOT NULL
+            )",
+        )
+        .execute(legacy.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO leadTodos(id,botId,sortOrder,content,status,createdAt,updatedAt)
+             VALUES(?,?,0,?,'pending',?,?)",
+        )
+        .bind(&todo_id)
+        .bind(&bot_id)
+        .bind("Collect logs\nPreserve the complete investigation notes")
+        .bind(&now)
+        .bind(&now)
+        .execute(legacy.pool())
+        .await
+        .unwrap();
+        legacy.pool().close().await;
+
+        let migrated = RuntimeStore::open(dir.path()).await.unwrap();
+        let todo = migrated
+            .lead_todo(&bot_id, &todo_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(todo.title, "Collect logs");
+        assert_eq!(
+            todo.content,
+            "Collect logs\nPreserve the complete investigation notes"
+        );
+        assert_eq!(todo.version, 1);
     }
 
     #[tokio::test]

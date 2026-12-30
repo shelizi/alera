@@ -209,7 +209,7 @@ pub use lead_settings_store::{
 pub use lead_todo_store::{
     lead_todo_dedupe_key, lead_todo_reminder_key, plan_lead_todo_reminders, LeadTodo,
     LeadTodoPatch, LeadTodoReminderCandidate, LeadTodoStatus, MAX_LEAD_TODOS,
-    MAX_LEAD_TODO_CONTENT_CHARS,
+    MAX_LEAD_TODO_CONTENT_CHARS, MAX_LEAD_TODO_TITLE_CHARS,
 };
 pub use management_bot_store::{
     group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots,

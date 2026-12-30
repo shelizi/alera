@@ -272,7 +272,11 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     let first = tool(
         &mut fixture,
         "alera.upsert_todo",
-        json!({"content":"Check build output","waitForAssignmentId":work_id}),
+        json!({
+            "title":"Wait for build",
+            "content":"Check build output",
+            "waitForAssignmentId":work_id
+        }),
     )
     .await
     .unwrap();
@@ -296,6 +300,18 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .unwrap()
         .contains(&json!("todos")));
     assert_eq!(rooms["room"]["todos"].as_array().unwrap().len(), 2);
+    assert_eq!(rooms["room"]["todos"][0]["title"], "Wait for build");
+    assert_eq!(rooms["room"]["todos"][0]["details"], "Check build output");
+    assert_eq!(
+        rooms["room"]["todos"][0]["content"],
+        "Wait for build\nCheck build output"
+    );
+    let listed = tool(&mut fixture, "alera.list_todos", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(listed["items"][0]["title"], "Wait for build");
+    assert_eq!(listed["items"][0]["content"], "Check build output");
+    assert_eq!(listed["items"][1]["title"], "Draft summary");
 
     // Finish a turn while first todo waits on the running worker -> skips to second item once.
     answer(&mut fixture, 1, None, "Done.").await;
