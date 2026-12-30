@@ -7,6 +7,7 @@ use super::lead_settings_requests::provider_of;
 use super::management_bot_requests::can_continue;
 use super::room_attachments::{for_a_bot, with_files};
 use super::room_commands::Meaning;
+use super::room_outline::name_other_computers;
 use super::room_prompt::{compose, Place, TurnReader, ABOUT};
 use super::room_undo::RECALL;
 use super::room_worker_start::AFTER_INTERRUPT;
@@ -663,7 +664,8 @@ impl ServerActor {
             Some(id) => store.find_workspace(id).await?.map(|found| found.name),
             None => None,
         };
-        let thread = store.room_thread(&message.id, THREAD).await?;
+        let mut thread = store.room_thread(&message.id, THREAD).await?;
+        name_other_computers(&store, &mut thread).await?;
         let working = self.management_agent.takes_more(chat);
         let command = meaning == Meaning::Command;
         let (outline, until) = match command {

@@ -476,11 +476,12 @@ impl RuntimeStore {
     }
 
     /// Which computer asked for this work, for work that came from another one.
+    /// It stays marked after the user removed that computer.
     pub async fn peer_work_sources(&self, ids: &[&str]) -> Result<HashMap<String, String>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT c.assignment,s.name FROM peerCommands c JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE c.assignment IN (SELECT value FROM json_each(?))")
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT c.assignment,coalesce(s.name,'Removed computer') FROM peerCommands c LEFT JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE c.assignment IN (SELECT value FROM json_each(?))")
             .bind(serde_json::to_string(ids)?)
             .fetch_all(self.pool())
             .await?;
@@ -493,7 +494,7 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT m.id,s.name FROM roomMessages m JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt JOIN peerCommands c ON c.assignment=a.id JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?))")
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT m.id,coalesce(s.name,'Removed computer') FROM roomMessages m JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt JOIN peerCommands c ON c.assignment=a.id LEFT JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?))")
             .bind(serde_json::to_string(ids)?)
             .fetch_all(self.pool())
             .await?;

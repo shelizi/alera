@@ -92,6 +92,23 @@ async fn name_all_recipients(store: &RuntimeStore, messages: &mut [RoomMessage])
     Ok(())
 }
 
+/// A task from another computer is stored like a message of the user, but no
+/// Bot may take it for the words of its own user.
+pub(super) async fn name_other_computers(
+    store: &RuntimeStore,
+    messages: &mut [RoomMessage],
+) -> Result<()> {
+    let ids: Vec<&str> = messages.iter().map(|message| message.id.as_str()).collect();
+    let sources = store.peer_message_sources(&ids).await?;
+    for message in messages {
+        if let Some(source) = sources.get(&message.id) {
+            message.author = RoomAuthor::Worker;
+            message.author_name = format!("on another computer, {source}");
+        }
+    }
+    Ok(())
+}
+
 impl ServerActor {
     /// `thread` is what the Bot reads in full anyway.
     pub(super) async fn outline_for(
@@ -106,6 +123,7 @@ impl ServerActor {
             .room_outline(bot, chat, &known, MAX_LINES, Utc::now())
             .await?;
         name_all_recipients(store, &mut outline.messages).await?;
+        name_other_computers(store, &mut outline.messages).await?;
         let projects = store.list_projects().await?;
         Ok((written(&outline, &projects), outline.until))
     }
@@ -122,6 +140,9 @@ impl ServerActor {
         let recalled = store.room_recalls(&[id]).await.map_err(stored)?;
         let mut message = store.room_message(id).await.map_err(stored)?;
         name_all_recipients(store, message.as_mut_slice())
+            .await
+            .map_err(stored)?;
+        name_other_computers(store, message.as_mut_slice())
             .await
             .map_err(stored)?;
         // The user can still undo it, or has.
