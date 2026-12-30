@@ -3,7 +3,7 @@ use chrono::Utc;
 
 async fn store() -> (tempfile::TempDir, RuntimeStore) {
     let directory = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     (directory, store)
 }
 

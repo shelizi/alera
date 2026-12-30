@@ -7,7 +7,7 @@ async fn workspace_identity_query_loads_project_and_effective_settings_without_s
     use chrono::Utc;
 
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let now = Utc::now();
     store
         .upsert_project(Project {

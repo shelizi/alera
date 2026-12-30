@@ -63,7 +63,9 @@ pub struct RelayAudience {
 #[cfg(test)]
 impl RelayAudience {
     async fn phones_only(dir: &std::path::Path) -> Self {
-        let store = alera_core::runtime::RuntimeStore::open(dir).await.unwrap();
+        let store = alera_core::runtime::RuntimeStore::open_for_test(dir)
+            .await
+            .unwrap();
         Self {
             phones: true,
             hosts: Arc::new(PeerAccess::new(store)),

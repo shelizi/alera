@@ -430,7 +430,7 @@ mod tests {
                 .branch(name, &inner.find_commit(id).unwrap(), false)
                 .unwrap();
         }
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();
@@ -1241,7 +1241,7 @@ mod tests {
         let inner = init_repo(&nested, "original\n");
         let head = inner.head().unwrap().target().unwrap();
         let branch = inner.head().unwrap().shorthand().unwrap().to_owned();
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();
@@ -1719,7 +1719,7 @@ mod tests {
         let remote_head = advance(local_head, "remote update\n");
         bare.reference("refs/tags/no-fetch", remote_head, true, "fixture")
             .unwrap();
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();
@@ -2839,7 +2839,7 @@ mod tests {
         let outer_index = std::fs::read(outer.path().join("index")).unwrap();
         let linked_index = std::fs::read(linked_repo.path().join("index")).unwrap();
         let module_index = std::fs::read(module_repo.path().join("index")).unwrap();
-        let store = RuntimeStore::open(&temp.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&temp.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();
@@ -3890,7 +3890,7 @@ mod tests {
         std::fs::write(nested.join("note.txt"), "inner-working\n").unwrap();
         std::fs::write(nested.join("new.txt"), "new-file\n").unwrap();
         let original_index = std::fs::read(inner.path().join("index")).unwrap();
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();

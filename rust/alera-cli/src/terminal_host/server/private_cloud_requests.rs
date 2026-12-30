@@ -181,7 +181,7 @@ mod tests {
     async fn private_cloud_local_opt_in_restart_and_stale_peer_fencing() {
         let dir = tempfile::tempdir().unwrap();
         let origin = "http://127.0.0.1:9";
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         store.set_metadata(SERVER_ORIGIN_KEY, origin).await.unwrap();
         drop(store);
         let (local, _local_rx) = ClientHandle::test_channels();
@@ -324,7 +324,7 @@ mod tests {
     #[tokio::test]
     async fn private_cloud_does_not_enable_official_or_legacy_remote_access() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         store
             .set_metadata(SERVER_ORIGIN_KEY, "https://api.alera.build")
             .await

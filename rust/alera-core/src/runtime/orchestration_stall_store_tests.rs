@@ -5,7 +5,7 @@ use super::{
 
 async fn store() -> (tempfile::TempDir, RuntimeStore) {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     (dir, store)
 }
 

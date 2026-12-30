@@ -126,7 +126,7 @@ mod tests {
     #[tokio::test]
     async fn management_messages_are_taken_back_or_continued_elsewhere() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let [chat, fork, generation] = [0; 3].map(|_| uuid::Uuid::new_v4().to_string());
         for id in [&chat, &fork] {
             store

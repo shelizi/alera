@@ -154,7 +154,7 @@ mod tests {
     #[tokio::test]
     async fn ordinary_terminal_burst_uses_one_maintenance_job_and_keeps_throttle() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let admission = Arc::new(DeferredAdmission::paused_with_limits(1, 128, 1));
         let mut activity = OutputActivity::default();
 
@@ -328,7 +328,7 @@ mod tests {
     #[tokio::test]
     async fn removing_pending_handles_does_not_spawn_another_job() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let admission = Arc::new(DeferredAdmission::paused_with_limits(1, 8, 1));
         let mut activity = OutputActivity::default();
         activity.record("old", &store, &admission);

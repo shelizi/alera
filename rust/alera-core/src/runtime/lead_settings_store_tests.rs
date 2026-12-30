@@ -7,7 +7,7 @@ const OTHER: &str = "5f0f6b0e-3b0a-4c55-9a53-1f3f5b8d2a02";
 
 async fn store() -> (tempfile::TempDir, RuntimeStore) {
     let directory = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     let account = LocalAleraAccount {
         account_id: "account".into(),
         email: "user@example.test".into(),

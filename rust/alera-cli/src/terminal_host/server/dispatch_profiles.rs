@@ -170,7 +170,7 @@ mod tests {
     #[tokio::test]
     async fn an_agent_nobody_knows_is_not_offered() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         for id in ["installed:", "installed:cmd", "installed:antigravity", "x"] {
             assert!(
                 dispatch_profile(&store, id).await.unwrap().is_none(),

@@ -417,7 +417,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("workspace");
         std::fs::create_dir_all(root.join("assets")).unwrap();
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();

@@ -103,7 +103,7 @@ mod tests {
     #[tokio::test]
     async fn preview_copy_source_digest_is_bound_to_review_and_no_clobber() {
         let directory = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(&directory.path().join("runtime")).await.unwrap();
+        let store = RuntimeStore::open_for_test(&directory.path().join("runtime")).await.unwrap();
         let root = directory.path().join("workspace");
         std::fs::create_dir_all(root.join("archive")).unwrap();
         let root = dunce::canonicalize(root).unwrap();

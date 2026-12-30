@@ -1088,7 +1088,7 @@ mod tests {
     #[tokio::test]
     async fn spawn_persistence_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let persistence = TerminalSpawnPersistence::new(&store);
 
         assert!(persistence.list_workspaces().await.unwrap().is_empty());
@@ -1158,7 +1158,7 @@ mod tests {
     #[tokio::test]
     async fn one_shot_startup_fields_can_be_consumed_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         let tab = store
             .upsert_workspace_tab(WorkspaceTabRecord {
@@ -1207,7 +1207,7 @@ mod tests {
     #[tokio::test]
     async fn consuming_stale_startup_snapshot_preserves_new_native_resume_id() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         let tab = store
             .upsert_workspace_tab(WorkspaceTabRecord {

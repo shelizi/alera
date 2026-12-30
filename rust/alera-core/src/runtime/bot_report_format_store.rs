@@ -94,7 +94,7 @@ mod tests {
     #[tokio::test]
     async fn report_format_defaults_to_outline_persists_and_tracks_assignments_once() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         assert_eq!(
             store.bot_report_format().await.unwrap(),
             BotReportFormat::Outline

@@ -701,7 +701,7 @@ mod tests {
     #[tokio::test]
     async fn classic_and_native_share_local_external_editor_without_executable_paths() {
         let temp = tempfile::tempdir().unwrap();
-        let classic = RuntimeStore::open(temp.path()).await.unwrap();
+        let classic = RuntimeStore::open_for_test(temp.path()).await.unwrap();
         let native = RuntimeStore::open(temp.path()).await.unwrap();
         let initial = classic.desktop_shared_settings_snapshot().await.unwrap();
         assert_eq!(
@@ -770,7 +770,7 @@ mod tests {
     #[tokio::test]
     async fn terminal_color_overrides_share_classic_portable_map_and_reject_stale_drafts(){
         let dir=tempfile::tempdir().unwrap();
-        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let classic=RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let native=RuntimeStore::open(dir.path()).await.unwrap();
         let path="terminal.colorOverrides";
         let empty=json!({"foreground":null,"background":null,"cursor":null,"selection":null});
@@ -791,7 +791,7 @@ mod tests {
     #[tokio::test]
     async fn terminal_runtime_preferences_are_local_and_migrate_without_overwriting() {
         let dir=tempfile::tempdir().unwrap();
-        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let classic=RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let native=RuntimeStore::open(dir.path()).await.unwrap();
         let retention="terminal.hostScrollbackBytes";
         let fps="terminal.outputRefreshFps";
@@ -825,7 +825,7 @@ mod tests {
     async fn terminal_host_lifecycle_values_are_local_and_survive_stale_configure() {
         use crate::desktop_settings_contract::{HOST_EMPTY_SHUTDOWN_PATH, HOST_DETACHED_SHUTDOWN_PATH};
         let dir = tempfile::tempdir().unwrap();
-        let classic = RuntimeStore::open(dir.path()).await.unwrap();
+        let classic = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let native = RuntimeStore::open(dir.path()).await.unwrap();
         for (path, default, legacy, next, stale) in [
             (HOST_EMPTY_SHUTDOWN_PATH, 30, 120, 300, 60),
@@ -853,7 +853,7 @@ mod tests {
     #[tokio::test]
     async fn login_shell_choice_is_shared_local_and_migrates_only_once(){
         let dir=tempfile::tempdir().unwrap();
-        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let classic=RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let gpui=RuntimeStore::open(dir.path()).await.unwrap();
         let path="terminal.loginShell";
         assert!(classic.desktop_shared_setting(path).await.unwrap().is_null());
@@ -871,7 +871,7 @@ mod tests {
     #[tokio::test]
     async fn dictation_shared_preferences_use_portable_cas_without_private_fields() {
         let dir=tempfile::tempdir().unwrap();
-        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let classic=RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let native=RuntimeStore::open(dir.path()).await.unwrap();
         let initial=classic.desktop_shared_settings_snapshot().await.unwrap();
         assert_eq!(initial["values"]["aiDictation.enabled"],false);
@@ -911,7 +911,7 @@ mod tests {
     #[tokio::test]
     async fn whisper_model_selection_migrates_locally_and_rejects_stale_cas() {
         let dir=tempfile::tempdir().unwrap();
-        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let classic=RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let native=RuntimeStore::open(dir.path()).await.unwrap();
         let path=crate::whisper_models::LOCAL_MODEL_PATH;
         let initial=classic.desktop_shared_settings_snapshot().await.unwrap();
@@ -931,7 +931,7 @@ mod tests {
     #[tokio::test]
     async fn builtin_mcp_setting_is_local_boolean_and_shared() {
         let dir = tempfile::tempdir().unwrap();
-        let classic = RuntimeStore::open(dir.path()).await.unwrap();
+        let classic = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let native = RuntimeStore::open(dir.path()).await.unwrap();
         let path = "agents.builtinMcpEnabled";
         let initial = classic.desktop_shared_setting(path).await.unwrap();
@@ -965,7 +965,7 @@ mod tests {
     #[tokio::test]
     async fn classic_and_native_share_two_row_tabs_with_stale_writer_rejection() {
         let dir = tempfile::tempdir().unwrap();
-        let classic = RuntimeStore::open(dir.path()).await.unwrap();
+        let classic = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let native = RuntimeStore::open(dir.path()).await.unwrap();
         let initial = classic.desktop_shared_settings_snapshot().await.unwrap();
         assert_eq!(initial["values"]["editor.twoRowTabs"], false);
@@ -1024,7 +1024,7 @@ mod tests {
     #[tokio::test]
     async fn classic_and_gpui_share_quota_pin_keys_without_losing_other_settings() {
         let dir = tempfile::tempdir().unwrap();
-        let classic = RuntimeStore::open(dir.path()).await.unwrap();
+        let classic = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let gpui = RuntimeStore::open(dir.path()).await.unwrap();
         let initial = classic.desktop_shared_settings_snapshot().await.unwrap();
         assert_eq!(initial["values"]["agents.quotaUnpinnedKeys"], json!([]));
@@ -1117,7 +1117,7 @@ mod tests {
     #[tokio::test]
     async fn independent_classic_and_gpui_stores_share_explorer_preferences_and_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let classic = RuntimeStore::open(dir.path()).await.unwrap();
+        let classic = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let native = RuntimeStore::open(dir.path()).await.unwrap();
         assert_eq!(
             classic
@@ -1199,7 +1199,7 @@ mod tests {
     #[tokio::test]
     async fn existing_native_default_profile_is_migrated_once_and_cannot_reappear_after_clear() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         create_profile(&store, "native_one").await;
         create_profile(&store, "native_two").await;
         store
@@ -1246,7 +1246,7 @@ mod tests {
     #[tokio::test]
     async fn shared_runtime_safety_and_profile_are_authoritative_and_survive_restart() {
         let temp = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(temp.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(temp.path()).await.unwrap();
         create_profile(&store, "prof_alpha").await;
         let initial = store.desktop_shared_settings_snapshot().await.unwrap();
         assert_eq!(initial["values"]["general.confirmProjectRemoval"], true);
@@ -1336,7 +1336,7 @@ mod tests {
     #[tokio::test]
     async fn expanded_native_portable_controls_roundtrip_into_classic_configuration() {
         let temp = tempfile::tempdir().unwrap();
-        let classic = RuntimeStore::open(temp.path()).await.unwrap();
+        let classic = RuntimeStore::open_for_test(temp.path()).await.unwrap();
         let native = RuntimeStore::open(temp.path()).await.unwrap();
         let defaults = native.desktop_shared_settings_snapshot().await.unwrap();
         // Keep the snapshot coverage aligned with the shared settings registry.
@@ -1495,7 +1495,7 @@ mod tests {
     #[tokio::test]
     async fn mixed_local_portable_and_runtime_batch_is_atomic_on_stale_or_invalid_input() {
         let temp = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(temp.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(temp.path()).await.unwrap();
         store
             .desktop_shared_compare_and_set_batch(&[
                 change(
@@ -1574,7 +1574,7 @@ mod tests {
     #[tokio::test]
     async fn native_profile_seed_is_one_time_and_does_not_resurrect_cleared_defaults() {
         let temp = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(temp.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(temp.path()).await.unwrap();
         create_profile(&store, "good_profile").await;
         assert!(store
             .desktop_shared_seed_native_default_profile(Some("../escape"))
@@ -1619,7 +1619,7 @@ mod tests {
     #[tokio::test]
     async fn shared_settings_seed_and_cas_preserve_classic_and_native_values() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let start = store.desktop_shared_settings_snapshot().await.unwrap();
         assert_eq!(start["values"]["general.language"], "system");
         assert_eq!(start["present"]["general.language"], false);
@@ -1683,7 +1683,7 @@ mod tests {
     #[tokio::test]
     async fn keyboard_cas_reads_classic_and_preserves_unrelated_and_future_values() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let defaults = store.desktop_shared_settings_snapshot().await.unwrap();
         assert_eq!(defaults["values"]["keyboard.overrides"], json!({}));
         assert_eq!(defaults["values"]["keyboard.terminalPolicy"], json!("appFirst"));
@@ -1708,7 +1708,7 @@ mod tests {
     #[tokio::test]
     async fn portable_fields_update_existing_configuration_without_erasing_others() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         store.configuration_update_settings(json!({"terminal":{"fontFamily":"TestMono","fontSize":17.0},"editor":{"tabSize":8,"themeName":"Alera"}})).await.unwrap();
         store
             .desktop_shared_compare_and_set("terminal.fontSize", &json!(17), &json!(20.0))
@@ -1746,7 +1746,7 @@ mod tests {
     #[tokio::test]
     async fn independent_writers_do_not_lose_updates() {
         let dir = tempfile::tempdir().unwrap();
-        let first = RuntimeStore::open(dir.path()).await.unwrap();
+        let first = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let second = RuntimeStore::open(dir.path()).await.unwrap();
         first
             .desktop_shared_compare_and_set("editor.tabSize", &json!(4), &json!(5))

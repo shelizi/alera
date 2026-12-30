@@ -583,7 +583,7 @@ mod tests {
             &local,
             &["remote", "add", "origin", remote.to_str().unwrap()],
         );
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();

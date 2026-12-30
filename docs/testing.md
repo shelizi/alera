@@ -129,6 +129,20 @@ ctest --test-dir build/windows-runner-tests -C Debug --output-on-failure
 
 The suite covers second launches before window creation, simultaneous cold launches, dev/release separation, restart after quit or crash, hidden and minimized window activation, maximization preservation, and synchronization failures. For the packaged app smoke, enable the tray, close the window, and launch the same shortcut again: the original process and tray icon must remain and its window must appear in front. Repeat while minimized and while already visible, then quit through the tray and confirm a fresh launch works. Keep Alera Dev open alongside Alera to verify flavor isolation.
 
+## Databases In Rust Tests
+
+A Rust test that only needs an empty runtime database opens it with `RuntimeStore::open_for_test`. It copies an empty database that each test program migrates once, instead of running every schema statement again. A folder that already has a database is opened and migrated as usual. Tests of a new, old, or reopened database MUST use `RuntimeStore::open`, and programs MUST never use `open_for_test`. `store_for_tests_tests.rs` compares a copy with a freshly migrated database. Integration tests that start a real Host still migrate.
+
+`ALERA_TEST_DATABASE_TEMPLATE=0` makes every test migrate again, so one build measures both ways. The gain has not been measured yet. On a quiet computer, build first, then run each pair three times in turn and compare the medians of `finished in`:
+
+```bash
+cargo test --manifest-path rust/Cargo.toml --workspace --locked --features alera-cli/isolated-host-conformance --no-run
+ALERA_TEST_DATABASE_TEMPLATE=0 cargo test --manifest-path rust/Cargo.toml --workspace --locked --features alera-cli/isolated-host-conformance --lib --bins
+cargo test --manifest-path rust/Cargo.toml --workspace --locked --features alera-cli/isolated-host-conformance --lib --bins
+```
+
+In PowerShell, set `$env:ALERA_TEST_DATABASE_TEMPLATE = '0'` for the first run and remove it with `Remove-Item Env:ALERA_TEST_DATABASE_TEMPLATE` for the second. Both runs must pass the same number of tests. Compare `alera_core` and `alera` separately, because the slowest single test limits what a program can gain.
+
 ## Terminal Host Checks
 
 Terminal persistence changes should include focused unit tests for the host client/session boundary and at least one manual or integration smoke on the current desktop platform: start a long-running terminal command, close Alera, reopen it, and confirm the terminal output continues under the same workspace tab. Explicit tab or workspace close must be checked separately because it should terminate the durable session instead of detaching.

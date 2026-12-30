@@ -32,7 +32,7 @@ fn only_a_bot_with_other_tools_needs_new_ones() {
 async fn newer_tools_are_offered_once_and_a_bot_without_any_is_closed_when_idle() {
     let root = tempfile::tempdir().unwrap();
     let persistence = SessionPersistence {
-        store: RuntimeStore::open(root.path()).await.unwrap(),
+        store: RuntimeStore::open_for_test(root.path()).await.unwrap(),
         id: "chat".into(),
         gate: Default::default(),
         choices: None,

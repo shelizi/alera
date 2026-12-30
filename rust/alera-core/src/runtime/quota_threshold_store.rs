@@ -313,7 +313,7 @@ mod tests {
     #[tokio::test]
     async fn threshold_store_deduplicates_jumps_and_rearms_noreset_cycles() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
 
         let first = store

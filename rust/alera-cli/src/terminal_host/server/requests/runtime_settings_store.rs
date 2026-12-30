@@ -299,7 +299,7 @@ mod tests {
     #[tokio::test]
     async fn snapshot_commit_conflict_and_lww_do_not_need_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = RuntimeSettingsStoreHandler::new(&store);
 
         assert_eq!(handler.snapshot().await.unwrap()["revision"], 0);

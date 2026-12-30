@@ -464,7 +464,7 @@ mod tests {
     #[tokio::test]
     async fn management_sessions_persist_provider_identity_and_revision() {
         let dir = tempfile::tempdir().unwrap();
-        let a = RuntimeStore::open(dir.path()).await.unwrap();
+        let a = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let session = id();
         let first = a
             .create_management_session(&session, ManagementProvider::Claude, "Daily", true)
@@ -503,7 +503,7 @@ mod tests {
     #[tokio::test]
     async fn management_native_session_without_a_word_can_be_given_up() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let session = id();
         store
             .create_management_session(&session, ManagementProvider::Claude, "Lead", true)
@@ -557,7 +557,7 @@ mod tests {
     #[tokio::test]
     async fn management_auto_title_respects_generation_and_manual_edits() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let session = id();
         let generation = id();
         store
@@ -607,7 +607,7 @@ mod tests {
     #[tokio::test]
     async fn management_native_binding_is_exact_and_unknown_new_never_replays() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let session = id();
         let gen = id();
         let next = id();
@@ -662,7 +662,7 @@ mod tests {
     #[tokio::test]
     async fn management_history_is_generation_fenced_idempotent_and_paged() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let session = id();
         let gen = id();
         let next = id();
@@ -739,7 +739,9 @@ mod tests {
     #[tokio::test]
     async fn a_conversation_keeps_the_connection_it_began_with() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(&dir.path().join("db")).await.unwrap();
+        let store = RuntimeStore::open_for_test(&dir.path().join("db"))
+            .await
+            .unwrap();
         let id = Uuid::new_v4().to_string();
         let open = |resume: Option<&'static str>, connection| {
             let (store, id) = (store.clone(), id.clone());

@@ -359,7 +359,7 @@ mod tests {
     #[tokio::test]
     async fn speech_query_resolves_tab_workspace_and_settings_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         store
             .upsert_project(Project {

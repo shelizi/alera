@@ -12,7 +12,7 @@ use crate::terminal_host::host_error::HostError;
 #[tokio::test]
 async fn workspace_tag_rules_can_be_tested_without_server_actor() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let handler = WorkspaceTagRequestHandler::new(&store);
 
     let created = handler

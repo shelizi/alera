@@ -49,7 +49,7 @@ mod tests {
     #[tokio::test]
     async fn metadata_round_trip_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = RuntimeMetadataRequestHandler::new(&store);
 
         handler

@@ -516,7 +516,7 @@ mod tests {
         }
 
         let directory = tempfile::tempdir().unwrap();
-        let store = alera_core::runtime::RuntimeStore::open(directory.path())
+        let store = alera_core::runtime::RuntimeStore::open_for_test(directory.path())
             .await
             .unwrap();
         let bot_id = uuid::Uuid::new_v4().to_string();

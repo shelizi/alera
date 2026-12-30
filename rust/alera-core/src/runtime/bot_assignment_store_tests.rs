@@ -13,7 +13,7 @@ pub(super) fn start() -> DateTime<Utc> {
 
 pub(super) async fn store() -> (tempfile::TempDir, RuntimeStore) {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     store
         .edit_management_bots(None, |all| {
             all.bots = [1, 2]

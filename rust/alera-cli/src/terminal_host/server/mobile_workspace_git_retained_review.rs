@@ -296,7 +296,7 @@ mod tests {
         assert!(workspace_git_compare(&root, Some(&r.base_commit), &r.target_commit).is_err());
         // No ordinary branch or tag points at the PR head.
         assert_eq!(repo.head().unwrap().target(), Some(base));
-        let store = RuntimeStore::open(&directory.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&directory.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();

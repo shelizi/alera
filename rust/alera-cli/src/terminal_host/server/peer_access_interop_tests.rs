@@ -114,7 +114,7 @@ async fn answer(output: &mut mpsc::UnboundedReceiver<ClientFrame>, id: i64) -> V
 impl Host {
     async fn start(origin: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         store.set_metadata(SERVER_ORIGIN_KEY, origin).await.unwrap();
         let (desktop, output) = ClientHandle::test_channels();
         let (paired, phone) = ClientHandle::test_channels();

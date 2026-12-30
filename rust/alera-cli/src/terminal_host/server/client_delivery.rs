@@ -349,7 +349,7 @@ mod tests {
         let history = TerminalHostHistoryRepository::open(dir.path())
             .await
             .unwrap();
-        let runtime_store = RuntimeStore::open(dir.path()).await.unwrap();
+        let runtime_store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let account_push = super::account_push_state::AccountPushState::new(
             dir.path().to_path_buf(),
             runtime_store.clone(),

@@ -545,7 +545,7 @@ mod tests {
     #[tokio::test]
     async fn mobile_agent_terminal_uses_local_desktop_overrides_without_exposing_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let make = |name: &str| {
             let path = dir.path().join(if cfg!(windows) {
                 format!("{name}.exe")

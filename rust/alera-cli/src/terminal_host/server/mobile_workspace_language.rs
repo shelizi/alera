@@ -1328,7 +1328,7 @@ mod tests {
         let source = root.join("workspace");
         fs::create_dir_all(&source).unwrap();
         fs::write(source.join("中文 #.rs"), "disk").unwrap();
-        let store = RuntimeStore::open(&runtime).await.unwrap();
+        let store = RuntimeStore::open_for_test(&runtime).await.unwrap();
         let now = chrono::Utc::now();
         store
             .upsert_project(Project {

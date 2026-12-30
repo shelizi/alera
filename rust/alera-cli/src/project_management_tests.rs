@@ -42,7 +42,7 @@ fn cleanup_never_removes_outside_parent() {
 async fn registering_a_folder_creates_one_main_workspace_and_deduplicates() {
     let runtime = tempfile::tempdir().unwrap();
     let project_dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(runtime.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(runtime.path()).await.unwrap();
 
     let first = register_project(&store, project_dir.path().to_str().unwrap(), Some("Sample"))
         .await
@@ -86,7 +86,7 @@ async fn registering_a_git_project_names_the_main_workspace_after_its_branch() {
     run_git(project_dir.path(), &["add", "README.md"]);
     run_git(project_dir.path(), &["commit", "-m", "initial"]);
     run_git(project_dir.path(), &["branch", "-M", "trunk"]);
-    let store = RuntimeStore::open(runtime.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(runtime.path()).await.unwrap();
 
     let registered = register_project(&store, project_dir.path().to_str().unwrap(), Some("Sample"))
         .await
@@ -101,7 +101,7 @@ async fn registering_a_git_project_names_the_main_workspace_after_its_branch() {
 async fn effective_config_prefers_runtime_override() {
     let runtime = tempfile::tempdir().unwrap();
     let project_dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(runtime.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(runtime.path()).await.unwrap();
     let registered = register_project(&store, project_dir.path().to_str().unwrap(), Some("Sample"))
         .await
         .unwrap();

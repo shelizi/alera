@@ -44,7 +44,7 @@ async fn save_layout(store: &RuntimeStore, workspace: &str, layout: &Value) {
 #[tokio::test]
 async fn ordinary_delete_preserves_null_and_exit_only_evidence() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     insert_tab(
         &store,
         "corrupt",
@@ -74,7 +74,7 @@ async fn ordinary_delete_preserves_null_and_exit_only_evidence() {
 #[tokio::test]
 async fn only_matching_original_pty_receipt_can_retire_tab_with_audit() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let token = format!("{}:12", uuid::Uuid::new_v4());
     insert_tab(
         &store,
@@ -136,7 +136,7 @@ async fn only_matching_original_pty_receipt_can_retire_tab_with_audit() {
 #[tokio::test]
 async fn original_exited_pty_requires_exact_marker_and_audits_explicit_close() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let token = format!("{}:42", uuid::Uuid::new_v4());
     let payload = json!({
         "terminalSessionId": "exited-session",

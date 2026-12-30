@@ -32,7 +32,7 @@ mod tests {
     #[tokio::test]
     async fn hook_settings_lookup_preserves_default_and_malformed_fallbacks() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let query = AgentHookSettingsQuery::new(&store);
 
         assert!(!query.load().await.unwrap().is_enabled("codex"));

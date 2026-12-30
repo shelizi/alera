@@ -944,7 +944,7 @@ mod tests {
     #[tokio::test]
     async fn forged_history_cannot_create_a_tab_or_index() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let request = ExactResumeRequest::parse(&valid_payload()).unwrap();
         assert!(verify_native_source(&store, &request).await.is_err());
         assert!(!dir.path().join("agent-session-search").exists());
@@ -972,7 +972,7 @@ mod tests {
             ),
         )
         .unwrap();
-        let store = RuntimeStore::open(temp.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(temp.path()).await.unwrap();
         let now = chrono::Utc::now();
         store
             .upsert_project(Project {

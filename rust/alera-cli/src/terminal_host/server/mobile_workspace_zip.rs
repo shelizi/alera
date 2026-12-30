@@ -273,7 +273,7 @@ mod tests {
         let mut archive = [0u8; 22];
         archive[..4].copy_from_slice(b"PK\x05\x06");
         std::fs::write(root.join("empty.zip"), archive).unwrap();
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();
@@ -364,7 +364,7 @@ mod tests {
         std::fs::create_dir_all(root.join("assets/empty")).unwrap();
         std::fs::write(root.join("assets/file.bin"), [0, 255, 128]).unwrap();
         std::fs::write(root.join("note.txt"), b"hello").unwrap();
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();

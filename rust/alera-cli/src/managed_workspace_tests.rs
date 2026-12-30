@@ -25,7 +25,7 @@ async fn create_managed_workspace_rejects_existing_id_before_worktree_create() {
     std::fs::create_dir(&repo).unwrap();
     init_git_repo(&repo);
 
-    let store = RuntimeStore::open(&dir.path().join("runtime"))
+    let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
         .await
         .unwrap();
     let now = Utc::now();
@@ -102,7 +102,7 @@ async fn create_managed_workspace_rejects_missing_parent_before_worktree_create(
     let repo = dir.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
     init_git_repo(&repo);
-    let store = RuntimeStore::open(&dir.path().join("runtime"))
+    let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
         .await
         .unwrap();
     let now = Utc::now();
@@ -155,7 +155,7 @@ async fn create_managed_workspace_returns_the_linked_parent() {
     let repo = dir.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
     init_git_repo(&repo);
-    let store = RuntimeStore::open(&dir.path().join("runtime"))
+    let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
         .await
         .unwrap();
     let now = Utc::now();
@@ -378,7 +378,7 @@ async fn switch_managed_workspace_branch_updates_checkout_and_runtime_metadata()
 }
 
 async fn seed_project(root: &Path, repo: &Path) -> RuntimeStore {
-    let store = RuntimeStore::open(&root.join("runtime")).await.unwrap();
+    let store = RuntimeStore::open_for_test(&root.join("runtime")).await.unwrap();
     let now = Utc::now();
     store
         .upsert_project(Project {

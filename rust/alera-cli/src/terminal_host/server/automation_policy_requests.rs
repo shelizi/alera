@@ -605,7 +605,7 @@ mod tests {
     #[tokio::test]
     async fn agent_policy_store_handler_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = AutomationAgentPolicyStoreHandler::new(&store);
         let now = Utc::now();
         store
@@ -653,7 +653,7 @@ mod tests {
     #[tokio::test]
     async fn project_policy_store_handler_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = AutomationProjectPolicyStoreHandler::new(&store);
 
         let default = handler.get("project").await.unwrap();
@@ -685,7 +685,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("repo");
         fs::create_dir_all(&repo).unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         store
             .upsert_project(Project {

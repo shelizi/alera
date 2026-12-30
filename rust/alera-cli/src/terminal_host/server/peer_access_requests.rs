@@ -797,7 +797,7 @@ mod confirm_audit_tests {
         let _cloud = EnvGuard::set("ALERA_CLOUD_URL", ORIGIN);
         let dir = tempfile::tempdir().unwrap();
         {
-            let store = RuntimeStore::open(dir.path()).await.unwrap();
+            let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
             store.set_metadata(SERVER_ORIGIN_KEY, ORIGIN).await.unwrap();
             store
                 .set_metadata(PRIVATE_CLOUD_CONSENT_KEY, ORIGIN)

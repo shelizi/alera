@@ -68,7 +68,7 @@ async fn git_favorites_read_cache_observes_current_sqlite_and_cas() {
     let root = temp.path().join("repo");
     std::fs::create_dir(&root).unwrap();
     let root_path = dunce::canonicalize(&root).unwrap().to_string_lossy().into_owned();
-    let store = RuntimeStore::open(&runtime).await.unwrap();
+    let store = RuntimeStore::open_for_test(&runtime).await.unwrap();
     let writer = RuntimeStore::open(&runtime).await.unwrap();
     let key = json!(["project-000", null]).to_string();
     let now = chrono::Utc::now();

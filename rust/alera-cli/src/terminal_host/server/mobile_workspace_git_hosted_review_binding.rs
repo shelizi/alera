@@ -296,7 +296,7 @@ mod tests {
     async fn hosted_review_binding_shared_store_cas_and_dismissal_survive_reopen() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("runtime");
-        let store = RuntimeStore::open(&db).await.unwrap();
+        let store = RuntimeStore::open_for_test(&db).await.unwrap();
         let now = chrono::Utc::now();
         store
             .upsert_workspace(Workspace {

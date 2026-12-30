@@ -26,7 +26,7 @@ async fn removing_tab_releases_its_hosted_review_refs() {
             )
             .unwrap();
     }
-    let store = RuntimeStore::open(&dir.path().join("runtime"))
+    let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
         .await
         .unwrap();
     let now = Utc::now();
@@ -106,7 +106,7 @@ async fn removing_tab_releases_its_hosted_review_refs() {
 #[tokio::test]
 async fn sleep_reports_committed_effect_when_activity_recording_fails() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     store
         .upsert_workspace_tab(WorkspaceTabRecord {
             id: "emulator-tab".into(),
@@ -145,7 +145,7 @@ async fn sleep_reports_committed_effect_when_activity_recording_fails() {
 #[tokio::test]
 async fn feature_retirement_migration_resumes_after_midway_failure_and_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     for statement in [
         "CREATE TABLE codexChatState (threadId TEXT PRIMARY KEY, tabId TEXT NOT NULL, revision INTEGER NOT NULL, stateJson TEXT NOT NULL)",
         "CREATE INDEX codexChatStateTab ON codexChatState(tabId)",

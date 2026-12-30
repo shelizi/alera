@@ -84,7 +84,7 @@ mod tests {
     #[tokio::test]
     async fn legacy_pref_updates_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = WorkbenchViewPrefsRequestHandler::new(&store);
         let prefs = json!({
             "groupBy": "section",
