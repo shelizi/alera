@@ -320,6 +320,7 @@ mod output_resume_tests;
 mod peer_access_interop_tests;
 mod peer_access_requests;
 mod peer_dispatch_shell;
+mod peer_file_writing;
 mod peer_files;
 mod peer_startup;
 mod peer_work;
@@ -660,8 +661,21 @@ impl ServerActor {
                 reply,
             } => {
                 if !reply.is_closed() {
-                    let _ = reply.send(self.peer_work(peer, &kind, payload).await);
+                    Box::pin(self.take_peer_request(peer, &kind, payload, reply)).await;
                 }
+            }
+            ServerCommand::PeerFileWritten { written, reply } => {
+                // Also stored when the other computer left in the meantime.
+                let _ = reply.send(Box::pin(self.end_peer_file(*written)).await);
+            }
+            ServerCommand::RemoteFilesPrepared {
+                client_id,
+                request_id,
+                request,
+                prepared,
+            } => {
+                let result = Box::pin(self.finish_remote_files(*request, prepared)).await;
+                self.finish_deferred_request(client_id, request_id, result);
             }
             ServerCommand::PeerPoll => {
                 self.cleanup_peer_files_if_due().await;

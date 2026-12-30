@@ -98,6 +98,7 @@ pub(super) struct RoomCourier {
     /// How the other computers answered when a project was looked for.
     pub(super) remote_hosts: super::remote_room_work::RemoteHosts,
     pub(super) remote_checks: super::remote_room_work::RemoteChecks,
+    pub(super) peer_writes: super::peer_file_writing::PeerWrites,
     /// The Bots that waited for an approval at the last look.
     pub(super) waiting: Vec<serde_json::Value>,
     pub(super) models: super::agent_models::AgentModels,

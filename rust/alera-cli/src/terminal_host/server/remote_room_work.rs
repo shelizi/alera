@@ -2,17 +2,17 @@
 //! shown of it. The other computer checks every request itself and owns the
 //! work. This one never guesses how it stands there.
 use super::peer_access_requests::{look, peer_failure, SOURCE_CHANGED};
-use super::remote_files::{ask_turn, sends_to};
+use super::remote_files::{ask_turn, prepare_outgoing_manifest, sends_to, PreparedFiles};
 use super::remote_work::{follow, key, to_target};
 use super::room_attachments::check_worker_text;
 use super::room_page::{start_of, MAX_START};
-use super::room_requests::{check_text, stored};
+use super::room_requests::{check_text, parse, stored};
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::peer_access::{connection::PeerError, scope::Catalog, shown_name};
 use alera_core::runtime::{
-    BotAssignmentState, NewRemoteRoomWork, PeerTarget, RemoteRoomWork, RoomMessage, RuntimeStore,
-    USER_ASSIGNMENTS,
+    BotAssignmentState, NewRemoteRoomWork, PeerTarget, RemoteRoomWork, RoomAttachment, RoomMessage,
+    RuntimeStore, USER_ASSIGNMENTS,
 };
 use chrono::Utc;
 use serde::Deserialize;
@@ -38,9 +38,9 @@ const OTHER_KEY: &str = "This work began before the other computer got a new key
 const WRITTEN_FOR_OTHER_KEY: &str =
     "The other computer got a new key after this was written. Send it as a new message.";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct StartRemote {
+pub struct StartRemote {
     message_id: String,
     runtime_id: String,
     project_id: String,
@@ -62,6 +62,14 @@ pub(super) struct RemoteProjects {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct CheckRemote {
     assignment_id: String,
+}
+
+/// A message that may be sent, without its files.
+struct RemoteStart {
+    account: String,
+    target: PeerTarget,
+    new: NewRemoteRoomWork,
+    body: Value,
 }
 
 struct Seen {
@@ -493,13 +501,63 @@ impl ServerActor {
         Ok((account, target, name))
     }
 
-    /// Stored before it leaves, so the answer comes at once and the message
-    /// survives the end of this Host.
+    /// Large files are read beside the server actor. What can be refused before
+    /// is refused at once.
+    pub(super) async fn start_remote_files(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<()> {
+        self.require_desktop_app(client_id)?;
+        let request: StartRemote = parse(payload)?;
+        let (_, files) = self.check_remote_start(&request).await?;
+        let runtime_dir = self.runtime_dir.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            let id = request.message_id.clone();
+            let prepared = prepare_outgoing_manifest(runtime_dir, id, files).await;
+            let _ = inbox.send(ServerCommand::RemoteFilesPrepared {
+                client_id,
+                request_id,
+                request: Box::new(request),
+                prepared,
+            });
+        });
+        Ok(())
+    }
+
+    /// The message is stored even when the app that sent it closed since.
+    pub(super) async fn finish_remote_files(
+        &mut self,
+        request: StartRemote,
+        prepared: HostResult<PreparedFiles>,
+    ) -> HostResult<Value> {
+        let checked = self.check_remote_start(&request).await?;
+        let message = self.store_remote_start(checked, prepared?).await?;
+        self.show_message(&message).await
+    }
+
     pub(super) async fn start_remote_room_worker(
         &mut self,
         request: StartRemote,
     ) -> HostResult<RoomMessage> {
-        let local_files = self.room_files(request.attachments).await?;
+        let checked = self.check_remote_start(&request).await?;
+        let prepared = if checked.1.is_empty() {
+            Default::default()
+        } else {
+            let runtime_dir = self.runtime_dir.clone();
+            let id = request.message_id.clone();
+            prepare_outgoing_manifest(runtime_dir, id, checked.1.clone()).await?
+        };
+        self.store_remote_start(checked, prepared).await
+    }
+
+    async fn check_remote_start(
+        &self,
+        request: &StartRemote,
+    ) -> HostResult<(RemoteStart, Vec<RoomAttachment>)> {
+        let local_files = self.room_files(request.attachments.clone()).await?;
         let text = check_text(&request.message_id, &request.text)?;
         check_worker_text(&text)?;
         let (account, target, host) = self.remote_target(&request.runtime_id).await?;
@@ -533,30 +591,15 @@ impl ServerActor {
         let profile = profiles
             .find(|profile| profile.id == request.profile_id)
             .ok_or_else(|| gone("profile_denied"))?;
-        let (manifest, outgoing_records) = if local_files.is_empty() {
-            (None, Vec::new())
-        } else {
-            let (manifest, records) = super::remote_files::prepare_outgoing_manifest(
-                self.runtime_dir.clone(),
-                request.message_id.clone(),
-                local_files.clone(),
-            )
-            .await?;
-            (Some(manifest), records)
-        };
-        let mut body = json!({
+        let body = json!({
             "commandId": request.message_id,
             "projectId": project.id,
             "workspaceId": worktree.id,
             "profileId": profile.id,
             "text": text,
         });
-        if let Some(manifest) = &manifest {
-            body["attachments"] = json!(manifest);
-        }
-        let body = body.to_string();
         let new = NewRemoteRoomWork {
-            message_id: request.message_id,
+            message_id: request.message_id.clone(),
             target: key(&account, &target),
             runtime_id: target.runtime_id.clone(),
             project_id: project.id.clone(),
@@ -566,8 +609,33 @@ impl ServerActor {
             profile_name: profile.name.clone(),
             agent_type: profile.agent_type.clone(),
             text,
+            body: String::new(),
+        };
+        let start = RemoteStart {
+            account,
+            target,
+            new,
             body,
         };
+        Ok((start, local_files))
+    }
+
+    /// Stored before it leaves, so the message survives the end of this Host.
+    async fn store_remote_start(
+        &mut self,
+        (start, local_files): (RemoteStart, Vec<RoomAttachment>),
+        (manifest, outgoing_records): PreparedFiles,
+    ) -> HostResult<RoomMessage> {
+        let RemoteStart {
+            account,
+            target,
+            mut new,
+            mut body,
+        } = start;
+        if !manifest.is_empty() {
+            body["attachments"] = json!(manifest);
+        }
+        new.body = body.to_string();
         let has_files = !outgoing_records.is_empty();
         let begun = self
             .runtime_store

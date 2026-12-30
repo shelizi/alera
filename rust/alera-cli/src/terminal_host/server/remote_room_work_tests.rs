@@ -1,6 +1,6 @@
 use super::actor_test_harness::{local_client, test_actor};
 use super::remote_room_work::RemoteChecks;
-use super::{ClientHandle, ServerActor};
+use super::{ClientHandle, ServerActor, ServerCommand};
 use alera_core::runtime::{LocalAleraAccount, NewRemoteRoomWork, RuntimeStore};
 use chrono::{Duration, Utc};
 use serde_json::{json, Value};
@@ -609,4 +609,45 @@ async fn work_of_an_earlier_key_keeps_its_explanation() {
     assert_eq!(work["remote"]["canCheck"], false);
     let stop = call(&mut actor, "stopAssignment", json!({"assignmentId":id})).await;
     assert!(stop.unwrap_err().contains("this computer got a new key"));
+}
+
+#[tokio::test]
+async fn files_for_another_computer_are_read_beside_the_host() {
+    let (dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let feature = crate::terminal_host::peer_access::PEER_FILES_FEATURE.to_owned();
+    store
+        .save_peer_target_features("account", "1a2b-studio", "key", &[feature])
+        .await
+        .unwrap();
+    let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    actor.clients.get_mut(&1).unwrap().local_role = super::LocalClientRole::App;
+    let method = "managementAgent.startRemoteRoomWorker";
+    let [notes, secret] = ["notes.txt", ".env"].map(|name| dir.path().join(name));
+    for (path, sent) in [(notes, true), (secret, false)] {
+        std::fs::write(&path, "hello peer").unwrap();
+        let id = command();
+        let mut request = request(&id);
+        request["attachments"] = json!([{"path": path}]);
+        let begun = actor.try_start_deferred_request(1, 7, method, &request);
+        assert!(Box::pin(begun).await.unwrap());
+        assert!(store.room_message(&id).await.unwrap().is_none());
+        let (request, prepared) = loop {
+            if let Some(ServerCommand::RemoteFilesPrepared {
+                request, prepared, ..
+            }) = commands.recv().await
+            {
+                break (request, prepared);
+            }
+        };
+        let answer = actor.finish_remote_files(*request, prepared).await;
+        assert_eq!(answer.is_ok(), sent);
+        assert_eq!(store.room_message(&id).await.unwrap().is_some(), sent);
+        let files = store.remote_outgoing_files(&id).await.unwrap();
+        assert_eq!(files.len(), usize::from(sent));
+    }
+    // Without files it is answered at once.
+    let plain = actor.try_start_deferred_request(1, 8, method, &request(&command()));
+    assert!(!Box::pin(plain).await.unwrap());
 }

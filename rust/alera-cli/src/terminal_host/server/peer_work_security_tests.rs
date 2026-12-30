@@ -7,7 +7,9 @@ use crate::terminal_host::peer_access::scope::profile_risks;
 #[cfg(feature = "isolated-host-conformance")]
 use crate::terminal_host::peer_access::PeerIdentity;
 #[cfg(feature = "isolated-host-conformance")]
-use crate::terminal_host::server::ServerActor;
+use crate::terminal_host::server::peer_file_writing::PeerFileStep;
+#[cfg(feature = "isolated-host-conformance")]
+use crate::terminal_host::server::{ServerActor, ServerCommand};
 use serde_json::json;
 #[cfg(feature = "isolated-host-conformance")]
 use serde_json::Value;
@@ -695,6 +697,15 @@ fn with_file(command: &str, file: &str, content: &[u8]) -> Value {
     task
 }
 
+/// The steps of the server actor one after the other.
+#[cfg(feature = "isolated-host-conformance")]
+async fn send_part(actor: &mut ServerActor, part: Value) -> Result<Value, &'static str> {
+    match actor.begin_peer_file(peer("key"), part).await? {
+        PeerFileStep::Told(told) => Ok(told),
+        PeerFileStep::Write(write) => actor.end_peer_file(write.run().await).await,
+    }
+}
+
 #[cfg(feature = "isolated-host-conformance")]
 fn chunk(command: &str, file: &str, content: &[u8]) -> Value {
     use base64::Engine as _;
@@ -725,8 +736,7 @@ async fn complete_files_wait_for_a_free_place_and_then_start_once() {
 
     // The other task holds the only place that is left.
     for _ in 0..2 {
-        let kept = actor
-            .authorized_peer_work(peer("key"), "peer.file", chunk(&first, &file, b"hello"))
+        let kept = send_part(actor, chunk(&first, &file, b"hello"))
             .await
             .unwrap();
         assert_eq!(kept["state"], "ready");
@@ -779,9 +789,7 @@ async fn a_refused_start_with_files_ends_and_frees_the_space() {
         .await
         .unwrap();
     assert_eq!(
-        actor
-            .authorized_peer_work(peer("key"), "peer.file", chunk(&command, &file, b"hello"))
-            .await,
+        send_part(actor, chunk(&command, &file, b"hello")).await,
         Err("prompt_not_deliverable")
     );
     let owner = json!(["account", "source", "key"]).to_string();
@@ -809,15 +817,12 @@ async fn cancelling_files_of_work_that_just_began_tells_its_version() {
     allow(actor, "key").await;
     let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
     let task = with_file(&command, &file, b"hello");
-    for (kind, payload) in [
-        ("peer.dispatch", task),
-        ("peer.file", chunk(&command, &file, b"hello")),
-    ] {
-        actor
-            .authorized_peer_work(peer("key"), kind, payload)
-            .await
-            .unwrap();
-    }
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", task)
+        .await
+        .unwrap();
+    let part = chunk(&command, &file, b"hello");
+    send_part(actor, part).await.unwrap();
     // It was sent before the other computer knew of the start.
     let mut version = json!(0);
     for state in ["preparing", "stopped"] {
@@ -898,8 +903,7 @@ async fn a_task_with_files_follows_the_same_limits_as_any_other() {
         .await;
     assert_eq!(refused, Err("busy"));
     // Its own count does not keep it from starting.
-    let started = actor
-        .authorized_peer_work(peer("key"), "peer.file", chunk(&command, &file, b"hello"))
+    let started = send_part(actor, chunk(&command, &file, b"hello"))
         .await
         .unwrap();
     assert_eq!(started["started"], true, "{started}");
@@ -929,4 +933,83 @@ async fn a_task_with_files_follows_the_same_limits_as_any_other() {
             .await;
         assert_eq!(refused, Err("daily_limit"));
     }
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_task_that_ends_while_its_file_is_written_neither_starts_nor_keeps_it() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    let task = with_file(&command, &file, b"hello");
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", task)
+        .await
+        .unwrap();
+    let part = chunk(&command, &file, b"hello");
+    let step = actor.begin_peer_file(peer("key"), part.clone()).await;
+    let Ok(PeerFileStep::Write(write)) = step else {
+        panic!("nothing to write");
+    };
+    // The same part on a new connection waits for the one under way.
+    let again = actor.begin_peer_file(peer("key"), part).await;
+    assert_eq!(again.err(), Some("unavailable"));
+    let stop = json!({"commandId":command,"version":0});
+    actor
+        .authorized_peer_work(peer("key"), "peer.stop", stop)
+        .await
+        .unwrap();
+    let written = write.run().await;
+    assert_eq!(actor.end_peer_file(written).await, Err("not_waiting"));
+    assert!(actor.sessions.is_empty());
+    let owner = json!(["account", "source", "key"]).to_string();
+    let store = actor.runtime_store.clone();
+    let ended = store.peer_pending_dispatch(&owner, &command).await;
+    let folder = actor
+        .runtime_dir
+        .join("peer-files")
+        .join(ended.unwrap().unwrap().assignment_id);
+    for _ in 0..100 {
+        if !folder.exists() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the files are still there");
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn the_host_goes_on_while_a_file_is_written() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    let task = with_file(&command, &file, b"hello");
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", task)
+        .await
+        .unwrap();
+    let (reply, mut told) = tokio::sync::oneshot::channel();
+    let part = chunk(&command, &file, b"hello");
+    actor
+        .take_peer_request(peer("key"), "peer.file", part, reply)
+        .await;
+    assert!(told.try_recv().is_err());
+    assert!(actor.sessions.is_empty());
+    let written = loop {
+        let command = commands.recv().await.unwrap();
+        if matches!(command, ServerCommand::PeerFileWritten { .. }) {
+            break command;
+        }
+    };
+    Box::pin(actor.handle(written)).await;
+    assert_eq!(told.await.unwrap().unwrap()["started"], true);
+    assert_eq!(actor.sessions.len(), 1);
+    drain(actor).await;
 }

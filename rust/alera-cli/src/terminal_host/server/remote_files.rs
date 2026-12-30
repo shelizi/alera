@@ -173,11 +173,13 @@ fn file_id(command: &str, slot: usize) -> String {
     uuid::Uuid::from_bytes(bytes).to_string()
 }
 
+pub type PreparedFiles = (Vec<AttachmentManifest>, Vec<NewRemoteOutgoingFile>);
+
 pub(super) async fn prepare_outgoing_manifest(
     runtime_dir: PathBuf,
     command_id: String,
     attachments: Vec<RoomAttachment>,
-) -> HostResult<(Vec<AttachmentManifest>, Vec<NewRemoteOutgoingFile>)> {
+) -> HostResult<PreparedFiles> {
     if attachments.len() > PEER_FILES_MAX_PER_MESSAGE {
         return Err(HostError::conflict(
             "too_many_files",
