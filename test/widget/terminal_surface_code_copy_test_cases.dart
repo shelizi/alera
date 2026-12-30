@@ -28,8 +28,8 @@ void _registerTerminalSurfaceCodeCopyTests() {
       final firstOutputScans = scans();
       expect(firstOutputScans, initialScans + 1);
 
-      // Every chunk changes the terminal, but optional code-block discovery
-      // should not rescan the visible buffer on each render frame.
+      // Advance the fake frame clock while changing every chunk. The output
+      // throttle must not depend on wall-clock test execution speed.
       for (var i = 0; i < 60; i++) {
         writeTerminalOutputForTesting(session, 'line-$i\r\n');
         await tester.pump(const Duration(milliseconds: 1));

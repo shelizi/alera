@@ -8,6 +8,8 @@ readonly previous_version="0.49.0"
 readonly previous_commit="e60c96ec7522052e9af81ab15ae5d6da2443dac4"
 readonly root="$(git rev-parse --show-toplevel)"
 readonly stage="$(mktemp -d)"
+readonly cache_root="${ALERA_PREVIOUS_HOST_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/alera/host-compatibility}"
+readonly cached_binary="$cache_root/$previous_commit/alera"
 trap 'rm -rf "$stage"' EXIT
 
 # This historical fixture belongs to shelizi/alera. A developer's `origin`
@@ -31,21 +33,28 @@ if [[ "$resolved_commit" != "$previous_commit" ]]; then
   exit 1
 fi
 
-mkdir -p "$stage/source" "$stage/bin"
-git -C "$release_repo" archive "$resolved_commit" | tar -x -C "$stage/source"
+if [[ ! -x "$cached_binary" ]]; then
+  mkdir -p "$stage/source" "$stage/bin" "$(dirname "$cached_binary")"
+  git -C "$release_repo" archive "$resolved_commit" | tar -x -C "$stage/source"
 
-(
-  cd "$stage/source/rust"
-  ALERA_BUILD_VERSION="$previous_version" \
-  ALERA_BUILD_COMMIT="$previous_commit" \
-  CARGO_TARGET_DIR="$stage/target" \
-    cargo build --locked -p alera-cli
-)
-cp "$stage/target/debug/alera" "$stage/bin/alera"
+  (
+    cd "$stage/source/rust"
+    ALERA_BUILD_VERSION="$previous_version" \
+    ALERA_BUILD_COMMIT="$previous_commit" \
+    CARGO_TARGET_DIR="$stage/target" \
+      cargo build --locked -p alera-cli
+  )
+  cp "$stage/target/debug/alera" "$stage/bin/alera"
+  chmod +x "$stage/bin/alera"
+  readonly cached_binary_temp="$cache_root/$previous_commit/.alera.$$"
+  cp "$stage/bin/alera" "$cached_binary_temp"
+  chmod +x "$cached_binary_temp"
+  mv -f "$cached_binary_temp" "$cached_binary"
+fi
 
 (
   cd "$root/rust"
-  ALERA_PREVIOUS_HOST_BINARY="$stage/bin/alera" \
+  ALERA_PREVIOUS_HOST_BINARY="$cached_binary" \
   ALERA_PREVIOUS_HOST_VERSION="$previous_version" \
     cargo test \
       --locked \

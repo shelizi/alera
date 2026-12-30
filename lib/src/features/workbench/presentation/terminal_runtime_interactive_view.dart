@@ -27,7 +27,7 @@ class _InteractiveTerminalViewState extends State<_InteractiveTerminalView> {
   Timer? _outputCopyRefreshTimer;
   // Only output-triggered refreshes start the cadence window. Initial/explicit
   // scans must never delay the first new code block after an idle terminal.
-  DateTime? _lastCopyRefreshAt;
+  Duration? _lastCopyRefreshAt;
   int _visibleCodeCopyScanCount = 0;
   String? _primaryCopyBlockId;
   String? _copiedCodeBlockId;
@@ -129,17 +129,19 @@ class _InteractiveTerminalViewState extends State<_InteractiveTerminalView> {
     }
     final last = _lastCopyRefreshAt;
     if (last != null) {
-      final wait = _outputCopyRefreshInterval - DateTime.now().difference(last);
+      final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+      final wait = _outputCopyRefreshInterval - (now - last);
       if (wait > Duration.zero) {
         _outputCopyRefreshTimer = Timer(wait, () {
           _outputCopyRefreshTimer = null;
-          _lastCopyRefreshAt = DateTime.now();
+          _lastCopyRefreshAt =
+              SchedulerBinding.instance.currentSystemFrameTimeStamp;
           _scheduleCopyButtonsRefresh();
         });
         return;
       }
     }
-    _lastCopyRefreshAt = DateTime.now();
+    _lastCopyRefreshAt = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     _scheduleCopyButtonsRefresh();
   }
 

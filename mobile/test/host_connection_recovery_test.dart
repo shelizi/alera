@@ -135,6 +135,7 @@ void main() {
         endpoint,
         relay: RelayCloudFixture(relayGateway),
         lifecycle: lifecycle,
+        timing: const HostConnectionTiming(retryDelay: _shortRetryDelay),
       );
       await older.read(_provider.future);
       final newer = await _container(
@@ -145,8 +146,8 @@ void main() {
       await _until(
         () => older.read(_provider).error is RuntimeConnectionReplaced,
       );
-      // Longer than the first two delays after a refusal.
-      await Future<void>.delayed(const Duration(seconds: 8));
+      // Longer than the injected retry delay, so an accidental retry is visible.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(relayGateway.sockets, hasLength(2));
       expect(_isReady(newer, anything), isTrue);
 
@@ -176,12 +177,13 @@ void main() {
       final container = await _container(
         'ws://127.0.0.1:${await _unusedPort()}',
         relay: RelayCloudFixture(relayGateway),
+        timing: const HostConnectionTiming(retryDelay: _shortRetryDelay),
       );
       await expectLater(
         container.read(_provider.future),
         throwsA(isA<RuntimeConnectionReplaced>()),
       );
-      await Future<void>.delayed(const Duration(seconds: 6));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(relayGateway.sockets, hasLength(1));
     });
   });
@@ -243,6 +245,7 @@ Future<ProviderContainer> _container(
   String endpoint, {
   RelayCloudFixture? relay,
   ControlledAppLifecycle? lifecycle,
+  HostConnectionTiming? timing,
 }) async {
   final repository = MemoryHostRepository();
   await repository.savePairedHost(
@@ -282,8 +285,14 @@ Future<ProviderContainer> _container(
       appLifecycleControllerProvider.overrideWith(
         () => lifecycle ?? ControlledAppLifecycle(AppLifecycleState.resumed),
       ),
-      hostConnectionProbeIntervalProvider.overrideWithValue(
-        const Duration(milliseconds: 200),
+      hostConnectionControllerProvider('runtime-1').overrideWith(
+        () => HostConnectionController(
+          timing:
+              timing ??
+              const HostConnectionTiming(
+                probeInterval: Duration(milliseconds: 200),
+              ),
+        ),
       ),
     ],
   );
@@ -295,6 +304,9 @@ Future<ProviderContainer> _container(
   addTearDown(hosts.close);
   return container;
 }
+
+Duration _shortRetryDelay(int attempt, Object failure, bool immediate) =>
+    Duration(milliseconds: 20 + attempt);
 
 Future<int> _unusedPort() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

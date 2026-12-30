@@ -325,9 +325,16 @@ jobs:
         with:
           check: ${{ matrix.name }}
 
+      - name: Cache previous host binary
+        if: matrix.name == 'test'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/alera/host-compatibility
+          key: previous-host-${{ runner.os }}-${{ runner.arch }}-v0.49.0-e60c96ec7522052e9af81ab15ae5d6da2443dac4
+
       # One pinned historical host on the existing test leg, not a version
       # matrix. The script verifies the release tag's commit and builds its
-      # locked source before exercising the current compatibility client.
+      # locked source only when the pinned binary is missing from cache.
       - name: Previous host conformance
         if: matrix.name == 'test'
         run: bash tool/ci/host_compatibility.sh

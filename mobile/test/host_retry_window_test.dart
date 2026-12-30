@@ -63,4 +63,24 @@ void main() {
     window.failed(error);
     expect(window.remaining, lessThanOrEqualTo(const Duration(seconds: 1)));
   });
+
+  test('Retry delay can be injected for fast controller timing tests', () {
+    var now = Duration.zero;
+    var requestedAttempt = -1;
+    var immediate = false;
+    final window = HostRetryWindow(
+      elapsed: () => now,
+      retryDelay: (attempt, _, isImmediate) {
+        requestedAttempt = attempt;
+        immediate = isImmediate;
+        return const Duration(milliseconds: 20);
+      },
+    );
+    window.failed(const RuntimeConnectionLost(), immediate: true);
+    expect(requestedAttempt, 0);
+    expect(immediate, isTrue);
+    expect(window.remaining, const Duration(milliseconds: 20));
+    now += const Duration(milliseconds: 20);
+    expect(window.remaining, Duration.zero);
+  });
 }

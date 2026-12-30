@@ -16,7 +16,6 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache_provider.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:logging/logging.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -30,14 +29,27 @@ part 'host_connection_controller.g.dart';
 const Duration _runtimeRestartReconnectDelay = Duration(milliseconds: 300);
 const Duration _connectionCleanupTimeout = Duration(seconds: 2);
 
-// Reuse the lightweight authenticated status RPC; no new wire protocol.
-final hostConnectionProbeIntervalProvider = Provider<Duration>(
-  (ref) => const Duration(seconds: 15),
-);
-
 const _networkPathSettleDelay = Duration(milliseconds: 350);
-const _probeConfirmationDelay = Duration(milliseconds: 250);
-const _stableConnectionDuration = Duration(seconds: 30);
+
+Duration _defaultConnectionRetryDelay(
+  int attempt,
+  Object failure,
+  bool immediate,
+) => hostRetryDelay(attempt, failure, immediate: immediate);
+
+final class HostConnectionTiming {
+  const HostConnectionTiming({
+    this.probeInterval = const Duration(seconds: 15),
+    this.probeConfirmationDelay = const Duration(milliseconds: 250),
+    this.stableConnectionDuration = const Duration(seconds: 30),
+    this.retryDelay = _defaultConnectionRetryDelay,
+  });
+
+  final Duration probeInterval;
+  final Duration probeConfirmationDelay;
+  final Duration stableConnectionDuration;
+  final HostRetryDelay retryDelay;
+}
 
 // The controller owns the retry timer, including lifecycle and server limits.
 // Riverpod must not launch a second, independent retry of build().
@@ -49,12 +61,18 @@ Duration? _disableHostProviderRetry(int retryCount, Object error) => null;
 /// the client and stops retry work.
 @Riverpod(retry: _disableHostProviderRetry)
 class HostConnectionController extends _$HostConnectionController {
+  HostConnectionController({
+    HostConnectionTiming timing = const HostConnectionTiming(),
+  }) : _timing = timing,
+       _retryWindow = HostRetryWindow(retryDelay: timing.retryDelay);
+
+  final HostConnectionTiming _timing;
+  final HostRetryWindow _retryWindow;
   final Logger _logger = Logger('HostConnectionController');
   MobileRuntimeClient? _client;
   MobileTerminalReplayCache? _terminalReplayCache;
   StreamSubscription<(Object, StackTrace?)>? _closeSub;
   Timer? _retryTimer;
-  final _retryWindow = HostRetryWindow();
   final _recovery = HostRecoveryTracker();
 
   /// Why the last attempt needs a review. Shown while it is repeated, so the
@@ -422,7 +440,7 @@ class HostConnectionController extends _$HostConnectionController {
     final epoch = _lifecycleEpoch;
     if (!_ownsForegroundClient(client, epoch)) return;
     _cancelProbeTimer();
-    final interval = ref.read(hostConnectionProbeIntervalProvider);
+    final interval = _timing.probeInterval;
     // Rearm only after completion; a slow probe cannot queue up ticks.
     _probeTimer = Timer(interval, () {
       _probeTimer = null;
@@ -469,7 +487,7 @@ class HostConnectionController extends _$HostConnectionController {
         _healthyFor = null;
         // A single lost or slow status reply is not a dead connection.
         // Confirm once on the same socket before retiring its sessions.
-        await Future<void>.delayed(_probeConfirmationDelay);
+        await Future<void>.delayed(_timing.probeConfirmationDelay);
         if (!_ownsForegroundClient(client, epoch)) return;
         probeElapsed = Stopwatch()..start();
         await client.probeConnection();
@@ -478,7 +496,7 @@ class HostConnectionController extends _$HostConnectionController {
         _recovery.probeSucceeded(probeElapsed.elapsed);
         _health(_lastHealth);
         final healthy = _healthyFor ??= (Stopwatch()..start());
-        if (healthy.elapsed >= _stableConnectionDuration) {
+        if (healthy.elapsed >= _timing.stableConnectionDuration) {
           _retryWindow.healthy();
         }
       }

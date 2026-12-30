@@ -176,7 +176,11 @@ Future<ProviderContainer> _container(
       appLifecycleControllerProvider.overrideWith(
         () => lifecycle ?? ControlledAppLifecycle(AppLifecycleState.resumed),
       ),
-      hostConnectionProbeIntervalProvider.overrideWithValue(_interval),
+      hostConnectionControllerProvider(_host).overrideWith(
+        () => HostConnectionController(
+          timing: HostConnectionTiming(probeInterval: _interval),
+        ),
+      ),
     ],
   );
   addTearDown(container.dispose);
