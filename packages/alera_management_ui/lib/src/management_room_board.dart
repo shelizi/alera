@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_agent_type_filter.dart';
 import 'management_localizations.dart';
 import 'management_room_work.dart';
 import 'management_rooms_controller.dart';
@@ -37,11 +38,19 @@ class ManagementRoomBoard extends StatefulWidget {
     required this.touch,
     required this.work,
     required this.onClose,
+    this.agentIcon,
+    this.canonicalAgentId,
+    this.agentDisplayName,
+    this.agentTypeFilter,
   });
   final ManagementRoomsController rooms;
   final bool touch;
   final ManagementRoomWork Function(ManagementAssignment item) work;
   final VoidCallback onClose;
+  final Widget Function(String provider, double size)? agentIcon;
+  final String Function(String agentType)? canonicalAgentId;
+  final String Function(String agentType)? agentDisplayName;
+  final AgentTypeFilterController? agentTypeFilter;
 
   @override
   State<ManagementRoomBoard> createState() => _ManagementRoomBoardState();
@@ -53,20 +62,30 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
   bool _loading = false;
   (int, String?)? _shown;
   Timer? _next;
+  AgentTypeFilterController? _ownedFilter;
 
   ManagementRoomsController get _rooms => widget.rooms;
+  AgentTypeFilterController get _filter =>
+      widget.agentTypeFilter ?? (_ownedFilter ??= AgentTypeFilterController());
   (int, String?) get _wanted => (_rooms.revision, _rooms.project);
 
   @override
   void initState() {
     super.initState();
     _rooms.addListener(_changed);
+    _filter.addListener(_filterChanged);
+    unawaited(_filter.load());
     unawaited(_load());
   }
 
   @override
   void didUpdateWidget(ManagementRoomBoard old) {
     super.didUpdateWidget(old);
+    if (!identical(old.agentTypeFilter, widget.agentTypeFilter)) {
+      (old.agentTypeFilter ?? _ownedFilter)?.removeListener(_filterChanged);
+      _filter.addListener(_filterChanged);
+      unawaited(_filter.load());
+    }
     if (identical(old.rooms, widget.rooms)) return;
     old.rooms.removeListener(_changed);
     _rooms.addListener(_changed);
@@ -77,8 +96,14 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
   @override
   void dispose() {
     _rooms.removeListener(_changed);
+    (widget.agentTypeFilter ?? _ownedFilter)?.removeListener(_filterChanged);
+    _ownedFilter?.dispose();
     _next?.cancel();
     super.dispose();
+  }
+
+  void _filterChanged() {
+    if (mounted) setState(() {});
   }
 
   void _changed() {
@@ -122,11 +147,31 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final items = [
+    final scoped = [
       for (final item in _items ?? const <ManagementAssignment>[])
         if (_rooms.worktree == null || item.workspaceId == _rooms.worktree)
           item,
     ];
+    final options = buildAgentTypeFilterOptions(
+      rawTypes: [for (final item in scoped) item.agentType],
+      selected: _filter.selected,
+      canonical: widget.canonicalAgentId,
+      labelForKey: (key) => resolveAgentFilterLabel(
+        context,
+        key,
+        displayName: widget.agentDisplayName,
+      ),
+    );
+    final items = [
+      for (final item in scoped)
+        if (_filter.matches(item.agentType, canonical: widget.canonicalAgentId))
+          item,
+    ];
+    final selectedLabels = [
+      for (final option in options)
+        if (option.selected) option.label,
+    ];
+    final filteredEmpty = _items != null && items.isEmpty && _filter.isActive;
     final columns = [
       for (final column in ManagementRoomColumn.values)
         (
@@ -149,6 +194,17 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ManagementRoomPanelHeader(title: 'Board', onClose: widget.onClose),
+        if (_items != null && options.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: AgentTypeFilterBar(
+              options: options,
+              onToggle: _filter.toggle,
+              onClear: _filter.clear,
+              agentIcon: widget.agentIcon,
+              keyPrefix: 'management-room-agent-filter',
+            ),
+          ),
         Expanded(
           child: _items == null
               ? Center(
@@ -159,6 +215,12 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
                     style: theme.textTheme.bodySmall,
                   ),
                 )
+              : filteredEmpty
+              ? FilteredAgentTypesEmptyState(
+                  selectedLabels: selectedLabels,
+                  onClear: _filter.clear,
+                  keyPrefix: 'management-room-agent-filter',
+                )
               : LayoutBuilder(
                   builder: (context, size) => size.maxWidth < 700
                       ? ListView(
@@ -167,7 +229,10 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
                           children: [
                             for (final (column, cards) in columns) ...[
                               _title(context, column, cards.length),
-                              ...cards,
+                              if (cards.isEmpty && _filter.isActive)
+                                _emptyColumnHint(context)
+                              else
+                                ...cards,
                             ],
                           ],
                         )
@@ -192,13 +257,19 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
                                       ),
                                     ),
                                     Expanded(
-                                      child: ListView(
-                                        primary: false,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
-                                        children: cards,
-                                      ),
+                                      child: cards.isEmpty && _filter.isActive
+                                          ? Padding(
+                                              padding: const EdgeInsets.all(8),
+                                              child: _emptyColumnHint(context),
+                                            )
+                                          : ListView(
+                                              primary: false,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                  ),
+                                              children: cards,
+                                            ),
                                     ),
                                   ],
                                 ),
@@ -210,6 +281,15 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
       ],
     );
   }
+
+  Widget _emptyColumnHint(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: ManagementText(
+      'No matching items',
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
 
   Widget _title(BuildContext context, ManagementRoomColumn column, int count) {
     final theme = Theme.of(context);

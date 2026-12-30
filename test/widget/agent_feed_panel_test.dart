@@ -5,6 +5,7 @@ import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/management_agent/application/management_open_agents.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/agent_feed_projection.dart';
+import 'package:alera/src/features/workbench/application/agent_type_filter_provider.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
@@ -12,6 +13,7 @@ import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/agent_feed_panel.dart';
 import 'package:alera/src/features/workbench/presentation/global_agent_dashboard_dialog.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,25 +23,31 @@ import 'management_agent_link_test.dart' show RoomAgentsHost;
 
 final _now = DateTime.now().toUtc().subtract(const Duration(minutes: 5));
 
-AgentStatusEntry _status(String id, AgentStatusState state) => AgentStatusEntry(
+AgentStatusEntry _status(
+  String id,
+  AgentStatusState state, {
+  AgentType agentType = AgentType.claude,
+  DateTime? stateStartedAt,
+}) => AgentStatusEntry(
   terminalSessionId: 'session-$id',
   workspaceId: 'workspace-a',
   tabId: id,
-  agentType: AgentType.claude,
+  agentType: agentType,
   state: state,
   prompt: 'Prompt $id',
   updatedAt: _now,
-  stateStartedAt: _now,
+  stateStartedAt: stateStartedAt ?? _now,
 );
 
 AgentActivityEntry _finished(
   String id, {
   bool read = false,
   bool assigned = false,
+  AgentType agentType = AgentType.codex,
 }) => AgentActivityEntry(
   tabId: id,
   sessionId: 'session-$id',
-  agentType: AgentType.codex,
+  agentType: agentType,
   finishedAt: _now.microsecondsSinceEpoch,
   readAt: read ? _now.microsecondsSinceEpoch : 0,
   assigned: assigned,
@@ -95,6 +103,7 @@ void main() {
     required WorkbenchState state,
     Map<String, AgentStatusEntry> statuses = const {},
     List<AgentActivityEntry>? activity,
+    AgentTypeFilterStore? filterStore,
     Widget child = const AgentFeedPanel(query: ''),
   }) async {
     await tester.binding.setSurfaceSize(const Size(1200, 900));
@@ -105,6 +114,8 @@ void main() {
       overrides: [
         workbenchControllerProvider.overrideWith(() => workbench),
         agentStatusControllerProvider.overrideWith(() => _Statuses(statuses)),
+        if (filterStore != null)
+          agentTypeFilterStoreProvider.overrideWithValue(filterStore),
       ],
     );
     addTearDown(container.dispose);
@@ -143,8 +154,8 @@ void main() {
       activity: [_finished('ended', assigned: true), _finished('working')],
     );
     expect(top(tester, 'Needs You (1)'), lessThan(top(tester, 'Tab waiting')));
-    expect(top(tester, 'Tab waiting'), lessThan(top(tester, 'Finished (1)')));
-    expect(top(tester, 'Tab ended'), lessThan(top(tester, 'Working (1)')));
+    expect(top(tester, 'Tab waiting'), lessThan(top(tester, 'Working (1)')));
+    expect(top(tester, 'Tab working'), lessThan(top(tester, 'Finished (1)')));
     expect(find.text('Report ended'), findsOneWidget);
     expect(find.text('Prompt working'), findsOneWidget);
     expect(find.text('Assigned'), findsNWidgets(1));
@@ -292,6 +303,127 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Finished (200)'), findsNothing);
   });
+
+  testWidgets('keeps stable order within each group across updates', (
+    tester,
+  ) async {
+    final earlier = _now.subtract(const Duration(minutes: 2));
+    await pump(
+      tester,
+      state: _workbench(['a', 'b', 'c'], ['d']),
+      statuses: {
+        'session-a': _status(
+          'a',
+          AgentStatusState.working,
+          stateStartedAt: earlier,
+        ),
+        'session-b': _status(
+          'b',
+          AgentStatusState.working,
+          stateStartedAt: _now,
+        ),
+        'session-c': _status(
+          'c',
+          AgentStatusState.waiting,
+          stateStartedAt: earlier,
+        ),
+      },
+      activity: [_finished('d')],
+    );
+    expect(top(tester, 'Tab c'), lessThan(top(tester, 'Tab b')));
+    expect(top(tester, 'Tab b'), lessThan(top(tester, 'Tab a')));
+    expect(top(tester, 'Tab a'), lessThan(top(tester, 'Tab d')));
+  });
+
+  testWidgets('shares persisted Agent type filter between list and board', (
+    tester,
+  ) async {
+    final store = _MemoryFilterStore();
+    await pump(
+      tester,
+      state: _workbench(['claude-live', 'agy-live'], ['codex-done']),
+      statuses: {
+        'session-claude-live': _status(
+          'claude-live',
+          AgentStatusState.working,
+          agentType: AgentType.claude,
+        ),
+        'session-agy-live': _status(
+          'agy-live',
+          AgentStatusState.waiting,
+          agentType: AgentType.agy,
+        ),
+      },
+      activity: [_finished('codex-done', agentType: AgentType.codex)],
+      filterStore: store,
+      child: const GlobalAgentDashboardPage(),
+    );
+
+    expect(find.text('Claude Code (1)'), findsOneWidget);
+    expect(find.text('Antigravity (1)'), findsOneWidget);
+    expect(find.text('Codex (1)'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('agent-feed-type-filter-claude')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Tab claude-live'), findsOneWidget);
+    expect(find.text('Tab agy-live'), findsNothing);
+    expect(find.text('Tab codex-done'), findsNothing);
+    expect(store.saved, {'claude'});
+
+    await tester.tap(find.byTooltip('Show Board'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('global-agent-type-filter-claude')),
+      findsOneWidget,
+    );
+    expect(find.text('Claude Code (1)'), findsOneWidget);
+    expect(find.text('Antigravity (1)'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('global-agent-type-filter-clear')),
+    );
+    await tester.pumpAndSettle();
+    expect(store.saved, isEmpty);
+  });
+
+  testWidgets(
+    'shows filtered-out empty state and keeps absent selected type at zero',
+    (tester) async {
+      final store = _MemoryFilterStore({'devin'});
+      await pump(
+        tester,
+        state: _workbench(['one'], []),
+        activity: [_finished('one', agentType: AgentType.codex)],
+        filterStore: store,
+      );
+
+      expect(find.text('Devin (0)'), findsOneWidget);
+      expect(
+        find.text('No Agents match the selected types: Devin'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('agent-feed-type-filter-empty-clear')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Tab one'), findsOneWidget);
+      expect(store.saved, isEmpty);
+    },
+  );
+}
+
+class _MemoryFilterStore implements AgentTypeFilterStore {
+  _MemoryFilterStore([Set<String> initial = const {}])
+    : saved = Set<String>.from(initial);
+  Set<String> saved;
+  @override
+  Future<Set<String>> load() async => Set<String>.from(saved);
+  @override
+  Future<void> save(Set<String> keys) async {
+    saved = Set<String>.from(keys);
+  }
 }
 
 class _Workbench extends WorkbenchController {

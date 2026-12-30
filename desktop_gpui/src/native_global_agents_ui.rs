@@ -8,7 +8,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use crate::dashboard_lane_ui::{LaneRow, MeasuredLane};
 use std::borrow::Borrow;
 
-mod activity_feed;
+pub(crate) mod activity_feed;
 mod dashboard_view;
 mod history_view;
 mod inspector_view;
@@ -3005,7 +3005,7 @@ impl DashboardCardLayout {
 
 pub(super) struct DashboardLaneBoard {
     lanes: [MeasuredLane<GlobalAgentPromptTarget, DashboardCardLayout>; 6],
-    filters: Option<(String, bool, bool)>,
+    filters: Option<(String, bool, bool, Vec<String>)>,
 }
 
 impl DashboardLaneBoard {
@@ -3013,7 +3013,7 @@ impl DashboardLaneBoard {
         Self { lanes: std::array::from_fn(|_| MeasuredLane::new()), filters: None }
     }
 
-    fn reconcile(&mut self, locale: UiLocale, sessions: &[&TerminalSession], filters: (String, bool, bool),
+    fn reconcile(&mut self, locale: UiLocale, sessions: &[&TerminalSession], filters: (String, bool, bool, Vec<String>),
         expanded: Option<&GlobalAgentPromptTarget>) {
         let reset = self.filters.as_ref() != Some(&filters);
         self.filters = Some(filters);

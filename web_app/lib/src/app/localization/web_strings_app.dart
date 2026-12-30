@@ -214,5 +214,11 @@ const appStrings = <String, List<String>>{
   'Added': ['新增時間', '添加时间', '追加日時'],
   'IP': ['IP', 'IP', 'IP'],
   'Last connected': ['最後連線', '最后连接', '最終接続'],
+  'Clear Filter': ['清除篩選', '清除筛选', 'フィルターをクリア'],
+  'No Agents match the selected types': [
+    '沒有符合所選 Agent 類型的項目',
+    '没有符合所选 Agent 类型的项目',
+    '選択した Agent の種類に一致する項目はありません',
+  ],
   'Unknown': ['未知', '未知', '不明'],
 };

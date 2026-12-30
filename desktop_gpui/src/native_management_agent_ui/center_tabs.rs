@@ -288,6 +288,7 @@ impl Workbench {
             .bot_chat_shown()
             .then(|| self.bot_tabs.state.active.clone());
         let (locale, generation) = (self.settings_menu_locale, self.workspace_generation);
+        let type_filter = self.agent_activity.type_filter.clone();
         let room = ROOM_TAB.to_owned();
         for chat in shown.iter().chain(shown.as_ref().map(|_| &room)) {
             if !self.bot_tabs.panels.contains_key(chat) {
@@ -295,8 +296,10 @@ impl Workbench {
                 let draft = dock.read(cx).draft_prompt(chat, cx);
                 let target = chat.clone();
                 let directory = bridge.management_metadata_directory().to_owned();
+                let type_filter = type_filter.clone();
                 let page = cx.new(|cx| {
                     let mut page = NativeManagementPanel::new(relay, locale, cx);
+                    page.rooms.board.type_filter = type_filter;
                     if target == ROOM_TAB {
                         page.hub = true;
                         page.expanded = true;

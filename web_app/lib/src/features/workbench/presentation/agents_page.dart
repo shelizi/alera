@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
@@ -7,12 +8,13 @@ import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
+import 'package:alera_web/src/features/workbench/application/web_agent_type_filter_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// Every Agent of the Host in one list: open questions first, then finished
-/// work, then what is still running.
+/// Every Agent of the Host in one list: open questions first, then what is
+/// still running, then finished work.
 class const AgentsPage({
   super.key,
   required final String runtimeId,
@@ -20,6 +22,7 @@ class const AgentsPage({
 
   /// Searches earlier sessions. Null when the Host cannot.
   final VoidCallback? onHistory,
+  final AgentTypeFilterController? typeFilter,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<AgentsPage> createState() => _AgentsPageState();
@@ -31,6 +34,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
   List<String> _terms = const [];
   bool _unreadOnly = false;
   Timer? _clock;
+  AgentTypeFilterController? _listenedFilter;
 
   @override
   void initState() {
@@ -41,8 +45,20 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
 
   @override
   void dispose() {
+    _listenedFilter?.removeListener(_filterChanged);
     _clock?.cancel();
     super.dispose();
+  }
+
+  void _filterChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _bindFilter(AgentTypeFilterController filter) {
+    if (identical(_listenedFilter, filter)) return;
+    _listenedFilter?.removeListener(_filterChanged);
+    _listenedFilter = filter..addListener(_filterChanged);
+    unawaited(filter.load());
   }
 
   Future<void> _mark(
@@ -59,10 +75,29 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final AgentTypeFilterController filter =
+        widget.typeFilter ?? ref.watch(webAgentTypeFilterProvider);
+    _bindFilter(filter);
     final all = ref.watch(agentFeedProvider(widget.runtimeId));
-    final rows = [
+    final scoped = [
       for (final row in all)
         if (row.matches(_terms) && (!_unreadOnly || row.wantsAttention)) row,
+    ];
+    final typeOptions = buildAgentTypeFilterOptions(
+      rawTypes: [for (final row in scoped) row.agentType],
+      selected: filter.selected,
+      canonical: canonicalAgentId,
+      labelForKey: (key) => key == 'unknown'
+          ? context.tr('Unknown')
+          : canonicalAgentDisplayNames[key] ?? key,
+    );
+    final selectedTypeLabels = [
+      for (final option in typeOptions)
+        if (option.selected) option.label,
+    ];
+    final rows = [
+      for (final row in scoped)
+        if (filter.matches(row.agentType, canonical: canonicalAgentId)) row,
     ];
     final unread = rows.where((row) => row.unread && row.entry != null);
     final finished = rows.where((row) => row.clearable);
@@ -142,15 +177,46 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
             ],
           ),
         ),
+        if (typeOptions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AleraTokens.space12,
+              0,
+              AleraTokens.space12,
+              AleraTokens.space8,
+            ),
+            child: AgentTypeFilterBar(
+              options: typeOptions,
+              onToggle: filter.toggle,
+              onClear: filter.clear,
+              agentIcon: (provider, size) => AgentIdentityIcon(
+                agentType: provider,
+                size: size,
+                showTooltip: false,
+                assetPackage: 'alera_mobile',
+              ),
+              keyPrefix: 'web-agent-feed-type-filter',
+              clearLabel: context.tr('Clear Filter'),
+            ),
+          ),
         const Divider(height: 1, color: AleraTokens.borderSubtle),
         Expanded(
           child: items.isEmpty
-              ? AleraEmptyState(
-                  icon: LucideIcons.bell,
-                  message: all.isEmpty
-                      ? context.tr('No agents are running on this Host.')
-                      : context.tr('No agents match.'),
-                )
+              ? filter.isActive
+                    ? FilteredAgentTypesEmptyState(
+                        selectedLabels: selectedTypeLabels,
+                        onClear: filter.clear,
+                        keyPrefix: 'web-agent-feed-type-filter',
+                        message:
+                            '${context.tr('No Agents match the selected types')}: ${selectedTypeLabels.join(', ')}',
+                        clearLabel: context.tr('Clear Filter'),
+                      )
+                    : AleraEmptyState(
+                        icon: LucideIcons.bell,
+                        message: all.isEmpty
+                            ? context.tr('No agents are running on this Host.')
+                            : context.tr('No agents match.'),
+                      )
               : ListView.builder(
                   itemCount: items.length,
                   itemBuilder: (context, index) => switch (items[index]) {

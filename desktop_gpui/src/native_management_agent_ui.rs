@@ -2128,6 +2128,7 @@ impl Workbench {
                     cx,
                 );
                 panel.bots.bridge = Some(bridge.clone());
+                panel.rooms.board.type_filter = self.agent_activity.type_filter.clone();
                 let directory = bridge.management_metadata_directory().to_owned();
                 panel.chat_places = chat_place::ChatPlaces::load(directory.clone());
                 panel.dock_place = dock_place::DockPlace::load(directory);

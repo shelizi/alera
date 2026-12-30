@@ -12,6 +12,7 @@ import 'package:alera_web/src/features/management/presentation/management_files.
 import 'package:alera_web/src/features/management/presentation/management_review_tab.dart';
 import 'package:alera_web/src/features/management/presentation/management_unavailable.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/web_agent_type_filter_provider.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -180,6 +181,9 @@ class _RoomChatState extends ConsumerState<_RoomChat> {
         exportFile: (name, bytes) async => save(name, bytes),
         exportLabel: 'Download',
         agentIcon: _agentIcon,
+        canonicalAgentId: canonicalAgentId,
+        agentDisplayName: (key) => canonicalAgentDisplayNames[key] ?? key,
+        agentTypeFilter: ref.read(webAgentTypeFilterProvider),
       ),
     );
   }

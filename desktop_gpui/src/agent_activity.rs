@@ -278,16 +278,16 @@ fn micros(time: &str) -> Option<i64> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AgentFeedGroup {
     NeedsYou,
-    Finished,
     Working,
+    Finished,
 }
 
 impl AgentFeedGroup {
     pub fn label(self) -> &'static str {
         match self {
             Self::NeedsYou => "Needs You",
-            Self::Finished => "Finished",
             Self::Working => "Working",
+            Self::Finished => "Finished",
         }
     }
 }

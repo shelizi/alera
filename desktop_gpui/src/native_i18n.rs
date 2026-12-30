@@ -253,6 +253,24 @@ mod tests {
     }
 
     #[test]
+    fn agent_type_filter_controls_translate() {
+        for source in [
+            "Clear Filter",
+            "No matching items",
+            "No Agents match the selected types",
+        ] {
+            assert_eq!(tr(UiLocale::English, source), source);
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
+            }
+        }
+    }
+
+    #[test]
     fn workspace_replace_controls_translate() {
         for source in [
             "Replace with (empty deletes)", "Preview Replace", "Replace All", "Replace in file",

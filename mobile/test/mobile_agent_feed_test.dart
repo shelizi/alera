@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
@@ -9,6 +10,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/agent_turn_read_
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_type_filter_provider.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
@@ -40,16 +42,19 @@ MobileAgentActivity _turn(
   preview: 'Result $tab',
 );
 
-AgentPresenceSummary _presence(String tab, String state) =>
-    AgentPresenceSummary(
-      terminalSessionId: 'session-$tab',
-      workspaceId: 'workspace-1',
-      tabId: tab,
-      agentType: 'codex',
-      state: state,
-      stateStartedAtRevision: _revision,
-      prompt: 'Goal $tab',
-    );
+AgentPresenceSummary _presence(
+  String tab,
+  String state, {
+  String agentType = 'codex',
+}) => AgentPresenceSummary(
+  terminalSessionId: 'session-$tab',
+  workspaceId: 'workspace-1',
+  tabId: tab,
+  agentType: agentType,
+  state: state,
+  stateStartedAtRevision: _revision,
+  prompt: 'Goal $tab',
+);
 
 const _workspace = WorkspaceSummary(
   id: 'workspace-1',
@@ -107,13 +112,17 @@ class _FeedClient extends FakeTerminalClient
 Future<ProviderContainer> _mount(
   WidgetTester tester,
   _FeedClient client,
-  Widget home,
-) async {
+  Widget home, {
+  AgentTypeFilterStore? filterStore,
+  bool settle = true,
+}) async {
   addTearDown(client.dispose);
   final container = ProviderContainer(
     overrides: [
       terminalClientProvider('host-1').overrideWith((ref) async => client),
       workspaceClientProvider('host-1').overrideWith((ref) async => client),
+      if (filterStore != null)
+        mobileAgentTypeFilterStoreProvider.overrideWithValue(filterStore),
     ],
   );
   addTearDown(container.dispose);
@@ -123,7 +132,13 @@ Future<ProviderContainer> _mount(
       child: MaterialApp(home: home),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
   return container;
 }
 
@@ -154,17 +169,17 @@ void main() {
       [for (final row in rows) (row.tabId, row.group, row.unread)],
       [
         ('asks', MobileAgentFeedGroup.needsYou, false),
+        ('works', MobileAgentFeedGroup.working, false),
         ('done', MobileAgentFeedGroup.finished, false),
         ('new', MobileAgentFeedGroup.finished, true),
         ('ended', MobileAgentFeedGroup.finished, true),
-        ('works', MobileAgentFeedGroup.working, false),
       ],
     );
-    expect(rows[2].entry, isNull);
-    expect(rows[3].presence, isNull);
-    expect(rows[3].assigned, isTrue);
-    expect(rows[3].text, 'Result ended');
-    expect(rows.last.title, 'Codex');
+    expect(rows[1].title, 'Codex');
+    expect(rows[3].entry, isNull);
+    expect(rows[4].presence, isNull);
+    expect(rows[4].assigned, isTrue);
+    expect(rows[4].text, 'Result ended');
   });
 
   test('the dashboard follows what other devices have read', () {
@@ -362,4 +377,70 @@ void main() {
     expect(client.marks, hasLength(1), reason: 'a refusal is not repeated');
     expect(client.marks.single.$2, [(tabId: 'a', finishedAt: _doneAt)]);
   });
+
+  testWidgets('filters feed and dashboard by shared persisted Agent type', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _MemoryFilterStore();
+    final client = _FeedClient()
+      ..presence = [
+        _presence('a', 'waiting', agentType: 'antigravity'),
+        _presence('b', 'working', agentType: 'claude'),
+        _presence('c', 'done', agentType: ''),
+      ]
+      ..turns = [_turn('c')];
+    await _mount(
+      tester,
+      client,
+      const MobileAgentDashboardScreen(hostId: 'host-1'),
+      filterStore: store,
+      settle: false,
+    );
+
+    expect(find.text('Antigravity (1)'), findsOneWidget);
+    expect(find.text('Claude Code (1)'), findsOneWidget);
+    expect(find.text('Unknown (1)'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('mobile-agent-feed-type-filter-agy')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Goal a'), findsOneWidget);
+    expect(find.text('Goal b'), findsNothing);
+    expect(store.saved, {'agy'});
+
+    await tester.tap(find.byTooltip('Show Dashboard'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      find.byKey(const ValueKey('mobile-dashboard-type-filter-agy')),
+      findsOneWidget,
+    );
+    expect(find.text('Goal a'), findsOneWidget);
+    expect(find.text('Goal b'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey('mobile-dashboard-type-filter-clear')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(store.saved, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+class _MemoryFilterStore implements AgentTypeFilterStore {
+  _MemoryFilterStore([Set<String> initial = const {}])
+    : saved = Set<String>.from(initial);
+  Set<String> saved;
+  @override
+  Future<Set<String>> load() async => Set<String>.from(saved);
+  @override
+  Future<void> save(Set<String> keys) async {
+    saved = Set<String>.from(keys);
+  }
 }

@@ -824,4 +824,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Could not open the worktree.': '无法打开工作树。',
   'Saved worktrees are for navigation only. They do not change where an Agent runs.':
       '保存的工作树仅用于导航，不会改变 Agent 的运行位置。',
+  'Clear Filter': '清除筛选',
+  'No matching items': '没有匹配的项',
+  'No Agents match the selected types': '没有符合所选 Agent 类型的项目',
 };
