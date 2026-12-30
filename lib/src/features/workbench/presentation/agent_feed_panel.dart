@@ -156,7 +156,8 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
   @override
   Widget build(BuildContext context) {
     final agents = ref.watch(managementOpenAgentsProvider);
-    final filter = widget.typeFilter ?? ref.watch(agentTypeFilterProvider);
+    final AgentTypeFilterController filter =
+        widget.typeFilter ?? ref.watch(agentTypeFilterProvider);
     _bindFilter(filter);
     final all = ref.watch(agentFeedRowsProvider) ?? const <AgentFeedRow>[];
     final projects = {for (final row in all) row.project.id: row.project.name};

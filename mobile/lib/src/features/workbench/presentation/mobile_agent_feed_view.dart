@@ -110,7 +110,8 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
     final canOpenAgent = widget.actions.canOpenAgents(
       ref.watch(workspaceClientProvider(widget.hostId)).value,
     );
-    final filter = widget.typeFilter ?? ref.watch(mobileAgentTypeFilterProvider);
+    final AgentTypeFilterController filter =
+        widget.typeFilter ?? ref.watch(mobileAgentTypeFilterProvider);
     _bindFilter(filter);
     final all =
         ref.watch(mobileAgentFeedRowsProvider(widget.hostId)) ??

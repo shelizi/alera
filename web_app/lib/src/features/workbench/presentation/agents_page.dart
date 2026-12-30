@@ -13,8 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// Every Agent of the Host in one list: open questions first, then finished
-/// work, then what is still running.
+/// Every Agent of the Host in one list: open questions first, then what is
+/// still running, then finished work.
 class const AgentsPage({
   super.key,
   required final String runtimeId,
@@ -75,7 +75,8 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final filter = widget.typeFilter ?? ref.watch(webAgentTypeFilterProvider);
+    final AgentTypeFilterController filter =
+        widget.typeFilter ?? ref.watch(webAgentTypeFilterProvider);
     _bindFilter(filter);
     final all = ref.watch(agentFeedProvider(widget.runtimeId));
     final scoped = [

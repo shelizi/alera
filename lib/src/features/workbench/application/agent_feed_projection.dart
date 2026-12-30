@@ -12,11 +12,12 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'agent_feed_projection.g.dart';
 
-/// Enum order is display order: what waits for the user comes first.
+/// Enum order is display order: what waits for the user comes first, then
+/// running Agents, then finished work.
 enum AgentFeedGroup(final String label) {
   needsYou('Needs You'),
-  finished('Finished'),
   working('Working'),
+  finished('Finished'),
 }
 
 /// One Agent tab. [entry] is what the Host keeps of its last finished turn,

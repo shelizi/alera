@@ -139,10 +139,7 @@ class AgentTypeFilterController extends ChangeNotifier {
     return future;
   }
 
-  bool matches(
-    String rawType, {
-    String Function(String agentType)? canonical,
-  }) {
+  bool matches(String rawType, {String Function(String agentType)? canonical}) {
     if (_selected.isEmpty) return true;
     return _selected.contains(
       normalizeAgentFilterKey(rawType, canonical: canonical),

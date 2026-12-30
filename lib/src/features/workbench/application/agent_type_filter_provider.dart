@@ -5,7 +5,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'agent_type_filter_provider.g.dart';
 
 @Riverpod(keepAlive: true)
-AgentTypeFilterStore agentTypeFilterStore(Ref ref) => FileAgentTypeFilterStore();
+AgentTypeFilterStore agentTypeFilterStore(Ref ref) =>
+    FileAgentTypeFilterStore();
 
 @Riverpod(keepAlive: true)
 AgentTypeFilterController agentTypeFilter(Ref ref) {

@@ -1,14 +1,28 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'management_rooms_test.dart' hide main;
+
+class _MemoryFilterStore implements AgentTypeFilterStore {
+  _MemoryFilterStore([Set<String> initial = const {}])
+    : saved = Set<String>.from(initial);
+  Set<String> saved;
+  @override
+  Future<Set<String>> load() async => Set<String>.from(saved);
+  @override
+  Future<void> save(Set<String> keys) async {
+    saved = Set<String>.from(keys);
+  }
+}
 
 /// One worker in every state, of which the first asks and the second works.
 class Board extends Rooms {
   Board({
     List<String> features = const ['board', 'close', 'reopen'],
     this.closes = const {'closed': true},
+    this.agentTypes = const {},
   }) {
     extra = {'features': features};
     host.answers['roomBoard'] = (request) {
@@ -45,6 +59,7 @@ class Board extends Rooms {
   final reopened = <ManagementJson>[];
   final gone = <String>{};
   ManagementJson closes;
+  final Map<String, String> agentTypes;
 
   @override
   List<ManagementJson> get work => [
@@ -64,6 +79,7 @@ class Board extends Rooms {
         'workspaceId': project,
         'workspaceName': 'main',
         'profileName': 'Agent $id',
+        if (agentTypes.containsKey(id)) 'agentType': agentTypes[id],
         'tabId': gone.contains(id) ? null : 'tab-$id',
         'canBeTold': false,
         'canClose': !gone.contains(id) && id != 'fine' && id != 'broken',
@@ -352,6 +368,125 @@ void main() {
     await tester.tap(_line);
     await settle(tester);
     expect(_in(_list, 'Close'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('filters board cards by Agent type including unknown types', (
+    tester,
+  ) async {
+    final rooms = Board(
+      agentTypes: const {
+        'asks': 'claude',
+        'works': 'antigravity',
+        'starts': 'codex',
+        'told': 'custom-bot',
+        'fine': '',
+        'broken': 'claude',
+      },
+    );
+    final store = _MemoryFilterStore();
+    final filter = AgentTypeFilterController(store: store);
+    String canonical(String raw) =>
+        raw.trim().toLowerCase() == 'antigravity' ? 'agy' : raw.toLowerCase();
+    String label(String key) => switch (key) {
+      'claude' => 'Claude Code',
+      'agy' => 'Antigravity',
+      'codex' => 'Codex',
+      _ => key,
+    };
+
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      rooms.panel(
+        agentTypeFilter: filter,
+        canonicalAgentId: canonical,
+        agentDisplayName: label,
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    await tester.pumpWidget(
+      rooms.panel(
+        width: 1100,
+        agentTypeFilter: filter,
+        canonicalAgentId: canonical,
+        agentDisplayName: label,
+      ),
+    );
+    await settle(tester);
+    await tester.tap(_open);
+    await settle(tester);
+
+    expect(find.text('Claude Code (2)'), findsOneWidget);
+    expect(find.text('Antigravity (1)'), findsOneWidget);
+    expect(find.text('Codex (1)'), findsOneWidget);
+    expect(find.text('custom-bot (1)'), findsOneWidget);
+    expect(find.text('Unknown (1)'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('management-room-agent-filter-claude')),
+    );
+    await settle(tester);
+    expect(card('asks'), findsOneWidget);
+    expect(card('broken'), findsOneWidget);
+    expect(card('works'), findsNothing);
+    expect(card('starts'), findsNothing);
+    expect(find.text('No matching items'), findsNWidgets(2));
+    expect(store.saved, {'claude'});
+
+    await tester.tap(
+      find.byKey(const ValueKey('management-room-agent-filter-unknown')),
+    );
+    await settle(tester);
+    expect(card('fine'), findsOneWidget);
+    expect(store.saved, {'claude', 'unknown'});
+
+    await tester.tap(
+      find.byKey(const ValueKey('management-room-agent-filter-clear')),
+    );
+    await settle(tester);
+    expect(card('works'), findsOneWidget);
+    expect(store.saved, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('shows filtered-out empty state and keeps absent type at zero', (
+    tester,
+  ) async {
+    final rooms = Board(agentTypes: const {'asks': 'claude'});
+    final store = _MemoryFilterStore({'devin'});
+    final filter = AgentTypeFilterController(store: store);
+
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      rooms.panel(
+        width: 1100,
+        agentTypeFilter: filter,
+        agentDisplayName: (key) => key == 'devin' ? 'Devin' : 'Claude Code',
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    await tester.tap(_open);
+    await settle(tester);
+
+    expect(find.text('Devin (0)'), findsOneWidget);
+    expect(
+      find.text('No items match the selected Agent types: Devin.'),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('management-room-agent-filter-empty-clear')),
+    );
+    await settle(tester);
+    expect(card('asks'), findsOneWidget);
+    expect(store.saved, isEmpty);
     await close(tester);
   });
 }

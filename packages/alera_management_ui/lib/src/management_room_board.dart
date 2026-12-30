@@ -171,8 +171,7 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
       for (final option in options)
         if (option.selected) option.label,
     ];
-    final filteredEmpty =
-        _items != null && items.isEmpty && _filter.isActive;
+    final filteredEmpty = _items != null && items.isEmpty && _filter.isActive;
     final columns = [
       for (final column in ManagementRoomColumn.values)
         (
@@ -287,9 +286,8 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
     padding: const EdgeInsets.symmetric(vertical: 4),
     child: ManagementText(
       'No matching items',
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
   );
 

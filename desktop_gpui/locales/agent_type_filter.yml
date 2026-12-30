@@ -1,0 +1,11 @@
+_version: 2
+"No matching items":
+  en: "No matching items"
+  zh-TW: "沒有符合的項目"
+  zh-CN: "没有匹配的项"
+  ja: "一致する項目はありません"
+"No Agents match the selected types":
+  en: "No Agents match the selected types"
+  zh-TW: "沒有符合所選 Agent 類型的項目"
+  zh-CN: "没有符合所选 Agent 类型的项目"
+  ja: "選択した Agent の種類に一致する項目はありません"

@@ -695,27 +695,28 @@ class _GlobalAgentDashboardPageState
                       padding: const EdgeInsets.all(AleraTokens.space8),
                       child: Text(
                         context.tr('No matching items'),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AleraTokens.foregroundMuted,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: AleraTokens.foregroundMuted),
                       ),
                     )
                   : ListView.builder(
-                key: PageStorageKey<String>(
-                  'agent-column-${section.group.name}',
-                ),
-                primary: false,
-                itemCount: section.rows.length,
-                findChildIndexCallback: (key) => indexByKey[key],
-                itemBuilder: (_, index) {
-                  final row = section.rows[index];
-                  return Padding(
-                    key: ValueKey<Object>(row.identity),
-                    padding: const EdgeInsets.only(bottom: AleraTokens.space8),
-                    child: _cardWidget(row),
-                  );
-                },
-              ),
+                      key: PageStorageKey<String>(
+                        'agent-column-${section.group.name}',
+                      ),
+                      primary: false,
+                      itemCount: section.rows.length,
+                      findChildIndexCallback: (key) => indexByKey[key],
+                      itemBuilder: (_, index) {
+                        final row = section.rows[index];
+                        return Padding(
+                          key: ValueKey<Object>(row.identity),
+                          padding: const EdgeInsets.only(
+                            bottom: AleraTokens.space8,
+                          ),
+                          child: _cardWidget(row),
+                        );
+                      },
+                    ),
             ),
         ],
       ),

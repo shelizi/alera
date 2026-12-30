@@ -14,7 +14,8 @@ class FileAgentTypeFilterStore implements AgentTypeFilterStore {
 
   final Future<Directory> Function() _directory;
 
-  Future<File> _file() async => File(p.join((await _directory()).path, fileName));
+  Future<File> _file() async =>
+      File(p.join((await _directory()).path, fileName));
 
   @override
   Future<Set<String>> load() async {

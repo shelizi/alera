@@ -8,8 +8,8 @@ import 'package:alera_mobile/src/features/workbench/application/workspace_agent_
 
 enum MobileAgentFeedGroup(final String label) {
   needsYou('Needs You'),
-  finished('Finished'),
   working('Working'),
+  finished('Finished'),
 }
 
 /// One Agent tab: what the Agent does now, or else its last finished turn.
@@ -53,7 +53,7 @@ class const MobileAgentFeedRow({
   }
 }
 
-/// Open questions first, then finished work, then running Agents, each with
+/// Open questions first, then running Agents, then finished work, each with
 /// the newest on top.
 List<MobileAgentFeedRow> projectMobileAgentFeed({
   required Iterable<WorkspaceSummary> workspaces,
