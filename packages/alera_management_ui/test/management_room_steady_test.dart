@@ -9,6 +9,9 @@ class _Host {
   final changes = StreamController<String?>.broadcast();
   final asked = <(String, Map<String, Object?>)>[];
   final answers = <String, ManagementJson>{};
+
+  /// Holds the answer about the rooms back.
+  Completer<void>? slowRooms;
   bool knowsUpdates = true;
 
   Future<Object?> request(
@@ -19,6 +22,7 @@ class _Host {
     final name = method.split('.').last;
     asked.add((name, payload));
     if (name == 'bots') return {'bots': <Object?>[], 'revision': 1};
+    if (name == 'rooms') await slowRooms?.future;
     if (payload.containsKey('have') && !knowsUpdates) {
       throw StateError('Invalid room request field.');
     }
@@ -69,12 +73,14 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {bool remote = false}) async {
     host = _Host();
     host.answers['rooms'] = _rooms('I look');
     host.answers['roomMessages'] = _page([_message(1, 'Hi', author: 'user')]);
     rooms = ManagementRoomsController(
-      ManagementAgentClient(host.request),
+      remote
+          ? ManagementAgentClient.mobile(host.request)
+          : ManagementAgentClient(host.request),
       host.changes.stream,
     );
     addTearDown(rooms.dispose);
@@ -168,6 +174,82 @@ void main() {
           if (name == 'roomMessages') payload['have'],
       ],
       ['two', ''],
+    );
+  });
+
+  testWidgets('a remote app reads a small page, and all of it only once', (
+    tester,
+  ) async {
+    List<Map<String, Object?>> pages() => [
+      for (final (name, payload) in host.asked)
+        if (name == 'roomMessages') payload,
+    ];
+    host = _Host()..slowRooms = Completer();
+    host.answers['rooms'] = _rooms(null);
+    host.answers['roomMessages'] = _page([
+      _message(1, 'Hi', author: 'user'),
+    ], version: 'one');
+    rooms = ManagementRoomsController(
+      ManagementAgentClient.mobile(host.request),
+      host.changes.stream,
+    );
+    addTearDown(rooms.dispose);
+    rooms.open('');
+    await tester.pump();
+    // Whether the Host can send only changes is not known yet.
+    expect(pages(), isEmpty);
+
+    host.slowRooms!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(pages(), [
+      {'limit': managementRemoteRoomPage, 'have': ''},
+    ]);
+    expect(rooms.messages.single.text, 'Hi');
+
+    // What a sent message changes does not bring the whole page again.
+    host.answers['roomMessages'] = {
+      'version': 'two',
+      'base': 'one',
+      'change': {
+        'keys': {
+          'messages': {
+            'items': [_message(2, 'Sent', author: 'user')],
+            'order': ['m1', 'm2'],
+          },
+        },
+      },
+    };
+    host.asked.clear();
+    await changed(tester);
+    expect(pages(), [
+      {'limit': managementRemoteRoomPage, 'have': 'one'},
+    ]);
+    expect(rooms.messages.map((message) => message.text), ['Hi', 'Sent']);
+  });
+
+  testWidgets('a remote app reads messages also when the rooms fail', (
+    tester,
+  ) async {
+    await start(tester, remote: true);
+    host.answers.remove('rooms');
+    rooms.client = ManagementAgentClient.mobile(host.request);
+    host.asked.clear();
+    await changed(tester);
+    expect(
+      host.asked.where((asked) => asked.$1 == 'roomMessages').single.$2,
+      {'limit': managementRemoteRoomPage},
+    );
+    expect(rooms.messages.single.text, 'Hi');
+  });
+
+  testWidgets('the desktop leaves the size of a page to the Host', (
+    tester,
+  ) async {
+    await start(tester);
+    expect(
+      host.asked.where((asked) => asked.$2.containsKey('limit')),
+      isEmpty,
     );
   });
 

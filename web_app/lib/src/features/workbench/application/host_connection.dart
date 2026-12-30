@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/domain/web_host_retry_policy.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'host_connection.g.dart';
@@ -41,6 +42,7 @@ class HostConnection extends _$HostConnection {
   static const _stableAfter = Duration(seconds: 30);
 
   int _failures = 0;
+  final _retryPolicy = WebHostRetryPolicy();
 
   @override
   Future<MobileRuntimeClient> build(String runtimeId) async {
@@ -50,9 +52,10 @@ class HostConnection extends _$HostConnection {
     try {
       client = await session.connect(runtimeId);
     } on Object catch (error) {
-      if (ref.mounted && isRetryableHostFailure(error)) _scheduleRetry(error);
+      if (ref.mounted && _retryPolicy.shouldRetry(error)) _scheduleRetry(error);
       rethrow;
     }
+    _retryPolicy.connected();
     if (!ref.mounted) {
       await client.dispose();
       throw const RuntimeConnectionLost();
@@ -62,8 +65,9 @@ class HostConnection extends _$HostConnection {
     final stable = Timer(_stableAfter, () => _failures = 0);
     final failures = client.connectionFailures.listen((failure) {
       final (error, stackTrace) = failure;
+      _retryPolicy.connectionLost(error);
       state = AsyncError(error, stackTrace ?? StackTrace.current);
-      if (isRetryableHostFailure(error)) _scheduleRetry(error);
+      if (_retryPolicy.shouldRetry(error)) _scheduleRetry(error);
     });
     ref.onDispose(() {
       stable.cancel();

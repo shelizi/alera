@@ -114,6 +114,7 @@ class ManagementRoomsController extends ChangeNotifier {
   final _seen = <String, int>{};
   bool _readingRooms = false;
   bool _roomsAgain = false;
+  Future<void>? _roomsReading;
   bool _readingMessages = false;
   Future<void>? _reading;
   bool _messagesAgain = false;
@@ -591,6 +592,10 @@ class ManagementRoomsController extends ChangeNotifier {
       _roomsAgain = true;
       return;
     }
+    await (_roomsReading = _readRooms());
+  }
+
+  Future<void> _readRooms() async {
     _readingRooms = true;
     try {
       do {
@@ -672,6 +677,11 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<void> _readMessages() async {
     _readingMessages = true;
     try {
+      // Before that is known the page comes without a version, so all of it
+      // would come again with the next change, such as the message just sent.
+      if (_client.isRemote && !_copies.knowsHost) {
+        await _roomsReading?.catchError((Object _) {});
+      }
       do {
         _messagesAgain = false;
         final epoch = _epoch;
@@ -742,8 +752,9 @@ class ManagementRoomsController extends ChangeNotifier {
     }
   }
 
-  /// Pages read back at most to join what was there before a long absence.
-  static const _maxMissedPages = 10;
+  /// Pages read back at most, such as to join what was there before a long
+  /// absence. Those of a remote app have half as many messages.
+  int get _maxPages => _client.isRemote ? 20 : 10;
 
   /// What was written between the messages that are shown and [page], so that
   /// nobody who reads loses them. Null when that is too much.
@@ -758,7 +769,7 @@ class ManagementRoomsController extends ChangeNotifier {
       if (first == null || !more || known != null && known >= first) {
         return between;
       }
-      if (known == null || pages == _maxMissedPages) return null;
+      if (known == null || pages == _maxPages) return null;
       final before = await _read(first);
       if (_disposed || epoch != _epoch) return null;
       between = [
@@ -897,7 +908,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Reads back until [id] is there. False when it is too far away, or when
   /// the filter hides it.
   Future<bool> reach(String id) async {
-    for (var page = 0; page < 10; page++) {
+    for (var page = 0; page < _maxPages; page++) {
       if (message(id) != null) return true;
       final first = _messages.firstOrNull?.sequence;
       if (!_hasMore || _disposed) return false;
@@ -1022,7 +1033,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Reads back until a message is there that was seen before.
   Future<void> reachRead() async {
     if (_unreadShown == 0) return;
-    for (var page = 0; page < 10; page++) {
+    for (var page = 0; page < _maxPages; page++) {
       final first = _messages.firstOrNull;
       if (!_hasMore || _disposed || first == null) return;
       if (first.sequence <= _readOf(first.projectId)) return;
