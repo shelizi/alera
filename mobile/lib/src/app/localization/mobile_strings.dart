@@ -2979,7 +2979,11 @@ const mobileStrings = <String, List<String>>{
     'Agent コンテキストの報告がありません。',
   ],
   'Agent Profile': ['Agent Profile', 'Agent 配置文件', 'Agent プロファイル'],
-  'Select Agent Profile': ['選擇 Agent Profile', '选择 Agent 配置文件', 'Agent プロファイルを選択'],
+  'Select Agent Profile': [
+    '選擇 Agent Profile',
+    '选择 Agent 配置文件',
+    'Agent プロファイルを選択',
+  ],
   'Initial Prompt': ['初始提示詞', '初始提示词', '初期プロンプト'],
   'Launch': ['啟動', '启动', '起動'],
   'No confirmed sent inputs': ['沒有已確認的傳送輸入', '没有已确认的发送输入', '確認済みの送信入力がありません'],
@@ -3883,7 +3887,11 @@ const mobileStrings = <String, List<String>>{
   'Edit': ['編輯', '编辑', '編集'],
   'Add': ['新增', '添加', '追加'],
   'Compare': ['比較', '比较', '比較'],
-  'Interrupt selected agents?': ['中斷所選 Agent？', '中断所选代理？', '選択したエージェントを中断しますか？'],
+  'Interrupt selected agents?': [
+    '中斷所選 Agent？',
+    '中断所选代理？',
+    '選択したエージェントを中断しますか？',
+  ],
   'Interrupt {count} reviewed Agent tasks across workspaces. Terminals stay open.':
       [
         '將跨工作區中斷 {count} 個已檢閱的代理工作。終端機會保持開啟。',
@@ -3941,7 +3949,11 @@ const mobileStrings = <String, List<String>>{
     'エージェントを読み込めません。更新して再試行してください。',
   ],
   'Loading agents…': ['正在載入 Agent…', '正在加载代理…', 'エージェントを読み込み中…'],
-  'No eligible agents match': ['沒有符合條件的 Agent', '没有符合条件的代理', '条件に合うエージェントはありません'],
+  'No eligible agents match': [
+    '沒有符合條件的 Agent',
+    '没有符合条件的代理',
+    '条件に合うエージェントはありません',
+  ],
   'Run changed · select again': [
     '執行狀態已變更 · 請重新選取',
     '运行状态已变化 · 请重新选择',
@@ -5329,7 +5341,11 @@ const mobileStrings = <String, List<String>>{
         '获取指定的标签对象，仅创建缺少的本地标签。保留分支与现有标签。',
         '指定のタグオブジェクトを取得し、不足するローカルタグのみ作成します。ブランチと既存タグを保持します。',
       ],
-  '{count} tag changes': ['{count} 項 Tag 變更', '{count} 项标签变更', 'タグの変更 {count} 件'],
+  '{count} tag changes': [
+    '{count} 項 Tag 變更',
+    '{count} 项标签变更',
+    'タグの変更 {count} 件',
+  ],
   'Remote tag result unconfirmed. Refresh before retrying; the remote may have changed.':
       [
         '遠端標籤操作結果尚未確認。遠端可能已變更，請重新整理後再試。',
@@ -6757,7 +6773,11 @@ const mobileStrings = <String, List<String>>{
     '接続が変わりました。更新して続行してください。',
   ],
   'Non-commit object': ['非提交物件', '非提交对象', 'コミット以外のオブジェクト'],
-  'Actions for tag {name}': ['Tag {name} 的操作', '标签 {name} 的操作', 'タグ {name} の操作'],
+  'Actions for tag {name}': [
+    'Tag {name} 的操作',
+    '标签 {name} 的操作',
+    'タグ {name} の操作',
+  ],
   'Browse tag history': ['瀏覽 Tag 歷史', '浏览标签历史', 'タグ履歴を表示'],
   'Export tag archive': ['匯出 Tag 封存檔', '导出标签归档文件', 'タグをアーカイブに書き出す'],
   'Copy commit ID': ['複製提交 ID', '复制提交 ID', 'コミット ID をコピー'],

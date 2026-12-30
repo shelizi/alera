@@ -590,7 +590,7 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'fx Status': 'fx 狀態',
   'Receive fx lifecycle state through its built-in local Herdr integration on macOS and Linux.':
       '在 macOS 與 Linux 上透過 fx 內建的本機 Herdr 整合接收生命週期狀態。',
-  'Mistral Vibe Hooks': 'Mistral Vibe 狀態 Hook',
+  'Mistral Vibe Hooks': 'Mistral Vibe Hooks',
   'Install Alera-managed Mistral Vibe hooks in its user hooks.toml; disabling removes only managed entries.':
       '在 Mistral Vibe 的使用者 hooks.toml 中安裝由 Alera 管理的 Hook；停用時只移除受管理的項目。',
   'How Alera reacts while agents are running.': '設定 Agent 執行期間 Alera 的行為。',

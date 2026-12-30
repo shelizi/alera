@@ -54,6 +54,14 @@ typedef _JsonDescriptorBuilder = _AgentHookDescriptor Function(
   String scriptFileName,
   String scriptPath,
 );
+typedef _JsonDescriptorsBuilder = List<_AgentHookDescriptor> Function(
+  ManagedAgentHookInstallService service,
+);
+typedef _JsonStatusesCombiner = ManagedAgentHookInstallStatus Function(
+  ManagedAgentHookInstallService service,
+  AgentType agentType,
+  Iterable<ManagedAgentHookInstallStatus> statuses,
+);
 typedef _ManagedArtifactBuilder = _ManagedHookArtifact Function(
   ManagedAgentHookInstallService service,
 );
@@ -65,6 +73,8 @@ typedef _ManagedScriptBuilder = String Function(
 class const _ManagedAgentHookAdapter({
   final _RuntimeOnlyStatusBuilder? runtimeOnlyStatus,
   final _JsonDescriptorBuilder? jsonDescriptor,
+  final _JsonDescriptorsBuilder? jsonDescriptors,
+  final _JsonStatusesCombiner? combineJsonStatuses,
   final _ManagedArtifactBuilder? managedArtifact,
   final String windowsScriptExtension = 'cmd',
 });
@@ -107,10 +117,7 @@ class ManagedAgentHookInstallService({
       AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _statusForManagedArtifact(agentType),
-      AgentHookStrategy.configJson =>
-        agentType == AgentType.grok
-            ? _statusForGrokDescriptors()
-            : _statusForJsonDescriptor(agentType),
+      AgentHookStrategy.configJson => _statusForJsonDescriptors(agentType),
       AgentHookStrategy.none => _unsupportedStrategyStatus(agentType),
     };
   }
@@ -206,40 +213,6 @@ class ManagedAgentHookInstallService({
     );
   }
 
-  ManagedAgentHookInstallStatus _statusForGrokDescriptors() =>
-      _combineGrokStatuses(
-        _grokDescriptors().map(
-          (descriptor) => _statusForJsonDescriptor(AgentType.grok, descriptor),
-        ),
-      );
-
-  ManagedAgentHookInstallStatus _combineGrokStatuses(
-    Iterable<ManagedAgentHookInstallStatus> results,
-  ) {
-    final statuses = results.toList(growable: false);
-    String? detail;
-    for (final status in statuses) {
-      if (status.detail != null) {
-        detail = status.detail;
-        break;
-      }
-    }
-    final state = statuses.any((status) => status.state == .error)
-        ? ManagedAgentHookInstallState.error
-        : statuses.every((status) => status.state == .installed)
-        ? ManagedAgentHookInstallState.installed
-        : statuses.any((status) => status.managedHooksPresent)
-        ? ManagedAgentHookInstallState.partial
-        : ManagedAgentHookInstallState.notInstalled;
-    return ManagedAgentHookInstallStatus(
-      agentType: AgentType.grok,
-      state: state,
-      configPath: statuses.map((status) => status.configPath).join('; '),
-      managedHooksPresent: statuses.any((status) => status.managedHooksPresent),
-      detail: detail,
-    );
-  }
-
   ManagedAgentHookInstallStatus install(AgentType agentType) {
     return switch (agentType.hookStrategy) {
       AgentHookStrategy.runtimeHome ||
@@ -247,14 +220,7 @@ class ManagedAgentHookInstallService({
       AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _installManagedArtifact(agentType),
-      AgentHookStrategy.configJson =>
-        agentType == AgentType.grok
-            ? _combineGrokStatuses(
-                _grokDescriptors().map(
-                  (descriptor) => _installJsonDescriptor(agentType, descriptor),
-                ),
-              )
-            : _installJsonDescriptor(agentType),
+      AgentHookStrategy.configJson => _installJsonDescriptors(agentType),
       AgentHookStrategy.none => _unsupportedStrategyStatus(agentType),
     };
   }
@@ -350,14 +316,7 @@ class ManagedAgentHookInstallService({
       AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _removeManagedArtifactFor(agentType),
-      AgentHookStrategy.configJson =>
-        agentType == AgentType.grok
-            ? _combineGrokStatuses(
-                _grokDescriptors().map(
-                  (descriptor) => _removeJsonDescriptor(agentType, descriptor),
-                ),
-              )
-            : _removeJsonDescriptor(agentType),
+      AgentHookStrategy.configJson => _removeJsonDescriptors(agentType),
       AgentHookStrategy.none => _unsupportedStrategyStatus(agentType),
     };
   }

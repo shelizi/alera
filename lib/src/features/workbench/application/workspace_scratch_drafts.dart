@@ -36,13 +36,16 @@ final class WorkspaceScratchDrafts {
 
   Future<String?> read(String tabId) async {
     final shared = _shared;
+    if (shared == null) {
+      return _local.read(tabId);
+    }
     bool supported;
     try {
-      supported = shared != null && await shared.supportsSharedScratch();
+      supported = await shared.supportsSharedScratch();
     } catch (_) {
       return _local.read(tabId);
     }
-    if (!supported || shared == null) {
+    if (!supported) {
       return _local.read(tabId);
     }
     final remote = await shared.readWorkspaceScratch(

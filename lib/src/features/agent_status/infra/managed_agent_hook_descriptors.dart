@@ -26,6 +26,52 @@ _ManagedAgentHookAdapter _managedAgentHookAdapterFor(AgentType agentType) {
 }
 
 extension _ManagedAgentHookDescriptors on ManagedAgentHookInstallService {
+  List<_AgentHookDescriptor> _jsonDescriptors(AgentType agentType) {
+    final builder = _managedAgentHookAdapterFor(agentType).jsonDescriptors;
+    return builder == null
+        ? <_AgentHookDescriptor>[_descriptor(agentType)]
+        : builder(this);
+  }
+
+  ManagedAgentHookInstallStatus _combineJsonStatuses(
+    AgentType agentType,
+    Iterable<ManagedAgentHookInstallStatus> results,
+  ) {
+    final statuses = results.toList(growable: false);
+    final combiner = _managedAgentHookAdapterFor(agentType).combineJsonStatuses;
+    if (combiner != null) {
+      return combiner(this, agentType, statuses);
+    }
+    if (statuses.length != 1) {
+      throw StateError(
+        'Multiple managed-hook descriptors require an agent-specific status combiner for ${agentType.key}.',
+      );
+    }
+    return statuses.single;
+  }
+
+  ManagedAgentHookInstallStatus _statusForJsonDescriptors(
+    AgentType agentType,
+  ) => _combineJsonStatuses(
+    agentType,
+    _jsonDescriptors(agentType)
+        .map((descriptor) => _statusForJsonDescriptor(agentType, descriptor)),
+  );
+
+  ManagedAgentHookInstallStatus _installJsonDescriptors(AgentType agentType) =>
+      _combineJsonStatuses(
+        agentType,
+        _jsonDescriptors(agentType)
+            .map((descriptor) => _installJsonDescriptor(agentType, descriptor)),
+      );
+
+  ManagedAgentHookInstallStatus _removeJsonDescriptors(AgentType agentType) =>
+      _combineJsonStatuses(
+        agentType,
+        _jsonDescriptors(agentType)
+            .map((descriptor) => _removeJsonDescriptor(agentType, descriptor)),
+      );
+
   ManagedAgentHookInstallStatus _runtimeOnlyStatus(AgentType agentType) {
     final builder = _managedAgentHookAdapterFor(agentType).runtimeOnlyStatus;
     return builder == null

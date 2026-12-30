@@ -7,9 +7,11 @@ use crate::terminal_host::server::actor_test_harness::test_actor;
 async fn legacy_active_and_retired_agy_paths_bind_new_hooks_without_accepting_another_account() {
     let dir = tempfile::tempdir().unwrap();
     let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
-    let current = r"C:\Users\fixture\.agy\brain\conversation\.system_generated\logs\transcript.jsonl";
+    let current =
+        r"C:\Users\fixture\.agy\brain\conversation\.system_generated\logs\transcript.jsonl";
     let legacy = format!(r"\\?\{current}");
-    let other_account = r"C:\Users\other\.agy\brain\conversation\.system_generated\logs\transcript.jsonl";
+    let other_account =
+        r"C:\Users\other\.agy\brain\conversation\.system_generated\logs\transcript.jsonl";
     let mut state = AgentTitleState::new(false);
     state.agent = Some("agy".into());
     state.native_id = Some("active".into());

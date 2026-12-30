@@ -25,11 +25,9 @@ import 'package:alera/src/features/language_intelligence/application/language_se
 import 'package:alera/src/features/language_intelligence/domain/language_capability.dart';
 import 'package:alera/src/features/language_intelligence/domain/language_intelligence_settings.dart';
 import 'package:alera/src/features/language_intelligence/domain/source_location.dart';
-import 'package:alera/src/features/projects/application/project_providers.dart';
 import 'package:alera/src/features/settings/domain/editor_syntax_theme_catalog.dart';
 import 'package:alera/src/features/workbench/application/untitled_draft_store.dart';
 import 'package:alera/src/features/workbench/application/workspace_scratch_drafts.dart';
-import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera/src/features/workbench/application/editor_autosave_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_preview_kind.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
@@ -280,12 +278,14 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
 
   WorkspaceScratchDrafts _createDrafts(String workspaceId) {
     final repository = ref.read(workbenchRepositoryProvider);
+    final shared = switch (repository) {
+      WorkbenchSharedScratchRepository sharedRepository => sharedRepository,
+      _ => null,
+    };
     return WorkspaceScratchDrafts(
       workspaceId: workspaceId,
       local: UntitledDraftStore.shared,
-      shared: repository is WorkbenchSharedScratchRepository
-          ? repository
-          : null,
+      shared: shared,
     );
   }
 

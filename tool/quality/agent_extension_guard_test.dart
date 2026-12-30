@@ -49,6 +49,16 @@ Future<void> main() async {
     _expectFailure(result, 'baseline contains stale entries');
   });
 
+  await run('rejects agent-specific branches in shared hook policy', () async {
+    final result = await _runFixture(
+      files: <String, String>{
+        'lib/src/features/agent_status/infra/managed_agent_hook_installer.dart':
+            'bool supports(AgentType type) => type == AgentType.synthetic;\n',
+      },
+    );
+    _expectFailure(result, 'contains agent-specific branching');
+  });
+
   await run('current repository stays within the ratchet', () async {
     final result = await Process.run(Platform.resolvedExecutable, <String>[
       _guardScript,
