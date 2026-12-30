@@ -139,6 +139,9 @@ mod bot_reminder_message;
 mod bot_report_format;
 #[cfg(test)]
 mod bot_report_format_tests;
+mod bot_status_overview;
+#[cfg(test)]
+mod bot_status_overview_tests;
 mod bot_takeover;
 #[cfg(test)]
 mod bot_takeover_tests;

@@ -92,6 +92,7 @@ mod tailscale;
 mod terminal_alias_commands;
 mod terminal_attach;
 mod terminal_host;
+mod terminal_output_cleaning;
 mod terminal_stream;
 mod workspace_context;
 mod workspace_pinning;
