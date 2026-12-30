@@ -9316,4 +9316,11 @@ const mobileStrings = <String, List<String>>{
     '无法保存，请重试。',
     '保存できませんでした。もう一度お試しください。',
   ],
+  'Clear Filter': ['清除篩選', '清除筛选', 'フィルターをクリア'],
+  'No matching items': ['沒有符合的項目', '没有匹配的项', '一致する項目はありません'],
+  'No Agents match the selected types': [
+    '沒有符合所選 Agent 類型的項目',
+    '没有符合所选 Agent 类型的项目',
+    '選択した Agent の種類に一致する項目はありません',
+  ],
 };

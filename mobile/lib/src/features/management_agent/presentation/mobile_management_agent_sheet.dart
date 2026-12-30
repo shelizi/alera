@@ -7,6 +7,8 @@ import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart'
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:alera_mobile/src/features/management_agent/infra/mobile_management_file_export.dart';
 import 'package:alera_mobile/src/features/management_agent/infra/mobile_clipboard_pictures.dart';
+import 'package:alera_mobile/src/core/agent_descriptors.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_type_filter_provider.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_icon.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
@@ -63,6 +65,7 @@ ManagementChatPlatform mobileManagementChatPlatform(
   Future<bool> Function(ManagementAssignment worker)? openWorker,
   required String hostId,
   Future<bool> Function(ManagementReview review)? openWorktree,
+  AgentTypeFilterController? agentTypeFilter,
 }) => ManagementChatPlatform(
   pickFiles: () => pickMobileChatFiles(context),
   pastedFiles: supportsMobileClipboardPictures
@@ -73,6 +76,9 @@ ManagementChatPlatform mobileManagementChatPlatform(
       : null,
   exportFile: exportManagementFile,
   agentIcon: mobileAgentIcon,
+  canonicalAgentId: canonicalAgentId,
+  agentDisplayName: (key) => canonicalAgentDisplayNames[key] ?? key,
+  agentTypeFilter: agentTypeFilter,
   roomChanges: scope.roomChanges,
   agentChanges: scope.agentChanges,
   openWorker: openWorker,
@@ -221,6 +227,7 @@ class _MobileManagementAgentSheetState
               openWorker: widget.openWorker == null ? null : _openWorker,
               hostId: widget.host.id,
               openWorktree: widget.openWorktree == null ? null : _openWorktree,
+              agentTypeFilter: ref.read(mobileAgentTypeFilterProvider),
             ),
             onClose: () => Navigator.of(context).pop(),
             onToggleSize: () => setState(() => _expanded = !_expanded),

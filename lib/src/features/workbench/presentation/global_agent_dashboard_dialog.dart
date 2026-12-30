@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_registry.dart';
 import 'package:alera/src/features/agent_status/application/agent_activity_controller.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_controller.dart';
+import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
+import 'package:alera/src/features/workbench/application/agent_type_filter_provider.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/agent_feed_projection.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
@@ -17,6 +21,13 @@ import 'package:alera/src/features/workbench/presentation/terminal_runtime_provi
 import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera/src/features/workbench/application/workbench_tab_acknowledgements.dart';
 import 'package:alera/src/features/workbench/infra/terminal_host/terminal_host_client_models.dart';
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show
+        AgentTypeFilterBar,
+        AgentTypeFilterController,
+        FilteredAgentTypesEmptyState,
+        buildAgentTypeFilterOptions,
+        resolveAgentFilterLabel;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -77,6 +88,19 @@ class _GlobalAgentDashboardPageState
   bool _openingInspector = false;
   String _query = '';
   final TextEditingController _searchController = TextEditingController();
+  AgentTypeFilterController? _listenedTypeFilter;
+  bool _typeFilterActive = false;
+
+  void _onTypeFilterChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _bindTypeFilter(AgentTypeFilterController filter) {
+    if (identical(_listenedTypeFilter, filter)) return;
+    _listenedTypeFilter?.removeListener(_onTypeFilterChanged);
+    _listenedTypeFilter = filter..addListener(_onTypeFilterChanged);
+    unawaited(filter.load());
+  }
 
   bool _isDoneUnread(GlobalAgentLiveRow row) =>
       GlobalAgentDashboardGroup.forStatus(row.status) ==
@@ -402,6 +426,7 @@ class _GlobalAgentDashboardPageState
 
   @override
   void dispose() {
+    _listenedTypeFilter?.removeListener(_onTypeFilterChanged);
     _horizontal.dispose();
     _searchController.dispose();
     _instruction.dispose();
@@ -665,7 +690,17 @@ class _GlobalAgentDashboardPageState
           ),
           if (!collapsed)
             Expanded(
-              child: ListView.builder(
+              child: section.rows.isEmpty && _typeFilterActive
+                  ? Padding(
+                      padding: const EdgeInsets.all(AleraTokens.space8),
+                      child: Text(
+                        context.tr('No matching items'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AleraTokens.foregroundMuted,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
                 key: PageStorageKey<String>(
                   'agent-column-${section.group.name}',
                 ),
@@ -718,6 +753,9 @@ class _GlobalAgentDashboardPageState
 
   @override
   Widget build(BuildContext context) {
+    final typeFilter = ref.watch(agentTypeFilterProvider);
+    _bindTypeFilter(typeFilter);
+    _typeFilterActive = typeFilter.isActive;
     final hasFeed = ref.watch(
       agentActivityControllerProvider.select((entries) => entries != null),
     );
@@ -744,9 +782,8 @@ class _GlobalAgentDashboardPageState
       );
     }
     final searchTerms = globalAgentSearchTerms(_query);
-    final needsReviewCount = all.where((row) => row.needsReview).length;
     // A hidden card cannot hide a waiting/blocked Agent from the review queue.
-    final rows = all
+    final scoped = all
         .where(
           (row) =>
               _needsReviewOnly ||
@@ -756,6 +793,38 @@ class _GlobalAgentDashboardPageState
         .where((row) => !_needsReviewOnly || row.needsReview)
         .where((row) => row.matchesTerms(searchTerms))
         .toList();
+    final typeOptions = buildAgentTypeFilterOptions(
+      rawTypes: [for (final row in scoped) row.status.agentType.key],
+      selected: typeFilter.selected,
+      canonical: canonicalAgentKey,
+      labelForKey: (key) => resolveAgentFilterLabel(
+        context,
+        key,
+        displayName: (id) => agentDescriptorForKey(id)?.displayName ?? id,
+      ),
+    );
+    final selectedTypeLabels = [
+      for (final option in typeOptions)
+        if (option.selected) option.label,
+    ];
+    final rows = scoped
+        .where(
+          (row) => typeFilter.matches(
+            row.status.agentType.key,
+            canonical: canonicalAgentKey,
+          ),
+        )
+        .toList();
+    final needsReviewCount = all
+        .where(
+          (row) =>
+              row.needsReview &&
+              typeFilter.matches(
+                row.status.agentType.key,
+                canonical: canonicalAgentKey,
+              ),
+        )
+        .length;
     final columns = groupGlobalAgentLiveRows(
       rows,
       alreadySorted: true,
@@ -971,8 +1040,21 @@ class _GlobalAgentDashboardPageState
                     padding: const EdgeInsets.only(bottom: AleraTokens.space8),
                     child: Text(_sendFeedback!, style: muted),
                   ),
-                Expanded(child: AgentFeedPanel(query: _query)),
+                Expanded(
+                  child: AgentFeedPanel(query: _query, typeFilter: typeFilter),
+                ),
               ] else ...[
+                if (typeOptions.isNotEmpty) ...[
+                  AgentTypeFilterBar(
+                    options: typeOptions,
+                    onToggle: typeFilter.toggle,
+                    onClear: typeFilter.clear,
+                    agentIcon: managementAgentIcon,
+                    keyPrefix: 'global-agent-type-filter',
+                    clearLabel: context.tr('Clear Filter'),
+                  ),
+                  const SizedBox(height: AleraTokens.space8),
+                ],
                 if (_target != null) ...[
                   Text(
                     'Target: ${_target!.workspaceId} / ${_target!.tabId}',
@@ -1012,14 +1094,23 @@ class _GlobalAgentDashboardPageState
                   ),
                 Expanded(
                   child: rows.isEmpty
-                      ? Center(
-                          child: Text(
-                            all.isEmpty
-                                ? 'No verified live Agent sessions in registered workspaces.'
-                                : 'No matching live Agent sessions.',
-                            style: muted,
-                          ),
-                        )
+                      ? typeFilter.isActive
+                            ? FilteredAgentTypesEmptyState(
+                                selectedLabels: selectedTypeLabels,
+                                onClear: typeFilter.clear,
+                                keyPrefix: 'global-agent-type-filter',
+                                message:
+                                    '${context.tr('No Agents match the selected types')}: ${selectedTypeLabels.join(', ')}',
+                                clearLabel: context.tr('Clear Filter'),
+                              )
+                            : Center(
+                                child: Text(
+                                  all.isEmpty
+                                      ? 'No verified live Agent sessions in registered workspaces.'
+                                      : 'No matching live Agent sessions.',
+                                  style: muted,
+                                ),
+                              )
                       : _board(columns),
                 ),
               ],

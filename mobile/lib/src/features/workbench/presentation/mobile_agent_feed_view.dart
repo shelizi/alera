@@ -7,14 +7,17 @@ import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/src/core/agent_descriptors.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_open_agents.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_link.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_type_filter_provider.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart'
+    hide canonicalAgentId;
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_actions.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_row.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_other_terminals.dart';
@@ -32,6 +35,7 @@ class const MobileAgentFeedView({
   required final MobileExistingTabActions actions,
   required final Key otherTerminalsKey,
   required final Future<void> Function() onRefresh,
+  final AgentTypeFilterController? typeFilter,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<MobileAgentFeedView> createState() =>
@@ -43,6 +47,7 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
   late final Timer _clock;
   String _projectId = '';
   bool _unreadOnly = false;
+  AgentTypeFilterController? _listenedFilter;
 
   @override
   void initState() {
@@ -52,8 +57,20 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
 
   @override
   void dispose() {
+    _listenedFilter?.removeListener(_filterChanged);
     _clock.cancel();
     super.dispose();
+  }
+
+  void _filterChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _bindFilter(AgentTypeFilterController filter) {
+    if (identical(_listenedFilter, filter)) return;
+    _listenedFilter?.removeListener(_filterChanged);
+    _listenedFilter = filter..addListener(_filterChanged);
+    unawaited(filter.load());
   }
 
   Future<void> _mark(
@@ -93,6 +110,8 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
     final canOpenAgent = widget.actions.canOpenAgents(
       ref.watch(workspaceClientProvider(widget.hostId)).value,
     );
+    final filter = widget.typeFilter ?? ref.watch(mobileAgentTypeFilterProvider);
+    _bindFilter(filter);
     final all =
         ref.watch(mobileAgentFeedRowsProvider(widget.hostId)) ??
         const <MobileAgentFeedRow>[];
@@ -101,12 +120,30 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
     };
     final projectId = projects.containsKey(_projectId) ? _projectId : '';
     final terms = MobileSearchIndex.terms(widget.query).toList();
-    final rows = [
+    final scoped = [
       for (final row in all)
         if ((projectId.isEmpty || row.workspace.projectId == projectId) &&
             (!_unreadOnly || row.wantsAttention) &&
             row.matches(terms))
           row,
+    ];
+    final typeOptions = buildAgentTypeFilterOptions(
+      rawTypes: [for (final row in scoped) row.agentType],
+      selected: filter.selected,
+      canonical: canonicalAgentId,
+      labelForKey: (key) => resolveAgentFilterLabel(
+        context,
+        key,
+        displayName: (id) => canonicalAgentDisplayNames[id] ?? id,
+      ),
+    );
+    final selectedTypeLabels = [
+      for (final option in typeOptions)
+        if (option.selected) option.label,
+    ];
+    final rows = [
+      for (final row in scoped)
+        if (filter.matches(row.agentType, canonical: canonicalAgentId)) row,
     ];
     final unread = rows.where((row) => row.unread && row.entry != null);
     final clearable = rows.where((row) => row.clearable);
@@ -184,6 +221,27 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
             ],
           ),
         ),
+        if (typeOptions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AleraTokens.space12,
+              0,
+              AleraTokens.space12,
+              AleraTokens.space4,
+            ),
+            child: AgentTypeFilterBar(
+              options: typeOptions,
+              onToggle: filter.toggle,
+              onClear: filter.clear,
+              agentIcon: (provider, size) => AgentIdentityIcon(
+                agentType: provider,
+                size: size,
+                showTooltip: false,
+              ),
+              keyPrefix: 'mobile-agent-feed-type-filter',
+              clearLabel: mobileText(context, 'Clear Filter'),
+            ),
+          ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: widget.onRefresh,
@@ -194,20 +252,29 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
                 SliverList.builder(
                   itemCount: items.isEmpty ? 1 : items.length,
                   itemBuilder: (context, index) => items.isEmpty
-                      ? AleraEmptyState(
-                          title: mobileText(
-                            context,
-                            all.isEmpty
-                                ? 'No Agent activity yet'
-                                : 'No matching agents',
-                          ),
-                          message: mobileText(
-                            context,
-                            all.isEmpty
-                                ? 'Open an agent terminal on the host.'
-                                : 'Change the filter or search.',
-                          ),
-                        )
+                      ? filter.isActive
+                            ? FilteredAgentTypesEmptyState(
+                                selectedLabels: selectedTypeLabels,
+                                onClear: filter.clear,
+                                keyPrefix: 'mobile-agent-feed-type-filter',
+                                message:
+                                    '${mobileText(context, 'No Agents match the selected types')}: ${selectedTypeLabels.join(', ')}',
+                                clearLabel: mobileText(context, 'Clear Filter'),
+                              )
+                            : AleraEmptyState(
+                                title: mobileText(
+                                  context,
+                                  all.isEmpty
+                                      ? 'No Agent activity yet'
+                                      : 'No matching agents',
+                                ),
+                                message: mobileText(
+                                  context,
+                                  all.isEmpty
+                                      ? 'Open an agent terminal on the host.'
+                                      : 'Change the filter or search.',
+                                ),
+                              )
                       : switch (items[index]) {
                           final MobileAgentFeedGroup group => _GroupHeader(
                             group: group,

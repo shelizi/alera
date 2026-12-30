@@ -12,6 +12,8 @@ import 'package:alera/src/features/management_agent/presentation/management_file
 import 'package:alera/src/features/management_agent/presentation/management_review_view.dart';
 import 'package:alera/src/features/projects/application/project_providers.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_registry.dart';
+import 'package:alera/src/features/workbench/application/agent_type_filter_provider.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
@@ -60,6 +62,9 @@ ManagementChatPlatform managementDesktopChatPlatform(
   openChat: openChat,
   identity: identity,
   agentIcon: managementAgentIcon,
+  canonicalAgentId: canonicalAgentKey,
+  agentDisplayName: (key) => agentDescriptorForKey(key)?.displayName ?? key,
+  agentTypeFilter: ref.read(agentTypeFilterProvider),
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
   agentChanges: managementAgentChanges(ref.read(runtimeHostClientProvider)),
@@ -212,7 +217,8 @@ Future<bool> openManagementWorker(
 }
 
 Widget managementAgentIcon(String provider, double size) {
-  final type = AgentType.values.where((t) => t.key == provider).firstOrNull;
+  final canonical = canonicalAgentKey(provider);
+  final type = AgentType.values.where((t) => t.key == canonical).firstOrNull;
   return type == null
       ? Icon(Icons.smart_toy_outlined, size: size)
       : AgentIdentityIcon(agentType: type, size: size, showTooltip: false);

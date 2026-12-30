@@ -8,24 +8,36 @@ import 'package:alera/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera/src/design_system/feedback/alera_status_dot.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/forms/alera_dropdown_field.dart';
+import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_registry.dart';
 import 'package:alera/src/features/agent_status/application/agent_activity_controller.dart';
 import 'package:alera/src/features/agent_status/domain/agent_activity.dart';
 import 'package:alera/src/features/agent_status/presentation/agent_identity_icon.dart';
 import 'package:alera/src/features/management_agent/application/management_open_agents.dart';
 import 'package:alera/src/features/management_agent/presentation/management_agent_link.dart';
+import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/workbench/application/agent_feed_projection.dart';
+import 'package:alera/src/features/workbench/application/agent_type_filter_provider.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/global_agent_live_projection.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/presentation/git_history_relative_time.dart';
 import 'package:alera_management_ui/alera_management_ui.dart'
-    show managementText;
+    show
+        AgentTypeFilterBar,
+        AgentTypeFilterController,
+        FilteredAgentTypesEmptyState,
+        buildAgentTypeFilterOptions,
+        managementText,
+        resolveAgentFilterLabel;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Every Agent of every project, one row each, whoever started it.
-class const AgentFeedPanel({super.key, required final String query})
-    extends ConsumerStatefulWidget {
+class const AgentFeedPanel({
+  super.key,
+  required final String query,
+  final AgentTypeFilterController? typeFilter,
+}) extends ConsumerStatefulWidget {
   @override
   ConsumerState<AgentFeedPanel> createState() => _AgentFeedPanelState();
 }
@@ -35,17 +47,36 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
   late final Timer _clock;
   String _projectId = '';
   bool _unreadOnly = false;
+  AgentTypeFilterController? _listenedFilter;
+
+  AgentTypeFilterController get _filter =>
+      widget.typeFilter ?? ref.read(agentTypeFilterProvider);
 
   @override
   void initState() {
     super.initState();
     _clock = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_filter.load());
+    });
   }
 
   @override
   void dispose() {
+    _listenedFilter?.removeListener(_filterChanged);
     _clock.cancel();
     super.dispose();
+  }
+
+  void _filterChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _bindFilter(AgentTypeFilterController filter) {
+    if (identical(_listenedFilter, filter)) return;
+    _listenedFilter?.removeListener(_filterChanged);
+    _listenedFilter = filter..addListener(_filterChanged);
+    unawaited(filter.load());
   }
 
   Future<void> _mark(
@@ -125,16 +156,37 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
   @override
   Widget build(BuildContext context) {
     final agents = ref.watch(managementOpenAgentsProvider);
+    final filter = widget.typeFilter ?? ref.watch(agentTypeFilterProvider);
+    _bindFilter(filter);
     final all = ref.watch(agentFeedRowsProvider) ?? const <AgentFeedRow>[];
     final projects = {for (final row in all) row.project.id: row.project.name};
     final projectId = projects.containsKey(_projectId) ? _projectId : '';
     final terms = globalAgentSearchTerms(widget.query);
-    final rows = [
+    final scoped = [
       for (final row in all)
         if ((projectId.isEmpty || row.project.id == projectId) &&
             (!_unreadOnly || row.wantsAttention) &&
             row.matches(terms))
           row,
+    ];
+    final options = buildAgentTypeFilterOptions(
+      rawTypes: [for (final row in scoped) row.agentType.key],
+      selected: filter.selected,
+      canonical: canonicalAgentKey,
+      labelForKey: (key) => resolveAgentFilterLabel(
+        context,
+        key,
+        displayName: (id) => agentDescriptorForKey(id)?.displayName ?? id,
+      ),
+    );
+    final rows = [
+      for (final row in scoped)
+        if (filter.matches(row.agentType.key, canonical: canonicalAgentKey))
+          row,
+    ];
+    final selectedLabels = [
+      for (final option in options)
+        if (option.selected) option.label,
     ];
     final unread = rows.where((row) => row.unread && row.entry != null);
     final clearable = rows.where((row) => row.clearable);
@@ -194,14 +246,34 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
             ),
           ],
         ),
+        if (options.isNotEmpty) ...[
+          const SizedBox(height: AleraTokens.space4),
+          AgentTypeFilterBar(
+            options: options,
+            onToggle: filter.toggle,
+            onClear: filter.clear,
+            agentIcon: managementAgentIcon,
+            keyPrefix: 'agent-feed-type-filter',
+            clearLabel: context.tr('Clear Filter'),
+          ),
+        ],
         const SizedBox(height: AleraTokens.space8),
         Expanded(
           child: items.isEmpty
-              ? AleraEmptyState(
-                  message: all.isEmpty
-                      ? 'No Agent activity yet.'
-                      : 'No Agents match.',
-                )
+              ? filter.isActive
+                    ? FilteredAgentTypesEmptyState(
+                        selectedLabels: selectedLabels,
+                        onClear: filter.clear,
+                        keyPrefix: 'agent-feed-type-filter',
+                        message:
+                            '${context.tr('No Agents match the selected types')}: ${selectedLabels.join(', ')}',
+                        clearLabel: context.tr('Clear Filter'),
+                      )
+                    : AleraEmptyState(
+                        message: all.isEmpty
+                            ? 'No Agent activity yet.'
+                            : 'No Agents match.',
+                      )
               : ListView.builder(
                   key: const PageStorageKey('agent-feed'),
                   itemCount: items.length,

@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_agent_type_filter.dart';
 import 'management_attachments.dart';
 import 'management_cache_time.dart';
 import 'management_check_settings.dart';
@@ -77,6 +78,9 @@ class ManagementRoomView extends StatefulWidget {
     this.openWorker,
     this.openReview,
     this.agentIcon,
+    this.canonicalAgentId,
+    this.agentDisplayName,
+    this.agentTypeFilter,
     this.pickFiles,
     this.pastedFiles,
     this.hasPastedFiles,
@@ -109,6 +113,9 @@ class ManagementRoomView extends StatefulWidget {
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
   final ManagementReviewOpener? openReview;
   final Widget Function(String provider, double size)? agentIcon;
+  final String Function(String agentType)? canonicalAgentId;
+  final String Function(String agentType)? agentDisplayName;
+  final AgentTypeFilterController? agentTypeFilter;
   final Future<List<ManagementAttachment>> Function()? pickFiles;
   final Future<List<ManagementAttachment>> Function()? pastedFiles;
 
@@ -1305,6 +1312,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         rooms: _rooms,
         touch: widget.touch,
         work: _work,
+        agentIcon: widget.agentIcon,
+        canonicalAgentId: widget.canonicalAgentId,
+        agentDisplayName: widget.agentDisplayName,
+        agentTypeFilter: widget.agentTypeFilter,
         onClose: () => _show(null),
       ),
       _Panel.search => ManagementRoomSearch(

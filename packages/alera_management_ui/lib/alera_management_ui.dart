@@ -50,6 +50,7 @@ import 'src/management_transcript_view.dart';
 import 'src/management_turn_bar.dart';
 import 'src/management_turn_status.dart';
 
+export 'src/management_agent_type_filter.dart';
 export 'src/management_bot_labels.dart'
     show managementBotIcons, managementBotProviderName;
 export 'src/management_bot_work_controller.dart';
@@ -4585,6 +4586,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     openWorker: widget.platform.openWorker,
     openReview: widget.platform.openReview,
     agentIcon: widget.platform.agentIcon,
+    canonicalAgentId: widget.platform.canonicalAgentId,
+    agentDisplayName: widget.platform.agentDisplayName,
+    agentTypeFilter: widget.platform.agentTypeFilter,
     pickFiles: widget.platform.pickFiles,
     pastedFiles: widget.platform.pastedFiles,
     hasPastedFiles: widget.platform.hasPastedFiles,

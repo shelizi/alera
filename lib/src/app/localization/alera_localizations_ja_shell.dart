@@ -839,4 +839,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Could not open the worktree.': 'ワークツリーを開けませんでした。',
   'Saved worktrees are for navigation only. They do not change where an Agent runs.':
       '保存したワークツリーは移動先です。エージェントの実行場所は変更されません。',
+  'Clear Filter': 'フィルターをクリア',
+  'No matching items': '一致する項目はありません',
+  'No Agents match the selected types': '選択した Agent の種類に一致する項目はありません',
 };

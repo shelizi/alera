@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/core/agent_descriptors.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
@@ -15,6 +17,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_s
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_type_filter_provider.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
@@ -29,7 +32,8 @@ import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_co
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart'
+    hide canonicalAgentId;
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
 import 'package:flutter/material.dart';
@@ -72,6 +76,18 @@ class _MobileAgentDashboardScreenState
   bool _showHidden = false;
   bool _board = false;
   WorkspaceAgentGroupKind _column = WorkspaceAgentGroupKind.waiting;
+  AgentTypeFilterController? _listenedTypeFilter;
+
+  void _onTypeFilterChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _bindTypeFilter(AgentTypeFilterController filter) {
+    if (identical(_listenedTypeFilter, filter)) return;
+    _listenedTypeFilter?.removeListener(_onTypeFilterChanged);
+    _listenedTypeFilter = filter..addListener(_onTypeFilterChanged);
+    unawaited(filter.load());
+  }
 
   @override
   void didUpdateWidget(covariant MobileAgentDashboardScreen oldWidget) {
@@ -194,6 +210,8 @@ class _MobileAgentDashboardScreenState
     bool verified,
     Map<String, MobileAgentActivity>? activity,
   ) {
+    final typeFilter = ref.watch(mobileAgentTypeFilterProvider);
+    _bindTypeFilter(typeFilter);
     final allGroups = _groups(data);
     final all = allGroups.expand((group) => group.entries).toList();
     _view.reconcile(all);
@@ -204,6 +222,7 @@ class _MobileAgentDashboardScreenState
           key: ValueKey(widget.hostId),
           hostId: widget.hostId,
           query: query,
+          typeFilter: typeFilter,
           onOpen: _openFeedRow,
           onShowDashboard: () => setState(() => _dashboard = true),
           actions: this,
@@ -220,18 +239,58 @@ class _MobileAgentDashboardScreenState
         );
       }
     }
-    final visible = _view.visibleGroups(
+    final scopedGroups = _view.visibleGroups(
       _groups(data, query),
       query: '',
       needsReviewOnly: _needsYou,
       showHidden: _showHidden,
     );
+    final typeOptions = buildAgentTypeFilterOptions(
+      rawTypes: [
+        for (final group in scopedGroups)
+          for (final entry in group.entries) entry.presence.agentType,
+      ],
+      selected: typeFilter.selected,
+      canonical: canonicalAgentId,
+      labelForKey: (key) => resolveAgentFilterLabel(
+        context,
+        key,
+        displayName: (id) => canonicalAgentDisplayNames[id] ?? id,
+      ),
+    );
+    final selectedTypeLabels = [
+      for (final option in typeOptions)
+        if (option.selected) option.label,
+    ];
     final groups = [
       for (final kind in WorkspaceAgentGroupKind.values)
-        visible.where((group) => group.kind == kind).firstOrNull ??
-            MobileAgentDashboardGroup(kind: kind, entries: const []),
+        MobileAgentDashboardGroup(
+          kind: kind,
+          entries: [
+            for (final entry
+                in (scopedGroups
+                        .where((group) => group.kind == kind)
+                        .firstOrNull
+                        ?.entries ??
+                    const <MobileAgentDashboardEntry>[]))
+              if (typeFilter.matches(
+                entry.presence.agentType,
+                canonical: canonicalAgentId,
+              ))
+                entry,
+          ],
+        ),
     ];
-    final needsReviewCount = all.where((entry) => entry.needsReview).length;
+    final needsReviewCount = all
+        .where(
+          (entry) =>
+              entry.needsReview &&
+              typeFilter.matches(
+                entry.presence.agentType,
+                canonical: canonicalAgentId,
+              ),
+        )
+        .length;
     final total = groups.fold(0, (sum, group) => sum + group.entries.length);
     Widget tile(MobileAgentDashboardEntry entry) => _AgentDashboardTile(
       key: ValueKey(_dashboardRowKey(entry)),
@@ -272,26 +331,37 @@ class _MobileAgentDashboardScreenState
           ? () => _closeAgent(entry)
           : null,
     );
-    Widget empty({bool column = false}) => AleraEmptyState(
-      title: mobileText(
-        context,
-        all.isEmpty
-            ? 'No running agents'
-            : column
-            ? 'No agents in this status'
-            : _needsYou
-            ? 'No matching agents need you'
-            : 'No matching agents',
-      ),
-      message: mobileText(
-        context,
-        all.isEmpty
-            ? 'Open an agent terminal on the host.'
-            : column
-            ? 'Select another status.'
-            : 'Change the filter or search.',
-      ),
-    );
+    Widget empty({bool column = false}) => typeFilter.isActive && !column
+        ? FilteredAgentTypesEmptyState(
+            selectedLabels: selectedTypeLabels,
+            onClear: typeFilter.clear,
+            keyPrefix: 'mobile-dashboard-type-filter',
+            message:
+                '${mobileText(context, 'No Agents match the selected types')}: ${selectedTypeLabels.join(', ')}',
+            clearLabel: mobileText(context, 'Clear Filter'),
+          )
+        : AleraEmptyState(
+            title: mobileText(
+              context,
+              typeFilter.isActive && column
+                  ? 'No matching items'
+                  : all.isEmpty
+                  ? 'No running agents'
+                  : column
+                  ? 'No agents in this status'
+                  : _needsYou
+                  ? 'No matching agents need you'
+                  : 'No matching agents',
+            ),
+            message: mobileText(
+              context,
+              all.isEmpty
+                  ? 'Open an agent terminal on the host.'
+                  : column
+                  ? 'Select another status.'
+                  : 'Change the filter or search.',
+            ),
+          );
     Widget header(MobileAgentDashboardGroup group, {bool collapse = false}) {
       final isCollapsed = _collapsed.contains(group.kind);
       final toggle = collapse
@@ -637,13 +707,48 @@ class _MobileAgentDashboardScreenState
             ],
           ),
         ),
-        Expanded(child: _board ? board() : list()),
+        if (typeOptions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AleraTokens.space12,
+              0,
+              AleraTokens.space12,
+              AleraTokens.space4,
+            ),
+            child: AgentTypeFilterBar(
+              options: typeOptions,
+              onToggle: typeFilter.toggle,
+              onClear: typeFilter.clear,
+              agentIcon: (provider, size) => AgentIdentityIcon(
+                agentType: provider,
+                size: size,
+                showTooltip: false,
+              ),
+              keyPrefix: 'mobile-dashboard-type-filter',
+              clearLabel: mobileText(context, 'Clear Filter'),
+            ),
+          ),
+        Expanded(
+          child: total == 0 && typeFilter.isActive
+              ? FilteredAgentTypesEmptyState(
+                  selectedLabels: selectedTypeLabels,
+                  onClear: typeFilter.clear,
+                  keyPrefix: 'mobile-dashboard-type-filter',
+                  message:
+                      '${mobileText(context, 'No Agents match the selected types')}: ${selectedTypeLabels.join(', ')}',
+                  clearLabel: mobileText(context, 'Clear Filter'),
+                )
+              : _board
+              ? board()
+              : list(),
+        ),
       ],
     );
   }
 
   @override
   void dispose() {
+    _listenedTypeFilter?.removeListener(_onTypeFilterChanged);
     _query.dispose();
     super.dispose();
   }

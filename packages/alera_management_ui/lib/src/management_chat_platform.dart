@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/widgets.dart';
 
+import 'management_agent_type_filter.dart';
 import 'management_empty_chat.dart';
 import 'management_review_buttons.dart';
 import 'management_suggestions.dart';
@@ -18,6 +19,9 @@ class ManagementChatPlatform {
     this.removeChat,
     this.identity,
     this.agentIcon,
+    this.canonicalAgentId,
+    this.agentDisplayName,
+    this.agentTypeFilter,
     this.workChanges,
     this.roomChanges,
     this.agentChanges,
@@ -63,6 +67,15 @@ class ManagementChatPlatform {
 
   /// The logo of an Agent.
   final Widget Function(String provider, double size)? agentIcon;
+
+  /// Canonicalizes a wire Agent id using the app's descriptor table.
+  final String Function(String agentType)? canonicalAgentId;
+
+  /// Display name for a canonical or raw Agent type using the app's descriptors.
+  final String Function(String agentType)? agentDisplayName;
+
+  /// Shared multi-select Agent type filter synced with the app's Agents views.
+  final AgentTypeFilterController? agentTypeFilter;
 
   /// Names a Bot whose workers changed, or null when any may have. Without it
   /// a chat does not show workers. Read once, when the chat is built.
