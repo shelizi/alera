@@ -8,7 +8,7 @@ use super::{
 #[tokio::test]
 async fn desktop_initializes_shared_prefs_and_mobile_rejects_stale_revision() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let prefs = SharedWorkbenchViewPrefs {
         workspace_sort: SharedWorkbenchSortBy::Activity,
         show_pinned_workspaces_below: false,
@@ -39,7 +39,7 @@ async fn desktop_initializes_shared_prefs_and_mobile_rejects_stale_revision() {
 #[tokio::test]
 async fn desktop_writer_bypasses_the_revision_check() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
 
     store
         .update_shared_workbench_view_prefs(
@@ -115,7 +115,7 @@ fn custom_sidebar_order_and_manual_sort_round_trip() {
 #[tokio::test]
 async fn workspace_activity_keeps_the_newest_timestamp() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let newer = Utc::now();
     let older = newer - Duration::minutes(1);
 
@@ -138,7 +138,7 @@ async fn workspace_activity_keeps_the_newest_timestamp() {
 #[tokio::test]
 async fn workspace_removal_confirmation_defaults_to_true() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
 
     assert!(
         store
@@ -152,7 +152,7 @@ async fn workspace_removal_confirmation_defaults_to_true() {
 #[tokio::test]
 async fn portable_settings_round_trip_project_confirmation_and_empty_quotas() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
 
     store.set_confirm_project_removal(false).await.unwrap();
     store
@@ -171,7 +171,7 @@ async fn portable_settings_round_trip_project_confirmation_and_empty_quotas() {
 #[tokio::test]
 async fn default_agent_profile_setting_round_trips_and_clears() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     sqlx::query(
         "INSERT INTO agentProfiles (id, name, agentType, command, createdAt, updatedAt) \
          VALUES ('prof_codex', 'Codex', 'codex', 'codex', datetime('now'), datetime('now'))",
@@ -208,7 +208,7 @@ async fn default_agent_profile_setting_round_trips_and_clears() {
 #[tokio::test]
 async fn tab_rename_preserves_payload_and_marks_manual_title() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let now = Utc::now();
     store
         .upsert_workspace_tab(WorkspaceTabRecord {
@@ -236,7 +236,7 @@ async fn tab_rename_preserves_payload_and_marks_manual_title() {
 #[tokio::test]
 async fn workspace_tab_removal_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let now = Utc::now();
     store
         .upsert_workspace_tab(WorkspaceTabRecord {
@@ -260,7 +260,7 @@ async fn workspace_tab_removal_is_idempotent() {
 #[tokio::test]
 async fn sleeping_workspace_removes_its_tabs_and_layout_only() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let now = Utc::now();
     for (id, workspace_id, kind) in [
         ("terminal-1", "workspace-1", "terminal"),

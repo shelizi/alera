@@ -73,7 +73,7 @@ fn definition() -> AutomationDefinition {
 #[tokio::test]
 async fn list_automations_sorts_names_stored_in_definition_json() {
     let directory = TempDir::new().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     seed_profile(&store).await;
     let actor = definition().created_by.clone();
     let mut later = definition();
@@ -101,7 +101,7 @@ async fn list_automations_sorts_names_stored_in_definition_json() {
 #[tokio::test]
 async fn revisioned_upsert_invalidates_material_approval() {
     let directory = TempDir::new().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     seed_profile(&store).await;
     let actor = definition().created_by.clone();
     let saved = store
@@ -124,7 +124,7 @@ async fn revisioned_upsert_invalidates_material_approval() {
 #[tokio::test]
 async fn name_description_and_tags_preserve_exact_revision_approval() {
     let directory = TempDir::new().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     seed_profile(&store).await;
     let actor = definition().created_by.clone();
     let saved = store

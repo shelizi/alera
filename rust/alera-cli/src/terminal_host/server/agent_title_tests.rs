@@ -39,7 +39,7 @@ fn codex_rollout_fixture(dir: &std::path::Path, session_id: &str) -> String {
 #[tokio::test]
 async fn agent_title_settings_query_can_be_tested_without_server_actor() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     store
         .set_ai_assist_settings(RuntimeAiAssistSettings {
             enabled: false,

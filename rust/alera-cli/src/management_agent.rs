@@ -2472,7 +2472,7 @@ mod tests {
         let id = uuid::Uuid::new_v4().to_string();
         let nonce = format!("ALERA-DIAGNOSTIC-{}", uuid::Uuid::new_v4().simple());
 
-        let store = RuntimeStore::open(&db).await.unwrap();
+        let store = RuntimeStore::open_for_test(&db).await.unwrap();
         let record = store
             .create_management_session(&id, provider, "Restart diagnostic", false)
             .await
@@ -2658,7 +2658,7 @@ mod tests {
     #[tokio::test]
     async fn management_history_checkpoint_filters_replay_and_raw_tool_payloads() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         let mut s = State::new(ManagementProvider::Claude);
         let gen = s.generation.clone();
@@ -2917,7 +2917,7 @@ mod tests {
         timeout(Duration::from_secs(120), async {
             for early in [true, false] {
                 let dir = tempfile::tempdir().unwrap();
-                let store = RuntimeStore::open(dir.path()).await.unwrap();
+                let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
                 let id = uuid::Uuid::new_v4().to_string();
                 let mut initial = State::new(ManagementProvider::Claude);
                 let generation = initial.generation.clone();

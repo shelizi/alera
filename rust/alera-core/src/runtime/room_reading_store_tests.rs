@@ -5,7 +5,7 @@ use chrono::Duration;
 /// Many projects with worktrees, some archived, and messages in some of them.
 async fn full_store() -> (tempfile::TempDir, RuntimeStore) {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     for n in 0..17_u32 {
         let project = Project {
             id: format!("project-{n:02}"),

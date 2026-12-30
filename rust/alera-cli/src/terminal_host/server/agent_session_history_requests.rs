@@ -442,7 +442,7 @@ mod tests {
     #[tokio::test]
     async fn search_without_consent_does_not_scan_or_create_cache() {
         let temp = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(temp.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(temp.path()).await.unwrap();
         let handler = AgentSessionHistoryRequestHandler::new(
             store,
             temp.path().to_path_buf(),

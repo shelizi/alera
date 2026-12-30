@@ -6,7 +6,7 @@ async fn history_sync_policy_is_visible_to_two_clients_of_same_runtime_store() {
     use std::collections::BTreeMap;
 
     let directory = tempfile::tempdir().unwrap();
-    let classic = RuntimeStore::open(directory.path()).await.unwrap();
+    let classic = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     let gpui = RuntimeStore::open(directory.path()).await.unwrap();
 
     let mut settings = classic.agent_quota_settings().await.unwrap();
@@ -79,7 +79,7 @@ fn ai_assist_settings_keep_historical_json_key() {
 #[tokio::test]
 async fn text_actions_are_optional_and_round_trip_through_runtime_metadata() {
     let directory = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
 
     assert!(store
         .runtime_settings()
@@ -131,7 +131,7 @@ async fn text_actions_are_optional_and_round_trip_through_runtime_metadata() {
 #[tokio::test]
 async fn a_model_that_was_saved_with_its_name_is_read_as_its_id() {
     let directory = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     let saved = r#"{"enabled":true,"agent":"agy","selectedModelByAgent":{"agy":"a-high\tA (High)"},"promptSettingsByOperation":{"commitMessage":{"model":"b-low\tB (Low)"}}}"#;
     let key = "settings.aiTextGeneration";
     store.set_metadata(key, saved).await.unwrap();

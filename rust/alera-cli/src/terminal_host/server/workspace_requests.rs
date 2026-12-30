@@ -160,7 +160,7 @@ mod tests {
     #[tokio::test]
     async fn workspace_store_requests_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         store
             .upsert_project(Project {

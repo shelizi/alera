@@ -82,7 +82,7 @@ mod tests {
     #[tokio::test]
     async fn settings_and_pairing_offer_persistence_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = MobileDevicePairingRequestHandler::new(&store);
 
         let settings = handler.load_access_settings().await.unwrap();
@@ -141,7 +141,7 @@ mod tests {
     #[tokio::test]
     async fn device_and_pairing_persistence_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = MobileDevicePairingRequestHandler::new(&store);
 
         let offer = pairing_offer(&store, "Phone").await;

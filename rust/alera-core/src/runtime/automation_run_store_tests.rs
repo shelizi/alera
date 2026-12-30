@@ -71,7 +71,7 @@ fn definition() -> AutomationDefinition {
 #[tokio::test]
 async fn completion_is_idempotent_and_heartbeat_updates_activity() {
     let directory = TempDir::new().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     seed_profile(&store).await;
     let definition = definition();
     let actor = definition.created_by.clone();
@@ -131,7 +131,7 @@ async fn completion_is_idempotent_and_heartbeat_updates_activity() {
 #[tokio::test]
 async fn lifecycle_identity_binds_actor_and_all_target_fields() {
     let directory = TempDir::new().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     seed_profile(&store).await;
     let definition = definition();
     let creator = definition.created_by.clone();
@@ -190,7 +190,7 @@ async fn lifecycle_identity_binds_actor_and_all_target_fields() {
 #[tokio::test]
 async fn completion_rejects_blank_summary_and_non_final_status() {
     let directory = TempDir::new().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     seed_profile(&store).await;
     let definition = definition();
     let actor = definition.created_by.clone();
@@ -233,7 +233,7 @@ async fn completion_rejects_blank_summary_and_non_final_status() {
 #[tokio::test]
 async fn retention_keeps_newest_hundred_final_runs_and_all_nonfinal_runs() {
     let directory = TempDir::new().unwrap();
-    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
     seed_profile(&store).await;
     let mut definition = definition();
     definition.schedule = AutomationSchedule::Recurring {

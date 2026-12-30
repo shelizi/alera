@@ -13,7 +13,9 @@ use std::time::Duration;
 #[tokio::test]
 async fn runtime_database_connections_wait_for_transient_wal_writers() {
     let dir = tempfile::tempdir().expect("private runtime dir");
-    let store = RuntimeStore::open(dir.path()).await.expect("open runtime");
+    let store = RuntimeStore::open_for_test(dir.path())
+        .await
+        .expect("open runtime");
     let mut writer = store.pool().acquire().await.expect("writer connection");
     let mut second = store.pool().acquire().await.expect("reader connection");
     for connection in [&mut writer, &mut second] {
@@ -57,7 +59,7 @@ struct Contention {
 impl Contention {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         Self {
             _dir: dir,
             store,

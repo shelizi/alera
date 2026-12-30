@@ -84,7 +84,7 @@ impl Fixture {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let store = RuntimeStore::open(root.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(root.path()).await.unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         store
             .create_management_session(&id, provider, "Test", true)

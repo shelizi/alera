@@ -189,7 +189,7 @@ async fn private_cloud_host_interop_fixture() {
     let runtime_id = config["runtimeId"].as_str().unwrap();
     assert!(uuid::Uuid::parse_str(runtime_id).is_ok());
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     store.set_metadata(SERVER_ORIGIN_KEY, origin).await.unwrap();
     store
         .set_metadata("runtime.identity.id", runtime_id)

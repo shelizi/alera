@@ -143,7 +143,7 @@ mod tests {
     #[tokio::test]
     async fn list_and_upsert_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = AgentProfileCatalogRequestHandler::new(&store);
 
         let saved = handler.upsert(profile("profile"), None).await.unwrap();
@@ -163,7 +163,7 @@ mod tests {
     #[tokio::test]
     async fn reorder_and_removal_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = AgentProfileCatalogRequestHandler::new(&store);
         handler.upsert(profile("a"), None).await.unwrap();
         handler.upsert(profile("b"), None).await.unwrap();

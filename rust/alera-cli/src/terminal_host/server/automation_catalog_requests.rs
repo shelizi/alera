@@ -481,7 +481,7 @@ mod tests {
     #[tokio::test]
     async fn automation_templates_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = AutomationTemplateRequestHandler::new(&store);
         let now = Utc::now().to_rfc3339();
 
@@ -506,7 +506,7 @@ mod tests {
     #[tokio::test]
     async fn automation_tags_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = AutomationTagRequestHandler::new(&store);
         let now = Utc::now().to_rfc3339();
 
@@ -528,7 +528,7 @@ mod tests {
     #[tokio::test]
     async fn automation_catalog_transfer_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = AutomationCatalogTransferHandler::new(&store);
         let actor = AutomationActor {
             kind: AutomationActorKind::LocalCli,
@@ -560,7 +560,7 @@ mod tests {
     #[tokio::test]
     async fn portable_import_resolves_colliding_source_and_destination_once() {
         let dir=tempfile::tempdir().unwrap();
-        let store=RuntimeStore::open(dir.path()).await.unwrap();
+        let store=RuntimeStore::open_for_test(dir.path()).await.unwrap();
         // The store refuses an automation whose profile does not exist here.
         let now=Utc::now();
         store.upsert_agent_profile(serde_json::from_value(json!({

@@ -626,7 +626,7 @@ mod tests {
         use alera_core::runtime::{LocalAleraAccount, RuntimeStore};
         use chrono::Utc;
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let service = AleraAccountService::with_base_url(dir.path().to_path_buf(), store.clone(), "https://self.example".into()).await.unwrap();
         assert!(service.self_hosted_cloud_configured());
         assert!(!service.self_hosted_account_bound().await.unwrap());
@@ -695,7 +695,7 @@ mod tests {
             }
         });
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let mut service = AleraAccountService::with_base_url(dir.path().to_path_buf(), store.clone(), base.clone()).await.unwrap();
         service.isolate_test_credentials();
         store.set_metadata(PRIVATE_CLOUD_CONSENT_KEY, &base).await.unwrap();

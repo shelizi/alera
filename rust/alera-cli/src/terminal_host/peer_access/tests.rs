@@ -28,7 +28,7 @@ fn profile(id: &str, agent: &str, mode: &str, config: Value, command: &str) -> A
 /// Two projects and two profiles, of which one of each is chosen.
 async fn fixture() -> (tempfile::TempDir, PeerAccess) {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     for id in ["shared", "private"] {
         let project = Project {
             id: id.into(),

@@ -80,7 +80,7 @@ mod tests {
         std::fs::create_dir_all(root.join("data/empty")).unwrap();
         std::fs::write(root.join("data/file.bin"), [0, 255, 128]).unwrap();
         std::fs::write(root.join("data/.hidden"), b"hidden").unwrap();
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();

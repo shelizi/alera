@@ -435,7 +435,7 @@ mod tests {
     #[tokio::test]
     async fn management_receipt_archive_is_stable_scoped_and_read_only() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let session = id();
         let other = id();
         let generation = id();
@@ -555,7 +555,7 @@ mod tests {
     #[tokio::test]
     async fn management_turn_evidence_is_separate_from_delivery_and_exact() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let session = id();
         let generation = id();
         let action = id();
@@ -659,7 +659,7 @@ mod tests {
     #[tokio::test]
     async fn management_action_receipts_survive_restart_and_never_replay_claims() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let session = id();
         let generation = id();
         let other = id();

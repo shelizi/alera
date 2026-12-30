@@ -710,7 +710,7 @@ mod tests {
     #[tokio::test]
     async fn automation_takeover_persistence_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let old_updated_at = Utc::now() - Duration::minutes(1);
         store
             .upsert_workspace_tab(WorkspaceTabRecord {

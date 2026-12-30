@@ -315,7 +315,7 @@ mod tests {
     #[tokio::test]
     async fn configuration_settings_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = ConfigurationStoreRequestHandler::new(&store);
 
         let before = handler
@@ -341,7 +341,7 @@ mod tests {
     #[tokio::test]
     async fn configuration_transfer_reads_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         store
             .set_alera_account(&LocalAleraAccount {
                 account_id: "a".into(),

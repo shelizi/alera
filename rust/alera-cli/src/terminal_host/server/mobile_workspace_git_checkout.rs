@@ -335,7 +335,7 @@ mod tests {
         std::fs::write(root.join("tracked.txt"), "new").unwrap();
         git(&root, &["commit", "-am", "new"]);
         let tip = git(&root, &["rev-parse", "HEAD"]);
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();

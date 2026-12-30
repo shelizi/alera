@@ -3129,7 +3129,7 @@ mod tests {
     async fn mobile_git_status_root_candidates_use_path_only_and_preserve_active_filter() {
         use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceKind, WorkspaceStatus, LOCAL_HOST_ID};
         let directory = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(&directory.path().join("runtime")).await.unwrap();
+        let store = RuntimeStore::open_for_test(&directory.path().join("runtime")).await.unwrap();
         let root = directory.path().join("repository");
         std::fs::create_dir(&root).unwrap();
         let root = dunce::canonicalize(&root).unwrap();
@@ -4392,7 +4392,7 @@ mod tests {
             writer.write_image_data(&vec![128; 400 * 200 * 3]).unwrap();
         }
         let size = std::fs::metadata(&path).unwrap().len();
-        let store = RuntimeStore::open(&directory.path().join("runtime")).await.unwrap();
+        let store = RuntimeStore::open_for_test(&directory.path().join("runtime")).await.unwrap();
         let now = chrono::Utc::now();
         store.upsert_project(Project {
             id: "p".into(), name: "Project".into(),

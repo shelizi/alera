@@ -85,7 +85,7 @@ async fn git_favorites_lightweight_registry_preserves_alias_ambiguity_and_fresh_
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&other).unwrap();
     let runtime = temp.path().join("runtime");
-    let store = RuntimeStore::open(&runtime).await.unwrap();
+    let store = RuntimeStore::open_for_test(&runtime).await.unwrap();
     let writer = RuntimeStore::open(&runtime).await.unwrap();
     store.upsert_project(project("main-project", &root)).await.unwrap();
     store.upsert_project(project("other-project", &other)).await.unwrap();
@@ -154,7 +154,7 @@ async fn classic_and_native_share_project_identity_across_worktrees_and_restart(
     fs::create_dir_all(&linked).unwrap();
     fs::create_dir_all(&rogue).unwrap();
     let store_path = temp.path().join("runtime");
-    let classic = RuntimeStore::open(&store_path).await.unwrap();
+    let classic = RuntimeStore::open_for_test(&store_path).await.unwrap();
     let native = RuntimeStore::open(&store_path).await.unwrap();
     classic
         .upsert_project(project("project-one", &root))
@@ -247,7 +247,7 @@ async fn native_import_is_insert_only_and_cleared_scope_has_tombstone() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("repo");
     fs::create_dir_all(&root).unwrap();
-    let store = RuntimeStore::open(&temp.path().join("store"))
+    let store = RuntimeStore::open_for_test(&temp.path().join("store"))
         .await
         .unwrap();
     store.upsert_project(project("p", &root)).await.unwrap();
@@ -296,7 +296,7 @@ async fn folder_project_can_pin_nested_git_root_but_not_folder_root() {
     let temp = tempfile::tempdir().unwrap();
     let folder = temp.path().join("collection");
     fs::create_dir_all(&folder).unwrap();
-    let store = RuntimeStore::open(&temp.path().join("store"))
+    let store = RuntimeStore::open_for_test(&temp.path().join("store"))
         .await
         .unwrap();
     let mut record = project("folder-project", &folder);
@@ -336,7 +336,7 @@ async fn project_identity_validation_prevents_cross_project_or_nested_scope_leak
     let b = temp.path().join("b");
     fs::create_dir_all(&a).unwrap();
     fs::create_dir_all(&b).unwrap();
-    let store = RuntimeStore::open(&temp.path().join("store"))
+    let store = RuntimeStore::open_for_test(&temp.path().join("store"))
         .await
         .unwrap();
     store
@@ -403,7 +403,7 @@ async fn scoped_favorites_resolve_actual_repo_and_bind_cas_to_exact_classic_scop
     let _main=git2::Repository::init(&root).unwrap();
     let _sub=git2::Repository::init(&nested).unwrap();
     let _rogue=git2::Repository::init(&rogue).unwrap();
-    let store=RuntimeStore::open(&temp.path().join("store")).await.unwrap();
+    let store=RuntimeStore::open_for_test(&temp.path().join("store")).await.unwrap();
     store.upsert_project(project("p",&root)).await.unwrap();
     let main_key=json!(["p",null]).to_string();
     let nested_key=json!(["p","nested/repo"]).to_string();

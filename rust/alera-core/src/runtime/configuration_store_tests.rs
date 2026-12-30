@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 async fn fixture() -> (tempfile::TempDir, RuntimeStore) {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     store
         .set_alera_account(&LocalAleraAccount {
             account_id: "a".into(),

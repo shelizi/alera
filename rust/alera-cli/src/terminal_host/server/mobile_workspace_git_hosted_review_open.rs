@@ -257,7 +257,7 @@ mod tests {
     async fn native_review_open_retains_reuses_and_releases_local_git_range() {
         let dir = tempfile::tempdir().unwrap();
         let (root, base, head) = remote_fixture(dir.path());
-        let store = RuntimeStore::open(&dir.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
         let now = chrono::Utc::now();

@@ -24,7 +24,7 @@ async fn direct_store_cascade_removals_release_hosted_review_refs() {
                 )
                 .unwrap();
         }
-        let store = RuntimeStore::open(&directory.path().join("runtime"))
+        let store = RuntimeStore::open_for_test(&directory.path().join("runtime"))
             .await
             .unwrap();
         insert_records(&store, &repo_path, &repo_path, retention_id).await;
@@ -68,7 +68,7 @@ async fn release_falls_back_to_the_project_repo_after_worktree_removal() {
             )
             .unwrap();
     }
-    let store = RuntimeStore::open(&directory.path().join("runtime"))
+    let store = RuntimeStore::open_for_test(&directory.path().join("runtime"))
         .await
         .unwrap();
     insert_records(
@@ -129,7 +129,7 @@ async fn reconcile_sweeps_journaled_operations_in_nested_repositories() {
         &retention_id,
         u32::MAX,
     );
-    let store = RuntimeStore::open(&directory.path().join("runtime"))
+    let store = RuntimeStore::open_for_test(&directory.path().join("runtime"))
         .await
         .unwrap();
     insert_workspace_records(&store, &folder_path, &folder_path).await;
@@ -170,7 +170,7 @@ async fn reconcile_preserves_an_operation_owned_by_a_live_process() {
         &retention_id,
     )
     .unwrap();
-    let store = RuntimeStore::open(&directory.path().join("runtime"))
+    let store = RuntimeStore::open_for_test(&directory.path().join("runtime"))
         .await
         .unwrap();
     insert_workspace_records(&store, &repo_path, &repo_path).await;

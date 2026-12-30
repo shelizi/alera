@@ -6,7 +6,7 @@ use super::{
 
 async fn store() -> (tempfile::TempDir, RuntimeStore) {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     seed_profile(&store).await;
     (dir, store)
 }
@@ -186,7 +186,7 @@ async fn a_task_can_be_bound_to_a_stage() {
 #[tokio::test]
 async fn policy_columns_are_backfilled_on_a_preexisting_database() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     seed_profile(&store).await;
     let run = store
         .create_orchestration_coordinator_run("audit", Some("coord"), 2000)

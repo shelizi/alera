@@ -134,6 +134,9 @@ mod settings_store;
 mod settings_store_tests;
 mod store;
 mod store_error;
+mod store_for_tests;
+#[cfg(test)]
+mod store_for_tests_tests;
 #[cfg(test)]
 mod store_lock_contention_tests;
 mod test_command_records;

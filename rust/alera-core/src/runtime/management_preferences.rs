@@ -131,7 +131,7 @@ mod tests {
     #[tokio::test]
     async fn management_preferences_are_local_persistent_and_revision_guarded() {
         let dir = tempfile::tempdir().unwrap();
-        let first = RuntimeStore::open(dir.path()).await.unwrap();
+        let first = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let second = RuntimeStore::open(dir.path()).await.unwrap();
         let initial = first.management_preferences().await.unwrap();
         assert_eq!(initial.revision, 0);

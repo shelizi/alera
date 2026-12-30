@@ -269,7 +269,7 @@ mod tests {
     #[tokio::test]
     async fn empty_tab_queries_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = WorkspaceTabStoreHandler::new(&store);
 
         assert!(handler.list("workspace").await.unwrap().is_empty());
@@ -279,7 +279,7 @@ mod tests {
     #[tokio::test]
     async fn native_pin_projection_is_secret_free_and_cas_preserves_agent_payload() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         store
             .upsert_workspace_tab(WorkspaceTabRecord {
@@ -328,7 +328,7 @@ mod tests {
     #[tokio::test]
     async fn native_title_cas_is_atomic_and_preserves_private_payload() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         store.upsert_workspace_tab(WorkspaceTabRecord {
             id: "tab".into(), workspace_id: "workspace".into(), kind: "terminal".into(),
@@ -377,7 +377,7 @@ mod tests {
     #[tokio::test]
     async fn tab_rename_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         store
             .upsert_workspace_tab(WorkspaceTabRecord {
@@ -402,7 +402,7 @@ mod tests {
     #[tokio::test]
     async fn tab_upsert_can_be_tested_without_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
         let handler = WorkspaceTabStoreHandler::new(&store);
 

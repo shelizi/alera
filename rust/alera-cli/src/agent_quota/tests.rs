@@ -724,7 +724,7 @@ fn maps_codex_reset_credits_and_scopes_offer_revision_to_account() {
 #[tokio::test]
 async fn codex_reset_attempt_reuses_pending_idempotency_key() {
     let runtime = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(runtime.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(runtime.path()).await.unwrap();
     let first = prepare_codex_reset_attempt(&store, "account-a", "offer-a")
         .await
         .unwrap();

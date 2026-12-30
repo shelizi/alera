@@ -94,7 +94,7 @@ mod tests {
     #[tokio::test]
     async fn target_crud_and_install_dir_compatibility_do_not_need_server_actor() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let handler = SshTargetRequestHandler::new(&store);
         let initial = target("target");
 

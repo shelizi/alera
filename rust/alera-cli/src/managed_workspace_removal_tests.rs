@@ -468,7 +468,9 @@ impl RemovalFixture {
 }
 
 async fn seed_project(root: &Path, repo: &Path) -> RuntimeStore {
-    let store = RuntimeStore::open(&root.join("runtime")).await.unwrap();
+    let store = RuntimeStore::open_for_test(&root.join("runtime"))
+        .await
+        .unwrap();
     let workspace_root = root.join("workspaces");
     std::fs::create_dir_all(&workspace_root).unwrap();
     store

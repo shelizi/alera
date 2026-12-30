@@ -305,7 +305,7 @@ mod tests {
     #[tokio::test]
     async fn originating_peer_actions_write_metadata_only_audit_with_90_day_retention() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         store
             .confirm_peer_target("account", "remote-1", "Build Box", "key-1")
             .await

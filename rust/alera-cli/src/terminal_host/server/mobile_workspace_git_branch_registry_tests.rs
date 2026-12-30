@@ -4,7 +4,7 @@ use alera_core::runtime::{WorkspaceKind, LOCAL_HOST_ID};
 #[tokio::test]
 async fn mobile_branch_registry_projection_preserves_full_catalog_and_protection() {
     let directory = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(&directory.path().join("runtime")).await.unwrap();
+    let store = RuntimeStore::open_for_test(&directory.path().join("runtime")).await.unwrap();
     let root = directory.path().join("repository");
     std::fs::create_dir(&root).unwrap();
     let root = dunce::canonicalize(&root).unwrap();

@@ -286,7 +286,9 @@ async fn deferred_setup_runs_copies_when_only_worktreeinclude_exists() {
 }
 
 async fn seed_project(root: &Path, repo: &Path) -> RuntimeStore {
-    let store = RuntimeStore::open(&root.join("runtime")).await.unwrap();
+    let store = RuntimeStore::open_for_test(&root.join("runtime"))
+        .await
+        .unwrap();
     let now = Utc::now();
     store
         .upsert_project(Project {

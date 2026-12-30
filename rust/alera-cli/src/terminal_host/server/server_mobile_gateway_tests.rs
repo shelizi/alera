@@ -98,7 +98,7 @@ async fn rebinds_on(host: &str, next_host: &str) {
     let history = TerminalHostHistoryRepository::open(dir.path())
         .await
         .unwrap();
-    let runtime_store = RuntimeStore::open(dir.path()).await.unwrap();
+    let runtime_store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let (inbox, _rx) = mpsc::unbounded_channel();
     let current = MobileAccessSettings {
         enabled: true,

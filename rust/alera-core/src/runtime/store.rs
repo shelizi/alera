@@ -161,6 +161,14 @@ impl RuntimeStore {
     }
 
     pub async fn open(runtime_dir: &Path) -> Result<Self> {
+        let store = Self::connect(runtime_dir).await?;
+        store.migrate().await?;
+        harden_sqlite_files(&runtime_dir.join(RUNTIME_DATABASE_FILE_NAME))?;
+        Ok(store)
+    }
+
+    /// Leaves the schema as it is. Everything but `open_for_test` needs `open`.
+    pub(super) async fn connect(runtime_dir: &Path) -> Result<Self> {
         prepare_private_runtime_directory(runtime_dir)?;
         let path = runtime_dir.join(RUNTIME_DATABASE_FILE_NAME);
         open_private_runtime_file(&path)?;
@@ -178,13 +186,10 @@ impl RuntimeStore {
             .max_connections(RUNTIME_STORE_MAX_CONNECTIONS)
             .connect_with(options)
             .await?;
-        let store = RuntimeStore {
+        Ok(RuntimeStore {
             pool,
             git_favorites_read_cache: Default::default(),
-        };
-        store.migrate().await?;
-        harden_sqlite_files(&path)?;
-        Ok(store)
+        })
     }
 
     /// For a transaction that reads before it writes. A plain `BEGIN` takes the
@@ -3280,7 +3285,7 @@ mod tests {
 
     async fn store() -> (tempfile::TempDir, RuntimeStore) {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         (dir, store)
     }
 

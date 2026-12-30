@@ -82,7 +82,7 @@ fn a_model_an_agent_does_not_have_is_named_with_what_it_has() {
 #[tokio::test]
 async fn an_agent_that_does_not_list_its_models_shows_what_chats_offered() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let options = serde_json::from_value::<Vec<_>>(json!([{"id":"model","name":"Model",
         "category":"model","currentValue":"new","options":[{"value":"new","name":"New"},
         {"value":"opus","name":"Opus of today"}]}]))

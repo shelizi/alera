@@ -5,7 +5,7 @@ use super::*;
 #[tokio::test]
 async fn local_account_roundtrips_without_credentials() {
     let dir = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let account = LocalAleraAccount {
         account_id: "account-1".to_string(),
         email: "person@example.com".to_string(),

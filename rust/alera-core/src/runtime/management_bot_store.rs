@@ -439,7 +439,7 @@ mod tests {
     #[tokio::test]
     async fn stale_edits_are_refused_and_deleting_a_bot_removes_its_schedules() {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let saved = store
             .edit_management_bots(Some(0), |all| {
                 all.bots = vec![bot(1, "Scout", &[11]), bot(2, "Second", &[])];

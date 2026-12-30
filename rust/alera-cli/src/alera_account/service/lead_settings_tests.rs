@@ -125,7 +125,7 @@ fn agent(provider: &str, model: Option<&str>) -> LeadAgent {
 impl Computer {
     async fn new(cloud: &Cloud, purpose: Option<&str>, installed: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let (path, base) = (dir.path().to_path_buf(), cloud.base.clone());
         let service = AleraAccountService::with_base_url(path, store.clone(), base.clone()).await;
         let mut service = service.unwrap();
