@@ -22,6 +22,7 @@ import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_chat_cards.dart';
 import 'src/management_chat_settings.dart';
 import 'src/management_chat_settings_controller.dart';
 import 'src/management_chat_sidebar.dart';
@@ -2507,315 +2508,38 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   // These are display-only projections of live/saved receipts. A malformed
   // item must never replace the entire panel with Flutter's ErrorWidget.
-  // Keep a placeholder (rather than silently hiding a potentially pending
-  // operation); incomplete identities never receive mutation controls.
-  List<ManagementJson> _reviewRows(Object? value) {
-    if (value == null) return const [];
-    if (value is! List) return const [<String, Object?>{}];
-    return [
-      for (final row in value)
-        if (row is Map && row.keys.every((key) => key is String))
-          managementJson(row)
-        else
-          const <String, Object?>{},
-    ];
-  }
+  List<ManagementJson> _reviewRows(Object? value) =>
+      managementReviewRows(value);
 
-  Widget _invalidReviewCard() => const Card(
-    child: Padding(
-      padding: EdgeInsets.all(10),
-      child: ManagementText(
-        'Unsupported action. Update the client before approving.',
-      ),
-    ),
-  );
-
-  Widget _reviewCard(ManagementJson receipt, ManagementScope scope) {
-    try {
-      return _buildReviewCard(receipt, scope);
-    } on FormatException {
-      return _invalidReviewCard();
-    } on TypeError {
-      return _invalidReviewCard();
-    }
-  }
-
-  Widget _buildReviewCard(ManagementJson receipt, ManagementScope scope) {
-    if (receipt['action'] is! Map ||
-        receipt['actionId'] is! String ||
-        receipt['turnId'] is! String) {
-      return _invalidReviewCard();
-    }
-    final action = managementJson(receipt['action']);
-    final status = receipt['status']?.toString() ?? '';
-    final pending = status == 'pendingApproval';
-    final actionId = receipt['actionId'] as String;
-    final turnId = receipt['turnId'] as String;
-    final kind = action['kind'];
-    // OpenTerminal and Settings use top-level workspace and changes,
-    // respectively. Session and input actions have a target.
-    final targetDetails = action['target'] is Map
-        ? managementJson(action['target'])
-        : const <String, Object?>{};
-    final target =
-        kind == 'resumeSession' ||
-            kind == 'agentMessage' ||
-            kind == 'startWorker' ||
-            kind == 'terminalInput'
-        ? targetDetails
-        : action;
-    final workspace = target['workspace'] is Map
-        ? managementJson(target['workspace'])
-        : const <String, Object?>{};
-    final changes = action['changes'];
-    final completeTarget =
-        workspace['name'] is String && workspace['path'] is String;
-    final completeSettings =
-        changes is List &&
-        changes.isNotEmpty &&
-        changes.every((change) => change is Map && change['path'] is String);
-    final completeMessage =
-        kind != 'agentMessage' ||
-        (action['text'] is String &&
-            (action['text'] as String).isNotEmpty &&
-            utf8.encode(action['text'] as String).length <= 4096 &&
-            targetDetails['sessionId'] is String &&
-            targetDetails['tabId'] is String &&
-            targetDetails['sessionInstanceId'] is int &&
-            targetDetails['conversationId'] is String &&
-            targetDetails['stateStartedAt'] is String &&
-            targetDetails['provider'] is String);
-    final completeWorker =
-        kind != 'startWorker' ||
-        (action['text'] is String &&
-            (action['text'] as String).trim().isNotEmpty &&
-            targetDetails['provider'] is String &&
-            targetDetails['profileName'] is String);
-    final mode = action['mode'];
-    final terminalText = action['text'];
-    final completeTerminal =
-        kind != 'terminalInput' ||
-        (terminalText is String &&
-            utf8.encode(terminalText).length <= 4096 &&
-            !terminalText.runes.any(
-              (rune) => rune < 32 || (rune >= 127 && rune <= 159),
-            ) &&
-            const ['type', 'submit', 'interrupt'].contains(mode) &&
-            (mode != 'type' || terminalText.isNotEmpty) &&
-            (mode != 'interrupt' || terminalText.isEmpty) &&
-            targetDetails['sessionId'] is String &&
-            targetDetails['tabId'] is String &&
-            targetDetails['sessionInstanceId'] is int);
-    final known =
-        [
-          'settings',
-          'openTerminal',
-          'resumeSession',
-          'agentMessage',
-          'startWorker',
-          'terminalInput',
-        ].contains(kind) &&
-        completeMessage &&
-        completeWorker &&
-        completeTerminal &&
-        (kind == 'settings' ? completeSettings : completeTarget);
-    final children = <Widget>[
-      ManagementText(
-        _actionTitle(kind),
-        style: const TextStyle(fontWeight: FontWeight.w600),
-      ),
-    ];
-    if (kind == 'settings' && known) {
-      for (final change in managementItems(changes)) {
-        children.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  change['path'].toString(),
-                  style: const TextStyle(fontWeight: FontWeight.w500),
-                ),
-                SelectableText(
-                  '${change['expectedValue']}  →  ${change['value']}',
-                ),
-              ],
-            ),
-          ),
-        );
-      }
-    } else if (known) {
-      children.add(
-        SelectableText('${workspace['name']} · ${workspace['path']}'),
-      );
-      if (kind == 'resumeSession') {
-        children.add(
-          SelectableText(
-            '${target['provider']} / ${target['accountLabel'] ?? target['accountId']}\n${target['profileName']}\n${target['providerSessionId']}\n${managementText(context, 'Account ID: {id}', {'id': target['accountId']})}',
-          ),
-        );
-      }
-    }
-    if (known && kind == 'agentMessage') {
-      children.addAll([
-        SelectableText(
-          '${targetDetails['provider']} · ${targetDetails['tabId']}\n${managementText(context, 'Session: {id}', {'id': targetDetails['sessionId']})}\n${managementText(context, 'PTY instance: {id}', {'id': targetDetails['sessionInstanceId']})}\n${managementText(context, 'Conversation: {id}', {'id': targetDetails['conversationId']})}\n${managementText(context, 'Status since: {time}', {'time': targetDetails['stateStartedAt']})}',
-        ),
-        const ManagementText('Exact instruction (submit once):'),
-        SelectableText(action['text'] as String),
-        const ManagementText(
-          'A delivered receipt does not confirm Agent task completion.',
-        ),
-      ]);
-    }
-    if (known && kind == 'startWorker') {
-      children.addAll([
-        SelectableText(
-          '${targetDetails['profileName']} · ${targetDetails['provider']}',
-        ),
-        if (targetDetails['model'] case final String model)
-          SelectableText(
-            managementText(context, 'Model: {name}', {'name': model}),
-          ),
-        if (targetDetails['effort'] case final String effort)
-          SelectableText(
-            managementText(context, 'Thinking level: {name}', {'name': effort}),
-          ),
-        const ManagementText('Task (sent once):'),
-        SelectableText(action['text'] as String),
-        const ManagementText(
-          'A delivered receipt does not confirm Agent task completion.',
-        ),
-      ]);
-    }
-    if (known && kind == 'terminalInput') {
-      children.addAll([
-        SelectableText(
-          "${targetDetails['provider'] ?? 'Terminal'} · ${targetDetails['tabId']}\n${managementText(context, 'Session: {id}', {'id': targetDetails['sessionId']})}\n${managementText(context, 'PTY instance: {id}', {'id': targetDetails['sessionInstanceId']})}",
-        ),
-        ManagementText(switch (mode) {
-          'type' => 'Type text without Enter',
-          'submit' => 'Submit with Enter',
-          _ => 'Interrupt Terminal',
-        }, style: const TextStyle(fontWeight: FontWeight.w600)),
-        if ((terminalText as String).isNotEmpty) SelectableText(terminalText),
-        const ManagementText(
-          'A delivered receipt does not confirm Agent task completion.',
-        ),
-      ]);
-    }
-    if (!known)
-      children.add(
-        const ManagementText(
-          'Unsupported action. Update the client before approving.',
+  Widget _reviewCard(ManagementJson receipt, ManagementScope scope) =>
+      buildManagementReviewCard(
+        context,
+        receipt: receipt,
+        scope: scope,
+        canDecide: !_busy && _fresh && _canReview,
+        onDecide: (scope, turnId, actionId, approve) => unawaited(
+          _run(() async {
+            await widget.client.decide(scope, turnId, actionId, approve);
+          }),
         ),
       );
-    children.add(
-      Text(
-        pending
-            ? managementText(
-                context,
-                'Pending approval · expires in {seconds}s',
-                {'seconds': receipt['expiresInSeconds']},
-              )
-            : managementText(context, status),
-      ),
-    );
-    final result = receipt['result'];
-    if (result is Map && result['message'] is String) {
-      children.add(Text(result['message'] as String));
-    }
-    if (result is Map && result['note'] is String) {
-      children.add(Text(result['note'] as String));
-    }
-    if (pending)
-      children.add(
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            TextButton(
-              onPressed: _busy || !_fresh || !_canReview
-                  ? null
-                  : () => unawaited(
-                      _run(() async {
-                        await widget.client.decide(
-                          scope,
-                          turnId,
-                          actionId,
-                          false,
-                        );
-                      }),
-                    ),
-              child: const ManagementText('Decline'),
-            ),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _busy || !_fresh || !_canReview || !known
-                  ? null
-                  : () => unawaited(
-                      _run(() async {
-                        await widget.client.decide(
-                          scope,
-                          turnId,
-                          actionId,
-                          true,
-                        );
-                      }),
-                    ),
-              child: const ManagementText('Approve'),
-            ),
-          ],
-        ),
-      );
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        ),
-      ),
-    );
-  }
 
   Widget _permissionCard(
     ManagementJson permission,
     ManagementScope scope,
     String turn,
-  ) {
-    try {
-      return _buildPermissionCard(permission, scope, turn);
-    } on FormatException {
-      return _invalidReviewCard();
-    } on TypeError {
-      return _invalidReviewCard();
-    } on JsonUnsupportedObjectError {
-      return _invalidReviewCard();
-    }
-  }
-
-  Widget _buildPermissionCard(
-    ManagementJson permission,
-    ManagementScope scope,
-    String turn,
-  ) {
-    final key = permission['key'];
-    if (permission['params'] is! Map || key is! String || key.isEmpty) {
-      return _invalidReviewCard();
-    }
-    return ManagementPermissionCard(
-      key: ValueKey('permission-$key'),
-      permission: permission,
-      enabled: !_busy && _fresh && _canReview,
-      touch: _touch,
-      onAnswer: (option) => unawaited(
-        _run(() async {
-          await widget.client.permission(scope, turn, key, option);
-        }),
-      ),
-    );
-  }
+  ) => buildManagementPermissionCard(
+    permission: permission,
+    scope: scope,
+    turn: turn,
+    enabled: !_busy && _fresh && _canReview,
+    touch: _touch,
+    onAnswer: (scope, turn, key, option) => unawaited(
+      _run(() async {
+        await widget.client.permission(scope, turn, key, option);
+      }),
+    ),
+  );
 
   ButtonStyle get _compactIconStyle => IconButton.styleFrom(
     minimumSize: const Size(28, 28),
@@ -3387,15 +3111,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
-  String _actionTitle(Object? kind) => switch (kind) {
-    'settings' => 'Review settings changes',
-    'openTerminal' => 'Open Terminal',
-    'resumeSession' => 'Resume Agent session',
-    'agentMessage' => 'Review Agent instruction',
-    'startWorker' => 'Start an Agent for a task',
-    'terminalInput' => 'Review Terminal input',
-    _ => 'Management action',
-  };
+  String _actionTitle(Object? kind) => managementActionTitle(kind);
 
   String _receiptText(ManagementJson receipt) => [
     receipt['updatedAt'],
@@ -3924,7 +3640,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             for (final receipt in savedReceipts)
               if (receipt['actionId'] is! String ||
                   receipt['status'] is! String)
-                _invalidReviewCard()
+                managementInvalidReviewCard()
               else
                 ListTile(
                   dense: true,
