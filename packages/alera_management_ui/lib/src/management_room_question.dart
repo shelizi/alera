@@ -311,7 +311,15 @@ class _ManagementRoomQuestionCardState
         ),
         ManagementText('Model: {value}', values: {'value': model}),
         ManagementText('Thinking Level: {value}', values: {'value': effort}),
-        ManagementText('Avatar: {value}', values: {'value': bot.avatar}),
+        ManagementText(
+          'Avatar: {value}',
+          values: {
+            'value': managementText(
+              context,
+              managementBotAvatarName(bot.avatar),
+            ),
+          },
+        ),
         if (answers?.contains(0) == true)
           const ManagementText('Bot Created.')
         else if (answers?.contains(1) == true)

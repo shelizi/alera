@@ -23,6 +23,18 @@ static PEER_STOP: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid pattern")
 });
 
+static BOT_CREATION_QUESTION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^Create Bot "(.*)"\?$"#).expect("valid pattern")
+});
+
+static BOT_CREATED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^Bot "(.*)" was created\.$"#).expect("valid pattern")
+});
+
+static BOT_CREATION_CANCELLED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^Bot creation for "(.*)" was cancelled\.$"#).expect("valid pattern")
+});
+
 pub(super) fn asks_to_close(text: &str) -> bool {
     CLOSING.is_match(text) || PEER_STOP.is_match(text)
 }
@@ -60,6 +72,20 @@ pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
     }
     if is_no_answer(text) {
         return management_tr(locale, NO_ANSWER);
+    }
+    if let Some(created) = BOT_CREATED.captures(text) {
+        return management_template(
+            locale,
+            "Bot \"{name}\" was created.",
+            &[("name", created.get(1).map_or("", |name| name.as_str()))],
+        );
+    }
+    if let Some(cancelled) = BOT_CREATION_CANCELLED.captures(text) {
+        return management_template(
+            locale,
+            "Bot creation for \"{name}\" was cancelled.",
+            &[("name", cancelled.get(1).map_or("", |name| name.as_str()))],
+        );
     }
     if let Some(changed) = model_change_notice(locale, text) {
         return changed;
@@ -102,6 +128,13 @@ fn model_change_notice(locale: UiLocale, text: &str) -> Option<String> {
 
 /// Anything else stays as it is.
 pub(super) fn close_question(locale: UiLocale, text: &str) -> String {
+    if let Some(creation) = BOT_CREATION_QUESTION.captures(text) {
+        return management_template(
+            locale,
+            "Create Bot \"{name}\"?",
+            &[("name", creation.get(1).map_or("", |name| name.as_str()))],
+        );
+    }
     if let Some(peer) = PEER_STOP.captures(text) {
         let single = peer.get(3).is_some_and(|count| count.as_str() == "1");
         let count = peer.get(4).map_or("1", |count| count.as_str());
@@ -178,6 +211,18 @@ mod tests {
         assert_eq!(said("The turn ended."), "The turn ended.");
         assert_eq!(told("Close Codex?"), "要關閉 Codex 嗎？");
         assert_eq!(told("Close the door? Or not."), "Close the door? Or not.");
+        assert_eq!(
+            told("Create Bot \"Helper\"?"),
+            "要建立 Bot「Helper」嗎？"
+        );
+        assert_eq!(
+            said("Bot \"Helper\" was created."),
+            "已建立 Bot「Helper」。"
+        );
+        assert_eq!(
+            said("Bot creation for \"Helper\" was cancelled."),
+            "已取消建立 Bot「Helper」。"
+        );
         assert!(!asks_to_close("Which database?"));
         assert_eq!(
             said("Model change for Helper task: model claude-opus, effort high (confirmed)."),

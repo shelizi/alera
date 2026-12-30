@@ -11,6 +11,23 @@ String managementBotProviderName(String? id) => switch (id) {
   _ => id ?? '',
 };
 
+/// The readable label for an avatar that is stored by its stable ID.
+String managementBotAvatarName(String id) => switch (id) {
+  'bot' => 'Bot',
+  'rocket' => 'Rocket',
+  'review' => 'Review',
+  'bug' => 'Bug',
+  'test' => 'Test',
+  'docs' => 'Docs',
+  'search' => 'Search',
+  'shield' => 'Shield',
+  'chart' => 'Chart',
+  'idea' => 'Idea',
+  'owl' => 'Owl',
+  'pet' => 'Pet',
+  _ => id,
+};
+
 /// How well an Agent is known to do as the lead of the group chat.
 String managementLeadAgentNote(String id) =>
     id == 'claude' || id == 'codex' ? 'Recommended' : 'Not Fully Tested';
