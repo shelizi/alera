@@ -455,7 +455,7 @@ _version: 2
   ja: "{name} 未追跡"
 "Commit {hash}":
   en: "Commit {hash}"
-  zh-TW: "提交 {hash}"
+  zh-TW: "Commit {hash}"
   zh-CN: "提交 {hash}"
   ja: "コミット {hash}"
 "Close a diff tab before opening another one":

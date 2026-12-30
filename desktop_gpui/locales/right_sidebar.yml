@@ -8,7 +8,7 @@ _version: 2
   ja: "ソース管理"
 "Commit":
   en: "Commit"
-  zh-TW: "提交"
+  zh-TW: "Commit"
   zh-CN: "提交"
   ja: "コミット"
 "Git History":
@@ -38,17 +38,17 @@ _version: 2
   ja: "フェッチ"
 "Pull (fast-forward)":
   en: "Pull (fast-forward)"
-  zh-TW: "拉取（僅快轉）"
+  zh-TW: "Pull（僅快轉）"
   zh-CN: "拉取（仅快进）"
   ja: "プル（早送りのみ）"
 "Confirm Pull":
   en: "Confirm Pull"
-  zh-TW: "確認拉取"
+  zh-TW: "確認 Pull"
   zh-CN: "确认拉取"
   ja: "プルを確定"
 "Push":
   en: "Push"
-  zh-TW: "推送"
+  zh-TW: "Push"
   zh-CN: "推送"
   ja: "プッシュ"
 "Publish Branch":
@@ -63,7 +63,7 @@ _version: 2
   ja: "ブランチ公開を確認"
 "Confirm Push":
   en: "Confirm Push"
-  zh-TW: "確認推送"
+  zh-TW: "確認 Push"
   zh-CN: "确认推送"
   ja: "プッシュを確定"
 "Confirm Publish Branch: create current branch on origin (or the only remote), set upstream, never force-update an existing remote branch":
@@ -128,7 +128,7 @@ _version: 2
   ja: "Git 差分プレビュー"
 "More commit options":
   en: "More commit options"
-  zh-TW: "更多提交選項"
+  zh-TW: "更多 Commit 選項"
   zh-CN: "更多提交选项"
   ja: "その他のコミット操作"
 "Generate commit message with AI":
@@ -153,12 +153,12 @@ _version: 2
   ja: "現在の Git 操作を先に完了してください"
 "Resolve merge conflicts before generating a commit message":
   en: "Resolve merge conflicts before generating a commit message"
-  zh-TW: "請先解決合併衝突，再產生提交訊息"
+  zh-TW: "請先解決合併衝突，再產生 Commit 訊息"
   zh-CN: "请先解决合并冲突，再生成提交消息"
   ja: "コミットメッセージを生成する前にマージ競合を解消してください"
 "Stage changes before generating a commit message":
   en: "Stage changes before generating a commit message"
-  zh-TW: "請先暫存變更，再產生提交訊息"
+  zh-TW: "請先暫存變更，再產生 Commit 訊息"
   zh-CN: "请先暂存更改，再生成提交消息"
   ja: "コミットメッセージを生成する前に変更をステージしてください"
 "Draft message from staged files (offline)":
@@ -178,7 +178,7 @@ _version: 2
   ja: "直前のコミット修正を準備（確認が必要）"
 "Confirm amend of last commit":
   en: "Confirm amend of last commit"
-  zh-TW: "確認修訂上一筆提交"
+  zh-TW: "確認修訂上一筆 Commit"
   zh-CN: "确认修订上一次提交"
   ja: "直前のコミット修正を確定"
 "Checking amend preview…":
@@ -198,12 +198,12 @@ _version: 2
   ja: "その他の Git 操作"
 "Commits":
   en: "Commits"
-  zh-TW: "提交紀錄"
+  zh-TW: "Commit 紀錄"
   zh-CN: "提交记录"
   ja: "コミット履歴"
 "Refresh commits":
   en: "Refresh commits"
-  zh-TW: "重新整理提交紀錄"
+  zh-TW: "重新整理 Commit 紀錄"
   zh-CN: "刷新提交记录"
   ja: "コミット履歴を更新"
 "Branch & remote actions":

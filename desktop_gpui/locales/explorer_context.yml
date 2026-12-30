@@ -543,7 +543,7 @@ _version: 2
   ja: "GitHub 上でこの Pull Request をレビュー準備完了にします。"
 "Create Merge Commit":
   en: "Create Merge Commit"
-  zh-TW: "建立 Merge Commit"
+  zh-TW: "建立合併 Commit"
   zh-CN: "创建 Merge Commit"
   ja: "マージコミットを作成"
 "Squash and Merge":

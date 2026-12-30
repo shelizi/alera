@@ -24,7 +24,7 @@ SURFACE_LABELS = {
 }
 
 _DART_ARRAY_KEY = re.compile(
-    r"(?m)^[ \t]*'(?P<key>(?:\\.|[^'\\])*)'[ \t]*:[ \t]*(?:<String>[ \t]*)?\["
+    r"(?m)^[ \t]*'(?P<key>(?:\\.|[^'\\])*)'[ \t]*:\s*(?:<String>\s*)?\["
 )
 _DART_ESCAPE = re.compile(r"\\(u\{[0-9A-Fa-f]+\}|u[0-9A-Fa-f]{4}|.)", re.DOTALL)
 _DART_ENTRY = re.compile(r"'((?:\\.|[^'\\])*)'\s*:\s*'((?:\\.|[^'\\])*)'", re.DOTALL)

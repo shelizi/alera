@@ -398,7 +398,7 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'Background maintenance for local workspaces.': '本機工作區的背景維護。',
   'Automatically Fetch Git Remotes': '自動 Fetch Git 遠端',
   'Periodically fetch remote branch information for Git projects. Does not pull, merge, or modify local files.':
-      '定期 Fetch Git 專案的遠端分支資訊，不會 Pull、Merge 或修改本機檔案。',
+      '定期 Fetch Git 專案的遠端分支資訊，不會 Pull、合併或修改本機檔案。',
   'Auto Git Fetch Interval': '自動 Git Fetch 間隔',
   'Minutes between automatic Git fetches. Default: 5 minutes. Changes apply without restarting Alera.':
       '自動 Git Fetch 間隔分鐘數，預設 5 分鐘；修改後不需重新啟動 Alera。',

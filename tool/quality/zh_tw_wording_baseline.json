@@ -186,7 +186,7 @@
       "source": "Amend Commit",
       "translations": {
         "classic": "修改 Commit",
-        "gpui": "修改上次提交"
+        "gpui": "修改上次 Commit"
       }
     },
     {
@@ -468,28 +468,6 @@
       }
     },
     {
-      "source": "Checkout Commit",
-      "translations": {
-        "classic": "Checkout 此 Commit",
-        "gpui": "簽出此提交"
-      }
-    },
-    {
-      "source": "Checkout Commit?",
-      "translations": {
-        "classic": "要簽出此 Commit 嗎？",
-        "gpui": "要簽出此提交嗎？"
-      }
-    },
-    {
-      "source": "Checkout Remote Branch",
-      "translations": {
-        "classic": "Checkout 遠端分支",
-        "mobile": "簽出遠端分支",
-        "gpui": "簽出遠端分支"
-      }
-    },
-    {
       "source": "Cherry pick was aborted because of conflicts.",
       "translations": {
         "classic": "Cherry-pick 因衝突而中止。",
@@ -624,49 +602,10 @@
       }
     },
     {
-      "source": "Commit",
-      "translations": {
-        "classic": "Commit",
-        "mobile": "提交",
-        "web": "Commit",
-        "gpui": "提交"
-      }
-    },
-    {
-      "source": "Commit & Push",
-      "translations": {
-        "classic": "Commit 並 Push",
-        "web": "Commit 並 Push",
-        "gpui": "提交並推送"
-      }
-    },
-    {
-      "source": "Commit & Sync",
-      "translations": {
-        "classic": "Commit 並同步",
-        "web": "Commit 並同步",
-        "gpui": "提交並同步"
-      }
-    },
-    {
-      "source": "Commit Actions",
-      "translations": {
-        "classic": "Commit 操作",
-        "gpui": "提交操作"
-      }
-    },
-    {
       "source": "Commit Amend",
       "translations": {
         "classic": "修改上一筆 Commit",
-        "gpui": "修改上次提交"
-      }
-    },
-    {
-      "source": "Commit Changes...",
-      "translations": {
-        "classic": "Commit 變更...",
-        "gpui": "提交變更..."
+        "gpui": "修改上次 Commit"
       }
     },
     {
@@ -674,28 +613,21 @@
       "translations": {
         "classic": "Commit 圖譜",
         "web": "Commit 圖譜",
-        "gpui": "提交圖"
+        "gpui": "Commit 圖"
       }
     },
     {
       "source": "Commit Hash",
       "translations": {
         "classic": "Commit 雜湊值",
-        "gpui": "提交雜湊"
-      }
-    },
-    {
-      "source": "Commit Subject",
-      "translations": {
-        "classic": "Commit 主旨",
-        "gpui": "提交主旨"
+        "gpui": "Commit 雜湊"
       }
     },
     {
       "source": "Commits",
       "translations": {
         "web": "Commits",
-        "gpui": "提交紀錄"
+        "gpui": "Commit 紀錄"
       }
     },
     {
@@ -749,6 +681,13 @@
         "mobile": "已完成",
         "web": "已完成",
         "gpui": "已完成"
+      }
+    },
+    {
+      "source": "Configuration is stored in your Alera account and can be read by the service. Review custom commands and prompts for embedded secrets. Credentials and device permissions stay local.",
+      "translations": {
+        "classic": "設定會儲存在你的 Alera 帳戶中，服務可讀取這些設定。請檢查自訂指令與提示詞是否包含機密資訊；憑證與裝置權限仍只保留在本機。",
+        "mobile": "設定儲存於 Alera 帳號且服務可讀取。請檢查自訂指令與提示詞是否包含機敏資訊。憑證與裝置權限留在本機。"
       }
     },
     {
@@ -817,14 +756,7 @@
       "source": "Copy Commit Hash",
       "translations": {
         "classic": "複製 Commit Hash",
-        "gpui": "複製提交雜湊"
-      }
-    },
-    {
-      "source": "Copy Commit Subject",
-      "translations": {
-        "classic": "複製 Commit 主旨",
-        "gpui": "複製提交主旨"
+        "gpui": "複製 Commit 雜湊"
       }
     },
     {
@@ -846,7 +778,7 @@
       "source": "Creates a new commit that reverts the changes in {commit} \"{subject}\".",
       "translations": {
         "classic": "將建立新的 Commit，還原 {commit}「{subject}」造成的變更。",
-        "gpui": "會建立一個新提交，還原 {commit}「{subject}」的變更。"
+        "gpui": "會建立一個新 Commit，還原 {commit}「{subject}」的變更。"
       }
     },
     {
@@ -948,7 +880,7 @@
       "source": "Detaches HEAD at {commit} \"{subject}\". Commits made in this state do not belong to a branch.",
       "translations": {
         "classic": "會在 {commit}「{subject}」進入 detached HEAD 狀態；此後的 Commit 不屬於任何分支。",
-        "gpui": "會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的提交不屬於任何分支。"
+        "gpui": "會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的 Commit 不屬於任何分支。"
       }
     },
     {
@@ -1009,20 +941,6 @@
       "translations": {
         "classic": "直接在系統匣圖示上顯示等待審查的 Agent 數量。僅限 Linux；macOS 與 Windows 會在 Dock 或工作列顯示。",
         "gpui": "直接在系統匣圖示顯示等待檢閱的 Agent 數量。僅限 Linux；macOS 與 Windows 會顯示在 Dock 或工作列。"
-      }
-    },
-    {
-      "source": "Drop Commit",
-      "translations": {
-        "classic": "移除 Commit",
-        "gpui": "移除提交"
-      }
-    },
-    {
-      "source": "Drop Commit?",
-      "translations": {
-        "classic": "要移除此 Commit 嗎？",
-        "gpui": "要移除此提交嗎？"
       }
     },
     {
@@ -1600,6 +1518,13 @@
       }
     },
     {
+      "source": "Leaving this screen without applying keeps your configuration unchanged. If upload fails after applying, local changes remain pending.",
+      "translations": {
+        "classic": "離開此畫面而不套用時，設定會保持不變。若套用後上傳失敗，本機變更會保留為待上傳狀態。",
+        "mobile": "未套用即離開此畫面，設定保持不變。若套用後上傳失敗，本機異動將保留為待處理。"
+      }
+    },
+    {
       "source": "Let terminal applications replace the system clipboard.",
       "translations": {
         "classic": "允許終端機應用程式取代系統剪貼簿內容。",
@@ -1700,13 +1625,6 @@
         "classic": "最大排程執行次數（選填）",
         "mobile": "最多排程執行次數（選填）",
         "gpui": "最大排程執行次數（選填）"
-      }
-    },
-    {
-      "source": "Merge Commit?",
-      "translations": {
-        "classic": "要合併此 Commit 嗎？",
-        "gpui": "要合併此提交嗎？"
       }
     },
     {
@@ -1901,13 +1819,6 @@
       }
     },
     {
-      "source": "No commits yet",
-      "translations": {
-        "classic": "尚無 Commit",
-        "gpui": "尚無提交"
-      }
-    },
-    {
       "source": "No copy rules",
       "translations": {
         "classic": "尚無複製規則",
@@ -1918,8 +1829,8 @@
     {
       "source": "No favorite branch commits",
       "translations": {
-        "classic": "沒有我的最愛分支提交",
-        "web": "我的最愛分支沒有提交"
+        "classic": "沒有我的最愛分支 Commit",
+        "web": "我的最愛分支沒有 Commit"
       }
     },
     {
@@ -2007,7 +1918,7 @@
       "translations": {
         "classic": "開啟 Commit 圖譜",
         "web": "開啟 Commit 圖譜",
-        "gpui": "開啟提交圖"
+        "gpui": "開啟 Commit 圖"
       }
     },
     {
@@ -2261,28 +2172,19 @@
       }
     },
     {
-      "source": "Pull",
-      "translations": {
-        "classic": "Pull",
-        "mobile": "拉取",
-        "web": "Pull",
-        "gpui": "拉取"
-      }
-    },
-    {
       "source": "Pull Branch",
       "translations": {
-        "classic": "拉取此分支",
+        "classic": "Pull 此分支",
         "web": "Pull 分支",
-        "gpui": "拉取此分支"
+        "gpui": "Pull 此分支"
       }
     },
     {
       "source": "Pull into Current Branch",
       "translations": {
         "classic": "Pull 到目前分支",
-        "mobile": "拉取至目前分支",
-        "gpui": "拉取到目前分支"
+        "mobile": "Pull 至目前分支",
+        "gpui": "Pull 到目前分支"
       }
     },
     {
@@ -2298,31 +2200,15 @@
       "source": "Pull stopped with merge conflicts. Resolve them to finish the merge.",
       "translations": {
         "classic": "Pull 發生合併衝突，請解決衝突以完成合併。",
-        "gpui": "拉取時發生合併衝突。請解決衝突以完成合併。"
-      }
-    },
-    {
-      "source": "Push",
-      "translations": {
-        "classic": "Push",
-        "mobile": "推送",
-        "web": "Push",
-        "gpui": "推送"
+        "gpui": "Pull 時發生合併衝突。請解決衝突以完成合併。"
       }
     },
     {
       "source": "Push Branch",
       "translations": {
-        "classic": "推送此分支",
+        "classic": "Push 此分支",
         "web": "Push 分支",
-        "gpui": "推送此分支"
-      }
-    },
-    {
-      "source": "Push Tag",
-      "translations": {
-        "classic": "Push Tag",
-        "gpui": "推送 Tag"
+        "gpui": "Push 此分支"
       }
     },
     {
@@ -2381,22 +2267,6 @@
       }
     },
     {
-      "source": "Rebase",
-      "translations": {
-        "classic": "Rebase",
-        "mobile": "重定基底",
-        "web": "Rebase",
-        "gpui": "Rebase"
-      }
-    },
-    {
-      "source": "Rebase Current Branch Onto This Commit",
-      "translations": {
-        "classic": "將目前分支 Rebase 到此 Commit",
-        "gpui": "將目前分支 Rebase 到此提交"
-      }
-    },
-    {
       "source": "Rebase was aborted because of conflicts.",
       "translations": {
         "classic": "Rebase 因衝突而中止。",
@@ -2423,14 +2293,7 @@
       "translations": {
         "classic": "重新整理 Commits",
         "web": "重新整理 Commits",
-        "gpui": "重新整理提交"
-      }
-    },
-    {
-      "source": "Refresh Worktrees",
-      "translations": {
-        "classic": "重新整理工作樹",
-        "gpui": "重新整理 Worktree"
+        "gpui": "重新整理 Commit"
       }
     },
     {
@@ -2571,14 +2434,7 @@
       "translations": {
         "classic": "Revert 此 Commit",
         "web": "Revert 此 Commit",
-        "gpui": "還原此提交"
-      }
-    },
-    {
-      "source": "Revert Commit?",
-      "translations": {
-        "classic": "要還原此 Commit 嗎？",
-        "gpui": "要還原此提交嗎？"
+        "gpui": "還原此 Commit"
       }
     },
     {
@@ -2663,6 +2519,13 @@
       "translations": {
         "classic": "變更 Git 前請先儲存未儲存的編輯器內容",
         "gpui": "變更 Git 前請先儲存未儲存的編輯內容"
+      }
+    },
+    {
+      "source": "Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused.",
+      "translations": {
+        "classic": "儲存會停止目前的回合，並取代此訊息及之後的所有回覆。已執行的檔案變更與操作不會復原，佇列中的訊息會維持暫停。",
+        "mobile": "儲存後會停止目前回合，並以此訊息取代它及後續所有回覆。已執行的檔案操作與動作不會復原。排隊中的訊息會繼續暫停。"
       }
     },
     {
@@ -2996,7 +2859,7 @@
       "source": "Stash description (optional)",
       "translations": {
         "mobile": "Stash 描述（選填）",
-        "gpui": "暫藏說明（選填）"
+        "gpui": "Stash 說明（選填）"
       }
     },
     {
@@ -3120,6 +2983,13 @@
       "translations": {
         "classic": "無法儲存訊息，你的編輯內容仍保留在這裡。",
         "mobile": "無法儲存訊息，編輯內容仍保留在此。"
+      }
+    },
+    {
+      "source": "This closes all tabs and terminal sessions for \"{name}\". The workspace, branch, and files will be preserved.",
+      "translations": {
+        "mobile": "將關閉「{name}」所有分頁與終端機工作階段，工作區、分支及檔案會保留。",
+        "gpui": "這會關閉「{name}」的所有分頁與終端機工作階段。工作區、分支與檔案會保留。"
       }
     },
     {

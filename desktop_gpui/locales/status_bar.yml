@@ -72,12 +72,12 @@ _version: 2
   ja: "強制停止するとこれらは終了します。"
 "Pull Branch":
   en: "Pull Branch"
-  zh-TW: "拉取此分支"
+  zh-TW: "Pull 此分支"
   zh-CN: "拉取此分支"
   ja: "このブランチを Pull"
 "Push Branch":
   en: "Push Branch"
-  zh-TW: "推送此分支"
+  zh-TW: "Push 此分支"
   zh-CN: "推送此分支"
   ja: "このブランチを Push"
 "Copy Branch Name":

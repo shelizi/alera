@@ -17,7 +17,7 @@ const gitStrings = <String, List<String>>{
     '完了待ちのマージがあります。',
   ],
   'A new commit undoes the changes of this one.': [
-    '會建立新的提交來還原這個提交的變更。',
+    '會建立新的 Commit 來還原這個 Commit 的變更。',
     '会创建新的提交来还原此提交的变更。',
     '新しいコミットでこのコミットの変更を取り消します。',
   ],
@@ -49,15 +49,15 @@ const gitStrings = <String, List<String>>{
   'Commit & Push': ['Commit 並 Push', 'Commit 并 Push', 'Commit して Push'],
   'Commit & Sync': ['Commit 並同步', 'Commit 并同步', 'Commit して同期'],
   'Commit Graph': ['Commit 圖譜', '提交图谱', 'コミットグラフ'],
-  'Commit message': ['提交訊息', '提交消息', 'コミットメッセージ'],
+  'Commit message': ['Commit 訊息', '提交消息', 'コミットメッセージ'],
   'Commit, stash or discard the changes in this workspace first.': [
-    '請先提交、stash 或捨棄這個工作區的變更。',
+    '請先提交、暫藏或捨棄這個工作區的變更。',
     '请先提交、stash 或丢弃此工作区的变更。',
     '先にこのワークスペースの変更をコミット、stash、または破棄してください。',
   ],
   'Commits': ['Commits', 'Commits', 'Commit'],
   'Copy Branch Name': ['複製分支名稱', '复制分支名称', 'ブランチ名をコピー'],
-  'Copy Commit ID': ['複製提交 ID', '复制提交 ID', 'コミット ID をコピー'],
+  'Copy Commit ID': ['複製 Commit ID', '复制提交 ID', 'コミット ID をコピー'],
   'Copy Message': ['複製訊息', '复制消息', 'メッセージをコピー'],
   'Copy Relative Path': ['複製相對路徑', '复制相对路径', '相対パスをコピー'],
   'Create and Switch': ['建立並切換', '创建并切换', '作成して切り替え'],
@@ -83,12 +83,12 @@ const gitStrings = <String, List<String>>{
   'Discard Changes': ['捨棄變更', '丢弃变更', '変更を破棄'],
   'Discard Changes?': ['捨棄變更？', '放弃更改？', '変更を破棄しますか？'],
   'Discard Everything Since This Commit?': [
-    '要捨棄這個提交之後的所有內容嗎？',
+    '要捨棄這個 Commit 之後的所有內容嗎？',
     '要丢弃此提交之后的所有内容吗？',
     'このコミット以降をすべて破棄しますか？',
   ],
   'Discards all changes since this commit. This cannot be undone.': [
-    '捨棄這個提交之後的所有變更，無法復原。',
+    '捨棄這個 Commit 之後的所有變更，無法復原。',
     '丢弃此提交之后的所有变更，无法撤销。',
     'このコミット以降の変更をすべて破棄します。元に戻せません。',
   ],
@@ -124,7 +124,7 @@ const gitStrings = <String, List<String>>{
   'Ignore Whitespace Changes': ['忽略空白變更', '忽略空白变更', '空白の変更を無視'],
   'Its commits are part of the current branch and are kept. A branch of the same name on a remote is not deleted.':
       [
-        '它的提交已包含在目前分支中，會保留下來。遠端的同名分支不會刪除。',
+        '它的 Commit 已包含在目前分支中，會保留下來。遠端的同名分支不會刪除。',
         '它的提交已包含在当前分支中，会保留下来。远端的同名分支不会删除。',
         'コミットは現在のブランチに含まれているため残ります。リモートの同名ブランチは削除されません。',
       ],
@@ -140,13 +140,13 @@ const gitStrings = <String, List<String>>{
   ],
   'Later commits leave this branch, and uncommitted changes to tracked files are lost.':
       [
-        '之後的提交會離開這個分支，已追蹤檔案中未提交的變更會遺失。',
+        '之後的 Commit 會離開這個分支，已追蹤檔案中未提交的變更會遺失。',
         '之后的提交会离开此分支，已跟踪文件中未提交的变更会丢失。',
         '以降のコミットはこのブランチから外れ、追跡中のファイルの未コミットの変更は失われます。',
       ],
   'Merge': ['合併', '合并', 'マージ'],
   'Merge commit. Compared with its first parent.': [
-    '合併提交，與第一個父提交比較。',
+    '合併 Commit，與第一個父 Commit 比較。',
     '合并提交，与第一个父提交比较。',
     'マージコミット。最初の親と比較しています。',
   ],
@@ -166,7 +166,7 @@ const gitStrings = <String, List<String>>{
   ],
   'Next Difference': ['下一處差異', '下一处差异', '次の差分'],
   'No changes.': ['沒有變更。', '没有变更。', '変更はありません。'],
-  'No commits yet.': ['尚無提交。', '尚无提交。', 'まだコミットがありません。'],
+  'No commits yet.': ['尚無 Commit。', '尚无提交。', 'まだコミットがありません。'],
   'No files were changed.': ['沒有檔案變更。', '没有文件变更。', '変更されたファイルはありません。'],
   'No matching branches.': ['沒有相符的分支。', '没有匹配的分支。', '一致するブランチはありません。'],
   'No open pull requests.': ['沒有開啟中的 PR。', '没有打开中的 PR。', 'オープン PR はありません。'],
@@ -268,7 +268,7 @@ const gitStrings = <String, List<String>>{
   ],
   'Sync': ['同步', '同步', '同期'],
   'The changes of this commit are committed again on the current branch.': [
-    '這個提交的變更會再次提交到目前分支。',
+    '這個 Commit 的變更會再次提交到目前分支。',
     '此提交的变更会再次提交到当前分支。',
     'このコミットの変更を現在のブランチにもう一度コミットします。',
   ],
@@ -279,7 +279,7 @@ const gitStrings = <String, List<String>>{
   ],
   'The commits of {current} are written again on top of {branch}. Do not do this to commits others already use.':
       [
-        '{current} 的提交會在 {branch} 之上重新寫入。若其他人已在使用這些提交，請勿這樣做。',
+        '{current} 的 Commit 會在 {branch} 之上重新寫入。若其他人已在使用這些 Commit，請勿這樣做。',
         '{current} 的提交会在 {branch} 之上重新写入。如果其他人已在使用这些提交，请勿这样做。',
         '{current} のコミットは {branch} の上に書き直されます。他の人がすでに使っているコミットには行わないでください。',
       ],
@@ -319,7 +319,7 @@ const gitStrings = <String, List<String>>{
   'this branch': ['這個分支', '此分支', 'このブランチ'],
   'This branch has conflicts.': ['這個分支有衝突。', '此分支有冲突。', 'このブランチには競合があります。'],
   'This can create a merge commit on {current}.': [
-    '這可能會在 {current} 建立合併提交。',
+    '這可能會在 {current} 建立合併 Commit。',
     '这可能会在 {current} 创建合并提交。',
     '{current} にマージコミットが作成される場合があります。',
   ],
@@ -363,7 +363,7 @@ const gitStrings = <String, List<String>>{
   'View File History': ['檢視檔案歷程', '查看文件历史', 'ファイル履歴を表示'],
   'Whitespace Comparison': ['空白比較方式', '空白比较方式', '空白の比較方法'],
   'Write a commit message first': [
-    '請先撰寫提交訊息',
+    '請先撰寫 Commit 訊息',
     '请先填写提交消息',
     '先にコミットメッセージを入力してください',
   ],

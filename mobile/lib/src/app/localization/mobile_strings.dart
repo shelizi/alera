@@ -52,7 +52,7 @@ const mobileStrings = <String, List<String>>{
         '名前を変更したファイルの履歴には変更前と変更後のパスが必要です。デスクトップで比較を開いてください。',
       ],
   'Invalid saved commit or merge-base comparison.': [
-    '儲存的提交或合併基準比較無效。',
+    '儲存的 Commit 或合併基準比較無效。',
     '保存的提交或合并基准比较无效。',
     '保存されたコミットまたはマージベースの比較が無効です。',
   ],
@@ -1746,7 +1746,7 @@ const mobileStrings = <String, List<String>>{
   'Git commit actions': ['Git Commit 操作', 'Git Commit 操作', 'Git コミット操作'],
   'Commit details': ['Commit 詳細資訊', 'Commit 详情', 'コミット詳細'],
   'Checkout commit (Detached HEAD)': [
-    'Checkout 至 Commit（分離 HEAD）',
+    '簽出至 Commit（分離 HEAD）',
     'Checkout 至 Commit（分离 HEAD）',
     'コミットをチェックアウト（分離 HEAD）',
   ],
@@ -2063,7 +2063,7 @@ const mobileStrings = <String, List<String>>{
   'Staged Changes': ['已暫存異動', '已暂存变更', 'ステージ済みの変更'],
   'More Git Actions': ['更多 Git 操作', '更多 Git 操作', 'その他の Git 操作'],
   'Remote Sync': ['遠端同步', '远程同步', 'リモート同期'],
-  'Review & Commit Staged': ['檢視並提交暫存異動', '查看并提交暂存变更', 'ステージ済み変更を確認してコミット'],
+  'Review & Commit Staged': ['檢視並 Commit 暫存異動', '查看并提交暂存变更', 'ステージ済み変更を確認してコミット'],
   'This Host shows combined changes. Update it for separate staged and unstaged diffs.':
       [
         '此主機顯示合併異動。更新主機即可分別檢視已暫存與未暫存差異。',
@@ -3886,7 +3886,7 @@ const mobileStrings = <String, List<String>>{
   'Interrupt selected agents?': ['中斷所選 Agent？', '中断所选代理？', '選択したエージェントを中断しますか？'],
   'Interrupt {count} reviewed Agent tasks across workspaces. Terminals stay open.':
       [
-        '將跨工作區中斷 {count} 個已檢閱的代理工作。終端機會保持開啟。',
+        '將跨工作區中斷 {count} 個已檢閱的 Agent 工作。終端機會保持開啟。',
         '将跨工作区中断 {count} 个已查看的代理任务。终端将保持打开。',
         '各ワークスペースの確認済みタスク {count} 件を中断します。ターミナルは開いたままです。',
       ],
@@ -4196,7 +4196,7 @@ const mobileStrings = <String, List<String>>{
     'ファイルか HEAD が変わったか次のページを取得できません。履歴を更新してください。',
   ],
   'Commit change unavailable. Refresh blame and try again.': [
-    '無法取得提交變更。請重新整理後再試。',
+    '無法取得 Commit 變更。請重新整理後再試。',
     '无法获取提交更改。请刷新重试。',
     '変更を取得できません。更新して再試行してください。',
   ],
@@ -4246,7 +4246,7 @@ const mobileStrings = <String, List<String>>{
   'Latest: {file}': ['最新版本：{file}', '最新版本：{file}', '最新版：{file}'],
   'Refresh latest revision': ['重新整理最新版本', '刷新最新版本', '最新版を再取得'],
   'Latest revision unavailable.': ['無法取得最新版本。', '无法获取最新版本。', '最新版を取得できません。'],
-  '(No commit message)': ['（無提交訊息）', '（无提交消息）', '（コミットメッセージなし）'],
+  '(No commit message)': ['（無 Commit 訊息）', '（无提交消息）', '（コミットメッセージなし）'],
   'Revision {revision} · HEAD {head}': [
     '版本 {revision} · HEAD {head}',
     '版本 {revision} · HEAD {head}',
@@ -4284,34 +4284,34 @@ const mobileStrings = <String, List<String>>{
   'File history unavailable.': ['無法取得檔案歷史。', '无法获取文件历史。', 'ファイル履歴を取得できません。'],
   'Merge': ['合併', '合并', 'マージ'],
   'Search limit reached (20,000 commits). History may be incomplete.': [
-    '已達搜尋上限（20,000 筆提交）。歷史可能不完整。',
+    '已達搜尋上限（20,000 筆 Commit）。歷史可能不完整。',
     '已达搜索上限（20,000 条提交）。历史可能不完整。',
     '検索上限（20,000 コミット）に達しました。履歴が不完全な場合があります。',
   ],
   'Mobile limit reached (1,000 matching commits).': [
-    '已達手機版上限（1,000 筆相符的提交）。',
+    '已達手機版上限（1,000 筆相符的 Commit）。',
     '已达手机版上限（1,000 条匹配的提交）。',
     'モバイル版の上限（一致するコミット 1,000 件）に達しました。',
   ],
   'Load more history': ['載入更多歷史', '加载更多历史', '履歴をさらに読み込む'],
   'No commits for this file path.': [
-    '此檔案路徑沒有提交紀錄。',
+    '此檔案路徑沒有 Commit 紀錄。',
     '此文件路径没有提交记录。',
     'このパスにコミットはありません。',
   ],
   '{count} matching commits': [
-    '{count} 筆相符的提交',
+    '{count} 筆相符的 Commit',
     '{count} 条匹配的提交',
     '一致するコミット {count} 件',
   ],
   'File change · {id}': ['檔案變更 · {id}', '文件更改 · {id}', 'ファイルの変更 · {id}'],
-  'Copy commit SHA': ['複製提交 SHA', '复制提交 SHA', 'コミットの SHA をコピー'],
+  'Copy commit SHA': ['複製 Commit SHA', '复制提交 SHA', 'コミットの SHA をコピー'],
   'Compare parent {index} · {id}': [
     '比較父提交 {index} · {id}',
     '比较父提交 {index} · {id}',
     '親コミット {index} と比較 · {id}',
   ],
-  'Root commit · new file': ['初始提交 · 新檔案', '初始提交 · 新文件', 'ルートコミット · 新規ファイル'],
+  'Root commit · new file': ['初始 Commit · 新檔案', '初始提交 · 新文件', 'ルートコミット · 新規ファイル'],
   'Compared with parent {index} · {id}': [
     '與父提交 {index} 比較 · {id}',
     '与父提交 {index} 比较 · {id}',
@@ -4633,7 +4633,7 @@ const mobileStrings = <String, List<String>>{
     '同じワークツリーでブランチを切り替えますか？',
   ],
   'Switch "{name}" from {from} to {to} in the same worktree? Existing terminals remain open and will use the changed working directory. Conflicting local changes are not overwritten.': [
-    '要在同一工作樹將「{name}」從 {from} 切換到 {to} 嗎？現有終端機會保持開啟並使用變更後的工作目錄。不會覆寫有衝突的本機變更。',
+    '要在同一 Worktree 將「{name}」從 {from} 切換到 {to} 嗎？現有終端機會保持開啟並使用變更後的工作目錄。不會覆寫有衝突的本機變更。',
     '要在同一工作树将“{name}”从 {from} 切换到 {to} 吗？现有终端会保持打开并使用更改后的工作目录。不会覆盖有冲突的本地更改。',
     '同じワークツリーで「{name}」を {from} から {to} に切り替えますか？既存のターミナルは開いたまま変更後の作業ディレクトリを使います。競合するローカル変更は上書きしません。',
   ],
@@ -4851,7 +4851,7 @@ const mobileStrings = <String, List<String>>{
   'Changed files': ['變更的檔案', '更改的文件', '変更ファイル'],
   'Refresh Git comparison': ['重新整理 Git 比較', '刷新 Git 比较', 'Git 比較を更新'],
   'Cannot compare commits: {error}': [
-    '無法比較提交：{error}',
+    '無法比較 Commit：{error}',
     '无法比较提交：{error}',
     'コミットを比較できません：{error}',
   ],
@@ -4862,7 +4862,7 @@ const mobileStrings = <String, List<String>>{
     '変更されたパスの先頭 200 件を表示しています。',
   ],
   'No file changes between commits': [
-    '兩筆提交之間沒有檔案變更',
+    '兩筆 Commit 之間沒有檔案變更',
     '两次提交之间没有文件更改',
     'コミット間にファイルの変更はありません',
   ],
@@ -4878,12 +4878,12 @@ const mobileStrings = <String, List<String>>{
   'deleted': ['已刪除', '已删除', '削除'],
   'renamed': ['已重新命名', '已重命名', '名前変更'],
   'copied': ['已複製', '已复制', 'コピー'],
-  'Open in new worktree?': ['在新工作樹開啟？', '在新工作树打开？', '新しいワークツリーで開きますか？'],
+  'Open in new worktree?': ['在新 Worktree 開啟？', '在新工作树打开？', '新しいワークツリーで開きますか？'],
   'Branch: {name}': ['分支：{name}', '分支：{name}', 'ブランチ：{name}'],
-  'Commit: {id}': ['提交：{id}', '提交：{id}', 'コミット：{id}'],
-  'Create worktree': ['建立工作樹', '创建工作树', 'ワークツリーを作成'],
+  'Commit: {id}': ['Commit：{id}', '提交：{id}', 'コミット：{id}'],
+  'Create worktree': ['建立 Worktree', '创建工作树', 'ワークツリーを作成'],
   'Worktree created with setup warnings.': [
-    '工作樹已建立，設定時出現警告。',
+    'Worktree 已建立，設定時出現警告。',
     '工作树已创建，设置时出现警告。',
     'ワークツリーを作成しました。設定時に警告がありました。',
   ],
@@ -4895,7 +4895,7 @@ const mobileStrings = <String, List<String>>{
     '新しいローカルブランチ：{name}',
   ],
   'Switch from {branch} in this worktree.': [
-    '在此工作樹從 {branch} 切換分支。',
+    '在此 Worktree 從 {branch} 切換分支。',
     '在此工作树从 {branch} 切换分支。',
     'このワークツリーで {branch} から切り替えます。',
   ],
@@ -4911,24 +4911,24 @@ const mobileStrings = <String, List<String>>{
   ],
   'Local branches shared by all worktrees. Operations apply to the selected branch.':
       [
-        '所有工作樹共用本機分支。操作會套用至所選分支。',
+        '所有 Worktree 共用本機分支。操作會套用至所選分支。',
         '所有工作树共用本地分支。操作会应用至所选分支。',
         'ローカルブランチは全ワークツリーで共有されます。操作は選択したブランチに適用されます。',
       ],
   'Remote-tracking refs from the last fetch. Creating a local tracking branch does not switch the current worktree.':
       [
-        '顯示上次擷取的遠端追蹤參照。建立本機追蹤分支不會切換目前工作樹。',
+        '顯示上次擷取的遠端追蹤參照。建立本機追蹤分支不會切換目前 Worktree。',
         '显示上次获取的远程跟踪引用。创建本地跟踪分支不会切换当前工作树。',
         '前回フェッチしたリモート追跡参照です。追跡ブランチを作成しても現在のワークツリーは切り替わりません。',
       ],
   'New branch from HEAD': ['從 HEAD 建立分支', '从 HEAD 创建分支', 'HEAD からブランチを作成'],
   'Find remote branch or commit': [
-    '尋找遠端分支或提交',
+    '尋找遠端分支或 Commit',
     '寻找远程分支或提交',
     'リモートブランチまたはコミットを検索',
   ],
   'Find local branch or commit': [
-    '尋找本機分支或提交',
+    '尋找本機分支或 Commit',
     '寻找本地分支或提交',
     'ローカルブランチまたはコミットを検索',
   ],
@@ -4969,7 +4969,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Remote tracking ref': ['遠端追蹤參照', '远程跟踪引用', 'リモート追跡参照'],
   'In use / protected': ['使用中／受保護', '使用中／受保护', '使用中／保護対象'],
-  'Worktree: {name}': ['工作樹：{name}', '工作树：{name}', 'ワークツリー：{name}'],
+  'Worktree: {name}': ['Worktree：{name}', '工作树：{name}', 'ワークツリー：{name}'],
   'Tracks {name}': ['追蹤 {name}', '跟踪 {name}', '{name} を追跡'],
   'Merged into HEAD': ['已合併至 HEAD', '已合并至 HEAD', 'HEAD にマージ済み'],
   'Unmerged': ['尚未合併', '尚未合并', '未マージ'],
@@ -4979,23 +4979,23 @@ const mobileStrings = <String, List<String>>{
     'リモート {name} の操作',
   ],
   'Checkout Remote Branch': ['簽出遠端分支', '检出远程分支', 'リモートブランチをチェックアウト'],
-  'Open existing worktree': ['開啟現有工作樹', '打开现有工作树', '既存のワークツリーを開く'],
-  'Open in new worktree': ['在新工作樹開啟', '在新工作树打开', '新しいワークツリーで開く'],
+  'Open existing worktree': ['開啟現有 Worktree', '打开现有工作树', '既存のワークツリーを開く'],
+  'Open in new worktree': ['在新 Worktree 開啟', '在新工作树打开', '新しいワークツリーで開く'],
   'Export branch archive': ['匯出分支封存檔', '导出分支归档文件', 'ブランチをアーカイブに書き出す'],
-  'Pull branch': ['拉取分支', '拉取分支', 'ブランチをプル'],
-  'Push branch': ['推送分支', '推送分支', 'ブランチをプッシュ'],
+  'Pull branch': ['Pull 分支', '拉取分支', 'ブランチをプル'],
+  'Push branch': ['Push 分支', '推送分支', 'ブランチをプッシュ'],
   'Delete remote branch': ['刪除遠端分支', '删除远程分支', 'リモートブランチを削除'],
-  'Pull into Current Branch': ['拉取至目前分支', '拉取至当前分支', '現在のブランチにプル'],
+  'Pull into Current Branch': ['Pull 至目前分支', '拉取至当前分支', '現在のブランチにプル'],
   'View branch history': ['查看分支歷史', '查看分支历史', 'ブランチ履歴を表示'],
   'Compare with current HEAD': ['與目前 HEAD 比較', '与当前 HEAD 比较', '現在の HEAD と比較'],
   'Merge into current branch': ['合併至目前分支', '合并至当前分支', '現在のブランチにマージ'],
   'Rebase current branch onto this': [
-    '將目前分支重定基底至此分支',
+    '將目前分支 Rebase 至此分支',
     '将当前分支变基至此分支',
     '現在のブランチをこのブランチにリベース',
   ],
   'Copy branch name': ['複製分支名稱', '复制分支名称', 'ブランチ名をコピー'],
-  'Copy full commit ID': ['複製完整提交 ID', '复制完整提交 ID', 'コミット ID 全体をコピー'],
+  'Copy full commit ID': ['複製完整 Commit ID', '复制完整提交 ID', 'コミット ID 全体をコピー'],
   'Create local tracking branch': ['建立本機追蹤分支', '创建本地跟踪分支', 'ローカル追跡ブランチを作成'],
   'Create branch from here': ['從這裡建立分支', '从这里创建分支', 'ここからブランチを作成'],
   'Rename branch': ['重新命名分支', '重命名分支', 'ブランチ名を変更'],
@@ -5007,25 +5007,25 @@ const mobileStrings = <String, List<String>>{
   'Source: {name}': ['來源：{name}', '来源：{name}', '作成元：{name}'],
   'Create a separate workspace with a new local tracking branch at this exact cached commit. The current workspace and terminals stay open. No fetch or push.':
       [
-        '在此快取提交建立本機追蹤分支及獨立工作區。目前工作區與終端機會保持開啟，不會擷取或推送。',
+        '在此快取 Commit 建立本機追蹤分支及獨立工作區。目前工作區與終端機會保持開啟，不會擷取或推送。',
         '在此缓存提交创建本地跟踪分支及独立工作区。当前工作区与终端会保持打开，不会获取或推送。',
         'このキャッシュ済みコミットに追跡ブランチと別のワークスペースを作成します。現在の画面とターミナルは開いたままです。フェッチやプッシュは行いません。',
       ],
   'Create a local branch at this exact remote-tracking commit and configure its upstream. The current branch, index and working files stay unchanged.':
       [
-        '在此遠端追蹤提交建立本機分支並設定上游。目前分支、索引和工作檔案維持不變。',
+        '在此遠端追蹤 Commit 建立本機分支並設定上游。目前分支、索引和工作檔案維持不變。',
         '在此远程跟踪提交创建本地分支并设置上游。当前分支、索引和工作文件维持不变。',
         'このリモート追跡コミットからローカルブランチを作成して上流を設定します。現在のブランチ、インデックス、作業ファイルは変更しません。',
       ],
   'Create a new local branch at this exact commit. The current branch, index and working files stay unchanged.':
       [
-        '在此提交建立本機分支。目前分支、索引和工作檔案維持不變。',
+        '在此 Commit 建立本機分支。目前分支、索引和工作檔案維持不變。',
         '在此提交创建本地分支。当前分支、索引和工作文件维持不变。',
         'このコミットからローカルブランチを作成します。現在のブランチ、インデックス、作業ファイルは変更しません。',
       ],
   'Rename the selected unused local branch, retaining its commit and tracking configuration. Existing worktrees are protected.':
       [
-        '重新命名所選的未使用本機分支，保留提交和追蹤設定。現有工作樹受到保護。',
+        '重新命名所選的未使用本機分支，保留 Commit 和追蹤設定。現有 Worktree 受到保護。',
         '重命名所选的未使用本地分支，保留提交和跟踪设置。现有工作树受到保护。',
         '選択した未使用ブランチの名前を変更します。コミットと追跡設定を保持し、既存のワークツリーを保護します。',
       ],
@@ -5049,24 +5049,24 @@ const mobileStrings = <String, List<String>>{
   ],
   'Git history': ['Git 歷史', 'Git 历史', 'Git 履歴'],
   'History of {branch}': ['{branch} 的歷史', '{branch} 的历史', '{branch} の履歴'],
-  'Search loaded commits': ['搜尋已載入的提交', '搜索已加载的提交', '読み込んだコミットを検索'],
+  'Search loaded commits': ['搜尋已載入的 Commit', '搜索已加载的提交', '読み込んだコミットを検索'],
   '{count} commits loaded': [
-    '已載入 {count} 筆提交',
+    '已載入 {count} 筆 Commit',
     '已加载 {count} 笔提交',
     '{count} コミットを読み込み済み',
   ],
   'Compare local branch': ['比較本機分支', '比较本地分支', 'ローカルブランチと比較'],
   'No matching loaded commits.': [
-    '已載入的提交中沒有相符項目。',
+    '已載入的 Commit 中沒有相符項目。',
     '已加载的提交中没有相符项目。',
     '読み込んだコミットに一致するものがありません。',
   ],
   'First 2,000 commits only.': [
-    '僅顯示前 2,000 筆提交。',
+    '僅顯示前 2,000 筆 Commit。',
     '仅显示前 2,000 笔提交。',
     '先頭の 2,000 コミットのみ表示します。',
   ],
-  'Load more commits': ['載入更多提交', '加载更多提交', 'さらにコミットを読み込む'],
+  'Load more commits': ['載入更多 Commit', '加载更多提交', 'さらにコミットを読み込む'],
   'Base: {name} (HEAD)': [
     '基準：{name} (HEAD)',
     '基准：{name} (HEAD)',
@@ -5081,7 +5081,7 @@ const mobileStrings = <String, List<String>>{
   'Empty tree': ['空白樹', '空白树', '空のツリー'],
   'Remote branch comparison': ['遠端分支比較', '远程分支比较', 'リモートブランチの比較'],
   'Branch comparison': ['分支比較', '分支比较', 'ブランチの比較'],
-  'Commit changes': ['提交變更', '提交变更', 'コミットの変更'],
+  'Commit changes': ['Commit 變更', '提交变更', 'コミットの変更'],
   'Base: {name}': ['基準：{name}', '基准：{name}', '基準：{name}'],
   'Target: {name}': ['目標：{name}', '目标：{name}', '対象：{name}'],
   'HEAD → remote-tracking branch': [
@@ -5092,7 +5092,7 @@ const mobileStrings = <String, List<String>>{
   'HEAD → selected tag': ['HEAD → 所選 Tag', 'HEAD → 所选标签', 'HEAD → 選択したタグ'],
   'HEAD → selected branch': ['HEAD → 所選分支', 'HEAD → 所选分支', 'HEAD → 選択したブランチ'],
   'Commit versus first parent (or empty tree)': [
-    '比較提交與第一個父提交（或空白樹）',
+    '比較 Commit 與第一個父 Commit（或空白樹）',
     '比较提交与第一个父提交（或空白树）',
     '最初の親コミット（または空のツリー）と比較',
   ],
@@ -5130,8 +5130,8 @@ const mobileStrings = <String, List<String>>{
   'No upstream configured': ['未設定上游', '未设置上游', '上流未設定'],
   'Unsupported upstream mapping': ['不支援此上游對應', '不支持此上游对应', '未対応の上流設定'],
   'Fetch': ['擷取', '获取', 'フェッチ'],
-  'Pull (fast-forward)': ['拉取（僅快轉）', '拉取（仅快进）', 'プル（早送りのみ）'],
-  'Push': ['推送', '推送', 'プッシュ'],
+  'Pull (fast-forward)': ['Pull（僅快轉）', '拉取（仅快进）', 'プル（早送りのみ）'],
+  'Push': ['Push', '推送', 'プッシュ'],
   'Set upstream': ['設定上游', '设置上游', '上流を設定'],
   'Checkout remote branch': ['簽出遠端分支', '检出远程分支', 'リモートブランチをチェックアウト'],
   'Publish new branch': ['發布新分支', '发布新分支', '新しいブランチを公開'],
@@ -5142,13 +5142,13 @@ const mobileStrings = <String, List<String>>{
   ],
   'Update this remote’s tracking branches only. No tags, pruning, or submodules.':
       [
-        '僅更新此遠端的追蹤分支。不擷取標籤、不清除過期參照，也不更新子模組。',
+        '僅更新此遠端的追蹤分支。不擷取 Tag、不清除過期參照，也不更新子模組。',
         '仅更新此远程的跟踪分支。不获取标签、不清除过期引用，也不更新子模组。',
         'このリモートの追跡ブランチのみ更新します。タグ取得、不要な参照の削除、サブモジュール更新は行いません。',
       ],
   'Fetch, then fast-forward only to the reviewed commit. If the upstream changes, review again.':
       [
-        '擷取後僅快轉至已檢閱的提交。上游變更時須重新檢閱。',
+        '擷取後僅快轉至已檢閱的 Commit。上游變更時須重新檢閱。',
         '获取后仅快进至已检查的提交。上游变更时须重新检查。',
         'フェッチ後に確認済みコミットまで早送りします。上流が変わった場合は再確認してください。',
       ],
@@ -5159,13 +5159,13 @@ const mobileStrings = <String, List<String>>{
   ],
   'Create a new local branch at the reviewed commit, checkout and set its upstream. Existing branches and local changes are protected. No network operation.':
       [
-        '在已檢閱的提交建立並簽出本機分支，設定其上游。保護現有分支與本機變更，不會連線至遠端。',
+        '在已檢閱的 Commit 建立並簽出本機分支，設定其上游。保護現有分支與本機變更，不會連線至遠端。',
         '在已检查的提交创建并检出本地分支，设置其上游。保护现有分支与本地变更，不会连接至远程。',
         '確認済みコミットでローカルブランチを作成してチェックアウトし、上流を設定します。既存ブランチとローカル変更を保護し、通信は行いません。',
       ],
   'Publish this exact local commit only if the remote branch does not exist, then set its upstream. Never overwrite an existing branch.':
       [
-        '僅在遠端分支不存在時發布此本機提交並設定上游，不會覆寫現有分支。',
+        '僅在遠端分支不存在時發布此本機 Commit 並設定上游，不會覆寫現有分支。',
         '仅在远程分支不存在时发布此本地提交并设置上游，不会覆写现有分支。',
         'リモートブランチが存在しない場合のみこのコミットを公開し、上流を設定します。既存のブランチは上書きしません。',
       ],
@@ -5184,7 +5184,7 @@ const mobileStrings = <String, List<String>>{
   'Search targets': ['搜尋目標', '搜索目标', '対象を検索'],
   'Review {action}': ['檢閱「{action}」', '检查“{action}”', '「{action}」の確認'],
   'Local HEAD': ['本機 HEAD', '本地 HEAD', 'ローカル HEAD'],
-  'Reviewed remote commit': ['已檢閱的遠端提交', '已检查的远程提交', '確認済みリモートコミット'],
+  'Reviewed remote commit': ['已檢閱的遠端 Commit', '已检查的远程提交', '確認済みリモートコミット'],
   '{action} completed.': [
     '「{action}」已完成。',
     '“{action}”已完成。',
@@ -5246,23 +5246,23 @@ const mobileStrings = <String, List<String>>{
   'Create local tag': ['建立本機 Tag', '创建本地标签', 'ローカルタグを作成'],
   'Tag name': ['Tag 名稱', '标签名称', 'タグ名'],
   'Invalid tag name': ['Tag 名稱無效', '标签名称无效', '無効なタグ名'],
-  'Commit (recent history)': ['提交（近期歷史）', '提交（近期历史）', 'コミット（最近の履歴）'],
+  'Commit (recent history)': ['Commit（近期歷史）', '提交（近期历史）', 'コミット（最近の履歴）'],
   'Annotated tag': ['附註 Tag', '附注标签', '注釈付きタグ'],
   'Annotation (required)': ['附註（必填）', '附注（必填）', '注釈（必須）'],
   'Create local tag?': ['建立本機 Tag？', '创建本地标签？', 'ローカルタグを作成しますか？'],
   'Delete local tag?': ['刪除本機 Tag？', '删除本地标签？', 'ローカルタグを削除しますか？'],
-  'Commit OID': ['提交 OID', '提交 OID', 'コミット OID'],
+  'Commit OID': ['Commit OID', '提交 OID', 'コミット OID'],
   'Tag object OID': ['Tag 物件 OID', '标签对象 OID', 'タグオブジェクト OID'],
   'Lightweight tag': ['輕量 Tag', '轻量标签', '軽量タグ'],
   'Create only this local tag. Existing tags, HEAD, staged changes and working files are preserved.':
       [
-        '僅建立此本機標籤，保留現有標籤、HEAD、暫存變更和工作檔案。',
+        '僅建立此本機 Tag，保留現有 Tag、HEAD、暫存變更和工作檔案。',
         '仅创建此本地标签，保留现有标签、HEAD、暂存变更和工作文件。',
         'このローカルタグのみ作成します。既存のタグ、HEAD、ステージ済みの変更、作業ファイルを保持します。',
       ],
   'Delete only this local tag. The commit and working files remain. No remote tag is deleted.':
       [
-        '僅刪除此本機標籤。保留提交和工作檔案，不會刪除遠端標籤。',
+        '僅刪除此本機 Tag。保留 Commit 和工作檔案，不會刪除遠端 Tag。',
         '仅删除此本地标签。保留提交和工作文件，不会删除远程标签。',
         'このローカルタグのみ削除します。コミットと作業ファイルを保持し、リモートタグは削除しません。',
       ],
@@ -5286,7 +5286,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Some tags are omitted or truncated ({count} omitted). Use desktop for mutations.':
       [
-        '部分標籤已略過或截短（略過 {count} 個）。請使用桌面版修改。',
+        '部分 Tag 已略過或截短（略過 {count} 個）。請使用桌面版修改。',
         '部分标签已略过或截短（略过 {count} 个）。请使用桌面版修改。',
         '一部のタグが省略または短縮されました（省略 {count} 件）。変更はデスクトップ版で行ってください。',
       ],
@@ -5303,18 +5303,18 @@ const mobileStrings = <String, List<String>>{
   'Delete local tag': ['刪除本機 Tag', '删除本地标签', 'ローカルタグを削除'],
   'Cannot verify remote tags. Check Host credentials and refresh, or return to Source Control.':
       [
-        '無法驗證遠端標籤。請檢查主機認證資料並重新整理，或返回原始檔控制。',
+        '無法驗證遠端 Tag。請檢查主機認證資料並重新整理，或返回原始檔控制。',
         '无法验证远程标签。请检查主机认证资料并刷新，或返回源代码管理。',
         'リモートタグを確認できません。ホストの認証情報を確認して更新するか、ソース管理に戻ってください。',
       ],
   'Fetch missing tags': ['擷取缺少的 Tag', '获取缺少的标签', '不足しているタグを取得'],
   'Fetch tag': ['擷取 Tag', '获取标签', 'タグを取得'],
-  'Push tag': ['推送 Tag', '推送标签', 'タグをプッシュ'],
+  'Push tag': ['Push Tag', '推送标签', 'タグをプッシュ'],
   'Delete remote tag': ['刪除遠端 Tag', '删除远程标签', 'リモートタグを削除'],
   'Confirm {action}?': ['確認「{action}」？', '确认“{action}”？', '「{action}」を実行しますか？'],
   'Delete only the reviewed remote tag. The local tag, if present, is retained.':
       [
-        '僅刪除已檢閱的遠端標籤，保留現有本機標籤。',
+        '僅刪除已檢閱的遠端 Tag，保留現有本機 Tag。',
         '仅删除已检查的远程标签，保留现有本地标签。',
         '確認済みのリモートタグのみ削除します。ローカルタグは保持します。',
       ],
@@ -5325,14 +5325,14 @@ const mobileStrings = <String, List<String>>{
   ],
   'Fetch exact tag objects and create missing local tags only. Branches and existing tags are preserved.':
       [
-        '擷取指定的標籤物件，僅建立缺少的本機標籤。保留分支與現有標籤。',
+        '擷取指定的 Tag 物件，僅建立缺少的本機 Tag。保留分支與現有 Tag。',
         '获取指定的标签对象，仅创建缺少的本地标签。保留分支与现有标签。',
         '指定のタグオブジェクトを取得し、不足するローカルタグのみ作成します。ブランチと既存タグを保持します。',
       ],
   '{count} tag changes': ['{count} 項 Tag 變更', '{count} 项标签变更', 'タグの変更 {count} 件'],
   'Remote tag result unconfirmed. Refresh before retrying; the remote may have changed.':
       [
-        '遠端標籤操作結果尚未確認。遠端可能已變更，請重新整理後再試。',
+        '遠端 Tag 操作結果尚未確認。遠端可能已變更，請重新整理後再試。',
         '远程标签操作结果尚未确认。远程可能已变更，请刷新后再试。',
         'リモートタグの操作結果は未確認です。リモートが変わった可能性があります。更新して再試行してください。',
       ],
@@ -5504,12 +5504,12 @@ const mobileStrings = <String, List<String>>{
     '无法加载本地分支。请检查配对主机后刷新。',
     'ローカルブランチを読み込めません。ペアリングしたホストを確認して更新してください。',
   ],
-  'Commit ID copied': ['已複製提交 ID', '已复制提交 ID', 'コミット ID をコピーしました'],
+  'Commit ID copied': ['已複製 Commit ID', '已复制提交 ID', 'コミット ID をコピーしました'],
   'Branch name copied': ['已複製分支名稱', '已复制分支名称', 'ブランチ名をコピーしました'],
-  'Could not copy commit ID': ['無法複製提交 ID', '无法复制提交 ID', 'コミット ID をコピーできません'],
+  'Could not copy commit ID': ['無法複製 Commit ID', '无法复制提交 ID', 'コミット ID をコピーできません'],
   'Could not copy branch name': ['無法複製分支名稱', '无法复制分支名称', 'ブランチ名をコピーできません'],
   'Worktree changed or is unavailable. Refresh branches.': [
-    '工作樹已變更或無法使用。請重新整理分支。',
+    'Worktree 已變更或無法使用。請重新整理分支。',
     '工作树已变更或无法使用。请刷新分支。',
     'ワークツリーが変わったか利用できません。ブランチを更新してください。',
   ],
@@ -5520,7 +5520,7 @@ const mobileStrings = <String, List<String>>{
         '既存ブランチで別のワークスペースを作成します。現在のワークスペースとターミナルは開いたままです。リセット、フェッチ、プッシュは行いません。',
       ],
   'Worktree creation not confirmed. Refresh before retrying.': [
-    '尚未確認工作樹是否建立。請重新整理後再試。',
+    '尚未確認 Worktree 是否建立。請重新整理後再試。',
     '尚未确认工作树是否创建。请刷新后再试。',
     'ワークツリーの作成は未確認です。更新して再試行してください。',
   ],
@@ -5531,7 +5531,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Create a tracking branch at the locally known commit. Requires a clean working tree. Existing branches are not reset; terminals stay open. No fetch or push.':
       [
-        '以本機已知的提交建立追蹤分支。工作樹須無變更。現有分支不會重設，終端機保持開啟，不會擷取或推送。',
+        '以本機已知的 Commit 建立追蹤分支。工作樹須無變更。現有分支不會重設，終端機保持開啟，不會擷取或推送。',
         '以本地已知的提交创建跟踪分支。工作树须无变更。现有分支不会重设，终端保持打开，不会获取或推送。',
         'ローカルで把握したコミットから追跡ブランチを作成します。作業ツリーに変更がないことが必要です。既存ブランチのリセットやフェッチ、プッシュは行わず、ターミナルは開いたままです。',
       ],
@@ -5552,30 +5552,30 @@ const mobileStrings = <String, List<String>>{
         'リモートブランチをチェックアウトできません。ローカルの競合、未コミットの変更、上流設定を確認してください。',
       ],
   'Fetch the latest tip of {upstream} and fast-forward the current worktree ({branch}). The remote tip may be newer than the cached branch list. The upstream stays unchanged; local changes and divergent history are rejected.': [
-    '擷取 {upstream} 最新提交並快轉目前工作樹（{branch}）。遠端可能比快取清單更新。上游不變，有本機變更或歷史分歧時會拒絕操作。',
+    '擷取 {upstream} 最新提交並快轉目前 Worktree（{branch}）。遠端可能比快取清單更新。上游不變，有本機變更或歷史分歧時會拒絕操作。',
     '获取 {upstream} 最新提交并快进当前工作树（{branch}）。远程可能比缓存列表更新。上游不变，有本地变更或历史分歧时会拒绝操作。',
     '{upstream} の最新コミットを取得し現在のワークツリー（{branch}）を早送りします。リモートがキャッシュより新しい場合があります。上流は変更せず、ローカル変更や履歴の分岐があれば拒否します。',
   ],
   'Fetch and fast-forward only the selected local branch. No checkout or changes to the current worktree.':
       [
-        '僅擷取並快轉所選本機分支。不簽出，也不變更目前工作樹。',
+        '僅擷取並快轉所選本機分支。不簽出，也不變更目前 Worktree。',
         '仅获取并快进所选本地分支。不检出，也不变更当前工作树。',
         '選択したローカルブランチのみフェッチして早送りします。チェックアウトや現在の作業ツリーの変更は行いません。',
       ],
   'Fetch and fast-forward the selected worktree: {name}. Local changes and divergent history are rejected.':
       [
-        '擷取並快轉所選工作樹 {name}。有本機變更或歷史分歧時會拒絕操作。',
+        '擷取並快轉所選 Worktree {name}。有本機變更或歷史分歧時會拒絕操作。',
         '获取并快进所选工作树 {name}。有本地变更或历史分歧时会拒绝操作。',
         '選択したワークツリー {name} をフェッチして早送りします。ローカル変更や履歴の分岐があれば拒否します。',
       ],
   'Publish the reviewed commit and set its upstream. No checkout or force push.':
       [
-        '發布已檢閱的提交並設定上游。不簽出或強制推送。',
+        '發布已檢閱的 Commit 並設定上游。不簽出或強制推送。',
         '发布已检查的提交并设置上游。不检出或强制推送。',
         '確認済みコミットを公開して上流を設定します。チェックアウトや強制プッシュは行いません。',
       ],
   'Push the reviewed commit to its upstream. No checkout or force push.': [
-    '將已檢閱的提交推送至上游。不簽出或強制推送。',
+    '將已檢閱的 Commit 推送至上游。不簽出或強制推送。',
     '将已检查的提交推送至上游。不检出或强制推送。',
     '確認済みコミットを上流にプッシュします。チェックアウトや強制プッシュは行いません。',
   ],
@@ -5615,7 +5615,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Branch remote operation unavailable. Check the upstream, worktree and branch state, then refresh.':
       [
-        '無法操作遠端分支。請檢查上游、工作樹和分支狀態後重新整理。',
+        '無法操作遠端分支。請檢查上游、Worktree 和分支狀態後重新整理。',
         '无法操作远程分支。请检查上游、工作树和分支状态后刷新。',
         'リモート操作ができません。上流、ワークツリー、ブランチの状態を確認して更新してください。',
       ],
@@ -5626,7 +5626,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Remove the local branch "{name}" at {oid} only if its commits are reachable from {branch} ({head}). No force delete, remote deletion, or worktree changes.':
       [
-        '僅當從 {branch}（{head}）可到達本機分支「{name}」（{oid}）的所有提交時才刪除此分支。不強制刪除、不刪除遠端分支，也不變更工作樹。',
+        '僅當從 {branch}（{head}）可到達本機分支「{name}」（{oid}）的所有 Commit 時才刪除此分支。不強制刪除、不刪除遠端分支，也不變更 Worktree。',
         '仅当从 {branch}（{head}）可到达本地分支“{name}”（{oid}）的所有提交时才删除此分支。不强制删除、不删除远程分支，也不变更工作树。',
         '{branch}（{head}）から全コミットに到達できる場合のみローカルブランチ「{name}」（{oid}）を削除します。強制削除、リモート削除、作業ツリーの変更は行いません。',
       ],
@@ -5657,9 +5657,9 @@ const mobileStrings = <String, List<String>>{
   'branch diff': ['分支差異', '分支差异', 'ブランチの差分'],
   'remote diff': ['遠端差異', '远程差异', 'リモートの差分'],
   'tag diff': ['Tag 差異', '标签差异', 'タグの差分'],
-  'commit diff': ['提交差異', '提交差异', 'コミットの差分'],
+  'commit diff': ['Commit 差異', '提交差异', 'コミットの差分'],
   'Commit result unconfirmed. Check the original nested repository.': [
-    '提交結果尚未確認。請檢查原巢狀儲存庫。',
+    'Commit 結果尚未確認。請檢查原巢狀儲存庫。',
     '提交结果尚未确认。请检查原嵌套仓库。',
     'コミット結果は未確認です。元の入れ子のリポジトリを確認してください。',
   ],
@@ -5680,7 +5680,7 @@ const mobileStrings = <String, List<String>>{
     'ステージ内容が変わりました。更新してからコミットしてください。',
   ],
   'Commit nested staged changes?': [
-    '提交巢狀儲存庫的暫存變更？',
+    'Commit 巢狀儲存庫的暫存變更？',
     '提交嵌套仓库的暂存变更？',
     '入れ子のリポジトリのステージ済み変更をコミットしますか？',
   ],
@@ -5697,16 +5697,16 @@ const mobileStrings = <String, List<String>>{
   ],
   'Committed {id}': ['已提交 {id}', '已提交 {id}', 'コミット済み {id}'],
   'Commit not confirmed. Check the nested repository before retrying.': [
-    '尚未確認提交。重試前請檢查巢狀儲存庫。',
+    '尚未確認 Commit。重試前請檢查巢狀儲存庫。',
     '尚未确认提交。重试前请检查嵌套仓库。',
     'コミットは未確認です。再試行前に入れ子のリポジトリを確認してください。',
   ],
   'Commit review unavailable. Refresh before trying again.': [
-    '無法檢閱提交。請重新整理後再試。',
+    '無法檢閱 Commit。請重新整理後再試。',
     '无法检查提交。请刷新后再试。',
     'コミットを確認できません。更新して再試行してください。',
   ],
-  'Commit nested repository': ['提交巢狀儲存庫的變更', '提交嵌套仓库的变更', '入れ子のリポジトリにコミット'],
+  'Commit nested repository': ['Commit 巢狀儲存庫的變更', '提交嵌套仓库的变更', '入れ子のリポジトリにコミット'],
   'Refresh staged review': ['重新整理暫存內容', '刷新暂存内容', 'ステージ内容を更新'],
   'No local branch': ['沒有本機分支', '没有本地分支', 'ローカルブランチなし'],
   'Commit only the reviewed staged tree. Uses the Host Git identity; no push or CLI hooks. Configured signing requires desktop Git.':
@@ -5725,8 +5725,8 @@ const mobileStrings = <String, List<String>>{
     '没有可提交的暂存变更。',
     'コミットできるステージ済み変更はありません。',
   ],
-  'Commit message': ['提交訊息', '提交消息', 'コミットメッセージ'],
-  'Review and commit': ['檢閱並提交', '检查并提交', '確認してコミット'],
+  'Commit message': ['Commit 訊息', '提交消息', 'コミットメッセージ'],
+  'Review and commit': ['檢閱並 Commit', '检查并提交', '確認してコミット'],
   '/{root} · Reviewed staged patch': [
     '/{root} · 已檢閱的暫存差異',
     '/{root} · 已检查的暂存差异',
@@ -5747,7 +5747,7 @@ const mobileStrings = <String, List<String>>{
   'File history': ['檔案歷史', '文件历史', 'ファイル履歴'],
   'HEAD blame': ['HEAD 逐行歸屬', 'HEAD 逐行归属', 'HEAD の行履歴'],
   'First-parent changes · {count} commits scanned': [
-    '第一父提交的變更 · 已掃描 {count} 筆提交',
+    '第一父 Commit 的變更 · 已掃描 {count} 筆 Commit',
     '第一父提交的变更 · 已扫描 {count} 次提交',
     '第 1 親との差分 · {count} コミットを検索済み',
   ],
@@ -5762,7 +5762,7 @@ const mobileStrings = <String, List<String>>{
     '一致するファイル変更はありません。',
   ],
   'No changes in this page. Load more commits.': [
-    '此頁沒有變更。請載入更多提交。',
+    '此頁沒有變更。請載入更多 Commit。',
     '此页没有变更。请加载更多提交。',
     'このページに変更はありません。さらにコミットを読み込んでください。',
   ],
@@ -5811,7 +5811,7 @@ const mobileStrings = <String, List<String>>{
         'Git 操作を中止すると統合中の変更は破棄されます。以下の確認済みファイルが元に戻る場合があります。ハードリセットは行いません。',
       ],
   'Create a commit from the resolved index.': [
-    '使用已解決衝突的索引建立提交。',
+    '使用已解決衝突的索引建立 Commit。',
     '使用已解决冲突的索引创建提交。',
     '競合を解決したインデックスからコミットを作成します。',
   ],
@@ -5887,15 +5887,15 @@ const mobileStrings = <String, List<String>>{
   'Reset (Soft)': ['重設（Soft）', '重置（Soft）', 'リセット（Soft）'],
   'Reset (Mixed)': ['重設（Mixed）', '重置（Mixed）', 'リセット（Mixed）'],
   'Reset (Hard)': ['重設（Hard）', '重置（Hard）', 'リセット（Hard）'],
-  'Rebase': ['重定基底', '变基', 'リベース'],
+  'Rebase': ['Rebase', '变基', 'リベース'],
   'Fast-forward merge': ['快轉合併', '快进合并', '早送りマージ'],
   'Create a two-parent merge commit': [
-    '建立有兩個父提交的合併提交',
+    '建立有兩個父 Commit 的合併 Commit',
     '创建有两个父提交的合并提交',
     '親が 2 つのマージコミットを作成',
   ],
-  'Create a cherry-pick commit': ['建立挑選提交', '创建拣选提交', 'チェリーピックのコミットを作成'],
-  'Create a revert commit': ['建立反轉提交', '创建还原提交', 'リバートコミットを作成'],
+  'Create a cherry-pick commit': ['建立挑選 Commit', '创建拣选提交', 'チェリーピックのコミットを作成'],
+  'Create a revert commit': ['建立反轉 Commit', '创建还原提交', 'リバートコミットを作成'],
   'Already up to date': ['已是最新狀態', '已是最新状态', '既に最新です'],
   'No changes to apply': ['沒有可套用的變更', '没有可应用的变更', '適用する変更はありません'],
   'Move HEAD only': ['僅移動 HEAD', '仅移动 HEAD', 'HEAD のみ移動'],
@@ -5910,12 +5910,12 @@ const mobileStrings = <String, List<String>>{
     'HEAD を移動しインデックスと作業ファイルを更新',
   ],
   'Replay commits onto selected target': [
-    '在所選目標上重播提交',
+    '在所選目標上重播 Commit',
     '在所选目标上重放提交',
     '選択した対象にコミットを再適用',
   ],
   'Drop selected commit and replay descendants': [
-    '移除所選提交並重播後續提交',
+    '移除所選 Commit 並重播後續 Commit',
     '移除所选提交并重放后续提交',
     '選択したコミットを削除して後続を再適用',
   ],
@@ -5938,11 +5938,11 @@ const mobileStrings = <String, List<String>>{
   ],
   'Uses the last fetched remote-tracking commit. No automatic fetch, push or upstream changes.':
       [
-        '使用上次擷取的遠端追蹤提交。不會自動擷取、推送或變更上游。',
+        '使用上次擷取的遠端追蹤 Commit。不會自動擷取、推送或變更上游。',
         '使用上次获取的远程跟踪提交。不会自动获取、推送或变更上游。',
         '前回取得したリモート追跡コミットを使います。自動フェッチ、プッシュ、上流の変更は行いません。',
       ],
-  'Target commit': ['目標提交', '目标提交', '対象コミット'],
+  'Target commit': ['目標 Commit', '目标提交', '対象コミット'],
   'Mainline parent: {index}': [
     '主線父提交：{index}',
     '主线父提交：{index}',
@@ -5967,7 +5967,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'This rewrites local history. Previous HEAD is recorded in ORIG_HEAD. Existing commit signatures are not retained when replayed. No remote refs will be changed.':
       [
-        '此操作會改寫本機歷史。先前的 HEAD 會記錄在 ORIG_HEAD。重播時不保留原提交簽章，不會變更遠端參照。',
+        '此操作會改寫本機歷史。先前的 HEAD 會記錄在 ORIG_HEAD。重播時不保留原 Commit 簽章，不會變更遠端參照。',
         '此操作会改写本地历史。先前的 HEAD 会记录在 ORIG_HEAD。重放时不保留原提交签名，不会变更远程引用。',
         'ローカル履歴を書き換え、以前の HEAD を ORIG_HEAD に記録します。再適用したコミットの元の署名は保持されません。リモート参照は変更しません。',
       ],
@@ -6041,18 +6041,18 @@ const mobileStrings = <String, List<String>>{
   ],
   'Replay up to 50 linear commits. Conflicts or empty replays are blocked without changing the checkout.':
       [
-        '最多重播 50 筆線性提交。遇到衝突或空白重播會停止，不變更目前簽出內容。',
+        '最多重播 50 筆線性 Commit。遇到衝突或空白重播會停止，不變更目前簽出內容。',
         '最多重放 50 笔线性提交。遇到冲突或空白重放会停止，不变更当前检出内容。',
         '直線状のコミットを最大 50 件再適用します。競合や空の結果があれば作業ツリーを変えずに停止します。',
       ],
   'Remove a non-root, non-merge commit and replay its linear descendants. Local history only.':
       [
-        '移除非初始、非合併的提交並重播其線性後續提交。僅影響本機歷史。',
+        '移除非初始、非合併的 Commit 並重播其線性後續 Commit。僅影響本機歷史。',
         '移除非初始、非合并的提交并重放其线性后续提交。仅影响本地历史。',
         'ルートでもマージでもないコミットを削除し、後続の直線状のコミットを再適用します。ローカル履歴のみが対象です。',
       ],
   'Select the parent used to replay this merge commit.': [
-    '選取重播此合併提交時使用的父提交。',
+    '選取重播此合併 Commit 時使用的父 Commit。',
     '选取重放此合并提交时使用的父提交。',
     'このマージコミットの再適用に使う親を選択してください。',
   ],
@@ -6064,17 +6064,17 @@ const mobileStrings = <String, List<String>>{
   'Mainline parent': ['主線父提交', '主线父提交', 'メインラインの親'],
   'Parent {index}': ['父提交 {index}', '父提交 {index}', '親 {index}'],
   'Find branch or recent commit': [
-    '尋找分支或近期提交',
+    '尋找分支或近期 Commit',
     '寻找分支或近期提交',
     'ブランチまたは最近のコミットを検索',
   ],
   'Local branches, remote-tracking tips and recent commits': [
-    '本機分支、遠端追蹤分支最新提交及近期提交',
+    '本機分支、遠端追蹤分支最新 Commit 及近期 Commit',
     '本地分支、远程跟踪分支最新提交及近期提交',
     'ローカルブランチ、リモート追跡ブランチの先端、最近のコミット',
   ],
   'Local branch tips and recent commits': [
-    '本機分支最新提交及近期提交',
+    '本機分支最新 Commit 及近期 Commit',
     '本地分支最新提交及近期提交',
     'ローカルブランチの先端と最近のコミット',
   ],
@@ -6109,14 +6109,14 @@ const mobileStrings = <String, List<String>>{
     '重放冲突须在桌面版解决。',
     '再適用の競合をデスクトップ版で解決してください。',
   ],
-  'Blocked commit: {id}': ['受阻的提交：{id}', '受阻的提交：{id}', 'ブロックされたコミット：{id}'],
+  'Blocked commit: {id}': ['受阻的 Commit：{id}', '受阻的提交：{id}', 'ブロックされたコミット：{id}'],
   'HEAD, index and working files have not changed.': [
     'HEAD、索引和工作檔案均未變更。',
     'HEAD、索引和工作文件均未变更。',
     'HEAD、インデックス、作業ファイルは未変更です。',
   ],
   '{count} replayed commits': [
-    '已重播 {count} 筆提交',
+    '已重播 {count} 筆 Commit',
     '已重放 {count} 次提交',
     '再適用したコミット {count} 件',
   ],
@@ -6164,7 +6164,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Cannot inspect this folder as an independent Git repository. It may be a normal folder, a linked worktree, another registered workspace, or unavailable.':
       [
-        '無法將此資料夾作為獨立 Git 儲存庫檢查。可能是一般資料夾、連結工作樹、其他已登錄工作區，或目前無法使用。',
+        '無法將此資料夾作為獨立 Git 儲存庫檢查。可能是一般資料夾、連結 Worktree、其他已登錄工作區，或目前無法使用。',
         '无法将此文件夹作为独立 Git 仓库检查。可能是一般文件夹、链接工作树、其他已注册工作区，或当前无法使用。',
         '独立した Git リポジトリとして確認できません。通常のフォルダー、リンクされたワークツリー、別の登録済みワークスペース、または利用不可の可能性があります。',
       ],
@@ -6211,7 +6211,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.':
       [
-        '僅上層索引會記錄此提交。兩個儲存庫均不會簽出、提交或推送。不包含尚未提交的子模組檔案。',
+        '僅上層索引會記錄此 Commit。兩個儲存庫均不會簽出、提交或推送。不包含尚未提交的子模組檔案。',
         '仅上层索引会记录此提交。两个仓库均不会检出、提交或推送。不包含尚未提交的子模块文件。',
         '親のインデックスにのみこのコミットを記録します。両リポジトリでチェックアウト、コミット、プッシュは行いません。サブモジュールの未コミットのファイルは含みません。',
       ],
@@ -6228,7 +6228,7 @@ const mobileStrings = <String, List<String>>{
     '親 gitlink を確認できません。Git 状態を更新してください。',
   ],
   'Checkout recorded commit?': [
-    '簽出已記錄的提交？',
+    '簽出已記錄的 Commit？',
     '检出已记录的提交？',
     '記録済みコミットをチェックアウトしますか？',
   ],
@@ -6245,7 +6245,7 @@ const mobileStrings = <String, List<String>>{
         'HEAD を分離し、このサブモジュールのインデックスと作業ファイルのみ更新します。親のインデックス、親 HEAD、既存ブランチは変更しません。フェッチやプッシュは行いません。',
       ],
   'Previous commit retained by {ref}': [
-    '先前提交由 {ref} 保留',
+    '先前 Commit 由 {ref} 保留',
     '先前提交由 {ref} 保留',
     '以前のコミットは {ref} に保持されます',
   ],
@@ -6302,12 +6302,12 @@ const mobileStrings = <String, List<String>>{
   'Source Control Root': ['原始碼控制根目錄', '源代码管理根目录', 'ソース管理のルート'],
   'Refresh nested repository': ['重新整理巢狀儲存庫', '刷新嵌套仓库', '入れ子のリポジトリを更新'],
   'Linked worktree · Scoped changes': [
-    '連結工作樹 · 限定範圍變更',
+    '連結 Worktree · 限定範圍變更',
     '链接工作树 · 限定范围变更',
     'リンクされたワークツリー · 範囲限定の変更',
   ],
   'Linked worktree · Read-only': [
-    '連結工作樹 · 唯讀',
+    '連結 Worktree · 唯讀',
     '链接工作树 · 只读',
     'リンクされたワークツリー · 読み取り専用',
   ],
@@ -6335,7 +6335,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Stage and unstage this checkout only. Commit requires an eligible attached branch.':
       [
-        '僅能在此工作樹暫存及取消暫存。提交須使用符合條件的已簽出分支。',
+        '僅能在此工作樹暫存及取消暫存。Commit 須使用符合條件的已簽出分支。',
         '仅能在此工作树暂存及取消暂存。提交须使用符合条件的已检出分支。',
         'この作業ツリーのみステージと解除が可能です。コミットには対象ブランチのチェックアウトが必要です。',
       ],
@@ -6357,7 +6357,7 @@ const mobileStrings = <String, List<String>>{
     '取消暂存上层 gitlink',
     '親の gitlink のステージを解除',
   ],
-  'Checkout recorded commit': ['簽出已記錄的提交', '检出已记录的提交', '記録済みコミットをチェックアウト'],
+  'Checkout recorded commit': ['簽出已記錄的 Commit', '检出已记录的提交', '記録済みコミットをチェックアウト'],
   'No branch / unborn HEAD': [
     '沒有分支／HEAD 尚未建立',
     '没有分支／HEAD 尚未创建',
@@ -6377,7 +6377,7 @@ const mobileStrings = <String, List<String>>{
   'Stage all': ['全部暫存', '全部暂存', 'すべてステージ'],
   'Ignore untracked file': ['忽略未追蹤檔案', '忽略未跟踪文件', '未追跡ファイルを無視'],
   'Stashes': ['Stash 清單', 'Stash 列表', 'スタッシュ一覧'],
-  'Review staged commit': ['檢閱暫存提交', '检查暂存提交', 'ステージ済みの内容を確認'],
+  'Review staged commit': ['檢閱暫存 Commit', '检查暂存提交', 'ステージ済みの内容を確認'],
   'Open workspace-root Git': [
     '開啟工作區根目錄的 Git',
     '打开工作区根目录的 Git',
@@ -6408,13 +6408,13 @@ const mobileStrings = <String, List<String>>{
       ],
   'Switch only this linked worktree. Other worktree HEADs, indexes and shared branch targets remain unchanged.':
       [
-        '僅切換此連結工作樹。其他工作樹的 HEAD、索引和共用分支目標不變。',
+        '僅切換此連結 Worktree。其他 Worktree 的 HEAD、索引和共用分支目標不變。',
         '仅切换此链接工作树。其他工作树的 HEAD、索引和共享分支目标不变。',
         'このリンクされたワークツリーのみ切り替えます。他のワークツリーの HEAD、インデックス、共有ブランチの参照先は変更しません。',
       ],
   'Rename this unoccupied shared local branch, preserving its commit and reflog. HEADs, indexes and working files remain unchanged.':
       [
-        '重新命名此未使用的共用本機分支，保留提交及 reflog。HEAD、索引和工作檔案不變。',
+        '重新命名此未使用的共用本機分支，保留 Commit 及 reflog。HEAD、索引和工作檔案不變。',
         '重命名此未使用的共用本地分支，保留提交及 reflog。HEAD、索引和工作文件不变。',
         '未使用の共有ローカルブランチを改名しコミットと reflog を保持します。HEAD、インデックス、作業ファイルは変更しません。',
       ],
@@ -6444,13 +6444,13 @@ const mobileStrings = <String, List<String>>{
   ],
   'Branch review refused. Check for dirty files, branches occupied by another worktree, protected or unmerged branches, or refresh.':
       [
-        '分支檢閱遭拒。請檢查未提交變更、其他工作樹占用的分支、受保護或未合併的分支，或重新整理。',
+        '分支檢閱遭拒。請檢查未提交變更、其他 Worktree 占用的分支、受保護或未合併的分支，或重新整理。',
         '分支检查遭拒。请检查未提交变更、其他工作树占用的分支、受保护或未合并的分支，或刷新。',
         'ブランチの確認が拒否されました。未コミットの変更、他のワークツリーで使用中のブランチ、保護対象や未マージのブランチを確認するか更新してください。',
       ],
   'Refresh local branches': ['重新整理本機分支', '刷新本地分支', 'ローカルブランチを更新'],
   'Local branches · Linked worktree': [
-    '本機分支 · 連結工作樹',
+    '本機分支 · 連結 Worktree',
     '本地分支 · 链接工作树',
     'ローカルブランチ · リンクされたワークツリー',
   ],
@@ -6481,7 +6481,7 @@ const mobileStrings = <String, List<String>>{
     '一致するローカルブランチはありません。',
   ],
   'Current · {id}': ['目前 · {id}', '当前 · {id}', '現在 · {id}'],
-  'Other worktree · {id}': ['其他工作樹 · {id}', '其他工作树 · {id}', '別のワークツリー · {id}'],
+  'Other worktree · {id}': ['其他 Worktree · {id}', '其他工作树 · {id}', '別のワークツリー · {id}'],
   'Change unavailable. Return to Source Control and refresh.': [
     '無法取得變更。請返回原始碼控制並重新整理。',
     '无法获取变更。请返回源代码管理并刷新。',
@@ -6497,14 +6497,14 @@ const mobileStrings = <String, List<String>>{
     '仓库范围无法使用。',
     'リポジトリの範囲を取得できません。',
   ],
-  'Commit': ['提交', '提交', 'コミット'],
+  'Commit': ['Commit', '提交', 'コミット'],
   'Untracked': ['未追蹤', '未跟踪', '未追跡'],
   'Cannot load remote state. Check the Host and refresh.': [
     '無法載入遠端狀態。請檢查主機並重新整理。',
     '无法加载远程状态。请检查主机并刷新。',
     'リモート状態を取得できません。ホストを確認して更新してください。',
   ],
-  'Pull': ['拉取', '拉取', 'プル'],
+  'Pull': ['Pull', '拉取', 'プル'],
   'Publish': ['發布', '发布', '公開'],
   'Fast-forward {branch} from {target}? Local changes and divergent history will not be overwritten.':
       [
@@ -6514,7 +6514,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Send the reviewed commit {id} to {target} using the Host Git credentials? No force push.':
       [
-        '要使用主機的 Git 認證資料將已檢閱的提交 {id} 推送至 {target} 嗎？不會強制推送。',
+        '要使用主機的 Git 認證資料將已檢閱的 Commit {id} 推送至 {target} 嗎？不會強制推送。',
         '要使用主机的 Git 认证资料将已检查的提交 {id} 推送至 {target} 吗？不会强制推送。',
         'ホストの Git 認証情報で確認済みのコミット {id} を {target} に送信しますか？強制プッシュは行いません。',
       ],
@@ -6531,7 +6531,7 @@ const mobileStrings = <String, List<String>>{
         '「{action}」の結果は未確認です。ローカル変更、リモート、ホストの認証情報を確認し、Git 状態を更新して再試行してください。',
       ],
   'Refresh remote state': ['重新整理遠端狀態', '刷新远程状态', 'リモート状態を更新'],
-  'No commit': ['沒有提交', '没有提交', 'コミットなし'],
+  'No commit': ['沒有 Commit', '没有提交', 'コミットなし'],
   'No upstream': ['沒有上游', '没有上游', '上流なし'],
   'Tracking branch': ['追蹤分支', '跟踪分支', '追跡ブランチ'],
   'Ahead / behind unknown · fetch to update': [
@@ -6565,7 +6565,7 @@ const mobileStrings = <String, List<String>>{
     'Git リモートが未設定です。ホストで追加してください。',
   ],
   'Fetch / publish remote': ['擷取／發布的遠端', '获取／发布的远程', 'フェッチ／公開先のリモート'],
-  'Pull (fast-forward only)': ['拉取（僅快轉）', '拉取（仅快进）', 'プル（早送りのみ）'],
+  'Pull (fast-forward only)': ['Pull（僅快轉）', '拉取（仅快进）', 'プル（早送りのみ）'],
   'Publish branch': ['發布分支', '发布分支', 'ブランチを公開'],
   'Showing the first 512 remote branches.': [
     '僅顯示前 512 個遠端分支。',
@@ -6578,7 +6578,7 @@ const mobileStrings = <String, List<String>>{
     'チェックアウト状態を取得できません。ホストから更新してください。',
   ],
   'Saved detached commit to {name}.': [
-    '已將分離的提交儲存至 {name}。',
+    '已將分離的 Commit 儲存至 {name}。',
     '已将分离的提交保存至 {name}。',
     '分離したコミットを {name} に保存しました。',
   ],
@@ -6587,7 +6587,7 @@ const mobileStrings = <String, List<String>>{
     '尚未确认检出结果。请刷新后再试。',
     'チェックアウト結果は未確認です。更新して再試行してください。',
   ],
-  'Checkout commit': ['簽出提交', '检出提交', 'コミットをチェックアウト'],
+  'Checkout commit': ['簽出 Commit', '检出提交', 'コミットをチェックアウト'],
   'Refresh checkout': ['重新整理簽出狀態', '刷新检出状态', 'チェックアウトを更新'],
   'Refresh checkout state': ['重新整理簽出狀態', '刷新检出状态', 'チェックアウト状態を更新'],
   'Attached branch': ['已連結分支', '已连结分支', 'ブランチに接続中'],
@@ -6603,7 +6603,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'The original branch, Workspace, Terminal and Agent tabs remain registered. Checking out a commit changes the files in this worktree.':
       [
-        '保留原分支、工作區、終端機和代理分頁的登錄資訊。簽出提交會變更此工作樹的檔案。',
+        '保留原分支、工作區、終端機和 Agent 分頁的登錄資訊。簽出 Commit 會變更此 Worktree 的檔案。',
         '保留原分支、工作区、终端机和代理分页的登录信息。检出提交会变更此工作树的文件。',
         '元のブランチ、ワークスペース、ターミナル、エージェントタブの登録は維持されます。チェックアウトするとこの作業ツリーのファイルが変わります。',
       ],
@@ -6614,25 +6614,25 @@ const mobileStrings = <String, List<String>>{
   ],
   'This detached commit is not saved to a local branch or tag. Save it before leaving Detached HEAD.':
       [
-        '此分離提交尚未儲存至本機分支或標籤。離開分離 HEAD 前請先儲存。',
+        '此分離 Commit 尚未儲存至本機分支或 Tag。離開分離 HEAD 前請先儲存。',
         '此分离提交尚未保存至本地分支或标签。离开分离 HEAD 前请先保存。',
         'このコミットはローカルブランチやタグに保存されていません。分離 HEAD を離れる前に保存してください。',
       ],
   'Save detached commit as branch': [
-    '將分離提交儲存為分支',
+    '將分離 Commit 儲存為分支',
     '将分离提交保存为分支',
     '分離したコミットをブランチに保存',
   ],
   'Original branch is currently owned by another worktree.': [
-    '原分支目前正由其他工作樹使用。',
+    '原分支目前正由其他 Worktree 使用。',
     '原分支当前正由其他工作树使用。',
     '元のブランチは別のワークツリーで使用中です。',
   ],
   'Return to {branch}': ['返回 {branch}', '返回 {branch}', '{branch} に戻る'],
-  'Selected commit': ['所選提交', '所选提交', '選択したコミット'],
+  'Selected commit': ['所選 Commit', '所选提交', '選択したコミット'],
   'Checkout enters Detached HEAD. No branch pointer will be moved. If the commit is only on a remote-tracking ref, save it locally before returning.':
       [
-        '簽出後會進入分離 HEAD，不會移動分支指標。若提交僅存在於遠端追蹤參照，返回前請先儲存至本機。',
+        '簽出後會進入分離 HEAD，不會移動分支指標。若 Commit 僅存在於遠端追蹤參照，返回前請先儲存至本機。',
         '检出后会进入分离 HEAD，不会移动分支指标。若提交仅存在于远程跟踪引用，返回前请先保存至本地。',
         'チェックアウトすると HEAD が分離します。ブランチの参照先は変わりません。リモート追跡参照のみにあるコミットは戻る前にローカルに保存してください。',
       ],
@@ -6647,7 +6647,7 @@ const mobileStrings = <String, List<String>>{
     'タグまたはワークスペースが変わりました。戻ってタグを選び直してください。',
   ],
   'Create a new managed worktree and branch at this commit.': [
-    '在此提交建立受管理的工作樹和分支。',
+    '在此 Commit 建立受管理的 Worktree 和分支。',
     '在此提交创建受管理的工作树和分支。',
     'このコミットに管理対象のワークツリーとブランチを作成します。',
   ],
@@ -6657,7 +6657,7 @@ const mobileStrings = <String, List<String>>{
     '現在のチェックアウトを変えずにローカル Git 参照を作成します。',
   ],
   'Worktree created at the selected commit.': [
-    '已在所選提交建立工作樹。',
+    '已在所選 Commit 建立 Worktree。',
     '已在所选提交创建工作树。',
     '選択したコミットにワークツリーを作成しました。',
   ],
@@ -6679,7 +6679,7 @@ const mobileStrings = <String, List<String>>{
       ],
   '{name}\n\nObject: {oid}\n\nThis does not delete a remote tag or change any commit.':
       [
-        '{name}\n\n物件：{oid}\n\n不會刪除遠端標籤或變更任何提交。',
+        '{name}\n\n物件：{oid}\n\n不會刪除遠端 Tag 或變更任何 Commit。',
         '{name}\n\n对象：{oid}\n\n不会删除远程标签或变更任何提交。',
         '{name}\n\nオブジェクト：{oid}\n\nリモートタグの削除やコミットの変更は行いません。',
       ],
@@ -6697,13 +6697,13 @@ const mobileStrings = <String, List<String>>{
   'Fetch tags': ['擷取 Tag', '获取标签', 'タグをフェッチ'],
   'Push {name} to {remote}.\n\nObject: {oid}\n\nExisting different remote tags will not be overwritten.':
       [
-        '將 {name} 推送至 {remote}。\n\n物件：{oid}\n\n不會覆寫指向不同物件的現有遠端標籤。',
+        '將 {name} Push 至 {remote}。\n\n物件：{oid}\n\n不會覆寫指向不同物件的現有遠端 Tag。',
         '将 {name} 推送至 {remote}。\n\n对象：{oid}\n\n不会覆写指向不同对象的现有远程标签。',
         '{name} を {remote} にプッシュします。\n\nオブジェクト：{oid}\n\n異なるオブジェクトを指す既存のリモートタグは上書きしません。',
       ],
   'Fetch tags from {remote}. Existing different local tags will not be overwritten or pruned. No branches are fetched.':
       [
-        '從 {remote} 擷取標籤。不會覆寫或清除指向不同物件的現有本機標籤，也不會擷取分支。',
+        '從 {remote} 擷取 Tag。不會覆寫或清除指向不同物件的現有本機 Tag，也不會擷取分支。',
         '从 {remote} 获取标签。不会覆写或清除指向不同对象的现有本地标签，也不会获取分支。',
         '{remote} からタグを取得します。異なる既存のローカルタグは上書きも削除もせず、ブランチは取得しません。',
       ],
@@ -6719,11 +6719,11 @@ const mobileStrings = <String, List<String>>{
   ],
   'Tag transfer not confirmed. Refresh Git tags and check the remote before retrying.':
       [
-        '尚未確認標籤傳輸結果。請重新整理 Git 標籤並檢查遠端後再試。',
+        '尚未確認 Tag 傳輸結果。請重新整理 Git Tag 並檢查遠端後再試。',
         '尚未确认标签传输结果。请刷新 Git 标签并检查远程后再试。',
         'タグ転送の結果は未確認です。Git タグを更新しリモートを確認して再試行してください。',
       ],
-  'Open worktree': ['開啟工作樹', '打开工作树', 'ワークツリーを開く'],
+  'Open worktree': ['開啟 Worktree', '打开工作树', 'ワークツリーを開く'],
   'Finish the current Git operation before changing refs.': [
     '變更參照前請先完成目前的 Git 操作。',
     '变更引用前请先完成当前的 Git 操作。',
@@ -6740,7 +6740,7 @@ const mobileStrings = <String, List<String>>{
   'Invalid Git name': ['Git 名稱無效', 'Git 名称无效', '無効な Git 名'],
   'Include a tag message': ['加入 Tag 訊息', '加入标签消息', 'タグメッセージを含める'],
   'Tag message': ['Tag 訊息', '标签消息', 'タグメッセージ'],
-  'Find tag or commit': ['尋找 Tag 或提交', '寻找标签或提交', 'タグまたはコミットを検索'],
+  'Find tag or commit': ['尋找 Tag 或 Commit', '寻找标签或提交', 'タグまたはコミットを検索'],
   '{count} of {total} tags': [
     '共 {total} 個 Tag，顯示 {count} 個',
     '共 {total} 个标签，显示 {count} 个',
@@ -6756,14 +6756,14 @@ const mobileStrings = <String, List<String>>{
     '连接已变更。请刷新后再继续。',
     '接続が変わりました。更新して続行してください。',
   ],
-  'Non-commit object': ['非提交物件', '非提交对象', 'コミット以外のオブジェクト'],
+  'Non-commit object': ['非 Commit 物件', '非提交对象', 'コミット以外のオブジェクト'],
   'Actions for tag {name}': ['Tag {name} 的操作', '标签 {name} 的操作', 'タグ {name} の操作'],
   'Browse tag history': ['瀏覽 Tag 歷史', '浏览标签历史', 'タグ履歴を表示'],
   'Export tag archive': ['匯出 Tag 封存檔', '导出标签归档文件', 'タグをアーカイブに書き出す'],
-  'Copy commit ID': ['複製提交 ID', '复制提交 ID', 'コミット ID をコピー'],
+  'Copy commit ID': ['複製 Commit ID', '复制提交 ID', 'コミット ID をコピー'],
   'Copy tag object ID': ['複製 Tag 物件 ID', '复制标签对象 ID', 'タグオブジェクト ID をコピー'],
   'Push tag to {remote}': [
-    '推送 Tag 至 {remote}',
+    'Push Tag 至 {remote}',
     '推送标签至 {remote}',
     '{remote} にタグをプッシュ',
   ],
@@ -6785,7 +6785,7 @@ const mobileStrings = <String, List<String>>{
     'マージで競合が発生しました。完了前に各ファイルを確認してください。',
   ],
   'Conflicts occurred. Git restored the original branch and worktree.': [
-    '發生衝突，Git 已還原原分支和工作樹。',
+    '發生衝突，Git 已還原原分支和 Worktree。',
     '发生冲突，Git 已还原原分支和工作树。',
     '競合が発生し、Git が元のブランチと作業ツリーを復元しました。',
   ],
@@ -6795,7 +6795,7 @@ const mobileStrings = <String, List<String>>{
     '競合を解決してファイルをステージしました。',
   ],
   'Merge aborted.': ['已中止合併。', '已中止合并。', 'マージを中止しました。'],
-  'Merge commit created.': ['已建立合併提交。', '已创建合并提交。', 'マージコミットを作成しました。'],
+  'Merge commit created.': ['已建立合併 Commit。', '已创建合并提交。', 'マージコミットを作成しました。'],
   'Git operation completed.': ['Git 操作已完成。', 'Git 操作已完成。', 'Git 操作が完了しました。'],
   'Git operation not confirmed. Refresh and inspect the current state.': [
     '尚未確認 Git 操作結果。請重新整理並檢查目前狀態。',
@@ -6808,12 +6808,12 @@ const mobileStrings = <String, List<String>>{
         '尚未确认 Git 操作结果。请刷新并检查当前状态后再试。',
         'Git 操作の結果は未確認です。更新して状態を確認後に再試行してください。',
       ],
-  'Merge commit': ['合併提交', '合并提交', 'コミットをマージ'],
-  'Rebase onto commit': ['重定基底至提交', '变基至提交', 'コミットにリベース'],
+  'Merge commit': ['合併 Commit', '合并提交', 'コミットをマージ'],
+  'Rebase onto commit': ['Rebase 至 Commit', '变基至提交', 'コミットにリベース'],
   'Reset': ['重設', '重置', 'リセット'],
   'Move HEAD only. Keep the index and working files unchanged; removed commits become staged changes.':
       [
-        '僅移動 HEAD。保留索引和工作檔案，移除的提交會成為暫存變更。',
+        '僅移動 HEAD。保留索引和工作檔案，移除的 Commit 會成為暫存變更。',
         '仅移动 HEAD。保留索引和工作文件，移除的提交会成为暂存变更。',
         'HEAD のみ移動します。インデックスと作業ファイルを保持し、削除されたコミットはステージ済み変更になります。',
       ],
@@ -6825,7 +6825,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'Move HEAD, reset the index and replace tracked working files. Requires a clean worktree. Local commit history will change.':
       [
-        '移動 HEAD、重設索引並取代已追蹤的工作檔案。工作樹須無變更。本機提交歷史將改變。',
+        '移動 HEAD、重設索引並取代已追蹤的工作檔案。Worktree 須無變更。本機 Commit 歷史將改變。',
         '移动 HEAD、重置索引并取代已跟踪的工作文件。工作树须无变更。本地提交历史将改变。',
         'HEAD を移動し、インデックスをリセットして追跡中のファイルを置き換えます。変更のない作業ツリーが必要です。ローカル履歴が変わります。',
       ],
@@ -6846,19 +6846,19 @@ const mobileStrings = <String, List<String>>{
   ],
   'Remove this commit and replay its descendants on the current branch. Local commit IDs may change. Only linear, non-root history is supported.\n\nTarget: {oid}':
       [
-        '移除此提交並在目前分支重播後續提交。本機提交 ID 可能變更。僅支援線性歷史中的非初始提交。\n\n目標：{oid}',
+        '移除此 Commit 並在目前分支重播後續 Commit。本機 Commit ID 可能變更。僅支援線性歷史中的非初始 Commit。\n\n目標：{oid}',
         '移除此提交并在当前分支重放后续提交。本地提交 ID 可能变更。仅支持线性历史中的非初始提交。\n\n目标：{oid}',
         'このコミットを削除し、現在のブランチで後続を再適用します。ローカルのコミット ID が変わる場合があります。直線状の履歴でルート以外のコミットのみ対応します。\n\n対象：{oid}',
       ],
   'Merge the selected immutable commit into the current branch. Conflicts remain for review.':
       [
-        '將所選的固定提交合併至目前分支。若有衝突會保留供檢閱。',
+        '將所選的固定 Commit 合併至目前分支。若有衝突會保留供檢閱。',
         '将所选的固定提交合并至当前分支。若有冲突会保留供检查。',
         '選択した固定コミットを現在のブランチにマージします。競合は確認のため残します。',
       ],
   'Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.':
       [
-        '在指定提交上重播目前分支。提交 ID 可能變更。若有衝突會中止重定基底。',
+        '在指定 Commit 上重播目前分支。Commit ID 可能變更。若有衝突會中止重定基底。',
         '在指定提交上重放当前分支。提交 ID 可能变更。若有冲突会中止变基。',
         '指定したコミットに現在のブランチをリベースします。コミット ID が変わる場合があります。競合時は中止します。',
       ],
@@ -6870,19 +6870,19 @@ const mobileStrings = <String, List<String>>{
       ],
   'Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase.':
       [
-        '在已檢閱的目標上重播目前分支的提交。提交 ID 可能變更。若有衝突會中止重定基底。',
+        '在已檢閱的目標上重播目前分支的 Commit。Commit ID 可能變更。若有衝突會中止重定基底。',
         '在已检查的目标上重放当前分支的提交。提交 ID 可能变更。若有冲突会中止变基。',
         '確認した対象に現在のブランチをリベースします。コミット ID が変わる場合があります。競合時は中止します。',
       ],
   'Create a new commit reversing the reviewed changes without rewriting history. Conflicts abort the revert.':
       [
-        '建立新提交以反轉已檢閱的變更，保留歷史。若有衝突會中止反轉。',
+        '建立新 Commit 以反轉已檢閱的變更，保留歷史。若有衝突會中止反轉。',
         '创建新提交以反转已检查的变更，保留历史。若有冲突会中止反转。',
         '履歴を書き換えず、確認した変更を取り消す新しいコミットを作成します。競合時はリバートを中止します。',
       ],
   'Apply the reviewed commit to the current branch. Conflicts abort the cherry-pick.':
       [
-        '將已檢閱的提交套用至目前分支。若有衝突會中止挑選提交。',
+        '將已檢閱的 Commit 套用至目前分支。若有衝突會中止挑選 Commit。',
         '将已检查的提交应用至当前分支。若有冲突会中止拣选提交。',
         '確認したコミットを現在のブランチに適用します。競合時はチェリーピックを中止します。',
       ],
@@ -6911,10 +6911,10 @@ const mobileStrings = <String, List<String>>{
   ],
   'Back to conflicts': ['返回衝突清單', '返回冲突列表', '競合一覧に戻る'],
   'Incoming': ['傳入版本', '传入版本', '取り込み側'],
-  'Merge commit message': ['合併提交訊息', '合并提交消息', 'マージコミットメッセージ'],
+  'Merge commit message': ['合併 Commit 訊息', '合并提交消息', 'マージコミットメッセージ'],
   'Finish merge?': ['完成合併？', '完成合并？', 'マージを完了しますか？'],
   'Create a merge commit from the reviewed staged index and both parents.': [
-    '使用已檢閱的暫存索引和兩個父提交建立合併提交。',
+    '使用已檢閱的暫存索引和兩個父 Commit 建立合併 Commit。',
     '使用已检查的暂存索引和两个父提交创建合并提交。',
     '確認したインデックスと 2 つの親からマージコミットを作成します。',
   ],
@@ -6957,18 +6957,18 @@ const mobileStrings = <String, List<String>>{
       ],
   'This operation may rewrite local commit history. It does not push changes to a remote.':
       [
-        '此操作可能改寫本機提交歷史，不會推送至遠端。',
+        '此操作可能改寫本機 Commit 歷史，不會推送至遠端。',
         '此操作可能改写本地提交历史，不会推送至远程。',
         'ローカル履歴を書き換える可能性があります。リモートへのプッシュは行いません。',
       ],
   'The operation applies to the current worktree only. No remote push is performed.':
       [
-        '僅套用至目前工作樹，不會推送至遠端。',
+        '僅套用至目前 Worktree，不會推送至遠端。',
         '仅应用至当前工作树，不会推送至远程。',
         '現在のワークツリーのみに適用し、リモートにはプッシュしません。',
       ],
   'Select the mainline parent of this merge commit': [
-    '選取此合併提交的主線父提交',
+    '選取此合併 Commit 的主線父 Commit',
     '选取此合并提交的主线父提交',
     'このマージコミットのメインラインの親を選択',
   ],
@@ -6985,7 +6985,7 @@ const mobileStrings = <String, List<String>>{
       ],
   'No merge is in progress. Select a branch in Manage branches or a commit in History to start.':
       [
-        '目前沒有進行中的合併。請在分支管理選取分支，或在歷史中選取提交以開始。',
+        '目前沒有進行中的合併。請在分支管理選取分支，或在歷史中選取 Commit 以開始。',
         '当前没有进行中的合并。请在分支管理选取分支，或在历史中选取提交以开始。',
         '進行中のマージはありません。ブランチ管理でブランチを選択するか履歴でコミットを選択してください。',
       ],
@@ -6997,7 +6997,7 @@ const mobileStrings = <String, List<String>>{
   'Export Git archive?': ['匯出 Git 封存檔？', '导出 Git 归档文件？', 'Git アーカイブを書き出しますか？'],
   '{target}\n\nCommit: {oid}\n\nDownload a {format} of the selected committed tree. Uncommitted and untracked files are excluded.':
       [
-        '{target}\n\n提交：{oid}\n\n下載所選提交的 {format} 封存檔。不包含未提交和未追蹤檔案。',
+        '{target}\n\nCommit：{oid}\n\n下載所選 Commit 的 {format} 封存檔。不包含未提交和未追蹤檔案。',
         '{target}\n\n提交：{oid}\n\n下载所选提交的 {format} 归档文件。不包含未提交和未跟踪文件。',
         '{target}\n\nコミット：{oid}\n\n選択したコミットのツリーを {format} で取得します。未コミットと未追跡のファイルは除外します。',
       ],
@@ -7072,7 +7072,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Could not prepare the committed diff. Check Host AI Assist settings, commit scope or diff size.':
       [
-        '無法準備提交差異。請檢查主機的 AI Assist 設定、提交範圍或差異大小。',
+        '無法準備 Commit 差異。請檢查主機的 AI Assist 設定、Commit 範圍或差異大小。',
         '无法准备提交差异。请检查主机的 AI Assist 设置、提交范围或差异大小。',
         'コミット差分を準備できません。ホストの AI Assist 設定、コミット範囲、差分サイズを確認してください。',
       ],
@@ -7116,13 +7116,13 @@ const mobileStrings = <String, List<String>>{
   'All changed files': ['所有變更的檔案', '所有变更的文件', 'すべての変更ファイル'],
   'Only the original committed diff is sent to the configured AI agent. The working tree is not included and no code is modified.':
       [
-        '僅將原始提交差異傳送給已設定的 AI 代理。不包含工作樹，也不會修改程式碼。',
+        '僅將原始提交差異傳送給已設定的 AI Agent。不包含工作樹，也不會修改程式碼。',
         '仅将原始提交差异传送给已设置的 AI 代理。不包含工作树，也不会修改代码。',
         '設定済みの AI エージェントに元のコミット差分のみ送信します。作業ツリーは含めず、コードも変更しません。',
       ],
   'The selected staged, unstaged or untracked text snapshot will be sent to the configured AI agent only after confirmation. Review sensitive contents first. Unsaved editor buffers are excluded; no file or index is modified.':
       [
-        '確認後才會將所選的已暫存、未暫存或未追蹤文字快照傳給已設定的 AI 代理。請先檢查敏感內容。不含編輯器未儲存的內容，不會修改檔案或索引。',
+        '確認後才會將所選的已暫存、未暫存或未追蹤文字快照傳給已設定的 AI Agent。請先檢查敏感內容。不含編輯器未儲存的內容，不會修改檔案或索引。',
         '确认后才会将所选的已暂存、未暂存或未跟踪文字快照传给已设置的 AI 代理。请先检查敏感内容。不含编辑器未保存的内容，不会修改文件或索引。',
         '確認後にのみ、選択したステージ済み、未ステージ、未追跡のテキストのスナップショットを設定済み AI エージェントに送信します。機密情報を事前に確認してください。未保存の編集は含めず、ファイルやインデックスは変更しません。',
       ],
@@ -7212,7 +7212,7 @@ const mobileStrings = <String, List<String>>{
     '无法检查暂存变更。请检查主机 Git 状态后刷新。',
     'ステージ内容を確認できません。ホストの Git 状態を確認して更新してください。',
   ],
-  'Replace commit message?': ['取代提交訊息？', '取代提交消息？', 'コミットメッセージを置き換えますか？'],
+  'Replace commit message?': ['取代 Commit 訊息？', '取代提交消息？', 'コミットメッセージを置き換えますか？'],
   'Generate a new message using the reviewed staged changes and the Host AI Assist settings?':
       [
         '要使用已檢閱的暫存變更及主機 AI Assist 設定產生新訊息嗎？',
@@ -7226,23 +7226,23 @@ const mobileStrings = <String, List<String>>{
         'AI メッセージは未確認です。AI Assist 設定を確認しステージ内容を更新してください。下書きは保持されています。',
       ],
   'Commit reviewed staged changes?': [
-    '提交已檢閱的暫存變更？',
+    'Commit 已檢閱的暫存變更？',
     '提交已检查的暂存变更？',
     '確認したステージ内容をコミットしますか？',
   ],
   'Commit {count} staged files to {branch}? Unstaged and untracked files will not be included. Nothing will be pushed.':
       [
-        '要將 {count} 個已暫存檔案提交至 {branch} 嗎？不包含未暫存及未追蹤檔案。不會推送。',
+        '要將 {count} 個已暫存檔案 Commit 至 {branch} 嗎？不包含未暫存及未追蹤檔案。不會推送。',
         '要将 {count} 个已暂存文件提交至 {branch} 吗？不包含未暂存及未跟踪文件。不会推送。',
         'ステージ済みの {count} ファイルを {branch} にコミットしますか？未ステージと未追跡のファイルは含めず、プッシュも行いません。',
       ],
   'Commit not confirmed. Check Git history and refresh before retrying; your message is retained.':
       [
-        '尚未確認提交結果。請檢查 Git 歷史並重新整理後再試，提交訊息已保留。',
+        '尚未確認 Commit 結果。請檢查 Git 歷史並重新整理後再試，Commit 訊息已保留。',
         '尚未确认提交结果。请检查 Git 历史并刷新后再试，提交消息已保留。',
         'コミット結果は未確認です。Git 履歴を確認して更新後に再試行してください。メッセージは保持されています。',
       ],
-  'Commit Staged': ['提交暫存變更', '提交暂存变更', 'ステージ済みをコミット'],
+  'Commit Staged': ['Commit 暫存變更', '提交暂存变更', 'ステージ済みをコミット'],
   '{branch} · {count} staged files': [
     '{branch} · 已暫存 {count} 個檔案',
     '{branch} · 已暂存 {count} 个文件',
@@ -8017,13 +8017,13 @@ const mobileStrings = <String, List<String>>{
       ],
   'The worktree folder is deleted, including files ignored by Git. The branch and its commits are kept. A worktree with uncommitted or untracked files is not deleted.':
       [
-        'Worktree 資料夾會刪除，包含被 Git 忽略的檔案。分支與其中的提交會保留。若有未提交或未追蹤的檔案則不會刪除。',
+        'Worktree 資料夾會刪除，包含被 Git 忽略的檔案。分支與其中的 Commit 會保留。若有未提交或未追蹤的檔案則不會刪除。',
         'Worktree 文件夹会删除，包含被 Git 忽略的文件。分支与其中的提交会保留。若有未提交或未跟踪的文件则不会删除。',
         'Worktree フォルダーを、Git が無視するファイルも含めて削除します。ブランチとそのコミットは残ります。未コミットまたは未追跡のファイルがある場合は削除されません。',
       ],
   'Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.':
       [
-        'Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新刪除。',
+        'Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新移除。',
         'Worktree 有 {count} 个未提交或未跟踪的文件。请先提交或放弃，再重新删除。',
         'Worktree に未コミットまたは未追跡のファイルが {count} 個あります。コミットするか破棄してから、もう一度削除してください。',
       ],

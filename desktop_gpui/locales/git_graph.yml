@@ -2,17 +2,17 @@
 _version: 2
 "Refresh Commits":
   en: "Refresh Commits"
-  zh-TW: "重新整理提交"
+  zh-TW: "重新整理 Commit"
   zh-CN: "刷新 Commits"
   ja: "Commit を再読み込み"
 "No commits yet":
   en: "No commits yet"
-  zh-TW: "尚無提交"
+  zh-TW: "尚無 Commit"
   zh-CN: "尚无 Commit"
   ja: "Commit はまだありません"
 "Commit Actions":
   en: "Commit Actions"
-  zh-TW: "提交操作"
+  zh-TW: "Commit 操作"
   zh-CN: "Commit 操作"
   ja: "Commit の操作"
 "No file changes":
@@ -32,12 +32,12 @@ _version: 2
   ja: "すべて表示"
 "Copy Commit Hash":
   en: "Copy Commit Hash"
-  zh-TW: "複製提交雜湊"
+  zh-TW: "複製 Commit 雜湊"
   zh-CN: "复制 Commit Hash"
   ja: "Commit ハッシュをコピー"
 "Copy Commit Subject":
   en: "Copy Commit Subject"
-  zh-TW: "複製提交主旨"
+  zh-TW: "複製 Commit 主旨"
   zh-CN: "复制 Commit 标题"
   ja: "Commit の件名をコピー"
 "Add Tag…":
@@ -57,7 +57,7 @@ _version: 2
   ja: "ここに Worktree を作成…"
 "Checkout Commit":
   en: "Checkout Commit"
-  zh-TW: "簽出此提交"
+  zh-TW: "簽出此 Commit"
   zh-CN: "Checkout 此 Commit"
   ja: "この Commit を Checkout"
 "Cherry Pick":
@@ -67,12 +67,12 @@ _version: 2
   ja: "Cherry Pick"
 "Revert Commit":
   en: "Revert Commit"
-  zh-TW: "還原此提交"
+  zh-TW: "還原此 Commit"
   zh-CN: "还原 Commit"
   ja: "Commit を取り消す"
 "Drop Commit":
   en: "Drop Commit"
-  zh-TW: "移除提交"
+  zh-TW: "移除 Commit"
   zh-CN: "移除 Commit"
   ja: "Commit を削除"
 "Merge Into Current Branch":
@@ -82,7 +82,7 @@ _version: 2
   ja: "現在のブランチにマージ"
 "Rebase Current Branch Onto This Commit":
   en: "Rebase Current Branch Onto This Commit"
-  zh-TW: "將目前分支 Rebase 到此提交"
+  zh-TW: "將目前分支 Rebase 到此 Commit"
   zh-CN: "将当前分支 Rebase 到此 Commit"
   ja: "現在のブランチをこの Commit に Rebase"
 "Reset Current Branch Here":
@@ -112,7 +112,7 @@ _version: 2
   ja: "アーカイブを作成…"
 "Push Tag":
   en: "Push Tag"
-  zh-TW: "推送 Tag"
+  zh-TW: "Push Tag"
   zh-CN: "Push 标签"
   ja: "タグを Push"
 "Delete Tag":
@@ -137,7 +137,7 @@ _version: 2
   ja: "リモートブランチを削除"
 "Pull into Current Branch":
   en: "Pull into Current Branch"
-  zh-TW: "拉取到目前分支"
+  zh-TW: "Pull 到目前分支"
   zh-CN: "Pull 到当前分支"
   ja: "現在のブランチに Pull"
 "Delete Branch":
@@ -182,12 +182,12 @@ _version: 2
   ja: "すべての変更を破棄"
 "Commit Changes...":
   en: "Commit Changes..."
-  zh-TW: "提交變更..."
+  zh-TW: "Commit 變更..."
   zh-CN: "Commit 变更…"
   ja: "変更を Commit…"
 "Drop Commit?":
   en: "Drop Commit?"
-  zh-TW: "要移除此提交嗎？"
+  zh-TW: "要移除此 Commit 嗎？"
   zh-CN: "要移除此 Commit 吗？"
   ja: "この Commit を削除しますか？"
 "Drop":
@@ -207,7 +207,7 @@ _version: 2
   ja: "Rebase"
 "Merge Commit?":
   en: "Merge Commit?"
-  zh-TW: "要合併此提交嗎？"
+  zh-TW: "要合併此 Commit 嗎？"
   zh-CN: "要合并此 Commit 吗？"
   ja: "この Commit をマージしますか？"
 "Merge":
@@ -277,7 +277,7 @@ _version: 2
   ja: "ローカル"
 "Commit Graph":
   en: "Commit Graph"
-  zh-TW: "提交圖"
+  zh-TW: "Commit 圖"
   zh-CN: "提交图"
   ja: "コミットグラフ"
 "History: {file}":
@@ -287,17 +287,17 @@ _version: 2
   ja: "履歴: {file}"
 "Open Commit Graph":
   en: "Open Commit Graph"
-  zh-TW: "開啟提交圖"
+  zh-TW: "開啟 Commit 圖"
   zh-CN: "打开提交图"
   ja: "コミットグラフを開く"
 "Checkout Commit?":
   en: "Checkout Commit?"
-  zh-TW: "要簽出此提交嗎？"
+  zh-TW: "要簽出此 Commit 嗎？"
   zh-CN: "要签出此提交吗？"
   ja: "このコミットをチェックアウトしますか？"
 "Revert Commit?":
   en: "Revert Commit?"
-  zh-TW: "要還原此提交嗎？"
+  zh-TW: "要還原此 Commit 嗎？"
   zh-CN: "要还原此提交吗？"
   ja: "このコミットを取り消しますか？"
 "Reset Current Branch?":
@@ -357,12 +357,12 @@ _version: 2
   ja: "Hard（変更を破棄）"
 "Could not load commits":
   en: "Could not load commits"
-  zh-TW: "無法載入提交"
+  zh-TW: "無法載入 Commit"
   zh-CN: "无法加载提交"
   ja: "コミットを読み込めませんでした"
 "Collapse a commit before expanding another":
   en: "Collapse a commit before expanding another"
-  zh-TW: "請先收合一個提交，再展開其他提交"
+  zh-TW: "請先收合一個 Commit，再展開其他 Commit"
   zh-CN: "请先折叠一个提交，再展开其他提交"
   ja: "別のコミットを展開する前に、いずれかを折りたたんでください"
 "Open All Changes":
@@ -377,12 +377,12 @@ _version: 2
   ja: "このファイルはワークスペースにありません"
 "Commit Hash":
   en: "Commit Hash"
-  zh-TW: "提交雜湊"
+  zh-TW: "Commit 雜湊"
   zh-CN: "提交哈希"
   ja: "コミットハッシュ"
 "Commit Subject":
   en: "Commit Subject"
-  zh-TW: "提交主旨"
+  zh-TW: "Commit 主旨"
   zh-CN: "提交主题"
   ja: "コミットの件名"
 "{label} copied":
@@ -422,7 +422,7 @@ _version: 2
   ja: "このメッセージは Git では使えません。"
 "Detaches HEAD at {commit} \"{subject}\". Commits made in this state do not belong to a branch.":
   en: "Detaches HEAD at {commit} \"{subject}\". Commits made in this state do not belong to a branch."
-  zh-TW: "會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的提交不屬於任何分支。"
+  zh-TW: "會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的 Commit 不屬於任何分支。"
   zh-CN: "会将 HEAD 分离到 {commit}“{subject}”。在此状态下的提交不属于任何分支。"
   ja: "HEAD を {commit}「{subject}」に切り離します。この状態で作成したコミットはどのブランチにも属しません。"
 "Checkout":
@@ -432,7 +432,7 @@ _version: 2
   ja: "チェックアウト"
 "Creates a new commit that reverts the changes in {commit} \"{subject}\".":
   en: "Creates a new commit that reverts the changes in {commit} \"{subject}\"."
-  zh-TW: "會建立一個新提交，還原 {commit}「{subject}」的變更。"
+  zh-TW: "會建立一個新 Commit，還原 {commit}「{subject}」的變更。"
   zh-CN: "会创建一个新提交，还原 {commit}“{subject}”的更改。"
   ja: "{commit}「{subject}」の変更を取り消す新しいコミットを作成します。"
 "Revert":
@@ -547,12 +547,12 @@ _version: 2
   ja: "切り離された HEAD"
 "The repository changed; refresh commits and try again":
   en: "The repository changed; refresh commits and try again"
-  zh-TW: "儲存庫已變更，請重新整理提交後再試一次"
+  zh-TW: "儲存庫已變更，請重新整理 Commit 後再試一次"
   zh-CN: "仓库已更改，请刷新提交后重试"
   ja: "リポジトリが変更されました。コミットを更新してもう一度お試しください"
 "Choose Commits to Show":
   en: "Choose Commits to Show"
-  zh-TW: "選擇要顯示的提交"
+  zh-TW: "選擇要顯示的 Commit"
   zh-CN: "选择要显示的提交"
   ja: "表示するコミットを選択"
 "Compare with Branch":
@@ -592,17 +592,17 @@ _version: 2
   ja: "お気に入りは同期されていません"
 "Filtering loaded commits...":
   en: "Filtering loaded commits..."
-  zh-TW: "正在篩選已載入的提交..."
+  zh-TW: "正在篩選已載入的 Commit..."
   zh-CN: "正在筛选已加载的提交..."
   ja: "読み込み済みのコミットを絞り込み中..."
 "Older commits are not shown because the history is too long":
   en: "Older commits are not shown because the history is too long"
-  zh-TW: "歷史過長，未顯示較舊的提交"
+  zh-TW: "歷史過長，未顯示較舊的 Commit"
   zh-CN: "历史过长，未显示较旧的提交"
   ja: "履歴が長すぎるため、古いコミットは表示されません"
 "Load Older Commits":
   en: "Load Older Commits"
-  zh-TW: "載入較舊的提交"
+  zh-TW: "載入較舊的 Commit"
   zh-CN: "加载较旧的提交"
   ja: "古いコミットを読み込む"
 "Target Missing":
@@ -617,7 +617,7 @@ _version: 2
   ja: "対象は未読み込みです"
 "Search Commits":
   en: "Search Commits"
-  zh-TW: "搜尋提交"
+  zh-TW: "搜尋 Commit"
   zh-CN: "搜索提交"
   ja: "コミットを検索"
 "Search the Whole History":
@@ -642,7 +642,7 @@ _version: 2
   ja: "グラフの線を表示できません"
 "No matching commits":
   en: "No matching commits"
-  zh-TW: "沒有符合的提交"
+  zh-TW: "沒有符合的 Commit"
   zh-CN: "没有匹配的提交"
   ja: "一致するコミットはありません"
 "just now":
@@ -702,7 +702,7 @@ _version: 2
   ja: "レーン {range}"
 "Comparing from {commit}. {modifier}+click another commit.":
   en: "Comparing from {commit}. {modifier}+click another commit."
-  zh-TW: "正在從 {commit} 開始比較。請以 {modifier}+點選另一個提交。"
+  zh-TW: "正在從 {commit} 開始比較。請以 {modifier}+點選另一個 Commit。"
   zh-CN: "正在从 {commit} 开始比较。请按 {modifier}+单击另一个提交。"
   ja: "{commit} から比較します。別のコミットを {modifier}+クリックしてください。"
 "Clear comparison base":
@@ -752,7 +752,7 @@ _version: 2
   ja: "このブランチはもう存在しません。"
 "The commit no longer exists.":
   en: "The commit no longer exists."
-  zh-TW: "此提交已不存在。"
+  zh-TW: "此 Commit 已不存在。"
   zh-CN: "此提交已不存在。"
   ja: "このコミットはもう存在しません。"
 "This name already exists.":
@@ -772,7 +772,7 @@ _version: 2
   ja: "Git の操作に失敗しました。ネットワーク、リモートへのアクセス、Git の認証情報を確認してください"
 "Push was rejected; pull the remote changes first":
   en: "Push was rejected; pull the remote changes first"
-  zh-TW: "推送遭拒，請先拉取遠端變更"
+  zh-TW: "Push 遭拒，請先 Pull 遠端變更"
   zh-CN: "推送被拒绝，请先拉取远程更改"
   ja: "プッシュが拒否されました。先にリモートの変更をプルしてください"
 "Cherry pick was aborted because of conflicts.":
@@ -807,7 +807,7 @@ _version: 2
   ja: "競合によりマージが停止しました。このリポジトリで解決してください。"
 "Create the first commit before discarding all changes.":
   en: "Create the first commit before discarding all changes."
-  zh-TW: "請先建立第一個提交，再捨棄所有變更。"
+  zh-TW: "請先建立第一個 Commit，再捨棄所有變更。"
   zh-CN: "请先创建第一个提交，再放弃所有更改。"
   ja: "すべての変更を破棄する前に、最初のコミットを作成してください。"
 "Discard stopped; the remaining changes are unchanged":
