@@ -59,6 +59,9 @@ typedef ManagementAgentModel = ({
 typedef ManagementAgentModels = ({
   List<ManagementAgentModel> models,
   bool complete,
+  bool choosesModel,
+  List<String> efforts,
+  String? problem,
 });
 
 List<String> _texts(Object? value) => [
@@ -1265,6 +1268,9 @@ extension ManagementRoomRequests on ManagementAgentClient {
             ),
       ],
       complete: answer['complete'] == true,
+      choosesModel: answer['choosesModel'] == true,
+      efforts: _texts(answer['efforts']),
+      problem: answer['problem'] as String?,
     );
   }
 

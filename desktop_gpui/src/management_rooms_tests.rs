@@ -351,3 +351,27 @@ fn management_rooms_read_dispatch_order_when_present() {
     assert_eq!(order[1].agent, "codex");
     assert_eq!(order[1].model, None);
 }
+
+#[test]
+fn management_rooms_reads_host_model_detection_choices() {
+    let models = AgentModels::read(&json!({
+        "models": [{"id":"gpt-5","name":"GPT 5","efforts":["low"]}],
+        "complete": false,
+        "choosesModel": true,
+        "efforts": ["low", "high"],
+        "problem": "some models were unavailable"
+    }))
+    .unwrap();
+    assert!(models.chooses_model);
+    assert!(!models.complete);
+    assert_eq!(
+        models.efforts,
+        vec!["low".to_owned(), "high".to_owned()]
+    );
+    assert_eq!(
+        models.problem.as_deref(),
+        Some("some models were unavailable")
+    );
+    assert_eq!(models.models[0].id, "gpt-5");
+    assert_eq!(models.models[0].efforts.as_ref().unwrap()[0], "low");
+}

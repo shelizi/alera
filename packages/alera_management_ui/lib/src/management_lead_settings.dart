@@ -307,6 +307,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   _leadRows[index].agent = agent;
                   _invalidOrder = false;
                 }),
+                loadModels: (agent) =>
+                    widget.rooms.client.roomAgentModels('installed:$agent'),
               ),
             if (_knownOrder != null)
               ManagementDispatchOrderEditor(
@@ -322,6 +324,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   _orderRows[index].agent = agent;
                   _invalidOrder = false;
                 }),
+                loadModels: (agent) =>
+                    widget.rooms.client.roomAgentModels('installed:$agent'),
               ),
             if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
               Align(

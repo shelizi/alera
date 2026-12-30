@@ -1,16 +1,32 @@
 //! Ordered fallback list editor rows inside Lead Settings.
 use super::super::*;
-use alera_core::agent_descriptor::{agent_descriptor, AGENT_DESCRIPTORS};
-use alera_core::agent_order::{validate_agent_order, AgentOrderEntry, MAX_AGENT_ORDER_ENTRIES};
+use alera_core::agent_descriptor::{AGENT_DESCRIPTORS, agent_descriptor};
+use alera_core::agent_order::{AgentOrderEntry, MAX_AGENT_ORDER_ENTRIES, validate_agent_order};
+use alera_gpui_desktop::management_rooms::AgentModels;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "rooms_dispatch_order_models.rs"]
+mod order_models;
+
+static NEXT_ORDER_ROW_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(super) const INVALID_DISPATCH_ORDER: &str =
     "Duplicate entries or invalid model/effort values cannot be saved.";
 
 pub(super) struct DispatchOrderRow {
+    pub id: u64,
     pub agent: String,
     pub model: Entity<QuickOpenInput>,
     pub effort: Entity<QuickOpenInput>,
     pub picking_agent: bool,
+    pub models: Option<AgentModels>,
+    pub loading_models: bool,
+    pub models_failed: bool,
+    pub model_menu: bool,
+    pub effort_menu: bool,
+    pub model_custom: bool,
+    pub effort_custom: bool,
+    pub model_turn: u64,
 }
 
 impl DispatchOrderRow {
@@ -23,10 +39,19 @@ impl DispatchOrderRow {
         let model = single_line_input(model_hint, entry.model.as_deref().unwrap_or(""), cx);
         let effort = single_line_input(effort_hint, entry.effort.as_deref().unwrap_or(""), cx);
         Self {
+            id: NEXT_ORDER_ROW_ID.fetch_add(1, Ordering::Relaxed),
             agent: entry.agent,
             model,
             effort,
             picking_agent: false,
+            models: None,
+            loading_models: true,
+            models_failed: false,
+            model_menu: false,
+            effort_menu: false,
+            model_custom: false,
+            effort_custom: false,
+            model_turn: 0,
         }
     }
 
@@ -207,13 +232,9 @@ pub(super) fn render_dispatch_order(
                     ),
             )
             .children(picker)
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(row.model.clone()))
-                    .child(div().flex_1().min_w_0().child(row.effort.clone())),
-            )
+            .child(order_models::render_dispatch_order_choices(
+                panel, row, lead, busy, scope, cx,
+            ))
     });
     let empty = rows.is_empty().then(|| {
         caption(panel.t(if lead {
@@ -261,7 +282,8 @@ impl NativeManagementPanel {
             effort_hint,
             cx,
         );
-        if let Some(rows) = self.rooms.lead_form.as_mut().and_then(|form| {
+        let (row_id, row_agent) = (row.id, row.agent.clone());
+        let added = if let Some(rows) = self.rooms.lead_form.as_mut().and_then(|form| {
             if lead {
                 form.lead_order.as_mut()
             } else {
@@ -270,8 +292,16 @@ impl NativeManagementPanel {
         }) {
             if rows.len() < MAX_AGENT_ORDER_ENTRIES {
                 rows.push(row);
-                self.rooms.error = None;
+                true
+            } else {
+                false
             }
+        } else {
+            false
+        };
+        if added {
+            self.rooms.error = None;
+            self.load_dispatch_order_models(lead, row_id, row_agent, cx);
         }
         cx.notify();
     }
@@ -337,7 +367,7 @@ impl NativeManagementPanel {
         agent: &str,
         cx: &mut Context<Self>,
     ) {
-        if let Some(row) = self
+        let changed = self
             .rooms
             .lead_form
             .as_mut()
@@ -349,11 +379,35 @@ impl NativeManagementPanel {
                 }
             })
             .and_then(|rows| rows.get_mut(index))
-        {
-            row.agent = agent.to_owned();
-            row.picking_agent = false;
+            .and_then(|row| {
+                if row.agent == agent {
+                    return None;
+                }
+                row.agent = agent.to_owned();
+                row.picking_agent = false;
+                row.models = None;
+                row.models_failed = false;
+                row.loading_models = true;
+                row.model_menu = false;
+                row.effort_menu = false;
+                row.model_custom = false;
+                row.effort_custom = false;
+                Some((row.id, row.agent.clone()))
+            });
+        if let Some((row_id, row_agent)) = changed {
             self.rooms.error = None;
+            self.load_dispatch_order_models(lead, row_id, row_agent, cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn load_dispatch_order_models(
+        &mut self,
+        lead: bool,
+        row_id: u64,
+        agent: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_order_model_choices(lead, row_id, agent, cx);
     }
 }

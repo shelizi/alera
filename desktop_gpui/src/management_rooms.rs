@@ -766,6 +766,9 @@ pub struct AgentModels {
     pub models: Vec<AgentModel>,
     /// Otherwise the Agent may have more.
     pub complete: bool,
+    pub chooses_model: bool,
+    pub efforts: Vec<String>,
+    pub problem: Option<String>,
 }
 
 fn texts(value: &Value) -> Option<Vec<String>> {
@@ -794,6 +797,9 @@ impl AgentModels {
                 .filter_map(model)
                 .collect(),
             complete: value["complete"] == true,
+            chooses_model: value["choosesModel"] == true,
+            efforts: texts(&value["efforts"]).unwrap_or_default(),
+            problem: known(value, "problem"),
         })
     }
 }
