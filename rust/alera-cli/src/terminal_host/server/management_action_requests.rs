@@ -101,7 +101,9 @@ impl ServerActor {
             ExtraRequest::AskUser { ask } => self.ask_user(generation, ask).await?,
             ExtraRequest::WithdrawQuestion { question, reason } =>
                 self.withdraw_question(generation, &question, &reason).await?,
-            ExtraRequest::ListAssignments { include_completed, limit } =>
+            ExtraRequest::ListAssignments { include_completed, limit, overview: true } =>
+                self.own_status_overview(generation, include_completed, limit).await?,
+            ExtraRequest::ListAssignments { include_completed, limit, overview: false } =>
                 self.list_own_assignments(generation, include_completed, limit).await?,
             ExtraRequest::GetAssignment { assignment_id, report_offset, report_limit, include_full_requirements } =>
                 self.read_own_assignment(generation, &assignment_id, report_offset, report_limit, include_full_requirements).await?,
@@ -212,7 +214,9 @@ impl ServerActor {
                 let (base, end) = session.output_stream_range();
                 let (requested, start, next) = super::requests::terminal_read_window(base, end, cursor, max_bytes as u64);
                 let (bytes, start, next) = super::requests::read_terminal_text_page(&session.buffer, base, start, next);
-                json!({"kind":"terminalOutput","workspaceId":workspace_id,"tabId":tab_id,
+                // The MCP process needs the size to clean what was drawn, and removes it.
+                let (cols, rows) = session.current_dims;
+                json!({"kind":"terminalOutput","workspaceId":workspace_id,"tabId":tab_id,"cols":cols,"rows":rows,
                     "handle":handle,"sessionInstanceId":target.session_instance_id,"running":session.running(),
                     "text":String::from_utf8_lossy(&bytes),"baseCursor":base,"cursor":start,"nextCursor":next,
                     "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})

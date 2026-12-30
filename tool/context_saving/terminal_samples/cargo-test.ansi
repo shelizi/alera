@@ -1,0 +1,176 @@
+[1m[32m   Compiling[0m sample v0.1.0 (/work/sample)
+[1m[36m    Building[0m [                    ] 0/180: sample[1m[36m    Building[0m [                    ] 3/180: sample[1m[36m    Building[0m [                    ] 6/180: sample[1m[36m    Building[0m [=                   ] 9/180: sample[1m[36m    Building[0m [=                   ] 12/180: sample[1m[36m    Building[0m [=                   ] 15/180: sample[1m[36m    Building[0m [==                  ] 18/180: sample[1m[36m    Building[0m [==                  ] 21/180: sample[1m[36m    Building[0m [==                  ] 24/180: sample[1m[36m    Building[0m [===                 ] 27/180: sample[1m[36m    Building[0m [===                 ] 30/180: sample[1m[36m    Building[0m [===                 ] 33/180: sample[1m[36m    Building[0m [====                ] 36/180: sample[1m[36m    Building[0m [====                ] 39/180: sample[1m[36m    Building[0m [====                ] 42/180: sample[1m[36m    Building[0m [=====               ] 45/180: sample[1m[36m    Building[0m [=====               ] 48/180: sample[1m[36m    Building[0m [=====               ] 51/180: sample[1m[36m    Building[0m [======              ] 54/180: sample[1m[36m    Building[0m [======              ] 57/180: sample[1m[36m    Building[0m [======              ] 60/180: sample[1m[36m    Building[0m [=======             ] 63/180: sample[1m[36m    Building[0m [=======             ] 66/180: sample[1m[36m    Building[0m [=======             ] 69/180: sample[1m[36m    Building[0m [========            ] 72/180: sample[1m[36m    Building[0m [========            ] 75/180: sample[1m[36m    Building[0m [========            ] 78/180: sample[1m[36m    Building[0m [=========           ] 81/180: sample[1m[36m    Building[0m [=========           ] 84/180: sample[1m[36m    Building[0m [=========           ] 87/180: sample[1m[36m    Building[0m [==========          ] 90/180: sample[1m[36m    Building[0m [==========          ] 93/180: sample[1m[36m    Building[0m [==========          ] 96/180: sample[1m[36m    Building[0m [===========         ] 99/180: sample[1m[36m    Building[0m [===========         ] 102/180: sample[1m[36m    Building[0m [===========         ] 105/180: sample[1m[36m    Building[0m [============        ] 108/180: sample[1m[36m    Building[0m [============        ] 111/180: sample[1m[36m    Building[0m [============        ] 114/180: sample[1m[36m    Building[0m [=============       ] 117/180: sample[1m[36m    Building[0m [=============       ] 120/180: sample[1m[36m    Building[0m [=============       ] 123/180: sample[1m[36m    Building[0m [==============      ] 126/180: sample[1m[36m    Building[0m [==============      ] 129/180: sample[1m[36m    Building[0m [==============      ] 132/180: sample[1m[36m    Building[0m [===============     ] 135/180: sample[1m[36m    Building[0m [===============     ] 138/180: sample[1m[36m    Building[0m [===============     ] 141/180: sample[1m[36m    Building[0m [================    ] 144/180: sample[1m[36m    Building[0m [================    ] 147/180: sample[1m[36m    Building[0m [================    ] 150/180: sample[1m[36m    Building[0m [=================   ] 153/180: sample[1m[36m    Building[0m [=================   ] 156/180: sample[1m[36m    Building[0m [=================   ] 159/180: sample[1m[36m    Building[0m [==================  ] 162/180: sample[1m[36m    Building[0m [==================  ] 165/180: sample[1m[36m    Building[0m [==================  ] 168/180: sample[1m[36m    Building[0m [=================== ] 171/180: sample[1m[36m    Building[0m [=================== ] 174/180: sample[1m[36m    Building[0m [=================== ] 177/180: sample[1m[36m    Building[0m [====================] 180/180: sample[K[1m[32m    Finished[0m `test` profile in 41.20s
+
+running 160 tests
+test store::case_000_keeps_its_order ... [32mok[m
+test store::case_001_keeps_its_order ... [32mok[m
+test store::case_002_keeps_its_order ... [32mok[m
+test store::case_003_keeps_its_order ... [32mok[m
+test store::case_004_keeps_its_order ... [32mok[m
+test store::case_005_keeps_its_order ... [32mok[m
+test store::case_006_keeps_its_order ... [32mok[m
+test store::case_007_keeps_its_order ... [32mok[m
+test store::case_008_keeps_its_order ... [32mok[m
+test store::case_009_keeps_its_order ... [32mok[m
+test store::case_010_keeps_its_order ... [32mok[m
+test store::case_011_keeps_its_order ... [32mok[m
+test store::case_012_keeps_its_order ... [32mok[m
+test store::case_013_keeps_its_order ... [32mok[m
+test store::case_014_keeps_its_order ... [32mok[m
+test store::case_015_keeps_its_order ... [32mok[m
+test store::case_016_keeps_its_order ... [32mok[m
+test store::case_017_keeps_its_order ... [32mok[m
+test store::case_018_keeps_its_order ... [32mok[m
+test store::case_019_keeps_its_order ... [32mok[m
+test store::case_020_keeps_its_order ... [32mok[m
+test store::case_021_keeps_its_order ... [32mok[m
+test store::case_022_keeps_its_order ... [32mok[m
+test store::case_023_keeps_its_order ... [32mok[m
+test store::case_024_keeps_its_order ... [32mok[m
+test store::case_025_keeps_its_order ... [32mok[m
+test store::case_026_keeps_its_order ... [32mok[m
+test store::case_027_keeps_its_order ... [32mok[m
+test store::case_028_keeps_its_order ... [32mok[m
+test store::case_029_keeps_its_order ... [32mok[m
+test store::case_030_keeps_its_order ... [32mok[m
+test store::case_031_keeps_its_order ... [32mok[m
+test store::case_032_keeps_its_order ... [32mok[m
+test store::case_033_keeps_its_order ... [32mok[m
+test store::case_034_keeps_its_order ... [32mok[m
+test store::case_035_keeps_its_order ... [32mok[m
+test store::case_036_keeps_its_order ... [32mok[m
+test store::case_037_keeps_its_order ... [32mok[m
+test store::case_038_keeps_its_order ... [32mok[m
+test store::case_039_keeps_its_order ... [32mok[m
+test store::case_040_keeps_its_order ... [32mok[m
+test store::case_041_keeps_its_order ... [32mok[m
+test store::case_042_keeps_its_order ... [32mok[m
+test store::case_043_keeps_its_order ... [32mok[m
+test store::case_044_keeps_its_order ... [32mok[m
+test store::case_045_keeps_its_order ... [32mok[m
+test store::case_046_keeps_its_order ... [32mok[m
+test store::case_047_keeps_its_order ... [32mok[m
+test store::case_048_keeps_its_order ... [32mok[m
+test store::case_049_keeps_its_order ... [32mok[m
+test store::case_050_keeps_its_order ... [32mok[m
+test store::case_051_keeps_its_order ... [32mok[m
+test store::case_052_keeps_its_order ... [32mok[m
+test store::case_053_keeps_its_order ... [32mok[m
+test store::case_054_keeps_its_order ... [32mok[m
+test store::case_055_keeps_its_order ... [32mok[m
+test store::case_056_keeps_its_order ... [32mok[m
+test store::case_057_keeps_its_order ... [32mok[m
+test store::case_058_keeps_its_order ... [32mok[m
+test store::case_059_keeps_its_order ... [32mok[m
+test store::case_060_keeps_its_order ... [32mok[m
+test store::case_061_keeps_its_order ... [32mok[m
+test store::case_062_keeps_its_order ... [32mok[m
+test store::case_063_keeps_its_order ... [32mok[m
+test store::case_064_keeps_its_order ... [32mok[m
+test store::case_065_keeps_its_order ... [32mok[m
+test store::case_066_keeps_its_order ... [32mok[m
+test store::case_067_keeps_its_order ... [32mok[m
+test store::case_068_keeps_its_order ... [32mok[m
+test store::case_069_keeps_its_order ... [32mok[m
+test store::case_070_keeps_its_order ... [32mok[m
+test store::rejects_a_foreign_key ... [31mFAILED[m
+test store::case_071_keeps_its_order ... [32mok[m
+test store::case_072_keeps_its_order ... [32mok[m
+test store::case_073_keeps_its_order ... [32mok[m
+test store::case_074_keeps_its_order ... [32mok[m
+test store::case_075_keeps_its_order ... [32mok[m
+test store::case_076_keeps_its_order ... [32mok[m
+test store::case_077_keeps_its_order ... [32mok[m
+test store::case_078_keeps_its_order ... [32mok[m
+test store::case_079_keeps_its_order ... [32mok[m
+test store::case_080_keeps_its_order ... [32mok[m
+test store::case_081_keeps_its_order ... [32mok[m
+test store::case_082_keeps_its_order ... [32mok[m
+test store::case_083_keeps_its_order ... [32mok[m
+test store::case_084_keeps_its_order ... [32mok[m
+test store::case_085_keeps_its_order ... [32mok[m
+test store::case_086_keeps_its_order ... [32mok[m
+test store::case_087_keeps_its_order ... [32mok[m
+test store::case_088_keeps_its_order ... [32mok[m
+test store::case_089_keeps_its_order ... [32mok[m
+test store::case_090_keeps_its_order ... [32mok[m
+test store::case_091_keeps_its_order ... [32mok[m
+test store::case_092_keeps_its_order ... [32mok[m
+test store::case_093_keeps_its_order ... [32mok[m
+test store::case_094_keeps_its_order ... [32mok[m
+test store::case_095_keeps_its_order ... [32mok[m
+test store::case_096_keeps_its_order ... [32mok[m
+test store::case_097_keeps_its_order ... [32mok[m
+test store::case_098_keeps_its_order ... [32mok[m
+test store::case_099_keeps_its_order ... [32mok[m
+test store::case_100_keeps_its_order ... [32mok[m
+test store::case_101_keeps_its_order ... [32mok[m
+test store::case_102_keeps_its_order ... [32mok[m
+test store::case_103_keeps_its_order ... [32mok[m
+test store::case_104_keeps_its_order ... [32mok[m
+test store::case_105_keeps_its_order ... [32mok[m
+test store::case_106_keeps_its_order ... [32mok[m
+test store::case_107_keeps_its_order ... [32mok[m
+test store::case_108_keeps_its_order ... [32mok[m
+test store::case_109_keeps_its_order ... [32mok[m
+test store::case_110_keeps_its_order ... [32mok[m
+test store::case_111_keeps_its_order ... [32mok[m
+test store::case_112_keeps_its_order ... [32mok[m
+test store::case_113_keeps_its_order ... [32mok[m
+test store::case_114_keeps_its_order ... [32mok[m
+test store::case_115_keeps_its_order ... [32mok[m
+test store::case_116_keeps_its_order ... [32mok[m
+test store::case_117_keeps_its_order ... [32mok[m
+test store::case_118_keeps_its_order ... [32mok[m
+test store::case_119_keeps_its_order ... [32mok[m
+test store::case_120_keeps_its_order ... [32mok[m
+test store::case_121_keeps_its_order ... [32mok[m
+test store::case_122_keeps_its_order ... [32mok[m
+test store::case_123_keeps_its_order ... [32mok[m
+test store::case_124_keeps_its_order ... [32mok[m
+test store::case_125_keeps_its_order ... [32mok[m
+test store::case_126_keeps_its_order ... [32mok[m
+test store::case_127_keeps_its_order ... [32mok[m
+test store::case_128_keeps_its_order ... [32mok[m
+test store::case_129_keeps_its_order ... [32mok[m
+test store::case_130_keeps_its_order ... [32mok[m
+test store::case_131_keeps_its_order ... [32mok[m
+test store::case_132_keeps_its_order ... [32mok[m
+test store::case_133_keeps_its_order ... [32mok[m
+test store::case_134_keeps_its_order ... [32mok[m
+test store::case_135_keeps_its_order ... [32mok[m
+test store::case_136_keeps_its_order ... [32mok[m
+test store::case_137_keeps_its_order ... [32mok[m
+test store::case_138_keeps_its_order ... [32mok[m
+test store::case_139_keeps_its_order ... [32mok[m
+test store::case_140_keeps_its_order ... [32mok[m
+test store::case_141_keeps_its_order ... [32mok[m
+test store::case_142_keeps_its_order ... [32mok[m
+test store::case_143_keeps_its_order ... [32mok[m
+test store::case_144_keeps_its_order ... [32mok[m
+test store::case_145_keeps_its_order ... [32mok[m
+test store::case_146_keeps_its_order ... [32mok[m
+test store::case_147_keeps_its_order ... [32mok[m
+test store::case_148_keeps_its_order ... [32mok[m
+test store::case_149_keeps_its_order ... [32mok[m
+test store::case_150_keeps_its_order ... [32mok[m
+test store::case_151_keeps_its_order ... [32mok[m
+test store::case_152_keeps_its_order ... [32mok[m
+test store::case_153_keeps_its_order ... [32mok[m
+test store::case_154_keeps_its_order ... [32mok[m
+test store::case_155_keeps_its_order ... [32mok[m
+test store::case_156_keeps_its_order ... [32mok[m
+test store::case_157_keeps_its_order ... [32mok[m
+test store::handles_an_error ... ok
+
+failures:
+
+---- store::rejects_a_foreign_key stdout ----
+thread 'store::rejects_a_foreign_key' panicked at src/store.rs:88:9:
+assertion `left == right` failed
+  left: 3
+ right: 2
+
+test result: [31mFAILED[m. 159 passed; 1 failed; 0 ignored; finished in 2.31s
+
+error: test failed, to rerun pass `--lib`

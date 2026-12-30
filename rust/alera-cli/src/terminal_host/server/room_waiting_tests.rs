@@ -67,6 +67,11 @@ async fn the_lead_withdraws_a_question_and_nobody_can_answer_it() {
         .await
         .unwrap();
     assert_eq!(listed["openQuestions"][0]["link"], asked["link"]);
+    let short = json!({"overview":true});
+    let short = tool(&mut fixture, "alera.list_assignments", short)
+        .await
+        .unwrap();
+    assert_eq!(short["openQuestions"][0]["link"], asked["link"]);
     let without_reason = json!({"question":asked["link"],"reason":" "});
     assert!(
         tool(&mut fixture, "alera.withdraw_question", without_reason)

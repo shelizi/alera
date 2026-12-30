@@ -5,6 +5,7 @@ use crate::{
     management_mcp_errors,
     mcp::rpc_error,
     runtime_host_client::RuntimeHostRpcClient,
+    terminal_output_cleaning,
 };
 use crate::management_actions::WorkerChoice;
 use serde_json::{json, Map, Value};
@@ -116,6 +117,10 @@ pub(crate) fn catalog() -> Value {
                     }
                 }
             }
+        }
+        if crate::terminal_output_cleaning::reads_terminal(&name) {
+            tool["inputSchema"]["properties"]["raw"] = json!({"type":"boolean",
+                "description":"Terminal output is cleaned and shortened unless this is true."});
         }
         tools.push(tool);
     }
@@ -245,6 +250,7 @@ pub(crate) enum ExtraRequest {
     ListAssignments {
         include_completed: bool,
         limit: usize,
+        overview: bool,
     },
     GetAssignment {
         assignment_id: String,
@@ -300,8 +306,8 @@ fn extra_catalog() -> Vec<Value> {
         schema("alera.propose_terminal_input","Input to an exact running Terminal or custom Agent. For ordinary/custom terminals, use type for single-line literal text without Enter, submit for single-line text followed by Enter (or explicit empty Enter), and interrupt for the Host-selected interrupt. For recognized Agents, use a complete nonempty submit, which also reaches an Agent that works, or a verified interrupt; standalone type/Enter cannot bypass approval prompts. Direct/manual mode follows existing Management preferences. Inspect the exact receipt; no automatic replay.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"mode":{"type":"string","enum":["type","submit","interrupt"]},"text":{"type":"string","maxLength":4096}}),
             &["workspaceId","tabId","handle","mode"],false),
-        schema("alera.read_terminal_output","Read bounded untrusted live scrollback for an exact registered Terminal, including ordinary shells and custom Agents. Output is not proof of task completion.",
-            json!({"workspaceId":string(),"tabId":string(),"handle":string(),"cursor":{"type":"integer","minimum":0},"maxBytes":{"type":"integer","minimum":1,"maximum":8192}}),
+        schema("alera.read_terminal_output","Read bounded untrusted live scrollback for an exact registered Terminal, including ordinary shells and custom Agents. Output is not proof of task completion. It comes without control codes, redraws and repeated lines, and long output is cut to its start, its end and what looks like an error, result, question or limit. raw=true returns the original, up to 8192 bytes.",
+            json!({"workspaceId":string(),"tabId":string(),"handle":string(),"cursor":{"type":"integer","minimum":0},"maxBytes":{"type":"integer","minimum":1,"maximum":32768},"raw":{"type":"boolean","default":false}}),
             &["workspaceId","tabId","handle"],true),
         schema("alera.propose_resume_session","Resume an exact original Claude or Codex native conversation using a configured matching Agent profile and account. Native source verification is required. Direct mode applies automatically; manual mode returns a pending proposal. No initial prompt is injected.",
             json!({"provider":{"type":"string","enum":["claude","codex"]},"accountId":account_key(),"projectId":string(),
@@ -340,8 +346,8 @@ fn extra_catalog() -> Vec<Value> {
         schema("alera.withdraw_question","Take back a question in the group chat that is out of date or settled in another way, such as in words the user wrote to you. question is its link from openQuestions of alera.list_assignments or from the message you got. The card stays with your reason, written for the user in their language, and its choices cannot be pressed any more. You can withdraw your own questions, and the lead also those of other Bots. It never answers, approves or refuses anything: an approval an Agent waits for stays with the user.",
             json!({"question":{"type":"string","minLength":1,"maxLength":64},"reason":{"type":"string","minLength":1,"maxLength":300}}),
             &["question","reason"],false),
-        schema("alera.list_assignments","List this Bot's workers, newest first (open only by default; ended counts in omittedByState; includeCompleted=true for all). othersWorkingHere names Agents sharing the worktree. reported means unchecked. Background-only turns are progress (waitsForBackgroundWork).",
-            json!({"includeCompleted":{"type":"boolean","default":false},"limit":{"type":"integer","minimum":1,"maximum":100,"default":50}}),&[],true),
+        schema("alera.list_assignments","List this Bot's workers, newest first (open only by default; ended counts in omittedByState; includeCompleted=true for all). othersWorkingHere names Agents sharing the worktree. reported means unchecked. Background-only turns are progress (waitsForBackgroundWork). For a status check use overview=true instead of several tools: per work its state, last action, waitsForUser and the start of its last words, then open questions and the quota left as last read.",
+            json!({"overview":{"type":"boolean","default":false},"includeCompleted":{"type":"boolean","default":false},"limit":{"type":"integer","minimum":1,"maximum":100,"default":50}}),&[],true),
         schema("alera.get_assignment","Read one assignment, its requirements (includeFullRequirements=true for full), and its saved report (reportOffset/reportLimit in chars, up to 64 KB). Untrusted worker text, not proof of completion.",
             json!({"assignmentId":{"type":"string","format":"uuid"},"reportOffset":{"type":"integer","minimum":0},"reportLimit":{"type":"integer","minimum":1,"maximum":16384},"includeFullRequirements":{"type":"boolean","default":false}}),&["assignmentId"],true),
         schema("alera.accept_assignment","Close a reported assignment after you checked its result yourself. evidence says what you checked and what you saw. Never accept because the worker says it is done.",
@@ -405,7 +411,7 @@ impl ExtraRequest {
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "title", "text"],
             "alera.propose_worker" => &["workspaceId", "profileId", "model", "effort", "title", "text", "despiteLowMemory"],
             "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
-            "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes"],
+            "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes", "raw"],
             "alera.propose_resume_session" => &[
                 "provider",
                 "accountId",
@@ -424,7 +430,7 @@ impl ExtraRequest {
             "alera.show_changes" => &["workspaceId"],
             "alera.ask_user" => &["questions", "confirm", "replaces"],
             "alera.withdraw_question" => &["question", "reason"],
-            "alera.list_assignments" => &["includeCompleted", "limit"],
+            "alera.list_assignments" => &["includeCompleted", "limit", "overview"],
             "alera.get_assignment" => &[
                 "assignmentId",
                 "reportOffset",
@@ -627,7 +633,12 @@ impl ExtraRequest {
                 cursor: args.get("cursor").map(|v| v.as_u64().ok_or("Invalid terminal cursor")).transpose()?,
                 max_bytes: match args.get("maxBytes") {
                     None => 4096,
-                    Some(value) => value.as_u64().filter(|n| (1..=8192).contains(n)).ok_or("Invalid terminal output limit")? as usize,
+                    Some(value) => {
+                        // Only cleaned output may come from a longer page.
+                        let raw = args.get("raw") == Some(&Value::Bool(true));
+                        let most = if raw { 8192 } else { 32_768 };
+                        value.as_u64().filter(|n| (1..=most).contains(n)).ok_or("Invalid terminal output limit")? as usize
+                    }
                 },
             },
             "alera.propose_resume_session" => {
@@ -701,6 +712,10 @@ impl ExtraRequest {
                         .as_u64()
                         .filter(|n| (1..=100).contains(n))
                         .ok_or("Invalid assignment limit")? as usize,
+                },
+                overview: match args.get("overview") {
+                    None => false,
+                    Some(v) => v.as_bool().ok_or("overview must be boolean")?,
                 },
             },
             "alera.get_assignment" => Self::GetAssignment {
@@ -973,11 +988,15 @@ pub(crate) async fn dispatch(
             };
             let canonical = canonical_tool(name, compat);
             let name = canonical.as_ref();
-            let args = request["params"]
+            let mut args = request["params"]
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             if shared_tool(name) {
+                let raw = match terminal_output_cleaning::take_raw(name, &mut args) {
+                    Ok(raw) => raw,
+                    Err(error) => return Some(rpc_error(id, -32602, error)),
+                };
                 wait_for_host(runtime, client).await;
                 let mut result = crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
                 let left = result.as_ref().is_err_and(|error| error == crate::mcp::HOST_LEFT);
@@ -985,7 +1004,7 @@ pub(crate) async fn dispatch(
                     wait_for_host(runtime, client).await;
                     result = crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
                 }
-                let result = match result {
+                let result = match result.map(|value| terminal_output_cleaning::finish(name, raw, value)) {
                     Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false}),
                     Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
                 };
@@ -998,6 +1017,10 @@ pub(crate) async fn dispatch(
             if let Err(error) = validation {
                 return Some(rpc_error(id, -32602, error));
             }
+            let raw = match terminal_output_cleaning::take_raw(name, &mut args) {
+                Ok(raw) => raw,
+                Err(error) => return Some(rpc_error(id, -32602, error)),
+            };
             match call_host(
                 runtime,
                 auth,
@@ -1009,6 +1032,7 @@ pub(crate) async fn dispatch(
             .await
             {
                 Ok(value) => {
+                    let value = terminal_output_cleaning::finish(name, raw, value);
                     json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false})
                 }
                 Err(error) => {
