@@ -1,11 +1,11 @@
 //! Finds earlier messages of the group chat, and keeps the ones the user
 //! pinned. A pinned message is never cleared away.
 use super::{
-    RuntimeStore,
-    room_store::{RoomAuthor, RoomMessage, message},
+    room_store::{message, RoomAuthor, RoomMessage},
     store::format_timestamp,
+    RuntimeStore,
 };
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 use chrono::{DateTime, Utc};
 
 pub const MAX_ROOM_PINS: usize = 20;
