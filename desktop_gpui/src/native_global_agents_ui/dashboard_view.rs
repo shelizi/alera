@@ -723,7 +723,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         .iter()
         .map(|&(rank, label)| {
             let lane = &lanes.lanes[usize::from(rank)];
-            (rank, label, lane.rows.clone(), lane.list.clone())
+            (rank, tr(locale, label), lane.rows.clone(), lane.list.clone())
         })
         .collect::<Vec<_>>();
     drop(lanes);

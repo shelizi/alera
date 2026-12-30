@@ -13087,6 +13087,7 @@ impl Workbench {
             let confirmed=confirmed.clone();
             dialog.title(tr(locale,"Close Busy Terminals?")).width(px(480.)).confirm()
                 .ok_text(tr(locale,"Stop And Close"))
+                .cancel_text(tr(locale, "Cancel"))
                 .description(div().flex().flex_col().gap_2()
                     .child(tr_message(locale, &format!("Closing {} selected tab(s) will terminate their terminal sessions. Stop and close?",ids.len())))
                     .children(warnings.iter().take(12).cloned().map(|warning|div().text_sm().child(warning)))
@@ -15483,6 +15484,13 @@ impl Render for Workbench {
         let terminal_keyboard_focus = self.terminal_keyboard_focus.clone();
         let secondary_terminal_keyboard_focus = self.secondary_terminal_keyboard_focus.clone();
         let terminal_is_vt = self.terminals.view_mode == TerminalViewMode::Screen;
+        let terminal_model_chip_visible =
+            self.terminal_model_agent_target(PaneSlot::Primary).is_some();
+        let terminal_model_reserved_top = if terminal_model_chip_visible {
+            native_terminal_model_ui::MODEL_CHIP_RESERVED_TOP
+        } else {
+            0.0
+        };
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let terminal_rows_timer =
             native_render_metrics::timer(native_render_metrics::Cost::TerminalRows);
@@ -17335,7 +17343,7 @@ impl Render for Workbench {
                                             .id("terminal-colored-grid")
                                             .on_hover(cx.listener(|this, hovered: &bool, _, cx| if !*hovered { this.leave_terminal_link(PaneSlot::Primary, cx); }))
                                             .relative()
-                                            .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
+                                            .child(native_terminal_grid_ui::probe_with_top_inset(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, terminal_model_reserved_top))
                                             .min_w_0()
                                             .bg(rgb(terminal_theme_bg))
                                             .key_context("AleraGpuiTerminalRaw")
@@ -17384,7 +17392,8 @@ impl Render for Workbench {
                                             .overflow_x_scroll()
                                             .overflow_y_scroll()
                                             .px(px(terminal_appearance.padding_x))
-                                            .py(px(terminal_appearance.padding_y))
+                                            .pt(px(terminal_appearance.padding_y + terminal_model_reserved_top))
+                                            .pb(px(terminal_appearance.padding_y))
                                             .font_family(terminal_font_family.clone())
                                             .font_weight(gpui::FontWeight(terminal_appearance.font_weight as f32))
                                             .text_size(px(terminal_font_size))
@@ -17485,7 +17494,7 @@ impl Render for Workbench {
                                         div()
                                             .id("terminal-output-scroll")
                                             .relative()
-                                            .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
+                                            .child(native_terminal_grid_ui::probe_with_top_inset(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, terminal_model_reserved_top))
                                             .min_w_0()
                                             .min_h_0()
                                             .bg(rgb(terminal_theme_bg))
@@ -17527,7 +17536,8 @@ impl Render for Workbench {
                                             .flex_col()
                                             .overflow_hidden()
                                             .px(px(terminal_appearance.padding_x))
-                                            .py(px(terminal_appearance.padding_y))
+                                            .pt(px(terminal_appearance.padding_y + terminal_model_reserved_top))
+                                            .pb(px(terminal_appearance.padding_y))
                                             .font_family(terminal_font_family.clone())
                                             .font_weight(gpui::FontWeight(terminal_appearance.font_weight as f32))
                                             .text_size(px(terminal_font_size))

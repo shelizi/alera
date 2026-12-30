@@ -5,6 +5,7 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/fonts/web_fonts.dart';
 import 'package:alera_web/src/app/touch_device.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
 import 'package:alera_web/src/features/workbench/domain/terminal_path.dart';
@@ -181,89 +182,115 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _session.phase,
-    builder: (context, phase, _) => switch (phase) {
-      // Mounting the view states its size, which must wait for the replay.
-      .attaching => const Center(child: CircularProgressIndicator()),
-      .failed => AleraEmptyState(
-        message: context.tr(errorText(_session.error!)),
-        action: FilledButton(
-          onPressed: () => setState(() {
-            _session.dispose();
-            _session = _open();
-          }),
-          child: const Tr('Reconnect'),
-        ),
-      ),
-      .ready => Column(
-        children: [
-          Expanded(
-            child: Stack(
-              fit: .expand,
-              children: [
-                PathDropArea(
-                  onDrop: _dropPath,
-                  child: TerminalView(
-                    _session.terminal,
-                    key: _view,
-                    focusNode: _focus,
-                    controller: _controller,
-                    scrollController: _scroll,
-                    onKeyEvent: _onKey,
-                    padding: const EdgeInsets.all(AleraTokens.space8),
-                    touchScrollLinesPerWheelEvent: _touchScrollLines,
-                    textStyle: TerminalStyle(
-                      fontFamily: isTouchDevice
-                          ? phoneTerminalFont
-                          : AleraTokens.monoFontFamily,
-                      fontFamilyFallback: terminalFontFallback,
-                      fontSize: _fontSize,
-                    ),
-                  ),
-                ),
-                if (_searching)
-                  Positioned(
-                    top: AleraTokens.space8,
-                    left: AleraTokens.space8,
-                    right: AleraTokens.space16,
-                    child: TerminalSearchBar(
-                      terminal: _session.terminal,
-                      controller: _controller,
-                      scroll: _scroll,
-                      onClose: _closeSearch,
-                    ),
-                  )
-                else if (_session.sessionId case final sessionId?)
-                  Positioned(
-                    top: AleraTokens.space8,
-                    left: AleraTokens.space8,
-                    child: TerminalModelMenuControl(
-                      client: widget.client,
-                      runtimeId: widget.runtimeId,
-                      workspaceId: widget.workspaceId,
-                      tabId: widget.tabId,
-                      sessionId: sessionId,
-                    ),
-                  ),
-                if (_uploading)
-                  const Align(
-                    alignment: .topCenter,
-                    child: LinearProgressIndicator(minHeight: 2),
-                  ),
-              ],
-            ),
+  Widget build(BuildContext context) {
+    final catalog = ref.watch(hostCatalogProvider(widget.runtimeId)).value;
+    final isAgentTerminal =
+        catalog?.agents.any(
+          (agent) =>
+              agent.workspaceId == widget.workspaceId &&
+              agent.tabId == widget.tabId &&
+              agent.terminalSessionId == _session.sessionId,
+        ) ??
+        false;
+    return ValueListenableBuilder(
+      valueListenable: _session.phase,
+      builder: (context, phase, _) => switch (phase) {
+        // Mounting the view states its size, which must wait for the replay.
+        .attaching => const Center(child: CircularProgressIndicator()),
+        .failed => AleraEmptyState(
+          message: context.tr(errorText(_session.error!)),
+          action: FilledButton(
+            onPressed: () => setState(() {
+              _session.dispose();
+              _session = _open();
+            }),
+            child: const Tr('Reconnect'),
           ),
-          if (isTouchDevice)
-            TerminalKeyBar(
-              controller: _controller,
-              onKey: _session.press,
-              onPaste: _session.terminal.paste,
-              onCopy: _copy,
-              onKeyboard: _toggleKeyboard,
+        ),
+        .ready => Column(
+          children: [
+            Expanded(
+              child: Stack(
+                fit: .expand,
+                children: [
+                  PathDropArea(
+                    onDrop: _dropPath,
+                    child: TerminalView(
+                      _session.terminal,
+                      key: _view,
+                      focusNode: _focus,
+                      controller: _controller,
+                      scrollController: _scroll,
+                      onKeyEvent: _onKey,
+                      padding: EdgeInsets.fromLTRB(
+                        AleraTokens.space8,
+                        terminalContentTopPadding(
+                          isAgentTerminal: isAgentTerminal,
+                          searching: _searching,
+                        ),
+                        AleraTokens.space8,
+                        AleraTokens.space8,
+                      ),
+                      touchScrollLinesPerWheelEvent: _touchScrollLines,
+                      textStyle: TerminalStyle(
+                        fontFamily: isTouchDevice
+                            ? phoneTerminalFont
+                            : AleraTokens.monoFontFamily,
+                        fontFamilyFallback: terminalFontFallback,
+                        fontSize: _fontSize,
+                      ),
+                    ),
+                  ),
+                  if (_searching)
+                    Positioned(
+                      top: AleraTokens.space8,
+                      left: AleraTokens.space8,
+                      right: AleraTokens.space16,
+                      child: TerminalSearchBar(
+                        terminal: _session.terminal,
+                        controller: _controller,
+                        scroll: _scroll,
+                        onClose: _closeSearch,
+                      ),
+                    )
+                  else if (_session.sessionId case final sessionId?)
+                    Positioned(
+                      top: AleraTokens.space8,
+                      left: AleraTokens.space8,
+                      child: TerminalModelMenuControl(
+                        client: widget.client,
+                        runtimeId: widget.runtimeId,
+                        workspaceId: widget.workspaceId,
+                        tabId: widget.tabId,
+                        sessionId: sessionId,
+                      ),
+                    ),
+                  if (_uploading)
+                    const Align(
+                      alignment: .topCenter,
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                ],
+              ),
             ),
-        ],
-      ),
-    },
-  );
+            if (isTouchDevice)
+              TerminalKeyBar(
+                controller: _controller,
+                onKey: _session.press,
+                onPaste: _session.terminal.paste,
+                onCopy: _copy,
+                onKeyboard: _toggleKeyboard,
+              ),
+          ],
+        ),
+      },
+    );
+  }
 }
+
+double terminalContentTopPadding({
+  required bool isAgentTerminal,
+  required bool searching,
+}) => isAgentTerminal && !searching
+    ? AleraTokens.space32 + AleraTokens.space8
+    : AleraTokens.space8;

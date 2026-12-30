@@ -124,7 +124,7 @@ impl NativeManagementPanel {
                 chat = chat.child(div().px_3().text_xs().child(line));
             }
         } else if let Some(error) = live["error"].as_str() {
-            chat = chat.child(div().px_3().text_xs().child(error.to_owned()));
+            chat = chat.child(div().px_3().text_xs().child(self.t(error)));
         }
         if live["historyError"] == true {
             let target = id.clone();
@@ -209,7 +209,9 @@ impl Render for NativeManagementPanel {
             .on_action(
                 cx.listener(|panel, _: &PreviousChatMatch, _, cx| panel.step_find(false, cx)),
             )
-            .on_action(cx.listener(|panel, _: &HideChatFind, _, cx| panel.hide_find(cx)))
+            .on_action(cx.listener(|panel, _: &HideChatFind, window, cx| {
+                panel.hide_find(window, cx)
+            }))
             .map(|panel| {
                 if page {
                     return panel.size_full();

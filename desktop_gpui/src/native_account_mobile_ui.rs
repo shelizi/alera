@@ -15,13 +15,23 @@ pub(super) struct AccountMobileUi {
     status: String,
     rename_id: Option<String>,
     rename_input: Entity<QuickOpenInput>,
+    mobile_devices_watch_generation: u64,
 }
 
 impl AccountMobileUi {
     pub(super) fn new(cx: &mut Context<Workbench>) -> Self {
         let rename_input = cx.new(|cx| QuickOpenInput::with_placeholder("Device name", cx));
         cx.observe(&rename_input, |_,_,cx|cx.notify()).detach();
-        Self {account:None,mobile:None,busy:false,status:String::new(),rename_id:None,rename_input,pairing:pairing_ui::MobilePairingUi::new(cx)}
+        Self {
+            account: None,
+            mobile: None,
+            busy: false,
+            status: String::new(),
+            rename_id: None,
+            rename_input,
+            mobile_devices_watch_generation: 0,
+            pairing: pairing_ui::MobilePairingUi::new(cx),
+        }
     }
 
     fn install_mobile(&mut self,value:Value,cx:&mut Context<Workbench>){
@@ -34,7 +44,121 @@ impl AccountMobileUi {
     }
 }
 
+fn mobile_devices_watch_active(section: Option<&str>, current: u64, watch: u64) -> bool {
+    section == Some("mobileDevices") && current == watch
+}
+
+fn mobile_devices_refresh_due(
+    section: Option<&str>,
+    current: u64,
+    watch: u64,
+    busy: bool,
+) -> bool {
+    mobile_devices_watch_active(section, current, watch) && !busy
+}
+
 impl Workbench {
+    pub(super) fn stop_mobile_devices_watch(&mut self) {
+        self.account_mobile_ui.mobile_devices_watch_generation = self
+            .account_mobile_ui
+            .mobile_devices_watch_generation
+            .wrapping_add(1);
+    }
+
+    pub(super) fn start_mobile_devices_watch(&mut self, cx: &mut Context<Self>) {
+        if self.settings_section.as_deref() != Some("mobileDevices") {
+            return;
+        }
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            return;
+        };
+        self.account_mobile_ui.mobile_devices_watch_generation = self
+            .account_mobile_ui
+            .mobile_devices_watch_generation
+            .wrapping_add(1);
+        let generation = self.account_mobile_ui.mobile_devices_watch_generation;
+        cx.spawn(async move |owner, cx| {
+            loop {
+                // The native bridge has no Host change-event stream; keep this
+                // one-second refresh scoped to the visible device settings page.
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                let active = owner
+                    .update(cx, |view, cx| {
+                        let state = &view.account_mobile_ui;
+                        let active = mobile_devices_watch_active(
+                            view.settings_section.as_deref(),
+                            state.mobile_devices_watch_generation,
+                            generation,
+                        );
+                        let due = active && !state.busy;
+                        if due {
+                            view.refresh_mobile_devices_quiet(generation, bridge.clone(), cx);
+                        }
+                        active
+                    })
+                    .unwrap_or(false);
+                if !active {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn refresh_mobile_devices_quiet(
+        &mut self,
+        generation: u64,
+        bridge: RuntimeCliBridge,
+        cx: &mut Context<Self>,
+    ) {
+        if !mobile_devices_refresh_due(
+            self.settings_section.as_deref(),
+            self.account_mobile_ui.mobile_devices_watch_generation,
+            generation,
+            self.account_mobile_ui.busy,
+        ) {
+            return;
+        }
+        self.account_mobile_ui.busy = true;
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.local_mobile_status() })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let state = &mut view.account_mobile_ui;
+                state.busy = false;
+                let active = mobile_devices_watch_active(
+                    view.settings_section.as_deref(),
+                    state.mobile_devices_watch_generation,
+                    generation,
+                );
+                let mut changed = false;
+                if active {
+                    if let Ok(value) = result {
+                        if state.mobile.as_ref() != Some(&value) {
+                            state.install_mobile(value, cx);
+                            changed = true;
+                        }
+                        if !state.status.is_empty() {
+                            state.status.clear();
+                            changed = true;
+                        }
+                    }
+                }
+                if changed {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_account_mobile(&mut self, account: bool, cx: &mut Context<Self>) {
         if self.account_mobile_ui.busy { return; }
         self.account_mobile_ui.clear_drafts();
@@ -164,4 +288,14 @@ impl Workbench {
             self.render_mobile_devices_row(title,cx)
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_devices_refresh_runs_only_while_the_page_is_open_and_idle() {
+    assert!(mobile_devices_watch_active(Some("mobileDevices"), 3, 3));
+    assert!(!mobile_devices_watch_active(Some("account"), 3, 3));
+    assert!(!mobile_devices_watch_active(Some("mobileDevices"), 4, 3));
+    assert!(mobile_devices_refresh_due(Some("mobileDevices"), 3, 3, false));
+    assert!(!mobile_devices_refresh_due(Some("mobileDevices"), 3, 3, true));
 }

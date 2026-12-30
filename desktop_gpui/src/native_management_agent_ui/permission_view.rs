@@ -34,7 +34,7 @@ pub(super) fn option_name(locale: UiLocale, option: &Value) -> String {
     if kind.ends_with("_always") && !name.to_lowercase().contains("always") {
         format!("{name} ({})", management_tr(locale, &kind))
     } else {
-        name
+        management_tr(locale, &name)
     }
 }
 
@@ -243,6 +243,20 @@ fn management_bot_chat_permissions_only_offer_verified_answers() {
         &json!({"selectableOptionIds":[null]}),
         &json!({"kind":"allow_once"})
     ));
+    assert_eq!(
+        option_name(
+            UiLocale::TraditionalChinese,
+            &json!({"name":"Reject","kind":"reject_once"})
+        ),
+        "拒絕",
+    );
+    assert_eq!(
+        option_name(
+            UiLocale::TraditionalChinese,
+            &json!({"name":"Allow Once","kind":"allow_once"})
+        ),
+        "允許一次",
+    );
     let options = [
         option("a", "allow_always"),
         option("b", "reject_once"),

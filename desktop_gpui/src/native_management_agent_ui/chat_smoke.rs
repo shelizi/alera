@@ -283,6 +283,64 @@ fn native_bot_chat_hidden_window() {
     run_steps("chat", 9, view("running"), transcript(), check_step);
 }
 
+fn find_focus_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    match step {
+        0 => {
+            page.update(cx, |panel, cx| panel.show_find(window, cx));
+            check(
+                page.read(cx)
+                    .find
+                    .as_ref()
+                    .is_some_and(|find| find.input.read(cx).focus_handle(cx).is_focused(window)),
+                "Ctrl+F did not focus chat search",
+            );
+        }
+        1 => {
+            window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
+            for _ in 0..2 {
+                window.draw(cx).clear(cx);
+            }
+            check(page.read(cx).find.is_none(), "Escape did not close chat search");
+            check(
+                page.read(cx).local[CHAT]
+                    .draft
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window),
+                "Escape did not return focus to the composer",
+            );
+        }
+        _ => {
+            window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-f").unwrap(), cx);
+            check(
+                page.read(cx)
+                    .find
+                    .as_ref()
+                    .is_some_and(|find| find.input.read(cx).focus_handle(cx).is_focused(window)),
+                "Ctrl+F did not reopen chat search from the composer",
+            );
+        }
+    }
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_bot_chat_find_returns_focus_to_composer() {
+    run_steps("chat-find-focus", 3, view("ready"), transcript(), find_focus_step);
+}
+
 fn picker_step(
     step: usize,
     page: &Entity<NativeManagementPanel>,

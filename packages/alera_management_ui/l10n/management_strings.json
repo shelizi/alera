@@ -199,6 +199,11 @@
     "处理中",
     "処理中"
   ],
+  "Codex is waiting for the user to review Hooks. Nothing was sent.": [
+    "Codex 正在等候使用者檢視 Hooks。尚未傳送任何內容。",
+    "Codex 正在等待用户检查 Hooks。尚未发送任何内容。",
+    "Codex はユーザーによる Hooks の確認を待っています。何も送信されていません。"
+  ],
   "Cancelling": [
     "取消中",
     "取消中",
@@ -428,6 +433,16 @@
     "取消",
     "取消",
     "キャンセル"
+  ],
+  "Allow Once": [
+    "允許一次",
+    "允许一次",
+    "今回のみ許可"
+  ],
+  "Reject": [
+    "拒絕",
+    "拒绝",
+    "拒否"
   ],
   "Create": [
     "建立",
