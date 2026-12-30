@@ -18011,7 +18011,10 @@ impl Render for Workbench {
                     ))
                     .child(self.render_projects_rail(cx)),
             )
-            .child(
+            .child({
+                #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+                let _status_bar_timer =
+                    native_render_metrics::timer(native_render_metrics::Cost::StatusBarRender);
                 div()
                     .h(px(STATUS_BAR_HEIGHT))
                     .flex_shrink_0()
@@ -18029,8 +18032,8 @@ impl Render for Workbench {
                     .child(self.resource_chip(window, cx))
                     .child(self.render_keep_alive_chip(cx))
                     .child(self.render_runtime_host_chip(cx))
-                    .child(self.render_management_entry(cx)),
-            )
+                    .child(self.render_management_entry(cx))
+            })
             .when(self.global_agent_inspector.is_some(), |root| {
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })

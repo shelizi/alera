@@ -2176,7 +2176,7 @@ impl Scenario {
                 Ok(false) => { self.waited += 1; if self.waited > 100 { return Err(format!("terminal perf step {} timed out", self.step)); } }
                 Err(error) => return Err(format!("terminal perf step {}: {error}", self.step)),
             }
-            return Ok(self.step >= 11);
+            return Ok(self.step >= PERF_STEPS);
         }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-latency") {
             if self.favorite_host.is_none() {

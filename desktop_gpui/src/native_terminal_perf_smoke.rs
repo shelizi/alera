@@ -23,6 +23,28 @@ fn perf_line(index: u64) -> String {
         1 + index % 6, index % 9, index * 7 % 1000)
 }
 
+/// New readings for the quotas in the status bar, as a refresh brings them.
+fn show_perf_quotas(used: u64, entity: &Entity<Workbench>, cx: &mut App) {
+    let windows = |used: u64| serde_json::json!([{"label":"5 hour","usedPercent":used % 100},{"label":"Weekly","usedPercent":33}]);
+    let rows = ["claude", "codex", "kimi", "grok"].map(|provider| serde_json::json!({
+        "provider":provider,"accountId":"default","status":"ok","windows":windows(used)}));
+    let rows = alera_gpui_desktop::agent_quota::parse_quota_snapshots(&serde_json::json!({"snapshots":rows})).unwrap();
+    entity.update(cx, |view, cx| {
+        view.quota_snapshots = rows;
+        cx.notify();
+    });
+}
+
+/// The refresh button of the quotas turns while they are loading.
+fn show_perf_spinner(loading: bool, entity: &Entity<Workbench>, cx: &mut App) {
+    entity.update(cx, |view, cx| {
+        view.quota_loading = loading;
+        cx.notify();
+    });
+}
+
+const PERF_STEPS: usize = 15;
+
 fn perf_frames(name: &str, frames: u32, window: &mut Window, cx: &mut App,
     mut change: impl FnMut(u32, &mut Window, &mut App)) {
     window.draw(cx).clear(cx);
@@ -37,9 +59,10 @@ fn perf_frames(name: &str, frames: u32, window: &mut Window, cx: &mut App,
     let costs = crate::native_render_metrics::take();
     samples.sort_by(f64::total_cmp);
     let each = |index: usize| costs[index].1.as_secs_f64() * 1000. / f64::from(frames);
-    println!("TERMINAL_PERF {name} frame median={:.2}ms p95={:.2}ms | workbench renders={} {:.2}ms | rows={:.2}ms | shaped rows={:.1} {:.2}ms",
+    println!("TERMINAL_PERF {name} frame median={:.2}ms p95={:.2}ms | workbench renders={} {:.2}ms | rows={:.2}ms | shaped rows={:.1} {:.2}ms | status bar renders={} {:.3}ms",
         samples[samples.len() / 2], samples[samples.len() * 95 / 100],
-        costs[0].0, each(0), each(1), f64::from(costs[2].0) / f64::from(frames), each(2));
+        costs[0].0, each(0), each(1), f64::from(costs[2].0) / f64::from(frames), each(2),
+        costs[3].0, each(3));
 }
 
 fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workbench>,
@@ -79,6 +102,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
                 view.refresh_git(cx);
                 cx.notify();
             });
+            show_perf_quotas(0, entity, cx);
         }
         1 => {
             let view = entity.read(cx);
@@ -92,6 +116,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
                 let first = 5000 + u64::from(frame) * 45;
                 feed(first..first + 45, cx);
             });
+            perf_frames("quota update", 60, window, cx, |frame, _, cx| show_perf_quotas(u64::from(frame), entity, cx));
             // Which part of the window a redraw pays for.
             let notify = |_: u32, _: &mut Window, cx: &mut App| entity.update(cx, |_, cx| cx.notify());
             entity.update(cx, |view, _| view.right_sidebar_visible = false);
@@ -107,27 +132,35 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
             });
         }
         // The drawing below follows the display, so this needs a visible window.
-        3 | 5 | 7 | 9 => {
-            entity.update(cx, |view, cx| {
-                view.quota_loading = step == 7 || step == 9;
-                cx.notify();
-            });
+        3 | 5 | 7 | 9 | 11 | 13 => {
+            show_perf_spinner(step >= 11, entity, cx);
             crate::native_render_metrics::take();
             PERF_PHASE.set(Some((Instant::now(), perf_cpu(), 0)));
         }
-        4 | 6 | 8 | 10 => {
-            let (started, cpu, lines) = PERF_PHASE.get().ok_or("phase not started")?;
-            if step == 6 || step == 10 {
-                // The runner ticks every 80 ms; each tick stands for new output.
-                feed(20_000 + lines..20_002 + lines, cx);
-                PERF_PHASE.set(Some((started, cpu, lines + 2)));
-            }
+        4 | 6 | 8 | 10 | 12 | 14 => {
+            let (started, cpu, count) = PERF_PHASE.get().ok_or("phase not started")?;
             let spent = started.elapsed().as_secs_f64();
+            let next = match step {
+                // What a blinking cursor asks for, also in a window without focus.
+                6 => (spent * 2.) as u64,
+                // The runner ticks every 80 ms; each tick stands for new output.
+                8 | 14 => count + 2,
+                10 => spent as u64,
+                _ => count,
+            };
+            if next != count {
+                match step {
+                    6 => entity.update(cx, |_, cx| cx.notify()),
+                    10 => show_perf_quotas(next, entity, cx),
+                    _ => feed(20_000 + count..20_000 + next, cx),
+                }
+                PERF_PHASE.set(Some((started, cpu, next)));
+            }
             if spent < 5. { return Ok(false); }
             let costs = crate::native_render_metrics::take();
-            println!("TERMINAL_PERF live {} | {:.1}% of one core | {:.0} workbench renders/s",
-                match step { 4 => "idle", 6 => "output", 8 => "spinner", _ => "output+spinner" },
-                (perf_cpu() - cpu) / spent * 100., f64::from(costs[0].0) / spent);
+            println!("TERMINAL_PERF live {} | {:.1}% of one core | {:.1} workbench renders/s | {:.1} status bar renders/s",
+                match step { 4 => "idle", 6 => "cursor blink", 8 => "output", 10 => "quota update", 12 => "spinner", _ => "output+spinner" },
+                (perf_cpu() - cpu) / spent * 100., f64::from(costs[0].0) / spent, f64::from(costs[3].0) / spent);
         }
         _ => return Ok(false),
     }

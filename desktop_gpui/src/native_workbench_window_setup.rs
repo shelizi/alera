@@ -89,7 +89,9 @@ pub(super) fn initial_window_options(
         // UI Automation requires a visible ancestor hierarchy. Only
         // the explicit navigation smoke shows its isolated fixture.
         options.show = native_preview_smoke
-            && std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() == Ok("1");
+            && std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() == Ok("1")
+            // Only a shown window is drawn at the pace of the display.
+            || std::env::var("ALERA_GPUI_GRAPH_SMOKE_SHOW").as_deref() == Ok("1");
         options.focus = false;
     }
     options
