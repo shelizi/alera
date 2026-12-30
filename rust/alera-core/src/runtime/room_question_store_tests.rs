@@ -30,6 +30,18 @@ fn answer(n: u32, question: &str) -> NewRoomMessage {
     }
 }
 
+async fn empty_room() -> (tempfile::TempDir, RuntimeStore) {
+    let (directory, store) = room().await;
+    store
+        .edit_management_bots(None, |all| {
+            all.bots.clear();
+            Ok(())
+        })
+        .await
+        .unwrap();
+    (directory, store)
+}
+
 fn follow(bot: u32, n: u32) -> (NewBotAssignment, FollowedTerminal) {
     let new = NewBotAssignment {
         id: id(1000 + n),
@@ -231,7 +243,7 @@ async fn questions_from_before_own_answers_are_still_read() {
 
 #[tokio::test]
 async fn a_bot_creation_is_applied_with_its_answer_once_even_after_restart() {
-    let (directory, store) = room().await;
+    let (directory, store) = empty_room().await;
     let lead_id = id(8100);
     let lead_chat = id(8101);
     store
@@ -316,7 +328,7 @@ async fn a_bot_creation_is_applied_with_its_answer_once_even_after_restart() {
 
 #[tokio::test]
 async fn cancelling_a_bot_creation_never_saves_the_frozen_draft() {
-    let (_directory, store) = room().await;
+    let (_directory, store) = empty_room().await;
     let lead_id = id(8200);
     let lead_chat = id(8201);
     store
@@ -376,7 +388,7 @@ async fn cancelling_a_bot_creation_never_saves_the_frozen_draft() {
 
 #[tokio::test]
 async fn a_stale_bot_name_or_limit_refuses_the_frozen_creation_atomically() {
-    let (_directory, store) = room().await;
+    let (_directory, store) = empty_room().await;
     let lead_id = id(8300);
     let lead_chat = id(8301);
     store
