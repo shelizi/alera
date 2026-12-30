@@ -257,7 +257,7 @@ impl ServerActor {
         item.agent_type.clone()
     }
 
-    async fn bot_display_name(&self, bot_id: &str) -> String {
+    pub(super) async fn bot_display_name(&self, bot_id: &str) -> String {
         self.bots()
             .await
             .ok()

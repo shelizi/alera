@@ -199,6 +199,8 @@ pub enum ServerCommand {
     },
     /// A worker of a Bot has waited for an answer long enough to say so.
     BotWorkerStillWaiting(String),
+    /// Time to look whether a new worker asks to trust its folder.
+    WorkerFolderTrust(super::worker_folder_trust::FolderTrustWatch),
     RequestedShutdown,
     RequestedRestart,
     AgentHookEvent {

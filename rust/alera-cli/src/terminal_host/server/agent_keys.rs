@@ -50,7 +50,7 @@ impl ServerActor {
         Ok(roots)
     }
 
-    fn snapshot_rendered_screen(&self, handle: &str) -> HostResult<RenderedScreen> {
+    pub(super) fn snapshot_rendered_screen(&self, handle: &str) -> HostResult<RenderedScreen> {
         let session = self
             .sessions
             .get(handle)

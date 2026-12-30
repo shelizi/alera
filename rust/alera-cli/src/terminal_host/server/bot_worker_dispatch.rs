@@ -353,7 +353,10 @@ impl ServerActor {
                 tracing::warn!("a new worker is not watched: {error}");
             }
         }
-        if matches!(outcome, Outcome::Applied(_)) {
+        if let Outcome::Applied(receipt) = &outcome {
+            if let Some(session) = receipt["sessionId"].as_str() {
+                self.watch_worker_folder_trust(id, session, &target.provider);
+            }
             // The Bot reads it in the receipt, which settles this notice.
             self.note_shared_start(id).await;
         }

@@ -170,6 +170,8 @@ pub(crate) struct SessionAgentIdentity {
     pub(crate) examined: bool,
     /// The Agent the Host relaunched into its saved conversation here.
     pub(crate) resumed: Option<&'static str>,
+    /// The Host looks, or looked, for the folder trust question of this launch.
+    pub(crate) folder_trust_watched: bool,
 }
 
 /// A hosted terminal session. The PTY is read on a dedicated OS thread; other
