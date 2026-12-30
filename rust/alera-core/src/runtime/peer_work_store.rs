@@ -136,7 +136,9 @@ impl RuntimeStore {
         let (active, today): (i64, i64) = sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('preparing','running','needsInput','uncertain')),count(*) FILTER(WHERE day=date('now')) FROM peerCommands LEFT JOIN botAssignments ON assignment=id WHERE source=?")
             .bind(source)
             .fetch_one(self.pool()).await?;
-        let (pending_active, pending_today): (i64, i64) = sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('waiting','starting')),count(*) FILTER(WHERE state IN ('waiting','starting') AND date(createdAt)=date('now')) FROM peerPendingDispatches WHERE source=?")
+        // One that was cancelled still used up its place for today. One that
+        // started is counted with the commands above.
+        let (pending_active, pending_today): (i64, i64) = sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('waiting','starting')),count(*) FILTER(WHERE state<>'started' AND date(createdAt)=date('now')) FROM peerPendingDispatches WHERE source=?")
             .bind(source)
             .fetch_one(self.pool()).await?;
         Ok((active + pending_active, today + pending_today))

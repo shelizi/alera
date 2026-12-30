@@ -266,3 +266,22 @@ async fn only_a_dispatch_without_an_agent_can_end_and_release_its_space() {
     let ended = store.peer_pending_dispatch(source, &cmd).await.unwrap();
     assert_eq!(ended.unwrap().state, "failed");
 }
+
+#[tokio::test]
+async fn cancelled_dispatches_count_for_the_daily_limit() {
+    let dir = tempfile::Builder::new().prefix("peer-daily-").tempdir().unwrap();
+    let store = store_with_project(&dir).await;
+    let now = Utc::now();
+    let source = r#"["account","laptop","key-1"]"#;
+    for count in 1..=3 {
+        let cmd = uuid_str();
+        let new = pending(source, &cmd, &uuid_str(), &uuid_str(), now + Duration::hours(24));
+        store.create_peer_pending_dispatch(&new, now).await.unwrap();
+        store
+            .end_peer_pending_dispatch(source, &cmd, "cancelled", None, now)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(store.peer_counts(source).await.unwrap(), (0, count));
+    }
+}
