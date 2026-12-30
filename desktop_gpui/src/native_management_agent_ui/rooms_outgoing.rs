@@ -181,7 +181,7 @@ impl NativeManagementPanel {
             Err(problem) => {
                 let sent = rooms.outgoing.messages.iter_mut();
                 for sent in sent.filter(|sent| sent.draft.id == draft.id) {
-                    sent.problem = Some(problem);
+                    sent.problem = Some(problem.clone());
                 }
                 return self.show_outgoing(cx);
             }
