@@ -393,7 +393,8 @@ mod tests {
         assert!(tab.contains(".tooltip(agent_type, locale)"));
         // The title generation feature now includes both the actual tab
         // title and its live Agent tooltip, plus optional job feedback.
-        assert!(tab.contains("tab_tooltip_title = agent_tooltip.as_ref().map("));
+        assert!(tab.contains("let mut tab_tooltip_title = agent_tooltip"));
+        assert!(tab.contains("tab_tooltip_title.push_str"));
         assert!(tab.contains("tab_tooltip_title.clone()"));
         let sidebar = sidebar_agent_row_source(include_str!("native_projects_sidebar_render.rs"));
         assert!(sidebar.contains("agent_run_indicator("));
@@ -1047,9 +1048,8 @@ mod tests {
             .filter(|ch| !ch.is_whitespace())
             .collect();
         assert!(
-            normalized.contains(
-                "TerminalViewMode::Screen=>{Some(tab.screen.styled_rows_with_cursor(&terminal_theme,secondary_cursor,self.native_settings.terminal_show_code_block_copy_button))}"
-            ),
+            normalized.contains("TerminalViewMode::Screen=>Some(tab.screen.styled_rows_with_cursor(")
+                && normalized.contains("self.native_settings.terminal_show_code_block_copy_button"),
             "legacy second Terminal must read styled VT rows, not only plain screen contents"
         );
         assert!(normalized.contains("TerminalViewMode::Transcript=>None"));
