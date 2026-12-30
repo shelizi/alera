@@ -386,6 +386,13 @@ impl ServerActor {
                 seed,
             )
             .await;
+        if normalized.self_stopped {
+            self.agent_presence
+                .mark_self_stopped(&event.terminal_session_id);
+        } else if normalized.interrupted == Some(true) {
+            self.agent_presence
+                .clear_self_stopped(&event.terminal_session_id);
+        }
         if previous_state != Some(normalized.state) {
             self.notice_room_agents();
         }
@@ -435,7 +442,7 @@ impl ServerActor {
         }
         self.deliver_pending_agent_prompt(&event.terminal_session_id)
             .await;
-        if awaits_input {
+        if awaits_input || normalized.self_stopped {
             self.look_at_rooms();
         }
     }

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -82,6 +82,9 @@ pub struct AgentPresenceRegistry {
     entries: HashMap<String, AgentPresence>,
     mobile_steer_receipts: HashMap<String, (String, DateTime<Utc>)>,
     management_input_permits: HashMap<String, ManagementInputPermit>,
+    self_stopped: HashSet<String>,
+    user_interrupted: HashSet<String>,
+    interrupted_sent: HashSet<String>,
     pub(crate) management_tasks: super::management_task_observer::ManagementTaskObserver,
 }
 
@@ -150,6 +153,9 @@ impl AgentPresenceRegistry {
         state_started_at: DateTime<Utc>,
     ) -> bool {
         self.revoke_management_input(handle);
+        self.self_stopped.remove(handle);
+        self.user_interrupted.remove(handle);
+        self.interrupted_sent.remove(handle);
         let was_ready = self
             .entries
             .get(handle)
@@ -181,6 +187,7 @@ impl AgentPresenceRegistry {
         {
             self.management_tasks.invalidate(handle);
         }
+        let old_state = self.entries.get(handle).map(|old| old.state);
         let conversation = self.entries.get(handle).is_some_and(|old| {
             old.agent_type == presence.agent_type && old.conversation_id == presence.conversation_id
         });
@@ -194,7 +201,30 @@ impl AgentPresenceRegistry {
             .get(handle)
             .is_some_and(|entry| entry.state.accepts_injection());
         let is_ready = presence.state.accepts_injection();
+        let next_state = presence.state;
         self.entries.insert(handle.to_string(), presence);
+        if !conversation {
+            self.self_stopped.remove(handle);
+            self.user_interrupted.remove(handle);
+            self.interrupted_sent.remove(handle);
+        } else if next_state == AgentPresenceState::Done {
+            if !interrupted {
+                self.self_stopped.remove(handle);
+                self.user_interrupted.remove(handle);
+                self.interrupted_sent.remove(handle);
+            }
+        } else if next_state == AgentPresenceState::Working
+            && old_state == Some(AgentPresenceState::Done)
+        {
+            self.self_stopped.remove(handle);
+            self.user_interrupted.remove(handle);
+            self.interrupted_sent.remove(handle);
+        } else {
+            self.self_stopped.remove(handle);
+            if !interrupted {
+                self.interrupted_sent.remove(handle);
+            }
+        }
         // A working Agent reports every tool, which must not cut an
         // instruction off between its text and its Enter. An empty agy
         // composer is still Working, so that one paste is held on purpose.
@@ -213,6 +243,12 @@ impl AgentPresenceRegistry {
             .retain(|_, entry| enabled_agents.contains(&entry.agent_type.as_str()));
         self.mobile_steer_receipts
             .retain(|handle, _| self.entries.contains_key(handle));
+        self.self_stopped
+            .retain(|handle| self.entries.contains_key(handle));
+        self.user_interrupted
+            .retain(|handle| self.entries.contains_key(handle));
+        self.interrupted_sent
+            .retain(|handle| self.entries.contains_key(handle));
         self.management_tasks
             .retain(|handle| self.entries.contains_key(handle));
         self.management_input_permits.retain(|handle, permit| {
@@ -228,7 +264,66 @@ impl AgentPresenceRegistry {
         self.management_tasks.remove(handle);
         self.revoke_management_input(handle);
         self.mobile_steer_receipts.remove(handle);
+        self.self_stopped.remove(handle);
+        self.user_interrupted.remove(handle);
+        self.interrupted_sent.remove(handle);
         self.entries.remove(handle).is_some()
+    }
+
+    /// Marks the current interrupted `Done` epoch as caused by the Agent
+    /// stopping on its own (provider error or empty error turn), unless the
+    /// user sent Esc/Ctrl+C during this turn.
+    pub(crate) fn mark_self_stopped(&mut self, handle: &str) {
+        if self.user_interrupted.contains(handle) {
+            return;
+        }
+        let eligible = self.entries.get(handle).is_some_and(|entry| {
+            entry.state == AgentPresenceState::Done && entry.interrupted == Some(true)
+        });
+        if eligible {
+            self.self_stopped.insert(handle.to_owned());
+        }
+    }
+
+    pub(crate) fn clear_self_stopped(&mut self, handle: &str) {
+        self.self_stopped.remove(handle);
+    }
+
+    /// Consumes the single automatic room send allowed during an interrupted
+    /// epoch so follow-up messages wait until the next turn starts.
+    pub(crate) fn note_interrupted_send(&mut self, handle: &str) {
+        self.self_stopped.remove(handle);
+        if self
+            .entries
+            .get(handle)
+            .is_some_and(|entry| entry.interrupted == Some(true))
+        {
+            self.interrupted_sent.insert(handle.to_owned());
+        }
+    }
+
+    pub(crate) fn interrupted_send_used(&self, handle: &str) -> bool {
+        self.interrupted_sent.contains(handle)
+            && self
+                .entries
+                .get(handle)
+                .is_some_and(|entry| entry.interrupted == Some(true))
+    }
+
+    pub(crate) fn is_self_stopped(&self, handle: &str) -> bool {
+        self.self_stopped.contains(handle)
+            && self.entries.get(handle).is_some_and(|entry| {
+                entry.state == AgentPresenceState::Done && entry.interrupted == Some(true)
+            })
+    }
+
+    /// Records an explicit user interrupt so a follow-up error signal from
+    /// that cancellation is never treated as the Agent stopping on its own.
+    pub(crate) fn note_user_interrupt(&mut self, handle: &str) {
+        self.self_stopped.remove(handle);
+        if self.entries.contains_key(handle) {
+            self.user_interrupted.insert(handle.to_owned());
+        }
     }
 
     #[cfg(test)]
@@ -498,6 +593,77 @@ mod tests {
             .unwrap();
         registry.update_full("t1", seen(Working, "two"));
         assert!(!permit.is_valid());
+    }
+
+    #[test]
+    fn self_stopped_clears_on_send_new_turn_or_user_interrupt() {
+        use AgentPresenceState::{Done, Working};
+        let seen = |state, interrupted, conversation: &str| AgentPresence {
+            agent_type: "devin".into(),
+            state,
+            state_started_at: Utc::now(),
+            updated_at: Utc::now(),
+            prompt: String::new(),
+            tool_name: None,
+            tool_input: None,
+            last_assistant_message: None,
+            interrupted,
+            context: AgentContextOverview::default(),
+            conversation_id: Some(conversation.into()),
+        };
+        let mut registry = AgentPresenceRegistry::default();
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        registry.mark_self_stopped("t1");
+        assert!(registry.is_self_stopped("t1"));
+
+        // Duplicate interrupted Done keeps self_stopped; explicit clear removes it.
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        assert!(registry.is_self_stopped("t1"));
+        registry.clear_self_stopped("t1");
+        assert!(!registry.is_self_stopped("t1"));
+
+        // User interrupt during Working survives intermediate Working updates
+        // and prevents a follow-up error signal from marking self_stopped.
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.note_user_interrupt("t1");
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        registry.mark_self_stopped("t1");
+        assert!(!registry.is_self_stopped("t1"));
+
+        // A new turn starting from Done clears user_interrupted.
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        registry.mark_self_stopped("t1");
+        assert!(registry.is_self_stopped("t1"));
+
+        // Normal Done, conversation switch, and remove clear self_stopped.
+        registry.update_full("t1", seen(Done, None, "one"));
+        assert!(!registry.is_self_stopped("t1"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        registry.mark_self_stopped("t1");
+        registry.update_full("t1", seen(Done, Some(true), "two"));
+        assert!(!registry.is_self_stopped("t1"));
+        registry.mark_self_stopped("t1");
+        assert!(registry.remove("t1"));
+        assert!(!registry.is_self_stopped("t1"));
+
+        // interrupted_sent consumes one send per interrupted epoch and clears on next turn.
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        assert!(!registry.interrupted_send_used("t1"));
+        registry.note_interrupted_send("t1");
+        assert!(registry.interrupted_send_used("t1"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        assert!(registry.interrupted_send_used("t1"));
+        registry.update_full("t1", seen(Working, None, "one"));
+        assert!(!registry.interrupted_send_used("t1"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        assert!(!registry.interrupted_send_used("t1"));
+        registry.note_interrupted_send("t1");
+        registry.update_full("t1", seen(Done, None, "one"));
+        assert!(!registry.interrupted_send_used("t1"));
     }
 
     #[test]

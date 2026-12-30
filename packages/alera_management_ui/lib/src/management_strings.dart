@@ -3484,4 +3484,27 @@ const managementStrings = <String, List<String>>{
     '无法读取 {name}。',
     '{name} を読み取れませんでした。',
   ],
+  'Not sent yet: the Agent stopped on its own, and Alera cannot confirm that its input is empty. Check its Terminal.':
+      [
+        '尚未送出：Agent 自行停下，但 Alera 無法確認輸入欄是否為空，請查看終端機。',
+        '尚未发送：Agent 自行停下，但 Alera 无法确认输入框是否为空，请查看终端。',
+        '未送信: Agent が自ら停止しましたが、入力欄が空か確認できません。ターミナルを確認してください。',
+      ],
+  'The Agent is waiting for the user to trust this project or folder. Nothing was sent.':
+      [
+        'Agent 正在等待使用者信任此專案或資料夾，尚未送出。',
+        'Agent 正在等待用户信任此项目或文件夹，尚未发送。',
+        'Agent はこのプロジェクトまたはフォルダーの信頼確認を待っています。何も送信されていません。',
+      ],
+  'The Agent is waiting for the user to sign in. Nothing was sent.': [
+    'Agent 正在等待使用者登入，尚未送出。',
+    'Agent 正在等待用户登录，尚未发送。',
+    'Agent はサインインを待っています。何も送信されていません。',
+  ],
+  'The Agent is waiting for user confirmation in its Terminal. Nothing was sent.':
+      [
+        'Agent 正在終端機等待使用者確認，尚未送出。',
+        'Agent 正在终端等待用户确认，尚未发送。',
+        'Agent はターミナルで確認を待っています。何も送信されていません。',
+      ],
 };

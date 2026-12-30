@@ -140,6 +140,7 @@ impl ServerActor {
                 ..previous
             };
             self.agent_presence.update_full(session_id, updated);
+            self.agent_presence.mark_self_stopped(session_id);
             self.broadcast_agent_presence_changed();
         }
         let Ok(Some(item)) = self.bot_worker(session_id).await else {
@@ -178,6 +179,9 @@ impl ServerActor {
             {
                 self.notice_bot_work(&item.bot_id);
             }
+        }
+        if !paused {
+            self.look_at_rooms();
         }
     }
 
