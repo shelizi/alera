@@ -21,6 +21,7 @@ import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_chat_settings_controller.dart';
 import 'src/management_chat_sync_controller.dart';
 import 'src/management_file_access.dart';
 import 'src/management_empty_chat.dart';
@@ -782,15 +783,25 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   Future<String?>? get _preparing => _sync.preparing;
   set _preparing(Future<String?>? value) => _sync.preparing = value;
 
-  ManagementJson? _preferences;
-  List<ManagementJson> _providers = [];
+  late final ManagementChatSettingsController _settingsController;
+
+  ManagementJson? get _preferences => _settingsController.preferences;
+  List<ManagementJson> get _providers => _settingsController.providers;
+  String? get _prefProvider => _settingsController.prefProvider;
+  set _prefProvider(String? value) => _settingsController.prefProvider = value;
+  bool get _mcpEnabled => _settingsController.mcpEnabled;
+  set _mcpEnabled(bool value) => _settingsController.mcpEnabled = value;
+  bool get _mcpAutoApprove => _settingsController.mcpAutoApprove;
+  set _mcpAutoApprove(bool value) => _settingsController.mcpAutoApprove = value;
+  String get _mobileAccess => _settingsController.mobileAccessLevel;
+  set _mobileAccess(String value) =>
+      _settingsController.mobileAccessLevel = value;
+  bool get _historySearchEnabled => _settingsController.historySearchEnabled;
+  set _historySearchEnabled(bool value) =>
+      _settingsController.historySearchEnabled = value;
+
   String? _sessionId;
   String? _queuedNavigationId;
-  String? _prefProvider;
-  bool _mcpEnabled = true;
-  bool _mcpAutoApprove = true;
-  String _mobileAccess = 'disabled';
-  bool _historySearchEnabled = true;
   bool _settings = false;
   bool _showSessions = false;
 
@@ -808,11 +819,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// What the chat on screen was built with.
   bool _drawnCaughtUp = false;
   int _selectionEpoch = 0;
-  Timer? _probeTimer;
-  bool _probePolling = false;
-  int _probePolls = 0;
-  int _probeEpoch = 0;
-
   ManagementSessionMemory get _memory => widget.memory;
   ManagementSessionCache? get _cache =>
       _sessionId == null ? null : _memory.cache(_sessionId!);
@@ -855,6 +861,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       canRead: () => _canRead,
       refresh: _refresh,
     );
+    _settingsController =
+        ManagementChatSettingsController(
+          client: widget.client,
+          alive: () => mounted && !_disposed,
+          settingsOpen: () => _settings,
+          mobile: () => _mobile,
+          mobileAccess: () => widget.mobileAccess,
+          canControl: () => _canControl,
+          panelBusy: () => _busy || _refreshing || _loadingOlder,
+          errorChanged: (error) => _error = error,
+        )..addListener(() {
+          if (mounted) setState(() {});
+        });
     _onScreen = _shows(WidgetsBinding.instance.lifecycleState);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
@@ -1068,6 +1087,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _sync
       ..client = widget.client
       ..memory = widget.memory;
+    _settingsController.client = widget.client;
     _rooms?.client = widget.client;
     _attend();
     if (widget.groupRequest != oldWidget.groupRequest &&
@@ -1105,8 +1125,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _sync.lastHistory = null;
       _historyCaughtUp = false;
       _sync.cancelPolling();
-      _probeTimer?.cancel();
-      _probeEpoch++;
+      _settingsController.invalidateProbePolling();
       if (_canControl && _settings) _scheduleProbePoll();
       if (_canRead) unawaited(_refresh());
     }
@@ -1134,8 +1153,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _work?.dispose();
     _place.remember();
     _sync.dispose();
-    _probeEpoch++;
-    _probeTimer?.cancel();
+    _settingsController.dispose();
     _draft
       ..removeListener(_rememberDraft)
       ..removeListener(_suggest);
@@ -1741,130 +1759,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _scrollToLatest(String id, int epoch) =>
       _place.scrollToLatest(() => _isCurrent(id, epoch));
 
-  Future<void> _loadPreferences() async {
-    if (_mobile) {
-      final access = widget.mobileAccess!;
-      if (!_canControl) return;
-      final providers = (access['providers'] as List? ?? const [])
-          .whereType<String>()
-          .map((p) => <String, Object?>{'provider': p})
-          .toList();
-      setState(() {
-        _preferences = {
-          'preferences': {
-            'defaultProvider': access['defaultProvider'],
-            'mcpEnabled': access['mcpEnabled'],
-            'adapterPaths': <String, Object?>{},
-          },
-        };
-        _providers = providers;
-        _prefProvider = access['defaultProvider'] as String?;
-        _mcpEnabled = access['mcpEnabled'] == true;
-      });
-      return;
-    }
-    final prefs = await widget.client.preferences();
-    final snapshot = await widget.client.providerSnapshot();
-    final providers = managementItems(snapshot['items']);
-    if (!mounted || !_canControl) return;
-    if (snapshot['preferencesRevision'] != null &&
-        snapshot['preferencesRevision'] != prefs['revision']) {
-      throw StateError('Adapter settings changed during discovery.');
-    }
-    final values = managementJson(prefs['preferences']);
-    setState(() {
-      _preferences = prefs;
-      _providers = providers;
-      _prefProvider = values['defaultProvider'] as String?;
-      _mcpEnabled = values['mcpEnabled'] == true;
-      _mcpAutoApprove = values['mcpAutoApprove'] != false;
-      _mobileAccess = values['mobileAccess'] as String? ?? 'disabled';
-      _historySearchEnabled = values['historySearchEnabled'] != false;
-      _loadAdapter();
-    });
-    _probeEpoch++;
-    _probePolls = 0;
-    _scheduleProbePoll();
-  }
+  Future<void> _loadPreferences() =>
+      _settingsController.loadPreferences(loadAdapter: _loadAdapter);
 
   Widget _composer(Widget composer) =>
       widget.composerBuilder?.call(context, this, composer) ?? composer;
 
-  bool get _hasCheckingProbe => _providers.any(
-    (p) =>
-        p['probe'] is Map && managementJson(p['probe'])['status'] == 'checking',
-  );
-
-  bool get _hasUnansweredProgram =>
-      _providers.any(ManagementNativeProblem.passing);
-
-  void _scheduleProbePoll() {
-    _probeTimer?.cancel();
-    if (!mounted ||
-        !_settings ||
-        _mobile ||
-        !_canControl ||
-        !(_hasCheckingProbe || _hasUnansweredProgram) ||
-        _probePolls >= 30)
-      return;
-    _probeTimer = Timer(
-      Duration(seconds: _hasCheckingProbe ? 2 : 10),
-      () => unawaited(_pollProbe()),
-    );
-  }
-
-  Future<void> _updateProviderSnapshot() async {
-    final epoch = _probeEpoch;
-    final revision = _preferences?['revision'];
-    final result = await widget.client.providerSnapshot();
-    if (!mounted ||
-        !_settings ||
-        !_canControl ||
-        epoch != _probeEpoch ||
-        _preferences?['revision'] != revision)
-      return;
-    if (result['preferencesRevision'] != null &&
-        result['preferencesRevision'] != revision) {
-      setState(() {
-        _providers = [
-          for (final p in _providers)
-            {
-              ...p,
-              'probe': {'status': 'notTested', 'handshakeVerified': false},
-              'handshakeVerified': false,
-            },
-        ];
-        _preferences = null;
-        _error =
-            'Saved adapter settings changed. Refresh adapters before testing.';
-      });
-      return;
-    }
-    setState(() => _providers = managementItems(result['items']));
-  }
-
-  Future<void> _pollProbe() async {
-    if (!mounted ||
-        !_settings ||
-        _mobile ||
-        !_canControl ||
-        !(_hasCheckingProbe || _hasUnansweredProgram))
-      return;
-    if (_busy || _refreshing || _loadingOlder || _probePolling) {
-      _scheduleProbePoll();
-      return;
-    }
-    _probePolling = true;
-    _probePolls++;
-    try {
-      await _updateProviderSnapshot();
-    } catch (_) {
-      /* Manual refresh remains available after a bounded retry. */
-    } finally {
-      _probePolling = false;
-      _scheduleProbePoll();
-    }
-  }
+  void _scheduleProbePoll() => _settingsController.scheduleProbePoll();
 
   void _loadAdapter() {
     final paths = managementJson(
@@ -1873,31 +1774,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _adapter.text = paths[_prefProvider]?.toString() ?? '';
   }
 
-  Future<void> _save() async {
-    if (_mobile || !_canControl) return;
-    final saved = _preferences;
-    if (saved == null) return;
-    final values = managementJson(saved['preferences']);
-    final paths = managementJson(values['adapterPaths']);
-    if (_prefProvider != null) {
-      final path = _adapter.text.trim();
-      if (path.isEmpty) {
-        paths.remove(_prefProvider);
-      } else {
-        paths[_prefProvider!] = path;
-      }
-    }
-    await widget.client.savePreferences(saved['revision'] as int, {
-      'defaultProvider': _prefProvider,
-      'mcpEnabled': _mcpEnabled,
-      'mcpAutoApprove': _mcpAutoApprove,
-      'adapterPaths': paths,
-      'mobileAccess': _mobileAccess,
-      'historySearchEnabled': _historySearchEnabled,
-    });
-    await _loadPreferences();
-    if (mounted) setState(() => _settings = false);
-  }
+  Future<void> _save() => _settingsController.save(
+    adapterPath: _adapter.text,
+    loadAdapter: _loadAdapter,
+    closeSettings: () {
+      if (mounted) setState(() => _settings = false);
+    },
+  );
 
   void _schedule({bool immediate = false}) =>
       _sync.schedule(immediate: immediate);
@@ -2822,27 +2705,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                     ? null
                     : () => unawaited(
                         _run(() async {
-                          final id = _prefProvider!;
-                          final result = await widget.client.probeProvider(
-                            id,
-                            _preferences!['revision'] as int,
+                          await _settingsController.probeProvider(
+                            _prefProvider!,
                           );
-                          if (!mounted) return;
-                          setState(
-                            () => _providers = [
-                              for (final p in _providers)
-                                if (p['provider'] == id)
-                                  {
-                                    ...p,
-                                    'probe': result,
-                                    'handshakeVerified': false,
-                                  }
-                                else
-                                  p,
-                            ],
-                          );
-                          _probePolls = 0;
-                          _scheduleProbePoll();
                         }),
                       ),
                 child: const ManagementText('Test ACP connection'),
@@ -2852,9 +2717,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                     ? null
                     : () => unawaited(
                         _run(() async {
-                          await _updateProviderSnapshot();
-                          _probePolls = 0;
-                          _scheduleProbePoll();
+                          await _settingsController.refreshProviderSnapshot();
                         }),
                       ),
                 child: const ManagementText('Refresh test result'),
@@ -5727,8 +5590,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                                   _settings = !_settings;
                                   _showReceiptArchive = false;
                                 });
-                                _probeEpoch++;
-                                _probeTimer?.cancel();
+                                _settingsController.invalidateProbePolling();
                                 if (_settings)
                                   unawaited(_run(_loadPreferences));
                                 else
