@@ -86,6 +86,76 @@ pub(super) fn is_session_request(method: &str) -> bool {
     )
 }
 impl ServerActor {
+    pub(super) fn wire_management_session_listener(&mut self) {
+        let inbox = self.inbox.clone();
+        self.management_agent.set_on_session_changed(move |id| {
+            let _ = inbox.send(super::ServerCommand::ManagementSessionChanged(id));
+        });
+    }
+
+    /// Tells authorized local desktop apps and allowed mobile devices that one
+    /// conversation changed. Carries only the session ID, never content.
+    pub(super) async fn notice_management_session(&self, session_id: &str) {
+        let payload = crate::terminal_host::protocol::event(
+            "managementSessionChanged",
+            json!({"managementSessionId": session_id}),
+        );
+        let mut recipients = Vec::new();
+        let mut mobile_candidates = Vec::new();
+        for (client_id, client) in &self.clients {
+            if !client.authenticated || client.hears_only_notices() {
+                continue;
+            }
+            match client.kind {
+                super::ClientKind::Local
+                    if client.local_role == super::client_delivery::LocalClientRole::App =>
+                {
+                    recipients.push(*client_id);
+                }
+                super::ClientKind::Mobile => mobile_candidates.push((
+                    *client_id,
+                    client.mobile_device_id.clone(),
+                    client.relay_client_id.clone(),
+                )),
+                _ => {}
+            }
+        }
+        if !mobile_candidates.is_empty() {
+            if let Ok(stored) = self.runtime_store.management_preferences().await {
+                let mode = stored.preferences.mobile_access;
+                if mode != alera_core::runtime::ManagementMobileAccess::Disabled
+                    && super::management_mobile_requests::permits_session_status(mode)
+                {
+                    for (client_id, device_id, relay_id) in mobile_candidates {
+                        let Some(device_id) = device_id.filter(|s| !s.is_empty()) else {
+                            continue;
+                        };
+                        let allowed = if let Some(relay) = relay_id {
+                            relay == device_id
+                        } else {
+                            self.runtime_store
+                                .find_mobile_device(&device_id)
+                                .await
+                                .ok()
+                                .flatten()
+                                .is_some_and(|d| {
+                                    d.revoked_at.is_none()
+                                        && d.permission
+                                            == alera_core::runtime::MobileDevicePermission::FullControl
+                                })
+                        };
+                        if allowed {
+                            recipients.push(client_id);
+                        }
+                    }
+                }
+            }
+        }
+        if !recipients.is_empty() {
+            self.broadcast(&recipients, payload);
+        }
+    }
+
     /// The Agent gets a new conversation of its own and is told what was said
     /// before.
     pub(super) async fn continue_with(
@@ -186,6 +256,7 @@ impl ServerActor {
                 let mcp = flag(payload, "mcpEnabled", Some(stored.preferences.mcp_enabled))?;
                 let record=self.runtime_store.create_management_session(id,provider,title,mcp).await
                     .map_err(|_|HostError::state("Management session could not be created; verify its identity and title."))?;
+                self.notice_management_session(id).await;
                 Ok(view(&record, self.management_agent.named_status(id), false))
             }
             "managementAgent.updateSession" => {
@@ -236,6 +307,7 @@ impl ServerActor {
                 if changes_bot {
                     self.change_bot_of(id, title, pinned).await?;
                 }
+                self.notice_management_session(id).await;
                 Ok(view(&record, self.management_agent.named_status(id), false))
             }
             "managementAgent.sessionStatus" => {
@@ -408,6 +480,7 @@ impl ServerActor {
                     .map(PathBuf::from);
                 let cwd = conversation_folder(&self.runtime_dir, id);
                 let inbox = self.inbox.clone();
+                self.wire_management_session_listener();
                 let result = self.management_agent.start_named(
                     &record,
                     self.runtime_store.clone(),
@@ -419,6 +492,7 @@ impl ServerActor {
                 );
                 if result.is_ok() {
                     self.cancel_shutdown_timer();
+                    self.notice_management_session(id).await;
                 }
                 result.map_err(manager_error)
             }
@@ -494,6 +568,7 @@ impl ServerActor {
                 let previous = record.provider;
                 let record = self.continue_with(id, revision, provider).await?;
                 self.keep_agent_choices(id, previous, provider).await;
+                self.notice_management_session(id).await;
                 Ok(view(&record, None, false))
             }
             "managementAgent.rewindSession" => self.rewind_session(payload).await,

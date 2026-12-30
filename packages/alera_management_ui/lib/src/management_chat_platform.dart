@@ -23,6 +23,7 @@ class ManagementChatPlatform {
     this.agentDisplayName,
     this.agentTypeFilter,
     this.workChanges,
+    this.sessionChanges,
     this.roomChanges,
     this.agentChanges,
     this.openRoom,
@@ -81,6 +82,10 @@ class ManagementChatPlatform {
   /// Names a Bot whose workers changed, or null when any may have. Without it
   /// a chat does not show workers. Read once, when the chat is built.
   final Stream<String?>? workChanges;
+
+  /// Names a one-on-one conversation that changed, or null when any may have
+  /// (such as after reconnecting). Read once, when the panel is built.
+  final Stream<String?>? sessionChanges;
 
   /// Names the project a changed message of the group chat is about, or null
   /// when any may have changed. Without it there is no group chat. Read once,

@@ -170,6 +170,7 @@ class _RoomChatState extends ConsumerState<_RoomChat> {
         pickFiles: () =>
             pickManagementFiles(ref.read(terminalTransferProvider)),
         roomChanges: management.roomChanges,
+        sessionChanges: management.sessionChanges,
         openWorker: _openWorker,
         openReview: _reviewOpener(
           ref,
@@ -311,6 +312,7 @@ class _BotChatState extends ConsumerState<_BotChat> {
                 pickManagementFiles(ref.read(terminalTransferProvider)),
             findFiles: (_, query) => _findFiles(bots.botOf(widget.id), query),
             roomChanges: management.roomChanges,
+            sessionChanges: management.sessionChanges,
             openReview: _reviewOpener(
               ref,
               widget.runtimeId,

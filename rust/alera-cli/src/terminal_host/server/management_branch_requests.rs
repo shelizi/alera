@@ -137,6 +137,7 @@ impl ServerActor {
                 _ => HostError::state("The message is no longer saved."),
             })?;
         self.hand_over(id, None).await?;
+        self.notice_management_session(id).await;
         Ok(view(&record, None, false))
     }
 
@@ -193,6 +194,7 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(error.to_string()))?;
         self.hand_over(target, None).await?;
+        self.notice_management_session(target).await;
         Ok(created)
     }
 

@@ -217,6 +217,7 @@ pub async fn run_terminal_host_server(
             .await?
             .is_empty();
     // Before messages and wakes, which would start a Bot that already runs.
+    actor.wire_management_session_listener();
     let heard = actor.take_over_bots().await;
     actor.recover_bot_work().await;
     actor.start_rooms().await;
