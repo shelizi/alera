@@ -80,6 +80,47 @@ async fn a_pinned_chat_comes_first_and_a_main_chat_is_pinned_with_its_bot() {
     assert_eq!(row(&mut fixture, &home).await["record"]["pinned"], false);
 }
 
+/// The chats an app was told about, once each.
+async fn told(fixture: &mut Fixture, saves: Value) -> std::collections::BTreeSet<String> {
+    use crate::terminal_host::client::{ClientFrame, ClientHandle};
+    let (app, mut heard) = ClientHandle::test_channels();
+    let app = super::super::ClientState::local(app, true);
+    fixture.actor.clients.insert(99, app);
+    call(fixture, "saveBots", saves).await.unwrap();
+    fixture.actor.clients.remove(&99);
+    let mut chats = std::collections::BTreeSet::new();
+    while let Ok(frame) = heard.try_recv() {
+        let frame = match frame {
+            ClientFrame::OrderedControl { frame, .. } => *frame,
+            other => other,
+        };
+        let value = match frame {
+            ClientFrame::SharedJson(shared) => shared.value().clone(),
+            ClientFrame::Json(value) => value,
+            _ => continue,
+        };
+        if value["event"] == "managementSessionChanged" {
+            let chat = value["payload"]["managementSessionId"].as_str();
+            chats.insert(chat.unwrap().to_owned());
+        }
+    }
+    chats
+}
+
+#[tokio::test]
+async fn apps_are_told_when_a_bot_renames_its_chats() {
+    let mut fixture = room().await;
+    let home = fixture.chat.clone();
+    let mut bots = call(&mut fixture, "bots", json!({})).await.unwrap();
+    bots["bots"][0]["purpose"] = json!("Another purpose");
+    let save = json!({"expectedRevision":bots["revision"],"bots":bots["bots"]});
+    assert!(!told(&mut fixture, save).await.contains(&home));
+    let mut bots = call(&mut fixture, "bots", json!({})).await.unwrap();
+    bots["bots"][0]["name"] = json!("Scout");
+    let save = json!({"expectedRevision":bots["revision"],"bots":bots["bots"]});
+    assert!(told(&mut fixture, save).await.contains(&home));
+}
+
 async fn pin(fixture: &mut Fixture, chat: &str, pinned: bool) {
     let record = row(fixture, chat).await["record"].clone();
     let payload = json!({"managementSessionId":chat,"title":record["title"],"pinned":pinned,

@@ -25,6 +25,9 @@ class Host {
   final requests = <(String, ManagementJson)>[];
   final live = <String, Object?>{};
 
+  /// Whether it promises to tell about every change.
+  bool announces = false;
+
   /// What the Host says of the cache of this conversation.
   Object? cache;
   int epoch = 0;
@@ -46,6 +49,7 @@ class Host {
       'historyEpoch': epoch,
     },
     'chatVersion': 1,
+    if (announces) 'changesAnnounced': true,
     'live': {
       'phase': phase,
       if (phase != 'stopped') 'generation': generation,

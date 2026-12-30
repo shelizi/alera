@@ -116,6 +116,8 @@ impl ServerActor {
             let lead = state.ok().and_then(|state| state.lead_bot_id);
             if let Some(bot) = lead.and_then(|id| all.bot(&id).cloned()) {
                 self.instruct_chats(&bot).await;
+                // It may have another name now.
+                self.notice_chats_of(&bot).await;
             }
         }
         self.notice_room(None);

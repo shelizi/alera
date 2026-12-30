@@ -60,8 +60,10 @@ pub(super) fn view(record: &ManagementSessionRecord, live: Option<Value>, compac
     } else {
         live
     };
-    // Tells clients that details, attachments, rewind and forks are available.
-    json!({"record":record,"live":live,"chatVersion":1,
+    // `chatVersion` tells clients that details, attachments, rewind and forks
+    // are available. `changesAnnounced` promises `managementSessionChanged` for
+    // everything shown here, so an idle chat need not be asked about.
+    json!({"record":record,"live":live,"chatVersion":1,"changesAnnounced":true,
         "recoveryRequired":record.launch_attempted&&record.native_session_id.is_none(),
         "canResume":record.native_session_id.is_some()&&record.load_session&&!record.archived})
 }
@@ -177,10 +179,13 @@ impl ServerActor {
             .map_err(|_| HostError::state("The conversation could not be handed over."))?;
         work.retain(|item| Some(&item.bot_id) == owner.as_ref());
         self.hand_over(id, Some(work)).await?;
-        self.runtime_store
+        let record = self
+            .runtime_store
             .switch_management_provider(id, revision, provider)
             .await
-            .map_err(|_| HostError::state("The Agent could not be changed."))
+            .map_err(|_| HostError::state("The Agent could not be changed."))?;
+        self.notice_management_session(id).await;
+        Ok(record)
     }
 
     /// Reached only after the managementAgent desktop-role admission check.
@@ -568,7 +573,6 @@ impl ServerActor {
                 let previous = record.provider;
                 let record = self.continue_with(id, revision, provider).await?;
                 self.keep_agent_choices(id, previous, provider).await;
-                self.notice_management_session(id).await;
                 Ok(view(&record, None, false))
             }
             "managementAgent.rewindSession" => self.rewind_session(payload).await,

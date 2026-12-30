@@ -779,6 +779,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(view["live"]["pendingApprovals"], 1);
+        assert_eq!(view["changesAnnounced"], true);
         assert!(view["live"].get("actions").is_none());
         let attention = actor
             .handle_mobile_management_request(3, "mobile.management.attention", &json!({}))

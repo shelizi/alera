@@ -450,8 +450,15 @@ impl ServerActor {
             }
         }
         if shown != self.rooms.warm.shown {
-            self.rooms.warm.shown = shown;
+            let before = std::mem::replace(&mut self.rooms.warm.shown, shown);
             self.notice_room(None);
+            for one in &all {
+                let old = before.get(&one.key).unwrap_or(&Value::Null);
+                let same = *old == self.rooms.warm.cache(&one.key);
+                if !same && !matches!(one.role, Role::Worker(_)) {
+                    self.notice_management_session(&one.key).await;
+                }
+            }
         }
         Ok(next)
     }
