@@ -184,6 +184,7 @@ pub use peer_access_store::{
     PeerAccessSettings, PeerAuditEntry, PeerAuditRecord, PeerSource, PeerSourceState, PeerTarget,
     MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
 };
+pub use peer_work_store::{ActivePeerWork, PeerStopQuestion};
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use lead_check_store::CheckOnItsWay;
 pub use lead_settings_store::{

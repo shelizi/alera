@@ -114,7 +114,7 @@ pub(super) async fn replace_earlier(
     now: DateTime<Utc>,
 ) -> Result<()> {
     if let Some(named) = named {
-        let own: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE m.id=? AND m.author='bot' AND m.authorId=? AND q.messageId NOT IN (SELECT messageId FROM roomCloseQuestions))")
+        let own: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE m.id=? AND m.author='bot' AND m.authorId=? AND q.messageId NOT IN (SELECT messageId FROM roomCloseQuestions) AND q.messageId NOT IN (SELECT messageId FROM roomPeerStopQuestions))")
             .bind(named)
             .bind(bot)
             .fetch_one(&mut *connection)
@@ -125,7 +125,7 @@ pub(super) async fn replace_earlier(
         // An answered one stays as it is.
         end_question(connection, named, &replaced(), now).await?;
     }
-    sqlx::query("UPDATE roomQuestions SET closedAt=?1,ended=?2 WHERE closedAt IS NULL AND assignmentId IS NULL AND messageId<>?3 AND questions=(SELECT questions FROM roomQuestions WHERE messageId=?3) AND messageId NOT IN (SELECT messageId FROM roomCloseQuestions) AND messageId IN (SELECT m.id FROM roomMessages m JOIN roomMessages n ON n.id=?3 WHERE m.author='bot' AND m.authorId=?4 AND m.projectId IS n.projectId)")
+    sqlx::query("UPDATE roomQuestions SET closedAt=?1,ended=?2 WHERE closedAt IS NULL AND assignmentId IS NULL AND messageId<>?3 AND questions=(SELECT questions FROM roomQuestions WHERE messageId=?3) AND messageId NOT IN (SELECT messageId FROM roomCloseQuestions) AND messageId NOT IN (SELECT messageId FROM roomPeerStopQuestions) AND messageId IN (SELECT m.id FROM roomMessages m JOIN roomMessages n ON n.id=?3 WHERE m.author='bot' AND m.authorId=?4 AND m.projectId IS n.projectId)")
         .bind(format_timestamp(now))
         .bind(serde_json::to_string(&replaced())?)
         .bind(new)
