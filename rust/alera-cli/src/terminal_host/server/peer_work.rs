@@ -3,7 +3,7 @@ use super::peer_files::{
     is_sha256_hex, remove_peer_part_file, sanitize_peer_filename, simulated_peer_file_path,
     write_peer_chunk_and_maybe_finalize, IncomingChunk, PEER_FILES_MAX_PER_MESSAGE,
     PEER_FILES_PENDING_TTL_HOURS, PEER_FILES_RETENTION_DAYS, PEER_FILES_SOURCE_QUOTA_BYTES,
-    PEER_FILE_CHUNK_BYTES, PEER_FILE_MAX_BYTES,
+    PART_LOST, PEER_FILE_CHUNK_BYTES, PEER_FILE_MAX_BYTES,
 };
 use super::ServerActor;
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
@@ -716,6 +716,20 @@ impl ServerActor {
                 })
                 .await;
                 return Err("hash_mismatch");
+            }
+            Ok(Ok(Err(PART_LOST))) => {
+                store
+                    .reset_peer_incoming_file(
+                        &owner,
+                        &chunk.command_id,
+                        &chunk.file_id,
+                        None,
+                        Utc::now(),
+                    )
+                    .await
+                    .map_err(|_| "unavailable")?;
+                // The other computer asks again where to go on.
+                return Err("offset_mismatch");
             }
             Ok(Ok(Err(code))) => return Err(code),
             _ => return Err("storage_unavailable"),

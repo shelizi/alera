@@ -421,6 +421,35 @@ fn part_name(file_id: &str) -> String {
     format!(".{file_id}.part")
 }
 
+/// What was received is gone, so the file has to be sent from its beginning.
+pub(super) const PART_LOST: &str = "part_lost";
+
+/// The file got its name, but the Host ended or stopped waiting for the disk
+/// before that was stored.
+fn already_finished(
+    root: &Path,
+    path: PathBuf,
+    chunk: &IncomingChunk<'_>,
+) -> Result<ChunkWriteOutcome, &'static str> {
+    let mut file = open_read_no_follow(&path).map_err(|_| "storage_unavailable")?;
+    let meta = file.metadata().map_err(|_| "storage_unavailable")?;
+    if is_reparse_or_symlink(&meta)
+        || !meta.is_file()
+        || meta.len() != chunk.expected_size
+        || !components_below_are_plain(root, &path)
+    {
+        return Err("invalid_storage_path");
+    }
+    let is_image = verify_sha256_and_magic(&mut file, chunk.expected_sha256, chunk.safe_name)
+        .map_err(|_| "invalid_storage_path")?;
+    Ok(ChunkWriteOutcome {
+        received_bytes: chunk.expected_size,
+        ready: true,
+        is_image,
+        abs_path: Some(path),
+    })
+}
+
 /// Appends one chunk inside `peer-files/<assignmentId>/<messageId>/.<fileId>.part`
 /// without following symlinks or reparse points. When the final byte arrives,
 /// verifies SHA-256 and image magic bytes before moving the file to `safe_name`.
@@ -472,8 +501,12 @@ pub(super) fn write_peer_chunk_and_maybe_finalize(
     }
     let before = fs::symlink_metadata(&part_path).ok();
     let create = before.is_none();
-    if create && chunk.offset > 0 {
-        return Err("offset_mismatch");
+    if create && fs::symlink_metadata(&final_path).is_ok() {
+        return already_finished(&root, final_path, &chunk);
+    }
+    // The database may be ahead of a disk that lost its last writes.
+    if before.as_ref().map_or(0, fs::Metadata::len) < chunk.db_received {
+        return Err(PART_LOST);
     }
     let mut file = open_write_no_follow(&part_path, create).map_err(|_| "storage_unavailable")?;
     let after = file.metadata().map_err(|_| "storage_unavailable")?;
@@ -492,7 +525,7 @@ pub(super) fn write_peer_chunk_and_maybe_finalize(
 
     // Duplicate retry of already-committed bytes: verify the bytes match.
     if chunk.offset < chunk.db_received {
-        if end != chunk.db_received || after.len() < end {
+        if end != chunk.db_received {
             return Err("offset_mismatch");
         }
         file.seek(SeekFrom::Start(chunk.offset))

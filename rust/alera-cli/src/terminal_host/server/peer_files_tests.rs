@@ -289,3 +289,37 @@ fn names_fit_every_system_and_never_name_a_device() {
         assert!(name.chars().count() <= MAX_FILE_NAME_CHARS);
     }
 }
+
+#[test]
+fn a_file_finished_before_a_restart_is_taken_and_a_lost_part_begins_again() {
+    let dir = temp_dir("peer-files-restart-");
+    let assignment = uuid::Uuid::new_v4().to_string();
+    let message = uuid::Uuid::new_v4().to_string();
+    let file_id = uuid::Uuid::new_v4().to_string();
+    let payload = b"hello from there";
+    let digest = sha256_hex(payload);
+    let send = |db_received: u64, offset: usize, end: usize| {
+        write_peer_chunk_and_maybe_finalize(IncomingChunk {
+            runtime_dir: dir.path(),
+            assignment_id: &assignment,
+            message_id: &message,
+            file_id: &file_id,
+            safe_name: "note.txt",
+            expected_size: payload.len() as u64,
+            expected_sha256: &digest,
+            db_received,
+            offset: offset as u64,
+            bytes: &payload[offset..end],
+        })
+    };
+    assert_eq!(send(5, 5, 9), Err(PART_LOST));
+    assert_eq!(send(0, 0, 5).unwrap().received_bytes, 5);
+    // Fewer bytes on the disk than the database knows of.
+    assert_eq!(send(9, 9, payload.len()), Err(PART_LOST));
+    let done = send(5, 5, payload.len()).unwrap();
+    assert!(done.ready);
+    // The database still knows only the first part.
+    assert_eq!(send(5, 5, payload.len()).unwrap(), done);
+    std::fs::write(done.abs_path.unwrap(), b"something else..").unwrap();
+    assert_eq!(send(5, 5, payload.len()), Err("invalid_storage_path"));
+}
