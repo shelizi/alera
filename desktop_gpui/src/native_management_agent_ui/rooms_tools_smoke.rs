@@ -648,6 +648,10 @@ fn search_step(
         }
         window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-f").unwrap(), cx);
     }
+    if step == 9 {
+        // Escape synchronously re-enters the panel, so dispatch outside its update borrow.
+        window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
+    }
     page.update(cx, |panel, cx| match step {
         0 => {
             let pin = |id: &str, text: &str| {
@@ -659,6 +663,8 @@ fn search_step(
             let room = json!({"workers":[one],"showsRelations":true,"features":["search","pins"],
                 "pins":[pin("m2", "Release on Friday"),pin("m9", "Ask before the release")]});
             show_room(panel, room, cx);
+            panel.rooms.focus = true;
+            panel.focus_room(window, cx);
             let message = |panel: &NativeManagementPanel, at: usize| {
                 panel.pinned(&panel.rooms.page.messages[at])
             };
@@ -815,7 +821,7 @@ fn search_step(
             check(focused, "a search result does not return focus to the composer");
             panel.open_room_search(window, cx);
         }
-        9 => window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx),
+        9 => {}
         10 => {
             let focused = panel
                 .room_draft()

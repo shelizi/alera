@@ -155,6 +155,7 @@ fn scroll_step(
                     failures.push("jumping to latest did not clear the old message anchor");
                 }
             }
+            _ => unreachable!("scroll smoke callback exceeded its configured steps"),
         }
         cx.notify();
     });
