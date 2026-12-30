@@ -3,6 +3,7 @@
 use super::first_agent_message::{
     CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES,
 };
+use super::folder_trust_prompt::folder_trust_prompt;
 use alera_core::runtime::redact_known_patterns;
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -144,6 +145,15 @@ pub(super) enum ScreenDecision {
         classification: &'static str,
         reason: &'static str,
     },
+}
+
+impl RenderedScreen {
+    /// The program itself says that it waits for an answer.
+    pub(super) fn reports_blocked(&self) -> bool {
+        self.osc_status.as_deref().is_some_and(|status| {
+            status.contains("state=blocked") || status.contains("state=waiting")
+        })
+    }
 }
 
 impl ScreenDecision {
@@ -370,6 +380,21 @@ pub(super) fn classify_screen(
     screen: &RenderedScreen,
     allowed_roots: &[PathBuf],
 ) -> ScreenDecision {
+    // A known question decides by its own folder alone. The task of the Agent
+    // above it may name other folders, sign-ins or permissions.
+    if !screen.reports_blocked() {
+        if let Some(prompt) = folder_trust_prompt(&screen.raw_lines) {
+            return if is_within_any_root(&prompt.folder, allowed_roots) {
+                ScreenDecision::AllowedMenu
+            } else {
+                ScreenDecision::Blocked {
+                    classification: "permission",
+                    reason: TRUST_OUTSIDE_PROJECT_REASON,
+                }
+            };
+        }
+    }
+
     let plain = &screen.plain_lower;
     let has = |words: &[&str]| words.iter().any(|word| plain.contains(word));
 
@@ -464,11 +489,7 @@ pub(super) fn classify_screen(
         };
     }
 
-    if screen
-        .osc_status
-        .as_deref()
-        .is_some_and(|status| status.contains("state=blocked") || status.contains("state=waiting"))
-    {
+    if screen.reports_blocked() {
         return ScreenDecision::Blocked {
             classification: "permission",
             reason: PERMISSION_REASON,
@@ -531,6 +552,14 @@ fn is_within_any_root(candidate: &str, roots: &[PathBuf]) -> bool {
                 .zip(root_parts.iter())
                 .all(|(left, right)| left == right)
     })
+}
+
+/// Both name one folder, not one inside the other. A relative path never does.
+pub(super) fn is_same_folder(left: &Path, right: &Path) -> bool {
+    left.is_absolute()
+        && right.is_absolute()
+        && normalize_path_for_compare(left)
+            .is_some_and(|parts| Some(parts) == normalize_path_for_compare(right))
 }
 
 fn normalize_path_for_compare(path: &Path) -> Option<Vec<String>> {

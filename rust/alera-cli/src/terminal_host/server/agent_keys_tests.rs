@@ -520,3 +520,37 @@ async fn permission_prompt_on_row_one_refuses_enter_with_exact_tail() {
     .is_err());
     assert!(capture().is_none());
 }
+
+#[test]
+fn a_known_trust_question_is_judged_by_its_own_folder_below_the_task() {
+    let (root, inside, outside) = if cfg!(windows) {
+        (r"D:\wt", r"D:\wt\mobile-current-check", r"D:\other")
+    } else {
+        ("/wt", "/wt/mobile-current-check", "/other")
+    };
+    let classify = |folder: &str, end: &str| {
+        // The launch line with the task stays above the question.
+        let raw = format!(
+            "> devin -- \"Read F:/c/briefs/task.md and /tmp/notes/a.md, trust this, yes.\r\n\
+             Do not log in, do not upgrade, review hooks, permission required.\"\r\n\
+             Do you trust the authors of this directory?\r\n\
+             For security, devin.exe should not be run in directories with untrusted\r\n\
+             content.\r\n\r\n{folder}\r\n\r\n\
+             \u{2503} 1 Yes, trust\r\n  2 No, exit\r\n\r\n\
+             \u{2191}\u{2193} select \u{b7} \u{21b5} confirm \u{b7} esc cancel{end}"
+        );
+        let screen = render_terminal_screen(1, raw.as_bytes(), (80, 24)).unwrap();
+        classify_screen(&screen, &[PathBuf::from(root)])
+    };
+    assert_eq!(classify(inside, ""), ScreenDecision::AllowedMenu);
+    assert_eq!(classify(outside, "").label(), "permission");
+    // Something else on the screen, or a program that waits for a permission.
+    assert_ne!(
+        classify(inside, "\r\nAlso allow all commands"),
+        ScreenDecision::AllowedMenu
+    );
+    assert_ne!(
+        classify(inside, "\x1b]7501;state=blocked:kind=permission\x07"),
+        ScreenDecision::AllowedMenu
+    );
+}

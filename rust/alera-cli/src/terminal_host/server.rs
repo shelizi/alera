@@ -219,6 +219,7 @@ mod dispatch_context_install_tests_startup_recovery;
 mod dispatch_profiles;
 mod external_attach_requests;
 mod first_agent_message;
+mod folder_trust_prompt;
 mod host_problems;
 mod host_service_agent_integrations;
 mod host_service_agent_quota;
@@ -487,6 +488,7 @@ mod work_places;
 mod work_titles;
 mod workbench_view_prefs_requests;
 mod worker_choices;
+mod worker_folder_trust;
 mod workspace_activity_requests;
 mod workspace_artifact_requests;
 #[cfg(test)]
@@ -718,6 +720,7 @@ impl ServerActor {
                 self.handle_bot_worker_still_waiting(&id, chrono::Utc::now())
                     .await
             }
+            ServerCommand::WorkerFolderTrust(watch) => self.handle_worker_folder_trust(watch).await,
             ServerCommand::ManagementAgentFinished => {
                 self.schedule_shutdown_if_idle();
                 self.keep_lead_online().await;

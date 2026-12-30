@@ -60,6 +60,8 @@ The lead skips unavailable candidates, records switches in the room and holds ne
 
 `alera.propose_worker` in a chat of a Bot stores an assignment before the Agent starts. Its ID is the action ID, so one approval never starts two workers. The states are `preparing`, `running`, `needsInput`, `reported`, `accepted`, `failed`, `lost`, `stopped` and `uncertain`. Only status Hooks of the exact Terminal and conversation change a running assignment. A new worker counts as waiting until its Agent says that it works, because a question before the first turn reaches no Hook. After one minute it becomes `needsInput`.
 
+A new worker of a Bot or of the group chat may stop at the question whether to trust its folder. The Host answers that itself (`worker_folder_trust.rs`) when the question names exactly the worktree of this work and that worktree belongs to a registered project. It knows the questions of Devin, Claude Code and Antigravity from recorded screens (`folder_trust_prompt.rs`) and compares every line from the question to the bottom of the screen, so a question that also asks for something else is not recognized. The question must look the same at two looks and the Agent process must run below the shell. When the other option is selected, the Host sends one arrow key and looks again. It sends Enter at most once in a launch, and only while the option that trusts is selected. Once the question is gone, the group chat gets a note with the Agent and the folder. In every other case nothing is sent and the user is asked as before. This does not cover commands, permissions, Hooks, sign-in, payment, Agents without a recorded question (Codex, Grok, GitHub Copilot and others), resumed Agents, workers of another Host, or chats that are not Bots.
+
 The Host alone decides when a Bot is told. It collects the updates of a Bot into one prompt with `origin: wake`, also without a connected app, and open work keeps the Host running. A wake whose delivery is unknown is never sent again. The report of a worker is quoted as untrusted data. After a Host restart, a worker whose Terminal survived is followed further and any other becomes `lost`, or `uncertain` if it was still starting.
 
 `botWork` returns the assignments of one Bot without their task text. `setBotWorkPaused`, `askLeadToCheck`, `acceptAssignment` and `stopAssignment` are for the user. A Bot has `alera.list_assignments`, `alera.get_assignment`, `alera.accept_assignment` and `alera.stop_assignment` for its own workers. `alera.stop_assignment` ends a worker that is still preparing, running, needs input, or uncertain, including one that finished without a status report and still holds a slot. It interrupts a busy Terminal, frees the slot, and accepts nothing. The Host lists `botWorkV1`; an older Host rejects these requests and the apps then hide the workers.
@@ -443,7 +445,8 @@ refuses permission approvals, hooks review, ambiguous confirmations, sign-in,
 and billing/upgrade confirmations (allowing only `Esc` or `Ctrl+c` to dismiss
 quota menus that mention billing/upgrade), and allows folder trust/add-folder
 prompts only when every visible path lies inside a registered project or
-worktree. Each sent key sequence posts a redacted note in the group chat with
+worktree. A trust question that `folder_trust_prompt.rs` knows word for word is
+judged by its own folder only, whatever the task text above it says. Each sent key sequence posts a redacted note in the group chat with
 the Agent, keys, and reason, and returns the post-key screen.
 
 Settings and reviewed actions:
