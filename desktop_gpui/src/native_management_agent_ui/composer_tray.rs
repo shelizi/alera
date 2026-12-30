@@ -1,11 +1,26 @@
 //! What surrounds the text: the task list of the Agent and how full its
 //! context is.
 use super::{chat_sending::turn_active, *};
-use alera_gpui_desktop::visual_tokens::AGENT_WORKING;
+use alera_gpui_desktop::{management_rooms::LeadTodo, visual_tokens::AGENT_WORKING};
+
+struct RoomTodoDisclosure {
+    expanded: bool,
+    can_expand: bool,
+    label: String,
+}
 
 struct Task {
     text: String,
     status: String,
+}
+
+impl From<&LeadTodo> for Task {
+    fn from(todo: &LeadTodo) -> Self {
+        Self {
+            text: todo.title.clone(),
+            status: todo.tray_status().to_owned(),
+        }
+    }
 }
 
 struct Tasks {
@@ -154,13 +169,7 @@ impl NativeManagementPanel {
         if todos.is_empty() {
             return None;
         }
-        let items: Vec<Task> = todos
-            .iter()
-            .map(|todo| Task {
-                text: todo.content.clone(),
-                status: todo.tray_status().to_owned(),
-            })
-            .collect();
+        let items: Vec<Task> = todos.iter().map(Task::from).collect();
         let done = items
             .iter()
             .filter(|task| task.status == "completed")
@@ -187,7 +196,7 @@ impl NativeManagementPanel {
         if open {
             let busy = self.rooms.busy;
             let count = todos.len();
-            let rows = todos.iter().zip(&tasks.items).enumerate().map(|(index, (todo, task))| {
+            let rows = todos.iter().enumerate().map(|(index, todo)| {
                 let subtitle = (todo.status != "completed")
                     .then(|| todo.wait_title.as_deref().or(todo.wait_for_assignment_id.as_deref()))
                     .flatten()
@@ -262,7 +271,32 @@ impl NativeManagementPanel {
                         })),
                     )
                     .into_any_element();
-                self.tasks_tray_row(task, subtitle, Some(controls))
+                let expanded = self.rooms.expanded_todo.as_deref() == Some(todo.id.as_str());
+                let can_expand = !todo.details.trim().is_empty() || subtitle.is_some();
+                let disclosure_label = self.tf(
+                    if expanded {
+                        "Hide details for {title}"
+                    } else {
+                        "Show details for {title}"
+                    },
+                    &[("title", todo.title.as_str())],
+                );
+                let id_details = todo.id.clone();
+                let toggle_details = cx.listener(move |panel, _, _, cx| {
+                    panel.rooms.toggle_todo_details(id_details.clone());
+                    cx.notify();
+                });
+                self.room_todo_tray_row(
+                    todo,
+                    subtitle,
+                    Some(controls),
+                    RoomTodoDisclosure {
+                        expanded,
+                        can_expand,
+                        label: disclosure_label,
+                    },
+                    toggle_details,
+                )
             });
             inner = inner.child(
                 div()
@@ -363,6 +397,90 @@ impl NativeManagementPanel {
             )
             .children(trailing)
     }
+
+    fn room_todo_tray_row(
+        &self,
+        todo: &LeadTodo,
+        subtitle: Option<String>,
+        trailing: Option<gpui::AnyElement>,
+        disclosure: RoomTodoDisclosure,
+        on_toggle: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    ) -> gpui::Div {
+        let (kind, color, text) = match todo.tray_status() {
+            "completed" => (UiIcon::Check, MUTED, MUTED),
+            "in_progress" => (UiIcon::TaskCurrent, AGENT_WORKING, TEXT),
+            _ => (UiIcon::TaskOpen, MUTED, TEXT),
+        };
+        let title = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(text))
+                    .child(todo.title.clone()),
+            )
+            .children(
+                disclosure.can_expand.then(|| {
+                    icon(
+                        if disclosure.expanded {
+                            UiIcon::ChevronDown
+                        } else {
+                            UiIcon::ChevronRight
+                        },
+                        14.,
+                        MUTED,
+                    )
+                    .flex_shrink_0()
+                }),
+            );
+        let title = if disclosure.can_expand {
+            title
+                .id(gpui::SharedString::from(format!(
+                    "room-todo-title-{}",
+                    todo.id
+                )))
+                .cursor_pointer()
+                .tooltip(disclosure.label)
+                .on_click(on_toggle)
+                .into_any_element()
+        } else {
+            title.into_any_element()
+        };
+        let mut text = div().flex().flex_col().gap_1().child(title);
+        if disclosure.expanded && !todo.details.trim().is_empty() {
+            text = text
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(self.t("Details")),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(todo.details.clone()),
+                );
+        }
+        if disclosure.expanded {
+            text = text.children(
+                subtitle.map(|line| div().text_xs().text_color(rgb(MUTED)).child(line)),
+            );
+        }
+        div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .child(icon(kind, 14., color).flex_shrink_0())
+            .child(div().flex_1().min_w_0().child(text))
+            .children(trailing)
+    }
 }
 
 #[cfg(test)]
@@ -398,4 +516,20 @@ fn management_bot_chat_tasks_and_context_say_what_matters() {
         (thousands(999), thousands(1_200_000)),
         ("999".into(), "1.2M".into())
     );
+}
+
+#[cfg(test)]
+#[test]
+fn lead_todo_tray_uses_the_title_and_keeps_details_separate() {
+    let todo = LeadTodo::read(&json!({
+        "id":"todo-1",
+        "title":"Review result",
+        "details":"Check the summary and test notes",
+        "content":"Review result\nCheck the summary and test notes",
+        "status":"pending"
+    }))
+    .unwrap();
+    let task = Task::from(&todo);
+    assert_eq!(task.text, "Review result");
+    assert_eq!(todo.details, "Check the summary and test notes");
 }

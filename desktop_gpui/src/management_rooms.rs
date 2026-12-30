@@ -25,6 +25,8 @@ pub struct Room {
 pub struct LeadTodo {
     pub id: String,
     pub order: i64,
+    pub title: String,
+    pub details: String,
     pub content: String,
     pub status: String,
     pub wait_for_assignment_id: Option<String>,
@@ -34,10 +36,23 @@ pub struct LeadTodo {
 
 impl LeadTodo {
     pub fn read(value: &Value) -> Option<Self> {
+        let content = known(value, "content");
+        let raw_details = known(value, "details");
+        let raw_title = known(value, "title");
+        if content.is_none() && raw_details.is_none() && raw_title.is_none() {
+            return None;
+        }
+        let content = content.or_else(|| raw_details.clone()).unwrap_or_default();
+        let details = raw_details.unwrap_or_else(|| content.clone());
+        let title = raw_title
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| legacy_todo_title(&content));
         Some(Self {
             id: known(value, "id")?,
             order: value["order"].as_i64().unwrap_or(0),
-            content: known(value, "content")?,
+            title,
+            details,
+            content,
             status: known(value, "status").unwrap_or_else(|| "pending".into()),
             wait_for_assignment_id: known(value, "waitForAssignmentId"),
             wait_title: known(value, "waitTitle"),
@@ -60,6 +75,18 @@ impl LeadTodo {
                 Some("preparing" | "running" | "needsInput")
             )
     }
+}
+
+fn legacy_todo_title(content: &str) -> String {
+    content
+        .trim()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(80)
+        .collect()
 }
 
 /// The chat as a whole, with everyone who can be written to in it.

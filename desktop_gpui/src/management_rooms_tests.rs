@@ -167,6 +167,29 @@ fn management_rooms_know_the_lead_and_whether_it_can_be_set() {
 }
 
 #[test]
+fn management_rooms_read_todo_titles_and_preserve_legacy_details() {
+    let state = RoomState::read(&json!({"room":{"workers":[],"todos":[
+        {"id":"old","content":"Check the build\nKeep the full original note","status":"pending"},
+        {"id":"new","title":"Review result","details":"Check the summary",
+            "content":"Review result\nCheck the summary","status":"inProgress"}
+    ]}}))
+    .unwrap();
+    assert_eq!(state.todos.len(), 2);
+    assert_eq!(state.todos[0].title, "Check the build");
+    assert_eq!(
+        state.todos[0].details,
+        "Check the build\nKeep the full original note"
+    );
+    assert_eq!(
+        state.todos[0].content,
+        "Check the build\nKeep the full original note"
+    );
+    assert_eq!(state.todos[1].title, "Review result");
+    assert_eq!(state.todos[1].details, "Check the summary");
+    assert_eq!(state.todos[1].tray_status(), "in_progress");
+}
+
+#[test]
 fn management_rooms_read_a_frozen_bot_creation_preview_without_guessing_old_questions() {
     let preview = json!({"items":[{"question":"Create Helper?","multiple":false,
         "options":[{"label":"Agree","description":""},{"label":"Don't","description":""}]}],

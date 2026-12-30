@@ -117,6 +117,7 @@ pub(super) struct NativeRooms {
     pub(super) projects: rooms_projects::ProjectMenu,
     pub(super) pins_open: bool,
     pub(super) todos_open: bool,
+    pub(super) expanded_todo: Option<String>,
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
@@ -220,6 +221,7 @@ impl Default for NativeRooms {
             projects: Default::default(),
             pins_open: false,
             todos_open: false,
+            expanded_todo: None,
             diffs: Default::default(),
             closing: None,
             left_behind: None,
@@ -248,9 +250,32 @@ impl Default for NativeRooms {
 }
 
 impl NativeRooms {
+    pub(super) fn toggle_todo_details(&mut self, id: String) {
+        self.expanded_todo = next_expanded_todo(self.expanded_todo.as_deref(), &id);
+    }
+
     /// Whether an answer of the Host is on its way.
     pub(super) fn polling(&self) -> bool {
         self.polling
+    }
+}
+
+fn next_expanded_todo(current: Option<&str>, id: &str) -> Option<String> {
+    (current != Some(id)).then(|| id.to_owned())
+}
+
+#[cfg(test)]
+mod todo_details_tests {
+    use super::next_expanded_todo;
+
+    #[test]
+    fn toggles_one_expanded_todo_at_a_time() {
+        assert_eq!(next_expanded_todo(None, "todo-1"), Some("todo-1".into()));
+        assert_eq!(next_expanded_todo(Some("todo-1"), "todo-1"), None);
+        assert_eq!(
+            next_expanded_todo(Some("todo-1"), "todo-2"),
+            Some("todo-2".into())
+        );
     }
 }
 
