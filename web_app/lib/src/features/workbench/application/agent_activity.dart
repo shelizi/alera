@@ -69,7 +69,7 @@ class AgentActivity extends _$AgentActivity {
   }
 }
 
-/// Every Agent of the Host: open questions, finished work, then running ones.
+/// Every Agent of the Host: open questions, running Agents, then finished work.
 @riverpod
 List<MobileAgentFeedRow> agentFeed(Ref ref, String runtimeId) {
   final catalog = ref.watch(hostCatalogProvider(runtimeId)).value;
