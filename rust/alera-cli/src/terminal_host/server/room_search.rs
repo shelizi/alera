@@ -406,7 +406,10 @@ fn closest_term(
         .map(|(cost, _, start, end)| (cost, start, end)))
 }
 
-fn fuzzy_ranges(query: &str, text: &str) -> Option<(usize, Vec<(usize, usize)>)> {
+type FuzzyMatch = (usize, Vec<(usize, usize)>);
+
+#[cfg(test)]
+fn fuzzy_ranges(query: &str, text: &str) -> Option<FuzzyMatch> {
     fuzzy_ranges_until(query, text, None).ok().flatten()
 }
 
@@ -414,7 +417,7 @@ fn fuzzy_ranges_until(
     query: &str,
     text: &str,
     deadline: Option<Instant>,
-) -> Result<Option<(usize, Vec<(usize, usize)>)>, ()> {
+) -> Result<Option<FuzzyMatch>, ()> {
     let haystack = folded_chars(text, usize::MAX);
     let mut score = 0;
     let mut ranges = Vec::new();

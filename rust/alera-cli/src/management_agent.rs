@@ -440,6 +440,24 @@ struct SessionPersistence {
     folder: PathBuf,
 }
 
+struct RunStartOptions {
+    provider: ManagementProvider,
+    executable: Option<PathBuf>,
+    cwd: PathBuf,
+    resume: Option<(String, ManagementConnection)>,
+    enable_mcp: bool,
+    persistence: Option<SessionPersistence>,
+    on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
+}
+
+struct RunProcessOptions {
+    provider: ManagementProvider,
+    executable: Option<PathBuf>,
+    cwd: PathBuf,
+    resume: Option<(String, ManagementConnection)>,
+    persistence: Option<SessionPersistence>,
+}
+
 impl Run {
     fn request_stop(&self) {
         let mut s = state(&self.shared);
@@ -886,22 +904,24 @@ impl ManagementAgent {
         let choices = lifecycle::choice_file(&cwd, &record.id);
         let folder = cwd.clone();
         let run = Self::spawn_run(
-            record.provider,
-            executable,
-            cwd,
-            record
-                .native_session_id
-                .clone()
-                .map(|id| (id, record.connection)),
-            record.mcp_enabled,
-            Some(SessionPersistence {
-                store,
-                id: record.id.clone(),
-                gate: Arc::new(tokio::sync::Mutex::new(())),
-                choices,
-                folder,
-            }),
-            self.on_session_changed.clone(),
+            RunStartOptions {
+                provider: record.provider,
+                executable,
+                cwd,
+                resume: record
+                    .native_session_id
+                    .clone()
+                    .map(|id| (id, record.connection)),
+                enable_mcp: record.mcp_enabled,
+                persistence: Some(SessionPersistence {
+                    store,
+                    id: record.id.clone(),
+                    gate: Arc::new(tokio::sync::Mutex::new(())),
+                    choices,
+                    folder,
+                }),
+                on_session_changed: self.on_session_changed.clone(),
+            },
             on_finished,
         )?;
         state(&run.shared).kept = self.kept.as_ref() == Some(&record.id);
@@ -933,42 +953,38 @@ impl ManagementAgent {
             return Err(ManagerError::Busy);
         }
         self.run = Some(Self::spawn_run(
-            provider,
-            executable,
-            cwd,
-            resume.map(|id| (id, ManagementConnection::Acp)),
-            enable_mcp,
-            None,
-            None,
+            RunStartOptions {
+                provider,
+                executable,
+                cwd,
+                resume: resume.map(|id| (id, ManagementConnection::Acp)),
+                enable_mcp,
+                persistence: None,
+                on_session_changed: None,
+            },
             on_finished,
         )?);
         Ok(self.status())
     }
 
     fn spawn_run(
-        provider: ManagementProvider,
-        executable: Option<PathBuf>,
-        cwd: PathBuf,
-        resume: Option<(String, ManagementConnection)>,
-        enable_mcp: bool,
-        persistence: Option<SessionPersistence>,
-        on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
+        options: RunStartOptions,
         on_finished: impl FnOnce() + Send + 'static,
     ) -> Result<Run, ManagerError> {
-        if executable
+        if options.executable
             .as_ref()
-            .is_some_and(|p| !valid_preset_path(provider, p))
-            || resume
+            .is_some_and(|p| !valid_preset_path(options.provider, p))
+            || options.resume
                 .as_ref()
                 .is_some_and(|(s, _)| s.is_empty() || s.len() > 1024 || s.chars().any(char::is_control))
-            || !cwd.is_absolute()
+            || !options.cwd.is_absolute()
         {
             return Err(ManagerError::Input);
         }
-        let mut initial = State::new(provider);
-        initial.management_session_id = persistence.as_ref().map(|p| p.id.clone());
-        initial.on_change = on_session_changed;
-        if enable_mcp {
+        let mut initial = State::new(options.provider);
+        initial.management_session_id = options.persistence.as_ref().map(|p| p.id.clone());
+        initial.on_change = options.on_session_changed;
+        if options.enable_mcp {
             initial.mcp_token = Some(zeroize::Zeroizing::new(format!(
                 "{}{}",
                 uuid::Uuid::new_v4().simple(),
@@ -983,21 +999,24 @@ impl ManagementAgent {
             shared: shared.clone(),
             notify: Some(Box::new(on_finished)),
         };
+        let process_options = RunProcessOptions {
+            provider: options.provider,
+            executable: options.executable,
+            cwd: options.cwd,
+            resume: options.resume,
+            persistence: options.persistence.clone(),
+        };
         let task = tokio::spawn(run_process(
             shared.clone(),
-            provider,
-            executable,
-            cwd,
-            resume,
+            process_options,
             receiver,
-            persistence.clone(),
             guard,
         ));
         Ok(Run {
             shared,
             commands,
             task,
-            persistence,
+            persistence: options.persistence,
         })
     }
 
@@ -1424,14 +1443,17 @@ impl Drop for FinishGuard {
 
 async fn run_process(
     shared: Shared,
-    provider: ManagementProvider,
-    executable: Option<PathBuf>,
-    cwd: PathBuf,
-    resume: Option<(String, ManagementConnection)>,
+    options: RunProcessOptions,
     receiver: mpsc::Receiver<Command>,
-    persistence: Option<SessionPersistence>,
     _guard: FinishGuard,
 ) {
+    let RunProcessOptions {
+        provider,
+        executable,
+        cwd,
+        resume,
+        persistence,
+    } = options;
     let result = async {
         // Do not block the server actor on directory ACLs / executable discovery.
         let path = cwd.clone();

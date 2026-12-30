@@ -518,7 +518,7 @@ fn render_lines(title: &str, entries: impl Iterator<Item = (AgentEntry, String)>
     );
     for (agent, label) in entries.iter().take(shown) {
         text.push_str("- ");
-        text.push_str(&label);
+        text.push_str(label);
         text.push_str(" | Name=");
         text.push_str(&field(&agent.title, 100));
         text.push_str(" | Type=");

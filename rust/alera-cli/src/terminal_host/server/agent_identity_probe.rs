@@ -6,6 +6,7 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
 use serde_json::json;
 
 use super::{ServerActor, ServerCommand};
