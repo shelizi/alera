@@ -120,17 +120,20 @@ void main() {
   Future<(ProviderContainer, GlobalKey, List<String>)> mount(
     WidgetTester tester, {
     required Size size,
+    List<ProjectSummary>? projects,
+    FakeViewPadding? padding,
+    FakeViewPadding? viewPadding,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
+    if (padding != null) tester.view.padding = padding;
+    if (viewPadding != null) tester.view.viewPadding = viewPadding;
     addTearDown(tester.view.reset);
     final events = <String>[];
     final client = _FakeClient(
       snapshotOf(
-        projects: [
-          project('alera'),
-          project('notes', kind: 'folder'),
-        ],
+        projects:
+            projects ?? [project('alera'), project('notes', kind: 'folder')],
         workspaces: [
           workspace('main', main: true),
           workspace('feat-host-switch'),
@@ -379,4 +382,102 @@ void main() {
     await tester.pump();
     container.dispose();
   });
+
+  testWidgets(
+    'phone drawer keeps single HostMenu fixed above bottom safe area while scrolling',
+    (tester) async {
+      final manyProjects = [
+        project('alera'),
+        for (var i = 1; i <= 16; i++)
+          project('project-${i.toString().padLeft(2, '0')}', kind: 'folder'),
+      ];
+      final (container, key, _) = await mount(
+        tester,
+        size: const Size(390, 844),
+        projects: manyProjects,
+        padding: const FakeViewPadding(top: 59, bottom: 34),
+        viewPadding: const FakeViewPadding(top: 59, bottom: 34),
+      );
+
+      await tester.tap(find.byTooltip('Projects'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await settle(tester);
+
+      // Exactly one Host switcher on screen, anchored at bottom-left of drawer.
+      expect(find.byType(HostMenu), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(WorkspaceSidebar),
+          matching: find.byType(HostMenu),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester.getTopLeft(find.byType(BotsSection)).dy,
+        tester.getTopLeft(find.byType(WorkspaceSidebar)).dy,
+      );
+
+      final phoneStatus = find.byType(PhoneStatus);
+      expect(tester.getBottomLeft(phoneStatus).dy, lessThanOrEqualTo(844 - 34));
+      final fixedTop = tester.getTopLeft(find.byType(HostMenu)).dy;
+      final tooltip = tester.widget<Tooltip>(
+        find.descendant(
+          of: find.byType(HostMenu),
+          matching: find.byType(Tooltip),
+        ),
+      );
+      expect(tooltip.message, 'Connected to Studio PC');
+      final dot = tester.widget<AleraStatusDot>(
+        find.descendant(
+          of: find.byType(HostMenu),
+          matching: find.byType(AleraStatusDot),
+        ),
+      );
+      expect(dot.active, isTrue);
+
+      // Scrolling the long project list must not scroll HostMenu off-screen.
+      await tester.scrollUntilVisible(
+        find.text('project-16'),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(WorkspaceSidebar),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(find.text('project-16'), findsOneWidget);
+      expect(tester.getTopLeft(find.byType(HostMenu)).dy, fixedTop);
+
+      await _capture(tester, key, 'phone-drawer-safe-area.png');
+
+      await tester.tap(find.byKey(const ValueKey('host-menu-trigger')));
+      await settle(tester);
+
+      final popup = find.byKey(const ValueKey('host-menu-popup'));
+      expect(popup, findsOneWidget);
+      expect(
+        tester.getBottomLeft(popup).dy,
+        lessThanOrEqualTo(tester.getTopLeft(phoneStatus).dy),
+      );
+      expect(find.text('Laptop'), findsOneWidget);
+      expect(find.text('My Hosts'), findsOneWidget);
+
+      await _capture(tester, key, 'phone-drawer-menu-open.png');
+
+      await tester.tap(find.byKey(const ValueKey('host-menu-manage')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await settle(tester);
+      expect(find.text('Hosts Root'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      container.dispose();
+    },
+  );
 }
