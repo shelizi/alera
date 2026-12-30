@@ -715,7 +715,11 @@ const managementStrings = <String, List<String>>{
     '对应原生轮次已中断。',
     '対応するターンは中断されました。',
   ],
-  'Agent turn not verified.': ['尚未驗證 Agent 輪次。', '尚未验证代理轮次。', 'エージェントのターンは未確認です。'],
+  'Agent turn not verified.': [
+    '尚未驗證 Agent 輪次。',
+    '尚未验证代理轮次。',
+    'エージェントのターンは未確認です。',
+  ],
   'A bounded Agent report is available to the management conversation.': [
     '管理對話可取得有限的 Agent 回報。',
     '管理会话可获取有限的代理报告。',
@@ -2754,16 +2758,18 @@ const managementStrings = <String, List<String>>{
     '目前没有可用的组长 Agent。消息已排队，等待额度恢复。',
     '利用可能なリーダーのエージェントがありません。利用枠が回復するまでメッセージを保留します。',
   ],
-  'This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.': [
-    '這個 Bot 沒能換到 Alera 的新版工具，會在原本的對話中繼續使用舊版工具。',
-    '这个 Bot 未能换到 Alera 的新版工具，会在原来的对话中继续使用旧版工具。',
-    'この Bot は Alera の新しいツールに切り替えられませんでした。同じ会話で以前のツールを使い続けます。',
-  ],
-  'This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.': [
-    '這個 Bot 在更新時失去了 Alera 工具。閒置時會重新啟動它的程式，並接續原本的對話。',
-    '这个 Bot 在更新时失去了 Alera 工具。空闲时会重新启动它的程序，并继续原来的对话。',
-    'この Bot は更新中に Alera のツールを失いました。待機状態になるとプログラムを再起動し、同じ会話を続けます。',
-  ],
+  'This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.':
+      [
+        '這個 Bot 沒能換到 Alera 的新版工具，會在原本的對話中繼續使用舊版工具。',
+        '这个 Bot 未能换到 Alera 的新版工具，会在原来的对话中继续使用旧版工具。',
+        'この Bot は Alera の新しいツールに切り替えられませんでした。同じ会話で以前のツールを使い続けます。',
+      ],
+  'This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.':
+      [
+        '這個 Bot 在更新時失去了 Alera 工具。閒置時會重新啟動它的程式，並接續原本的對話。',
+        '这个 Bot 在更新时失去了 Alera 工具。空闲时会重新启动它的程序，并继续原来的对话。',
+        'この Bot は更新中に Alera のツールを失いました。待機状態になるとプログラムを再起動し、同じ会話を続けます。',
+      ],
   'Dispatch Order': ['派工順序', '派工顺序', 'ディスパッチ順'],
   'When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.': [
     '未指定 Agent 時，Alera 會照這個順序挑第一個可用的 Agent，跳過未安裝、卡在確認畫面或已知額度用完的項目。留空時維持原本做法。',
@@ -2857,6 +2863,17 @@ const managementStrings = <String, List<String>>{
         'Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。',
         'Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。',
       ],
+  'Details': ['細節', '详情', '詳細'],
+  'Show details for {title}': [
+    '查看「{title}」的細節',
+    '查看“{title}”的详情',
+    '「{title}」の詳細を表示',
+  ],
+  'Hide details for {title}': [
+    '收合「{title}」的細節',
+    '收起“{title}”的详情',
+    '「{title}」の詳細を隠す',
+  ],
   'Waiting for: {title}': ['等待中：{title}', '等待中：{title}', '待機中：{title}'],
   'Ready: {title}': ['已就緒：{title}', '已就绪：{title}', '準備完了：{title}'],
   'Mark as Pending': ['標為待做', '标为待办', '未完了に戻す'],
