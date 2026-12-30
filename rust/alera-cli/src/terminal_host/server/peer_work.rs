@@ -149,11 +149,15 @@ impl ServerActor {
                 return Err("command_conflict");
             }
             let catalog = catalog.as_ref().ok_or("unavailable")?;
-            capacity(
-                catalog,
-                store.peer_counts(&owner).await.map_err(|_| "unavailable")?,
-            )?;
+            let (account, runtime) = (&peer.account_id, &peer.runtime_id);
+            let counts = store.peer_counts(account, runtime, &id).await;
+            capacity(catalog, counts.map_err(|_| "unavailable")?)?;
             let t = task(payload.clone())?;
+            // A start that fails counts too, or it could be tried without end.
+            store
+                .note_peer_attempt(account, runtime, &id)
+                .await
+                .map_err(|_| "unavailable")?;
             let request = serde_json::from_value(json!({
                 "messageId":uuid::Uuid::new_v4().to_string(),
                 "projectId":t.project_id,

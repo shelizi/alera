@@ -496,3 +496,44 @@ async fn closing_access_stops_a_task_the_agent_does_not_have_yet() {
         drain(actor).await;
     }
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn failed_starts_and_a_new_key_do_not_reset_the_daily_limit() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    // This Agent is refused before it starts, and its record is dropped.
+    set_profile(actor, "amp", "echo").await;
+    allow(actor, "key-a").await;
+    let store = actor.runtime_store.clone();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.daily_limit = 2;
+    store.set_peer_access_settings(&settings).await.unwrap();
+    let ids: Vec<String> = (0..3).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+    // The second is sent again at the limit and still counts once.
+    for id in [&ids[0], &ids[0], &ids[1], &ids[1]] {
+        assert_eq!(
+            actor
+                .authorized_peer_work(peer("key-a"), "peer.dispatch", body(id, "hello"))
+                .await,
+            Err("prompt_not_deliverable")
+        );
+    }
+    let counts = store.peer_counts("account", "source", "").await.unwrap();
+    assert_eq!(counts, (0, 2));
+    allow(actor, "key-b").await;
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.daily_limit = 2;
+    store.set_peer_access_settings(&settings).await.unwrap();
+    assert_eq!(
+        actor
+            .authorized_peer_work(peer("key-b"), "peer.dispatch", body(&ids[2], "hello"))
+            .await,
+        Err("daily_limit")
+    );
+    for (account, runtime) in [("account", "other"), ("other", "source")] {
+        let counts = store.peer_counts(account, runtime, "").await.unwrap();
+        assert_eq!(counts, (0, 0));
+    }
+}
