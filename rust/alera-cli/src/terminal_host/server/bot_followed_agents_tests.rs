@@ -2,7 +2,7 @@ use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_delivery::ROOM_GENERATION;
-use super::room_delivery_tests::{page, state};
+use super::room_delivery_tests::{call, page, state};
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{BotAssignmentState as State, RoomDelivery};
 use chrono::Utc;
@@ -116,6 +116,20 @@ async fn a_bot_sees_every_agent_and_follows_one() {
     assert!(tool(&mut fixture, "alera.unfollow_agent", gone)
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn an_agent_without_presence_is_not_marked_stopped_when_followed() {
+    let mut fixture = own(&id()).await;
+    fixture.actor.agent_presence.remove("recipient");
+
+    let followed = tool(&mut fixture, "alera.follow_agent", target())
+        .await
+        .unwrap();
+    assert_eq!(followed["state"], "uncertain");
+
+    let board = call(&mut fixture, "roomBoard", json!({})).await.unwrap();
+    assert_eq!(board["assignments"][0]["state"], "uncertain");
 }
 
 #[tokio::test]

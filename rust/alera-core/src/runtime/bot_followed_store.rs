@@ -115,7 +115,7 @@ impl RuntimeStore {
         let (state, report) = match &terminal.activity {
             FollowedActivity::Working => (BotAssignmentState::Running, None),
             FollowedActivity::Finished(report) => (BotAssignmentState::Reported, report.as_deref()),
-            FollowedActivity::Silent => (BotAssignmentState::Stopped, None),
+            FollowedActivity::Silent => (BotAssignmentState::Uncertain, None),
         };
         let raw_report = report.unwrap_or_default();
         let (report, truncated) = excerpt(raw_report);
