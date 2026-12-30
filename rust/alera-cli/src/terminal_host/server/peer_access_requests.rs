@@ -524,8 +524,26 @@ impl ServerActor {
             }
             "peerHosts.forget" => {
                 let which: Which = parse_payload(payload)?;
+                let known_name = store
+                    .peer_targets(&account)
+                    .await
+                    .map_err(stored)?
+                    .into_iter()
+                    .find(|t| t.runtime_id == which.runtime_id)
+                    .map(|t| t.name)
+                    .unwrap_or_default();
                 let gone = store.forget_peer_target(&account, &which.runtime_id).await;
                 gone.map_err(stored)?;
+                self.account_push
+                    .peer_access
+                    .audit(PeerAuditEntry {
+                        runtime_id: which.runtime_id,
+                        name: known_name,
+                        action: "peerHosts.forget".into(),
+                        outcome: "ok".into(),
+                        ..Default::default()
+                    })
+                    .await;
                 self.client_write(client_id, ok_response(request_id, json!({})));
                 self.peer_access_changed();
                 Ok(())
@@ -685,5 +703,14 @@ mod confirm_audit_tests {
             .unwrap_err();
         assert_eq!(expired.error_code(), Some("pairing_expired"));
         assert_eq!(actor.runtime_store.peer_audit(10).await.unwrap().len(), 2);
+
+        actor
+            .handle_peer_request(1, 4, "peerHosts.forget", &json!({"runtimeId":"other"}))
+            .await
+            .unwrap();
+        let audit = actor.runtime_store.peer_audit(10).await.unwrap();
+        assert_eq!(audit[0].entry.action, "peerHosts.forget");
+        assert_eq!(audit[0].entry.outcome, "ok");
+        assert_eq!(audit[0].entry.name, "Other");
     }
 }

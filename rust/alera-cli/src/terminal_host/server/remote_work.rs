@@ -7,8 +7,43 @@ use crate::terminal_host::{
     host_error::{HostError, HostResult},
     peer_access::connection::{PeerConnection, PeerError},
 };
-use alera_core::runtime::{PeerTarget, RuntimeStore};
+use alera_core::runtime::{PeerAuditEntry, PeerTarget, RuntimeStore};
+use chrono::Utc;
 use serde_json::{json, Value};
+
+fn audit_work_id(id: &str) -> Option<String> {
+    uuid::Uuid::parse_str(id).ok().map(|id| id.to_string())
+}
+
+async fn audit_originating(
+    store: &RuntimeStore,
+    target: &PeerTarget,
+    action: &str,
+    command_id: &str,
+    outcome: &str,
+    reason: Option<String>,
+) {
+    let entry = PeerAuditEntry {
+        runtime_id: target.runtime_id.clone(),
+        name: target.name.clone(),
+        action: action.to_owned(),
+        work_id: audit_work_id(command_id),
+        outcome: outcome.to_owned(),
+        reason,
+    };
+    if let Err(error) = store.record_peer_audit(&entry, Utc::now()).await {
+        tracing::warn!("an outgoing peer action was not recorded: {error}");
+    }
+}
+
+fn outcome_of(error: &HostError) -> (&'static str, Option<String>) {
+    let code = error.error_code().map(str::to_owned);
+    let outcome = match code.as_deref() {
+        Some("offline" | "busy" | "server_unavailable" | "invalid_answer") => "failed",
+        _ => "refused",
+    };
+    (outcome, code)
+}
 
 fn key(account: &str, t: &PeerTarget) -> String {
     json!([account, t.runtime_id, t.public_key]).to_string()
@@ -134,39 +169,71 @@ pub(super) async fn local(
             json!({"work":work.into_iter().map(|(id,body,version,pending)|json!({"commandId":id,"pending":pending,"task":serde_json::from_str::<Value>(&body).ok(),"version":version})).collect::<Vec<_>>()}),
         );
     }
-    let id = body["commandId"].as_str().ok_or_else(invalid)?;
+    let id = body["commandId"].as_str().ok_or_else(invalid)?.to_owned();
     if kind == "peerHosts.events" {
         let after = body["after"].as_i64().unwrap_or(0);
-        return Ok(json!({"events":store.remote_reports(&target,id,after).await.map_err(stored)?}));
+        return Ok(json!({"events":store.remote_reports(&target,&id,after).await.map_err(stored)?}));
     }
     let wire = if kind == "peerHosts.dispatch" {
         if body.get("attachments").is_some() {
-            return Err(HostError::conflict(
+            let error = HostError::conflict(
                 "attachments_not_supported",
                 "Attachments cannot be sent to another computer yet.",
                 Value::Null,
-            ));
+            );
+            audit_originating(
+                store,
+                &t,
+                kind,
+                &id,
+                "refused",
+                Some("attachments_not_supported".into()),
+            )
+            .await;
+            return Err(error);
         }
-        super::peer_work::task(body.clone()).map_err(|code| HostError::format(code))?;
-        store
-            .remember_remote(&target, id, &body.to_string())
-            .await
-            .map_err(stored)?;
+        if let Err(code) = super::peer_work::task(body.clone()) {
+            audit_originating(store, &t, kind, &id, "refused", Some(code.into())).await;
+            return Err(HostError::format(code));
+        }
+        if let Err(error) = store.remember_remote(&target, &id, &body.to_string()).await {
+            let error = stored(error);
+            audit_originating(store, &t, kind, &id, "refused", Some("command_conflict".into()))
+                .await;
+            return Err(error);
+        }
         "peer.dispatch"
     } else {
-        let version = body["version"].as_i64().ok_or_else(invalid)?;
+        let version = match body["version"].as_i64() {
+            Some(version) => version,
+            None => {
+                audit_originating(store, &t, kind, &id, "refused", Some("invalid_request".into()))
+                    .await;
+                return Err(invalid());
+            }
+        };
         if !store
             .remote_work(&target)
             .await
             .map_err(stored)?
             .iter()
-            .any(|(known, _, v, _)| known == id && *v == version && version > 0)
+            .any(|(known, _, v, _)| known == &id && *v == version && version > 0)
         {
+            audit_originating(store, &t, kind, &id, "refused", Some("invalid_request".into()))
+                .await;
             return Err(invalid());
         }
         "peer.stop"
     };
-    exchange(service, store, account, &t, wire, body).await
+    let result = exchange(service, store, account, &t, wire, body).await;
+    match &result {
+        Ok(_) => audit_originating(store, &t, kind, &id, "ok", None).await,
+        Err(error) => {
+            let (outcome, reason) = outcome_of(error);
+            audit_originating(store, &t, kind, &id, outcome, reason).await;
+        }
+    }
+    result
 }
 
 impl ServerActor {
@@ -203,5 +270,88 @@ impl ServerActor {
                 let _ = inbox.send(ServerCommand::PeerPoll);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminal_host::alera_account::AleraAccountService;
+    use chrono::Duration;
+
+    #[tokio::test]
+    async fn originating_peer_actions_write_metadata_only_audit_with_90_day_retention() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        store
+            .confirm_peer_target("account", "remote-1", "Build Box", "key-1")
+            .await
+            .unwrap();
+        let old = PeerAuditEntry {
+            runtime_id: "remote-1".into(),
+            name: "Build Box".into(),
+            action: "peerHosts.dispatch".into(),
+            work_id: None,
+            outcome: "ok".into(),
+            reason: None,
+        };
+        store
+            .record_peer_audit(&old, Utc::now() - Duration::days(91))
+            .await
+            .unwrap();
+
+        let service = AleraAccountService::new(dir.path().to_path_buf(), store.clone())
+            .await
+            .unwrap();
+        let command_id = uuid::Uuid::new_v4().to_string();
+        let secret_text = "SECRET_TASK_BODY /private/path";
+        let refused = local(
+            &service,
+            &store,
+            "account",
+            "peerHosts.dispatch",
+            json!({
+                "runtimeId": "remote-1",
+                "commandId": command_id,
+                "projectId": "p1",
+                "workspaceId": "w1",
+                "profileId": "worker",
+                "text": secret_text,
+                "attachments": []
+            }),
+        )
+        .await;
+        assert!(refused.is_err());
+
+        let stop_refused = local(
+            &service,
+            &store,
+            "account",
+            "peerHosts.stop",
+            json!({"runtimeId": "remote-1", "commandId": command_id, "version": 1}),
+        )
+        .await;
+        assert!(stop_refused.is_err());
+
+        let audit = store.peer_audit(20).await.unwrap();
+        // Old >90-day record was pruned when the new entries were written.
+        assert_eq!(audit.len(), 2);
+        assert_eq!(audit[0].entry.action, "peerHosts.stop");
+        assert_eq!(audit[0].entry.outcome, "refused");
+        assert_eq!(audit[0].entry.reason.as_deref(), Some("invalid_request"));
+        assert_eq!(audit[0].entry.runtime_id, "remote-1");
+        assert_eq!(audit[0].entry.work_id.as_deref(), Some(command_id.as_str()));
+
+        assert_eq!(audit[1].entry.action, "peerHosts.dispatch");
+        assert_eq!(audit[1].entry.outcome, "refused");
+        assert_eq!(
+            audit[1].entry.reason.as_deref(),
+            Some("attachments_not_supported")
+        );
+        assert_eq!(audit[1].entry.name, "Build Box");
+        assert_eq!(audit[1].entry.work_id.as_deref(), Some(command_id.as_str()));
+        let serialized = serde_json::to_string(&audit).unwrap();
+        assert!(!serialized.contains(secret_text));
+        assert!(!serialized.contains("/private/path"));
     }
 }
