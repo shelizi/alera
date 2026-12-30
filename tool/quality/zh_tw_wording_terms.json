@@ -1,0 +1,36 @@
+{
+  "terms": {
+    "Close Others": {
+      "recommended": "關閉其他分頁",
+      "reason": "同一個工作區的分頁關閉操作，統一使用分頁。"
+    },
+    "Close Tab": {
+      "recommended": "關閉分頁",
+      "reason": "同一個工作區分頁操作，採用經典版、網頁與 GPUI 已使用的譯法。"
+    },
+    "Close Tabs to the Right": {
+      "recommended": "關閉右側分頁",
+      "reason": "同一個工作區的分頁關閉操作，統一使用分頁。"
+    },
+    "New Tab": {
+      "recommended": "新增分頁",
+      "reason": "同一個工作區的分頁操作，統一使用分頁。"
+    },
+    "Pin Tab": {
+      "recommended": "釘選分頁",
+      "reason": "同一個工作區的分頁操作，統一使用分頁。"
+    },
+    "Pinned Tab": {
+      "recommended": "已釘選分頁",
+      "reason": "同一個工作區的分頁狀態，統一使用分頁。"
+    },
+    "Tabs": {
+      "recommended": "分頁",
+      "reason": "此處指工作區中的 UI 分頁，不是文字縮排用的 Tab。"
+    },
+    "Unpin Tab": {
+      "recommended": "取消釘選分頁",
+      "reason": "同一個工作區的分頁操作，統一使用分頁。"
+    }
+  }
+}

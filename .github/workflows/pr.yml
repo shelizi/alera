@@ -66,6 +66,11 @@ jobs:
           fi
           git diff --check "$BASE_SHA...$HEAD_SHA"
 
+      - name: Traditional Chinese wording
+        run: |
+          python3 -m unittest discover -s tool/quality -p 'test_zh_tw_wording.py'
+          python3 tool/quality/zh_tw_wording.py --check
+
       - name: Setup Flutter workspace
         uses: ./.github/actions/setup-flutter-workspace
         with:
