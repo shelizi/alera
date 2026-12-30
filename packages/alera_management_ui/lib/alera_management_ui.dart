@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
-import 'src/management_assignment_card.dart';
 import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
@@ -17,12 +16,12 @@ import 'src/management_cache_time.dart';
 import 'src/management_colors.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
-import 'src/management_changed_files.dart';
 import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
 import 'src/management_chat_cards.dart';
+import 'src/management_chat_rows.dart';
 import 'src/management_chat_settings.dart';
 import 'src/management_chat_settings_controller.dart';
 import 'src/management_chat_sidebar.dart';
@@ -48,8 +47,6 @@ import 'src/management_send_button.dart';
 import 'src/management_session_chrome.dart';
 import 'src/management_session_dialogs.dart';
 import 'src/management_suggestions.dart';
-import 'src/management_tool_detail_view.dart';
-import 'src/management_tool_line.dart';
 import 'src/management_transcript_line.dart';
 import 'src/management_transcript_rows.dart';
 import 'src/management_transcript_scroll.dart';
@@ -105,23 +102,6 @@ String _phaseLabel(String? phase) => switch (phase) {
   'failed' => 'Failed',
   _ => 'Loading',
 };
-
-String _managementStatusText(BuildContext context, String source) {
-  const prefixes = {
-    'Turn: ': 'Turn: {reason}',
-    'Management action: ': 'Management action: {status}',
-  };
-  for (final entry in prefixes.entries) {
-    if (source.startsWith(entry.key)) {
-      final value = managementText(context, source.substring(entry.key.length));
-      return managementText(context, entry.value, {
-        'reason': value,
-        'status': value,
-      });
-    }
-  }
-  return managementText(context, source);
-}
 
 /// Small foreground-only dock monitor. Its read request carries no session
 /// transcript or approval payload. Reconnection errors hide stale counts.
@@ -2796,101 +2776,50 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     ManagementMessage message, {
     String? group,
     bool live = false,
-  }) {
-    final key = 'tool-$id-${message.tool!.key}';
-    final open = _expandedTools.contains(key);
-    return ManagementToolLine(
-      key: ValueKey(key),
-      message: message,
-      touch: _touch,
-      open: open,
-      live: live,
-      onTap: () => _toggleRow(!open, () {
-        if (group != null && !_expandedToolGroups.contains(group)) {
-          _remember(_expandedToolGroups, group);
-        }
-        open ? _expandedTools.remove(key) : _remember(_expandedTools, key);
-      }),
-      details: message.tool!.id == null || _view['chatVersion'] != 1
-          ? null
-          : (summary) => ManagementToolDetailView(
-              key: ValueKey('detail-$key'),
-              load: () => _toolDetail(id, message.tool!),
-              updates: message.tool!.updates,
-              initial: _toolDetails[message.tool!.key],
-              fallback: summary,
-            ),
-    );
-  }
+  }) => buildManagementToolCard(
+    sessionId: id,
+    message: message,
+    touch: _touch,
+    hasDetails: _view['chatVersion'] == 1,
+    expandedTools: _expandedTools,
+    expandedToolGroups: _expandedToolGroups,
+    toolDetails: _toolDetails,
+    loadDetail: _toolDetail,
+    toggleRow: _toggleRow,
+    group: group,
+    live: live,
+  );
 
   Widget _toolRun(
     String id,
     List<ManagementMessage> messages, {
     required bool live,
-  }) {
-    final keys = [
-      for (final m in messages)
-        if (m.tool case final tool?) 'tool-$id-${tool.key}',
-    ];
-    final anchor = keys.first;
-    // Any existing member anchor keeps expansion when another call arrives or
-    // earlier history is prepended. An open detail stays visible.
-    final open = keys.any(
-      (key) =>
-          _expandedToolGroups.contains(key) || _expandedTools.contains(key),
-    );
-    return ManagementToolRunLine(
-      key: ValueKey('group-$anchor'),
-      calls: messages,
-      touch: _touch,
-      live: live,
-      open: open,
-      onTap: () => _toggleRow(!open, () {
-        if (open) {
-          _expandedToolGroups.removeAll(keys);
-          _expandedTools.removeAll(keys);
-        } else {
-          _remember(_expandedToolGroups, anchor);
-        }
-      }),
-      children: [
-        for (final message in messages)
-          message.tool == null
-              ? _messageRow(message, message.key ?? anchor)
-              : _toolCard(id, message, group: anchor, live: live),
-      ],
-    );
-  }
+  }) => buildManagementToolRun(
+    sessionId: id,
+    messages: messages,
+    touch: _touch,
+    live: live,
+    expandedTools: _expandedTools,
+    expandedToolGroups: _expandedToolGroups,
+    toggleRow: _toggleRow,
+    buildMessage: _messageRow,
+    buildTool: (message, {group, live = false}) =>
+        _toolCard(id, message, group: group, live: live),
+  );
 
   Widget _workerCards(
     ManagementBotWork work,
     Iterable<ManagementAssignment> items,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: ManagementTranscriptRow.stepGap,
-    children: [
-      for (final item in items)
-        ManagementAssignmentCard(
-          key: ValueKey('worker-${item.id}'),
-          item: item,
-          waitingReason: work.waitingReasons[item.id],
-          expanded: _openReports.contains(item.id),
-          onExpanded: (open) => _toggleRow(open, () {
-            open
-                ? _remember(_openReports, item.id)
-                : _openReports.remove(item.id);
-          }),
-          actions: (
-            open: widget.platform.openWorker == null || item.tabId == null
-                ? null
-                : () => unawaited(_openWorker(item)),
-            reply: _canControl ? () => _replyAbout(item) : null,
-            stop: _canControl && item.state.active
-                ? () => unawaited(_work!.stop(item))
-                : null,
-          ),
-        ),
-    ],
+  ) => buildManagementWorkerCards(
+    work: work,
+    items: items,
+    openReports: _openReports,
+    canOpen: widget.platform.openWorker != null,
+    canControl: _canControl,
+    toggleRow: _toggleRow,
+    onOpen: (item) => () => unawaited(_openWorker(item)),
+    onReply: _replyAbout,
+    onStop: (item) => unawaited(_work!.stop(item)),
   );
 
   Future<void> _openWorker(ManagementAssignment item) async {
@@ -2912,39 +2841,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     });
   }
 
-  Widget _changedFiles(String id, ManagementTranscriptRow row) {
-    final files = managementChangedFiles(
-      _cache!.messages.getRange(row.start, row.end),
-    );
-    String key(String path) => '$id-${row.key}:$path';
-    return ManagementChangedFilesCard(
-      files: files,
-      touch: _touch,
-      isOpen: (path) => _openChanges.contains(key(path)),
-      onToggle: (path) {
-        final open = _openChanges.contains(key(path));
-        _toggleRow(!open, () {
-          open
-              ? _openChanges.remove(key(path))
-              : _remember(_openChanges, key(path));
-        });
-      },
-      details: _view['chatVersion'] != 1
-          ? null
-          : (item) => [
-              for (final call in item.calls)
-                if (call.id != null)
-                  ManagementToolDetailView(
-                    key: ValueKey('change-$id-${call.key}-${item.file.path}'),
-                    load: () => _toolDetail(id, call),
-                    updates: call.updates,
-                    initial: _toolDetails[call.key],
-                    path: item.file.path,
-                    fallback: const ManagementText('No details were kept.'),
-                  ),
-            ],
-    );
-  }
+  Widget _changedFiles(String id, ManagementTranscriptRow row) =>
+      buildManagementChangedFiles(
+        sessionId: id,
+        row: row,
+        messages: _cache!.messages,
+        touch: _touch,
+        hasDetails: _view['chatVersion'] == 1,
+        openChanges: _openChanges,
+        toolDetails: _toolDetails,
+        loadDetail: _toolDetail,
+        toggleRow: _toggleRow,
+      );
 
   Widget _messageRow(
     ManagementMessage message,
@@ -2954,227 +2862,61 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   }) {
     final branches =
         _view['chatVersion'] == 1 && _canSubmitDraft && message.place != null;
-    final canFork = branches && (widget.platform.openChat != null || !_single);
-    final fork = (
-      tooltip: message.kind == 'user' ? 'Fork before Here' : 'Fork from Here',
-      icon: Icons.call_split,
-      onPressed: () => unawaited(_run(() => _fork(message))),
-    );
-    final quote = (
-      tooltip: 'Quote',
-      icon: Icons.format_quote,
-      onPressed: () => _quote(message.text),
-    );
-    switch (message.kind) {
-      case 'thought':
-        final open = _openThoughts.contains(message.key);
-        return ManagementThought(
-          text: message.text,
-          touch: _touch,
-          open: open,
-          onTap: () => _toggleRow(!open, () {
-            open
-                ? _openThoughts.remove(message.key)
-                : _remember(_openThoughts, message.key!);
-          }),
-        );
-      case 'notice':
-        final open = _openPrompts.contains(key);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ManagementTranscriptLine(
-              label: managementText(context, 'Alera reported about workers'),
-              icon: Icons.notifications_none,
-              touch: _touch,
-              open: open,
-              onTap: () => _toggleRow(!open, () {
-                open ? _openPrompts.remove(key) : _remember(_openPrompts, key);
-              }),
-            ),
-            if (open)
-              Padding(
-                padding: const EdgeInsets.only(left: 20, top: 4),
-                child: SelectableText(
-                  message.text,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-          ],
-        );
-      case 'user':
-        final open = _openPrompts.contains(key);
-        return ManagementUserBubble(
-          localFiles: !_mobile,
-          attachments: message.attachments,
-          project: message.project?.name,
-          actions: [
-            if (branches)
-              (
-                tooltip: 'Edit and Send Again',
-                icon: Icons.edit_outlined,
-                onPressed: () => _startEditing(message),
-              ),
-            if (canFork) fork,
-          ],
-          text: message.text,
-          touch: _touch,
-          expanded: open,
-          onExpanded: (value) => _toggleRow(value, () {
-            value ? _remember(_openPrompts, key) : _openPrompts.remove(key);
-          }),
-        );
-      case 'assistant':
-        final answer = message.key;
-        return ManagementAnswer(
-          text: message.text,
-          touch: _touch,
-          newest: newest,
-          actions: !endsAnswer
-              ? null
-              : [
-                  if (_canControl) quote,
-                  if (canFork) fork,
-                  if (answer != null)
-                    (
-                      tooltip: 'Scroll to Top of Message',
-                      icon: Icons.vertical_align_top,
-                      onPressed: () => _showMessage(answer),
-                    ),
-                ],
-          shown: _revealed[answer] ?? message.text.length,
-          onShown: (count) {
-            if (answer != null) _revealed[answer] = count;
-          },
-        );
-      case 'status' when message.actionId != null:
-        return _actionRow(message, key);
-      default:
-        return ManagementTranscriptLine(
-          label: _managementStatusText(context, message.text),
-          icon: Icons.info_outline,
-          touch: false,
-        );
-    }
-  }
-
-  /// A reviewed action where it happened. Its line opens to what was asked for
-  /// and what became of it.
-  Widget _actionRow(ManagementMessage message, String key) {
-    ManagementJson? named(Object? rows) => _fresh
-        ? _reviewRows(rows)
-              .where((row) => row['actionId'] == message.actionId)
-              .firstOrNull
-        : null;
-    final scope = _scope;
-    final live = !_canReview || scope == null
-        ? null
-        : named(_status['actions']);
-    final saved = named(_view['recentActionReceipts']);
-    final target = live?['action'];
-    final kind =
-        (target is Map ? target['kind'] : null) ?? saved?['actionKind'];
-    final open = _openPrompts.contains(key);
-    final details = live != null || saved != null;
-    final label = _managementStatusText(context, message.text);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ManagementTranscriptLine(
-          key: ValueKey('management-action-${message.actionId}'),
-          label: kind is String
-              ? '${managementText(context, _actionTitle(kind))} · $label'
-              : label,
-          icon: saved?['verifyBeforeRetry'] == true
-              ? Icons.warning_amber
-              : Icons.info_outline,
-          touch: _touch && details,
-          open: details ? open : null,
-          onTap: !details
-              ? null
-              : () => _toggleRow(!open, () {
-                  open
-                      ? _openPrompts.remove(key)
-                      : _remember(_openPrompts, key);
-                }),
-        ),
-        if (open && live != null) _reviewCard(live, scope!),
-        if (open && saved != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 20, top: 4),
-            child: SelectableText(
-              _receiptText(saved),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-      ],
-    );
-  }
-
-  String _actionTitle(Object? kind) => managementActionTitle(kind);
-
-  String _receiptText(ManagementJson receipt) => [
-    receipt['updatedAt'],
-    receipt['actionId'],
-    receipt['note'],
-    switch (receipt['taskStatus']) {
-      'startObserved' => managementText(
-        context,
-        'Matching native turn started; end not confirmed.',
-      ),
-      'turnEnded' => managementText(
-        context,
-        'Matching native turn ended; work success is not verified.',
-      ),
-      'interrupted' => managementText(
-        context,
-        'Matching native turn was interrupted.',
-      ),
-      'notObserved' => managementText(context, 'Agent turn not verified.'),
-      _ => null,
-    },
-    if (receipt['reportAvailable'] == true)
-      managementText(
-        context,
-        'A bounded Agent report is available to the management conversation.',
-      ),
-  ].whereType<String>().join('\n');
-
-  /// The end of a running turn: what is happening now.
-  Widget? _activity(String id, bool waitingForPerson) {
-    final sending = _memory.outgoing(id) != null;
-    final live = _working && _fresh;
-    if (!sending && !live) return null;
-    final messages = _cache?.messages ?? const <ManagementMessage>[];
-    final thoughts = live
-        ? messages.sublist(managementLiveThoughts(messages))
-        : const <ManagementMessage>[];
-    final label = switch (_phase) {
-      'starting' || 'stopped' || 'stopping' || 'failed' => 'Starting Agent…',
-      'cancelling' => 'Stopping…',
-      _ when waitingForPerson => 'Waiting for your approval',
-      _ when thoughts.isNotEmpty => 'Thinking…',
-      _ => 'Working…',
-    };
-    final open = thoughts.any((m) => _openThoughts.contains(m.key));
-    return ManagementActivityLine(
-      key: ValueKey('management-activity-$id'),
-      label: managementText(context, label),
+    return buildManagementMessageRow(
+      context,
+      message: message,
+      key: key,
       touch: _touch,
-      waiting: waitingForPerson,
-      thought: [for (final m in thoughts) m.text.trim()].join('\n\n'),
-      open: open,
-      onTap: thoughts.isEmpty
-          ? null
-          : () => _toggleRow(!open, () {
-              for (final m in thoughts) {
-                open
-                    ? _openThoughts.remove(m.key)
-                    : _remember(_openThoughts, m.key!);
-              }
-            }),
+      localFiles: !_mobile,
+      branches: branches,
+      canFork: branches && (widget.platform.openChat != null || !_single),
+      canControl: _canControl,
+      openThoughts: _openThoughts,
+      openPrompts: _openPrompts,
+      revealed: _revealed,
+      toggleRow: _toggleRow,
+      onFork: (target) => unawaited(_run(() => _fork(target))),
+      onQuote: _quote,
+      onEdit: _startEditing,
+      onShowMessage: _showMessage,
+      buildActionRow: _actionRow,
+      endsAnswer: endsAnswer,
+      newest: newest,
     );
   }
+
+  Widget _actionRow(ManagementMessage message, String key) =>
+      buildManagementActionRow(
+        context,
+        message: message,
+        key: key,
+        fresh: _fresh,
+        canReview: _canReview,
+        scope: _scope,
+        status: _status,
+        view: _view,
+        touch: _touch,
+        openPrompts: _openPrompts,
+        toggleRow: _toggleRow,
+        buildReviewCard: _reviewCard,
+      );
+
+  String _receiptText(ManagementJson receipt) =>
+      managementReceiptText(context, receipt);
+
+  Widget? _activity(String id, bool waitingForPerson) =>
+      buildManagementActivityLine(
+        context,
+        sessionId: id,
+        sending: _memory.outgoing(id) != null,
+        live: _working && _fresh,
+        phase: _phase,
+        waitingForPerson: waitingForPerson,
+        messages: _cache?.messages ?? const <ManagementMessage>[],
+        touch: _touch,
+        openThoughts: _openThoughts,
+        toggleRow: _toggleRow,
+      );
 
   bool get _canChangeAgent =>
       _fresh &&
