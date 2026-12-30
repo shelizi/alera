@@ -339,6 +339,7 @@ impl RowHit{
     pub(super) fn smoke_bounds(&self)->Option<Bounds<Pixels>>{*self.0.borrow()}
 
     pub(super) fn pointer_sample(&self,position:gpui::Point<Pixels>,row:usize,cell_width:f32,row_height:f32,columns:u16,scale:f32)->Option<alera_gpui_desktop::terminal::TerminalPointerSample>{
+        // Row bounds move with the inset, keeping click, drag, and link samples row-local.
         let column=self.column(position,cell_width,columns)?;
         let bounds=self.0.borrow();
         let bounds=bounds.as_ref()?;
@@ -574,4 +575,23 @@ fn terminal_viewport_reserves_space_above_agent_output() {
         estimate_terminal_viewport_with_top_inset(400.0, 200.0, 10.0, 20.0, appearance, -1.0),
         None,
     );
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_pointer_samples_stay_row_local_after_a_reserved_top_inset() {
+    let hit = RowHit::localized(UiLocale::default());
+    *hit.0.borrow_mut() = Some(Bounds::new(
+        point(px(12.0), px(44.0)),
+        size(px(100.0), px(20.0)),
+    ));
+
+    let sample = hit
+        .pointer_sample(point(px(17.0), px(49.0)), 3, 10.0, 20.0, 10, 1.0)
+        .unwrap();
+
+    assert_eq!(sample.row, 3);
+    assert_eq!(sample.column, 0);
+    assert!((sample.x_fraction - 0.5).abs() < 0.001);
+    assert!((sample.y_fraction - 0.25).abs() < 0.001);
 }

@@ -74,6 +74,7 @@ impl Workbench {
     /// settings changed after this page read them.
     pub(super) fn apply_mobile_gateway(&mut self,mode:String,host:String,port:u16,netbird:String,cx:&mut Context<Self>){
         if self.settings_section.as_deref()!=Some("mobileDevices")||self.account_mobile_ui.busy{return;}
+        self.invalidate_mobile_devices_poll();
         let Some(bridge)=self.runtime_bridge.clone().or_else(||RuntimeCliBridge::discover().ok())else{return;};
         let state=&mut self.account_mobile_ui;
         let Some(snapshot)=state.mobile.clone()else{return;};
@@ -102,6 +103,7 @@ impl Workbench {
 
     pub(super) fn create_mobile_pairing(&mut self,window:&mut Window,cx:&mut Context<Self>){
         if self.settings_section.as_deref()!=Some("mobileDevices")||self.account_mobile_ui.busy{return;}
+        self.invalidate_mobile_devices_poll();
         let state=&mut self.account_mobile_ui;
         let Some(snapshot)=state.mobile.clone()else{return;};
         let Some(bridge)=self.runtime_bridge.clone().or_else(||RuntimeCliBridge::discover().ok())else{return;};

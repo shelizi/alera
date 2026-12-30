@@ -16,6 +16,7 @@ pub use terminal_viewport::{
     estimate_terminal_viewport, estimate_terminal_viewport_with_appearance,
     estimate_terminal_viewport_with_cell_metrics, estimate_terminal_viewport_with_line_height,
     terminal_ime_anchor_px, terminal_ime_anchor_with_appearance, terminal_ime_anchor_with_cell_metrics,
+    terminal_ime_anchor_with_top_inset,
     terminal_ime_anchor_with_line_height, terminal_theme_from_shared, TerminalAutoResizeGate,
     TerminalGridAppearance, TerminalViewportProposal, TERMINAL_PADDING_X, TERMINAL_PADDING_Y,
 };
@@ -4305,6 +4306,21 @@ mod tests {
         assert!(terminal_ime_anchor_with_appearance((3,9),820.0,470.0,10.0,18.0,invalid).is_none());
         let empty=serde_json::Map::new();
         assert_eq!(TerminalGridAppearance::from_shared(&empty),TerminalGridAppearance::default());
+    }
+
+    #[test]
+    fn terminal_ime_anchor_accounts_for_reserved_top_and_remaining_height() {
+        let appearance = TerminalGridAppearance::default();
+        assert_eq!(
+            terminal_ime_anchor_with_top_inset((0, 0), 400.0, 200.0, 10.0, 18.0, appearance, 32.0),
+            Some((12.0, 44.0)),
+        );
+        assert_eq!(
+            terminal_ime_anchor_with_top_inset((u16::MAX, u16::MAX), 400.0, 200.0, 10.0, 18.0, appearance, 32.0),
+            Some((372.0, 170.0)),
+        );
+        assert!(terminal_ime_anchor_with_top_inset((0, 0), 400.0, 200.0, 10.0, 18.0, appearance, 180.0).is_none());
+        assert!(terminal_ime_anchor_with_top_inset((0, 0), 400.0, 200.0, 10.0, 18.0, appearance, f32::NAN).is_none());
     }
 
     #[test]

@@ -238,6 +238,33 @@ pub fn terminal_ime_anchor_with_appearance(
     ))
 }
 
+/// Position the IME anchor inside a terminal whose rendered content starts
+/// below reserved toolbar space. The same inset is removed from the usable
+/// height before clamping, then restored in the resulting pane-local y value.
+pub fn terminal_ime_anchor_with_top_inset(
+    cursor: (u16, u16),
+    panel_width_px: f32,
+    panel_height_px: f32,
+    cell_width_px: f32,
+    row_height_px: f32,
+    appearance: TerminalGridAppearance,
+    reserved_top_px: f32,
+) -> Option<(f32, f32)> {
+    if !reserved_top_px.is_finite() || reserved_top_px < 0.0 {
+        return None;
+    }
+    let available_height = panel_height_px - reserved_top_px;
+    let (x, y) = terminal_ime_anchor_with_appearance(
+        cursor,
+        panel_width_px,
+        available_height,
+        cell_width_px,
+        row_height_px,
+        appearance,
+    )?;
+    Some((x, reserved_top_px + y))
+}
+
 /// A single, bounded per-Workbench debounce/coalescing gate.  Only visible
 /// Host tab identities are observed; each unique viewport is sent at most
 /// once until its dimensions change. A failed Host request is not spammed

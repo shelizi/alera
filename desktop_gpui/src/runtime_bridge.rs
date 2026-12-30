@@ -864,7 +864,47 @@ impl RuntimeCliBridge {
     }
 
     pub fn local_mobile_status(&self) -> io::Result<Value> {
-        self.desktop_settings_command(&[OsString::from("mobile-status")])
+        self.local_mobile_status_with_network(true)
+    }
+
+    /// Poll mobile settings through the long-lived native RPC process. Network
+    /// discovery is omitted here; callers preserve their last LAN address list.
+    pub fn local_mobile_status_poll(&self) -> io::Result<Value> {
+        self.local_mobile_status_with_network(false)
+    }
+
+    fn local_mobile_status_with_network(&self, include_network_status: bool) -> io::Result<Value> {
+        let fallback = || self.desktop_settings_command(&[OsString::from("mobile-status")]);
+        let data = match self.rpc_client.request(
+            "mobile.status.get",
+            serde_json::json!({"includeNetworkStatus": include_network_status}),
+        ) {
+            Ok(value) => value,
+            Err(error)
+                if matches!(
+                    error.kind,
+                    crate::native_rpc_client::RpcErrorKind::UnsupportedBridge
+                        | crate::native_rpc_client::RpcErrorKind::InvalidRequest
+                ) =>
+            {
+                return fallback();
+            }
+            Err(error) => return Err(error.into_io()),
+        };
+        let host_status = match self.rpc_client.request("status.get", serde_json::json!({})) {
+            Ok(value) => value,
+            Err(error)
+                if matches!(
+                    error.kind,
+                    crate::native_rpc_client::RpcErrorKind::UnsupportedBridge
+                        | crate::native_rpc_client::RpcErrorKind::InvalidRequest
+                ) =>
+            {
+                return fallback();
+            }
+            Err(error) => return Err(error.into_io()),
+        };
+        settings_responses::project_mobile_status(&data, &host_status)
     }
 
     pub fn peer_access_status(&self) -> io::Result<Value> {

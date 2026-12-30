@@ -15491,6 +15491,13 @@ impl Render for Workbench {
         } else {
             0.0
         };
+        let secondary_terminal_model_chip_visible =
+            self.terminal_model_agent_target(PaneSlot::Secondary).is_some();
+        let secondary_terminal_model_reserved_top = if secondary_terminal_model_chip_visible {
+            native_terminal_model_ui::MODEL_CHIP_RESERVED_TOP
+        } else {
+            0.0
+        };
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let terminal_rows_timer =
             native_render_metrics::timer(native_render_metrics::Cost::TerminalRows);
@@ -15641,31 +15648,39 @@ impl Render for Workbench {
         // visual anchor moves, without altering Host PTY geometry.
         let primary_ime_anchor = primary_terminal
             .and_then(|tab| {
-                alera_gpui_desktop::terminal::terminal_ime_anchor_with_appearance(
+                alera_gpui_desktop::terminal::terminal_ime_anchor_with_top_inset(
                     tab.screen.cursor(),
                     primary_terminal_width,
                     primary_terminal_height,
                     terminal_cell_width_px,
                     terminal_row_height_px,
                     terminal_appearance,
+                    terminal_model_reserved_top,
                 )
             })
-            .unwrap_or((terminal_appearance.padding_x, terminal_appearance.padding_y));
+            .unwrap_or((
+                terminal_appearance.padding_x,
+                terminal_appearance.padding_y + terminal_model_reserved_top,
+            ));
         let secondary_ime_anchor = mixed_secondary_host
             .as_ref()
             .and_then(|target| self.terminals.index_for_context(target))
             .and_then(|index| self.terminals.tabs.get(index))
             .and_then(|tab| {
-                alera_gpui_desktop::terminal::terminal_ime_anchor_with_appearance(
+                alera_gpui_desktop::terminal::terminal_ime_anchor_with_top_inset(
                     tab.screen.cursor(),
                     primary_width,
                     secondary_workbench_height,
                     terminal_cell_width_px,
                     terminal_row_height_px,
                     terminal_appearance,
+                    secondary_terminal_model_reserved_top,
                 )
             })
-            .unwrap_or((terminal_appearance.padding_x, terminal_appearance.padding_y));
+            .unwrap_or((
+                terminal_appearance.padding_x,
+                terminal_appearance.padding_y + secondary_terminal_model_reserved_top,
+            ));
         // Observe actual scroll viewport masks in the paint pass, rather
         // than inferring pane sizes from the outer window's chrome.
         let viewport_observations = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -17654,7 +17669,7 @@ impl Render for Workbench {
                                                     .child(div()
                                                     .id("mixed-secondary-content")
                                                     .relative()
-                                                    .child(native_terminal_grid_ui::probe(mixed_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
+                                                     .child(native_terminal_grid_ui::probe_with_top_inset(mixed_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, secondary_terminal_model_reserved_top))
                                                     .flex_1()
                                                     .min_h_0()
                                                     .min_w_0()
@@ -17703,7 +17718,8 @@ impl Render for Workbench {
                                                     .when(mixed_secondary_transcript_target.is_none(), |pane| pane.overflow_x_scroll().overflow_y_scroll())
                                                     .when(mixed_secondary_transcript_target.is_some(), |pane| pane.flex().flex_col().overflow_hidden())
                                                     .px(px(terminal_appearance.padding_x))
-                                                    .py(px(terminal_appearance.padding_y))
+                                                    .pt(px(terminal_appearance.padding_y + secondary_terminal_model_reserved_top))
+                                                    .pb(px(terminal_appearance.padding_y))
                                                     .font_family(terminal_font_family.clone())
                                                     .font_weight(gpui::FontWeight(terminal_appearance.font_weight as f32))
                                                     .text_size(px(terminal_font_size))
