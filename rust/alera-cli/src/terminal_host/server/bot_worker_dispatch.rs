@@ -35,7 +35,9 @@ pub(super) fn outline_instruction(language: &str) -> &'static str {
 pub(super) fn worker_prompt_with(task: &str, format: BotReportFormat, language: &str) -> String {
     match format {
         BotReportFormat::Full => format!("{task}{FOR_YOU}"),
-        BotReportFormat::Outline => format!("{task}{FOR_YOU_ROLE}\n{}", outline_instruction(language)),
+        BotReportFormat::Outline => {
+            format!("{task}{FOR_YOU_ROLE}\n{}", outline_instruction(language))
+        }
     }
 }
 
@@ -261,7 +263,8 @@ impl ServerActor {
         let mut outcome = match self.launch_agent_profile(client_id, request).await {
             Ok(result) => self.started_worker(&workspace.workspace_id, &result),
             Err(error)
-                if error.error_code() == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE) =>
+                if error.error_code()
+                    == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE) =>
             {
                 // No PTY was started. Leave the caller to drop the unused row.
                 return Outcome::Failed(json!({

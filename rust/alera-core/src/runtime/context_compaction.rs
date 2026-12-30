@@ -148,7 +148,9 @@ pub fn assignment_omission_note(
             .map(|(state, count)| format!("{count} {state}"))
             .collect::<Vec<_>>()
             .join(", ");
-        parts.push(format!("omitted {omitted_ended_count} ({breakdown}); includeCompleted=true"));
+        parts.push(format!(
+            "omitted {omitted_ended_count} ({breakdown}); includeCompleted=true"
+        ));
     }
     if truncated_by_limit > 0 {
         parts.push(format!("{truncated_by_limit} more open omitted"));
@@ -159,7 +161,10 @@ pub fn assignment_omission_note(
 /// Removes `action.text` from MCP receipts only when doing so strictly shrinks
 /// the serialized JSON payload.
 pub fn omit_action_text(receipt: &Value) -> Result<Value, &'static str> {
-    let mut out = receipt.as_object().cloned().ok_or("Expected receipt object")?;
+    let mut out = receipt
+        .as_object()
+        .cloned()
+        .ok_or("Expected receipt object")?;
     let Some(action) = out.get_mut("action").and_then(Value::as_object_mut) else {
         return Ok(Value::Object(out));
     };
@@ -180,7 +185,10 @@ pub fn slim_sent_message_json(
     include_text: bool,
     omit_text: bool,
 ) -> Result<Value, &'static str> {
-    let mut out = original.as_object().cloned().ok_or("Expected message object")?;
+    let mut out = original
+        .as_object()
+        .cloned()
+        .ok_or("Expected message object")?;
     let text = out
         .get("text")
         .and_then(Value::as_str)
@@ -347,8 +355,14 @@ mod tests {
         assert!(serialized_len(&slim) < serialized_len(&long_receipt));
 
         let short_msg = json!({"messageId":"m0","text":"one"});
-        assert_eq!(slim_sent_message_json(&short_msg, false, true).unwrap(), short_msg);
-        assert_eq!(slim_sent_message_json(&short_msg, false, false).unwrap(), short_msg);
+        assert_eq!(
+            slim_sent_message_json(&short_msg, false, true).unwrap(),
+            short_msg
+        );
+        assert_eq!(
+            slim_sent_message_json(&short_msg, false, false).unwrap(),
+            short_msg
+        );
 
         let slightly_long_msg = json!({"messageId":"m2","text":"a".repeat(95)});
         assert_eq!(
@@ -375,7 +389,10 @@ mod tests {
     #[test]
     fn requirement_preview_applies_only_when_shorter() {
         let borderline = json!({"requirementId":"r0","messageId":"m1","text":"a".repeat(140)});
-        assert_eq!(slim_requirement_json(&borderline, false).unwrap(), borderline);
+        assert_eq!(
+            slim_requirement_json(&borderline, false).unwrap(),
+            borderline
+        );
 
         let req = json!({"requirementId":"r1","messageId":"m1","text":"a".repeat(260)});
         let slim = slim_requirement_json(&req, false).unwrap();

@@ -71,7 +71,7 @@ async fn a_confirmation_says_what_it_affects() {
 async fn a_withdrawn_question_stays_and_takes_no_answer() {
     let (_dir, store) = room().await;
     let id = ask(&store, 1, &RoomAsk::confirmation("Push main?", "All")).await;
-    assert_eq!(waiting(&store).await, [id.clone()]);
+    assert_eq!(waiting(&store).await.as_slice(), std::slice::from_ref(&id));
     let ended = withdrawn("Already pushed");
     assert!(store.end_room_question(&id, &ended, start()).await.unwrap());
     assert!(!store.end_room_question(&id, &ended, start()).await.unwrap());

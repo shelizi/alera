@@ -434,21 +434,21 @@ impl ServerActor {
         let mut text = with_files(&message.text, &self.files_of(&message.id).await?);
         let is_resume = self.is_claimed_quota_resume(&item.id, &message.id).await;
         let mut attach_mode: Option<BotReportFormat> = None;
-        if !is_resume && message.author == RoomAuthor::Bot {
-            if self
+        if !is_resume
+            && message.author == RoomAuthor::Bot
+            && self
                 .runtime_store
                 .bot_report_format_sent(&item.id)
                 .await?
                 .is_none()
-            {
-                let mode = self.runtime_store.bot_report_format().await?;
-                if mode == BotReportFormat::Outline {
-                    let language = self.current_report_language().await;
-                    text.push_str("\n\n[Alera] ");
-                    text.push_str(super::bot_worker_dispatch::outline_instruction(&language));
-                }
-                attach_mode = Some(mode);
+        {
+            let mode = self.runtime_store.bot_report_format().await?;
+            if mode == BotReportFormat::Outline {
+                let language = self.current_report_language().await;
+                text.push_str("\n\n[Alera] ");
+                text.push_str(super::bot_worker_dispatch::outline_instruction(&language));
             }
+            attach_mode = Some(mode);
         }
         let sent = match self.room_worker_input_checked(item, is_resume).await {
             Ok(session) if self.session_has_quota_menu(&session) => {

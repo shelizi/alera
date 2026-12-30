@@ -19,6 +19,16 @@ fn denied() -> HostError {
     HostError::unauthorized("A live management MCP capability is required.")
 }
 
+pub(super) struct ManagementQuotasFinished<'a> {
+    pub(super) client_id: u64,
+    pub(super) request_id: i64,
+    pub(super) environment_signature: u64,
+    pub(super) enabled_providers: Vec<String>,
+    pub(super) generation: &'a str,
+    pub(super) token: &'a str,
+    pub(super) result: HostResult<Value>,
+}
+
 impl ServerActor {
     pub(super) async fn start_list_agent_quotas(
         &mut self,
@@ -82,14 +92,17 @@ impl ServerActor {
 
     pub(super) fn handle_management_quotas_finished(
         &mut self,
-        client_id: u64,
-        request_id: i64,
-        environment_signature: u64,
-        enabled_providers: Vec<String>,
-        generation: &str,
-        token: &str,
-        result: HostResult<Value>,
+        finished: ManagementQuotasFinished<'_>,
     ) {
+        let ManagementQuotasFinished {
+            client_id,
+            request_id,
+            environment_signature,
+            enabled_providers,
+            generation,
+            token,
+            result,
+        } = finished;
         let view = match result {
             Ok(fresh) => {
                 let merged = self
@@ -110,8 +123,7 @@ impl ServerActor {
                     &self.agent_quota_pace,
                 );
                 self.note_quota_pace(&fresh);
-                self.agent_quota_cache =
-                    Some((Instant::now(), environment_signature, merged));
+                self.agent_quota_cache = Some((Instant::now(), environment_signature, merged));
                 self.schedule_quota_threshold_check();
                 self.broadcast_authenticated(crate::terminal_host::protocol::event(
                     "agentQuotasChanged",
@@ -228,6 +240,7 @@ mod tests {
 
     use serde_json::json;
 
+    use super::ManagementQuotasFinished;
     use crate::terminal_host::client::ClientHandle;
     use crate::terminal_host::server::actor_test_harness::{local_client, test_actor};
 
@@ -314,15 +327,15 @@ mod tests {
                 "windows": [{"label": "Session", "usedPercent": 20.0, "resetsAt": now + 6 * hour}]
             }]
         });
-        actor.handle_management_quotas_finished(
-            1,
-            1,
-            0,
-            vec!["codex".into()],
-            &generation,
-            &token,
-            Ok(first),
-        );
+        actor.handle_management_quotas_finished(ManagementQuotasFinished {
+            client_id: 1,
+            request_id: 1,
+            environment_signature: 0,
+            enabled_providers: vec!["codex".into()],
+            generation: &generation,
+            token: &token,
+            result: Ok(first),
+        });
         let second = json!({
             "snapshots": [{
                 "provider": "codex",
@@ -332,15 +345,15 @@ mod tests {
                 "windows": [{"label": "Session", "usedPercent": 40.0, "resetsAt": now + 6 * hour}]
             }]
         });
-        actor.handle_management_quotas_finished(
-            1,
-            2,
-            0,
-            vec!["codex".into()],
-            &generation,
-            &token,
-            Ok(second),
-        );
+        actor.handle_management_quotas_finished(ManagementQuotasFinished {
+            client_id: 1,
+            request_id: 2,
+            environment_signature: 0,
+            enabled_providers: vec!["codex".into()],
+            generation: &generation,
+            token: &token,
+            result: Ok(second),
+        });
         // Cached view after the second fetch must still estimate 3h remaining
         // by comparing the cached t=now reading against the t=now-hour baseline.
         let cached = actor.cached_quota_view().await.unwrap();

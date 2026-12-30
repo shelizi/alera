@@ -164,7 +164,11 @@ async fn group_chat_timer_waits_while_lead_is_busy_and_preserves_flag_when_toggl
 
     // An older client toggles enabled without sending deliverToGroupChat; flag stays true.
     let full = fixture.actor.bots().await.unwrap();
-    let schedule = full.schedules.into_iter().find(|item| item.id == id).unwrap();
+    let schedule = full
+        .schedules
+        .into_iter()
+        .find(|item| item.id == id)
+        .unwrap();
     call(
         &mut fixture,
         "saveBotSchedule",
@@ -180,7 +184,7 @@ async fn group_chat_timer_waits_while_lead_is_busy_and_preserves_flag_when_toggl
     .await
     .unwrap();
     let after = fixture.actor.bots().await.unwrap();
-    assert_eq!(after.schedules[0].deliver_to_group_chat, true);
+    assert!(after.schedules[0].deliver_to_group_chat);
     assert_eq!(after.schedules[0].countdown_seconds, Some(30));
 
     // Queue reminder while busy and verify it waits until free.
@@ -341,7 +345,10 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .actor
         .management_agent
         .test_end_turn(&fixture.generation);
-    fixture.actor.handle_room_tick(now + Duration::seconds(20)).await;
+    fixture
+        .actor
+        .handle_room_tick(now + Duration::seconds(20))
+        .await;
     assert!(store.queued_bot_reminders().await.unwrap().is_empty());
     let messages = call(&mut fixture, "roomMessages", json!({"projectId":"project"}))
         .await

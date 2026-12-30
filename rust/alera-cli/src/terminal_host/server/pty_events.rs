@@ -296,8 +296,12 @@ impl ServerActor {
                     self.deliver_pending_messages(&session_id).await;
                 }
             }
-            PtyWriteCompletion::PeerPrompt { session_instance_id, .. } => {
-                self.finish_peer_start((session_id, session_instance_id), error.is_none()).await;
+            PtyWriteCompletion::PeerPrompt {
+                session_instance_id,
+                ..
+            } => {
+                self.finish_peer_start((session_id, session_instance_id), error.is_none())
+                    .await;
             }
             PtyWriteCompletion::StartupPlain {
                 session_instance_id,

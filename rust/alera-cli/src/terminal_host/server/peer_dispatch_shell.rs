@@ -40,7 +40,7 @@ pub(super) fn note_peer_launch(
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "isolated-host-conformance", windows))]
 pub(super) fn take_peer_launch_note() -> Option<PeerLaunchNote> {
     PEER_LAUNCH_NOTE.with(|note| note.borrow_mut().take())
 }

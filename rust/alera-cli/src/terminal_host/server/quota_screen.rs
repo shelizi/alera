@@ -2,7 +2,9 @@
 //! errors from recent Terminal output. Pure logic shared by first-message
 //! checks, room delivery guards, and quota recovery.
 use alera_core::runtime::BotQuotaPauseKind;
-use chrono::{DateTime, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use chrono::{
+    DateTime, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
+};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -27,7 +29,10 @@ pub(super) struct QuotaScreenReading {
 
 /// Renders raw PTY bytes through `vt100` into non-empty visible lines and a
 /// normalized lowercase single-line summary.
-pub(super) fn render_visible_screen(raw: &str, (cols, rows): (u16, u16)) -> Option<(Vec<String>, String)> {
+pub(super) fn render_visible_screen(
+    raw: &str,
+    (cols, rows): (u16, u16),
+) -> Option<(Vec<String>, String)> {
     if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
         return None;
     }
@@ -221,7 +226,8 @@ pub(super) fn parse_reset_time_with_offset(
         Regex::new(r"(?i)(?:resets?|try\s+again|retry)\s+in\s+((?:\d+\s*(?:d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)\s*,?\s*(?:and\s+)?)+)").unwrap()
     });
     static UNIT_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(\d+)\s*(d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)").unwrap()
+        Regex::new(r"(?i)(\d+)\s*(d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)")
+            .unwrap()
     });
     if let Some(caps) = RELATIVE_RE.captures(text) {
         let snippet = caps.get(1)?.as_str().trim();
@@ -275,14 +281,18 @@ pub(super) fn parse_reset_time_with_offset(
         let dt = if is_utc {
             Utc.from_utc_datetime(&naive)
         } else {
-            local_offset.from_local_datetime(&naive).earliest()?.with_timezone(&Utc)
+            local_offset
+                .from_local_datetime(&naive)
+                .earliest()?
+                .with_timezone(&Utc)
         };
         let raw_match = caps.get(0)?.as_str().trim().to_owned();
         return Some((dt, raw_match));
     }
 
     static CLOCK_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)resets?(?:\s+at)?\s+(\d{1,2}):(\d{2})\s*(am|pm)?(?:\s*(utc|gmt|z))?").unwrap()
+        Regex::new(r"(?i)resets?(?:\s+at)?\s+(\d{1,2}):(\d{2})\s*(am|pm)?(?:\s*(utc|gmt|z))?")
+            .unwrap()
     });
     if let Some(caps) = CLOCK_RE.captures(text) {
         let time = parse_clock_time(
@@ -372,7 +382,11 @@ fn best_reason_line(lines: &[String], osc_reason: Option<&str>, extra: Option<&s
     if let Some(text) = extra.filter(|s| classify_quota_text(s).is_some()) {
         return clamp(text);
     }
-    if let Some(line) = lines.iter().rev().find(|l| classify_quota_text(l).is_some()) {
+    if let Some(line) = lines
+        .iter()
+        .rev()
+        .find(|l| classify_quota_text(l).is_some())
+    {
         return clamp(line);
     }
     osc_reason
@@ -514,8 +528,7 @@ mod tests {
         let evening = DateTime::parse_from_rfc3339("2026-12-30T23:00:00+08:00")
             .unwrap()
             .with_timezone(&Utc);
-        let (reset, _) =
-            parse_reset_time_with_offset("Resets 6:58 AM", evening, offset).unwrap();
+        let (reset, _) = parse_reset_time_with_offset("Resets 6:58 AM", evening, offset).unwrap();
         assert_eq!(reset.to_rfc3339(), "2026-12-30T22:58:00+00:00");
     }
 

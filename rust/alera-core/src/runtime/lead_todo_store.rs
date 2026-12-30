@@ -351,7 +351,10 @@ impl RuntimeStore {
             }
             current.id
         } else {
-            ensure!(items.len() < MAX_LEAD_TODOS, "Too many todos (max {MAX_LEAD_TODOS}).");
+            ensure!(
+                items.len() < MAX_LEAD_TODOS,
+                "Too many todos (max {MAX_LEAD_TODOS})."
+            );
             let id = match patch.id {
                 Some(id) => validate_canonical_id(&id, "todo id")?,
                 None => Uuid::new_v4().to_string(),
@@ -410,7 +413,11 @@ impl RuntimeStore {
         Ok((item, items))
     }
 
-    pub async fn delete_lead_todo(&self, bot_id: &str, todo_id: &str) -> Result<(bool, Vec<LeadTodo>)> {
+    pub async fn delete_lead_todo(
+        &self,
+        bot_id: &str,
+        todo_id: &str,
+    ) -> Result<(bool, Vec<LeadTodo>)> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let removed = sqlx::query("DELETE FROM leadTodos WHERE botId=? AND id=?")
             .bind(bot_id)
@@ -545,7 +552,10 @@ mod tests {
         let (deleted, list) = store.delete_lead_todo(&bot, &b.id).await.unwrap();
         assert!(deleted);
         assert_eq!(list.len(), 1);
-        assert_eq!((list[0].id.as_str(), list[0].sort_order), (a.id.as_str(), 0));
+        assert_eq!(
+            (list[0].id.as_str(), list[0].sort_order),
+            (a.id.as_str(), 0)
+        );
     }
 
     #[tokio::test]
@@ -582,7 +592,10 @@ mod tests {
         // While head waits on an active worker, turn end skips to the first actionable item.
         let planned = plan_lead_todo_reminders(&todos, &assignments, true);
         assert_eq!(planned.len(), 1);
-        assert_eq!((planned[0].todo.id.as_str(), planned[0].reason), (second.id.as_str(), "next"));
+        assert_eq!(
+            (planned[0].todo.id.as_str(), planned[0].reason),
+            (second.id.as_str(), "next")
+        );
         assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_empty());
 
         // Once the worker reports, the waiting item becomes ready.
@@ -599,11 +612,21 @@ mod tests {
         assignments.insert(worker.id.clone(), reported);
         let planned = plan_lead_todo_reminders(&todos, &assignments, false);
         assert_eq!(planned.len(), 1);
-        assert_eq!((planned[0].todo.id.as_str(), planned[0].reason), (first.id.as_str(), "ready"));
+        assert_eq!(
+            (planned[0].todo.id.as_str(), planned[0].reason),
+            (first.id.as_str(), "ready")
+        );
 
         // Enqueuing marks remindedKey, so neither event tick nor turn end repeats it.
         assert!(store
-            .enqueue_todo_reminder(&first, "chat-1", &planned[0].key, &first.content, "ready", now)
+            .enqueue_todo_reminder(
+                &first,
+                "chat-1",
+                &planned[0].key,
+                &first.content,
+                "ready",
+                now
+            )
             .await
             .unwrap());
         let todos = store.lead_todos(&bot).await.unwrap();
@@ -626,7 +649,10 @@ mod tests {
         let todos = store.lead_todos(&bot).await.unwrap();
         let planned = plan_lead_todo_reminders(&todos, &assignments, true);
         assert_eq!(planned.len(), 1);
-        assert_eq!((planned[0].todo.id.as_str(), planned[0].reason), (second.id.as_str(), "next"));
+        assert_eq!(
+            (planned[0].todo.id.as_str(), planned[0].reason),
+            (second.id.as_str(), "next")
+        );
     }
 
     #[tokio::test]
@@ -674,12 +700,22 @@ mod tests {
         let todos = store.lead_todos(&bot).await.unwrap();
         let planned = plan_lead_todo_reminders(&todos, &assignments, true);
         assert_eq!(planned.len(), 1);
-        assert_eq!((planned[0].todo.id.as_str(), planned[0].reason), (second.id.as_str(), "next"));
+        assert_eq!(
+            (planned[0].todo.id.as_str(), planned[0].reason),
+            (second.id.as_str(), "next")
+        );
 
         // After the second item is reminded without changing, turn end stays silent
         // instead of advancing to the third item.
         assert!(store
-            .enqueue_todo_reminder(&second, "chat-1", &planned[0].key, &second.content, "next", now)
+            .enqueue_todo_reminder(
+                &second,
+                "chat-1",
+                &planned[0].key,
+                &second.content,
+                "next",
+                now
+            )
             .await
             .unwrap());
         let todos = store.lead_todos(&bot).await.unwrap();

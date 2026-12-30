@@ -936,13 +936,15 @@ impl ServerActor {
                 token,
                 result,
             } => self.handle_management_quotas_finished(
-                client_id,
-                request_id,
-                environment_signature,
-                enabled_providers,
-                &generation,
-                &token,
-                result,
+                management_quota_requests::ManagementQuotasFinished {
+                    client_id,
+                    request_id,
+                    environment_signature,
+                    enabled_providers,
+                    generation: &generation,
+                    token: &token,
+                    result,
+                },
             ),
             ServerCommand::AgentQuotaClaudeTuiFinished {
                 client_id,

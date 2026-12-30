@@ -10,8 +10,8 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 
-pub(super) const BOT_ASSIGNMENT_REPORT_SCHEMA: &[&str] = &[
-    "CREATE TABLE IF NOT EXISTS botAssignmentReports (
+pub(super) const BOT_ASSIGNMENT_REPORT_SCHEMA: &[&str] =
+    &["CREATE TABLE IF NOT EXISTS botAssignmentReports (
         assignmentId TEXT NOT NULL REFERENCES botAssignments(id) ON DELETE CASCADE,
         turnSequence INTEGER NOT NULL,
         report TEXT NOT NULL,
@@ -19,8 +19,7 @@ pub(super) const BOT_ASSIGNMENT_REPORT_SCHEMA: &[&str] = &[
         truncated INTEGER NOT NULL DEFAULT 0,
         savedAt TEXT NOT NULL,
         PRIMARY KEY (assignmentId, turnSequence)
-    );",
-];
+    );"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredAssignmentReport {
@@ -128,15 +127,13 @@ impl RuntimeStore {
         assignment_id: &str,
         turn_sequence: i64,
     ) -> Result<Option<StoredAssignmentReport>> {
-        sqlx::query(
-            "SELECT * FROM botAssignmentReports WHERE assignmentId=? AND turnSequence=?",
-        )
-        .bind(assignment_id)
-        .bind(turn_sequence)
-        .fetch_optional(self.pool())
-        .await?
-        .as_ref()
-        .map(from_row)
-        .transpose()
+        sqlx::query("SELECT * FROM botAssignmentReports WHERE assignmentId=? AND turnSequence=?")
+            .bind(assignment_id)
+            .bind(turn_sequence)
+            .fetch_optional(self.pool())
+            .await?
+            .as_ref()
+            .map(from_row)
+            .transpose()
     }
 }

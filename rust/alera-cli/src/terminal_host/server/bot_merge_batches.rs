@@ -17,6 +17,16 @@ use serde_json::{json, Value};
 const MAX_BATCHES: usize = 50;
 const MAX_CONFLICTS: usize = 50;
 
+pub(super) struct MergeBatchCheckInput {
+    pub(super) batch_id: String,
+    pub(super) branch: String,
+    pub(super) check: MergeCheckKind,
+    pub(super) passed: bool,
+    pub(super) actor: Option<String>,
+    pub(super) commit_id: Option<String>,
+    pub(super) note: Option<String>,
+}
+
 #[derive(Clone)]
 struct CheckState {
     kind: MergeCheckKind,
@@ -566,14 +576,17 @@ impl ServerActor {
     pub(super) async fn record_merge_batch_check(
         &self,
         generation: &str,
-        batch_id: String,
-        branch: String,
-        check: MergeCheckKind,
-        passed: bool,
-        actor: Option<String>,
-        commit_id: Option<String>,
-        note: Option<String>,
+        input: MergeBatchCheckInput,
     ) -> HostResult<Value> {
+        let MergeBatchCheckInput {
+            batch_id,
+            branch,
+            check,
+            passed,
+            actor,
+            commit_id,
+            note,
+        } = input;
         let (bot, lead_name) = self.calling_merge_lead(generation).await?;
         let entry = self
             .runtime_store
@@ -594,18 +607,18 @@ impl ServerActor {
         let actor = actor.unwrap_or_else(|| lead_name.clone());
         let recorded = self
             .runtime_store
-            .record_merge_check(
-                &batch_id,
-                &branch,
-                check,
+            .record_merge_check(alera_core::runtime::NewMergeCheck {
+                batch_id: &batch_id,
+                branch_name: &branch,
+                kind: check,
                 passed,
-                &actor,
-                &bot,
-                &lead_name,
-                &commit,
-                note.as_deref(),
-                Utc::now(),
-            )
+                actor: &actor,
+                recorded_by_bot_id: &bot,
+                recorded_by_name: &lead_name,
+                commit: &commit,
+                note: note.as_deref(),
+                now: Utc::now(),
+            })
             .await
             .map_err(stored)?;
         Ok(

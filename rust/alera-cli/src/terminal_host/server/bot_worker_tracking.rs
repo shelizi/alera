@@ -108,10 +108,11 @@ impl ServerActor {
         {
             store.release_bot_report(&item.id).await?;
         }
-        if status.state == AgentPresenceState::Working && !status.beside {
-            if store.clear_bot_quota_pause(&item.id).await? {
-                store.set_bot_assignment_last_error(&item.id, None).await?;
-            }
+        if status.state == AgentPresenceState::Working
+            && !status.beside
+            && store.clear_bot_quota_pause(&item.id).await?
+        {
+            store.set_bot_assignment_last_error(&item.id, None).await?;
         }
         if status.state == AgentPresenceState::Done && under_way && status.failed {
             store
@@ -121,13 +122,11 @@ impl ServerActor {
         if status.state == AgentPresenceState::Done
             && under_way
             && (!status.interrupted || status.failed || self.session_has_quota_menu(status.session))
-        {
-            if self
+            && self
                 .detect_and_record_quota_pause(&item, status.report.as_deref(), now)
                 .await?
-            {
-                return Ok(());
-            }
+        {
+            return Ok(());
         }
         if status.state == AgentPresenceState::Done && under_way && !status.interrupted {
             // The same end can be told again.

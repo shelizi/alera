@@ -181,7 +181,16 @@ impl ServerActor {
                 note,
             } => {
                 self.record_merge_batch_check(
-                    generation, batch_id, branch, check, passed, actor, commit_id, note,
+                    generation,
+                    super::bot_merge_batches::MergeBatchCheckInput {
+                        batch_id,
+                        branch,
+                        check,
+                        passed,
+                        actor,
+                        commit_id,
+                        note,
+                    },
                 )
                 .await
             }

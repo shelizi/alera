@@ -102,6 +102,7 @@ pub(crate) enum QuotaVerdict {
 }
 
 impl QuotaVerdict {
+    #[cfg(test)]
     pub(crate) fn is_exhausted(&self) -> bool {
         matches!(self, Self::Exhausted { .. })
     }

@@ -102,8 +102,7 @@ impl RuntimeStore {
         body: impl FnOnce(i64) -> String,
         now: DateTime<Utc>,
     ) -> Result<Option<QuotaThresholdAlert>> {
-        if !check.remaining_percent.is_finite()
-            || !(0.0..=100.0).contains(&check.remaining_percent)
+        if !check.remaining_percent.is_finite() || !(0.0..=100.0).contains(&check.remaining_percent)
         {
             return Ok(None);
         }
@@ -126,7 +125,9 @@ impl RuntimeStore {
             None => (None, 0),
         };
         if check.reset_key == "noreset"
-            && prior.is_some_and(|prev| check.remaining_percent > prev as f64 + NO_RESET_RECOVERY_MARGIN)
+            && prior.is_some_and(|prev| {
+                check.remaining_percent > prev as f64 + NO_RESET_RECOVERY_MARGIN
+            })
         {
             prior = None;
             cycle += 1;
@@ -191,12 +192,14 @@ impl RuntimeStore {
     }
 
     pub async fn queued_quota_threshold_alerts(&self) -> Result<Vec<QuotaThresholdAlert>> {
-        sqlx::query("SELECT * FROM quotaThresholdAlerts WHERE state='queued' ORDER BY createdAt,rowid")
-            .fetch_all(self.pool())
-            .await?
-            .iter()
-            .map(alert_from_row)
-            .collect()
+        sqlx::query(
+            "SELECT * FROM quotaThresholdAlerts WHERE state='queued' ORDER BY createdAt,rowid",
+        )
+        .fetch_all(self.pool())
+        .await?
+        .iter()
+        .map(alert_from_row)
+        .collect()
     }
 
     pub async fn claim_quota_threshold_alerts(
@@ -236,11 +239,13 @@ impl RuntimeStore {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         for id in ids {
             if delivered {
-                sqlx::query("UPDATE quotaThresholdAlerts SET state=? WHERE id=? AND state='sending'")
-                    .bind(&state)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query(
+                    "UPDATE quotaThresholdAlerts SET state=? WHERE id=? AND state='sending'",
+                )
+                .bind(&state)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
             } else {
                 sqlx::query(
                     "UPDATE quotaThresholdAlerts SET state=?,sentAt=NULL WHERE id=? AND state='sending'",
@@ -366,7 +371,7 @@ mod tests {
 
         // Interrupted sending alerts settle to uncertain and leave the queue.
         store
-            .claim_quota_threshold_alerts(&[first.id.clone()], now)
+            .claim_quota_threshold_alerts(std::slice::from_ref(&first.id), now)
             .await
             .unwrap();
         store

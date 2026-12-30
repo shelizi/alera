@@ -20,7 +20,10 @@ pub(super) fn is_lead_todo_request(method: &str) -> bool {
     )
 }
 
-fn parse_optional_id(object: &serde_json::Map<String, Value>, key: &str) -> HostResult<Option<Option<String>>> {
+fn parse_optional_id(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+) -> HostResult<Option<Option<String>>> {
     match object.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
@@ -36,7 +39,10 @@ fn parse_optional_id(object: &serde_json::Map<String, Value>, key: &str) -> Host
     }
 }
 
-pub(super) fn parse_todo_patch(payload: &Value, allow_bot_id: bool) -> HostResult<(Option<String>, LeadTodoPatch)> {
+pub(super) fn parse_todo_patch(
+    payload: &Value,
+    allow_bot_id: bool,
+) -> HostResult<(Option<String>, LeadTodoPatch)> {
     let object = payload
         .as_object()
         .ok_or_else(|| HostError::format("Invalid todo request."))?;
@@ -131,7 +137,10 @@ fn compact_todo_json(item: &LeadTodo) -> Value {
     value
 }
 
-fn reminder_body(candidate: &LeadTodoReminderCandidate, assignments: &HashMap<String, BotAssignment>) -> String {
+fn reminder_body(
+    candidate: &LeadTodoReminderCandidate,
+    assignments: &HashMap<String, BotAssignment>,
+) -> String {
     let mut lines = Vec::new();
     let status = match candidate.todo.status {
         LeadTodoStatus::Pending => "pending",
@@ -143,7 +152,10 @@ fn reminder_body(candidate: &LeadTodoReminderCandidate, assignments: &HashMap<St
             match assignments.get(wid) {
                 Some(work) => lines.push(format!(
                     "Waiting assignment finished or reported: {} ({wid}, state: {:?}).",
-                    work.title.chars().filter(|c| !c.is_control()).collect::<String>(),
+                    work.title
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .collect::<String>(),
                     work.state
                 )),
                 None => lines.push(format!("Waiting assignment is no longer present ({wid}).")),
@@ -173,9 +185,15 @@ impl ServerActor {
             .ok_or_else(|| HostError::state("The group chat has no lead yet."))
     }
 
-    pub(super) async fn assignments_map(&self, bot_id: &str) -> Result<HashMap<String, BotAssignment>> {
+    pub(super) async fn assignments_map(
+        &self,
+        bot_id: &str,
+    ) -> Result<HashMap<String, BotAssignment>> {
         let all = self.runtime_store.bot_assignments(bot_id).await?;
-        Ok(all.into_iter().map(|item| (item.id.clone(), item)).collect())
+        Ok(all
+            .into_iter()
+            .map(|item| (item.id.clone(), item))
+            .collect())
     }
 
     pub(super) async fn room_todos_json(&self) -> HostResult<Vec<Value>> {
@@ -183,12 +201,19 @@ impl ServerActor {
         let Some(lead_id) = state.lead_bot_id else {
             return Ok(Vec::new());
         };
-        let items = self.runtime_store.lead_todos(&lead_id).await.map_err(stored)?;
+        let items = self
+            .runtime_store
+            .lead_todos(&lead_id)
+            .await
+            .map_err(stored)?;
         if items.is_empty() {
             return Ok(Vec::new());
         }
         let assignments = self.assignments_map(&lead_id).await.map_err(stored)?;
-        Ok(items.iter().map(|item| todo_json(item, &assignments)).collect())
+        Ok(items
+            .iter()
+            .map(|item| todo_json(item, &assignments))
+            .collect())
     }
 
     pub(super) async fn handle_lead_todo_request(
@@ -207,9 +232,16 @@ impl ServerActor {
                 let bot_id = self
                     .resolve_todo_bot(object.get("botId").and_then(Value::as_str))
                     .await?;
-                let items = self.runtime_store.lead_todos(&bot_id).await.map_err(stored)?;
+                let items = self
+                    .runtime_store
+                    .lead_todos(&bot_id)
+                    .await
+                    .map_err(stored)?;
                 let assignments = self.assignments_map(&bot_id).await.map_err(stored)?;
-                let items: Vec<_> = items.iter().map(|item| todo_json(item, &assignments)).collect();
+                let items: Vec<_> = items
+                    .iter()
+                    .map(|item| todo_json(item, &assignments))
+                    .collect();
                 Ok(json!({ "botId": bot_id, "items": items }))
             }
             "managementAgent.saveLeadTodo" => {
@@ -222,14 +254,20 @@ impl ServerActor {
                     .map_err(stored)?;
                 self.notice_room(None);
                 let assignments = self.assignments_map(&bot_id).await.map_err(stored)?;
-                let items: Vec<_> = items.iter().map(|item| todo_json(item, &assignments)).collect();
+                let items: Vec<_> = items
+                    .iter()
+                    .map(|item| todo_json(item, &assignments))
+                    .collect();
                 Ok(json!({ "botId": bot_id, "items": items }))
             }
             "managementAgent.deleteLeadTodo" => {
                 let object = payload
                     .as_object()
                     .ok_or_else(|| HostError::format("Invalid todo request."))?;
-                if object.keys().any(|key| !matches!(key.as_str(), "botId" | "id")) {
+                if object
+                    .keys()
+                    .any(|key| !matches!(key.as_str(), "botId" | "id"))
+                {
                     return Err(HostError::format("Invalid todo request field."));
                 }
                 let id = object
@@ -246,7 +284,10 @@ impl ServerActor {
                     .map_err(stored)?;
                 self.notice_room(None);
                 let assignments = self.assignments_map(&bot_id).await.map_err(stored)?;
-                let items: Vec<_> = items.iter().map(|item| todo_json(item, &assignments)).collect();
+                let items: Vec<_> = items
+                    .iter()
+                    .map(|item| todo_json(item, &assignments))
+                    .collect();
                 Ok(json!({ "botId": bot_id, "items": items }))
             }
             _ => Err(HostError::format("Unknown todo request.")),
@@ -255,7 +296,11 @@ impl ServerActor {
 
     pub(super) async fn mcp_list_todos(&self, generation: &str) -> HostResult<Value> {
         let bot_id = self.calling_bot(generation).await?;
-        let items = self.runtime_store.lead_todos(&bot_id).await.map_err(stored)?;
+        let items = self
+            .runtime_store
+            .lead_todos(&bot_id)
+            .await
+            .map_err(stored)?;
         Ok(json!({
             "kind": "todos",
             "items": items.iter().map(compact_todo_json).collect::<Vec<_>>(),
@@ -302,7 +347,10 @@ impl ServerActor {
         chat_id: &str,
         now: DateTime<Utc>,
     ) {
-        if let Err(error) = self.enqueue_todos_for(bot_id, Some(chat_id), true, now).await {
+        if let Err(error) = self
+            .enqueue_todos_for(bot_id, Some(chat_id), true, now)
+            .await
+        {
             tracing::warn!("todos could not be checked after turn: {error}");
         }
     }

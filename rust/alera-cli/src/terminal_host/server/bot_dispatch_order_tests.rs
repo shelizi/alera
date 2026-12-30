@@ -83,34 +83,41 @@ async fn omitting_profile_id_picks_first_available_and_records_skip_reasons() {
     let mut fixture = Fixture::new(false).await;
     let profiles = HashMap::from([
         ("agy".to_owned(), fake_profile("p-agy", "Agy", "agy")),
-        ("codex".to_owned(), fake_profile("p-codex", "Codex", "codex")),
-        ("claude".to_owned(), fake_profile("p-claude", "Claude", "claude")),
+        (
+            "codex".to_owned(),
+            fake_profile("p-codex", "Codex", "codex"),
+        ),
+        (
+            "claude".to_owned(),
+            fake_profile("p-claude", "Claude", "claude"),
+        ),
     ]);
-    fixture.actor.rooms.dispatch_profile_lookup = Some(Arc::new(move |agent| {
-        profiles.get(agent).cloned()
-    }));
+    fixture.actor.rooms.dispatch_profile_lookup =
+        Some(Arc::new(move |agent| profiles.get(agent).cloned()));
     fixture.actor.rooms.quota_lookup = Some(Arc::new(FakeQuotaLookup(HashMap::from([(
         "agy".to_owned(),
         "monthly quota exhausted".to_owned(),
     )]))));
-    fixture
-        .actor
-        .sessions
-        .insert("stuck-codex".into(), stub_session("stuck-codex", "workspace"));
-    fixture.actor.agent_presence.update(
-        "stuck-codex",
-        "codex".into(),
-        AgentPresenceState::Waiting,
+    fixture.actor.sessions.insert(
+        "stuck-codex".into(),
+        stub_session("stuck-codex", "workspace"),
     );
     fixture
         .actor
+        .agent_presence
+        .update("stuck-codex", "codex".into(), AgentPresenceState::Waiting);
+    fixture
+        .actor
         .runtime_store
-        .set_bot_dispatch_order(serde_json::from_value(json!([
-            {"agent": "devin"},
-            {"agent": "agy"},
-            {"agent": "codex"},
-            {"agent": "claude", "model": "sonnet", "effort": "high"}
-        ])).unwrap())
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([
+                {"agent": "devin"},
+                {"agent": "agy"},
+                {"agent": "codex"},
+                {"agent": "claude", "model": "sonnet", "effort": "high"}
+            ]))
+            .unwrap(),
+        )
         .await
         .unwrap();
 
@@ -151,21 +158,23 @@ async fn explicit_profile_id_is_honored_without_auto_swapping() {
         "codex".to_owned(),
         "quota exhausted".to_owned(),
     )]))));
-    fixture
-        .actor
-        .sessions
-        .insert("stuck-codex".into(), stub_session("stuck-codex", "workspace"));
-    fixture.actor.agent_presence.update(
-        "stuck-codex",
-        "codex".into(),
-        AgentPresenceState::Blocked,
+    fixture.actor.sessions.insert(
+        "stuck-codex".into(),
+        stub_session("stuck-codex", "workspace"),
     );
     fixture
         .actor
+        .agent_presence
+        .update("stuck-codex", "codex".into(), AgentPresenceState::Blocked);
+    fixture
+        .actor
         .runtime_store
-        .set_bot_dispatch_order(serde_json::from_value(json!([
-            {"agent": "claude"}
-        ])).unwrap())
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([
+                {"agent": "claude"}
+            ]))
+            .unwrap(),
+        )
         .await
         .unwrap();
 
@@ -185,32 +194,36 @@ async fn all_candidates_unavailable_fails_and_lists_every_reason() {
     let mut fixture = Fixture::new(false).await;
     let profiles = HashMap::from([
         ("agy".to_owned(), fake_profile("p-agy", "Agy", "agy")),
-        ("codex".to_owned(), fake_profile("p-codex", "Codex", "codex")),
+        (
+            "codex".to_owned(),
+            fake_profile("p-codex", "Codex", "codex"),
+        ),
     ]);
-    fixture.actor.rooms.dispatch_profile_lookup = Some(Arc::new(move |agent| {
-        profiles.get(agent).cloned()
-    }));
+    fixture.actor.rooms.dispatch_profile_lookup =
+        Some(Arc::new(move |agent| profiles.get(agent).cloned()));
     fixture.actor.rooms.quota_lookup = Some(Arc::new(FakeQuotaLookup(HashMap::from([(
         "agy".to_owned(),
         "quota exhausted".to_owned(),
     )]))));
-    fixture
-        .actor
-        .sessions
-        .insert("stuck-codex".into(), stub_session("stuck-codex", "workspace"));
-    fixture.actor.agent_presence.update(
-        "stuck-codex",
-        "codex".into(),
-        AgentPresenceState::Waiting,
+    fixture.actor.sessions.insert(
+        "stuck-codex".into(),
+        stub_session("stuck-codex", "workspace"),
     );
     fixture
         .actor
+        .agent_presence
+        .update("stuck-codex", "codex".into(), AgentPresenceState::Waiting);
+    fixture
+        .actor
         .runtime_store
-        .set_bot_dispatch_order(serde_json::from_value(json!([
-            {"agent": "devin"},
-            {"agent": "agy"},
-            {"agent": "codex"}
-        ])).unwrap())
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([
+                {"agent": "devin"},
+                {"agent": "agy"},
+                {"agent": "codex"}
+            ]))
+            .unwrap(),
+        )
         .await
         .unwrap();
 
@@ -235,9 +248,13 @@ async fn all_candidates_unavailable_fails_and_lists_every_reason() {
 #[tokio::test]
 async fn lead_reads_and_proposes_dispatch_order_via_settings_tools() {
     let mut fixture = Fixture::new(true).await;
-    let listed = mcp_call(&mut fixture, "alera.list_settings", json!({"query": "dispatch"}))
-        .await
-        .unwrap();
+    let listed = mcp_call(
+        &mut fixture,
+        "alera.list_settings",
+        json!({"query": "dispatch"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(listed["items"][0]["path"], "agents.dispatchOrder");
 
     let initial = mcp_call(
@@ -315,9 +332,15 @@ async fn cached_quota_verdict_skips_only_fresh_confirmed_exhaustion() {
 
     let mut fixture = Fixture::new(false).await;
     let profiles = HashMap::from([
-        ("codex".to_owned(), fake_profile("p-codex", "Codex", "codex")),
+        (
+            "codex".to_owned(),
+            fake_profile("p-codex", "Codex", "codex"),
+        ),
         ("agy".to_owned(), fake_profile("p-agy", "Agy", "agy")),
-        ("claude".to_owned(), fake_profile("p-claude", "Claude", "claude")),
+        (
+            "claude".to_owned(),
+            fake_profile("p-claude", "Claude", "claude"),
+        ),
     ]);
     fixture.actor.rooms.dispatch_profile_lookup =
         Some(Arc::new(move |agent| profiles.get(agent).cloned()));

@@ -106,20 +106,25 @@ impl RuntimeStore {
                        AND lastError='prompt_not_deliverable')
              FROM peerEvents WHERE assignment=? AND seq>? ORDER BY seq LIMIT 8",
         )
-            .bind(assignment)
-            .bind(after)
-            .fetch_all(self.pool()).await?;
+        .bind(assignment)
+        .bind(after)
+        .fetch_all(self.pool())
+        .await?;
         let version: i64 = sqlx::query_scalar("SELECT max(seq) FROM peerEvents WHERE assignment=?")
             .bind(assignment)
             .fetch_one(self.pool())
             .await?;
-        let events: Vec<_> = rows.into_iter().map(|(seq,state,report,truncated,at,undelivered)| {
-            let mut event = json!({"seq":seq,"state":state,"report":report,"truncated":truncated,"at":at});
-            if state == "failed" && undelivered {
-                event["code"] = json!("prompt_not_deliverable");
-            }
-            event
-        }).collect();
+        let events: Vec<_> = rows
+            .into_iter()
+            .map(|(seq, state, report, truncated, at, undelivered)| {
+                let mut event =
+                    json!({"seq":seq,"state":state,"report":report,"truncated":truncated,"at":at});
+                if state == "failed" && undelivered {
+                    event["code"] = json!("prompt_not_deliverable");
+                }
+                event
+            })
+            .collect();
         Ok(json!({"version":version,"events":events}))
     }
     pub async fn remember_remote(&self, target: &str, id: &str, body: &str) -> Result<()> {

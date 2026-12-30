@@ -55,7 +55,11 @@ pub(super) fn quota_wake_detail(pause: &BotQuotaPause, menu_reminder: bool) -> S
         BotQuotaPauseKind::RateLimited => "rate limited",
     };
     let reset = match pause.resets_at {
-        Some(at) => format!("{} ({})", at.to_rfc3339(), pause.reset_text.as_deref().unwrap_or("explicit")),
+        Some(at) => format!(
+            "{} ({})",
+            at.to_rfc3339(),
+            pause.reset_text.as_deref().unwrap_or("explicit")
+        ),
         None => "unknown".to_owned(),
     };
     if menu_reminder {
@@ -122,10 +126,7 @@ impl ServerActor {
         let Some(previous) = self.agent_presence.get(session_id).cloned() else {
             return;
         };
-        let reason = status
-            .reason
-            .clone()
-            .filter(|text| !text.trim().is_empty());
+        let reason = status.reason.clone().filter(|text| !text.trim().is_empty());
         let was_busy = previous.state != AgentPresenceState::Done;
         if was_busy || previous.interrupted != Some(true) {
             let updated = AgentPresence {
@@ -146,7 +147,9 @@ impl ServerActor {
         };
         if !matches!(
             item.state,
-            BotAssignmentState::Running | BotAssignmentState::NeedsInput | BotAssignmentState::Reported
+            BotAssignmentState::Running
+                | BotAssignmentState::NeedsInput
+                | BotAssignmentState::Reported
         ) {
             return;
         }
@@ -158,13 +161,13 @@ impl ServerActor {
                 false
             }
         };
-        if !paused && matches!(item.state, BotAssignmentState::Running | BotAssignmentState::NeedsInput)
+        if !paused
+            && matches!(
+                item.state,
+                BotAssignmentState::Running | BotAssignmentState::NeedsInput
+            )
         {
-            if let Err(error) = self
-                .runtime_store
-                .note_failed_turn(&item.id, extra)
-                .await
-            {
+            if let Err(error) = self.runtime_store.note_failed_turn(&item.id, extra).await {
                 tracing::warn!("OSC 7501 error note was not saved: {error}");
             }
             if self
@@ -329,7 +332,10 @@ impl ServerActor {
     }
 
     /// Called from `BotWakeQueue::handle_bot_wake_tick`. Returns when to look next.
-    pub(super) async fn process_quota_pauses(&mut self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    pub(super) async fn process_quota_pauses(
+        &mut self,
+        now: DateTime<Utc>,
+    ) -> Option<DateTime<Utc>> {
         match self.drive_quota_pauses(now).await {
             Ok(next) => next,
             Err(error) => {
@@ -473,11 +479,9 @@ impl ServerActor {
             let Some(session_id) = pause.session_id.as_deref() else {
                 continue;
             };
-            let Some(session) = self
-                .sessions
-                .get(session_id)
-                .filter(|live| live.running() && (live.recovered || live.agent_identity.resumed.is_some()))
-            else {
+            let Some(session) = self.sessions.get(session_id).filter(|live| {
+                live.running() && (live.recovered || live.agent_identity.resumed.is_some())
+            }) else {
                 continue;
             };
             self.runtime_store

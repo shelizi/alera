@@ -8,8 +8,8 @@ use super::{
     bot_lead_work_store::WorkChain,
     bot_quota_pause_store::has_open_quota_pause,
     bot_requirement_store::add_requirement,
-    bot_worker_limit_store::worker_limit,
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
+    bot_worker_limit_store::worker_limit,
     management_bot_store::bots_in,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
     store::{format_timestamp, parse_timestamp},
@@ -255,7 +255,10 @@ pub(super) async fn refuse_dispatch(
     .bind(bot)
     .fetch_one(&mut *connection)
     .await?;
-    if worker_limit(connection).await?.is_some_and(|limit| active >= limit) {
+    if worker_limit(connection)
+        .await?
+        .is_some_and(|limit| active >= limit)
+    {
         bail!(BOT_ASSIGNMENT_LIMIT);
     }
     refuse_busy_worktree(connection, workspace).await

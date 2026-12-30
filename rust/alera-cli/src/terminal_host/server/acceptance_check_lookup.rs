@@ -36,10 +36,12 @@ fn transcript_tests(
             );
         }
     };
-    let Some(native) = native_id.filter(|id| {
-        uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == *id)
-    }) else {
-        return unavailable_tests("No verified native conversation ID is recorded for this assignment.");
+    let Some(native) = native_id
+        .filter(|id| uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == *id))
+    else {
+        return unavailable_tests(
+            "No verified native conversation ID is recorded for this assignment.",
+        );
     };
     if workspace.instance_id.is_empty() || workspace.project_id.is_empty() {
         return unavailable_tests("Workspace identity is incomplete for transcript verification.");

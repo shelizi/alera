@@ -1,6 +1,4 @@
 import 'package:alera_management/alera_management.dart';
-import 'package:alera_management_ui/alera_management_ui.dart';
-import 'package:alera_management_ui/management_bots.dart';
 import 'package:alera_management_ui/src/management_turn_status.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

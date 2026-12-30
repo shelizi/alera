@@ -21,7 +21,6 @@ pub(super) struct Worktree {
     /// The same path as [spelled] writes it.
     pub(super) spelled: String,
     pub(super) name: String,
-    pub(super) branch: Option<String>,
     pub(super) project_id: String,
     pub(super) project: String,
     /// None for one that Alera does not know, which a phone never gets.
@@ -79,7 +78,6 @@ pub(super) async fn all_worktrees(
             spelled: spelled(&item.path),
             path: item.path.into(),
             name: item.name,
-            branch: item.branch,
             project: (*titles.get(item.project_id.as_str()).unwrap_or(&"")).to_owned(),
             project_id: item.project_id,
             workspace_id: Some(item.id),
@@ -107,7 +105,6 @@ pub(super) async fn all_worktrees(
                 path,
                 spelled,
                 name,
-                branch: None,
                 workspace_id: None,
                 main: false,
                 ..main.clone()

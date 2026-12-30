@@ -24,6 +24,16 @@ const PAUSED: &str = "No lead Agent is available. Messages are queued until quot
 const RETRY_MS: i64 = 300_000;
 const SETTLE_MS: i64 = 60_000;
 
+struct LeadChange<'a> {
+    bot: &'a str,
+    chat: &'a str,
+    revision: i64,
+    from: Provider,
+    to: Provider,
+    entry: AgentOrderEntry,
+    recovery: bool,
+}
+
 #[derive(Default, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub(super) struct Rotation {
@@ -222,7 +232,8 @@ impl ServerActor {
     ) -> Result<bool> {
         let mut state = self.lead_rotation().await?;
         let store = &self.runtime_store;
-        if state.order.is_empty() || chat.project_id.is_some()
+        if state.order.is_empty()
+            || chat.project_id.is_some()
             || store.room_state().await?.lead_bot_id.as_ref() != Some(&chat.bot_id)
         {
             return Ok(false);
@@ -304,7 +315,8 @@ impl ServerActor {
             matches!(
                 l["phase"].as_str(),
                 Some("running" | "cancelling" | "starting" | "stopping")
-            ) || l["turnId"].is_string() || l["configChangePending"] == true
+            ) || l["turnId"].is_string()
+                || l["configChangePending"] == true
         }) || open.iter().any(|m| {
             m.chat_id.as_ref() == Some(&chat)
                 && matches!(
@@ -379,7 +391,15 @@ impl ServerActor {
                 .filter(|(p, _)| out || Some(*p) == first)
             {
                 match self
-                    .change_lead(&bot, &chat, revision, active, next, entry, !out)
+                    .change_lead(LeadChange {
+                        bot: &bot,
+                        chat: &chat,
+                        revision,
+                        from: active,
+                        to: next,
+                        entry,
+                        recovery: !out,
+                    })
                     .await
                 {
                     Ok(()) => {
@@ -436,16 +456,16 @@ impl ServerActor {
         Ok(switched)
     }
 
-    async fn change_lead(
-        &mut self,
-        bot: &str,
-        chat: &str,
-        revision: i64,
-        from: Provider,
-        to: Provider,
-        entry: AgentOrderEntry,
-        recovery: bool,
-    ) -> Result<()> {
+    async fn change_lead(&mut self, change: LeadChange<'_>) -> Result<()> {
+        let LeadChange {
+            bot,
+            chat,
+            revision,
+            from,
+            to,
+            entry,
+            recovery,
+        } = change;
         let switch = json!({"managementSessionId":chat,"expectedRevision":revision,"provider":to});
         Box::pin(self.handle_management_session_request("managementAgent.switchAgent", &switch))
             .await

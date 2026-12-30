@@ -142,12 +142,7 @@ impl ServerActor {
                 return Err("not_found");
             }
             if store
-                .peer_command_rekeyed(
-                    &peer.account_id,
-                    &peer.runtime_id,
-                    &peer.public_key,
-                    &id,
-                )
+                .peer_command_rekeyed(&peer.account_id, &peer.runtime_id, &peer.public_key, &id)
                 .await
                 .map_err(|_| "unavailable")?
             {
@@ -155,7 +150,7 @@ impl ServerActor {
             }
             let catalog = catalog.as_ref().ok_or("unavailable")?;
             capacity(
-                &catalog,
+                catalog,
                 store.peer_counts(&owner).await.map_err(|_| "unavailable")?,
             )?;
             let t = task(payload.clone())?;

@@ -9,7 +9,9 @@ use crate::terminal_host::buffer::ScrollbackBuffer;
 use serde_json::json;
 use std::path::PathBuf;
 
-async fn setup_lead_with_screen(raw: &[u8]) -> (Fixture, Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>>) {
+async fn setup_lead_with_screen(
+    raw: &[u8],
+) -> (Fixture, Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>>) {
     let mut fixture = working("claude").await;
     let store = fixture.actor.runtime_store.clone();
     sqlx::query("INSERT INTO roomState(id,leadBotId) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET leadBotId=excluded.leadBotId")
@@ -42,9 +44,12 @@ async fn latest_room_notes(fixture: &Fixture) -> Vec<String> {
 
 #[test]
 fn screen_id_ignores_spinners_and_timers_but_tracks_selection_and_instance() {
-    let frame_a = b"\x1b[2J\x1b[1;1H\xe2\xa0\x8b Thinking 12s (07:31:04).\n> Option A\n  Option B\n";
-    let frame_b = b"\x1b[2J\x1b[1;1H\xe2\xa0\x99 Thinking 45s (07:31:37)...\n> Option A\n  Option B\n";
-    let frame_moved = b"\x1b[2J\x1b[1;1H\xe2\xa0\x99 Thinking 45s (07:31:37)...\n  Option A\n> Option B\n";
+    let frame_a =
+        b"\x1b[2J\x1b[1;1H\xe2\xa0\x8b Thinking 12s (07:31:04).\n> Option A\n  Option B\n";
+    let frame_b =
+        b"\x1b[2J\x1b[1;1H\xe2\xa0\x99 Thinking 45s (07:31:37)...\n> Option A\n  Option B\n";
+    let frame_moved =
+        b"\x1b[2J\x1b[1;1H\xe2\xa0\x99 Thinking 45s (07:31:37)...\n  Option A\n> Option B\n";
 
     let a = render_terminal_screen(1, frame_a, (80, 24)).unwrap();
     let b = render_terminal_screen(1, frame_b, (80, 24)).unwrap();
@@ -60,8 +65,20 @@ fn screen_id_ignores_spinners_and_timers_but_tracks_selection_and_instance() {
 #[test]
 fn key_encoder_covers_allowed_keys_and_app_cursor_mode() {
     let keys = vec![
-        "Esc", "Enter", "Tab", "Shift+Tab", "Up", "Down", "Left", "Right", "Backspace", "Space",
-        "2", "y", "Ctrl+c", "Ctrl+d",
+        "Esc",
+        "Enter",
+        "Tab",
+        "Shift+Tab",
+        "Up",
+        "Down",
+        "Left",
+        "Right",
+        "Backspace",
+        "Space",
+        "2",
+        "y",
+        "Ctrl+c",
+        "Ctrl+d",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -111,42 +128,70 @@ fn classifier_guards_permissions_trust_paths_billing_and_login() {
         ScreenDecision::AllowedMenu
     );
     assert_eq!(
-        classify(&format!("Do you trust the contents of {inside}?\n1. Yes\n2. No")),
+        classify(&format!(
+            "Do you trust the contents of {inside}?\n1. Yes\n2. No"
+        )),
         ScreenDecision::AllowedMenu
     );
     assert!(matches!(
-        classify(&format!("Do you trust the contents of {sibling}?\n1. Yes\n2. No")),
-        ScreenDecision::Blocked { classification: "permission", .. }
+        classify(&format!(
+            "Do you trust the contents of {sibling}?\n1. Yes\n2. No"
+        )),
+        ScreenDecision::Blocked {
+            classification: "permission",
+            ..
+        }
     ));
     assert!(matches!(
         classify("Do you trust this folder?\n1. Yes\n2. No"),
-        ScreenDecision::Blocked { classification: "permission", .. }
+        ScreenDecision::Blocked {
+            classification: "permission",
+            ..
+        }
     ));
     assert!(matches!(
         classify(&format!(
             "Do you trust {inside}? Also allow this command to run?\n1. Yes"
         )),
-        ScreenDecision::Blocked { classification: "permission", .. }
+        ScreenDecision::Blocked {
+            classification: "permission",
+            ..
+        }
     ));
     assert!(matches!(
         classify("Permission required: run rm -rf /tmp/x\n1. Allow once\n2. Deny"),
-        ScreenDecision::Blocked { classification: "permission", .. }
+        ScreenDecision::Blocked {
+            classification: "permission",
+            ..
+        }
     ));
     assert!(matches!(
         classify("Proceed? [y/N]"),
-        ScreenDecision::Blocked { classification: "permission", .. }
+        ScreenDecision::Blocked {
+            classification: "permission",
+            ..
+        }
     ));
     assert!(matches!(
         classify("Hooks need review before starting."),
-        ScreenDecision::Blocked { classification: "permission", .. }
+        ScreenDecision::Blocked {
+            classification: "permission",
+            ..
+        }
     ));
     assert!(matches!(
         classify("Sign in with browser to continue."),
-        ScreenDecision::Blocked { classification: "restricted", .. }
+        ScreenDecision::Blocked {
+            classification: "restricted",
+            ..
+        }
     ));
     assert!(matches!(
         classify("Upgrade to Pro to unlock this feature."),
-        ScreenDecision::Blocked { classification: "restricted", .. }
+        ScreenDecision::Blocked {
+            classification: "restricted",
+            ..
+        }
     ));
     assert!(matches!(
         classify("You've hit your usage limit. Resets at 8pm.\n1. Upgrade plan\n2. Wait"),
@@ -173,7 +218,10 @@ fn classifier_guards_permissions_trust_paths_billing_and_login() {
     ));
     assert!(matches!(
         classify("Menu\x1b]7501;state=blocked:kind=permission\x07"),
-        ScreenDecision::Blocked { classification: "permission", .. }
+        ScreenDecision::Blocked {
+            classification: "permission",
+            ..
+        }
     ));
 
     let redacted = redact_secret_text("Bearer sk-live-secret12345 for ada@example.com");
@@ -435,7 +483,8 @@ async fn registered_trust_folder_is_allowed_and_unregistered_folder_is_blocked()
 
 #[tokio::test]
 async fn permission_prompt_on_row_one_refuses_enter_with_exact_tail() {
-    let prompt = b"\x1b[2J\x1b[HPermission required: run rm -rf /tmp/x\r\n1. Option A\r\n2. Option B\r\n";
+    let prompt =
+        b"\x1b[2J\x1b[HPermission required: run rm -rf /tmp/x\r\n1. Option A\r\n2. Option B\r\n";
     let mut raw = vec![b'x'; 20];
     raw.extend_from_slice(prompt);
     let (mut fixture, mut capture) = setup_lead_with_screen(b"").await;
@@ -451,7 +500,10 @@ async fn permission_prompt_on_row_one_refuses_enter_with_exact_tail() {
     .await
     .unwrap();
     assert_eq!(view["classification"], "permission");
-    assert!(view["screen"].as_str().unwrap().contains("Permission required"));
+    assert!(view["screen"]
+        .as_str()
+        .unwrap()
+        .contains("Permission required"));
     assert!(tool(
         &mut fixture,
         "alera.send_agent_keys",

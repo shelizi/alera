@@ -56,13 +56,3 @@ fn record_discarded_pty_output(data: &[u8]) {
         buffer.extend_from_slice(&data[..data.len().min(room)]);
     }
 }
-
-#[cfg(test)]
-pub(super) fn clear_discarded_pty_output() {
-    discarded_output_lock().clear();
-}
-
-#[cfg(test)]
-pub(super) fn discarded_pty_output() -> Vec<u8> {
-    discarded_output_lock().clone()
-}

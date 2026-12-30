@@ -89,7 +89,11 @@ async fn jumping_multiple_thresholds_alerts_only_lowest_and_never_repeats() {
     deliver_thresholds(&mut fixture, now + Duration::minutes(1)).await;
     let messages = wake_texts(&fixture);
     assert_eq!(messages.len(), 1);
-    assert!(messages[0].contains("22% (crossed 25% threshold)"), "{}", messages[0]);
+    assert!(
+        messages[0].contains("22% (crossed 25% threshold)"),
+        "{}",
+        messages[0]
+    );
     assert!(!messages[0].contains("crossed 75%"));
     assert!(!messages[0].contains("crossed 50%"));
 
@@ -128,7 +132,11 @@ async fn jumping_multiple_thresholds_alerts_only_lowest_and_never_repeats() {
     deliver_thresholds(&mut fixture, now + Duration::minutes(3)).await;
     let messages = wake_texts(&fixture);
     assert_eq!(messages.len(), 2);
-    assert!(messages[1].contains("10% (crossed 10% threshold)"), "{}", messages[1]);
+    assert!(
+        messages[1].contains("10% (crossed 10% threshold)"),
+        "{}",
+        messages[1]
+    );
 }
 
 #[tokio::test]
@@ -216,7 +224,11 @@ async fn alerts_rearm_after_reset_timestamp_change_and_noreset_recovery() {
     let messages = wake_texts(&fixture);
     assert_eq!(messages.len(), 2);
     assert!(messages[1].contains("Agent: codex"), "{}", messages[1]);
-    assert!(messages[1].contains("74% (crossed 75% threshold)"), "{}", messages[1]);
+    assert!(
+        messages[1].contains("74% (crossed 75% threshold)"),
+        "{}",
+        messages[1]
+    );
     assert!(!messages[1].contains("Agent: claude"), "{}", messages[1]);
     fixture
         .actor
@@ -241,7 +253,11 @@ async fn alerts_rearm_after_reset_timestamp_change_and_noreset_recovery() {
     let messages = wake_texts(&fixture);
     assert_eq!(messages.len(), 3);
     assert!(messages[2].contains("Agent: claude"), "{}", messages[2]);
-    assert!(messages[2].contains("70% (crossed 75% threshold)"), "{}", messages[2]);
+    assert!(
+        messages[2].contains("70% (crossed 75% threshold)"),
+        "{}",
+        messages[2]
+    );
 }
 
 #[tokio::test]
@@ -306,7 +322,10 @@ async fn skips_disabled_unreadable_stale_estimated_and_unlimited_periods() {
             "windows": [{"label": "5 Hour", "usedPercent": 95.0, "resetsAt": reset_ms}]
         }]),
     );
-    assert_eq!(fixture.actor.evaluate_quota_thresholds(now).await.unwrap(), 0);
+    assert_eq!(
+        fixture.actor.evaluate_quota_thresholds(now).await.unwrap(),
+        0
+    );
 }
 
 #[tokio::test]
@@ -341,12 +360,20 @@ async fn alert_includes_account_period_remaining_reset_and_pace_estimate() {
     let messages = wake_texts(&fixture);
     assert_eq!(messages.len(), 1);
     let body = &messages[0];
-    let reset_iso = DateTime::from_timestamp_millis(reset_ms).unwrap().to_rfc3339();
+    let reset_iso = DateTime::from_timestamp_millis(reset_ms)
+        .unwrap()
+        .to_rfc3339();
     assert!(body.contains("Agent: codex (work)"), "{body}");
     assert!(body.contains("Period: 5 Hour"), "{body}");
-    assert!(body.contains("Remaining: 50% (crossed 50% threshold)"), "{body}");
+    assert!(
+        body.contains("Remaining: 50% (crossed 50% threshold)"),
+        "{body}"
+    );
     assert!(body.contains(&format!("Resets at: {reset_iso}")), "{body}");
-    assert!(body.contains("Estimated usable time: ~1h 15m (limited by pace)"), "{body}");
+    assert!(
+        body.contains("Estimated usable time: ~1h 15m (limited by pace)"),
+        "{body}"
+    );
 }
 
 #[tokio::test]

@@ -102,7 +102,6 @@ impl PeerAccess {
                 },
                 outcome: if result.is_ok() { "ok" } else { "refused" }.into(),
                 reason: result.as_ref().err().map(|code| code.to_string()),
-                ..Default::default()
             })
             .await;
         }

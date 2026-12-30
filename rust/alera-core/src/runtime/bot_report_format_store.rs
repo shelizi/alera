@@ -7,13 +7,12 @@ use serde::{Deserialize, Serialize};
 
 pub const REPORT_FORMAT_KEY: &str = "bots.reportFormat";
 
-pub(super) const BOT_REPORT_FORMAT_SCHEMA: &[&str] = &[
-    "CREATE TABLE IF NOT EXISTS botReportFormatSent (
+pub(super) const BOT_REPORT_FORMAT_SCHEMA: &[&str] =
+    &["CREATE TABLE IF NOT EXISTS botReportFormatSent (
         assignmentId TEXT PRIMARY KEY,
         mode TEXT NOT NULL CHECK(mode IN ('outline','full')),
         sentAt TEXT NOT NULL
-    );",
-];
+    );"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,13 +95,19 @@ mod tests {
     async fn report_format_defaults_to_outline_persists_and_tracks_assignments_once() {
         let dir = tempfile::tempdir().unwrap();
         let store = RuntimeStore::open(dir.path()).await.unwrap();
-        assert_eq!(store.bot_report_format().await.unwrap(), BotReportFormat::Outline);
+        assert_eq!(
+            store.bot_report_format().await.unwrap(),
+            BotReportFormat::Outline
+        );
 
         store
             .set_bot_report_format(BotReportFormat::Full)
             .await
             .unwrap();
-        assert_eq!(store.bot_report_format().await.unwrap(), BotReportFormat::Full);
+        assert_eq!(
+            store.bot_report_format().await.unwrap(),
+            BotReportFormat::Full
+        );
 
         assert_eq!(store.bot_report_format_sent("a1").await.unwrap(), None);
         store

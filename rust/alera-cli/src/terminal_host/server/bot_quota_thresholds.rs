@@ -3,9 +3,9 @@
 //! existing `BotWakeQueue` chat delivery path.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::bot_wake_message::line;
-use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
 #[cfg(not(test))]
 use super::host_service_agent_quota::quota_environment_signature;
+use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
 use super::ServerActor;
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{QuotaThresholdAlert, QuotaThresholdCheck};
@@ -254,7 +254,7 @@ impl ServerActor {
         #[cfg(test)]
         {
             let _ = now;
-            return None;
+            None
         }
         #[cfg(not(test))]
         {
@@ -310,7 +310,11 @@ impl ServerActor {
                             ),
                         )
                         .await
-                        .map_err(|_| crate::terminal_host::host_error::HostError::state("Quota could not be read."))?;
+                        .map_err(|_| {
+                            crate::terminal_host::host_error::HostError::state(
+                                "Quota could not be read.",
+                            )
+                        })?;
                         crate::agy_ssh_route::replace_verified_agy_ssh_quotas(
                             &store, &settings, None, None, &mut reply,
                         )
@@ -339,7 +343,10 @@ impl ServerActor {
     ) -> Result<Option<DateTime<Utc>>> {
         let mut by_chat: HashMap<String, Vec<QuotaThresholdAlert>> = HashMap::new();
         for alert in self.runtime_store.queued_quota_threshold_alerts().await? {
-            by_chat.entry(alert.chat_id.clone()).or_default().push(alert);
+            by_chat
+                .entry(alert.chat_id.clone())
+                .or_default()
+                .push(alert);
         }
         if by_chat.is_empty() {
             self.bot_wakes.threshold_opening.clear();

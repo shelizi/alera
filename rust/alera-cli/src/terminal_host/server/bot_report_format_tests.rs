@@ -24,13 +24,21 @@ async fn report_format_defaults_to_outline_validates_and_checks_mobile_access() 
     assert!(call(&mut fixture, "setBotReportFormat", json!({}))
         .await
         .is_err());
-    assert!(call(&mut fixture, "setBotReportFormat", json!({"format": "brief"}))
-        .await
-        .is_err());
+    assert!(call(
+        &mut fixture,
+        "setBotReportFormat",
+        json!({"format": "brief"})
+    )
+    .await
+    .is_err());
 
-    call(&mut fixture, "setBotReportFormat", json!({"format": "full"}))
-        .await
-        .unwrap();
+    call(
+        &mut fixture,
+        "setBotReportFormat",
+        json!({"format": "full"}),
+    )
+    .await
+    .unwrap();
     let updated = call(&mut fixture, "rooms", json!({})).await.unwrap();
     assert_eq!(updated["room"]["reportFormat"], "full");
 
@@ -105,7 +113,11 @@ async fn follow_up_bot_message_attaches_outline_once_without_mutating_chat_text(
         .move_room_message(&first.id, RoomDelivery::Queued, RoomDelivery::Sending, None)
         .await
         .unwrap();
-    fixture.actor.type_to_room_worker(&first, &item).await.unwrap();
+    fixture
+        .actor
+        .type_to_room_worker(&first, &item)
+        .await
+        .unwrap();
     let (first_bytes, _) = typed().expect("first Bot instruction must be written");
     let first_pty = String::from_utf8_lossy(&first_bytes);
     assert!(first_pty.contains("Check the failing test"), "{first_pty}");
@@ -158,11 +170,7 @@ async fn user_message_and_full_mode_do_not_attach_outline() {
     hook(&mut fixture, "claude", NATIVE, "Stop", "").await;
     let store = fixture.actor.runtime_store.clone();
     store
-        .desktop_shared_compare_and_set(
-            "general.language",
-            &json!("system"),
-            &json!("english"),
-        )
+        .desktop_shared_compare_and_set("general.language", &json!("system"), &json!("english"))
         .await
         .unwrap();
     let item = store.bot_assignment("assignment").await.unwrap().unwrap();
@@ -210,7 +218,10 @@ async fn user_message_and_full_mode_do_not_attach_outline() {
         .unwrap();
     let (user_bytes, _) = typed().expect("user message must be written");
     let user_pty = String::from_utf8_lossy(&user_bytes);
-    assert!(!user_pty.contains(outline_instruction("english")), "{user_pty}");
+    assert!(
+        !user_pty.contains(outline_instruction("english")),
+        "{user_pty}"
+    );
     assert_eq!(store.bot_report_format_sent(&item.id).await.unwrap(), None);
 
     // Switching to full mode before the first Bot instruction locks this
@@ -243,7 +254,10 @@ async fn user_message_and_full_mode_do_not_attach_outline() {
         .unwrap();
     let (bot_bytes, _) = typed().expect("bot message must be written");
     let bot_pty = String::from_utf8_lossy(&bot_bytes);
-    assert!(!bot_pty.contains(outline_instruction("english")), "{bot_pty}");
+    assert!(
+        !bot_pty.contains(outline_instruction("english")),
+        "{bot_pty}"
+    );
     assert_eq!(
         store.bot_report_format_sent(&item.id).await.unwrap(),
         Some(BotReportFormat::Full)
@@ -266,7 +280,11 @@ async fn user_message_and_full_mode_do_not_attach_outline() {
         .move_room_message(&later.id, RoomDelivery::Queued, RoomDelivery::Sending, None)
         .await
         .unwrap();
-    fixture.actor.type_to_room_worker(&later, &item).await.unwrap();
+    fixture
+        .actor
+        .type_to_room_worker(&later, &item)
+        .await
+        .unwrap();
     let (later_bytes, _) = typed().expect("later bot message must be written");
     let later_pty = String::from_utf8_lossy(&later_bytes);
     assert!(
@@ -319,7 +337,12 @@ async fn quota_resume_instruction_does_not_attach_outline() {
         .await
         .unwrap();
     store
-        .move_room_message(&resume.id, RoomDelivery::Queued, RoomDelivery::Sending, None)
+        .move_room_message(
+            &resume.id,
+            RoomDelivery::Queued,
+            RoomDelivery::Sending,
+            None,
+        )
         .await
         .unwrap();
     let mut typed = fixture

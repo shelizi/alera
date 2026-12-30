@@ -6,10 +6,9 @@
 //! and post a Bot-authored status note in the group chat.
 use super::agent_context_copilot;
 use super::agent_model_switch_plan::{
-    acp_effort_option, acp_model_option, acp_options_view, allowed_terminal_efforts,
-    display_name, format_option_values, format_switch_notice, parse_transcript_model,
-    terminal_switch_commands, terminal_switch_support, validate_terminal_effort,
-    validate_terminal_model_id,
+    acp_effort_option, acp_model_option, acp_options_view, allowed_terminal_efforts, display_name,
+    format_option_values, format_switch_notice, parse_transcript_model, terminal_switch_commands,
+    terminal_switch_support, validate_terminal_effort, validate_terminal_model_id,
 };
 use super::bot_chat_delivery::waits_for_user;
 use super::client_delivery::LocalClientRole;
@@ -138,7 +137,11 @@ pub(super) async fn read_terminal_transcript_model(
         return (agent_context_copilot::read_model(native_id).await, None);
     }
     if !matches!(agent_type, "claude" | "codex")
-        || Uuid::parse_str(native_id).ok().map(|u| u.to_string()).as_deref() != Some(native_id)
+        || Uuid::parse_str(native_id)
+            .ok()
+            .map(|u| u.to_string())
+            .as_deref()
+            != Some(native_id)
     {
         return (None, None);
     }
@@ -198,7 +201,11 @@ pub(super) async fn read_terminal_transcript_model(
             return (None, None);
         }
         let mut bytes = Vec::new();
-        if file.take(TRANSCRIPT_TAIL_BYTES).read_to_end(&mut bytes).is_err() {
+        if file
+            .take(TRANSCRIPT_TAIL_BYTES)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
             return (None, None);
         }
         parse_transcript_model(&agent, &native, &bytes, start > 0)
@@ -274,9 +281,7 @@ impl ServerActor {
         let Some(live) = self.management_agent.named_status(chat_id) else {
             return false;
         };
-        live["phase"] == "ready"
-            && live["configChangePending"] == false
-            && !waits_for_user(&live)
+        live["phase"] == "ready" && live["configChangePending"] == false && !waits_for_user(&live)
     }
 
     fn terminal_ready_for_switch(&self, item: &BotAssignment, session_id: &str) -> bool {
@@ -357,15 +362,15 @@ impl ServerActor {
                 return Err(HostError::state("The assigned Bot has no active chat."));
             };
             let live = self.management_agent.named_status(&chat_id);
-            let live_opts = live
+            let live_opts: Vec<_> = live
                 .as_ref()
                 .and_then(|s| serde_json::from_value(s["configOptions"].clone()).ok())
-                .unwrap_or_else(Vec::new);
+                .unwrap_or_default();
             let (options, source) = if !live_opts.is_empty() {
                 (live_opts, "acpLive")
             } else {
                 let stored = self.lead_choices(&chat_id, provider, true).await;
-                (stored, if live.is_some() { "acpKnown" } else { "acpKnown" })
+                (stored, "acpKnown")
             };
             let model_opt = acp_model_option(&options);
             let effort_opt = acp_effort_option(&options);
@@ -482,9 +487,10 @@ impl ServerActor {
         let cli = self.clients.get(&client_id).is_some_and(|client| {
             client.kind == ClientKind::Local && client.local_role == LocalClientRole::Cli
         });
-        let (Some(generation), Some(token)) =
-            (payload["generation"].as_str(), payload["capability"].as_str())
-        else {
+        let (Some(generation), Some(token)) = (
+            payload["generation"].as_str(),
+            payload["capability"].as_str(),
+        ) else {
             return Ok(false);
         };
         if !cli || !self.management_agent.authorize_mcp(generation, token, true) {
@@ -694,9 +700,9 @@ impl ServerActor {
         let support = terminal_switch_support(&agent_type);
         let name = display_name(&agent_type);
         if model.is_some() && !support.model {
-            return Err(HostError::format(
-                support.reason.unwrap_or("Switching model in a running Terminal is not supported; restart to switch."),
-            ));
+            return Err(HostError::format(support.reason.unwrap_or(
+                "Switching model in a running Terminal is not supported; restart to switch.",
+            )));
         }
         if effort.is_some() && !support.effort {
             return Err(HostError::format(format!(
@@ -817,7 +823,12 @@ impl ServerActor {
     }
 
     fn send_next_acp_option(&mut self, entry: &mut PendingSwitch) -> Result<(), &'static str> {
-        let SwitchTarget::AcpBot { chat_id, queue, sent } = &mut entry.target else {
+        let SwitchTarget::AcpBot {
+            chat_id,
+            queue,
+            sent,
+        } = &mut entry.target
+        else {
             return Err("Invalid switch target.");
         };
         let (config_id, value) = queue.remove(0);
@@ -1097,7 +1108,10 @@ impl ServerActor {
         }
         match entry.stage {
             SwitchStage::Queued => {
-                let Ok(Some(item)) = self.runtime_store.bot_assignment(&entry.assignment_id).await
+                let Ok(Some(item)) = self
+                    .runtime_store
+                    .bot_assignment(&entry.assignment_id)
+                    .await
                 else {
                     return false;
                 };

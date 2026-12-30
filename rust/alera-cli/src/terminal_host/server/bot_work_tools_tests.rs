@@ -346,7 +346,11 @@ async fn acceptance_check_returns_one_page_of_git_risk_and_transcript_facts() {
 
     // Direct call to build_acceptance_check with a verified Claude transcript extracts raw test output.
     let store = fixture.actor.runtime_store.clone();
-    let workspace = store.find_workspace(&item.workspace_id).await.unwrap().unwrap();
+    let workspace = store
+        .find_workspace(&item.workspace_id)
+        .await
+        .unwrap()
+        .unwrap();
     let claude_root = fixture.dir.path().join(".claude/projects");
     let proj_dir = claude_root.join("-project");
     std::fs::create_dir_all(&proj_dir).unwrap();

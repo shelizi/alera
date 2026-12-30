@@ -682,6 +682,9 @@ async fn accepted_devin_work_shows_in_progress_immediately_on_terminal_resume() 
     // Ending the turn updates the same continuation instead of making a third item.
     hook(&mut fixture, "devin", &native, "Stop", "Second").await;
     let ended = all(&fixture).await;
-    assert_eq!((ended.len(), ended[0].id.as_str(), ended[0].state), (2, begun[0].id.as_str(), State::Reported));
+    assert_eq!(
+        (ended.len(), ended[0].id.as_str(), ended[0].state),
+        (2, begun[0].id.as_str(), State::Reported)
+    );
     assert_eq!(wakes(&fixture).await, 1);
 }
