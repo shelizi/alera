@@ -555,4 +555,25 @@ void main() {
     expect(find.text('From Laptop'), findsOneWidget);
     await close(tester);
   });
+
+  testWidgets('only the computer that sent work sends it again', (
+    tester,
+  ) async {
+    final hosts = _Hosts(other: false);
+    for (final (text, from) in [('Mine', null), ('Theirs', 'Laptop')]) {
+      hosts.rooms.say(
+        text,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'failed',
+          'from': ?from,
+        },
+      );
+    }
+    await hosts.show(tester);
+    expect(find.text('Theirs'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    await close(tester);
+  });
 }

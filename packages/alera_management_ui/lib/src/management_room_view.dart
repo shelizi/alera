@@ -1434,6 +1434,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       retry:
           control &&
               message.isAny(const {ManagementRoomDelivery.failed}) &&
+              // Work of another computer that never began is sent again there.
+              (message.from == null || target != null) &&
               // Only the computer itself may send work to another one.
               (!remote || !_rooms.client.isRemote) &&
               (outgoing ||

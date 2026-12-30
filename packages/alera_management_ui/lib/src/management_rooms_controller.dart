@@ -1156,8 +1156,7 @@ class ManagementRoomsController extends ChangeNotifier {
     if (remote != null &&
         attachments.isNotEmpty &&
         _remote.of(remote.runtimeId)?.supportsAttachments != true) {
-      _error =
-          'The other computer does not support receiving files yet. Update Alera there.';
+      _error = 'The other computer does not support receiving files yet. Update Alera there.';
       _notify();
       return false;
     }
