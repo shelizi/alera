@@ -273,6 +273,53 @@ async fn presence_projection_and_status_count_match_legacy_terminal_filter() {
 }
 
 #[tokio::test]
+async fn recovered_agents_appear_as_unknown_in_presence_items_without_shells() {
+    use crate::terminal_host::session::Session;
+    let dir = tempfile::tempdir().unwrap();
+    let mut grok = Session::driver_test_stub("recovered-grok", 80, 24);
+    grok.recovered = true;
+    grok.agent_identity.unheard = true;
+    grok.agent_identity.declared = Some("grok".into());
+    grok.agent_identity.detected = Some("grok");
+
+    let mut manual_grok = Session::driver_test_stub("manual-grok", 80, 24);
+    manual_grok.recovered = true;
+    manual_grok.agent_identity.detected = Some("grok");
+
+    let mut plain_shell = Session::driver_test_stub("shell", 80, 24);
+    plain_shell.recovered = true;
+    plain_shell.agent_identity.unheard = true;
+    plain_shell.agent_identity.declared = Some("grok".into());
+    plain_shell.agent_identity.detected = None;
+
+    let actor = test_actor(
+        &dir,
+        HashMap::new(),
+        HashMap::from([
+            ("recovered-grok".into(), grok),
+            ("manual-grok".into(), manual_grok),
+            ("shell".into(), plain_shell),
+        ]),
+    )
+    .await;
+
+    assert_eq!(actor.active_agent_count(), 0);
+    let items = actor.agent_presence_items();
+    let rows = items.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for handle in ["recovered-grok", "manual-grok"] {
+        let row = rows.iter().find(|row| row["handle"] == handle).unwrap();
+        assert_eq!(row["agentType"], "grok");
+        assert_eq!(row["displayAgentType"], "grok");
+        assert_eq!(row["agentState"], "unknown");
+        assert_eq!(row["running"], true);
+        assert_eq!(row["canSteer"], false);
+        assert!(row["stateStartedAt"].is_null());
+    }
+    assert!(rows.iter().all(|row| row["handle"] != "shell"));
+}
+
+#[tokio::test]
 async fn sidebar_snapshot_moves_payload_to_last_authorized_waiter() {
     use super::actor_test_harness::mobile_client;
     use super::ServerCommand;

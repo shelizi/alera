@@ -552,6 +552,7 @@ const workbenchStrings = <String, List<String>>{
   'Unstaged': ['未暫存', '未暂存', '未ステージ'],
   'Untracked': ['未追蹤', '未跟踪', '未追跡'],
   'Upload Files': ['上傳檔案', '上传文件', 'ファイルをアップロード'],
+  'Status unknown': ['狀態不明', '状态不明', '状態不明'],
   'Use a path such as folder/name.txt.': [
     '請使用像 folder/name.txt 的路徑。',
     '请使用类似 folder/name.txt 的路径。',

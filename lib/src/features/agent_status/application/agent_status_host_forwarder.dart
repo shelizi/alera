@@ -182,6 +182,9 @@ class AgentStatusHostForwarder({
 }
 
 bool _isNativeHostStatus(AgentStatusEntry entry) {
+  if (entry.state == AgentStatusState.unknown) {
+    return true;
+  }
   final token = entry.contextOverview?['conversationId'];
   return token is String && token.isNotEmpty;
 }

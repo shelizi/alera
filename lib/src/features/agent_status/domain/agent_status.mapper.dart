@@ -35,6 +35,8 @@ class AgentStatusStateMapper extends EnumMapper<AgentStatusState> {
         return AgentStatusState.blocked;
       case r'done':
         return AgentStatusState.done;
+      case r'unknown':
+        return AgentStatusState.unknown;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -51,6 +53,8 @@ class AgentStatusStateMapper extends EnumMapper<AgentStatusState> {
         return r'blocked';
       case AgentStatusState.done:
         return r'done';
+      case AgentStatusState.unknown:
+        return r'unknown';
     }
   }
 }

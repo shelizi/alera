@@ -261,6 +261,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Blocked': 'ブロック中',
   'Interrupted': '中断されました',
   'Done (Unread)': '完了（未読）',
+  'Status unknown': '状態不明',
   'Show Agent Runs': 'Agent の実行を表示',
   'Hide Agent Runs': 'Agent の実行を非表示',
   'Show Agents As List': 'Agent を一覧で表示',

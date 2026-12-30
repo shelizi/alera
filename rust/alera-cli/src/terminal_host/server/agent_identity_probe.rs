@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::{ServerActor, ServerCommand};
-use crate::terminal_host::protocol::event;
 use crate::terminal_host::resources::{
     observe_session_agents, ObservedSessionAgent, SessionShellRoot,
 };
@@ -139,8 +138,8 @@ impl ServerActor {
             session.agent_identity.detected = item.agent;
         }
         if changed {
-            // An empty payload is the existing "list again" invalidation.
-            self.broadcast_authenticated_local(event("agentPresenceChanged", json!({})));
+            // Broadcast to local, mobile, and web clients so recovered Agents appear everywhere.
+            self.broadcast_agent_presence_changed();
             self.look_at_rooms();
         }
         if self
@@ -184,9 +183,13 @@ mod tests {
     async fn display_identity_prefers_process_then_hook_then_launch() {
         let dir = tempfile::tempdir().unwrap();
         let (client, mut events) = ClientHandle::test_channels();
+        let (mobile, mut mobile_events) = ClientHandle::test_channels();
         let mut actor = test_actor(
             &dir,
-            HashMap::from([(1, local_client(client))]),
+            HashMap::from([
+                (1, local_client(client)),
+                (2, super::super::actor_test_harness::mobile_client(mobile, "phone")),
+            ]),
             HashMap::new(),
         )
         .await;
@@ -211,12 +214,14 @@ mod tests {
         assert_eq!(row(&actor)["displayAgentType"], "grok");
         assert_eq!(row(&actor)["agentType"], "codex");
         assert!(events.try_recv().is_ok());
+        assert!(mobile_events.try_recv().is_ok());
 
         // Neither an unchanged sweep nor one of a replaced PTY announces.
         actor.handle_agent_identity_probe_ready(observed(instance, Some("grok")));
         actor.handle_agent_identity_probe_ready(observed(instance + 1, Some("pi")));
         assert_eq!(row(&actor)["displayAgentType"], "grok");
         assert!(events.try_recv().is_err());
+        assert!(mobile_events.try_recv().is_err());
 
         actor.sessions.get_mut("s").unwrap().handle_exit(0);
         assert!(row(&actor)["displayAgentType"].is_null());

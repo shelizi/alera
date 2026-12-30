@@ -22,6 +22,7 @@ abstract final class const AleraIcons._() {
   static const IconData check = LucideIcons.check;
   static const IconData notifications = LucideIcons.bell;
   static const IconData cancel = LucideIcons.circleX;
+  static const IconData inactive = LucideIcons.circleDashed;
   static const IconData sync = LucideIcons.refreshCw;
   static const IconData search = LucideIcons.search;
   static const IconData tune = LucideIcons.slidersHorizontal;

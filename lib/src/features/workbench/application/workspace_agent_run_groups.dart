@@ -11,6 +11,7 @@ enum WorkspaceAgentGroupKind {
   doneUnacked,
   working,
   done,
+  unknown,
 }
 
 class const WorkspaceAgentRunGroup({
@@ -59,5 +60,6 @@ WorkspaceAgentGroupKind _groupKindOf(
       isCompletionAcknowledged(acknowledgedCompletions, status)
           ? WorkspaceAgentGroupKind.done
           : WorkspaceAgentGroupKind.doneUnacked,
+    AgentStatusState.unknown => WorkspaceAgentGroupKind.unknown,
   };
 }

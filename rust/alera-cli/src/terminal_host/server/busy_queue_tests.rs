@@ -615,3 +615,80 @@ async fn restored_and_resumed_agents_queue_and_deliver_in_order_once() {
         assert!(typed().is_none(), "{agent} must fail closed");
     }
 }
+
+#[tokio::test]
+async fn recovered_grok_lists_as_unknown_and_accepts_message_and_terminal_input() {
+    let grok_idle = include_bytes!("first_message_samples/grok-1.ansi");
+    let mut fixture = fresh("grok").await;
+    fixture.actor.rooms.enabled = true;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.recovered = true;
+    session.agent_identity.unheard = true;
+    session.agent_identity.resumed = None;
+    session.agent_identity.first_message_start = None;
+    session.agent_identity.declared = Some("grok".into());
+    session.agent_identity.detected = Some("grok");
+    session.append_output(grok_idle);
+    let mut typed = session.capture_test_input();
+
+    let agents = tool(&mut fixture, "alera.list_agents", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(agents["items"][0]["agent"], "grok");
+    assert_eq!(agents["items"][0]["state"], "unknown");
+    let presence = fixture.actor.agent_presence_items();
+    assert_eq!(presence[0]["agentType"], "grok");
+    assert_eq!(presence[0]["agentState"], "unknown");
+    assert_eq!(presence[0]["canSteer"], false);
+
+    // 1. Direct terminal submit succeeds for recovered idle Grok once.
+    let mut request = target();
+    request["mode"] = json!("submit");
+    request["text"] = json!("from terminal");
+    let receipt = tool(&mut fixture, "alera.propose_terminal_input", request)
+        .await
+        .unwrap();
+    let (bytes, enter) = typed().unwrap_or_else(|| panic!("{receipt}"));
+    assert!(String::from_utf8(bytes).unwrap().contains("from terminal"));
+    assert_eq!(enter, b"\r");
+    assert!(typed().is_none());
+
+    // 2. Fresh recovered Grok also accepts propose_agent_message directly.
+    let mut fixture = fresh("grok").await;
+    fixture.actor.rooms.enabled = true;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.recovered = true;
+    session.agent_identity.unheard = true;
+    session.agent_identity.resumed = None;
+    session.agent_identity.first_message_start = None;
+    session.agent_identity.declared = Some("grok".into());
+    session.agent_identity.detected = Some("grok");
+    session.append_output(grok_idle);
+    let mut typed = session.capture_test_input();
+    let receipt = tool(&mut fixture, "alera.propose_agent_message", propose("from message"))
+        .await
+        .unwrap();
+    let (bytes, enter) = typed().unwrap_or_else(|| panic!("{receipt}"));
+    assert!(String::from_utf8(bytes).unwrap().contains("from message"));
+    assert_eq!(enter, b"\r");
+    assert!(typed().is_none());
+
+    // 3. Recovered Grok with declared = None cannot bypass guard via raw terminal input.
+    let mut manual = fresh("grok").await;
+    manual.actor.rooms.enabled = true;
+    let session = manual.actor.sessions.get_mut("recipient").unwrap();
+    session.recovered = true;
+    session.agent_identity.unheard = true;
+    session.agent_identity.declared = None;
+    session.agent_identity.detected = Some("grok");
+    session.agent_identity.first_message_start = None;
+    session.append_output(grok_idle);
+    let mut typed = session.capture_test_input();
+    let mut request = target();
+    request["mode"] = json!("submit");
+    request["text"] = json!("raw bypass");
+    assert!(tool(&mut manual, "alera.propose_terminal_input", request)
+        .await
+        .is_err());
+    assert!(typed().is_none());
+}

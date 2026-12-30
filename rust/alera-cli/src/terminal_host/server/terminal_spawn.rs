@@ -987,7 +987,9 @@ impl ServerActor {
             session.agent_identity.first_message_start = Some(session.output_stream_range().1);
         }
         session.agent_identity.declared = declared_agent;
-        let probe = session.agent_identity.first_message_start.is_some();
+        let probe = session.agent_identity.first_message_start.is_some()
+            || session.recovered
+            || session.agent_identity.resumed.is_some();
         self.sessions.insert(session_id, session);
         if probe {
             self.look_for_resumed_agent();

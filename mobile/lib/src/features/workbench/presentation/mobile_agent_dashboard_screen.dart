@@ -1447,6 +1447,7 @@ String _groupLabel(WorkspaceAgentGroupKind kind) => switch (kind) {
   .interrupted => 'Interrupted',
   .working => 'Working',
   .done => 'Done',
+  .unknown => 'Status unknown',
 };
 
 Color _groupAccentColor(WorkspaceAgentGroupKind kind) => switch (kind) {
@@ -1455,6 +1456,7 @@ Color _groupAccentColor(WorkspaceAgentGroupKind kind) => switch (kind) {
   .interrupted => AleraTokens.error,
   .working => AleraTokens.warning,
   .done => AleraTokens.success,
+  .unknown => AleraTokens.foregroundMuted,
 };
 
 class const _AgentDashboardTile({

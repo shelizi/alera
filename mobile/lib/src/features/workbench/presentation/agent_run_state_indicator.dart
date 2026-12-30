@@ -42,6 +42,7 @@ class const AgentRunStateIndicator({
             'done' => AleraIcons.success,
             'waiting' || 'blocked' => AleraIcons.notifications,
             'working' => AleraIcons.sync,
+            'unknown' => AleraIcons.inactive,
             _ => AleraIcons.success,
           };
     return Icon(icon, size: size, color: color);
@@ -56,6 +57,7 @@ Color agentRunStateColor(AgentPresenceSummary status) {
     'working' => AleraTokens.warning,
     'waiting' => AleraTokens.warning,
     'blocked' => AleraTokens.error,
+    'unknown' => AleraTokens.foregroundMuted,
     _ => AleraTokens.success,
   };
 }
@@ -68,6 +70,7 @@ String agentRunStateLabel(AgentPresenceSummary status) {
     'working' => 'Working',
     'waiting' => 'Waiting for input',
     'blocked' => 'Blocked',
+    'unknown' => 'Status unknown',
     _ => 'Done',
   };
 }

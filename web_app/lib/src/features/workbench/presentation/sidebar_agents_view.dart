@@ -27,6 +27,7 @@ class const SidebarAgentGlyph({
       .interrupted => (LucideIcons.circleX, AleraTokens.error),
       .doneUnread => (LucideIcons.circleCheck, AleraTokens.warning),
       .done => (LucideIcons.circleCheck, AleraTokens.success),
+      .unknown => (LucideIcons.circleDashed, AleraTokens.foregroundMuted),
     };
     return SizedBox.square(
       dimension: size,

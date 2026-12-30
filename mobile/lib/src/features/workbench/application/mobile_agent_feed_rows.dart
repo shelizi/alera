@@ -83,7 +83,10 @@ List<MobileAgentFeedRow> projectMobileAgentFeed({
       .waiting || .blocked => MobileAgentFeedGroup.needsYou,
       .working => MobileAgentFeedGroup.working,
       .interrupted || .done => MobileAgentFeedGroup.finished,
+      // Recovered Agents without a Hook report have no turn result to put in the Feed.
+      .unknown => null,
     };
+    if (group == null) continue;
     final finished = group == MobileAgentFeedGroup.finished;
     final at = status.stateStartedMicroseconds;
     final known = activity[status.tabId];

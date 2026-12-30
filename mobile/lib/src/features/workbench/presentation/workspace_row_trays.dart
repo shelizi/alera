@@ -226,6 +226,7 @@ Color _stateColor(String state) => switch (state) {
   'blocked' => AleraTokens.error,
   'waiting' => AleraTokens.warning,
   'working' => AleraTokens.warning,
+  'unknown' => AleraTokens.foregroundMuted,
   _ => AleraTokens.success,
 };
 
@@ -235,6 +236,7 @@ String _mostUrgentState(List<AgentPresenceSummary> statuses) {
     'waiting': 3,
     'working': 2,
     'done': 1,
+    'unknown': 0,
   };
   return statuses
       .map((status) => status.state)

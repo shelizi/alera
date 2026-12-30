@@ -24,6 +24,7 @@ WorkbenchTabAttention workbenchTabAttention({
     AgentStatusState.done when !completionAcknowledged =>
       WorkbenchTabAttention.agentDoneUnacked,
     AgentStatusState.working ||
-    AgentStatusState.done => WorkbenchTabAttention.none,
+    AgentStatusState.done ||
+    AgentStatusState.unknown => WorkbenchTabAttention.none,
   };
 }
