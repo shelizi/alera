@@ -1,0 +1,387 @@
+use super::super::bot_worker_dispatch_tests::Fixture;
+#[cfg(windows)]
+use super::super::peer_dispatch_shell::take_peer_launch_note;
+use crate::terminal_host::peer_access::scope::profile_risks;
+use crate::terminal_host::peer_access::PeerIdentity;
+use crate::terminal_host::server::ServerActor;
+use serde_json::{json, Value};
+
+struct EnvGuard {
+    key: &'static str,
+    previous: Option<String>,
+}
+
+impl EnvGuard {
+    fn set(key: &'static str, value: &str) -> Self {
+        let previous = std::env::var(key).ok();
+        std::env::set_var(key, value);
+        Self { key, previous }
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        match &self.previous {
+            Some(value) => std::env::set_var(self.key, value),
+            None => std::env::remove_var(self.key),
+        }
+    }
+}
+
+fn peer(key: &str) -> PeerIdentity {
+    PeerIdentity {
+        account_id: "account".into(),
+        runtime_id: "source".into(),
+        public_key: key.into(),
+    }
+}
+
+fn body(id: &str, text: &str) -> Value {
+    json!({"commandId":id,"projectId":"project","workspaceId":"workspace","profileId":"worker","text":text})
+}
+
+async fn allow(actor: &ServerActor, key: &str) {
+    let store = actor.runtime_store.clone();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.enabled = true;
+    settings.project_ids.insert("project".into());
+    let profile = store.find_agent_profile("worker").await.unwrap().unwrap();
+    settings
+        .profiles
+        .insert("worker".into(), profile_risks(&profile));
+    store.set_peer_access_settings(&settings).await.unwrap();
+    store
+        .approve_peer_source("account", "source", "Name", key)
+        .await
+        .unwrap();
+}
+
+async fn drain(actor: &mut ServerActor) {
+    for (_, mut session) in actor.sessions.drain() {
+        let _ = session.terminate(true, &actor.history, 1024);
+    }
+}
+
+async fn set_profile(actor: &ServerActor, agent_type: &str, command: &str) {
+    let store = actor.runtime_store.clone();
+    let mut profile = store.find_agent_profile("worker").await.unwrap().unwrap();
+    let revision = profile.revision;
+    profile.agent_type = agent_type.to_string();
+    profile.command = command.to_string();
+    store
+        .upsert_agent_profile(profile, Some(revision))
+        .await
+        .unwrap();
+}
+
+#[cfg(windows)]
+fn python_exe() -> std::path::PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join("python.exe"))
+        .find(|path| std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
+        .expect("python.exe on PATH")
+}
+
+pub(crate) fn write_fake_agent(dir: &std::path::Path, delay:u64, gate:&str) -> std::path::PathBuf {
+    let script = dir.join("agent.cmd");
+    std::fs::write(&script, "@echo off\r\nsetlocal DisableDelayedExpansion\r\n>>\"%~dp0args.txt\" echo(%*\r\n>>\"%~dp0runs.txt\" echo ran\r\nnode \"%~dp0codex\"\r\n").unwrap();
+    // The CLI entry point is recognized by the real process probe. Read raw
+    // console bytes in the child because libuv translates Windows key events.
+    #[cfg(windows)]
+    let python = python_exe();
+    #[cfg(not(windows))]
+    let python = std::path::PathBuf::from("python3");
+    let launcher = format!(r#"require('child_process').execFileSync({}, [__dirname+'/read.py'], {{stdio:'inherit'}});"#,json!(python));
+    std::fs::write(dir.join("codex"),launcher).unwrap();
+    let program=r#"import os, sys, time
+from pathlib import Path
+root=Path(__file__).parent
+if os.name=='nt':
+    import ctypes
+    from ctypes import wintypes
+    kernel=ctypes.WinDLL("kernel32", use_last_error=True)
+    handle=kernel.GetStdHandle(-10)
+    mode=wintypes.DWORD()
+    assert kernel.GetConsoleMode(handle,ctypes.byref(mode))
+    assert kernel.SetConsoleMode(handle,(mode.value|0x0200)&~0x0007)
+    kernel.SetConsoleOutputCP(65001)
+    def read():
+        count=wintypes.DWORD()
+        buf=ctypes.create_string_buffer(512)
+        kernel.ReadFile(handle,buf,512,ctypes.byref(count),None)
+        return buf.raw[:count.value]
+else:
+    import tty
+    tty.setraw(0)
+    def read(): return os.read(0,512)
+time.sleep(DELAY/1000)
+(root/'ready').touch()
+def paint(text):
+    sys.stdout.write('\x1b[2J\x1b[H\x1b[?25h'+text)
+    sys.stdout.flush()
+paint('Please sign in' if 'GATE'=='login' else '\u203a Ask Codex to do anything\n? for shortcuts\x1b[1;3H')
+data=b''
+while True:
+    data+=read()
+    (root/'input.bin').write_bytes(data)
+    if b'\x1b[201~' in data:
+        paint('Trust this folder?' if 'GATE'=='after' else '\u203a pasted')
+        if data.endswith(b'\r'):
+            time.sleep(15)
+            break
+"#;
+    std::fs::write(dir.join("read.py"),program.replace("DELAY",&delay.to_string()).replace("GATE",gate)).unwrap();
+    script
+}
+
+#[cfg(all(feature = "isolated-host-conformance", windows))]
+async fn exercise_cmd(kind:&str) {
+    use std::time::Duration;
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _prefer_cmd = EnvGuard::set("ALERA_TEST_INTERACTIVE_SHELL", "cmd.exe");
+    let _harness = EnvGuard::set("ALERA_TEST_PTY_HARNESS_BOOTSTRAP", "1");
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_fake_agent(dir.path(),if kind=="slow"{5000}else{0},kind);
+    if kind=="exit"{std::fs::write(&script,"@exit /b 1\r\n").unwrap();}
+    let script=if kind=="missing"{dir.path().join("missing.cmd")}else{script};
+    let pwned = dir.path().join("pwned.txt");
+    let text = format!("a %OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline\u{1b} & echo PWNED>\"{}\"\necho PWNED>\"{}\"",pwned.display(),pwned.display());
+    let mut fixture=Fixture::new(true).await;
+    let actor=&mut fixture.actor;
+    let (tx,mut rx)=tokio::sync::mpsc::unbounded_channel();
+    actor.inbox=tx;
+    set_profile(actor,"codex",&script.display().to_string()).await;
+    allow(actor,"key").await;
+    let id=uuid::Uuid::new_v4().to_string();
+    let request=body(&id,&text);
+    let start=actor.authorized_peer_work(peer("key"),"peer.dispatch",request.clone()).await.unwrap();
+    assert_eq!(start["events"][0]["state"],"preparing");
+    assert_eq!(start["version"],1);
+    let note=take_peer_launch_note().unwrap();
+    let session=actor.sessions.values().next().unwrap();
+    let (sid,instance)=(session.id.clone(),session.instance_id());
+    let path=dir.path().join("input.bin");
+    let deadline=tokio::time::Instant::now()+Duration::from_secs(36);
+    let mut early=false;
+    let mut result=Value::Null;
+    while let Ok(Some(cmd))=tokio::time::timeout_at(deadline,rx.recv()).await {
+        Box::pin(actor.handle(cmd)).await;
+        early |= path.exists() && !dir.path().join("ready").exists();
+        if actor.agent_identity_probe.peer_starts.is_empty(){
+            result=actor.authorized_peer_work(peer("key"),"peer.events",json!({"commandId":id,"after":1})).await.unwrap();
+            break;
+        }
+    }
+    let delivered=actor.sessions.get(&sid).is_some_and(|s|s.initial_agent_prompt_delivered);
+    actor.handle_terminal_startup_input(sid.clone(),instance,note.shell.clone(),note.command.clone(),note.task.clone());
+    let replay=actor.authorized_peer_work(peer("key"),"peer.dispatch",request).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let output=actor.sessions.get(&sid).map(|s|{let (_,a,b)=s.snapshot_tail_segments(480);String::from_utf8_lossy(&[a,b].concat()).to_string()});
+    let sessions=actor.sessions.len();
+    drain(actor).await;
+    let input=std::fs::read(&path).unwrap_or_default();
+    let args=std::fs::read_to_string(dir.path().join("args.txt")).unwrap_or_default();
+    let runs=std::fs::read_to_string(dir.path().join("runs.txt")).unwrap_or_default();
+    assert!(!pwned.exists(),"an extra command ran");
+    assert_eq!(sessions,1);
+    assert_eq!(replay["version"],result["version"]);
+    assert!(!early);
+    assert!(note.shell.to_ascii_lowercase().ends_with("cmd.exe"));
+    assert_eq!(note.arguments,["/d"]);
+    assert_eq!(note.command,script.display().to_string());
+    for needle in ["%OS%","!VAR!","BROKEN","--danger","Windows_NT","PWNED"] {
+        assert!(!note.command.contains(needle) && !args.contains(needle) && note.arguments.iter().all(|a|!a.contains(needle)));
+    }
+    let success=matches!(kind,"ready"|"slow");
+    assert_eq!(delivered,success,"{kind}: {result} {output:?} {runs:?}");
+    if success {
+        assert_eq!(result["events"][0]["state"],"running");
+        assert_eq!(runs.lines().count(),1);
+        let task=note.task.unwrap();
+        assert!(crate::terminal_host::orchestration::agent_prompt_injection::sanitize_agent_prompt_text(&task).contains("%OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline<0x1B>"));
+        let mut expected=crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(&task);
+        expected.push(b'\r');
+        assert_eq!(String::from_utf8_lossy(&input),String::from_utf8_lossy(&expected));
+    }else{
+        assert_eq!(result["events"][0]["state"],"failed","{result}");
+        assert_eq!(result["events"][0]["code"],"prompt_not_deliverable");
+        if kind=="after" {assert!(input.ends_with(b"\x1b[201~"));}else{assert!(input.is_empty());}
+    }
+}
+
+#[cfg(all(feature = "isolated-host-conformance", windows))]
+#[tokio::test]
+async fn peer_dispatch_cmd_agent_receives_task_as_input_not_arguments(){
+    Box::pin(exercise_cmd("ready")).await;
+}
+
+#[cfg(all(feature = "isolated-host-conformance", windows))]
+#[tokio::test]
+async fn peer_dispatch_waits_five_seconds_for_the_real_composer(){
+    Box::pin(exercise_cmd("slow")).await;
+}
+
+#[cfg(all(feature = "isolated-host-conformance", windows))]
+#[tokio::test]
+async fn peer_dispatch_never_pastes_into_a_shell_or_login_screen(){
+    for kind in ["exit","missing","login"]{Box::pin(exercise_cmd(kind)).await;}
+}
+
+#[cfg(all(feature = "isolated-host-conformance", windows))]
+#[tokio::test]
+async fn peer_dispatch_rechecks_trust_before_enter(){
+    Box::pin(exercise_cmd("after")).await;
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn peer_dispatch_stdin_script_agent_is_refused_before_it_starts() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    set_profile(actor, "amp", "echo").await;
+    allow(actor, "key").await;
+    let id = uuid::Uuid::new_v4().to_string();
+    let owner = json!(["account", "source", "key"]).to_string();
+    assert_eq!(
+        actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", body(&id, "hello"))
+            .await,
+        Err("prompt_not_deliverable")
+    );
+    assert!(actor.sessions.is_empty());
+    assert!(actor
+        .runtime_store
+        .peer_command(&owner, &id)
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn peer_dispatch_rekey_is_command_conflict_and_old_key_stops_nothing() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key-a").await;
+    let id = uuid::Uuid::new_v4().to_string();
+    let task = body(&id, "hello");
+    let started = actor
+        .authorized_peer_work(peer("key-a"), "peer.dispatch", task.clone())
+        .await
+        .unwrap();
+    assert_eq!(started["events"][0]["state"], "preparing", "{started}");
+    assert_eq!(actor.sessions.len(), 1);
+    actor
+        .runtime_store
+        .approve_peer_source("account", "source", "Name", "key-b")
+        .await
+        .unwrap();
+    assert_eq!(
+        actor
+            .authorized_peer_work(peer("key-b"), "peer.dispatch", task)
+            .await,
+        Err("command_conflict")
+    );
+    assert_eq!(actor.sessions.len(), 1);
+    assert_eq!(
+        actor
+            .authorized_peer_work(
+                peer("key-a"),
+                "peer.stop",
+                json!({"commandId":id,"version":1})
+            )
+            .await,
+        Err("not_approved")
+    );
+    drain(actor).await;
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn peer_dispatch_approved_source_can_stop_after_scope_leaves() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let first = uuid::Uuid::new_v4().to_string();
+    let second = uuid::Uuid::new_v4().to_string();
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", body(&first, "one"))
+        .await
+        .unwrap();
+    assert_eq!(actor.sessions.len(), 1);
+    let store = actor.runtime_store.clone();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.profiles.remove("worker");
+    store.set_peer_access_settings(&settings).await.unwrap();
+    assert_eq!(
+        actor
+            .authorized_peer_work(
+                peer("key"),
+                "peer.events",
+                json!({"commandId":first,"after":0})
+            )
+            .await,
+        Err("profile_denied")
+    );
+    assert_eq!(
+        actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", body(&first, "one"))
+            .await,
+        Err("profile_denied")
+    );
+    let stopped = actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.stop",
+            json!({"commandId":first,"version":1}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stopped["events"][0]["state"], "stopped");
+    drain(actor).await;
+    settings.profiles.insert(
+        "worker".into(),
+        profile_risks(&store.find_agent_profile("worker").await.unwrap().unwrap()),
+    );
+    store.set_peer_access_settings(&settings).await.unwrap();
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", body(&second, "two"))
+        .await
+        .unwrap();
+    settings.project_ids.clear();
+    store.set_peer_access_settings(&settings).await.unwrap();
+    assert_eq!(
+        actor
+            .authorized_peer_work(
+                peer("key"),
+                "peer.events",
+                json!({"commandId":second,"after":0})
+            )
+            .await,
+        Err("not_approved")
+    );
+    let stopped = actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.stop",
+            json!({"commandId":second,"version":1}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stopped["events"][0]["state"], "stopped");
+    store.revoke_peer_source("account", "source").await.unwrap();
+    assert_eq!(
+        actor
+            .authorized_peer_work(
+                peer("key"),
+                "peer.stop",
+                json!({"commandId":second,"version":2})
+            )
+            .await,
+        Err("not_approved")
+    );
+    drain(actor).await;
+}

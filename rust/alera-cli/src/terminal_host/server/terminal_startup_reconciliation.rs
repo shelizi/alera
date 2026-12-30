@@ -64,6 +64,18 @@ impl ServerActor {
                         tab.id,
                         error.wire_message()
                     );
+                    if error.error_code()
+                        == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE)
+                    {
+                        // The task cannot be pasted into this Agent. Leave the
+                        // tab unspawned instead of putting the task on the
+                        // command line.
+                        tracing::warn!(
+                            tab_id = %tab.id,
+                            "preserving peer terminal because this shell cannot run its task"
+                        );
+                        continue;
+                    }
                     if tab
                         .payload
                         .get("lastTerminalTabTransfer")

@@ -86,6 +86,7 @@ pub async fn run_terminal_host_server(
     );
 
     let (inbox, mut rx) = mpsc::unbounded_channel::<ServerCommand>();
+    let _ = inbox.send(ServerCommand::PeerPoll);
     let shutdown_signal = spawn_termination_listener(inbox.clone());
     let automation_wake = Arc::new(Notify::new());
     let automation_ticker = automation_scheduler::spawn(

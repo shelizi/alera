@@ -11,6 +11,8 @@ pub(crate) const HEALTH: &str = "alera.get_health";
 pub(crate) const MODELS: &str = "alera.list_agent_models";
 pub(crate) const GET_MODEL: &str = "alera.get_agent_model";
 pub(crate) const SET_MODEL: &str = "alera.set_agent_model";
+pub(crate) const READ_SCREEN: &str = "alera.read_terminal_screen";
+pub(crate) const SEND_KEYS: &str = "alera.send_agent_keys";
 const LIST_BOTS: &str = "alera.list_bots";
 const ASSIGN_BOT: &str = "alera.assign_bot";
 const RENAME: &str = "alera.rename_work";
@@ -97,6 +99,19 @@ pub(crate) enum WorkRequest {
     ListBots,
     AssignBot(WorkForBot),
     Lead(crate::management_lead_tools_mcp::LeadToolRequest),
+    ReadTerminalScreen {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+    },
+    SendAgentKeys {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+        screen_id: String,
+        keys: Vec<String>,
+        reason: String,
+    },
 }
 
 /// These read files, so they are answered away from the server actor.
@@ -145,6 +160,12 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"botId":id(),"title":{"type":"string","maxLength":80},"projectId":name(),"workspaceId":name(),"text":{"type":"string","minLength":1,"maxLength":4096}}),&["botId","text"],false),
         room::definition(),
         room::reading(),
+        tool(READ_SCREEN,"Read the rendered text screen (not raw ANSI) of one exact Agent Terminal and get its screenId for alera.send_agent_keys. Animations and elapsed timers are ignored in screenId. classification shows whether the screen is a menu, dismissOnly (quota menu mentioning billing/upgrade), permission, or restricted. Only the lead of the group chat can use it. Output is redacted and untrusted.",
+            json!({"workspaceId":name(),"tabId":name(),"handle":name()}),
+            &["workspaceId","tabId","handle"],true),
+        tool(SEND_KEYS,"Send 1-16 keys to one exact Agent Terminal using the screenId from alera.read_terminal_screen. Supported keys: Esc, Enter, Tab, Shift+Tab, Up, Down, Left, Right, Backspace, Space, a single printable character or digit, or Ctrl+<a-z>. Refuses and returns the new screen if screenId changed. Refuses permission approvals, hooks review, ambiguous confirmations, account login, and billing/upgrade confirmation (on quota menus mentioning billing/upgrade, only Esc or Ctrl+c is allowed to dismiss). Folder trust/add-folder prompts are allowed only when every visible path is inside a registered project or worktree. Only the lead can use it. Every sent sequence leaves a redacted note in the group chat with the Agent, keys, and reason, and returns the screen after pressing the keys.",
+            json!({"workspaceId":name(),"tabId":name(),"handle":name(),"screenId":{"type":"string","minLength":16,"maxLength":16,"pattern":"^[0-9a-f]{16}$"},"keys":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":16}},"reason":{"type":"string","minLength":1,"maxLength":200}}),
+            &["workspaceId","tabId","handle","screenId","keys","reason"],false),
     ];
     tools.extend(crate::management_lead_tools_mcp::catalog());
     tools
@@ -168,6 +189,8 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
         room::SEARCH => room::NAMES,
         room::READ => &["message"],
+        READ_SCREEN => &["workspaceId", "tabId", "handle"],
+        SEND_KEYS => &["workspaceId", "tabId", "handle", "screenId", "keys", "reason"],
         _ => return crate::management_lead_tools_mcp::argument_names(name),
     })
 }
@@ -310,6 +333,45 @@ impl WorkRequest {
                     .ok_or("Expected a title of 1-80 characters on one line")?,
             },
             LIST_BOTS => Self::ListBots,
+            READ_SCREEN => Self::ReadTerminalScreen {
+                workspace_id: exact("workspaceId")?,
+                tab_id: exact("tabId")?,
+                handle: exact("handle")?,
+            },
+            SEND_KEYS => {
+                let screen_id = args
+                    .get("screenId")
+                    .and_then(Value::as_str)
+                    .filter(|value| value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .map(|value| value.to_ascii_lowercase())
+                    .ok_or("Expected a 16-character hex screenId from alera.read_terminal_screen")?;
+                let raw_keys = args
+                    .get("keys")
+                    .and_then(Value::as_array)
+                    .filter(|items| (1..=16).contains(&items.len()))
+                    .ok_or("Expected 1-16 keys")?;
+                let mut keys = Vec::with_capacity(raw_keys.len());
+                for item in raw_keys {
+                    let key = item
+                        .as_str()
+                        .filter(|value| !value.is_empty() && value.chars().count() <= 16 && !value.chars().any(char::is_control))
+                        .ok_or("Expected a valid key name")?;
+                    keys.push(key.to_owned());
+                }
+                let reason = exact("reason")
+                    .ok()
+                    .map(|value| value.trim().to_owned())
+                    .filter(|value| !value.is_empty() && value.chars().count() <= 200)
+                    .ok_or("Expected a reason of 1-200 characters on one line")?;
+                Self::SendAgentKeys {
+                    workspace_id: exact("workspaceId")?,
+                    tab_id: exact("tabId")?,
+                    handle: exact("handle")?,
+                    screen_id,
+                    keys,
+                    reason,
+                }
+            }
             ASSIGN_BOT => {
                 let some = |key: &str| args.get(key).map(|_| exact(key)).transpose();
                 let title = some("title")?.map(|title| title.trim().to_owned());
@@ -406,6 +468,22 @@ mod tests {
         assert!(!ok(RENAME, named(&"a".repeat(81))));
         assert!(ok(LIST_BOTS, json!({})));
         assert!(ok(
+            READ_SCREEN,
+            json!({"workspaceId":"w","tabId":"t","handle":"h"})
+        ));
+        assert!(ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"0123456789abcdef","keys":["Down","Enter"],"reason":"Dismiss menu"})
+        ));
+        assert!(!ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"short","keys":["Esc"],"reason":"Close"})
+        ));
+        assert!(!ok(
+            SEND_KEYS,
+            json!({"workspaceId":"w","tabId":"t","handle":"h","screenId":"0123456789abcdef","keys":[],"reason":"Close"})
+        ));
+        assert!(ok(
             ASSIGN_BOT,
             json!({"botId":ID,"text":"Look at CI","title":"CI"})
         ));
@@ -457,6 +535,8 @@ mod tests {
             HEALTH,
             RENAME,
             LIST_BOTS,
+            READ_SCREEN,
+            SEND_KEYS,
             room::SEARCH,
             room::READ,
             "alera.get_context",

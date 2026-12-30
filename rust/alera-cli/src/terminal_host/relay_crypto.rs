@@ -96,6 +96,23 @@ pub struct RelaySession {
 
 impl RelaySession {
     pub fn derive(parameters: RelaySessionParameters<'_>) -> Result<Self, RelayCryptoError> {
+        Self::derive_for(parameters, None)
+    }
+
+    /// Between two Hosts of an account. The transcript has another label than
+    /// that of a phone and names the account, so neither side can take a
+    /// session of one kind for the other.
+    pub fn derive_for_peer(
+        parameters: RelaySessionParameters<'_>,
+        account_id: &str,
+    ) -> Result<Self, RelayCryptoError> {
+        Self::derive_for(parameters, Some(account_id))
+    }
+
+    fn derive_for(
+        parameters: RelaySessionParameters<'_>,
+        peer_account: Option<&str>,
+    ) -> Result<Self, RelayCryptoError> {
         let RelaySessionParameters {
             local_static,
             local_ephemeral,
@@ -109,6 +126,7 @@ impl RelaySession {
         if nonce.len() != 16
             || runtime_id.len() > u16::MAX as usize
             || client_id.len() > u16::MAX as usize
+            || peer_account.is_some_and(|id| id.is_empty() || id.len() > u16::MAX as usize)
         {
             return Err(RelayCryptoError::InvalidTranscript);
         }
@@ -152,6 +170,7 @@ impl RelaySession {
             return Err(RelayCryptoError::InvalidTranscript);
         }
         let transcript = transcript(
+            peer_account,
             runtime_id,
             client_id,
             initiator_static,
@@ -330,6 +349,7 @@ fn confirmation_label(direction: u8) -> &'static [u8] {
 }
 
 fn transcript(
+    peer_account: Option<&str>,
     runtime_id: &str,
     client_id: &str,
     initiator_static: [u8; KEY_BYTES],
@@ -339,7 +359,14 @@ fn transcript(
     nonce: &[u8],
 ) -> Vec<u8> {
     let mut result = Vec::with_capacity(128 + runtime_id.len() + client_id.len());
-    result.extend_from_slice(b"ALERA-RELAY-HANDSHAKE-V1");
+    match peer_account {
+        None => result.extend_from_slice(b"ALERA-RELAY-HANDSHAKE-V1"),
+        Some(account) => {
+            result.extend_from_slice(b"ALERA-RELAY-PEER-HANDSHAKE-V1");
+            result.extend_from_slice(&(account.len() as u16).to_be_bytes());
+            result.extend_from_slice(account.as_bytes());
+        }
+    }
     result.extend_from_slice(&(runtime_id.len() as u16).to_be_bytes());
     result.extend_from_slice(runtime_id.as_bytes());
     result.extend_from_slice(&(client_id.len() as u16).to_be_bytes());

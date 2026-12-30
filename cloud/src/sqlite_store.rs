@@ -38,7 +38,7 @@ pub(crate) struct SqliteStore {
 
 fn kind(role: Role) -> &'static str {
     match role {
-        Role::Runtime => "runtime",
+        Role::Runtime | Role::Host => "runtime",
         Role::Mobile => "mobile",
     }
 }
@@ -303,7 +303,8 @@ pub(crate) async fn peer_access(
     {
         return Ok(None);
     }
-    if identity.role == Role::Runtime && identity.client != identity.runtime {
+    let itself = identity.client == identity.runtime;
+    if (identity.role == Role::Runtime && !itself) || (identity.role == Role::Host && itself) {
         return Ok(None);
     }
     let row: Option<(String,)> = sqlx::query_as(
@@ -315,6 +316,8 @@ pub(crate) async fn peer_access(
         .bind(&identity.runtime).bind(identity.account.to_string()).bind(kind(identity.role)).bind(&identity.client)
         .bind(identity.key_version).bind(client_key).bind(runtime_key).fetch_optional(conn).await?;
     match row {
+        // What MCP clients may do with a Host is not a right of that Host.
+        Some(_) if identity.role == Role::Host => Ok(Some(McpAccess::Off)),
         Some((value,)) => Ok(Some(parse_access(&value)?)),
         None => Ok(None),
     }
@@ -346,8 +349,8 @@ impl RuntimeAuthorizer for SqliteStore {
         let mut conn = self.pool.acquire().await.map_err(|_| ())?;
         peer_access(&mut conn, &peer).await.map_err(|_| ())
     }
-    async fn authorize_mobile(&self, identity: &PeerIdentity) -> Result<bool, ()> {
-        if identity.role != Role::Mobile {
+    async fn authorize_client(&self, identity: &PeerIdentity) -> Result<bool, ()> {
+        if identity.role == Role::Runtime {
             return Ok(false);
         }
         let mut conn = self.pool.acquire().await.map_err(|_| ())?;

@@ -9,11 +9,16 @@ use uuid::Uuid;
 use crate::{
     api_models::ClientKind,
     error::ApiError,
+    mobile_relay::HOST_PREFIX,
     signing::{JsonWebKeySet, TokenSigner},
 };
 
 const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const RELAY_GRANT_SECONDS: i64 = 120;
+/// The role in the grant of a Host that connects to another Host.
+pub(crate) const PEER_ROLE: &str = "peer";
+/// Leaves room for the prefix of its route in the outer header.
+const MAX_PEER_ID: usize = 120;
 
 pub struct RelayGrantInput<'a> {
     pub account_id: Uuid,
@@ -230,7 +235,7 @@ impl TokenService {
         decode_json(claims_segment)
     }
 
-    /// Validate a signed runtime or mobile relay credential before constructing a
+    /// Validate a signed runtime, mobile or peer relay credential before constructing a
     /// gateway connection. The caller must still perform live account and
     /// device revocation checks; this does not authorize MCP by itself.
     pub(crate) fn verify_relay_peer(&self, token: &str) -> Result<VerifiedRuntimeRelay, ApiError> {
@@ -248,14 +253,23 @@ impl TokenService {
             || claims.aud != "alera-relay"
             || claims.sub != claims.account_id.to_string()
             || claims.account_id.is_nil()
-            || !matches!(claims.role.as_str(), "runtime" | "mobile")
+            || !match claims.role.as_str() {
+                "runtime" => {
+                    claims.client_id == claims.runtime_id
+                        && claims.client_public_key == claims.runtime_public_key
+                }
+                "mobile" => !claims.client_id.starts_with(HOST_PREFIX),
+                PEER_ROLE => {
+                    claims.client_id != claims.runtime_id
+                        && claims.client_public_key != claims.runtime_public_key
+                        && claims.client_id.len() <= MAX_PEER_ID
+                }
+                _ => false,
+            }
             || claims.client_id.is_empty()
             || claims.client_id.len() > 128
             || claims.client_id.chars().any(char::is_control)
             || claims.client_id == "~mcp"
-            || (claims.role == "runtime"
-                && (claims.client_id != claims.runtime_id
-                    || claims.client_public_key != claims.runtime_public_key))
             || claims.runtime_id.is_empty()
             || claims.runtime_id.len() > 128
             || claims.runtime_id.chars().any(char::is_control)

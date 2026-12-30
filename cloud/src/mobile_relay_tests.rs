@@ -209,3 +209,48 @@ fn invalid_headers_and_oversized_frames_are_rejected() {
     }
     assert!(frame_parts(&vec![0; FRAME_LIMIT + 1]).is_err());
 }
+
+#[tokio::test]
+async fn hosts_have_their_own_places_and_leave_room_for_phones() {
+    let hub = MobileRelay::new();
+    let account = Uuid::new_v4();
+    let mut runtime = hub
+        .register(identity(account, "r", "r", Role::Runtime), true)
+        .unwrap();
+    let hosts: Vec<_> = (0..MAX_HOSTS)
+        .map(|i| {
+            let identity = identity(account, "r", &format!("h{i}"), Role::Host);
+            hub.register(identity, false).unwrap()
+        })
+        .collect();
+    let ninth = identity(account, "r", "ninth", Role::Host);
+    assert_eq!(hub.preflight(&ninth), Err(RelayError::Busy));
+    assert!(matches!(hub.register(ninth, false), Err(RelayError::Busy)));
+    // The same ID as a Host, and neither pushes the other out.
+    let mobile = hub
+        .register(identity(account, "r", "h0", Role::Mobile), false)
+        .unwrap();
+    assert_eq!(hub.live_peers().unwrap().mobiles, 1);
+    let keys = hub.presence_keys().unwrap();
+    assert_eq!(keys.len(), 2);
+
+    let route = hosts[0].identity.route();
+    while hosts[0].forward(frame(&route, b"flood")).is_ok() {}
+    mobile.forward(frame("h0", b"phone")).unwrap();
+    assert_eq!(
+        hosts[0].forward(frame("h0", b"forged")),
+        Err(RelayError::AccessDenied)
+    );
+    for _ in 0..QUEUE - HOST_QUEUE_RESERVE {
+        assert_eq!(recv(&mut runtime).await, frame(&route, b"flood"));
+    }
+    assert_eq!(recv(&mut runtime).await, frame("h0", b"phone"));
+
+    // A Host that accepts no work says so with a code of its own.
+    let mut guard = hosts[1].guard();
+    let (route, id) = (hosts[1].identity.route(), hosts[1].identity.jti.clone());
+    runtime
+        .peer_control("peer.close", &route, &id, Some(4005))
+        .unwrap();
+    assert_eq!(guard.closed().await, 4005);
+}

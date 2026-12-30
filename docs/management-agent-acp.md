@@ -422,6 +422,21 @@ balance remains or is unknown. `unknown`, a stale reading and an estimate
 do not count as exhaustion. This tool does not change
 `aleraTerminalHostProtocolVersion`.
 
+Lead key-sending tools (`alera.read_terminal_screen`, `alera.send_agent_keys`)
+are lead-only: `alera.read_terminal_screen` (read-only) returns the rendered
+text screen (not raw ANSI) from `vt100`, a `screenId` that ignores animations
+and elapsed timers, and a fail-closed `classification` (`menu`, `dismissOnly`,
+`permission`, or `restricted`). `alera.send_agent_keys` accepts 1-16 keys
+(`Esc`, `Enter`, `Tab`, `Shift+Tab`, arrow keys, `Backspace`, `Space`, a single
+printable character or digit, or `Ctrl+<a-z>`), verifies `screenId` matches
+the live screen (returning `sent: false` with the new screen if it changed),
+refuses permission approvals, hooks review, ambiguous confirmations, sign-in,
+and billing/upgrade confirmations (allowing only `Esc` or `Ctrl+c` to dismiss
+quota menus that mention billing/upgrade), and allows folder trust/add-folder
+prompts only when every visible path lies inside a registered project or
+worktree. Each sent key sequence posts a redacted note in the group chat with
+the Agent, keys, and reason, and returns the post-key screen.
+
 Settings and reviewed actions:
 
 - alera.list_settings (query/limit) and alera.get_setting (exact path) read

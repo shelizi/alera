@@ -104,6 +104,11 @@ impl ServerActor {
             }
             None => {}
         }
+        if super::peer_access_requests::is_peer_request(request_type) {
+            Box::pin(self.handle_peer_request(client_id, request_id, request_type, payload))
+                .await?;
+            return Ok(true);
+        }
         let route_policy = request_route_policy(request_type);
         if request_type == "managementMcp.call" && payload["tool"] == "alera.list_agent_quotas" {
             self.start_list_agent_quotas(client_id, request_id, payload).await?;

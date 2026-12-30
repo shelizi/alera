@@ -510,10 +510,24 @@ impl RuntimeStore {
         message: NewRoomMessage,
         now: DateTime<Utc>,
     ) -> Result<Option<BotAssignment>> {
+        self.create_scoped_assignment(new, message, now, None).await
+    }
+
+    pub async fn create_scoped_assignment(
+        &self,
+        new: NewBotAssignment,
+        message: NewRoomMessage,
+        now: DateTime<Utc>,
+        peer: Option<(&str, &str, &str)>,
+    ) -> Result<Option<BotAssignment>> {
         if new.bot_id != USER_ASSIGNMENTS {
             bail!("The assignment belongs to a Bot");
         }
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        if let Some((source, command, body)) = peer {
+            sqlx::query("INSERT INTO peerCommands(source,command,body,assignment,day) VALUES(?,?,?,?,date('now'))")
+            .bind(source).bind(command).bind(body).bind(&new.id).execute(&mut *tx).await?;
+        }
         if !post_start(&mut tx, &message, now).await? {
             return Ok(None);
         }

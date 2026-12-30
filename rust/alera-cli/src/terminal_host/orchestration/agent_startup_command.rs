@@ -124,7 +124,7 @@ fn shell_family(shell: &str) -> ShellFamily {
         || executable == "pwsh.exe"
     {
         ShellFamily::PowerShell
-    } else if executable == "cmd" || executable == "cmd.exe" {
+    } else if super::managed_launch_shell_rendering::is_cmd_shell(shell) {
         ShellFamily::Cmd
     } else {
         ShellFamily::Posix
