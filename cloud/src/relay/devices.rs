@@ -77,6 +77,17 @@ pub(crate) struct DeviceRecord {
     pub last_ip: Option<String>,
 }
 
+impl DeviceRecord {
+    fn last_connection_time(&self) -> Result<Option<DateTime<chrono::Utc>>, ApiError> {
+        self.last_connected_at
+            .map(|timestamp| {
+                DateTime::from_timestamp(timestamp, 0)
+                    .ok_or_else(|| ApiError::internal(anyhow::anyhow!("invalid timestamp")))
+            })
+            .transpose()
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceSummary {
@@ -88,7 +99,7 @@ struct DeviceSummary {
     approved: bool,
     online: bool,
     created_at: DateTime<chrono::Utc>,
-    last_seen_at: DateTime<chrono::Utc>,
+    last_seen_at: Option<DateTime<chrono::Utc>>,
     last_ip: Option<String>,
 }
 #[derive(Serialize)]
@@ -335,11 +346,7 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
                     online: r.kind == ClientKind::Runtime.as_str() && online.contains(&r.id),
                     created_at: DateTime::from_timestamp(r.created_at, 0)
                         .ok_or_else(|| ApiError::internal(anyhow::anyhow!("invalid timestamp")))?,
-                    last_seen_at: DateTime::from_timestamp(
-                        r.last_connected_at.unwrap_or(r.updated_at),
-                        0,
-                    )
-                    .ok_or_else(|| ApiError::internal(anyhow::anyhow!("invalid timestamp")))?,
+                    last_seen_at: r.last_connection_time()?,
                     last_ip: r.last_ip,
                     public_key: r.public_key.map(|key| URL_SAFE_NO_PAD.encode(key)),
                     approved: r.relay_enabled,
@@ -371,12 +378,10 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
             .filter(|r| r.kind == ClientKind::Runtime.as_str() && r.relay_enabled)
             .filter(|r| r.id != auth.client_id)
             .filter_map(|r| {
+                let last_seen_at = r.last_connection_time().ok()?;
                 Some(PeerHostSummary {
                     online: online.contains(&r.id),
-                    last_seen_at: DateTime::from_timestamp(
-                        r.last_connected_at.unwrap_or(r.updated_at),
-                        0,
-                    )?,
+                    last_seen_at,
                     relay_public_key: URL_SAFE_NO_PAD.encode(r.public_key?),
                     id: r.id,
                     name: r.name,
@@ -471,4 +476,21 @@ mod tests {
         assert_eq!(device_platform("mobile", "inst-1", "Google Pixel 8"), "phone");
         assert_eq!(device_platform("runtime", "rt-1", "Office"), "desktop");
     }
+
+    #[test]
+    fn missing_last_connection_stays_unknown_after_other_device_updates() {
+        let record = DeviceRecord {
+            kind: "runtime".into(),
+            id: "host-1".into(),
+            name: "Host".into(),
+            public_key: None,
+            relay_enabled: true,
+            created_at: 1_700_000_000,
+            updated_at: 1_700_000_900,
+            last_connected_at: None,
+            last_ip: None,
+        };
+        assert!(record.last_connection_time().unwrap().is_none());
+    }
+
 }

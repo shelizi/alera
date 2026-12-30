@@ -354,7 +354,7 @@ pub struct RuntimeRelaySummary {
 pub struct PeerHostSummary {
     pub id: String,
     pub name: String,
-    pub last_seen_at: DateTime<Utc>,
+    pub last_seen_at: Option<DateTime<Utc>>,
     pub relay_public_key: String,
     pub online: bool,
 }
