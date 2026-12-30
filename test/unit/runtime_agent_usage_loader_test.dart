@@ -32,6 +32,26 @@ void main() {
     });
   });
 
+  test('local usage forwards the configured Grok executable path', () async {
+    final runtime = _RecordingRuntimeHostClient();
+    final loader = RuntimeAgentUsageLoader(
+      runtime,
+      _RecordingRuntimeProxyClient(),
+    );
+    await loader.fetch(
+      const AgentUsageRequest(
+        hostId: 'local',
+        target: null,
+        settings: AgentQuotaHostSettings(),
+        sinceDay: '2026-08-04',
+        untilDay: '2026-08-10',
+        grokExecutablePath: r'C:\fixture\grok.cmd',
+      ),
+    );
+
+    expect(runtime.payload['grokExecutablePath'], r'C:\fixture\grok.cmd');
+  });
+
   test('local usage also sends selected Claude profiles', () async {
     final runtime = _RecordingRuntimeHostClient();
     final loader = RuntimeAgentUsageLoader(
@@ -98,10 +118,12 @@ void main() {
           ),
           sinceDay: '2026-08-04',
           untilDay: '2026-08-10',
+          grokExecutablePath: r'C:\fixture\grok.cmd',
         ),
       );
 
       expect(proxy.type, 'agentUsage.fetch');
+      expect(proxy.payload, isNot(contains('grokExecutablePath')));
       expect(proxy.payload['includeGrok'], isTrue);
       expect(proxy.payload['claudeDefaultEnabled'], isFalse);
       expect(proxy.payload['claudeProfiles'], <Object?>[

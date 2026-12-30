@@ -1,6 +1,17 @@
 use super::*;
 
 #[test]
+fn quota_request_accepts_a_configured_grok_executable_path() {
+    let request: AgentQuotaFetchRequest =
+        serde_json::from_value(json!({"grokExecutablePath": "fixture/grok.cmd"})).unwrap();
+
+    assert_eq!(
+        request.grok_executable_path.as_deref(),
+        Some("fixture/grok.cmd")
+    );
+}
+
+#[test]
 fn agy_quota_must_not_substitute_default_login_for_another_account() {
     // The current AGY CLI has one OS-keyring login per Windows user. Alera
     // must never report that login's quota under a requested other account.

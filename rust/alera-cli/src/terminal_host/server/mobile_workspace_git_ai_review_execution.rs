@@ -121,7 +121,8 @@ fn grok_plan(
     std::fs::create_dir(&home).map_err(|_| execution_error())?;
     // Match Classic's diff-only Grok configuration policy: credentials
     // only, never copy hooks, MCP servers or user/project configuration.
-    if let Some(source) = home_for(environment, "GROK_HOME", ".grok") {
+    let source = crate::grok_home::resolve_grok_home_for_environment(None, environment);
+    if let Some(source) = source {
         let source = source.join("auth.json");
         if source.exists() {
             write_new(

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/agent_status/infra/agent_hook_endpoint_file.dart';
 import 'package:alera/src/features/agent_status/infra/agent_descriptor_strategies.dart';
+import 'package:alera/src/features/agent_status/infra/grok_portable_home_resolver.dart';
 import 'package:alera/src/shared/infra/files/posix_file_mode.dart';
 import 'package:path/path.dart' as p;
 
@@ -82,6 +83,7 @@ class ManagedAgentHookInstallService({
   String? homeDirectory,
   ManagedAgentHookPlatform? platform,
   Map<String, String>? environment,
+  String? grokExecutablePath,
 }) {
   this
     : _environment = environment ?? Platform.environment,
@@ -90,11 +92,13 @@ class ManagedAgentHookInstallService({
           platform ??
           (Platform.isWindows
               ? ManagedAgentHookPlatform.windows
-              : ManagedAgentHookPlatform.posix);
+              : ManagedAgentHookPlatform.posix),
+      _grokExecutablePath = grokExecutablePath;
 
   final Map<String, String> _environment;
   final String _homeDirectory;
   final ManagedAgentHookPlatform _platform;
+  final String? _grokExecutablePath;
 
   ManagedAgentHookInstallStatus status(AgentType agentType) {
     return switch (agentType.hookStrategy) {
@@ -103,7 +107,10 @@ class ManagedAgentHookInstallService({
       AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _statusForManagedArtifact(agentType),
-      AgentHookStrategy.configJson => _statusForJsonDescriptor(agentType),
+      AgentHookStrategy.configJson =>
+        agentType == AgentType.grok
+            ? _statusForGrokDescriptors()
+            : _statusForJsonDescriptor(agentType),
       AgentHookStrategy.none => _unsupportedStrategyStatus(agentType),
     };
   }
@@ -116,8 +123,11 @@ class ManagedAgentHookInstallService({
     return _managedArtifactStatus(artifact);
   }
 
-  ManagedAgentHookInstallStatus _statusForJsonDescriptor(AgentType agentType) {
-    final descriptor = _descriptor(agentType);
+  ManagedAgentHookInstallStatus _statusForJsonDescriptor(
+    AgentType agentType, [
+    _AgentHookDescriptor? descriptor,
+  ]) {
+    descriptor ??= _descriptor(agentType);
     final config = _readJsonObject(descriptor.configPath);
     if (config == null) {
       return ManagedAgentHookInstallStatus(
@@ -196,6 +206,40 @@ class ManagedAgentHookInstallService({
     );
   }
 
+  ManagedAgentHookInstallStatus _statusForGrokDescriptors() =>
+      _combineGrokStatuses(
+        _grokDescriptors().map(
+          (descriptor) => _statusForJsonDescriptor(AgentType.grok, descriptor),
+        ),
+      );
+
+  ManagedAgentHookInstallStatus _combineGrokStatuses(
+    Iterable<ManagedAgentHookInstallStatus> results,
+  ) {
+    final statuses = results.toList(growable: false);
+    String? detail;
+    for (final status in statuses) {
+      if (status.detail != null) {
+        detail = status.detail;
+        break;
+      }
+    }
+    final state = statuses.any((status) => status.state == .error)
+        ? ManagedAgentHookInstallState.error
+        : statuses.every((status) => status.state == .installed)
+        ? ManagedAgentHookInstallState.installed
+        : statuses.any((status) => status.managedHooksPresent)
+        ? ManagedAgentHookInstallState.partial
+        : ManagedAgentHookInstallState.notInstalled;
+    return ManagedAgentHookInstallStatus(
+      agentType: AgentType.grok,
+      state: state,
+      configPath: statuses.map((status) => status.configPath).join('; '),
+      managedHooksPresent: statuses.any((status) => status.managedHooksPresent),
+      detail: detail,
+    );
+  }
+
   ManagedAgentHookInstallStatus install(AgentType agentType) {
     return switch (agentType.hookStrategy) {
       AgentHookStrategy.runtimeHome ||
@@ -203,7 +247,14 @@ class ManagedAgentHookInstallService({
       AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _installManagedArtifact(agentType),
-      AgentHookStrategy.configJson => _installJsonDescriptor(agentType),
+      AgentHookStrategy.configJson =>
+        agentType == AgentType.grok
+            ? _combineGrokStatuses(
+                _grokDescriptors().map(
+                  (descriptor) => _installJsonDescriptor(agentType, descriptor),
+                ),
+              )
+            : _installJsonDescriptor(agentType),
       AgentHookStrategy.none => _unsupportedStrategyStatus(agentType),
     };
   }
@@ -221,8 +272,11 @@ class ManagedAgentHookInstallService({
     return _managedArtifactStatus(artifact);
   }
 
-  ManagedAgentHookInstallStatus _installJsonDescriptor(AgentType agentType) {
-    final descriptor = _descriptor(agentType);
+  ManagedAgentHookInstallStatus _installJsonDescriptor(
+    AgentType agentType, [
+    _AgentHookDescriptor? descriptor,
+  ]) {
+    descriptor ??= _descriptor(agentType);
     final config = _readJsonObject(descriptor.configPath);
     if (config == null) {
       return ManagedAgentHookInstallStatus(
@@ -286,7 +340,7 @@ class ManagedAgentHookInstallService({
       _writeManagedScript(wrapper.key, wrapper.value);
     }
     _writeJsonObject(descriptor.configPath, config);
-    return status(agentType);
+    return _statusForJsonDescriptor(agentType, descriptor);
   }
 
   ManagedAgentHookInstallStatus remove(AgentType agentType) {
@@ -296,7 +350,14 @@ class ManagedAgentHookInstallService({
       AgentHookStrategy.hostConfig ||
       AgentHookStrategy.herdrSocket => _runtimeOnlyStatus(agentType),
       AgentHookStrategy.pluginScript => _removeManagedArtifactFor(agentType),
-      AgentHookStrategy.configJson => _removeJsonDescriptor(agentType),
+      AgentHookStrategy.configJson =>
+        agentType == AgentType.grok
+            ? _combineGrokStatuses(
+                _grokDescriptors().map(
+                  (descriptor) => _removeJsonDescriptor(agentType, descriptor),
+                ),
+              )
+            : _removeJsonDescriptor(agentType),
       AgentHookStrategy.none => _unsupportedStrategyStatus(agentType),
     };
   }
@@ -309,8 +370,11 @@ class ManagedAgentHookInstallService({
     return _removeManagedArtifact(artifact);
   }
 
-  ManagedAgentHookInstallStatus _removeJsonDescriptor(AgentType agentType) {
-    final descriptor = _descriptor(agentType);
+  ManagedAgentHookInstallStatus _removeJsonDescriptor(
+    AgentType agentType, [
+    _AgentHookDescriptor? descriptor,
+  ]) {
+    descriptor ??= _descriptor(agentType);
     final config = _readJsonObject(descriptor.configPath);
     if (config == null) {
       return ManagedAgentHookInstallStatus(
@@ -353,7 +417,7 @@ class ManagedAgentHookInstallService({
       _setHookContainer(config, descriptor, hooks);
       _writeJsonObject(descriptor.configPath, config);
     }
-    return status(agentType);
+    return _statusForJsonDescriptor(agentType, descriptor);
   }
 
   Future<List<ManagedAgentHookInstallStatus>> installAll() async {

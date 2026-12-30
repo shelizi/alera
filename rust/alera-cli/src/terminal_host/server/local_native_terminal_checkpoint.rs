@@ -21,6 +21,8 @@ mod grok_source;
 mod native_conversation_path;
 use grok_route::grok_terminal_route;
 pub(super) use grok_route::grok_terminal_route_for_tab;
+pub(super) use grok_route::portable_grok_home_for_launcher;
+pub(super) use grok_route::portable_grok_installation_root_for_launcher;
 use grok_source::verify_grok;
 pub(super) use grok_source::{grok_hook_id, grok_terminal_hook_checkpoint};
 use native_conversation_path::{canonical_path, plain_path};
@@ -93,15 +95,8 @@ fn home(values: &BTreeMap<String, String>) -> Option<PathBuf> {
 }
 
 fn grok_home(values: &BTreeMap<String, String>) -> Option<PathBuf> {
-    let path = match env(values, "GROK_HOME") {
-        None => home(values)?.join(".grok"),
-        Some("~") => home(values)?,
-        Some(v) => v
-            .strip_prefix("~/")
-            .or_else(|| v.strip_prefix("~\\"))
-            .and_then(|tail| home(values).map(|home| home.join(tail)))
-            .unwrap_or_else(|| PathBuf::from(v)),
-    };
+    let home = home(values)?;
+    let path = crate::grok_home::configured_or_default_home(values, &home);
     if !local_path(&path) {
         return None;
     }

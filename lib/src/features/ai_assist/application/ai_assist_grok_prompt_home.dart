@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:alera/src/features/agent_status/infra/grok_portable_home_resolver.dart';
 import 'package:path/path.dart' as p;
 
 /// Grok-only prompt-file environment policy. Reading Diff copies credentials
@@ -13,10 +14,14 @@ Future<Map<String, String>> prepareGrokPromptFileEnvironment({
   await isolatedHome.create();
   final configuredHome = environment['GROK_HOME']?.trim();
   final userHome = (environment['HOME'] ?? environment['USERPROFILE'])?.trim();
-  final sourceHome = configuredHome != null && configuredHome.isNotEmpty
+  final sourceHome = userHome != null && userHome.isNotEmpty
+      ? resolveGrokHome(
+          homeDirectory: userHome,
+          environment: environment,
+          windows: Platform.isWindows,
+        )
+      : configuredHome != null && configuredHome.isNotEmpty
       ? configuredHome
-      : userHome != null && userHome.isNotEmpty
-      ? p.join(userHome, '.grok')
       : null;
   if (sourceHome != null) {
     final fileNames = authenticationOnly

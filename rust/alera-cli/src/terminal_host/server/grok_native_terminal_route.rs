@@ -30,6 +30,49 @@ pub(in crate::terminal_host::server) fn grok_terminal_route_for_tab(
     grok_terminal_route(launcher, environment)
 }
 
+pub(super) fn portable_grok_home_for_launcher(
+    launcher: &Path,
+    environment: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        return grok_terminal_route(launcher.to_path_buf(), environment)
+            .filter(|route| route.portable)
+            .map(|route| route.home);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (launcher, environment);
+        None
+    }
+}
+
+pub(super) fn portable_grok_installation_root_for_launcher(
+    launcher: &Path,
+    environment: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let route = grok_terminal_route(launcher.to_path_buf(), environment)?;
+        if !route.portable {
+            return None;
+        }
+        let launcher = dunce::canonicalize(&route.launcher).ok()?;
+        let directory = launcher.parent()?;
+        let package = if directory.file_name()?.to_str()?.eq_ignore_ascii_case("bin") {
+            directory.parent()?
+        } else {
+            directory
+        };
+        dunce::canonicalize(package).ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (launcher, environment);
+        None
+    }
+}
+
 #[cfg(windows)]
 fn script_text(path: &Path) -> Option<String> {
     let raw = super::bounded_file(path, 8193)?;
@@ -94,6 +137,13 @@ pub(super) fn grok_terminal_route(
         (local_path(path) && path.is_file()).then_some(())
     };
     if native(&launcher).is_some() {
+        if let Some(home) = scoop_portable_home_from_executable(&launcher) {
+            return Some(GrokTerminalRoute {
+                launcher,
+                home,
+                portable: true,
+            });
+        }
         return Some(GrokTerminalRoute {
             launcher,
             home: grok_home(environment)?,
@@ -194,6 +244,29 @@ pub(super) fn grok_terminal_route(
         home,
         portable: true,
     })
+}
+
+#[cfg(windows)]
+fn scoop_portable_home_from_executable(executable: &Path) -> Option<PathBuf> {
+    let executable_directory = executable.parent()?;
+    let package = if executable_directory
+        .file_name()?
+        .to_str()?
+        .eq_ignore_ascii_case("bin")
+    {
+        executable_directory.parent()?
+    } else {
+        executable_directory
+    };
+    if !package
+        .parent()?
+        .file_name()?
+        .to_str()?
+        .eq_ignore_ascii_case("grok_portable")
+    {
+        return None;
+    }
+    local_prospective_dir(&package.join("data/home/.grok"), 3)
 }
 
 #[cfg(not(windows))]

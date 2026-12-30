@@ -94,7 +94,9 @@ fn prepare_grok_prompt_env(
     std::fs::write(&prompt_path, prompt).context("Could not prepare Grok prompt file")?;
     let grok_home = dir.join("grok-home");
     std::fs::create_dir_all(&grok_home).context("Could not prepare Grok home directory")?;
-    if let Some(source) = home_dir_for(environment, "GROK_HOME", ".grok") {
+    let source = crate::grok_home::resolve_grok_home_for_environment(None, environment)
+        .ok_or_else(|| anyhow!("Could not resolve the user home directory"))?;
+    {
         let files: &[&str] = if auth_only {
             &["auth.json"]
         } else {

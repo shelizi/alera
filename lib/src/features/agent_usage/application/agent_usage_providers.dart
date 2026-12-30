@@ -56,6 +56,11 @@ class AgentUsage extends _$AgentUsage {
         (settings) => settings.agents.quotas.forHost(hostId),
       ),
     );
+    final grokExecutablePath = ref.watch(
+      settingsControllerProvider.select(
+        (settings) => settings.agents.executablePathFor('grok'),
+      ),
+    );
     final targets = ref.watch(sshTargetsProvider).value ?? const <SshTarget>[];
     final target = hostId == 'local'
         ? null
@@ -68,6 +73,7 @@ class AgentUsage extends _$AgentUsage {
       settings: settings,
       sinceDay: _usageDay(until.subtract(Duration(days: days - 1))),
       untilDay: _usageDay(until),
+      grokExecutablePath: hostId == 'local' ? grokExecutablePath : null,
     );
     final generation = Object();
     _request = request;
