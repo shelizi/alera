@@ -418,6 +418,7 @@ fn connection_event_frame(event: ConnectionEvent) -> Value {
             "state": "connected",
             // An app next to an older bridge must keep asking.
             "announcesChanges": true,
+            "announcesBotAndRoomChanges": true,
         }),
         ConnectionEvent::Busy { reason, elapsed_ms } => json!({
             "event": "connectionState",
@@ -435,6 +436,8 @@ fn connection_event_frame(event: ConnectionEvent) -> Value {
             "event": "managementSessionChanged",
             "payload": {"managementSessionId": id},
         }),
+        ConnectionEvent::ManagementBotsChanged => json!({"event": "managementBotsChanged"}),
+        ConnectionEvent::RoomsChanged => json!({"event": "roomsChanged"}),
     }
 }
 
@@ -539,10 +542,19 @@ mod tests {
     fn changes_of_the_host_are_passed_on_without_their_content() {
         let frame = connection_event_frame(ConnectionEvent::Connected);
         assert_eq!(frame["announcesChanges"], true);
+        assert_eq!(frame["announcesBotAndRoomChanges"], true);
         let changed = ConnectionEvent::ManagementSessionChanged("a".into());
         assert_eq!(
             connection_event_frame(changed),
             json!({"event":"managementSessionChanged","payload":{"managementSessionId":"a"}})
+        );
+        assert_eq!(
+            connection_event_frame(ConnectionEvent::ManagementBotsChanged),
+            json!({"event":"managementBotsChanged"})
+        );
+        assert_eq!(
+            connection_event_frame(ConnectionEvent::RoomsChanged),
+            json!({"event":"roomsChanged"})
         );
     }
 

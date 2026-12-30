@@ -157,6 +157,7 @@ pub(super) struct NativeRooms {
     polling: bool,
     pub(super) looked: Option<Instant>,
     notice_seen: u64,
+    notice_looked: Option<Instant>,
     unsupported: Option<Instant>,
 }
 
@@ -246,6 +247,7 @@ impl Default for NativeRooms {
             polling: false,
             looked: None,
             notice_seen: 0,
+            notice_looked: None,
             unsupported: None,
         }
     }
@@ -602,15 +604,17 @@ impl NativeManagementPanel {
             && self.mode == Mode::Chat
             && self.room_window_visible();
         let notice = self.relay.changes().rooms();
-        if notice != self.rooms.notice_seen {
-            self.rooms.looked = None;
-        }
+        let notice_changed = notice != self.rooms.notice_seen;
+        let notice_due = crate::management_session_changes::notice_refresh_due(
+            notice_changed,
+            self.rooms.notice_looked.map(|at| at.elapsed()),
+        );
         let announced = self
             .rooms
             .state
             .as_ref()
             .is_some_and(|state| state.changes_announced)
-            && self.relay.changes().hearing();
+            && self.relay.changes().bot_room_hearing();
         let interval = if announced {
             crate::management_session_changes::BACKUP_INTERVAL
         } else if shown {
@@ -619,16 +623,24 @@ impl NativeManagementPanel {
             LIST_INTERVAL
         };
         let recent = |at: Option<Instant>, time| at.is_some_and(|at| at.elapsed() < time);
+        let regular_due = !recent(self.rooms.looked, interval);
+        let due = if notice_changed {
+            notice_due
+        } else {
+            regular_due
+        };
         if self.center && !shown
             || !counts && (!self.open || self.mode == Mode::Bots || !(listed || shown))
             || self.rooms.polling
-            || recent(self.rooms.looked, interval)
+            || !due
             || recent(self.rooms.unsupported, UNSUPPORTED_RETRY)
         {
             return;
         }
         self.rooms.polling = true;
-        self.rooms.looked = Some(Instant::now());
+        let looked = Instant::now();
+        self.rooms.looked = Some(looked);
+        self.rooms.notice_looked = Some(looked);
         let relay = self.relay.clone();
         let epoch = self.rooms.epoch;
         let open = shown.then(|| self.rooms.open.clone()).flatten();
@@ -675,11 +687,10 @@ impl NativeManagementPanel {
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.polling = false;
-                if panel.rooms.epoch == epoch {
+                if look.is_ok() {
                     panel.rooms.notice_seen = notice;
-                    if panel.relay.changes().rooms() != notice {
-                        panel.rooms.looked = None;
-                    }
+                }
+                if panel.rooms.epoch == epoch {
                     let page = look.as_ref().ok().and_then(|look| look.page.as_ref());
                     if let Some(Ok((_, version))) = page {
                         panel.rooms.source.version.clone_from(version);

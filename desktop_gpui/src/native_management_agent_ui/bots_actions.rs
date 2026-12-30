@@ -320,21 +320,28 @@ impl NativeManagementPanel {
             return;
         };
         let notice = relay.changes().bots();
-        if notice != self.bots.notice_seen {
-            self.bots.last_presence = None;
-        }
-        let interval = if self.bots.changes_announced && relay.changes().hearing() {
+        let notice_changed = notice != self.bots.notice_seen;
+        let notice_due = crate::management_session_changes::notice_refresh_due(
+            notice_changed,
+            self.bots.last_presence.map(|at| at.elapsed()),
+        );
+        let interval = if self.bots.changes_announced && relay.changes().bot_room_hearing() {
             crate::management_session_changes::BACKUP_INTERVAL
         } else if active {
             PRESENCE_INTERVAL
         } else {
             QUIET_INTERVAL
         };
-        if self
+        let regular_due = self
             .bots
             .last_presence
-            .is_some_and(|at| at.elapsed() < interval)
-        {
+            .is_none_or(|at| at.elapsed() >= interval);
+        let due = if notice_changed {
+            notice_due
+        } else {
+            regular_due
+        };
+        if !due {
             return;
         }
         self.bots.presence_polling = true;
@@ -363,8 +370,7 @@ impl NativeManagementPanel {
                 .await;
             let _ = owner.update(cx, |view, cx| {
                 view.bots.presence_polling = false;
-                view.bots.notice_seen = notice;
-                view.bots.last_presence = (relay.changes().bots() == notice).then(Instant::now);
+                view.bots.last_presence = Some(Instant::now());
                 // An edit that started meanwhile knows better than this answer.
                 if view.bots.jobs != jobs || !view.same_bots_host(&relay) {
                     return;
@@ -373,6 +379,7 @@ impl NativeManagementPanel {
                     view.bots.changes_announced = false;
                     return;
                 };
+                view.bots.notice_seen = notice;
                 let mut changed = !view.bots.ready
                     || view.bots.profiles != document.bots
                     || view.bots.schedules != document.schedules;
