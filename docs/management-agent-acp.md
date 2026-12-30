@@ -45,6 +45,14 @@ A conversation goes on when the Host process is replaced or crashes. Its program
 - Every deliberate end still ends the program: closing the conversation, a normal Host stop or restart, and the idle limit above. The registry `bot-workers` in the runtime directory holds process ids, port and a token for the Worker, private to the user. The snapshot, which contains the management MCP token, is only in memory.
 - `ALERA_BOT_WORKER_PROCESS=0` starts programs as children of the Host again. Probes, Vibe account reading and the unscoped conversation always do.
 
+### Lead Agent Order
+
+Lead Settings has two independent lists. The optional Lead Agent Order applies only to the Bot that leads the group chat. The room advertises `leadOrder` and returns its ordered `{agent, model?, effort?}` rows. Send `setBotDispatchOrder` with `leadOrder` to replace that list, or an empty list to disable it. Omitting `order` leaves worker dispatch unchanged. A manual selection takes precedence over a cached reading for one minute and cancels automatic return.
+
+The Host checks quota without requiring an open desktop. Only a confirmed exhaustion verdict or a quota rejection from the provider can trigger failover. Throttling, a disconnect, an unknown outcome or an ordinary busy turn do not authorize replay. On an explicit rejection the Host advances its history cursor and returns only unanswered messages to the queue in the same transaction. The next Agent receives the usual handoff and is told to verify prior effects before resuming. Message delivery cannot make an external tool's side effects transactional.
+
+The lead skips unavailable candidates, records switches in the room and holds new messages when none is available. It checks again at the earliest known reset and periodically while waiting. Once the first choice reports available quota, recovery waits for an idle conversation with no queued work or pending approvals.
+
 ### Workers of Bots
 
 `alera.propose_worker` in a chat of a Bot stores an assignment before the Agent starts. Its ID is the action ID, so one approval never starts two workers. The states are `preparing`, `running`, `needsInput`, `reported`, `accepted`, `failed`, `lost`, `stopped` and `uncertain`. Only status Hooks of the exact Terminal and conversation change a running assignment. A new worker counts as waiting until its Agent says that it works, because a question before the first turn reaches no Hook. After one minute it becomes `needsInput`.

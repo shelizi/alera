@@ -68,6 +68,18 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       ),
   ];
 
+  late final List<ManagementDispatchOrderEntry>? _knownLeadOrder =
+      widget.rooms.leadOrder;
+  late final List<ManagementDispatchOrderRowDraft> _leadRows = [
+    for (final entry
+        in _knownLeadOrder ?? const <ManagementDispatchOrderEntry>[])
+      ManagementDispatchOrderRowDraft(
+        agent: entry.agent,
+        model: entry.model,
+        effort: entry.effort,
+      ),
+  ];
+
   bool _saving = false;
   bool _failed = false;
   bool _invalidOrder = false;
@@ -75,37 +87,42 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   @override
   void dispose() {
     _instructions.dispose();
-    for (final row in _orderRows) {
+    for (final row in [..._orderRows, ..._leadRows]) {
       row.dispose();
     }
     super.dispose();
   }
 
-  void _addOrderRow() {
-    final used = {for (final row in _orderRows) row.agent};
-    final agent = managementDispatchOrderAgents
+  void _addOrderRow(List<ManagementDispatchOrderRowDraft> rows, bool lead) {
+    final agents = lead ? managementLeadAgents : managementDispatchOrderAgents;
+    final used = {for (final row in rows) row.agent};
+    final agent = agents
         .firstWhere(
           (item) => !used.contains(item.id),
-          orElse: () => managementDispatchOrderAgents.first,
+          orElse: () => agents.first,
         )
         .id;
     setState(() {
-      _orderRows.add(ManagementDispatchOrderRowDraft(agent: agent));
+      rows.add(ManagementDispatchOrderRowDraft(agent: agent));
       _invalidOrder = false;
     });
   }
 
-  void _moveOrderRow(int from, int to) {
+  void _moveOrderRow(
+    List<ManagementDispatchOrderRowDraft> rows,
+    int from,
+    int to,
+  ) {
     setState(() {
-      final item = _orderRows.removeAt(from);
-      _orderRows.insert(to, item);
+      final item = rows.removeAt(from);
+      rows.insert(to, item);
       _invalidOrder = false;
     });
   }
 
-  void _removeOrderRow(int index) {
+  void _removeOrderRow(List<ManagementDispatchOrderRowDraft> rows, int index) {
     setState(() {
-      _orderRows.removeAt(index).dispose();
+      rows.removeAt(index).dispose();
       _invalidOrder = false;
     });
   }
@@ -128,6 +145,18 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       }
       if (!sameDispatchOrder(next, known)) orderUpdate = next;
     }
+    List<ManagementDispatchOrderEntry>? leadUpdate;
+    if (_knownLeadOrder case final known?) {
+      final next = [for (final row in _leadRows) row.toEntry()];
+      if (!validLocalDispatchOrder(next)) {
+        setState(() {
+          _invalidOrder = true;
+          _failed = false;
+        });
+        return;
+      }
+      if (!sameDispatchOrder(next, known)) leadUpdate = next;
+    }
     setState(() {
       _saving = true;
       _failed = false;
@@ -138,6 +167,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       asksFirst: _asksFirst,
       workerLimit: _limit == _knownLimit ? null : _limit,
       dispatchOrder: orderUpdate,
+      leadOrder: leadUpdate,
     );
     if (!mounted) return;
     if (saved) return _close();
@@ -235,14 +265,31 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                       : (value) => setState(() => _limit = value),
                 ),
               ),
+            if (_knownLeadOrder != null)
+              ManagementDispatchOrderEditor(
+                lead: true,
+                rows: _leadRows,
+                enabled: !_saving,
+                onAdd: () => _addOrderRow(_leadRows, true),
+                onMoveUp: (index) => _moveOrderRow(_leadRows, index, index - 1),
+                onMoveDown: (index) =>
+                    _moveOrderRow(_leadRows, index, index + 1),
+                onRemove: (index) => _removeOrderRow(_leadRows, index),
+                onAgentChanged: (index, agent) => setState(() {
+                  _leadRows[index].agent = agent;
+                  _invalidOrder = false;
+                }),
+              ),
             if (_knownOrder != null)
               ManagementDispatchOrderEditor(
                 rows: _orderRows,
                 enabled: !_saving,
-                onAdd: _addOrderRow,
-                onMoveUp: (index) => _moveOrderRow(index, index - 1),
-                onMoveDown: (index) => _moveOrderRow(index, index + 1),
-                onRemove: _removeOrderRow,
+                onAdd: () => _addOrderRow(_orderRows, false),
+                onMoveUp: (index) =>
+                    _moveOrderRow(_orderRows, index, index - 1),
+                onMoveDown: (index) =>
+                    _moveOrderRow(_orderRows, index, index + 1),
+                onRemove: (index) => _removeOrderRow(_orderRows, index),
                 onAgentChanged: (index, agent) => setState(() {
                   _orderRows[index].agent = agent;
                   _invalidOrder = false;

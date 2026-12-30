@@ -104,6 +104,9 @@ impl ServerActor {
                 self.name_bot_chats(answer).await?;
             }
             if request_type == "managementAgent.switchAgent" && answer.is_ok() {
+                if let Some(id) = payload["managementSessionId"].as_str() {
+                    self.manual_lead_choice(id).await.map_err(super::room_requests::stored)?;
+                }
                 self.follow_lead_change();
             }
             return answer;

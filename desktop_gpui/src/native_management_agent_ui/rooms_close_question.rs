@@ -28,6 +28,12 @@ pub(super) fn is_no_answer(text: &str) -> bool {
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
 pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
+    let reason=text.lines().next().unwrap_or_default();
+    if matches!(reason, "The lead switched because its quota ran out."
+        | "The lead returned to its first choice after quota recovery."
+        | "No lead Agent is available. Messages are queued until quota recovers.") {
+        return management_tr(locale,reason)+&text[reason.len()..];
+    }
     match is_no_answer(text) {
         true => management_tr(locale, NO_ANSWER),
         false => close_question(locale, text),

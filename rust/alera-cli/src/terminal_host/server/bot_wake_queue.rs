@@ -151,6 +151,9 @@ impl ServerActor {
             let Some(bot) = all.bot(&wakes[0].bot_id).cloned() else {
                 continue;
             };
+            if self.rooms.rotation.held.as_ref() == Some(&bot.id) {
+                continue;
+            }
             let state = self.runtime_store.bot_dispatch_state(&bot.id).await?;
             if state.paused_reason.is_some() {
                 // Resuming the Bot looks again.

@@ -335,6 +335,7 @@ class ManagementRoomsController extends ChangeNotifier {
     required bool asksFirst,
     int? workerLimit,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
+    List<ManagementDispatchOrderEntry>? leadOrder,
   }) async {
     final lead = this.lead;
     final provider = lead?.provider;
@@ -343,7 +344,8 @@ class ManagementRoomsController extends ChangeNotifier {
     final same =
         lead.instructions == instructions && lead.asksFirst == asksFirst;
     try {
-      if ((workerLimit == null && dispatchOrder == null) || !same) {
+      if ((workerLimit == null && dispatchOrder == null && leadOrder == null) ||
+          !same) {
         await client.saveRoomLead(
           name: lead.name,
           instructions: instructions,
@@ -354,6 +356,7 @@ class ManagementRoomsController extends ChangeNotifier {
       if (workerLimit != null) {
         await client.setBotWorkerLimit(workerLimit == 0 ? null : workerLimit);
       }
+      if (leadOrder != null) await client.setLeadOrder(leadOrder);
       if (dispatchOrder != null) {
         await client.setBotDispatchOrder(dispatchOrder);
       }
@@ -811,6 +814,9 @@ class ManagementRoomsController extends ChangeNotifier {
       offers('workerLimit') ? (_state?.workerLimit ?? 0) : null;
 
   /// Null for an older Host.
+  List<ManagementDispatchOrderEntry>? get leadOrder =>
+      offers('leadOrder') ? (_state?.leadOrder ?? const []) : null;
+
   List<ManagementDispatchOrderEntry>? get dispatchOrder =>
       offers('dispatchOrder') ? (_state?.dispatchOrder ?? const []) : null;
 

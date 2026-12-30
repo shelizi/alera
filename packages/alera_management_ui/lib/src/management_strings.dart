@@ -2717,6 +2717,29 @@ const managementStrings = <String, List<String>>{
         '组长最多可以让几个 Agent 同时工作，只计算它自己新开的。其他每个 Bot 也各自适用这个上限。内存不足时，它会先问你再开新的。',
         'リーダーが同時に作業させられる Agent の数です。自分で起動したものだけを数えます。ほかの各 Bot にも同じ上限が適用されます。メモリが少ないときは、新しく起動する前に確認します。',
       ],
+  'Lead Agent Order': ['組長 Agent 順序', '组长 Agent 顺序', 'リーダーのエージェント順序'],
+  'When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching.':
+      [
+        '額度用完時，依序切換至下一個可用的組長 Agent。留空即可關閉自動切換。',
+        '额度用完时，依次切换至下一个可用的组长 Agent。留空即可关闭自动切换。',
+        '利用枠を使い切ると、次に利用可能なリーダーのエージェントに切り替えます。空欄にすると自動切り替えを無効にします。',
+      ],
+  'Automatic switching is off.': ['自動切換已關閉。', '自动切换已关闭。', '自動切り替えはオフです。'],
+  'The lead switched because its quota ran out.': [
+    '組長額度已用完，已切換 Agent。',
+    '组长额度已用完，已切换 Agent。',
+    '利用枠を使い切ったためリーダーのエージェントを切り替えました。',
+  ],
+  'The lead returned to its first choice after quota recovery.': [
+    '額度已恢復，組長已切回第一順位。',
+    '额度已恢复，组长已切回第一顺位。',
+    '利用枠が回復したためリーダーを第一候補に戻しました。',
+  ],
+  'No lead Agent is available. Messages are queued until quota recovers.': [
+    '目前沒有可用的組長 Agent。訊息已排隊，等待額度恢復。',
+    '目前没有可用的组长 Agent。消息已排队，等待额度恢复。',
+    '利用可能なリーダーのエージェントがありません。利用枠が回復するまでメッセージを保留します。',
+  ],
   'Dispatch Order': ['派工順序', '派工顺序', 'ディスパッチ順'],
   'When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.': [
     '未指定 Agent 時，Alera 會照這個順序挑第一個可用的 Agent，跳過未安裝、卡在確認畫面或已知額度用完的項目。留空時維持原本做法。',

@@ -299,7 +299,12 @@ impl Codex {
                 "agent_message_chunk",
                 &super::bounded(message),
             );
-            return out.refuse(&turn.request, REFUSED, "Codex could not finish this turn");
+            let reason = if crate::management_acp_transport::quota_exhausted(error) {
+                "quota_exhausted"
+            } else {
+                "Codex could not finish this turn"
+            };
+            return out.refuse(&turn.request, REFUSED, reason);
         }
         let reason = if turn.cancelled || status == "interrupted" {
             "cancelled"

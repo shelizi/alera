@@ -90,7 +90,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomUndo" => (&["enabled"], false, false),
         "setBotWakesADay" | "setBotWorkerLimit" => (&["limit"], false, false),
-        "setBotDispatchOrder" => (&["order"], false, false),
+        "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),

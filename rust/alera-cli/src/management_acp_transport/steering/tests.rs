@@ -331,7 +331,7 @@ async fn a_failed_prompt_is_sent_again_only_when_it_never_ran() {
         } else {
             assert!(matches!(
                 next(&mut client).await,
-                AcpEvent::PromptRejected { code: -32603 }
+                AcpEvent::PromptRejected { code: -32603, .. }
             ));
             agent.silent().await;
             assert_eq!(client.open_prompts(), (false, 0));

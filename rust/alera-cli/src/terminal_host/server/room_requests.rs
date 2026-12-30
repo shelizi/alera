@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "leadOrder", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -216,6 +216,7 @@ impl ServerActor {
                 // Null is no limit.
                 room["workerLimit"] = json!(store.bot_worker_limit().await.map_err(stored)?);
                 room["dispatchOrder"] = json!(store.bot_dispatch_order().await.map_err(stored)?);
+                room["leadOrder"] = json!(self.lead_rotation().await.map_err(stored)?.order);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
                 self.look_for_lead_settings();

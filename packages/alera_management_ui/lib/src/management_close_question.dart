@@ -16,10 +16,19 @@ const _noAnswer = 'This turn ended without an answer.';
 
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
-String managementHostWords(BuildContext context, String text) =>
-    text.trim() == _noAnswer
-    ? managementText(context, _noAnswer)
-    : managementCloseQuestion(context, text);
+String managementHostWords(BuildContext context, String text) {
+  final reason = text.split('\n').first;
+  if (const {
+    'The lead switched because its quota ran out.',
+    'The lead returned to its first choice after quota recovery.',
+    'No lead Agent is available. Messages are queued until quota recovers.',
+  }.contains(reason)) {
+    return managementText(context, reason) + text.substring(reason.length);
+  }
+  return text.trim() == _noAnswer
+      ? managementText(context, _noAnswer)
+      : managementCloseQuestion(context, text);
+}
 
 bool managementAsksToClose(String text) => _closing.hasMatch(text);
 

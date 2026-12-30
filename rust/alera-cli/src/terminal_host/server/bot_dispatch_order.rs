@@ -36,7 +36,8 @@ fn quota_exhausted_reason_from_view(view: Option<&Value>, canonical_agent: &str)
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OrderRequest {
-    order: Vec<AgentOrderEntry>,
+    order: Option<Vec<AgentOrderEntry>>,
+    lead_order: Option<Vec<AgentOrderEntry>>,
 }
 
 fn entry_label(entry: &AgentOrderEntry) -> String {
@@ -60,13 +61,26 @@ fn skipped_json(entry: &AgentOrderEntry, reason: &str) -> Value {
 }
 
 impl ServerActor {
-    pub(super) async fn set_bot_dispatch_order(&self, payload: &Value) -> HostResult<Value> {
+    pub(super) async fn set_bot_dispatch_order(&mut self, payload: &Value) -> HostResult<Value> {
         let request: OrderRequest = parse(payload)?;
-        let saved = self
+        if request.order.is_none() && request.lead_order.is_none() {
+            return Err(HostError::format("Missing Agent order."));
+        }
+        if let Some(order) = &request.lead_order {
+            super::lead_rotation::validate(order).map_err(HostError::format)?;
+        }
+        let saved = if let Some(order) = request.order {
+            self
             .runtime_store
-            .set_bot_dispatch_order(request.order)
+            .set_bot_dispatch_order(order)
             .await
-            .map_err(|error| HostError::format(error.to_string()))?;
+            .map_err(|error| HostError::format(error.to_string()))?
+        } else {
+            self.runtime_store.bot_dispatch_order().await.map_err(super::room_requests::stored)?
+        };
+        if let Some(order) = request.lead_order {
+            self.set_lead_order(order).await.map_err(super::room_requests::stored)?;
+        }
         self.notice_room(None);
         Ok(json!({"saved": true, "order": saved}))
     }
