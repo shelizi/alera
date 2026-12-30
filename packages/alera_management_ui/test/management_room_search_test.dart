@@ -683,6 +683,32 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a fuzzy switch that was not saved is told', (tester) async {
+    final rooms = _Searched(features: ['search', 'pins', 'fuzzySearch'])
+      ..say('Plan the release');
+    final saves = rooms.host.answers['setRoomSearchFuzzy']!;
+    rooms.host.answers['setRoomSearchFuzzy'] = (_) => throw StateError('gone');
+    await _open(tester, rooms);
+    await tester.tap(_button);
+    await settle(tester);
+    final chip = find.byKey(const Key('management-room-search-fuzzy'));
+    final failed = find.byKey(
+      const Key('management-room-search-fuzzy-failed'),
+    );
+    expect(failed, findsNothing);
+    await tester.tap(chip);
+    await settle(tester);
+    expect(failed, findsOneWidget);
+    expect(tester.widget<FilterChip>(chip).selected, isFalse);
+
+    rooms.host.answers['setRoomSearchFuzzy'] = saves;
+    await tester.tap(chip);
+    await settle(tester);
+    expect(failed, findsNothing);
+    expect(tester.widget<FilterChip>(chip).selected, isTrue);
+    await close(tester);
+  });
+
   testWidgets('an older searchable Host hides fuzzy search', (tester) async {
     await _open(tester, _Searched(features: ['search'])..say('Plan'));
     await tester.tap(_button);

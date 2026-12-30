@@ -66,6 +66,7 @@ const mobileManagementControls = {
   'recallRoomMessage',
   'setRoomLiveReplies',
   'setRoomUndo',
+  'setRoomSearchFuzzy',
   'setBotWakesADay',
   'setRoomReminder',
   'setBotWorkerLimit',
