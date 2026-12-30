@@ -181,7 +181,7 @@ fn writes_chunks_verifies_sha256_and_checks_image_magic_bytes() {
         Err("hash_mismatch")
     );
     let (_, msg_dir) = peer_message_dir(dir.path(), &assignment, &message, false).unwrap();
-    assert!(!msg_dir.join(format!("{mismatch_id}.part")).exists());
+    assert!(!msg_dir.join(part_name(&mismatch_id)).exists());
 
     // Cleanup removes only the targeted assignment directory.
     delete_peer_assignment_dir(dir.path(), &assignment);
@@ -224,4 +224,40 @@ fn rejects_empty_oversized_and_bad_id_inputs() {
         read_outgoing_peer_chunk("ok.txt", &ok_path, Some(dir.path()), 6, 0),
         Err("file_changed")
     );
+}
+
+#[test]
+fn a_chosen_name_never_reaches_an_unfinished_file() {
+    let dir = temp_dir("peer-files-part-");
+    let assignment = uuid::Uuid::new_v4().to_string();
+    let message = uuid::Uuid::new_v4().to_string();
+    let (first, second) = (
+        uuid::Uuid::new_v4().to_string(),
+        uuid::Uuid::new_v4().to_string(),
+    );
+    let mut used = HashSet::new();
+    let name = sanitize_peer_filename(&part_name(&second), &mut used);
+    assert_ne!(name, part_name(&second));
+    let send = |file_id: &str, safe_name: &str, bytes: &[u8]| {
+        write_peer_chunk_and_maybe_finalize(IncomingChunk {
+            runtime_dir: dir.path(),
+            assignment_id: &assignment,
+            message_id: &message,
+            file_id,
+            safe_name,
+            expected_size: bytes.len() as u64,
+            expected_sha256: &sha256_hex(bytes),
+            db_received: 0,
+            offset: 0,
+            bytes,
+        })
+        .unwrap()
+    };
+    // The plain form is what the unfinished file was called before.
+    for name in [name, format!("{second}.part")] {
+        let kept = send(&first, &name, b"checked").abs_path.unwrap();
+        send(&second, &format!("other-{name}"), b"something else");
+        assert_eq!(std::fs::read(&kept).unwrap(), b"checked");
+        delete_peer_assignment_dir(dir.path(), &assignment);
+    }
 }

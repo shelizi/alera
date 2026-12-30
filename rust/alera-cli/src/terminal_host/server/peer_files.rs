@@ -418,7 +418,13 @@ pub(super) struct IncomingChunk<'a> {
     pub(super) bytes: &'a [u8],
 }
 
-/// Appends one chunk inside `peer-files/<assignmentId>/<messageId>/<fileId>.part`
+/// Begins with a dot, which `sanitize_peer_filename` never leaves at the front,
+/// so no name another computer chooses can be that of an unfinished file.
+fn part_name(file_id: &str) -> String {
+    format!(".{file_id}.part")
+}
+
+/// Appends one chunk inside `peer-files/<assignmentId>/<messageId>/.<fileId>.part`
 /// without following symlinks or reparse points. When the final byte arrives,
 /// verifies SHA-256 and image magic bytes before moving the file to `safe_name`.
 pub(super) fn write_peer_chunk_and_maybe_finalize(
@@ -449,7 +455,7 @@ pub(super) fn write_peer_chunk_and_maybe_finalize(
     }
     let (root, message_dir) =
         peer_message_dir(chunk.runtime_dir, chunk.assignment_id, chunk.message_id, true)?;
-    let part_path = message_dir.join(format!("{}.part", chunk.file_id));
+    let part_path = message_dir.join(part_name(chunk.file_id));
     let final_path = message_dir.join(chunk.safe_name);
     if part_path.parent() != Some(message_dir.as_path())
         || final_path.parent() != Some(message_dir.as_path())
@@ -577,7 +583,7 @@ pub(super) fn remove_peer_part_file(
         return;
     }
     if let Ok((root, dir)) = peer_message_dir(runtime_dir, assignment_id, message_id, false) {
-        let part = dir.join(format!("{file_id}.part"));
+        let part = dir.join(part_name(file_id));
         let _ = remove_plain_file(&root, &part);
     }
 }
