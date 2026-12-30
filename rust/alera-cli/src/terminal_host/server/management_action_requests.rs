@@ -694,6 +694,11 @@ impl ServerActor {
         let Some(permit) = self.agent_presence.terminal_management_input_permit(&target.session_id) else {
             return failed("Another management input is still pending for this Terminal.");
         };
+        if mode == TerminalInputMode::Interrupt && self.agy_ctrl_c_closes(&target.session_id) {
+            permit.revoke();
+            self.agent_presence.revoke_management_input(&target.session_id);
+            return failed(super::agy_background_input::EMPTY_INTERRUPT);
+        }
         let completion = PtyWriteCompletion::ManagementAgentMessage {
             generation: generation.to_owned(), action_id: id.to_owned(),
             session_instance_id: target.session_instance_id, permit: permit.clone(),
@@ -913,7 +918,7 @@ impl ServerActor {
                 state_started_at: Default::default(),
             });
         };
-        if !self.agent_presence.takes_message(handle) {
+        if !self.agent_presence.takes_message(handle) && !self.agy_background_input_open(handle) {
             return Err(HostError::state(
                 "This Agent takes no message now: it was interrupted, or it does not keep what is typed while it works. Nothing was sent.",
             ));
@@ -968,10 +973,16 @@ impl ServerActor {
         }
         let bytes=crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(text);
         let first = self.agent_presence.get(&target.session_id).is_none();
+        let session_id = target.session_id.as_str();
         let permit = if first {
-            self.agent_presence.terminal_management_input_permit(&target.session_id)
+            self.agent_presence.terminal_management_input_permit(session_id)
+        } else if self.agent_presence.takes_message(session_id) {
+            self.agent_presence.management_input_permit(session_id)
+        } else if self.agy_background_input_open(session_id) {
+            self.agent_presence
+                .management_input_permit_for_idle_composer(session_id)
         } else {
-            self.agent_presence.management_input_permit(&target.session_id)
+            None
         };
         let Some(permit) = permit else {
             return failed("The Agent changed before the instruction was typed.");

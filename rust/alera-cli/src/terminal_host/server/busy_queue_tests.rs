@@ -692,3 +692,53 @@ async fn recovered_grok_lists_as_unknown_and_accepts_message_and_terminal_input(
         .is_err());
     assert!(typed().is_none());
 }
+
+#[tokio::test]
+async fn recovered_agy_accepts_verified_idle_screen_once_and_refuses_blockers() {
+    let agy_idle = include_bytes!("first_message_samples/agy-idle.ansi");
+    let agy_trust = include_bytes!("first_message_samples/agy-1.ansi");
+    let agy_loading = include_bytes!("first_message_samples/agy-loading.ansi");
+    let agy_tos = include_bytes!("first_message_samples/agy-tos.ansi");
+
+    let mut fixture = fresh("agy").await;
+    fixture.actor.rooms.enabled = true;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.recovered = true;
+    session.agent_identity.unheard = true;
+    session.agent_identity.resumed = None;
+    session.agent_identity.first_message_start = None;
+    session.agent_identity.declared = Some("agy".into());
+    session.agent_identity.detected = Some("agy");
+    let mut typed = session.capture_test_input();
+
+    for (label, raw) in [
+        ("trust", &agy_trust[..]),
+        ("loading", &agy_loading[..]),
+        ("tos", &agy_tos[..]),
+    ] {
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
+        session.append_output(raw);
+        let receipt = tool(&mut fixture, "alera.propose_agent_message", propose("hi"))
+            .await
+            .unwrap();
+        assert_eq!(receipt["kind"], "messageQueued", "{label}: {receipt}");
+        assert!(typed().is_none(), "{label}");
+        // Clear message before next negative sample so the test stays isolated.
+        sqlx::query("DELETE FROM roomMessages")
+            .execute(fixture.actor.runtime_store.pool())
+            .await
+            .unwrap();
+    }
+
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
+    session.append_output(agy_idle);
+    let receipt = tool(&mut fixture, "alera.propose_agent_message", propose("ship it"))
+        .await
+        .unwrap();
+    let (bytes, enter) = typed().unwrap_or_else(|| panic!("{receipt}"));
+    assert!(String::from_utf8(bytes).unwrap().contains("ship it"));
+    assert_eq!(enter, b"\r");
+    assert!(typed().is_none());
+}

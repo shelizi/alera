@@ -1,0 +1,99 @@
+[?9001h[?1004h[?25l[2J[m[H]0;C:\WINDOWS\system32\cmd.exe [?25h[>4;2m[?u[?1049h[?2004h[?1004h[?1003h[?1006h[2J[>q[14t[?12l[?1007l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[?25l[80C[22;0t]0;GitHub Copilot]7501;state=idle:app=copilot\[2J[H [1m[Current][22m  Sessions  [2m Issues [22m [2m Pull requests [22m  Gists[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[80C[2m[3;1H╭────────────────────────────────────────────────────────────────────────────╮
+│[76C│
+│[22m  ╭─╮╭─╮[2m[29C│[22m  [1mGetting started[22m[2m[21C│
+│[22m  ╰─╯╰─╯  Copilot v1.0.109 uses AI.  [2m│[22m  Use the tabs above to explore your… [2m│
+│[22m  █ ▘▝ █  Check for mistakes.[2m[8C│[22m  /model - Switch models across prov… [2m│
+│[22m   ▔▔▔▔   /experimental[2m[14C│[38C│
+│[76C│
+╰────────────────────────────────────────────────────────────────────────────╯[22m[3;1H[79X[37m[79C█[m
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ [1mConfirm folder trust[22m[16C[18X[39C  │
+│ ──────────────────────────────────────────────────────────────────────────── │
+│ ╭──────────────────────────────────────────────────────────────────────────╮ │
+│ │ C:\work\project[24C│ │
+│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+│                                                                              │
+│ Copilot can read files in this folder and, with your permission, edit them   │
+│ or run code and shell commands. It will remember your permissions for the    │
+│ rest of this session.[56C│
+│[78C│
+│ Git commands run in this folder may use configuration from the enclosing[5C│
+│ repository and execute programs configured by that repository.[15C│
+│[78C│
+│ Do you trust the files in this folder?[39C│
+│[78C│
+│ ❯ 1. Yes[69C│
+│   2. Yes, and remember this folder for future sessions[23C│
+│[78C│
+│ [1m↑/↓[22m to navigate · [1mpgup/pgdn[22m to scroll · [1menter[22m to select · [1mesc[22m to cancel[6C│
+╰──────────────────────────────────────────────────────────────────────────────╯[2m[3;1H╭────────────────────────────────────────────────────────────────────────────╮[22m  [2m
+│[22m[76X[2m[76C│[22m  [2m
+│[22m  ╭─╮╭─╮[13X[2m[29C│[22m  [1mGetting started[22m[2m[21C│[22m  [2m
+│[22m  ╰─╯╰─╯  Copilot v1.0.109 uses AI.  [2m│[22m  Use the tabs above to explore your… [2m│[22m  [2m
+│[22m  █ ▘▝ █  Check for mistakes.        [2m│[22m  /model - Switch models across prov… [2m│[22m  [2m
+│[22m   ▔▔▔▔   /experimental[14X[2m[14C│[22m[14X[2m[38C│[22m  [2m
+│[22m[76X[2m[76C│[22m  [2m
+╰────────────────────────────────────────────────────────────────────────────╯[22m  
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[80C[20;1H C:\work\project[10CSession: 0 AIC used[2m
+────────────────────────────────────────────────────────────────────────────────[22m
+❯[2m
+────────────────────────────────────────────────────────────────────────────────[22m[24;2H● Loading: 13 hooks, 4 skills, 1 MCP server[21CCopilot Fusion[22;3H[?25h

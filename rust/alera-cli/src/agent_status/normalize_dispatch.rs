@@ -30,6 +30,8 @@ pub(super) fn normalize_state(
         {
             { Some(AgentPresenceState::Done) }.or(state)
         }
+        // Background work is still running. Stay Working so the turn is not
+        // reported. An empty composer is what allows a message.
         "agy"
             if name == "Stop"
                 && (super::bool_field(&event.payload, "fullyIdle") == Some(false)

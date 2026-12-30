@@ -486,7 +486,8 @@ impl ServerActor {
                 .get(session)
                 .filter(|seen| !seen.state.accepts_injection())
                 .and_then(stop_key);
-            if let Some(key) = busy.filter(|_| same) {
+            // An empty agy prompt treats Ctrl+C as exit. Leave the process up.
+            if let Some(key) = busy.filter(|_| same && !self.agy_ctrl_c_closes(session)) {
                 self.agent_presence.invalidate_management_input(session);
                 self.queue_orchestration_control(session, key)?;
             }

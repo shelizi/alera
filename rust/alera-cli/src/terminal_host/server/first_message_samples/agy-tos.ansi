@@ -1,0 +1,46 @@
+[?9001h[?1004h]7501;?[?25l[2J[m[H]0;C:\Users\user1\scoop\apps\antigravity_cli_portable\current\agy.exe[?25h[>4m[?1049h[?2004h[>4;2m[>5u[?u[2JWelcome to [38;5;69mAntigravity CLI[m![K
+[K[1m
+Choose your color scheme:[22m        [90m╭─────────────────────────────────────────────╮[m
+[33X[90m[33C│ [34m[1m> you: [madd a greeting function[14X[90m[14C│[m
+  > terminal[21X[90m[21C│                                             │[m
+    light[24X[90m[24C│ [32m[1m  Here's the change:[m[24X[90m[24C│[m
+    solarized light[14X[90m[14C│                                             │[m
+    colorblind-friendly light    [90m│   3     [94m[1mimport[m [33m"fmt"[24X[90m[24C│[m
+    dark[25X[90m[25C│   4                                         │[m
+    solarized dark[15X[90m[15C│   5 [39m[48;5;131m [31m-  [94m[1mfunc[39m[22m [34mmain[39m() {[23X[90m[49m[23C│[m
+    colorblind-friendly dark     [90m│   5 [39m[48;5;65m [32m+  [94m[1mfunc[39m[22m [34mgreet[39m(name [35mstring[39m) {[11X[90m[49m[11C│[m
+    tokyo night                  [18X[90m│   6 [39m[48;5;65m [32m+      [39mfmt.[34mPrintf[39m([33m"Hello, %s!\n"[39m, name)[90m[49m│[m                                 [33X[90m│   7     [m}                                   [K[90m│[m                                 [33X[90m│                                             │[m                                 [33X[90m│   [37m▾ Thought Process                         [K[90m│[m                                 [33X[90m│     [37mI need to add a greeting function. I'll [90m│[m                                 [33X[90m│   [33m⚙ tool: [mwrite_file main.go                [K[90m│[m                                 [33X[90m│   [35m◉ task: [mImplementing greeting             [K[90m│[m                                 [33X[90m│   [31m✗ error: [mcompilation failed               [K[90m│[m
+[33X[90m[33C╰─────────────────────────────────────────────╯[m
+[K
+    [32m[1m[Next][m[K
+[K
+  [94m[1m↑/↓[90m[22m Navigate · [94m[1menter[90m[22m Confirm[K[?25l[50C[m[2J[HWelcome to [38;5;69mAntigravity CLI[m![K
+[K[1m
+Choose your color scheme:[22m        [90m╭─────────────────────────────────────────────╮[m
+[33X[90m[33C│ [34m[1m> you: [madd a greeting function[14X[90m[14C│[m
+  > terminal[21X[90m[21C│                                             │[m
+    light[24X[90m[24C│ [32m[1m  Here's the change:[m[24X[90m[24C│[m
+    solarized light[14X[90m[14C│                                             │[m
+    colorblind-friendly light    [90m│   3     [94m[1mimport[m [33m"fmt"[24X[90m[24C│[m
+    dark[25X[90m[25C│   4                                         │[m
+    solarized dark[15X[90m[15C│   5 [39m[48;5;131m [31m-  [94m[1mfunc[39m[22m [34mmain[39m() {[23X[90m[49m[23C│[m
+    colorblind-friendly dark     [90m│   5 [39m[48;5;65m [32m+  [94m[1mfunc[39m[22m [34mgreet[39m(name [35mstring[39m) {[11X[90m[49m[11C│[m
+    tokyo night                  [18X[90m│   6 [39m[48;5;65m [32m+      [39mfmt.[34mPrintf[39m([33m"Hello, %s!\n"[39m, name)[90m[49m│[m                                 [33X[90m│   7     [m}                                   [K[90m│[m                                 [33X[90m│                                             │[m                                 [33X[90m│   [37m▾ Thought Process                         [K[90m│[m                                 [33X[90m│     [37mI need to add a greeting function. I'll [90m│[m                                 [33X[90m��   [33m⚙ tool: [mwrite_file main.go                [K[90m│[m                                 [33X[90m│   [35m◉ task: [mImplementing greeting             [K[90m│[m                                 [33X[90m│   [31m✗ error: [mcompilation failed               [K[90m│[m
+[33X[90m[33C╰─────────────────────────────────────────────╯[m
+[K
+    [32m[1m[Next][m[K
+[K
+  [94m[1m↑/↓[90m[22m Navigate · [94m[1menter[90m[22m Confirm[K[50C[m[90m[19;34H╰─────────────────────────────────────────────╯[m
+[K[32m[1m[21;5H[Next][m
+[K
+  [94m[1m↑/↓[90m[22m Navigate · [94m[1menter[90m[22m Confirm[m
+[62X[2m[62CGemini Neon · high[22m[33m[24;56Hauto[m[2m · [22m[1m[HTerms of Service & Data Use[22m[3;1HAI coding agents are known to have certain security risks, including autonomous 
+code execution, data exfiltration, prompt injection and supply chain risks.     
+Ensure that you monitor and verify all actions taken by the agent.[K
+[K
+--------------------------------------------------------------------------------
+[K
+  > [ ] Yes, I agree to help improve Antigravity CLI by allowing[K[10;5H  Google to collect and use my Interactions data,[K[11;5H  subject to the Google Antigravity CLI Terms of Service[K[12;5H  and Google Privacy Policy. I understand I can[K[13;7Hchoose to opt out later whenever I want via my[K[14;7Hsettings.[K
+[K[16;7HLinks:[K[17;7H- Terms of Service: https://antigravity.google/terms[K[18;7H- Privacy Policy: https://policies.google.com/privacy[K
+[K[34m[1m[20;5H[Previous][m      [32m[1m[Done][m
+[K[90m[23;24HToggle[K[51C[m

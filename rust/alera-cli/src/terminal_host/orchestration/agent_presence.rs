@@ -93,14 +93,30 @@ pub(crate) struct ManagementInputPermit {
     active: Arc<AtomicBool>,
     submit_started: Arc<AtomicBool>,
     deadline: Instant,
+    /// An empty agy composer stays Working while background work runs. Tool
+    /// hooks in that state must not cancel the text before its Enter.
+    holds_through_working: bool,
 }
 impl ManagementInputPermit {
     pub(crate) fn new() -> Self {
+        Self::with_hold(false)
+    }
+
+    pub(crate) fn holding_through_working() -> Self {
+        Self::with_hold(true)
+    }
+
+    fn with_hold(holds_through_working: bool) -> Self {
         Self {
             active: Arc::new(AtomicBool::new(true)),
             submit_started: Arc::new(AtomicBool::new(false)),
             deadline: Instant::now() + Duration::from_secs(15),
+            holds_through_working,
         }
+    }
+
+    pub(crate) fn holds_through_working(&self) -> bool {
+        self.holds_through_working && self.is_valid()
     }
     pub(crate) fn is_valid(&self) -> bool {
         self.active.load(Ordering::Acquire) && Instant::now() < self.deadline
@@ -168,6 +184,11 @@ impl AgentPresenceRegistry {
         let conversation = self.entries.get(handle).is_some_and(|old| {
             old.agent_type == presence.agent_type && old.conversation_id == presence.conversation_id
         });
+        let asks = matches!(
+            presence.state,
+            AgentPresenceState::Waiting | AgentPresenceState::Blocked
+        );
+        let interrupted = presence.interrupted == Some(true);
         let was_ready = self
             .entries
             .get(handle)
@@ -175,8 +196,13 @@ impl AgentPresenceRegistry {
         let is_ready = presence.state.accepts_injection();
         self.entries.insert(handle.to_string(), presence);
         // A working Agent reports every tool, which must not cut an
-        // instruction off between its text and its Enter.
-        if !conversation || !self.takes_message(handle) {
+        // instruction off between its text and its Enter. An empty agy
+        // composer is still Working, so that one paste is held on purpose.
+        let hold = self
+            .management_input_permits
+            .get(handle)
+            .is_some_and(ManagementInputPermit::holds_through_working);
+        if !conversation || interrupted || asks || (!self.takes_message(handle) && !hold) {
             self.revoke_management_input(handle);
         }
         is_ready && !was_ready
@@ -289,6 +315,23 @@ impl AgentPresenceRegistry {
         }
         self.revoke_management_input(handle);
         let permit = ManagementInputPermit::new();
+        self.management_input_permits
+            .insert(handle.to_owned(), permit.clone());
+        Some(permit)
+    }
+
+    /// One paste into an empty composer while background work keeps the
+    /// Agent Working. A question, a new conversation, or an interrupt still
+    /// revokes it.
+    pub(crate) fn management_input_permit_for_idle_composer(
+        &mut self,
+        handle: &str,
+    ) -> Option<ManagementInputPermit> {
+        if self.management_input_pending(handle) {
+            return None;
+        }
+        self.revoke_management_input(handle);
+        let permit = ManagementInputPermit::holding_through_working();
         self.management_input_permits
             .insert(handle.to_owned(), permit.clone());
         Some(permit)
@@ -419,6 +462,41 @@ mod tests {
         registry.update_full("t1", seen("claude", Working, "one"));
         let permit = registry.management_input_permit("t1").unwrap();
         registry.update_full("t1", seen("claude", Working, "two"));
+        assert!(!permit.is_valid());
+    }
+
+    #[test]
+    fn an_empty_composer_paste_survives_background_work_and_stops_for_a_question() {
+        use AgentPresenceState::{Waiting, Working};
+        let seen = |state, conversation: &str| AgentPresence {
+            agent_type: "agy".into(),
+            state,
+            state_started_at: Utc::now(),
+            updated_at: Utc::now(),
+            prompt: String::new(),
+            tool_name: None,
+            tool_input: None,
+            last_assistant_message: None,
+            interrupted: None,
+            context: AgentContextOverview::default(),
+            conversation_id: Some(conversation.into()),
+        };
+        let mut registry = AgentPresenceRegistry::default();
+        registry.update_full("t1", seen(Working, "one"));
+        assert!(registry.management_input_permit("t1").is_none());
+        let permit = registry
+            .management_input_permit_for_idle_composer("t1")
+            .unwrap();
+        assert!(registry.management_input_permit_for_idle_composer("t1").is_none());
+        registry.update_full("t1", seen(Working, "one"));
+        assert!(permit.is_valid());
+        registry.update_full("t1", seen(Waiting, "one"));
+        assert!(!permit.is_valid());
+        registry.update_full("t1", seen(Working, "one"));
+        let permit = registry
+            .management_input_permit_for_idle_composer("t1")
+            .unwrap();
+        registry.update_full("t1", seen(Working, "two"));
         assert!(!permit.is_valid());
     }
 
