@@ -347,6 +347,7 @@ mod request_payloads;
 #[cfg(test)]
 mod request_policy_snapshot_tests;
 mod request_route_policy;
+mod request_table;
 mod requests;
 mod resource_requests;
 mod resumed_agent_ready;

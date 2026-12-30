@@ -8,20 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('the phone may ask for everything the Host offers to phones', () {
     final host = File(
-      '../rust/alera-cli/src/terminal_host/server/management_mobile_requests.rs',
+      '../rust/alera-cli/src/terminal_host/server/request_table/management.rs',
     ).readAsStringSync();
-    final start = host.indexOf('fn mobile_fields(');
-    final table = host.substring(
-      start,
-      host.indexOf('_ => return None', start),
-    );
     final offered = {
-      for (final arm in RegExp(
-        r'^        ("[a-zA-Z]+"(?:\s*\|\s*"[a-zA-Z]+")*)\s*=>',
-        multiLine: true,
-      ).allMatches(table))
-        for (final name in RegExp('"([a-zA-Z]+)"').allMatches(arm[1]!))
-          name[1]!,
+      for (final name in RegExp(
+        r'"mobile\.management\.([a-zA-Z]+)"',
+      ).allMatches(host))
+        name[1]!,
     };
     expect(offered, contains('prompt'));
     // The gate and the attention button ask for these themselves.

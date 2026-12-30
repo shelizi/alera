@@ -873,7 +873,7 @@ mod tests {
     fn every_host_request_named_by_gpui_passes_the_allowlist() {
         let gpui = include_str!("../../../desktop_gpui/src/runtime_bridge.rs");
         let host = concat!(
-            include_str!("terminal_host/server/request_route_policy.rs"),
+            include_str!("terminal_host/server/request_table/shared.rs"),
             include_str!("terminal_host/server/requests.rs")
         );
         let methods: std::collections::BTreeSet<&str> = gpui

@@ -96,6 +96,12 @@
 
 ### 7. 新增一個手機請求不要改那麼多地方
 
+狀態：Host 端已寫好，還沒編譯和測試（分支 `refactor/mobile-request-table-20261230`）。以下的證據是修改前的情況。
+
+- 結果：457 個請求各有一列，在 `rust/alera-cli/src/terminal_host/server/request_table/`，寫明名稱、路由、手機可否使用和手機會先檢查的能力。`mobile.management.*` 的列還有可接受的欄位和需要的權限。`request_route_policy`、`mobile_request_allowed`、`mobile_fields` 和 `permitted` 都從表查。
+- 不在表裡的請求，手機一律不能用；沒列出的 `codex.*` 仍當成會衝突的本機請求。
+- 修改前的完整結果固定在 `request_policy_snapshot/`：704 個請求名稱的路由，和 90 個管理請求的欄位與權限。固定用的測試是先提交的，也能在修改前的程式上執行。
+- 新增手機請求時，Host 要加一列和處理程式；需要新能力時還要改 `protocol.rs` 和 `MOBILE_HELLO_CAPABILITIES`。測試會檢查列上的能力有沒有公布給手機。手機端的清單仍要自己改，因為沒有做跨語言產生器。
 - 證據（已實測，Git 紀錄）：12 月以來 `mobile_gateway_surface.rs` 改了 107 次、`protocol.rs` 104 次、`request_route_policy.rs` 101 次、手機的 `runtime_client_surfaces.dart` 59 次，是最常改的一批檔案。路由函式從 `request_route_policy.rs:375` 到 1219，約 840 行。
 - 做法：Host 端先用一張表列出請求名稱、路由、能力和手機可否使用，現有查詢由表產生。不要一開始就做跨語言產生器。
 - 工作量：中到大。風險：中，關係到手機權限。測試保護：路由測試和 wire fixtures 不錯，遷移時要逐項比對新舊結果。
