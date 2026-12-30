@@ -28,28 +28,36 @@ use tokio::sync::mpsc::WeakUnboundedSender;
 /// and finish before the 120-second grant expires.
 const CHUNKS_PER_CONNECTION: usize = 64;
 
-fn in_flight() -> &'static Mutex<HashSet<String>> {
-    static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    SET.get_or_init(|| Mutex::new(HashSet::new()))
+/// Which message has files on their way right now, and to which computer.
+fn in_flight() -> &'static Mutex<HashMap<String, String>> {
+    static ALL: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    ALL.get_or_init(Mutex::default)
+}
+
+/// The relay keeps one connection to each computer, so any other request to it
+/// would cut off the files.
+pub(super) fn sends_to(target_key: &str) -> bool {
+    let all = in_flight().lock().unwrap_or_else(|p| p.into_inner());
+    all.values().any(|target| target == target_key)
 }
 
 struct InFlightGuard(String);
 
 impl InFlightGuard {
-    fn try_acquire(command: &str) -> Option<Self> {
-        let mut set = in_flight().lock().unwrap_or_else(|p| p.into_inner());
-        if set.insert(command.to_owned()) {
-            Some(Self(command.to_owned()))
-        } else {
-            None
+    fn try_acquire(command: &str, target_key: &str) -> Option<Self> {
+        let mut all = in_flight().lock().unwrap_or_else(|p| p.into_inner());
+        if all.contains_key(command) {
+            return None;
         }
+        all.insert(command.to_owned(), target_key.to_owned());
+        Some(Self(command.to_owned()))
     }
 }
 
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
-        let mut set = in_flight().lock().unwrap_or_else(|p| p.into_inner());
-        set.remove(&self.0);
+        let mut all = in_flight().lock().unwrap_or_else(|p| p.into_inner());
+        all.remove(&self.0);
     }
 }
 
@@ -180,11 +188,13 @@ fn notify(inbox: &WeakUnboundedSender<ServerCommand>) {
     }
 }
 
-fn is_transient_peer_error(error: &PeerError) -> bool {
-    matches!(
-        error,
-        PeerError::Offline | PeerError::Busy | PeerError::ServerUnavailable
-    )
+/// Whether the same files can go on later from where they stopped.
+fn can_go_on(error: &PeerError) -> bool {
+    match error {
+        PeerError::Offline | PeerError::Busy | PeerError::ServerUnavailable => true,
+        PeerError::Told(code) => matches!(code.as_str(), "unavailable" | "offset_mismatch"),
+        _ => false,
+    }
 }
 
 async fn open_file_peer(
@@ -230,7 +240,8 @@ fn parse_remote_progress(reply: &Value) -> HashMap<String, (u64, String)> {
 }
 
 /// Sends `peer.dispatch` (idempotent) and streams every unfinished file in
-/// 512 KiB chunks until B verifies all hashes and starts the Agent.
+/// 512 KiB chunks until B verifies all hashes and starts the Agent. `accepted`
+/// is for a message B already waits for. Only that one goes on by itself.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn stream_remote_files(
     service: &AleraAccountService,
@@ -240,12 +251,13 @@ pub(super) async fn stream_remote_files(
     target: &PeerTarget,
     command_id: &str,
     body_json: &str,
+    accepted: bool,
     inbox: &WeakUnboundedSender<ServerCommand>,
 ) {
-    let Some(_guard) = InFlightGuard::try_acquire(command_id) else {
+    let target_key = key(account, target);
+    let Some(_guard) = InFlightGuard::try_acquire(command_id, &target_key) else {
         return;
     };
-    let target_key = key(account, target);
     let body: Value = match serde_json::from_str(body_json) {
         Ok(body) => body,
         Err(_) => return,
@@ -254,7 +266,11 @@ pub(super) async fn stream_remote_files(
         Ok(peer) => peer,
         Err(error) => {
             // Before B accepts `peer.dispatch`, never queue a new dispatch (spec decision 5).
-            handle_stream_error(store, command_id, &error, None, 0, false, inbox).await;
+            if accepted && can_go_on(&error) {
+                pause(store, command_id, None, inbox).await;
+            } else {
+                fail(store, &target_key, command_id, None, &error, inbox).await;
+            }
             return;
         }
     };
@@ -263,10 +279,16 @@ pub(super) async fn stream_remote_files(
         Ok(reply) => reply,
         Err(error) => {
             peer.close().await;
-            if is_transient_peer_error(&error) {
-                let _ = store.remote_pending_state(&target_key, command_id, false).await;
+            if accepted && can_go_on(&error) {
+                pause(store, command_id, None, inbox).await;
+            } else if !accepted && (can_go_on(&error) || !matches!(error, PeerError::Told(_))) {
+                // It may have arrived. The next look at B tells.
+                let message = words(&peer_failure(&error));
+                settle(store, command_id, &message).await;
+                notify(inbox);
+            } else {
+                fail(store, &target_key, command_id, None, &error, inbox).await;
             }
-            handle_stream_error(store, command_id, &error, None, 0, false, inbox).await;
             return;
         }
     };
@@ -412,7 +434,8 @@ async fn upload_one_file(
                 match open_file_peer(service, store, account, target, target_key).await {
                     Ok(next) => next,
                     Err(error) => {
-                        handle_stream_error(store, command_id, &error, Some(file), *offset, true, inbox).await;
+                        interrupted(store, target_key, command_id, file, *offset, &error, inbox)
+                            .await;
                         return false;
                     }
                 },
@@ -435,12 +458,12 @@ async fn upload_one_file(
             Ok(Ok(data)) => data,
             Ok(Err(code)) => {
                 let message = file_problem_message(&file.name, code);
-                fail_file_and_message(store, command_id, file, &message, *offset).await;
+                fail_file(store, target_key, command_id, file, &message, *offset).await;
                 return false;
             }
             Err(_) => {
                 let message = file_problem_message(&file.name, "read_failed");
-                fail_file_and_message(store, command_id, file, &message, *offset).await;
+                fail_file(store, target_key, command_id, file, &message, *offset).await;
                 return false;
             }
         };
@@ -472,7 +495,7 @@ async fn upload_one_file(
                 continue;
             }
             Err(error) => {
-                handle_stream_error(store, command_id, &error, Some(file), *offset, true, inbox).await;
+                interrupted(store, target_key, command_id, file, *offset, &error, inbox).await;
                 return false;
             }
         };
@@ -516,8 +539,24 @@ async fn upload_one_file(
     true
 }
 
-async fn fail_file_and_message(
+async fn settle(store: &RuntimeStore, command_id: &str, message: &str) {
+    let settled = store.settle_remote_room_work(command_id, Some(message));
+    if let Err(error) = settled.await {
+        tracing::error!("a message to another computer was not settled: {error}");
+    }
+}
+
+/// Only a message that waits for nothing any more can be sent again.
+async fn fail_message(store: &RuntimeStore, target_key: &str, command_id: &str, message: &str) {
+    let _ = store
+        .remote_pending_state(target_key, command_id, false)
+        .await;
+    settle(store, command_id, message).await;
+}
+
+async fn fail_file(
     store: &RuntimeStore,
+    target_key: &str,
     command_id: &str,
     file: &RemoteOutgoingFile,
     message: &str,
@@ -533,50 +572,71 @@ async fn fail_file_and_message(
             Utc::now(),
         )
         .await;
-    let _ = store
-        .settle_remote_room_work(command_id, Some(message))
-        .await;
+    fail_message(store, target_key, command_id, message).await;
 }
 
-async fn handle_stream_error(
+async fn fail(
     store: &RuntimeStore,
+    target_key: &str,
     command_id: &str,
+    file: Option<(&RemoteOutgoingFile, u64)>,
     error: &PeerError,
-    file: Option<&RemoteOutgoingFile>,
-    current_offset: u64,
-    pause_on_disconnect: bool,
     inbox: &WeakUnboundedSender<ServerCommand>,
 ) {
-    if pause_on_disconnect && is_transient_peer_error(error) {
-        let note = "The other computer is not connected. File transfer paused.";
-        if let Some(file) = file {
-            let _ = store
-                .update_remote_outgoing_file(
-                    command_id,
-                    &file.file_id,
-                    current_offset,
-                    "pending",
-                    None,
-                    Utc::now(),
-                )
-                .await;
-        }
-        let _ = store.set_remote_room_contact(command_id, Some(note)).await;
-        notify(inbox);
-        return;
-    }
     let message = match (file, error) {
-        (Some(file), PeerError::Told(code)) if is_file_error_code(code) => {
+        (Some((file, _)), PeerError::Told(code)) if is_file_error_code(code) => {
             file_problem_message(&file.name, code)
         }
         _ => words(&peer_failure(error)),
     };
-    if let Some(file) = file {
-        fail_file_and_message(store, command_id, file, &message, current_offset).await;
-    } else {
-        let _ = store
-            .settle_remote_room_work(command_id, Some(&message))
-            .await;
+    match file {
+        Some((file, sent)) => {
+            fail_file(store, target_key, command_id, file, &message, sent).await;
+        }
+        None => fail_message(store, target_key, command_id, &message).await,
     }
     notify(inbox);
 }
+
+async fn pause(
+    store: &RuntimeStore,
+    command_id: &str,
+    file: Option<(&RemoteOutgoingFile, u64)>,
+    inbox: &WeakUnboundedSender<ServerCommand>,
+) {
+    if let Some((file, sent)) = file {
+        let _ = store
+            .update_remote_outgoing_file(
+                command_id,
+                &file.file_id,
+                sent,
+                "pending",
+                None,
+                Utc::now(),
+            )
+            .await;
+    }
+    let note = "The other computer is not connected. File transfer paused.";
+    let _ = store.set_remote_room_contact(command_id, Some(note)).await;
+    notify(inbox);
+}
+
+async fn interrupted(
+    store: &RuntimeStore,
+    target_key: &str,
+    command_id: &str,
+    file: &RemoteOutgoingFile,
+    sent: u64,
+    error: &PeerError,
+    inbox: &WeakUnboundedSender<ServerCommand>,
+) {
+    if can_go_on(error) {
+        pause(store, command_id, Some((file, sent)), inbox).await;
+    } else {
+        fail(store, target_key, command_id, Some((file, sent)), error, inbox).await;
+    }
+}
+
+#[cfg(test)]
+#[path = "remote_files_tests.rs"]
+mod tests;

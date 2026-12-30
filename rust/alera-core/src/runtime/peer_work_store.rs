@@ -324,9 +324,11 @@ impl RuntimeStore {
         Ok(())
     }
     /// Without what is being sent right now. The other computer may not have it
-    /// yet, and its answer would read as if it never came.
+    /// yet, and its answer would read as if it never came. A message with files
+    /// stays in that state until all arrived, so whoever asks has to leave out
+    /// those whose files are on their way right now.
     pub async fn remote_pending(&self, target: &str) -> Result<Vec<(String, i64)>> {
-        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0) FROM remoteAssignments a WHERE target=? AND pending=1 AND NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending')")
+        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0) FROM remoteAssignments a WHERE target=? AND pending=1 AND (EXISTS(SELECT 1 FROM remoteOutgoingFiles f WHERE f.command=a.command) OR NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending'))")
             .bind(target)
             .fetch_all(self.pool()).await?)
     }

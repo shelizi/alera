@@ -298,31 +298,8 @@ impl ServerActor {
                             .await
                             .unwrap_or_default()
                         {
-                            // Resume paused cross-Host attachment uploads automatically.
-                            let outgoing = store.remote_outgoing_files(&id).await.unwrap_or_default();
-                            if after == 0
-                                && outgoing
-                                    .iter()
-                                    .any(|file| matches!(file.state.as_str(), "pending" | "sending"))
-                            {
-                                if let Ok(rows) = store.remote_work(&target_key).await {
-                                    if let Some((_, body, _, _)) =
-                                        rows.into_iter().find(|(known, _, _, _)| known == &id)
-                                    {
-                                        super::remote_files::stream_remote_files(
-                                            &service,
-                                            &store,
-                                            runtime_dir.clone(),
-                                            account,
-                                            &t,
-                                            &id,
-                                            &body,
-                                            &inbox,
-                                        )
-                                        .await;
-                                        continue;
-                                    }
-                                }
+                            if super::remote_files::sends_to(&target_key) {
+                                break;
                             }
                             let result = exchange(
                                 &service,
@@ -337,6 +314,39 @@ impl ServerActor {
                                 if let Some(inbox) = inbox.upgrade() {
                                     let _ = inbox.send(ServerCommand::RemoteWorkChanged);
                                 }
+                            }
+                            // Files that were cut off go on once it is known
+                            // that the other computer still waits for them.
+                            if !matches!(&result, Ok(page) if page["awaitingFiles"] == true) {
+                                continue;
+                            }
+                            let files = store.remote_outgoing_files(&id).await.unwrap_or_default();
+                            let unfinished = |state: &str| matches!(state, "pending" | "sending");
+                            if !files.iter().any(|file| unfinished(&file.state)) {
+                                continue;
+                            }
+                            let known = store.remote_work(&target_key).await.unwrap_or_default();
+                            let body = known.into_iter().find(|(known, ..)| known == &id);
+                            if let Some((_, body, ..)) = body {
+                                // Work on other computers is not kept waiting.
+                                let (service, store) = (service.clone(), store.clone());
+                                let (runtime_dir, inbox) = (runtime_dir.clone(), inbox.clone());
+                                let (account, t) = (account.clone(), t.clone());
+                                tokio::spawn(async move {
+                                    super::remote_files::stream_remote_files(
+                                        &service,
+                                        &store,
+                                        runtime_dir,
+                                        &account,
+                                        &t,
+                                        &id,
+                                        &body,
+                                        true,
+                                        &inbox,
+                                    )
+                                    .await;
+                                });
+                                break;
                             }
                         }
                     }
