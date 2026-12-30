@@ -102,6 +102,7 @@ impl State {
             generation,
             management_session_id: _,
             on_change: _,
+            announced: _,
             native_problem: _,
             saved_cursor,
             history_error: _,

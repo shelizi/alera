@@ -31,6 +31,9 @@ class const TerminalPane({
   /// becomes that.
   required final bool focused,
 
+  /// False while another page covers the terminal.
+  required final bool visible,
+
   /// Makes this the pane the user works in.
   required final VoidCallback onFocus,
 }) extends ConsumerStatefulWidget {
@@ -42,6 +45,7 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   static const _fontSize = 13.0;
   static const _touchScrollLines = 3;
 
+  late final AppLifecycleListener _lifecycle;
   late WebTerminalSession _session = _open();
   final _view = GlobalKey<TerminalViewState>();
   final _focus = FocusNode();
@@ -54,6 +58,7 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _tellVisible());
     _stopReceiving = ref
         .read(terminalTransferProvider)
         .receive(
@@ -62,11 +67,13 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
           onText: (text) => _session.terminal.paste(text),
           onFiles: (files) => unawaited(_attach(files)),
         );
+    _tellVisible();
   }
 
   @override
   void didUpdateWidget(TerminalPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.visible != oldWidget.visible) _tellVisible();
     if (widget.focused == oldWidget.focused) return;
     if (widget.focused) {
       _takeKeyboard();
@@ -75,6 +82,15 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
       _focus.unfocus();
     }
   }
+
+  /// A page beside another window is still seen, although it is inactive.
+  void _tellVisible() => _session.setVisible(
+    widget.visible &&
+        switch (WidgetsBinding.instance.lifecycleState) {
+          null || .resumed || .inactive => true,
+          .hidden || .paused || .detached => false,
+        },
+  );
 
   /// Moves the keyboard here unless the user is typing into a text field. On a
   /// phone it would cover half of the terminal, so there a tap asks for it.
@@ -173,6 +189,7 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _stopReceiving();
     _focus.dispose();
     _session.dispose();
@@ -203,6 +220,7 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
             onPressed: () => setState(() {
               _session.dispose();
               _session = _open();
+              _tellVisible();
             }),
             child: const Tr('Reconnect'),
           ),

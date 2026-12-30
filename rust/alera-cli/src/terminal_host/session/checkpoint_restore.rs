@@ -57,6 +57,8 @@ impl Session {
             output_paused_clients: HashSet::new(),
             output_resync_pending_clients: HashSet::new(),
             delivered_output_cursors: HashMap::new(),
+            output_age: Default::default(),
+            stale_output_clients: HashSet::new(),
             buffer,
             running: false,
             exit_code,

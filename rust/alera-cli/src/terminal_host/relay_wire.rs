@@ -75,6 +75,11 @@ impl FragmentReassembler {
     }
 }
 
+/// How many frames [`fragment`] makes of an envelope of this size.
+pub fn fragment_count(envelope_bytes: usize) -> usize {
+    envelope_bytes.div_ceil(RELAY_FRAGMENT_PAYLOAD_BYTES).max(1)
+}
+
 pub fn fragment(payload: &[u8]) -> Result<Vec<Vec<u8>>> {
     if payload.len() > MAX_RELAY_ENVELOPE_BYTES {
         bail!("relay envelope is too large");
@@ -235,7 +240,9 @@ pub fn derive_peer_sessions(
 
 #[cfg(test)]
 mod tests {
-    use super::{fragment, unwrap, wrap, FragmentReassembler, MAX_RELAY_ENVELOPE_BYTES};
+    use super::{
+        fragment, fragment_count, unwrap, wrap, FragmentReassembler, MAX_RELAY_ENVELOPE_BYTES,
+    };
 
     #[test]
     fn outer_frame_keeps_client_identity_and_payload_boundaries() {
@@ -267,6 +274,16 @@ mod tests {
             &[0x41, 0x4c, 0x52, 0x46, 0x01, 0, 1, 0x18, 0, 0, 0, 0, 0]
         );
         assert_eq!(complete.unwrap(), payload);
+    }
+
+    #[test]
+    fn fragment_count_matches_the_fragments() {
+        for bytes in [0, 1, 48 * 1024, 48 * 1024 + 1, 96 * 1024, 700 * 1024] {
+            assert_eq!(
+                fragment_count(bytes),
+                fragment(&vec![7_u8; bytes]).unwrap().len()
+            );
+        }
     }
 
     #[test]

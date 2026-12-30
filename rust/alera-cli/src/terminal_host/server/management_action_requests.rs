@@ -1120,6 +1120,10 @@ impl ServerActor {
         let _ = self
             .management_agent
             .settle_action(generation, action_id, outcome);
+        // The program that asked for it may have ended in the meantime.
+        if stored {
+            self.notice_receipt(generation, action_id).await;
+        }
         if let Some(update) = self.agent_presence.management_tasks.acknowledge(
             session_id,
             generation,
@@ -1200,6 +1204,19 @@ impl ServerActor {
             .is_err()
         {
             tracing::warn!("Management native-turn evidence could not be saved");
+            return;
+        }
+        self.notice_receipt(&update.generation, &update.action_id)
+            .await;
+    }
+
+    async fn notice_receipt(&self, generation: &str, action_id: &str) {
+        let receipt = self
+            .runtime_store
+            .management_action_receipt(generation, action_id)
+            .await;
+        if let Ok(Some((chat, _))) = receipt {
+            self.notice_management_session(&chat).await;
         }
     }
 

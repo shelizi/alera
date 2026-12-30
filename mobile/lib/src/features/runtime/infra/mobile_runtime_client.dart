@@ -148,6 +148,7 @@ class MobileRuntimeClient._(
         MobileRuntimeNestedGitRequests
     implements
         MobileTerminalClient,
+        MobileTerminalOutputControl,
         MobileWorkspaceClient,
         MobileAgentTitleClient,
         MobileAutomaticTabTitleClient,
@@ -253,7 +254,7 @@ class MobileRuntimeClient._(
       return;
     }
     _rememberTerminalOutput(event);
-    _terminalOutput.add(event);
+    _terminalOutput.add(_markCatchUp(event));
   }
 
   /// Capabilities advertised by the runtime in the `mobile.hello` response.
@@ -611,6 +612,8 @@ class MobileRuntimeClient._(
         }
       } else if (event == 'outputResyncRequired') {
         handleOutputResyncRequired(payload);
+      } else if (event == 'outputCatchUp') {
+        _handleOutputCatchUp(payload);
       }
       return;
     }

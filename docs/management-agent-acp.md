@@ -989,6 +989,15 @@ they can be lost.
   sessions keep their provider identity. Agent-initiated session creation or
   delegation must be explicit and bounded; no recursive unbounded spawning.
 
+### Change notices for idle chats
+
+A session view with `changesAnnounced` promises the event `managementSessionChanged` for everything that `sessions` and `sessionStatus` show of a conversation that does not work. It carries only `managementSessionId`, goes to the desktop apps and to phones that may read conversations, and is additive.
+
+- `management_agent/announcing.rs` tells what a running Agent changes: its phase, questions, waiting messages, configuration, the connection of its tools and how it ended, also when a turn began without the app. What an idle Agent reports, such as a suggestion, late words or its usage, is collected for up to 750 ms. The first saved messages after a turn began or ended are told once, because the list is sorted by them. Streamed words are never told; whoever shows a working Agent asks for them at its own pace.
+- The Host itself tells about changes of the record (title, pin, Agent, going back, a renamed Bot), of a receipt, and of the time until the prompt cache ends.
+- The shared chat of Classic, the phone and the browser then asks about an idle chat every 15 seconds instead of every 1.8, which finds what a lost notice left out. A notice about the chat on screen is followed at once, one about another chat within 1.8 seconds. It also asks at once after a reconnect and when the app comes back to the screen. Without the promise, without the events, after an error, while a proposal is open (it expires by itself), or while a message of the user is on its way, it asks every 1.8 seconds as before.
+- A new field in either answer that can change while the Agent does not work MUST be told as well, or it shows up to 15 seconds late.
+
 ### Tool details, attachments, rewind and forks
 
 A session view with `chatVersion` 1 supports everything below. All of it is additive.

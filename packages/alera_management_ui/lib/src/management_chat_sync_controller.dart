@@ -40,7 +40,10 @@ final class ManagementChatSyncController {
     required bool Function() mobile,
     required bool Function() canRead,
     required Future<void> Function() refresh,
+    this.hearsChanges = false,
+    String? Function()? selected,
   }) : _client = client,
+       _selected = selected,
        _mobile = mobile,
        _canRead = canRead,
        _refresh = refresh;
@@ -50,7 +53,20 @@ final class ManagementChatSyncController {
   final bool Function() _mobile;
   final bool Function() _canRead;
   final Future<void> Function() _refresh;
+  final String? Function()? _selected;
+
+  /// Without a notice an idle chat was asked about this often, and still is
+  /// with a Host that does not promise any.
+  static const pollInterval = Duration(milliseconds: 1800);
+
+  /// Finds what a lost notice left out.
+  static const backupInterval = Duration(seconds: 15);
+
+  /// Whether the app passes on what the Host says about changes.
+  final bool hearsChanges;
   Timer? _timer;
+  bool _waitsLong = false;
+  int _listChanges = 0;
   bool _cadenceListening = false;
   int _pollAtTick = 0;
   bool _disposed = false;
@@ -80,6 +96,45 @@ final class ManagementChatSyncController {
   bool get working => const ['queued', 'running', 'cancelling'].contains(phase);
   bool get active => !['stopped', 'failed', 'loading'].contains(phase);
 
+  /// Whether nothing is expected before the Host says so. Anything the app
+  /// itself still waits for keeps the shorter interval.
+  bool get _quiet {
+    if (!hearsChanges || syncWarning != null || !listLoaded || listDirty) {
+      return false;
+    }
+    final id = _selected?.call();
+    if (id == null) {
+      // Only the list is shown, for example beside the group chat.
+      return sessions.any((row) => row['changesAnnounced'] == true);
+    }
+    return fresh &&
+        view['changesAnnounced'] == true &&
+        managementJson(view['record'])['id'] == id &&
+        historyCaughtUp &&
+        !_decisionsOpen &&
+        memory.outgoing(id) == null &&
+        (memory.queue(id).isEmpty || memory.queue(id).paused);
+  }
+
+  /// A proposal ends by itself after a while, which nobody tells.
+  bool get _decisionsOpen =>
+      (status['pendingApprovals'] as int? ?? 0) > 0 ||
+      (status['actions'] as List? ?? const []).any(
+        (action) => const [
+          'pendingApproval',
+          'applying',
+          'queued',
+        ].contains(managementJson(action)['status']),
+      );
+
+  /// Another conversation changed, or any may have. The list is read again
+  /// with the next refresh, which comes no later than it always did.
+  void noteListChange() {
+    _listChanges++;
+    listDirty = true;
+    if (_waitsLong) schedule();
+  }
+
   void schedule({bool immediate = false}) {
     cancelPolling();
     if (_disposed || !_canRead()) return;
@@ -95,9 +150,9 @@ final class ManagementChatSyncController {
       ManagementChatCadence.instance.addListener(_onCadenceTick);
       return;
     }
-    // Ready, stopped, failed, and offline chats all poll every 1.8 s.
+    _waitsLong = _quiet;
     _timer = Timer(
-      const Duration(milliseconds: 1800),
+      _waitsLong ? backupInterval : pollInterval,
       () => unawaited(_refresh()),
     );
   }
@@ -115,6 +170,7 @@ final class ManagementChatSyncController {
   void cancelPolling() {
     _timer?.cancel();
     _timer = null;
+    _waitsLong = false;
     if (_cadenceListening) {
       _cadenceListening = false;
       ManagementChatCadence.instance.removeListener(_onCadenceTick);
@@ -173,6 +229,7 @@ final class ManagementChatSyncController {
     required bool Function() busy,
   }) async {
     final archived = memory.includeArchived;
+    final changes = _listChanges;
     final fetched = await _client.sessions(includeArchived: archived);
     if (!isCurrent()) return null;
     if (busy() || archived != memory.includeArchived) {
@@ -190,7 +247,8 @@ final class ManagementChatSyncController {
     sessions = fetched;
     memory.sessionSummaries = List.of(fetched);
     listLoaded = true;
-    listDirty = false;
+    // A change in the meantime may be missing in this answer.
+    listDirty = changes != _listChanges;
     lastList = DateTime.now();
     return ManagementSessionListSyncResult(
       sessions: fetched,

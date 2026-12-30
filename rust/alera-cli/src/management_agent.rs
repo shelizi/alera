@@ -26,6 +26,7 @@ use tokio::{
 #[cfg(test)]
 mod bot_live_probe;
 mod about_project;
+mod announcing;
 pub(crate) mod attachments;
 pub(crate) mod handoff;
 mod joining;
@@ -118,6 +119,7 @@ struct State {
     generation: String,
     management_session_id: Option<String>,
     on_change: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    announced: announcing::Announced,
     saved_cursor: u64,
     history_error: bool,
     native_bound: bool,
@@ -182,6 +184,7 @@ impl State {
             generation: uuid::Uuid::new_v4().to_string(),
             management_session_id: None,
             on_change: None,
+            announced: Default::default(),
             saved_cursor: 0,
             history_error: false,
             native_bound: false,
@@ -313,12 +316,6 @@ impl State {
         self.turn.as_ref()?;
         let started = self.turn_started?;
         Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
-    }
-
-    fn notify_changed(&self) {
-        if let (Some(id), Some(cb)) = (&self.management_session_id, &self.on_change) {
-            cb(id.clone());
-        }
     }
 
     fn finish_turn(&mut self) {
@@ -692,9 +689,12 @@ impl ManagementAgent {
             return Err(ManagerError::State);
         }
         let turn = s.turn.clone().ok_or(ManagerError::State)?;
-        s.actions
+        let proposal = s
+            .actions
             .propose(&turn, action)
-            .map_err(|_| ManagerError::State)
+            .map_err(|_| ManagerError::State)?;
+        s.notify_changed();
+        Ok(proposal)
     }
 
     pub(crate) fn action_status(&self, generation: &str, id: &str) -> Result<Value, ManagerError> {
@@ -750,6 +750,7 @@ impl ManagementAgent {
         if let Decision::Declined(receipt) = &decision {
             s.push(json!({"kind":"managementActionResult","actionId":id,"status":"declined","receipt":receipt}));
         }
+        s.notify_changed();
         Ok(decision)
     }
 
@@ -766,6 +767,7 @@ impl ManagementAgent {
             .settle(id, outcome)
             .map_err(|_| ManagerError::Stale)?;
         s.push(json!({"kind":"managementActionResult","actionId":id,"status":result["status"],"receipt":result}));
+        s.notify_changed();
         Ok(result)
     }
     #[cfg(test)]
@@ -1054,8 +1056,9 @@ impl ManagementAgent {
         if difference != 0 {
             return false;
         }
-        if mark_discovered {
+        if mark_discovered && !s.mcp_discovered {
             s.mcp_discovered = true;
+            s.notify_changed();
         }
         true
     }
@@ -1436,6 +1439,7 @@ impl Drop for FinishGuard {
                 }
             }
             revoke_run_admission(&mut s);
+            s.announce();
         }
         if let Some(notify) = self.notify.take() {
             notify();
@@ -1456,6 +1460,7 @@ async fn run_process(
         resume,
         persistence,
     } = options;
+    state(&shared).announce();
     let result = async {
         // Do not block the server actor on directory ACLs / executable discovery.
         let path = cwd.clone();
@@ -1616,6 +1621,8 @@ async fn settle_run(
     if let Some(p) = persistence {
         let _ = flush_history(shared, p).await;
         updates::save_details(shared, p).await;
+        // The status says how the program ended and what was saved.
+        state(shared).announce();
     }
 }
 
@@ -1794,6 +1801,9 @@ async fn checkpoint_history(shared: &Shared, p: &SessionPersistence) -> Result<b
     }
     s.saved_cursor = s.saved_cursor.max(next);
     s.history_error = false;
+    if !events.is_empty() {
+        s.announce_saved();
+    }
     Ok(s.saved_cursor < s.kept_cursor.unwrap_or(s.cursor))
 }
 
@@ -1837,7 +1847,7 @@ async fn apply_reported_management_title(
     p: &SessionPersistence,
     generation: &str,
     updates: &[Value],
-) {
+) -> bool {
     let candidate = updates
         .iter()
         .filter_map(|update| {
@@ -1853,16 +1863,18 @@ async fn apply_reported_management_title(
                 && title.len() <= 256
                 && !title.chars().any(char::is_control)
         });
-    if let Some(title) = candidate {
-        // Never delay setup for multiple invalid or repeated metadata updates.
-        // Failure to save optional metadata must not fail a valid conversation.
-        let _ = timeout(
-            Duration::from_secs(2),
-            p.store
-                .apply_management_agent_title(&p.id, generation, title),
-        )
-        .await;
-    }
+    let Some(title) = candidate else {
+        return false;
+    };
+    // Never delay setup for multiple invalid or repeated metadata updates.
+    // Failure to save optional metadata must not fail a valid conversation.
+    let applied = timeout(
+        Duration::from_secs(2),
+        p.store
+            .apply_management_agent_title(&p.id, generation, title),
+    )
+    .await;
+    matches!(applied, Ok(Ok(true)))
 }
 
 async fn send_prompt_now<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
@@ -1930,6 +1942,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     let mut checkpoint = tokio::time::interval(CHECKPOINT_INTERVAL);
     checkpoint.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        state(shared).announce();
         if state(shared).phase == Phase::Stopping {
             return Ok(());
         }
@@ -1937,6 +1950,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         tokio::select! {
             ()=keeping::owes_input(ledger.as_deref())=>{}
             _=checkpoint.tick(), if persistence.is_some()=>{
+                state(shared).announce_delayed();
                 keeping::keep(shared, session).await;
                 if let Some(p)=persistence {
                     let _=checkpoint_history(shared,p).await;
@@ -1945,6 +1959,8 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             }
             action=commands.recv()=>{
                 let Some(action)=action else{return Ok(())};
+                // Before the Agent gets it, which may take a while.
+                state(shared).announce();
                 match action {
                     Command::Stop=>return Ok(()),
                     Command::SetConfigOption{config_id,value}=>{
@@ -2020,17 +2036,21 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         if let Some(p) = persistence {
                             if update["sessionUpdate"] == "session_info_update" {
                                 let generation = state(shared).generation.clone();
-                                apply_reported_management_title(p, &generation, std::slice::from_ref(&update)).await;
+                                if apply_reported_management_title(p, &generation, std::slice::from_ref(&update)).await {
+                                    state(shared).announce_later();
+                                }
                             }
                         }
                         let mut s=state(shared);
                         if acp::is_management_config_update(&update) {
                             s.config_options=session.config_options().to_vec();
                             if let Some(p)=persistence.filter(|_| !s.signed_out) {known_options::remember(p,s.provider,s.config_options.clone(),false);}
+                            s.announce_later();
                             continue;
                         }
                         s.observe_tool_review(&update);
                         if let Some(event)=s.digest(update,false) {s.push(event);}
+                        s.announce_idle_report();
                     }
                     AcpEvent::Permission{id,params}=>{
                         let bytes=serde_json::to_vec(&params).map_or(usize::MAX,|v|v.len());

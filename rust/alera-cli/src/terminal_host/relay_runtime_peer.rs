@@ -210,6 +210,7 @@ impl PeerContext {
             inbox: self.inbox.clone(),
             output: self.output.clone(),
             lifetime: lifetime.clone(),
+            window: self.budget.window().clone(),
         };
         let mut connected = ConnectedGuard {
             id: self.numeric_id,
@@ -287,6 +288,9 @@ impl PeerContext {
                 lifetime.expires_at.store(renewed.exp, Ordering::Release);
                 claims = renewed;
                 handle.send_control(ClientFrame::Json(serde_json::json!({ "id": request["id"], "ok": true, "payload": { "expiresAt": claims.exp } })))?;
+            } else if self.budget.window().take_answer(&request) {
+                // The client logs a warning when its request stays unanswered.
+                handle.send_control(ClientFrame::Json(serde_json::json!({ "id": request["id"], "ok": true, "payload": { "delta": true, "resumed": true } })))?;
             } else if !self.audience.desk.ask(self.numeric_id, &line) {
                 let (accepted, processed) = oneshot::channel();
                 self.inbox.send(ServerCommand::RelayClientLine {

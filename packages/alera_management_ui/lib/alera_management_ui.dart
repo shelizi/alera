@@ -431,6 +431,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       mobile: () => _mobile,
       canRead: () => _canRead,
       refresh: _refresh,
+      hearsChanges: widget.platform.sessionChanges != null,
+      selected: () => _sessionId,
     );
     _draftController =
         ManagementChatDraftController(
@@ -508,8 +510,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _onScreen = _shows(WidgetsBinding.instance.lifecycleState);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
+        final wasShown = _onScreen;
         _onScreen = _shows(state);
         _attendPlace();
+        // The system may have stopped the app, and notices with it.
+        if (_onScreen && !wasShown) _onSessionChanged(null);
       },
     );
     _sessions = List.of(_memory.sessionSummaries);
@@ -661,6 +666,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   void _onSessionChanged(String? id) {
     if (!mounted || _disposed || !_canRead) return;
+    _sync.noteListChange();
     if (id != null && id != _sessionId) return;
     if (_refreshing || _loadingOlder || _busy) {
       _refreshAgain = true;

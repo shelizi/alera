@@ -58,6 +58,18 @@ void main() {
     expect(sync.listDirty, isTrue);
   });
 
+  test('a change while the list is read keeps it due', () async {
+    late ManagementChatSyncController sync;
+    final client = ManagementAgentClient.mobile((method, payload, _) async {
+      sync.noteListChange();
+      return {'items': <Object?>[]};
+    });
+    sync = controller(client, ManagementSessionMemory());
+    await sync.syncSessionList(isCurrent: () => true, busy: () => false);
+    expect(sync.listLoaded, isTrue);
+    expect(sync.listDirty, isTrue);
+  });
+
   test('session list synchronization replaces the shared summaries', () async {
     final row = {
       'record': {'id': id, 'revision': 1},

@@ -48,7 +48,16 @@ class TabsClient(final List<WorkspaceTabSummary> tabs)
   @override
   bool get supportsProjectGitFavorites => false;
   @override
+  Stream<MobileRuntimeEvent> get events => const .empty();
+  @override
   Stream<MobileTerminalOutputEvent> get terminalOutput => const .empty();
+
+  /// What the Host was asked about the output, in order.
+  final pauses = <(String, bool)>[];
+
+  @override
+  Future<void> setTerminalOutputPaused(String sessionId, bool paused) async =>
+      pauses.add((sessionId, paused));
 
   /// What was typed into any terminal.
   final written = <String>[];
@@ -168,6 +177,7 @@ Widget tabsApp(
   TabsClient client, {
   List<AgentPresenceSummary> agents = const [],
   ThemeData? theme,
+  bool onScreen = true,
 }) => ProviderScope(
   overrides: [
     workbenchPlaceStoreProvider.overrideWithValue(_Places()),
@@ -194,7 +204,7 @@ Widget tabsApp(
           client: client,
           runtimeId: catalog.fixtureHost,
           workspaceId: tabsWorkspace,
-          onScreen: true,
+          onScreen: onScreen,
           onOpenDocument: (document) => ref
               .read(workbenchPlaceControllerProvider.notifier)
               .openDocument(tabsWorkspace, document),

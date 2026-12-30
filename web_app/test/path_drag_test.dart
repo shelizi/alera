@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/domain/terminal_path.dart';
 import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
@@ -12,6 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Client extends Fake implements MobileRuntimeClient {
   final written = StringBuffer();
+
+  @override
+  Stream<MobileRuntimeEvent> get events => const .empty();
 
   @override
   Stream<MobileTerminalOutputEvent> get terminalOutput => const .empty();
@@ -77,7 +81,13 @@ void main() {
     var taps = 0;
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [terminalTransferProvider.overrideWithValue(_Transfer())],
+        overrides: [
+          terminalTransferProvider.overrideWithValue(_Transfer()),
+          hostCatalogProvider.overrideWith(
+            (_, _) async =>
+                const HostCatalog(projects: [], workspaces: [], agents: []),
+          ),
+        ],
         child: MaterialApp(
           home: Scaffold(
             body: Row(
@@ -95,8 +105,11 @@ void main() {
                 Expanded(
                   child: TerminalPane(
                     client: client,
+                    runtimeId: 'host',
+                    workspaceId: 'workspace',
                     tabId: 'tab',
                     focused: false,
+                    visible: true,
                     onFocus: () => focused++,
                   ),
                 ),

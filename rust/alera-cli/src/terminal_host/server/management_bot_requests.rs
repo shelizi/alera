@@ -397,6 +397,7 @@ impl ServerActor {
         expected: Option<u64>,
         edit: impl FnOnce(&mut ManagementBots) -> anyhow::Result<()> + Send,
     ) -> HostResult<ManagementBots> {
+        let before = self.runtime_store.management_bots().await.ok();
         let saved = self
             .runtime_store
             .edit_management_bots(expected, edit)
@@ -406,7 +407,20 @@ impl ServerActor {
             "managementBotsChanged",
             json!({"revision":saved.revision}),
         ));
+        // The chats of a Bot take over its name and pin.
+        for bot in &saved.bots {
+            let old = before.as_ref().and_then(|all| all.bot(&bot.id));
+            if old.is_some_and(|old| (&old.name, old.pinned) != (&bot.name, bot.pinned)) {
+                self.notice_chats_of(bot).await;
+            }
+        }
         Ok(saved)
+    }
+
+    pub(super) async fn notice_chats_of(&self, bot: &ManagementBot) {
+        for chat in &bot.session_ids {
+            self.notice_management_session(chat).await;
+        }
     }
 
     /// Reaches every chat of the Bot. An idle Agent reloads on its own.
