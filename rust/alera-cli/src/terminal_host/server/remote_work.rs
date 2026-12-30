@@ -185,15 +185,12 @@ pub(super) async fn local(
         let has_attachments = body
             .get("attachments")
             .is_some_and(|items| items.as_array().is_some_and(|list| !list.is_empty()));
-        if has_attachments
-            && !t
-                .features
-                .iter()
-                .any(|feature| feature == crate::terminal_host::peer_access::PEER_FILES_FEATURE)
-        {
+        // A list alone has nothing behind it, and the other computer would wait
+        // a day for files that never come.
+        if has_attachments {
             let error = HostError::conflict(
                 "attachments_not_supported",
-                "The other computer does not support receiving files yet. Update Alera there.",
+                "Files can only be sent with a message in the group chat.",
                 Value::Null,
             );
             audit_originating(
@@ -365,6 +362,35 @@ mod tests {
     use super::*;
     use crate::terminal_host::alera_account::AleraAccountService;
     use chrono::Duration;
+
+    #[tokio::test]
+    async fn a_list_of_files_without_the_files_is_not_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        store
+            .confirm_peer_target("account", "remote-1", "Build Box", "key-1")
+            .await
+            .unwrap();
+        let feature = crate::terminal_host::peer_access::PEER_FILES_FEATURE.to_owned();
+        store
+            .save_peer_target_features("account", "remote-1", "key-1", &[feature])
+            .await
+            .unwrap();
+        let service = AleraAccountService::new(dir.path().to_path_buf(), store.clone())
+            .await
+            .unwrap();
+        let body = json!({"runtimeId":"remote-1","commandId":uuid::Uuid::new_v4().to_string(),
+            "projectId":"p","workspaceId":"w","profileId":"a","text":"task",
+            "attachments":[{"fileId":uuid::Uuid::new_v4().to_string(),"name":"shot.png",
+                "size":5,"sha256":"a".repeat(64)}]});
+        let refused = local(&service, &store, "account", "peerHosts.dispatch", body).await;
+        assert_eq!(
+            refused.unwrap_err().error_code(),
+            Some("attachments_not_supported")
+        );
+        let target = key("account", &store.peer_targets("account").await.unwrap()[0]);
+        assert!(store.remote_work(&target).await.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn originating_peer_actions_write_metadata_only_audit_with_90_day_retention() {
