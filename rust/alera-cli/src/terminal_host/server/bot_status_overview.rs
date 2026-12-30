@@ -125,6 +125,20 @@ impl ServerActor {
             let mut row = json!({"assignmentId":item.id,
                 "title":titles.get(&item.id).unwrap_or(&item.title),"state":item.state,
                 "agent":item.profile_name,"workspace":item.workspace_name,"lastActionAt":time(last)});
+            // Reading its Terminal or writing to it usually comes next.
+            if item.ended_at.is_none() {
+                if !item.workspace_id.is_empty() {
+                    row["workspaceId"] = json!(item.workspace_id);
+                }
+                if let Some(tab) = &item.tab_id {
+                    row["tabId"] = json!(tab);
+                }
+                if let Some(handle) = item.session_id.as_ref() {
+                    if item.tab_id.as_ref() != Some(handle) {
+                        row["handle"] = json!(handle);
+                    }
+                }
+            }
             let waits = item.state == BotAssignmentState::NeedsInput
                 || presence.is_some_and(|seen| {
                     matches!(

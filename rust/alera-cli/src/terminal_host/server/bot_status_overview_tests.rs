@@ -78,6 +78,14 @@ async fn one_answer_shows_all_work_questions_and_quotas() {
         (&row["agent"], &row["workspace"]),
         (&json!("Worker"), &json!("Main"))
     );
+    assert_eq!(
+        (&row["workspaceId"], &row["tabId"], &row["handle"]),
+        (
+            &json!("workspace"),
+            &json!("tab-recipient"),
+            &json!("recipient")
+        )
+    );
     assert!(row.get("waitsForUser").is_none());
     assert!(row["lastActionAt"].as_str().unwrap().ends_with('Z'));
 
@@ -89,9 +97,19 @@ async fn one_answer_shows_all_work_questions_and_quotas() {
     let now = overview(&mut fixture).await;
     assert_eq!(now["items"].as_array().unwrap().len(), 1);
     assert_eq!(now["items"][0]["state"], "reported");
+    assert_eq!(now["items"][0]["tabId"], "tab-recipient");
     let words = now["items"][0]["lastWords"].as_str().unwrap();
     assert!(words.starts_with("The build fails in the store. Shall I"));
     assert_eq!(now["omittedByState"]["failed"], 1);
+    let all = json!({"overview":true,"includeCompleted":true});
+    let all = tool(&mut fixture, "alera.list_assignments", all)
+        .await
+        .unwrap();
+    let rows = all["items"].as_array().unwrap();
+    let gone = rows.iter().find(|row| row["state"] == "failed").unwrap();
+    assert!(["workspaceId", "tabId", "handle"]
+        .iter()
+        .all(|name| gone.get(*name).is_none()));
 
     let encoded = now.to_string();
     assert!(!encoded.contains("example.com"));
@@ -163,6 +181,18 @@ async fn a_question_is_marked_and_the_same_words_are_given_once() {
     assert!(tool(&mut fixture, "alera.list_assignments", wrong)
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn a_handle_that_is_the_tab_id_is_not_repeated() {
+    let mut fixture = working("claude").await;
+    sqlx::query("UPDATE botAssignments SET tabId = sessionId")
+        .execute(fixture.actor.runtime_store.pool())
+        .await
+        .unwrap();
+    let now = overview(&mut fixture).await;
+    assert_eq!(now["items"][0]["tabId"], "recipient");
+    assert!(now["items"][0].get("handle").is_none());
 }
 
 #[test]
