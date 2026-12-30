@@ -207,6 +207,10 @@ impl ServerActor {
                 continue;
             }
             let presence = self.agent_presence.get(handle);
+            // A recovered terminal needs fresh presence before changing the saved roster.
+            if session.recovered && presence.is_none() {
+                continue;
+            }
             let Some(agent_type) = presence
                 .map(|presence| presence.agent_type.as_str())
                 .or_else(|| session.unreported_agent())
@@ -283,7 +287,6 @@ impl ServerActor {
                     || !should_preserve_recovered_agent(
                         session.recovered,
                         self.agent_presence.get(handle).is_some(),
-                        session.unreported_agent().is_some(),
                     )
                 {
                     continue;
@@ -404,12 +407,8 @@ fn retain_recovered_tab_agent(
     }
 }
 
-fn should_preserve_recovered_agent(
-    recovered: bool,
-    has_presence: bool,
-    has_unreported_agent: bool,
-) -> bool {
-    recovered && !has_presence && !has_unreported_agent
+fn should_preserve_recovered_agent(recovered: bool, has_presence: bool) -> bool {
+    recovered && !has_presence
 }
 
 pub(super) fn append(text: &mut String, prepared: &PreparedNote) {

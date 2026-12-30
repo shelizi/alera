@@ -235,9 +235,9 @@ fn a_recovered_terminal_without_presence_keeps_its_previous_agent_entry() {
         lead: lead(),
         agents: entry_map([recovered]),
     });
-    assert!(super::should_preserve_recovered_agent(true, false, false));
-    assert!(!super::should_preserve_recovered_agent(true, true, false));
-    assert!(!super::should_preserve_recovered_agent(true, false, true));
+    assert!(super::should_preserve_recovered_agent(true, false));
+    assert!(!super::should_preserve_recovered_agent(true, true));
+    assert!(!super::should_preserve_recovered_agent(false, false));
     let mut current = BTreeMap::new();
     super::retain_recovered_tab_agent(&mut current, &previous, "workspace", "tab");
     assert!(render_changes(&previous.agents, &current).is_none());
@@ -404,12 +404,11 @@ async fn only_the_group_lead_gets_a_note_and_successful_sends_advance_the_snapsh
         .unwrap();
     assert!(next.text.is_none());
 
-    fixture
-        .actor
-        .sessions
-        .get_mut("agent-handle")
-        .unwrap()
-        .recovered = true;
+    let session = fixture.actor.sessions.get_mut("agent-handle").unwrap();
+    session.recovered = true;
+    session.agent_identity.declared = Some("claude".to_owned());
+    session.agent_identity.detected = Some("claude");
+    assert_eq!(session.unreported_agent(), Some("claude"));
     fixture.actor.agent_presence.remove("agent-handle");
     let recovered = fixture
         .actor
