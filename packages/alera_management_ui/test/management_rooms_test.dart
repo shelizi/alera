@@ -1957,6 +1957,43 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a Host that tells of changes is caught up with rarely', (
+    tester,
+  ) async {
+    Future<int> looks(ManagementJson extra) async {
+      final rooms = Rooms()..extra = extra;
+      var asked = 0;
+      final answer = rooms.host.answers['rooms']!;
+      rooms.host.answers['rooms'] = (request) {
+        asked++;
+        return answer(request);
+      };
+      await openRoom(tester, rooms);
+      asked = 0;
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(seconds: 10));
+        await settle(tester);
+      }
+      final caughtUp = asked;
+      rooms.changes.add('app');
+      await settle(tester);
+      expect(asked, caughtUp + 1);
+      await close(tester);
+      return caughtUp;
+    }
+
+    final before = await looks({});
+    final quiet = await looks({'changesAnnounced': true});
+    expect(quiet, greaterThan(0));
+    expect(quiet, lessThan(before));
+    // Installing an Agent happens where the Host does not notice it.
+    final missing = await looks({
+      'changesAnnounced': true,
+      'leadMissing': {'looking': false, 'problems': <Object?>[]},
+    });
+    expect(missing, before);
+  });
+
   testWidgets('a Host without a group chat shows no entrance', (tester) async {
     final rooms = Rooms();
     rooms.host.answers['rooms'] = (_) =>

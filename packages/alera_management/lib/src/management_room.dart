@@ -1001,6 +1001,7 @@ class ManagementRoomState {
     this.leadMissing,
     this.peers = const [],
     this.remoteRooms = const [],
+    this.changesAnnounced = false,
     this.source = const {},
   });
 
@@ -1018,6 +1019,7 @@ class ManagementRoomState {
     unread: json['unread'] as int? ?? 0,
     readSequence: json['readSequence'] as int? ?? 0,
     showsRelations: json['showsRelations'] == true,
+    changesAnnounced: json['changesAnnounced'] == true,
     showsLive: json['liveReplies'] as bool?,
     undoSeconds: json['undoSeconds'] as int? ?? 0,
     wakesADay: json['wakesADay'] as int?,
@@ -1122,6 +1124,9 @@ class ManagementRoomState {
 
   /// As the Host sent it, to see whether anything changed.
   final ManagementJson source;
+
+  /// Whether the Host tells of every change of what this holds.
+  final bool changesAnnounced;
 
   /// Gets the messages that name nobody.
   final String? leadBotId;

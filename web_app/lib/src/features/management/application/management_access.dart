@@ -112,6 +112,7 @@ class ManagementAccess extends _$ManagementAccess {
 
   final _roomChanges = StreamController<String?>.broadcast();
   final _sessionChanges = StreamController<String?>.broadcast();
+  final _botChanges = StreamController<String?>.broadcast();
   WebAccountSession? _session;
   MobileRuntimeClient? _client;
   MobileRuntimeClient? _authorized;
@@ -127,6 +128,10 @@ class ManagementAccess extends _$ManagementAccess {
 
   /// Conversations that changed, and null when any may have.
   Stream<String?> get sessionChanges => _sessionChanges.stream;
+
+  /// Conversations of Bots that changed, and null when the Bots did or
+  /// anything may have.
+  Stream<String?> get botChanges => _botChanges.stream;
 
   bool get supportsRoom =>
       _client?.runtimeCapabilities.contains(mobileRoomsCapability) ?? false;
@@ -163,7 +168,11 @@ class ManagementAccess extends _$ManagementAccess {
         if (event.name == 'roomsChanged') {
           _roomChanges.add(event.payload['projectId'] as String?);
         } else if (event.name == 'managementSessionChanged') {
-          _sessionChanges.add(event.payload['managementSessionId'] as String?);
+          final chat = event.payload['managementSessionId'] as String?;
+          _sessionChanges.add(chat);
+          _botChanges.add(chat);
+        } else if (event.name == 'managementBotsChanged') {
+          _botChanges.add(null);
         } else if (event.name == mobileManagementAccessChanged) {
           _outdated = _checking;
           unawaited(check());
@@ -224,6 +233,7 @@ class ManagementAccess extends _$ManagementAccess {
       if (reconnected) {
         _roomChanges.add(null);
         _sessionChanges.add(null);
+        _botChanges.add(null);
       }
     } on Object catch (error) {
       if (!ref.mounted || !identical(client, _client)) return;

@@ -10,7 +10,6 @@ use crate::management_bot_instructions::conversation_folder;
 use crate::terminal_host::alera_account::cloud_base_url::is_private_cloud_origin;
 use crate::terminal_host::alera_account::LeadAgents;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use crate::terminal_host::protocol::event;
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::LeadAgent;
 use serde_json::{json, Value};
@@ -108,10 +107,7 @@ impl ServerActor {
     pub(super) async fn lead_settings_applied(&mut self) {
         self.rooms.settings_news = LeadSettingsNews::default();
         if let Ok(all) = self.bots().await {
-            self.broadcast_authenticated(event(
-                "managementBotsChanged",
-                json!({"revision":all.revision}),
-            ));
+            self.notice_bots(all.revision).await;
             let state = self.runtime_store.room_state().await;
             let lead = state.ok().and_then(|state| state.lead_bot_id);
             if let Some(bot) = lead.and_then(|id| all.bot(&id).cloned()) {

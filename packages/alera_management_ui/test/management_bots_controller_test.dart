@@ -70,6 +70,110 @@ void main() {
     expect(controller.error, contains('older than this app'));
   });
 
+  group('a Host that tells of changes', () {
+    const chat = '00000000-0000-4000-8000-000000000002';
+    late StreamController<String?> changes;
+    late ManagementBotsController quiet;
+    late bool promises;
+    late int looks;
+
+    setUp(() {
+      changes = StreamController.broadcast();
+      promises = true;
+      looks = 0;
+      quiet = ManagementBotsController(
+        ManagementAgentClient((type, payload, timeout) async {
+          if (type.endsWith('.bots')) {
+            looks += 1;
+            await held?.future;
+            return {
+              'revision': 1,
+              'changesAnnounced': true,
+              'bots': [
+                const ManagementBot(
+                  id: '00000000-0000-4000-8000-000000000001',
+                  name: 'Bot',
+                  purpose: '',
+                  sessionIds: [chat],
+                ).toJson(),
+              ],
+            };
+          }
+          return {
+            'items': [
+              {
+                'record': {'id': chat, 'title': 'Bot'},
+                if (promises) 'changesAnnounced': true,
+              },
+            ],
+          };
+        }),
+        changes: changes.stream,
+      );
+    });
+    tearDown(() async {
+      quiet.dispose();
+      await changes.close();
+    });
+
+    Future<int> polled(int times) async {
+      final before = looks;
+      for (var i = 0; i < times; i++) {
+        await quiet.poll();
+      }
+      return looks - before;
+    }
+
+    test('is asked rarely, and one that does not at every turn', () async {
+      await quiet.sync();
+      expect(await polled(8), 2);
+      promises = false;
+      await quiet.sync();
+      expect(await polled(8), 8);
+    });
+
+    test('is asked at once about its Bots only', () async {
+      await quiet.sync();
+      final before = looks;
+      changes.add('00000000-0000-4000-8000-000000000009');
+      await pumpEventQueue();
+      expect(looks, before);
+      changes.add(chat);
+      await pumpEventQueue();
+      expect(looks, before + 1);
+      // The next one waits a moment and is not lost.
+      changes
+        ..add(chat)
+        ..add(null);
+      await pumpEventQueue();
+      expect(looks, before + 1);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(looks, before + 2);
+    });
+
+    test('is asked again when a notice comes during a look', () async {
+      await quiet.sync();
+      final before = looks;
+      held = Completer();
+      final look = quiet.sync();
+      changes.add(null);
+      await pumpEventQueue();
+      expect(looks, before + 1);
+      held!.complete();
+      await look;
+      expect(looks, before + 2);
+    });
+
+    test('is not asked while nobody sees the list', () async {
+      await quiet.sync();
+      final before = looks;
+      quiet.shown = false;
+      changes.add(null);
+      await pumpEventQueue();
+      expect(looks, before);
+    });
+  });
+
   test('tries do not pile up while the Host does not answer', () async {
     held = Completer();
     final tries = [for (var i = 0; i < 5; i++) controller.sync()];

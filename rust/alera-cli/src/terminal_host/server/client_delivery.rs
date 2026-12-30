@@ -174,6 +174,7 @@ impl ServerActor {
     }
 
     pub(super) fn broadcast_authenticated(&self, message: Value) {
+        let name = message["event"].as_str().unwrap_or_default().to_owned();
         self.broadcast_to(
             self.clients
                 .iter()
@@ -181,6 +182,7 @@ impl ServerActor {
                 .map(|(id, client)| (*id, client)),
             message,
         );
+        self.notice_room_after(&name);
     }
 
     pub(super) fn broadcast_authenticated_local(&self, message: Value) {

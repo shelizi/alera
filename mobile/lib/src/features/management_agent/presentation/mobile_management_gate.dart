@@ -59,6 +59,10 @@ typedef MobileManagementScope = ({
   /// Conversations that changed, and null when any may have.
   Stream<String?>? sessionChanges,
 
+  /// Conversations of Bots that changed, and null when the Bots did or
+  /// anything may have.
+  Stream<String?> botChanges,
+
   /// Says that an open Agent does something else.
   Stream<Object?>? agentChanges,
   bool checking,
@@ -124,6 +128,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       widget.memory.selectedRoom != null;
   final _roomChanges = StreamController<String?>.broadcast();
   final _sessionChanges = StreamController<String?>.broadcast();
+  final _botChanges = StreamController<String?>.broadcast();
   final _agentChanges = StreamController<Object?>.broadcast();
   StreamSubscription<MobileRuntimeEvent>? _events;
   MobileRuntimeClient? _followed;
@@ -139,7 +144,11 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       );
       _events = client.events.listen((event) {
         if (event.name == 'managementSessionChanged') {
-          _sessionChanges.add(event.payload['managementSessionId'] as String?);
+          final chat = event.payload['managementSessionId'] as String?;
+          _sessionChanges.add(chat);
+          _botChanges.add(chat);
+        } else if (event.name == 'managementBotsChanged') {
+          _botChanges.add(null);
         } else if (hasRooms && event.name == 'roomsChanged') {
           _roomChanges.add(event.payload['projectId'] as String?);
         } else if (hasRooms && event.name == 'roomAgentsChanged') {
@@ -155,6 +164,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       if (mounted) {
         _roomChanges.add(null);
         _sessionChanges.add(null);
+        _botChanges.add(null);
       }
     });
   }
@@ -359,6 +369,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     unawaited(_events?.cancel());
     unawaited(_roomChanges.close());
     unawaited(_sessionChanges.close());
+    unawaited(_botChanges.close());
     unawaited(_agentChanges.close());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -412,6 +423,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
           ? _roomChanges.stream
           : null,
       sessionChanges: _sessionChanges.stream,
+      botChanges: _botChanges.stream,
       agentChanges: _agentChanges.stream,
       checking: _checking,
       refused: _unsupported || _denied,

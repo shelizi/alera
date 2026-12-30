@@ -279,6 +279,7 @@ impl ServerActor {
             .save_room_lead(&id, request.asks_first)
             .await
             .map_err(stored)?;
+        self.notice_bots(saved.revision).await;
         // Its chat exists from now on, so a model can be chosen there.
         let chat = self.room_chat(&id, &name).await.map_err(stored)?;
         if let Some(model) = &request.model {

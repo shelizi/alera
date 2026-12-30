@@ -46,10 +46,6 @@ fn validate(method: &str, payload: &Value) -> HostResult<()> {
     }
     Ok(())
 }
-pub(super) fn permits_session_status(mode: ManagementMobileAccess) -> bool {
-    permitted(mode, "sessionStatus")
-}
-
 pub(super) fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     find_management_request(method).is_some_and(|request| request.level.permits(mode))
 }

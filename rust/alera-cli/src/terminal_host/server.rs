@@ -262,6 +262,7 @@ mod management_action_requests;
 mod management_agent_requests;
 mod management_bot_requests;
 mod management_branch_requests;
+mod management_change_notices;
 mod management_history_requests;
 mod management_lookups;
 mod management_mcp_requests;
@@ -748,6 +749,7 @@ impl ServerActor {
             }
             ServerCommand::ManagementSessionChanged(session_id) => {
                 self.notice_management_session(&session_id).await;
+                self.notice_room_of(&session_id).await;
                 self.tell_about_tools(&session_id).await;
             }
             ServerCommand::AdmittedClientLine {
