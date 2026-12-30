@@ -1119,6 +1119,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               stop: _stopOf(id),
               close: null,
               reopen: null,
+              check: null,
               open: _chatOf(id),
             ),
           ),
@@ -1234,6 +1235,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       reopen: decide && item.canReopen && _rooms.offers('reopen')
           ? () => unawaited(_rooms.reopen(item))
           : null,
+      check: _checkOf(item),
       open: item.remote != null
           ? () => unawaited(showManagementRemotePlace(context, item))
           : item.workerBotId != null
@@ -1247,6 +1249,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ), place: _place(item.projectId, item.workspaceName));
   }
 
+  /// Asks the other computer now. Only this computer reaches it.
+  VoidCallback? _checkOf(ManagementAssignment? item) =>
+      item?.remote?.canCheck == true &&
+          widget.canControl &&
+          !_rooms.client.isRemote
+      ? () => unawaited(_rooms.checkRemote(item!))
+      : null;
+
   Future<void> _closeWorker(ManagementAssignment item) async {
     final answer = await _rooms.close(item);
     if (answer == null || answer.closed || !mounted) return;
@@ -1254,6 +1264,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       await _rooms.close(item, confirmed: true);
     }
   }
+
+  /// The work a message asked another computer for, while nobody knows whether
+  /// it arrived. The work has the ID of the message.
+  ManagementAssignment? _sentTo(ManagementRoomMessage message) =>
+      managementIsRemoteProject(message.projectId) &&
+          message.delivery == ManagementRoomDelivery.uncertain
+      ? _rooms.worker(message.id)
+      : null;
 
   void _openChecks() =>
       unawaited(showManagementCheckSettings(context, rooms: _rooms));
@@ -1468,6 +1486,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               (widget.canDecide || _rooms.offers('stopWork')) &&
               (state?.active ?? false)
           ? () => unawaited(_rooms.stop(worker!))
+          : null,
+      check: control && !outgoing && remote
+          ? _checkOf(newest ? worker : _sentTo(message))
           : null,
       showProject: () => _rooms.open(message.projectId),
       answer: control ? (choices, own) => _answer(message, choices, own) : null,
@@ -1880,6 +1901,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           folded: folds && !open,
           onFold: folds ? toggle : null,
           worker: _rooms.worker(message.assignmentId),
+          sent: _sentTo(message),
           lastReport: look.report,
           accepted: look.accepted,
           accepting:

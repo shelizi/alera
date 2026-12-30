@@ -64,6 +64,10 @@ class _Hosts {
       stopped.add(request);
       return const <String, Object?>{};
     };
+    answers['checkRemoteWork'] = (request) {
+      checked.add(request);
+      return const <String, Object?>{};
+    };
     Future<ManagementJson> request(
       String method,
       ManagementJson payload,
@@ -79,6 +83,26 @@ class _Hosts {
   final sent = <ManagementJson>[];
   final begun = <String>[];
   final stopped = <ManagementJson>[];
+  final checked = <ManagementJson>[];
+
+  /// A task nobody confirmed, and its work with the same ID.
+  void unsure([ManagementJson more = const {}]) {
+    work = [
+      job('uncertain', {'arrived': false, ...more}),
+    ];
+    rooms.say(
+      'Fix the header',
+      id: 'job',
+      project: _website,
+      more: {
+        'author': 'user',
+        'authorName': 'You',
+        'delivery': 'uncertain',
+        'problem': 'The other computer is not connected.',
+      },
+    );
+  }
+
   String? refusal;
 
   /// Set when the Host stored the message and the answer never arrived.
@@ -447,6 +471,45 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('an unknown result can be asked for but not sent again', (
+    tester,
+  ) async {
+    const away = 'The other computer is not connected.';
+    final hosts = _Hosts()..unsure({'contact': away, 'canCheck': true});
+    await hosts.show(tester);
+    expect(find.textContaining('not known whether it arrived'), findsOneWidget);
+    expect(find.textContaining('once Studio says'), findsOneWidget);
+    expect(find.textContaining(away), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    await tester.tap(find.text('Check Again').first);
+    await settle(tester);
+    expect(hosts.checked, [
+      {'assignmentId': 'job'},
+    ]);
+    expect(hosts.sent, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('work of another key says where to look', (tester) async {
+    const other = 'This work began before the other computer got a new key';
+    final hosts = _Hosts()..unsure({'contact': '$other.'});
+    await hosts.show(tester);
+    expect(find.textContaining(other), findsOneWidget);
+    expect(find.text('Asking the Other Computer…'), findsNothing);
+    expect(find.textContaining('Alera keeps asking'), findsNothing);
+    expect(find.text('Check Again'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a phone does not ask the other computer', (tester) async {
+    final hosts = _Hosts(phone: true)..unsure({'canCheck': true});
+    await hosts.show(tester, touch: true);
+    expect(find.textContaining('not known whether it arrived'), findsOneWidget);
+    expect(find.text('Check Again'), findsNothing);
+    await close(tester);
+  });
+
   testWidgets('a report is accepted where the work ran', (tester) async {
     final hosts = _Hosts();
     hosts
@@ -517,10 +580,7 @@ void main() {
   ) async {
     final hosts = await _chooseWebsite(tester);
 
-    hosts.studio = {
-      ..._readyStudio(),
-      'projects': <Object?>[],
-    };
+    hosts.studio = {..._readyStudio(), 'projects': <Object?>[]};
     await _refreshChoice(tester);
     expect(
       find.text('The other computer does not offer this project any more.'),
@@ -546,20 +606,13 @@ void main() {
         'problem': 'The other computer is not connected.',
       };
     await _refreshChoice(tester);
-    expect(
-      find.text('The other computer is not connected.'),
-      findsOneWidget,
-    );
+    expect(find.text('The other computer is not connected.'), findsOneWidget);
     await _doesNotSend(tester, hosts);
 
     hosts.studio = {
       ..._readyStudio(),
       'projects': [
-        {
-          'id': 'website',
-          'name': 'Website',
-          'worktrees': <Object?>[],
-        },
+        {'id': 'website', 'name': 'Website', 'worktrees': <Object?>[]},
       ],
     };
     await _refreshChoice(tester);
@@ -592,13 +645,10 @@ void main() {
     expect(hosts.sent, hasLength(2));
     expect(hosts.sent.first['messageId'], hosts.sent.last['messageId']);
     expect(hosts.begun, <String>[hosts.sent.first['messageId'] as String]);
-    expect(
-      [
-        for (final message in hosts.controller.messages)
-          if (message.text == 'Fix the header') message.id,
-      ],
-      hosts.begun,
-    );
+    expect([
+      for (final message in hosts.controller.messages)
+        if (message.text == 'Fix the header') message.id,
+    ], hosts.begun);
     expect(find.text('Retry'), findsNothing);
     await close(tester);
   });

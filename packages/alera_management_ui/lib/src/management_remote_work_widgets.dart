@@ -59,9 +59,16 @@ class ManagementRemoteState extends StatelessWidget {
       remote.stopping ||
           remote.stopProblem != null ||
           remote.contact != null ||
-          item!.state == ManagementAssignmentState.unknown,
+          remote.checking ||
+          _maybeLost(item!) ||
+          item.state == ManagementAssignmentState.unknown,
     null => false,
   };
+
+  /// It was sent, and the other computer never confirmed it.
+  static bool _maybeLost(ManagementAssignment item) =>
+      item.state == ManagementAssignmentState.uncertain &&
+      !item.remote!.arrived;
 
   @override
   Widget build(BuildContext context) {
@@ -82,13 +89,24 @@ class ManagementRemoteState extends StatelessWidget {
             ),
           ].join(' ');
     final lines = [
+      if (_maybeLost(item))
+        managementText(context, 'It is not known whether it arrived.'),
       if (remote.contact case final problem?) ...[
-        if (time != null)
+        if (time != null && remote.arrived)
           managementText(context, 'This is how it stood at {time}.', {
             'time': time,
           }),
         managementText(context, problem),
       ],
+      if (_maybeLost(item) &&
+          (remote.canCheck || remote.checking || remote.contact == null))
+        managementText(
+          context,
+          'Alera keeps asking. It can be sent again once {name} says that it never got it.',
+          {'name': remote.hostName},
+        ),
+      if (remote.checking && remote.arrived)
+        managementText(context, 'Asking the Other Computer…'),
       if (item.state == ManagementAssignmentState.unknown)
         managementText(
           context,

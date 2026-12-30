@@ -18,6 +18,9 @@ typedef ManagementRoomWorkActions = ({
   VoidCallback? close,
   VoidCallback? reopen,
 
+  /// Asks the computer it runs on how it stands.
+  VoidCallback? check,
+
   /// Leads to its session.
   VoidCallback? open,
 });
@@ -117,6 +120,7 @@ class _Work extends StatelessWidget {
     };
     final buttons = [
       for (final (label, action) in [
+        ('Check Again', work.actions.check),
         ('Stop', work.actions.stop),
         ('Close', work.actions.close),
         ('Reopen', work.actions.reopen),

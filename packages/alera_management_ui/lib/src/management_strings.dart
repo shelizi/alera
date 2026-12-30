@@ -3283,4 +3283,39 @@ const managementStrings = <String, List<String>>{
     '另一台电脑还没有批准连接。',
     '相手のコンピューターは接続を承認していません。',
   ],
+  'This computer is not connected to the other one any more. Connect to it again to follow this work.': [
+    '這台電腦已不再與另一台連線。請重新連線，以繼續追蹤這項工作。',
+    '这台电脑已不再与另一台连接。请重新连接，以继续跟踪这项工作。',
+    'このコンピューターは相手と接続されていません。この作業を追跡するには、もう一度接続してください。',
+  ],
+  'This work began before the other computer got a new key, so it cannot be followed or stopped from here. Open Alera there to see it.': [
+    '這項工作在另一台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在那台電腦上開啟 Alera 查看。',
+    '这项工作在另一台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在那台电脑上打开 Alera 查看。',
+    'この作業は相手のコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手側で Alera を開いて確認してください。',
+  ],
+  'This work began before this computer got a new key, so it cannot be followed or stopped from here. Open Alera on the other computer to see it.': [
+    '這項工作在這台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在另一台電腦上開啟 Alera 查看。',
+    '这项工作在这台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在另一台电脑上打开 Alera 查看。',
+    'この作業はこのコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手のコンピューターで Alera を開いて確認してください。',
+  ],
+  'The other computer got a new key after this was written. Send it as a new message.': [
+    '寫下這則訊息後，另一台電腦換了新金鑰。請改用新訊息傳送。',
+    '写下这条消息后，另一台电脑更换了新密钥。请改用新消息发送。',
+    'このメッセージを書いた後に相手のコンピューターのキーが新しくなりました。新しいメッセージとして送信してください。',
+  ],
+  'It is not known whether it arrived.': [
+    '不確定是否已送達。',
+    '不确定是否已送达。',
+    '届いたかどうか不明です。',
+  ],
+  'Alera keeps asking. It can be sent again once {name} says that it never got it.': [
+    'Alera 會持續詢問。{name} 回覆沒有收到後，就能重新傳送。',
+    'Alera 会持续询问。{name} 回复没有收到后，就能重新发送。',
+    'Alera は確認を続けます。{name} が受け取っていないと答えると、もう一度送信できます。',
+  ],
+  'The other computer could not be asked. Try again.': [
+    '無法詢問另一台電腦。請再試一次。',
+    '无法询问另一台电脑。请再试一次。',
+    '相手のコンピューターに確認できませんでした。もう一度お試しください。',
+  ],
 };

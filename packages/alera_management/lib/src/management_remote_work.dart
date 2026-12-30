@@ -12,6 +12,9 @@ class ManagementRemoteWork {
     this.contact,
     this.stopping = false,
     this.stopProblem,
+    this.arrived = true,
+    this.checking = false,
+    this.canCheck = false,
   });
 
   static ManagementRemoteWork? fromJson(Object? json) => switch (json) {
@@ -24,6 +27,9 @@ class ManagementRemoteWork {
         contact: json['contact'] as String?,
         stopping: json['stopping'] == true,
         stopProblem: json['stopProblem'] as String?,
+        arrived: json['arrived'] != false,
+        checking: json['checking'] == true,
+        canCheck: json['canCheck'] == true,
       ),
     _ => null,
   };
@@ -41,6 +47,15 @@ class ManagementRemoteWork {
   /// A stop is on its way there.
   final bool stopping;
   final String? stopProblem;
+
+  /// Whether the other computer ever confirmed it.
+  final bool arrived;
+
+  /// It is being asked because the user wants to know.
+  final bool checking;
+
+  /// Whether asking it now can help.
+  final bool canCheck;
 }
 
 /// Another computer of the account that work can be sent to.
@@ -138,6 +153,11 @@ extension ManagementRemoteRequests on ManagementAgentClient {
         ManagementRemoteHost.fromJson(host),
     ];
   }
+
+  /// Asks the other computer now how the work with this ID stands. It never
+  /// sends the work again, and the group chat changes with the answer.
+  Future<void> checkRemoteWork(String id) =>
+      request('checkRemoteWork', {'assignmentId': id});
 
   /// Sends [text] to another computer as the task of a new Agent. The same
   /// [id] starts it once. The answer says only that it is on its way.

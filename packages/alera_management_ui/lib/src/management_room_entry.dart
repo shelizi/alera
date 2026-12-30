@@ -34,6 +34,9 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? discard,
   VoidCallback? accept,
   VoidCallback? stop,
+
+  /// Asks the other computer how the work stands.
+  VoidCallback? check,
   VoidCallback? showProject,
   Future<bool> Function(List<List<int>> choices, List<String?> own)? answer,
   Future<bool> Function(bool approved)? resolveBotCreation,
@@ -69,6 +72,7 @@ class ManagementRoomEntry extends StatelessWidget {
     required this.message,
     required this.actions,
     this.worker,
+    this.sent,
     this.answers,
     this.choices,
     this.ownAnswers = false,
@@ -225,6 +229,13 @@ class ManagementRoomEntry extends StatelessWidget {
   /// It is about a project of another computer.
   bool get _remote => managementIsRemoteProject(message.projectId);
 
+  /// Nobody is asked while the computers are not connected.
+  bool get _isAsked => switch (sent?.remote) {
+    final remote? =>
+      remote.checking || remote.canCheck || remote.contact == null,
+    null => false,
+  };
+
   /// The other computer it has to do with, if there is one.
   Widget? get _host => switch ((worker?.remote, message.from ?? worker?.from)) {
     (final remote?, _) => ManagementHostLabel(remote.hostName),
@@ -253,6 +264,7 @@ class ManagementRoomEntry extends StatelessWidget {
         actions.offersWorker && onFold == null ? actions.openWorker : null,
       ),
       ('Automatic Checks', actions.checks),
+      ('Check Again', actions.check),
       ('Stop', actions.stop),
       ('Undo', actions.undo),
       ('Take Back', actions.takeBack),
@@ -279,6 +291,8 @@ class ManagementRoomEntry extends StatelessWidget {
         ? 'Delivered, This Agent Reports No Progress'
         : message.held
         ? 'Sending…'
+        : sent != null && !_isAsked
+        ? 'State Unknown'
         : _remote && message.delivery == ManagementRoomDelivery.uncertain
         ? 'Asking the Other Computer…'
         : _deliveryLabel(message.delivery);
@@ -589,7 +603,13 @@ class ManagementRoomEntry extends StatelessWidget {
         if (apart)
           for (final each in message.targets)
             _eachBot(context, each, muted, colors),
-        if (message.problem case final problem? when !apart)
+        // Says the same as the problem, and what can be done about it.
+        if (sent case final sent? when ManagementRemoteState.of(sent))
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: ManagementRemoteState(sent),
+          )
+        else if (message.problem case final problem? when !apart)
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: ManagementText(problem, style: muted),

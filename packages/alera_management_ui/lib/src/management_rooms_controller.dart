@@ -1489,6 +1489,12 @@ class ManagementRoomsController extends ChangeNotifier {
     reasons: item.remote != null,
   );
 
+  Future<bool> checkRemote(ManagementAssignment item) => _act(
+    () => client.checkRemoteWork(item.id),
+    'The other computer could not be asked. Try again.',
+    reasons: true,
+  );
+
   /// Answers on their way, and those the Host took but has not caught up with.
   final _decided = <String>{};
   String? _asking;
