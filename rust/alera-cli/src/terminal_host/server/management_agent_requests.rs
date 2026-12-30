@@ -111,6 +111,9 @@ impl ServerActor {
         if super::bot_work_requests::is_bot_work_request(request_type) {
             return self.handle_bot_work_request(request_type, payload).await;
         }
+        if super::lead_todo_requests::is_lead_todo_request(request_type) {
+            return self.handle_lead_todo_request(request_type, payload).await;
+        }
         if super::room_requests::is_room_request(request_type) {
             let method = request_type.trim_start_matches("managementAgent.");
             let (payload, have) = super::room_updates::take_have(method, payload);

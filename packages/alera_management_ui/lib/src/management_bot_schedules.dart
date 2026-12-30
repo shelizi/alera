@@ -54,8 +54,19 @@ String managementBotTimingLabel(
       context,
       timing.at ?? DateTime.now(),
     ),
+    ManagementBotFrequency.countdown => managementText(context, 'Countdown'),
     ManagementBotFrequency.custom => timing.cron,
   };
+}
+
+String managementFormatCountdown(BuildContext context, int seconds) {
+  if (seconds % 3600 == 0) {
+    return '${seconds ~/ 3600} ${managementText(context, 'Hours')}';
+  }
+  if (seconds % 60 == 0) {
+    return '${seconds ~/ 60} ${managementText(context, 'Minutes')}';
+  }
+  return '$seconds ${managementText(context, 'Seconds')}';
 }
 
 /// The schedules of one Bot. Creating and editing happens in place, so the
@@ -229,6 +240,21 @@ class _ManagementBotSchedulesViewState
               ],
             ),
             Text(managementBotTimingLabel(context, item.timing)),
+            if (item.countdownSeconds case final seconds?)
+              ManagementText(
+                'Countdown · {duration}',
+                values: {
+                  'duration': managementFormatCountdown(context, seconds),
+                },
+                style: theme.textTheme.bodySmall,
+              ),
+            if (item.deliverToGroupChat)
+              ManagementText(
+                'Group Chat Reminder',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
             if (next != null)
               ManagementText(
                 'Next: {time}',

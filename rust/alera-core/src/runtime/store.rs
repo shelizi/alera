@@ -207,6 +207,8 @@ impl RuntimeStore {
             .iter()
             .chain(super::bot_assignment_report_store::BOT_ASSIGNMENT_REPORT_SCHEMA)
             .chain(super::bot_wake_store::BOT_WAKE_SCHEMA)
+            .chain(super::bot_reminder_store::BOT_REMINDER_SCHEMA)
+            .chain(super::lead_todo_store::LEAD_TODO_SCHEMA)
             .chain(super::agent_activity_store::AGENT_ACTIVITY_SCHEMA)
         {
             sqlx::query(*statement).execute(&self.pool).await?;

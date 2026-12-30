@@ -451,6 +451,10 @@ impl ServerActor {
                 }
                 chat.posted_sequence = turn.until;
                 self.notice_lead_work(&answered).await?;
+                if turn.complete && chat.project_id.is_none() {
+                    self.check_todos_after_turn(&chat.bot_id, &chat.chat_id, now)
+                        .await;
+                }
                 self.notice_room(None);
             }
             after = page["nextSequence"].as_i64().unwrap_or(after);

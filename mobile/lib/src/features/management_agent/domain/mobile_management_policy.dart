@@ -25,6 +25,7 @@ const mobileManagementReads = {
   'roomChangeDiff',
   'roomReview',
   'searchRoomMessages',
+  'leadTodos',
   'toolDetail',
   'attachmentContent',
 };
@@ -43,6 +44,8 @@ const mobileManagementControls = {
   'saveBotSchedule',
   'deleteBotSchedule',
   'runBotSchedule',
+  'saveLeadTodo',
+  'deleteLeadTodo',
   'switchAgent',
   'uploadAttachment',
   'rewindSession',

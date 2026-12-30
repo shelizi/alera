@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "workerLimit", "dispatchOrder", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting", "todos"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -209,6 +209,7 @@ impl ServerActor {
                 room["pins"] = json!(self.room_pins().await?);
                 room["questions"] = json!(self.waiting_questions().await?);
                 room["waiting"] = json!(self.waiting_bots().await?);
+                room["todos"] = json!(self.room_todos_json().await?);
                 room["keepWarm"] = self.show_keep_warm().await?;
                 self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);

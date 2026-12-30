@@ -22,6 +22,48 @@ pub struct Room {
     pub last_sequence: i64,
 }
 
+/// One ordered todo owned by the lead Bot, persisted on the Host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeadTodo {
+    pub id: String,
+    pub order: i64,
+    pub content: String,
+    pub status: String,
+    pub wait_for_assignment_id: Option<String>,
+    pub wait_title: Option<String>,
+    pub wait_state: Option<String>,
+}
+
+impl LeadTodo {
+    pub fn read(value: &Value) -> Option<Self> {
+        Some(Self {
+            id: known(value, "id")?,
+            order: value["order"].as_i64().unwrap_or(0),
+            content: known(value, "content")?,
+            status: known(value, "status").unwrap_or_else(|| "pending".into()),
+            wait_for_assignment_id: known(value, "waitForAssignmentId"),
+            wait_title: known(value, "waitTitle"),
+            wait_state: known(value, "waitState"),
+        })
+    }
+
+    pub fn tray_status(&self) -> &'static str {
+        match self.status.as_str() {
+            "inProgress" => "in_progress",
+            "completed" => "completed",
+            _ => "pending",
+        }
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.wait_for_assignment_id.is_some()
+            && matches!(
+                self.wait_state.as_deref(),
+                Some("preparing" | "running" | "needsInput")
+            )
+    }
+}
+
 /// The chat as a whole, with everyone who can be written to in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomState {
@@ -69,6 +111,8 @@ pub struct RoomState {
     pub questions: Vec<RoomMessage>,
     /// Bots that wait for an approval in their own chat.
     pub waiting: Vec<RoomWaitingBot>,
+    /// Ordered todo items owned by the lead Bot.
+    pub todos: Vec<LeadTodo>,
 }
 
 /// The words of a Bot since its last tool, or the tool it uses.
@@ -147,6 +191,12 @@ impl RoomState {
                 .into_iter()
                 .flatten()
                 .filter_map(RoomWaitingBot::read)
+                .collect(),
+            todos: room["todos"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(LeadTodo::read)
                 .collect(),
             features: room["features"]
                 .as_array()

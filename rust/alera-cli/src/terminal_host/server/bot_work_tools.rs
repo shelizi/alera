@@ -150,6 +150,25 @@ impl ServerActor {
             }
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
+            WorkRequest::Lead(lead_request) => {
+                use crate::management_lead_tools_mcp::LeadToolRequest;
+                match lead_request {
+                    LeadToolRequest::ListSchedules => self.mcp_list_schedules(generation).await,
+                    LeadToolRequest::SetSchedule(spec) => {
+                        self.mcp_set_schedule(generation, spec).await
+                    }
+                    LeadToolRequest::DeleteSchedule { id } => {
+                        self.mcp_delete_schedule(generation, &id).await
+                    }
+                    LeadToolRequest::ListTodos => self.mcp_list_todos(generation).await,
+                    LeadToolRequest::UpsertTodo(patch) => {
+                        self.mcp_upsert_todo(generation, patch).await
+                    }
+                    LeadToolRequest::DeleteTodo { id } => {
+                        self.mcp_delete_todo(generation, &id).await
+                    }
+                }
+            }
             WorkRequest::CheckAssignment { .. }
             | WorkRequest::Changes { .. }
             | WorkRequest::CloseAgent { .. }

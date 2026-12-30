@@ -7,6 +7,7 @@ export 'src/management_bot_listing.dart';
 export 'src/management_cache.dart';
 export 'src/management_file_link.dart';
 export 'src/management_lead_approval.dart';
+export 'src/management_lead_todo.dart';
 export 'src/management_places.dart';
 export 'src/management_review.dart';
 export 'src/management_room.dart';
