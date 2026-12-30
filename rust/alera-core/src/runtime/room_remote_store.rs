@@ -6,6 +6,8 @@ use super::{
     bot_assignment_models::BotAssignmentState,
     bot_assignment_store::title,
     bot_wake_store::from_column,
+    peer_files_store::{insert_outgoing_files, NewRemoteOutgoingFile},
+    room_attachment_store::RoomAttachment,
     room_notice_store::{note, RoomNoticeKind},
     room_store::{find, post, prune, shorten, NewRoomMessage, RoomDelivery, RoomMessage},
     store::format_timestamp,
@@ -277,6 +279,19 @@ impl RuntimeStore {
         new: &NewRemoteRoomWork,
         now: DateTime<Utc>,
     ) -> Result<(RoomMessage, bool)> {
+        self.begin_remote_room_work_with_files(new, Vec::new(), &[], now)
+            .await
+    }
+
+    /// The files are stored in the same step. Without them the other computer
+    /// would wait for something this one does not know of.
+    pub async fn begin_remote_room_work_with_files(
+        &self,
+        new: &NewRemoteRoomWork,
+        attachments: Vec<RoomAttachment>,
+        files: &[NewRemoteOutgoingFile],
+        now: DateTime<Utc>,
+    ) -> Result<(RoomMessage, bool)> {
         let mut tx = self.begin_write().await?;
         if let Some(known) = find(&mut tx, &new.message_id).await? {
             let saved: Option<String> = sqlx::query_scalar(
@@ -294,6 +309,7 @@ impl RuntimeStore {
         let message = NewRoomMessage {
             id: new.message_id.clone(),
             text: new.text.clone(),
+            attachments,
             ..Default::default()
         };
         let (message, _) = post(&mut tx, &message, Some(RoomDelivery::Sending), now).await?;
@@ -317,6 +333,7 @@ impl RuntimeStore {
             .bind(format_timestamp(now))
             .execute(&mut *tx)
             .await?;
+        insert_outgoing_files(&mut tx, files, now).await?;
         tx.commit().await?;
         Ok((message, true))
     }

@@ -103,25 +103,6 @@ impl RuntimeStore {
             .collect()
     }
 
-    pub async fn save_room_attachments(
-        &self,
-        message_id: &str,
-        items: &[RoomAttachment],
-    ) -> Result<()> {
-        if items.is_empty() {
-            return Ok(());
-        }
-        sqlx::query(
-            "INSERT INTO roomAttachments(messageId,items) VALUES(?,?)
-             ON CONFLICT(messageId) DO UPDATE SET items=excluded.items",
-        )
-        .bind(message_id)
-        .bind(serde_json::to_string(items)?)
-        .execute(self.pool())
-        .await?;
-        Ok(())
-    }
-
     /// Records copied report pictures for a Bot or Worker message only.
     /// Returns the number of newly attached pictures and the attachment IDs
     /// that were actually stored (callers delete files for skipped entries).

@@ -18,6 +18,7 @@ use alera_core::runtime::{
 use base64::Engine as _;
 use chrono::Utc;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -98,6 +99,13 @@ fn upload_strip_root(runtime_dir: &Path, upload_id: Option<&str>, path: &Path) -
     None
 }
 
+/// The same for a repeated request, which is then known as the same message.
+fn file_id(command: &str, slot: usize) -> String {
+    let digest = Sha256::digest(format!("{command}/{slot}"));
+    let bytes = std::array::from_fn(|index| digest[index]);
+    uuid::Uuid::from_bytes(bytes).to_string()
+}
+
 pub(super) async fn prepare_outgoing_manifest(
     runtime_dir: PathBuf,
     command_id: String,
@@ -128,7 +136,7 @@ pub(super) async fn prepare_outgoing_manifest(
             )
             .map_err(|code| (attachment.name.clone(), code))?;
             let safe_name = sanitize_peer_filename(&info.name, &mut used);
-            let file_id = uuid::Uuid::new_v4().to_string();
+            let file_id = file_id(&command_id, slot);
             manifests.push(AttachmentManifest {
                 file_id: file_id.clone(),
                 name: safe_name.clone(),

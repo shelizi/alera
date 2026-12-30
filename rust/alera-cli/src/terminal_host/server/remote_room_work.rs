@@ -499,19 +499,9 @@ impl ServerActor {
         let has_files = !outgoing_records.is_empty();
         let begun = self
             .runtime_store
-            .begin_remote_room_work(&new, Utc::now())
+            .begin_remote_room_work_with_files(&new, local_files, &outgoing_records, Utc::now())
             .await;
         let (message, first) = begun.map_err(stored)?;
-        if first && has_files {
-            self.runtime_store
-                .save_room_attachments(&new.message_id, &local_files)
-                .await
-                .map_err(stored)?;
-            self.runtime_store
-                .save_remote_outgoing_files(&outgoing_records, Utc::now())
-                .await
-                .map_err(stored)?;
-        }
         if first {
             if has_files {
                 self.send_remote_work_with_files(account, target, new.message_id, new.body);

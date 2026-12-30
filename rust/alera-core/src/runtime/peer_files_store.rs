@@ -252,6 +252,36 @@ fn outgoing_row(row: &SqliteRow) -> Result<RemoteOutgoingFile> {
     })
 }
 
+/// Kept with the message on the sending computer before anything leaves it.
+pub(super) async fn insert_outgoing_files(
+    connection: &mut SqliteConnection,
+    files: &[NewRemoteOutgoingFile],
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let at = format_timestamp(now);
+    for file in files {
+        sqlx::query(
+            "INSERT INTO remoteOutgoingFiles(
+                command,fileId,slot,name,localPath,uploadId,expectedSize,
+                expectedSha256,sentBytes,isImage,state,problem,updatedAt
+            ) VALUES(?,?,?,?,?,?,?,?,0,?,'pending',NULL,?)",
+        )
+        .bind(&file.command)
+        .bind(&file.file_id)
+        .bind(file.slot)
+        .bind(&file.name)
+        .bind(&file.local_path)
+        .bind(&file.upload_id)
+        .bind(i64::try_from(file.expected_size).context("file size overflow")?)
+        .bind(&file.expected_sha256)
+        .bind(i64::from(file.is_image))
+        .bind(&at)
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
 /// What people read of a code that the other computer is told.
 fn told_problem(code: &str) -> Option<&'static str> {
     match code {
@@ -870,41 +900,6 @@ impl RuntimeStore {
         .fetch_all(self.pool())
         .await?;
         Ok(rows.into_iter().collect())
-    }
-
-    /// Saves outgoing file metadata before streaming starts (sender A).
-    pub async fn save_remote_outgoing_files(
-        &self,
-        files: &[NewRemoteOutgoingFile],
-        now: DateTime<Utc>,
-    ) -> Result<()> {
-        if files.is_empty() {
-            return Ok(());
-        }
-        let at = format_timestamp(now);
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        for file in files {
-            sqlx::query(
-                "INSERT OR IGNORE INTO remoteOutgoingFiles(
-                    command,fileId,slot,name,localPath,uploadId,expectedSize,
-                    expectedSha256,sentBytes,isImage,state,problem,updatedAt
-                ) VALUES(?,?,?,?,?,?,?,?,0,?,'pending',NULL,?)",
-            )
-            .bind(&file.command)
-            .bind(&file.file_id)
-            .bind(file.slot)
-            .bind(&file.name)
-            .bind(&file.local_path)
-            .bind(&file.upload_id)
-            .bind(i64::try_from(file.expected_size).context("file size overflow")?)
-            .bind(&file.expected_sha256)
-            .bind(i64::from(file.is_image))
-            .bind(&at)
-            .execute(&mut *tx)
-            .await?;
-        }
-        tx.commit().await?;
-        Ok(())
     }
 
     pub async fn remote_outgoing_files(

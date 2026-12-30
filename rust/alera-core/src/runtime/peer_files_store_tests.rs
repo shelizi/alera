@@ -1,7 +1,7 @@
 use super::{
     bot_assignment_models::{BotAssignmentEvent, NewBotAssignment, USER_ASSIGNMENTS},
     peer_files_store::{
-        NewPeerIncomingFile, NewPeerPendingDispatch, NewRemoteOutgoingFile,
+        insert_outgoing_files, NewPeerIncomingFile, NewPeerPendingDispatch, NewRemoteOutgoingFile,
     },
     room_store::RoomDelivery,
     RuntimeStore,
@@ -194,8 +194,9 @@ async fn pending_dispatch_expires_and_outgoing_files_track_progress() {
 
     let out_cmd = uuid_str();
     let file_id = uuid_str();
-    store
-        .save_remote_outgoing_files(
+    let mut tx = store.begin_write().await.unwrap();
+    insert_outgoing_files(
+            &mut tx,
             &[NewRemoteOutgoingFile {
                 command: out_cmd.clone(),
                 file_id: file_id.clone(),
@@ -211,6 +212,7 @@ async fn pending_dispatch_expires_and_outgoing_files_track_progress() {
         )
         .await
         .unwrap();
+    tx.commit().await.unwrap();
     store
         .update_remote_outgoing_file(&out_cmd, &file_id, 2048, "sending", None, now)
         .await

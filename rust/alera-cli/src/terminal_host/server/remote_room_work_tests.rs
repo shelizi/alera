@@ -197,21 +197,23 @@ async fn remote_attachments_check_capability_secrets_and_persist_metadata() {
     let ok_file = dir.path().join("notes.txt");
     std::fs::write(&ok_file, "hello peer").unwrap();
     let ok_id = command();
-    let started = call(
-        &mut actor,
-        "startRemoteRoomWorker",
-        json!({
-            "messageId": ok_id,
-            "runtimeId": "1a2b-studio",
-            "projectId": "p1",
-            "workspaceId": "w1",
-            "profileId": "codex",
-            "text": "Check this",
-            "attachments": [{"path": ok_file}],
-        }),
-    )
-    .await
-    .unwrap();
+    let request = json!({
+        "messageId": ok_id,
+        "runtimeId": "1a2b-studio",
+        "projectId": "p1",
+        "workspaceId": "w1",
+        "profileId": "codex",
+        "text": "Check this",
+        "attachments": [{"path": ok_file}],
+    });
+    let started = call(&mut actor, "startRemoteRoomWorker", request.clone())
+        .await
+        .unwrap();
+    // An app that got no answer asks again.
+    let again = call(&mut actor, "startRemoteRoomWorker", request)
+        .await
+        .unwrap();
+    assert_eq!(again["message"]["id"], started["message"]["id"]);
     assert_eq!(started["message"]["delivery"], "sending");
     let outgoing = store.remote_outgoing_files(&ok_id).await.unwrap();
     assert_eq!(outgoing.len(), 1);
