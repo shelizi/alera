@@ -301,7 +301,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let state = tempfile::tempdir().unwrap();
         let store = EditorDraftStore::new(state.path());
-        let scratch_id = "scratch-conflict";
+        let scratch_id = "550e8400-e29b-41d4-a716-446655440000";
         let host = HostScratchDocument {
             workspace_id: "workspace-1".to_owned(),
             tab_id: scratch_id.to_owned(),
@@ -326,7 +326,12 @@ mod tests {
         tabs.open_scratch(root.path()).unwrap();
         assert!(tabs.activate(0));
 
-        let first_snapshot = store.restore_scratch(root.path()).unwrap().remove(0);
+        let first_snapshot = store
+            .restore_scratch(root.path())
+            .unwrap()
+            .into_iter()
+            .find(|document| document.scratch_id() == Some(scratch_id))
+            .unwrap();
         tabs.reconcile_shared_scratch_documents(
             root.path(),
             vec![first_snapshot],
@@ -340,13 +345,23 @@ mod tests {
             Some("previous Host text")
         );
 
+        let local_text_len = tabs.document().unwrap().content().len();
+        tabs.document_mut()
+            .unwrap()
+            .set_selection(0..local_text_len)
+            .unwrap();
         tabs.document_mut()
             .unwrap()
             .replace(None, "local text after conflict")
             .unwrap();
         tabs.persist_draft().unwrap();
 
-        let next_snapshot = store.restore_scratch(root.path()).unwrap().remove(0);
+        let next_snapshot = store
+            .restore_scratch(root.path())
+            .unwrap()
+            .into_iter()
+            .find(|document| document.scratch_id() == Some(scratch_id))
+            .unwrap();
         assert_eq!(
             local_scratch_sync_plan(&next_snapshot, &host),
             LocalScratchSyncPlan::PreserveConflict
@@ -358,6 +373,8 @@ mod tests {
             &conflicts,
         )
         .unwrap();
+        tabs.open_scratch(root.path()).unwrap();
+        assert!(tabs.activate(0));
         assert!(tabs.activate(1));
         assert!(tabs.activate(0));
         assert_eq!(
@@ -365,7 +382,12 @@ mod tests {
             "local text after conflict"
         );
 
-        let returned_snapshot = store.restore_scratch(root.path()).unwrap().remove(0);
+        let returned_snapshot = store
+            .restore_scratch(root.path())
+            .unwrap()
+            .into_iter()
+            .find(|document| document.scratch_id() == Some(scratch_id))
+            .unwrap();
         assert_eq!(returned_snapshot.content(), "local text after conflict");
         assert_eq!(
             returned_snapshot.scratch_synced_content().as_deref(),
