@@ -92,6 +92,36 @@ pub(crate) enum WorkRequest {
     },
     ListBots,
     AssignBot(WorkForBot),
+    CreateMergeBatch {
+        title: String,
+        project_id: Option<String>,
+    },
+    ListMergeBatches,
+    AddMergeBatchBranch {
+        batch_id: String,
+        branch: String,
+        workspace_id: String,
+        assignment_id: Option<String>,
+        required_checks: Vec<MergeCheckKind>,
+    },
+    RecordMergeCheck {
+        batch_id: String,
+        branch: String,
+        check: MergeCheckKind,
+        passed: bool,
+        actor: Option<String>,
+        commit_id: Option<String>,
+        note: Option<String>,
+    },
+    GetMergeBatch {
+        batch_id: String,
+        details: bool,
+    },
+    MergeBatchBranch {
+        batch_id: String,
+        branch: String,
+        integration_branch: String,
+    },
 }
 
 /// These read files, so they are answered away from the server actor.
@@ -136,6 +166,21 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"botId":id(),"title":{"type":"string","maxLength":80},"projectId":name(),"workspaceId":name(),"text":{"type":"string","minLength":1,"maxLength":4096}}),&["botId","text"],false),
         room::definition(),
         room::reading(),
+        tool(CREATE_MERGE_BATCH,"Create a persistent merge batch for the lead to track branches and required checks (verification, review, test). Stored on the Host across restarts and upgrades. Only the lead of the group chat can use it.",
+            json!({"title":{"type":"string","minLength":1,"maxLength":80},"projectId":name()}),&["title"],false),
+        tool(LIST_MERGE_BATCHES,"List persistent merge batches with branch counts. Only the lead of the group chat can use it.",
+            json!({}),&[],true),
+        tool(ADD_MERGE_BRANCH,"Add or update a local branch in a merge batch, optionally linked to an assignmentId, and declare requiredChecks (verification, review, test). Pass the workspaceId of the integration worktree where the branch is not checked out. Earlier check evidence stays tied to its commit.",
+            json!({"batchId":id(),"branch":name(),"workspaceId":name(),"assignmentId":id(),"requiredChecks":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,"items":{"type":"string","enum":["verification","review","test"]}}}),
+            &["batchId","branch","workspaceId","requiredChecks"],false),
+        tool(RECORD_MERGE_CHECK,"Record verification, review, or test evidence for a branch commit in a merge batch. Defaults commitId to the current branch tip; new commits invalidate older check evidence automatically. actor names who performed the check.",
+            json!({"batchId":id(),"branch":name(),"check":{"type":"string","enum":["verification","review","test"]},"passed":{"type":"boolean"},"actor":{"type":"string","minLength":1,"maxLength":120},"commitId":{"type":"string","minLength":40,"maxLength":40,"pattern":"^[0-9a-fA-F]{40}$"},"note":{"type":"string","minLength":1,"maxLength":500}}),
+            &["batchId","branch","check","passed"],false),
+        tool(GET_MERGE_BATCH,"Show a compact status summary of a merge batch: which branches are mergeable and which checks are missing, stale, or failed. Set details=true to include the latest check records.",
+            json!({"batchId":id(),"details":{"type":"boolean","default":false}}),&["batchId"],true),
+        tool(MERGE_BRANCH,"Merge a tracked branch into the checked-out integrationBranch in its workspace only when every required check passed for the current branch tip. Refuses if checks are missing, stale, or failed and lists them. Stops on conflicts without modifying the worktree or branch (no auto-resolve). Never pushes or releases. The lead should always merge batch branches through this tool instead of running git merge directly; Alera cannot completely block direct git merge commands.",
+            json!({"batchId":id(),"branch":name(),"integrationBranch":name()}),
+            &["batchId","branch","integrationBranch"],false),
     ]
 }
 
@@ -155,6 +200,20 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
         room::SEARCH => room::NAMES,
         room::READ => &["message"],
+        CREATE_MERGE_BATCH => &["title", "projectId"],
+        LIST_MERGE_BATCHES => &[],
+        ADD_MERGE_BRANCH => &[
+            "batchId",
+            "branch",
+            "workspaceId",
+            "assignmentId",
+            "requiredChecks",
+        ],
+        RECORD_MERGE_CHECK => &[
+            "batchId", "branch", "check", "passed", "actor", "commitId", "note",
+        ],
+        GET_MERGE_BATCH => &["batchId", "details"],
+        MERGE_BRANCH => &["batchId", "branch", "integrationBranch"],
         _ => return None,
     })
 }
@@ -271,6 +330,116 @@ impl WorkRequest {
                     .ok_or("Expected a title of 1-80 characters on one line")?,
             },
             LIST_BOTS => Self::ListBots,
+            CREATE_MERGE_BATCH => Self::CreateMergeBatch {
+                title: exact("title")
+                    .ok()
+                    .map(|title| title.trim().to_owned())
+                    .filter(|title| !title.is_empty() && title.chars().count() <= 80)
+                    .ok_or("Expected a title of 1-80 characters on one line")?,
+                project_id: args
+                    .get("projectId")
+                    .map(|_| exact("projectId"))
+                    .transpose()?,
+            },
+            LIST_MERGE_BATCHES => Self::ListMergeBatches,
+            ADD_MERGE_BRANCH => {
+                let raw_checks = args
+                    .get("requiredChecks")
+                    .and_then(Value::as_array)
+                    .filter(|items| (1..=3).contains(&items.len()))
+                    .ok_or("Expected 1-3 required checks")?;
+                let mut required_checks = Vec::with_capacity(raw_checks.len());
+                for item in raw_checks {
+                    let kind = item
+                        .as_str()
+                        .and_then(MergeCheckKind::parse)
+                        .ok_or("Expected verification, review or test")?;
+                    if required_checks.contains(&kind) {
+                        return Err("Duplicate required check");
+                    }
+                    required_checks.push(kind);
+                }
+                Self::AddMergeBatchBranch {
+                    batch_id: uuid(args.get("batchId"))?,
+                    branch: exact("branch")?,
+                    workspace_id: exact("workspaceId")?,
+                    assignment_id: args
+                        .get("assignmentId")
+                        .map(|value| uuid(Some(value)))
+                        .transpose()?,
+                    required_checks,
+                }
+            }
+            RECORD_MERGE_CHECK => {
+                let check = args
+                    .get("check")
+                    .and_then(Value::as_str)
+                    .and_then(MergeCheckKind::parse)
+                    .ok_or("Expected verification, review or test")?;
+                let passed = args
+                    .get("passed")
+                    .and_then(Value::as_bool)
+                    .ok_or("Expected boolean passed")?;
+                let actor = args
+                    .get("actor")
+                    .map(|_| {
+                        exact("actor")
+                            .ok()
+                            .map(|value| value.trim().to_owned())
+                            .filter(|value| !value.is_empty() && value.chars().count() <= 120)
+                            .ok_or("Expected an actor of 1-120 characters on one line")
+                    })
+                    .transpose()?;
+                let commit_id = args
+                    .get("commitId")
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|hex| {
+                                hex.len() == 40 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                            })
+                            .map(|hex| hex.to_ascii_lowercase())
+                            .ok_or("Expected a 40-character hex commit ID")
+                    })
+                    .transpose()?;
+                let note = args
+                    .get("note")
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|text| {
+                                !text.is_empty()
+                                    && text.chars().count() <= 500
+                                    && !text.chars().any(char::is_control)
+                            })
+                            .map(str::to_owned)
+                            .ok_or("Expected a note of 1-500 characters on one line")
+                    })
+                    .transpose()?;
+                Self::RecordMergeCheck {
+                    batch_id: uuid(args.get("batchId"))?,
+                    branch: exact("branch")?,
+                    check,
+                    passed,
+                    actor,
+                    commit_id,
+                    note,
+                }
+            }
+            GET_MERGE_BATCH => Self::GetMergeBatch {
+                batch_id: uuid(args.get("batchId"))?,
+                details: match args.get("details") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or("details must be boolean")?,
+                },
+            },
+            MERGE_BRANCH => Self::MergeBatchBranch {
+                batch_id: uuid(args.get("batchId"))?,
+                branch: exact("branch")?,
+                integration_branch: exact("integrationBranch")?,
+            },
             ASSIGN_BOT => {
                 let some = |key: &str| args.get(key).map(|_| exact(key)).transpose();
                 let title = some("title")?.map(|title| title.trim().to_owned());
@@ -361,6 +530,33 @@ mod tests {
         assert!(!ok(RENAME, named(&"a".repeat(81))));
         assert!(ok(LIST_BOTS, json!({})));
         assert!(ok(
+            CREATE_MERGE_BATCH,
+            json!({"title":"Batch 3","projectId":"p"})
+        ));
+        assert!(!ok(CREATE_MERGE_BATCH, json!({"title":" "})));
+        assert!(ok(LIST_MERGE_BATCHES, json!({})));
+        assert!(ok(
+            ADD_MERGE_BRANCH,
+            json!({"batchId":ID,"branch":"feat/a","workspaceId":"w","assignmentId":ID,"requiredChecks":["verification","review","test"]})
+        ));
+        assert!(!ok(
+            ADD_MERGE_BRANCH,
+            json!({"batchId":ID,"branch":"feat/a","workspaceId":"w","requiredChecks":["test","test"]})
+        ));
+        assert!(ok(
+            RECORD_MERGE_CHECK,
+            json!({"batchId":ID,"branch":"feat/a","check":"test","passed":true,"commitId":"A".repeat(40)})
+        ));
+        assert!(!ok(
+            RECORD_MERGE_CHECK,
+            json!({"batchId":ID,"branch":"feat/a","check":"test","passed":true,"commitId":"short"})
+        ));
+        assert!(ok(GET_MERGE_BATCH, json!({"batchId":ID,"details":true})));
+        assert!(ok(
+            MERGE_BRANCH,
+            json!({"batchId":ID,"branch":"feat/a","integrationBranch":"main"})
+        ));
+        assert!(ok(
             ASSIGN_BOT,
             json!({"botId":ID,"text":"Look at CI","title":"CI"})
         ));
@@ -409,6 +605,12 @@ mod tests {
             HEALTH,
             RENAME,
             LIST_BOTS,
+            LIST_MERGE_BATCHES,
+            GET_MERGE_BATCH,
+            CREATE_MERGE_BATCH,
+            ADD_MERGE_BRANCH,
+            RECORD_MERGE_CHECK,
+            MERGE_BRANCH,
             room::SEARCH,
             room::READ,
             "alera.get_context",

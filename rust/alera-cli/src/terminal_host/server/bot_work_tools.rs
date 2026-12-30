@@ -150,6 +150,52 @@ impl ServerActor {
             }
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
+            WorkRequest::CreateMergeBatch { title, project_id } => {
+                self.create_merge_batch(generation, title, project_id).await
+            }
+            WorkRequest::ListMergeBatches => self.list_merge_batches(generation).await,
+            WorkRequest::AddMergeBatchBranch {
+                batch_id,
+                branch,
+                workspace_id,
+                assignment_id,
+                required_checks,
+            } => {
+                self.add_merge_batch_branch(
+                    generation,
+                    batch_id,
+                    branch,
+                    workspace_id,
+                    assignment_id,
+                    required_checks,
+                )
+                .await
+            }
+            WorkRequest::RecordMergeCheck {
+                batch_id,
+                branch,
+                check,
+                passed,
+                actor,
+                commit_id,
+                note,
+            } => {
+                self.record_merge_batch_check(
+                    generation, batch_id, branch, check, passed, actor, commit_id, note,
+                )
+                .await
+            }
+            WorkRequest::GetMergeBatch { batch_id, details } => {
+                self.get_merge_batch(generation, batch_id, details).await
+            }
+            WorkRequest::MergeBatchBranch {
+                batch_id,
+                branch,
+                integration_branch,
+            } => {
+                self.merge_batch_branch(generation, batch_id, branch, integration_branch)
+                    .await
+            }
             WorkRequest::CheckAssignment { .. }
             | WorkRequest::Changes { .. }
             | WorkRequest::CloseAgent { .. }

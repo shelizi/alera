@@ -132,8 +132,9 @@ fn source_commit(
 ) -> Result<(String, String), String> {
     let repo = open_repository(path)?;
     let tip = branch_tip(&repo, branch)?;
-    let chosen = commit.unwrap_or(&tip).to_owned();
-    let chosen_oid = Oid::from_str(&chosen).map_err(git_problem)?;
+    let requested = commit.unwrap_or(&tip).trim().to_ascii_lowercase();
+    let chosen_oid = Oid::from_str(&requested).map_err(git_problem)?;
+    let chosen = chosen_oid.to_string();
     repo.find_commit(chosen_oid)
         .map_err(|_| "The commit is not in this repository.".to_owned())?;
     let tip_oid = Oid::from_str(&tip).map_err(git_problem)?;
@@ -324,27 +325,50 @@ fn merge_checked(
     }
     let mut checkout = CheckoutBuilder::new();
     checkout.safe().overwrite_ignored(false);
-    repo.checkout_tree(new_commit.as_object(), Some(&mut checkout))
-        .map_err(git_problem)?;
-    let mut index = repo.index().map_err(git_problem)?;
-    index.read(true).map_err(git_problem)?;
-    if index.has_conflicts() || index.write_tree_to(&repo).map_err(git_problem)? != tree_id {
+    if let Err(error) = repo.checkout_tree(new_commit.as_object(), Some(&mut checkout)) {
+        restore_head_checkout(&repo, &head);
+        return Err(git_problem(error));
+    }
+    let mut index = repo.index().map_err(|error| {
+        restore_head_checkout(&repo, &head);
+        git_problem(error)
+    })?;
+    index.read(true).map_err(|error| {
+        restore_head_checkout(&repo, &head);
+        git_problem(error)
+    })?;
+    let tree_matches =
+        !index.has_conflicts() && index.write_tree_to(&repo).is_ok_and(|id| id == tree_id);
+    if !tree_matches {
+        restore_head_checkout(&repo, &head);
         return Err(
             "The checkout did not match the reviewed merge; no branch was moved.".to_owned(),
         );
     }
-    if head_branch(&repo)? != (integration.to_owned(), head_id) {
+    let head_before_move = match head_branch(&repo) {
+        Ok(head_before_move) => head_before_move,
+        Err(error) => {
+            restore_head_checkout(&repo, &head);
+            return Err(error);
+        }
+    };
+    if head_before_move != (integration.to_owned(), head_id) {
+        restore_head_checkout(&repo, &head);
         return Err("The integration workspace changed before the branch could move.".to_owned());
     }
-    transaction
-        .set_target(
-            &integration_ref,
-            new_head,
-            None,
-            "alera: merge checked batch branch",
-        )
-        .map_err(git_problem)?;
-    transaction.commit().map_err(git_problem)?;
+    if let Err(error) = transaction.set_target(
+        &integration_ref,
+        new_head,
+        None,
+        "alera: merge checked batch branch",
+    ) {
+        restore_head_checkout(&repo, &head);
+        return Err(git_problem(error));
+    }
+    if let Err(error) = transaction.commit() {
+        restore_head_checkout(&repo, &head);
+        return Err(git_problem(error));
+    }
     if branch_tip(&repo, integration)? != new_head.to_string() {
         return Err("The integration branch could not be confirmed after the merge.".to_owned());
     }
@@ -354,6 +378,18 @@ fn merge_checked(
         already_merged: false,
         fast_forward,
     })
+}
+
+fn restore_head_checkout(repo: &Repository, head: &git2::Commit<'_>) {
+    let mut rollback = CheckoutBuilder::new();
+    rollback.force().remove_untracked(false);
+    let _ = repo.checkout_tree(head.as_object(), Some(&mut rollback));
+    if let Ok(tree) = head.tree() {
+        if let Ok(mut index) = repo.index() {
+            let _ = index.read_tree(&tree);
+            let _ = index.write();
+        }
+    }
 }
 
 fn batch_json(batch: &MergeBatch, branches: Option<usize>) -> Value {
@@ -555,7 +591,7 @@ impl ServerActor {
         .await
         .map_err(|_| HostError::state("The commit check failed."))?
         .map_err(HostError::state)?;
-        let actor = actor.unwrap_or(lead_name);
+        let actor = actor.unwrap_or_else(|| lead_name.clone());
         let recorded = self
             .runtime_store
             .record_merge_check(
@@ -565,7 +601,7 @@ impl ServerActor {
                 passed,
                 &actor,
                 &bot,
-                &actor,
+                &lead_name,
                 &commit,
                 note.as_deref(),
                 Utc::now(),
@@ -574,7 +610,7 @@ impl ServerActor {
             .map_err(stored)?;
         Ok(
             json!({"kind":"mergeCheckRecorded","batchId":batch_id,"branch":branch,
-            "check":check,"passed":passed,"actor":actor,"commitId":commit,
+            "check":check,"passed":passed,"actor":recorded.actor,"commitId":commit,
             "currentTip":tip,"stale":tip != commit,
             "recordedBy":{"botId":bot,"name":recorded.recorded_by_name}}),
         )

@@ -292,6 +292,8 @@ mod bot_worker_watch;
 #[cfg(test)]
 mod bot_worker_watch_tests;
 mod bot_merge_batches;
+#[cfg(test)]
+mod bot_merge_batches_tests;
 mod bot_work_tools;
 #[cfg(test)]
 mod bot_work_tools_tests;

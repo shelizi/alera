@@ -263,7 +263,11 @@ impl RuntimeStore {
         required_checks: &[MergeCheckKind],
         now: DateTime<Utc>,
     ) -> Result<MergeBatchBranch> {
-        if !checks(required_checks) || !clean(branch_name, 256) || !clean(workspace_id, 256) {
+        if !checks(required_checks)
+            || !clean(branch_name, 256)
+            || !clean(workspace_id, 256)
+            || assignment.is_some_and(|id| !clean(id, 256))
+        {
             bail!("Invalid merge branch");
         }
         let mut tx = self.begin_write().await?;
@@ -334,9 +338,10 @@ impl RuntimeStore {
     ) -> Result<MergeCheck> {
         let actor = actor.trim();
         let note = note.map(str::trim).filter(|note| !note.is_empty());
+        let commit = commit.trim().to_ascii_lowercase();
         if !clean(actor, MAX_ACTOR_CHARS)
             || !clean(recorded_by_name, MAX_ACTOR_CHARS)
-            || !commit_id(commit)
+            || !commit_id(&commit)
             || note.is_some_and(|note| !clean(note, MAX_NOTE_CHARS))
         {
             bail!("Invalid merge check");
@@ -352,7 +357,7 @@ impl RuntimeStore {
         let at = format_timestamp(now);
         sqlx::query("INSERT INTO mergeBatchChecks(id,batchId,branch,checkKind,passed,actor,recordedByBotId,recordedByName,commitId,note,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
             .bind(&id).bind(batch_id).bind(branch_name).bind(kind.as_str()).bind(passed as i64)
-            .bind(actor).bind(recorded_by_bot_id).bind(recorded_by_name).bind(commit).bind(note)
+            .bind(actor).bind(recorded_by_bot_id).bind(recorded_by_name).bind(&commit).bind(note)
             .bind(&at)
             .execute(self.pool()).await?;
         Ok(MergeCheck {
@@ -364,7 +369,7 @@ impl RuntimeStore {
             actor: actor.to_owned(),
             recorded_by_bot_id: recorded_by_bot_id.to_owned(),
             recorded_by_name: recorded_by_name.to_owned(),
-            commit_id: commit.to_owned(),
+            commit_id: commit,
             note: note.map(str::to_owned),
             created_at: now,
         })
@@ -392,12 +397,13 @@ impl RuntimeStore {
         result_commit: &str,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        if !commit_id(result_commit) || !clean(integration, 256) {
+        let result_commit = result_commit.trim().to_ascii_lowercase();
+        if !commit_id(&result_commit) || !clean(integration, 256) {
             bail!("Invalid merge result");
         }
         let at = format_timestamp(now);
         Ok(sqlx::query("UPDATE mergeBatchBranches SET mergedAt=?,mergedCommitId=?,integrationBranch=?,updatedAt=? WHERE batchId=? AND branch=?")
-            .bind(&at).bind(result_commit).bind(integration).bind(&at).bind(batch_id).bind(branch_name)
+            .bind(&at).bind(&result_commit).bind(integration).bind(&at).bind(batch_id).bind(branch_name)
             .execute(self.pool()).await?.rows_affected() == 1)
     }
 }
