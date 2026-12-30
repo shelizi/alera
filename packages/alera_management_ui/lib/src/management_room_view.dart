@@ -212,6 +212,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     });
     _lifecycle = AppLifecycleListener(onShow: _rooms.refresh);
     _enter();
+    _lookForAgents();
     _openWanted();
   }
 
@@ -247,6 +248,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _forgetAgents(old.controller);
     _rooms.addListener(_changed);
     _enter();
+    _lookForAgents();
     _offerLead();
   }
 
@@ -493,6 +495,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   void _changed() {
     if (!mounted) return;
     if (_rooms.project != _shown) _filtered();
+    _lookForAgents();
     _offer();
     setState(() {});
     _offerLead();
@@ -1010,6 +1013,24 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ),
   ];
 
+  /// Running Agents that are not in the chat yet for the current filter.
+  List<ManagementRoomAgent> _otherRunning() {
+    if (!_rooms.offers('followAgents')) return const [];
+    final project = _rooms.showsAll ? null : _rooms.project;
+    final worktree = _rooms.worktree;
+    return [
+      for (final agent
+          in _rooms.openAgents.items ?? const <ManagementRoomAgent>[])
+        if (!agent.inChat &&
+            !agent.closed &&
+            (agent.state == ManagementWorkerActivity.working ||
+                agent.state == ManagementWorkerActivity.waiting) &&
+            (project == null || agent.projectId == project) &&
+            (worktree == null || agent.workspaceId == worktree))
+          agent,
+    ];
+  }
+
   /// A worker with what can be done with it, in the list and on the board.
   ManagementRoomWork _work(ManagementAssignment item) {
     final decide =
@@ -1278,6 +1299,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final reports = _reports();
     final questions = _questions();
     final approvals = _approvals();
+    final otherRunning = _otherRunning();
     final panel = switch (_covered) {
       _Panel.board => ManagementRoomBoard(
         rooms: _rooms,
@@ -1355,12 +1377,23 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         if (busy.isNotEmpty ||
             reports.isNotEmpty ||
             questions.isNotEmpty ||
-            approvals.isNotEmpty)
+            approvals.isNotEmpty ||
+            otherRunning.isNotEmpty)
           ManagementRoomWorking(
             questions: questions,
             approvals: approvals,
             busy: busy,
             reports: reports,
+            otherAgentsSection: otherRunning.isEmpty
+                ? null
+                : ManagementRoomOtherAgentsSection(
+                    agents: _rooms.openAgents,
+                    items: otherRunning,
+                    touch: widget.touch,
+                    canControl: widget.canControl,
+                    agentIcon: widget.agentIcon,
+                  ),
+            hasOtherAgents: otherRunning.isNotEmpty,
             askLead: widget.canControl
                 ? (item) => unawaited(_rooms.finish(item))
                 : null,

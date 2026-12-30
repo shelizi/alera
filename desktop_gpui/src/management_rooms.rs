@@ -99,6 +99,8 @@ pub struct RoomState {
     /// How many Agents a Bot may have at work at once. 0 is no limit, and an
     /// older Host says nothing.
     pub worker_limit: Option<u64>,
+    /// `"outline"` or `"full"`. None from an older Host.
+    pub report_format: Option<String>,
     /// An empty list disables lead failover. Older Hosts omit this field.
     pub lead_order: Option<Vec<alera_core::agent_order::AgentOrderEntry>>,
     /// Ordered fallback list when a worker is proposed without profileId.
@@ -156,6 +158,11 @@ impl RoomState {
             worker_limit: room
                 .get("workerLimit")
                 .map(|limit| limit.as_u64().unwrap_or(0)),
+            report_format: room
+                .get("reportFormat")
+                .and_then(Value::as_str)
+                .filter(|value| matches!(*value, "outline" | "full"))
+                .map(str::to_owned),
             lead_order: room
                 .get("leadOrder")
                 .and_then(|value| alera_core::agent_order::parse_agent_order(value).ok()),

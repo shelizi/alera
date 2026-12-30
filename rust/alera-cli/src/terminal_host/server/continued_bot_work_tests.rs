@@ -625,3 +625,63 @@ async fn the_user_opens_an_accepted_agent_again_and_it_stays_accepted() {
         session.terminate(true, &fixture.actor.history, 1024).await;
     }
 }
+
+#[tokio::test]
+async fn accepted_devin_work_shows_in_progress_immediately_on_terminal_resume() {
+    let native = id();
+    let mut fixture = working("devin").await;
+    fixture
+        .actor
+        .runtime_store
+        .set_metadata(
+            "settings.agents.agentStatusHooks",
+            r#"{"claude":true,"codex":true,"copilot":true,"devin":true}"#,
+        )
+        .await
+        .unwrap();
+    hook(&mut fixture, "devin", &native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "devin", &native, "Stop", "First").await;
+    accept(&mut fixture, "assignment").await;
+    assert_eq!(in_progress(&mut fixture).await, vec![Value::Null; 2]);
+
+    // Simulate a working state where the next hook has no idle-to-working edge
+    // and carries no prompt field (for example after SessionStart or Waiting).
+    let tab_id = fixture.actor.sessions["recipient"].tab_id.clone();
+    fixture
+        .actor
+        .handle_agent_hook_event(crate::agent_status::AgentHookEvent {
+            terminal_session_id: "recipient".into(),
+            workspace_id: "workspace".into(),
+            tab_id: tab_id.clone(),
+            agent_type: "devin".into(),
+            event_name: Some("PermissionRequest".into()),
+            payload: json!({"hook_event_name":"PermissionRequest","session_id":native}),
+        })
+        .await;
+    fixture
+        .actor
+        .handle_agent_hook_event(crate::agent_status::AgentHookEvent {
+            terminal_session_id: "recipient".into(),
+            workspace_id: "workspace".into(),
+            tab_id,
+            agent_type: "devin".into(),
+            event_name: Some("PreToolUse".into()),
+            payload: json!({"hook_event_name":"PreToolUse","session_id":native}),
+        })
+        .await;
+
+    let begun = all(&fixture).await;
+    assert_eq!((begun.len(), begun[0].state), (2, State::Running));
+    assert_eq!(begun[1].state, State::Accepted);
+    for item in in_progress(&mut fixture).await {
+        assert_eq!(item["id"], begun[0].id);
+        assert_eq!(item["activity"]["state"], "working");
+        assert_eq!(item["continues"], "assignment");
+    }
+
+    // Ending the turn updates the same continuation instead of making a third item.
+    hook(&mut fixture, "devin", &native, "Stop", "Second").await;
+    let ended = all(&fixture).await;
+    assert_eq!((ended.len(), ended[0].id.as_str(), ended[0].state), (2, begun[0].id.as_str(), State::Reported));
+    assert_eq!(wakes(&fixture).await, 1);
+}

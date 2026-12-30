@@ -31,6 +31,8 @@ class _Client extends Fake implements MobileRuntimeClient {
     'unread': 0,
     'features': ['attachments'],
   };
+  List<Object?> agents = [];
+  final followedAgents = <Map<String, Object?>>[];
 
   /// What the question about access ends with instead of an answer.
   Object? failure;
@@ -112,8 +114,23 @@ class _Client extends Fake implements MobileRuntimeClient {
         'room': room,
       },
       'sessionStatus' => _session,
+      'roomAgents' => {'agents': agents},
+      'followRoomAgent' => _followRoomAgent(payload),
       _ => {'items': <Object?>[], 'hasMore': false},
     };
+  }
+
+  Map<String, Object?> _followRoomAgent(Map<String, Object?> payload) {
+    followedAgents.add(payload);
+    final tab = payload['tabId'];
+    agents = [
+      for (final agent in agents)
+        if (agent is Map<String, Object?> && agent['tabId'] == tab)
+          {...agent, 'link': 'followed', 'assignmentId': 'added-$tab'}
+        else
+          agent,
+    ];
+    return {'agents': agents};
   }
 }
 
@@ -496,6 +513,48 @@ void main() {
       client.calls.toSet().intersection({'rooms', 'roomMessages'}),
       isNotEmpty,
     );
+  });
+
+  _testPage('the web group chat can add an Agent running elsewhere', (
+    tester,
+  ) async {
+    final client = _Client('control')
+      ..room = {
+        'unread': 0,
+        'features': ['attachments', 'followAgents'],
+      }
+      ..agents = [
+        {
+          'tabId': 'web-worker',
+          'workspaceId': 'main',
+          'workspaceName': 'main',
+          'projectId': 'project',
+          'projectName': 'Alera',
+          'title': 'Running elsewhere',
+          'agentType': 'codex',
+          'agentName': 'Codex',
+          'state': 'working',
+          'resumed': false,
+          'link': 'none',
+        },
+      ];
+    await _pump(tester, client, chat);
+    expect(find.text('Other Running Agents'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-room-working')));
+    await _settle(tester);
+    final agent = find.byKey(
+      const ValueKey('management-room-other-agent-web-worker'),
+    );
+    expect(agent, findsOneWidget);
+    await tester.tap(
+      find.descendant(of: agent, matching: find.text('Add to Chat')),
+    );
+    await _settle(tester);
+    expect(client.followedAgents, [
+      {'workspaceId': 'main', 'tabId': 'web-worker'},
+    ]);
+    expect(agent, findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   _testPage('the group chat page switches to another chat and back', (

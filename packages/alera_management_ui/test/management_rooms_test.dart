@@ -1229,6 +1229,57 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('switches report format without resaving unchanged lead', (
+    tester,
+  ) async {
+    const field = Key('management-report-format');
+    final formats = <Object?>[];
+    final rooms = Rooms()
+      ..lead = bot
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'claude',
+        'asksFirst': false,
+      };
+    rooms.host.answers['setBotReportFormat'] = (request) {
+      formats.add(request['format']);
+      rooms.extra = {...rooms.extra, 'reportFormat': request['format']};
+      return {'saved': true};
+    };
+    await openRoom(tester, rooms);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    // An older Host has no reportFormat feature.
+    expect(find.byKey(field), findsNothing);
+    await tester.tap(find.byKey(saveButton));
+    await tester.pumpAndSettle();
+    expect(rooms.saved, hasLength(1));
+
+    rooms.extra = {
+      'features': ['reportFormat'],
+      'reportFormat': 'outline',
+    };
+    rooms.changes.add(null);
+    await settle(tester);
+
+    for (final (label, sent) in [('Full', 'full'), ('Outline', 'outline')]) {
+      await tester.tap(find.byKey(leadButton));
+      await tester.pumpAndSettle();
+      await tapSeen(tester, find.byKey(field));
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+      await tapSeen(tester, find.byKey(saveButton));
+      await settle(tester);
+      expect(find.text('Lead Settings'), findsNothing);
+      expect(formats.last, sent);
+    }
+    expect(formats, ['full', 'outline']);
+    expect(rooms.saved, hasLength(1));
+    await close(tester);
+  });
+
   testWidgets('lead order saves separately from worker dispatch order', (
     tester,
   ) async {

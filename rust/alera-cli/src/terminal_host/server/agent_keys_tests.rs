@@ -152,6 +152,25 @@ fn classifier_guards_permissions_trust_paths_billing_and_login() {
         classify("You've hit your usage limit. Resets at 8pm.\n1. Upgrade plan\n2. Wait"),
         ScreenDecision::DismissOnly { .. }
     ));
+    for quota_menu in [
+        "You've hit your usage limit. Resets at 8pm.\n1. Upgrade plan\n2. Wait",
+        "You've reached your quota limit. Resets in 2 minutes\n> Switch model\n  Exit",
+        "You've hit your weekly limit.\n1. Add credits\n2. Wait",
+        "You've hit your 5-hour limit.\n1. Buy more\n2. Wait",
+    ] {
+        assert!(
+            matches!(classify(quota_menu), ScreenDecision::DismissOnly { .. }),
+            "key tool must classify as DismissOnly: {quota_menu}"
+        );
+        assert!(
+            super::quota_screen::raw_has_quota_menu(quota_menu, (80, 24)),
+            "quota recovery must recognize quota menu: {quota_menu}"
+        );
+    }
+    assert!(!super::quota_screen::raw_has_quota_menu(
+        "Select model\n> Sonnet\n  Opus\nEnter to select, Esc to cancel",
+        (80, 24)
+    ));
     assert!(matches!(
         classify("Menu\x1b]7501;state=blocked:kind=permission\x07"),
         ScreenDecision::Blocked { classification: "permission", .. }

@@ -424,6 +424,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.setRoomReminder"
         | "mobile.management.setBotWorkerLimit"
         | "mobile.management.setBotDispatchOrder"
+        | "mobile.management.setBotReportFormat"
         | "mobile.management.setRoomKeepWarm"
         | "mobile.management.leadTodos"
         | "mobile.management.sessions"

@@ -77,6 +77,9 @@ const BILLING_PHRASES: &[&str] = &[
     "purchase",
     "buy credits",
     "buy more",
+    "buy extra usage",
+    "add credits",
+    "add more credits",
     "checkout",
     "payment",
     "payg",
@@ -365,7 +368,9 @@ pub(super) fn classify_screen(screen: &RenderedScreen, allowed_roots: &[PathBuf]
     }
 
     if has(BILLING_PHRASES) {
-        return if has(QUOTA_MENU_PHRASES) {
+        return if has(QUOTA_MENU_PHRASES)
+            || super::quota_screen::classify_quota_text(plain).is_some()
+        {
             ScreenDecision::DismissOnly {
                 reason: QUOTA_DISMISS_REASON,
             }
@@ -374,6 +379,14 @@ pub(super) fn classify_screen(screen: &RenderedScreen, allowed_roots: &[PathBuf]
                 classification: "restricted",
                 reason: BILLING_REASON,
             }
+        };
+    }
+
+    // Keep quota menu detection consistent with quota recovery so menus that
+    // offer model switching without billing wording still forbid Enter.
+    if super::quota_screen::has_quota_menu(plain) {
+        return ScreenDecision::DismissOnly {
+            reason: QUOTA_DISMISS_REASON,
         };
     }
 

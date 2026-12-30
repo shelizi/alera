@@ -39,12 +39,15 @@ mod unaccepted_work_store;
 mod work_title_store;
 mod bot_followed_store;
 mod bot_lead_work_store;
+mod bot_quota_pause_store;
+mod quota_threshold_store;
 mod bot_requirement_store;
 #[cfg(test)]
 mod bot_requirement_store_tests;
 mod bot_wake_limit_store;
 mod bot_dispatch_order_store;
 mod bot_worker_limit_store;
+mod bot_report_format_store;
 mod bot_wake_store;
 mod context_compaction;
 mod bot_reminder_store;
@@ -190,6 +193,7 @@ pub use lead_settings_store::{
 pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
 pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
 pub use bot_worker_limit_store::{BotWorkerLimit, BOT_WORKER_LIMIT};
+pub use bot_report_format_store::{BotReportFormat, REPORT_FORMAT_KEY};
 pub use crate::agent_order::{AgentOrderEntry, DISPATCH_ORDER_PATH, MAX_AGENT_ORDER_ENTRIES};
 pub use background_work_store::HeldTurn;
 pub use continued_assignment_store::ContinuedTurn;
@@ -212,6 +216,10 @@ pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState
 pub use bot_closing_store::ClosingAgent;
 pub use work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};
 pub use bot_lead_work_store::{WorkChain, BOT_ALREADY_WORKS, BOT_WORKER, NOT_THE_LEAD};
+pub use bot_quota_pause_store::{BotQuotaPause, BotQuotaPauseKind, NewBotQuotaPause};
+pub use quota_threshold_store::{
+    lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
+};
 pub use room_outline_store::RoomOutline;
 pub use bot_followed_store::{FollowedActivity, FollowedTerminal, FOLLOWED_AGENT};
 pub use room_attachment_store::RoomAttachment;

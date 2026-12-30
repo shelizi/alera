@@ -116,3 +116,51 @@ async fn grok_late_start_keeps_the_parent_reachable_until_a_real_switch() {
     hook(&mut fixture, "grok", &other, "SessionEnd", "").await;
     assert!(fixture.actor.agent_presence.get("recipient").is_none());
 }
+
+#[tokio::test]
+async fn grok_subagent_work_updates_the_parent_without_replacing_or_finishing_it() {
+    let mut fixture = fresh("grok").await;
+    let parent = id();
+    let child = id();
+    hook(&mut fixture, "grok", &parent, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "grok", &parent, "Stop", "Parent done").await;
+    let before = fixture
+        .actor
+        .agent_presence
+        .get("recipient")
+        .unwrap()
+        .clone();
+    assert_eq!(before.state, AgentPresenceState::Done);
+
+    fixture
+        .actor
+        .handle_agent_hook_event(event(
+            "grok",
+            "SubagentStart",
+            &child,
+            json!({"subagentType":"context-explorer"}),
+        ))
+        .await;
+    let live = fixture.actor.agent_presence.get("recipient").unwrap();
+    assert_eq!(live.state, AgentPresenceState::Working);
+    assert_eq!(live.conversation_id, before.conversation_id);
+
+    fixture
+        .actor
+        .handle_agent_hook_event(event(
+            "grok",
+            "SubagentStop",
+            &child,
+            json!({"subagentType":"context-explorer","lastAssistantMessage":"Child done"}),
+        ))
+        .await;
+    let live = fixture.actor.agent_presence.get("recipient").unwrap();
+    assert_eq!(live.state, AgentPresenceState::Working);
+    assert_eq!(live.conversation_id, before.conversation_id);
+
+    hook(&mut fixture, "grok", &parent, "Stop", "Parent finished").await;
+    assert_eq!(
+        fixture.actor.agent_presence.get("recipient").unwrap().state,
+        AgentPresenceState::Done
+    );
+}

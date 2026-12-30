@@ -123,39 +123,65 @@ fn exact_transcript(roots: &[PathBuf], native: &str, claimed: Option<&Path>) -> 
         Some(path) => Some(std::fs::canonicalize(path).ok()?),
         None => None,
     };
-    let mut matches = Vec::new();
+    let mut accounts = Vec::new();
     for root in roots {
         let Ok(root) = std::fs::canonicalize(root) else {
             continue;
         };
-        let expected = root
+        let logs = root
             .join("brain")
             .join(native)
             .join(".system_generated")
-            .join("logs")
-            .join("transcript.jsonl");
-        let Ok(actual) = std::fs::canonicalize(&expected) else {
-            continue;
-        };
-        // A junction/symlink inside the root must not redirect to another
-        // account or another conversation, even one under this same root.
-        if actual != expected || !actual.is_file() {
-            continue;
+            .join("logs");
+        let mut candidates = Vec::new();
+        // Newer CLI Hook payloads name transcript_full.jsonl. Both files are
+        // the same visible transcript stream with different metadata, never
+        // two conversations, so one unclaimed UUID still has one source.
+        for file in ["transcript.jsonl", "transcript_full.jsonl"] {
+            let expected = logs.join(file);
+            let Ok(actual) = std::fs::canonicalize(&expected) else {
+                continue;
+            };
+            // A junction/symlink inside the root must not redirect to another
+            // account or another conversation, even one under this same root.
+            if actual == expected && actual.is_file() && !candidates.contains(&actual) {
+                candidates.push(actual);
+            }
         }
-        if !matches.contains(&actual) {
-            matches.push(actual);
+        if !candidates.is_empty() && !accounts.contains(&candidates) {
+            accounts.push(candidates);
         }
     }
     // If multiple configured accounts mirror this UUID, a Hook-supplied exact
     // path disambiguates; a saved UUID without a source must fail closed.
     if let Some(claimed) = claimed {
-        return matches.into_iter().find(|path| *path == claimed);
+        return accounts
+            .into_iter()
+            .flatten()
+            .find(|path| *path == claimed);
     }
-    if matches.len() == 1 {
-        matches.pop()
-    } else {
-        None
+    if accounts.len() != 1 {
+        return None;
     }
+    let candidates = accounts.pop()?;
+    candidates
+        .iter()
+        .find(|path| path.file_name().is_some_and(|name| name == "transcript.jsonl"))
+        .cloned()
+        .or_else(|| candidates.into_iter().next())
+}
+
+fn transcript_stream_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        name == "transcript.jsonl" || name == "transcript_full.jsonl"
+    })
+}
+
+fn same_transcript_stream(actual: &Path, expected: &Path) -> bool {
+    actual == expected
+        || (transcript_stream_file(actual)
+            && transcript_stream_file(expected)
+            && actual.parent().is_some_and(|parent| Some(parent) == expected.parent()))
 }
 
 fn completed_stop(payload: &Value) -> bool {
@@ -346,7 +372,8 @@ pub(super) async fn completed_agy_report(
     let active_source = title.agy_transcript_path;
     tokio::task::spawn_blocking(move || {
         if let Some(expected) = active_source {
-            if std::fs::canonicalize(&path).ok().as_deref() != Some(Path::new(&expected)) {
+            let actual = std::fs::canonicalize(&path).ok()?;
+            if !same_transcript_stream(&actual, Path::new(&expected)) {
                 return None;
             }
         }
@@ -449,6 +476,16 @@ mod tests {
         let mut payload = json!({"fullyIdle":true,"terminationReason":"TERMINATION_REASON_NO_TOOL_CALL","workspacePaths":[workspace]});
         assert_eq!(
             verified_hook_report(&roots, NATIVE, &file, &workspace, &payload)
+                .unwrap()
+                .text,
+            "Actual final work report"
+        );
+        let full = file.with_file_name("transcript_full.jsonl");
+        std::fs::copy(&file, &full).unwrap();
+        assert!(same_transcript_stream(&full, &file));
+        assert!(!same_transcript_stream(&full, &workspace));
+        assert_eq!(
+            verified_hook_report(&roots, NATIVE, &full, &workspace, &payload)
                 .unwrap()
                 .text,
             "Actual final work report"

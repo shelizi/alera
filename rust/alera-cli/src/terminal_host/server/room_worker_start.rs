@@ -18,8 +18,8 @@ use crate::terminal_host::orchestration::message_delivery::DEFERRED_ENTER_DELAY_
 use crate::terminal_host::session::PtyWriteCompletion;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
-    BotAssignment, NewBotAssignment, NewRoomMessage, RoomDelivery, RoomMessage, RoomTarget,
-    RoomTargetKind, USER_ASSIGNMENTS,
+    BotAssignment, BotReportFormat, NewBotAssignment, NewRoomMessage, RoomAuthor, RoomDelivery,
+    RoomMessage, RoomTarget, RoomTargetKind, USER_ASSIGNMENTS,
 };
 use anyhow::Result;
 use chrono::Utc;
@@ -179,8 +179,10 @@ impl ServerActor {
                 profile_name: profile.name,
                 choice,
             };
+            let report_format = store.bot_report_format().await.unwrap_or_default();
+            let report_language = self.current_report_language().await;
             let mut launch = json!({"workspaceId":target.workspace.workspace_id,
-                "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&task)});
+                "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt_with(&task, report_format, &report_language)});
             if peer.is_some() {
                 launch["peerDispatch"] = json!(true);
             }
@@ -195,6 +197,14 @@ impl ServerActor {
                     &launch,
                 )
                 .await;
+            if matches!(outcome, Outcome::Applied(_) | Outcome::Uncertain(_)) {
+                if let Err(error) = store
+                    .record_bot_report_format_sent(&id, report_format)
+                    .await
+                {
+                    tracing::warn!("report format state was not recorded: {error}");
+                }
+            }
             if peer.is_some() {
                 if let Outcome::Applied(receipt) = &outcome {
                     self.await_peer_start(&id, &request.message_id, receipt).await;
@@ -364,6 +374,14 @@ impl ServerActor {
 
     /// The Terminal of the worker, as long as nothing else writes to it.
     pub(super) async fn room_worker_input(&mut self, item: &BotAssignment) -> HostResult<String> {
+        self.room_worker_input_checked(item, false).await
+    }
+
+    async fn room_worker_input_checked(
+        &mut self,
+        item: &BotAssignment,
+        allow_unheard_resume: bool,
+    ) -> HostResult<String> {
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
             return Err(HostError::state(GONE));
         };
@@ -373,10 +391,22 @@ impl ServerActor {
         if self.may_be_a_plain_shell(session) {
             return Err(HostError::state(super::room_delivery::UNHEARD_WORKER));
         }
-        self.verify_global_agent_control_target(
-            session,
-            &json!({"expectedWorkspaceId":item.workspace_id,"expectedTabId":tab}),
-        )?;
+        let allow_recovered_resume = allow_unheard_resume
+            && self.agent_presence.agent_type(session).is_none()
+            && self.session_screen_safe_to_resume(session)
+            && self.sessions.get(session).is_some_and(|live| {
+                live.running()
+                    && live.workspace_id == item.workspace_id
+                    && live.tab_id == *tab
+                    && live.moved_workspace_fence.is_empty()
+                    && Some(live.instance_id()) == item.session_instance
+            });
+        if !allow_recovered_resume {
+            self.verify_global_agent_control_target(
+                session,
+                &json!({"expectedWorkspaceId":item.workspace_id,"expectedTabId":tab}),
+            )?;
+        }
         if self.phone_is_writing(session) {
             return Err(HostError::state(super::room_delivery::PHONE_WRITES));
         }
@@ -401,9 +431,55 @@ impl ServerActor {
         message: &RoomMessage,
         item: &BotAssignment,
     ) -> Result<()> {
-        let text = with_files(&message.text, &self.files_of(&message.id).await?);
-        let sent = match self.room_worker_input(item).await {
-            Ok(session) => self.queue_room_text(&session, &message.id, &text),
+        let mut text = with_files(&message.text, &self.files_of(&message.id).await?);
+        let is_resume = self.is_claimed_quota_resume(&item.id, &message.id).await;
+        let mut attach_mode: Option<BotReportFormat> = None;
+        if !is_resume && message.author == RoomAuthor::Bot {
+            if self
+                .runtime_store
+                .bot_report_format_sent(&item.id)
+                .await?
+                .is_none()
+            {
+                let mode = self.runtime_store.bot_report_format().await?;
+                if mode == BotReportFormat::Outline {
+                    let language = self.current_report_language().await;
+                    text.push_str("\n\n[Alera] ");
+                    text.push_str(super::bot_worker_dispatch::outline_instruction(&language));
+                }
+                attach_mode = Some(mode);
+            }
+        }
+        let sent = match self.room_worker_input_checked(item, is_resume).await {
+            Ok(session) if self.session_has_quota_menu(&session) => {
+                // Keep queued rather than marking failed if a menu appeared
+                // right before writing.
+                self.runtime_store
+                    .move_room_message(
+                        &message.id,
+                        RoomDelivery::Sending,
+                        RoomDelivery::Queued,
+                        Some(super::bot_quota_recovery::QUOTA_MENU_WORKER),
+                    )
+                    .await?;
+                self.notice_room(message.project_id.as_deref());
+                return Ok(());
+            }
+            Ok(session) => {
+                let queued = self.queue_room_text(&session, &message.id, &text);
+                if queued.is_ok() {
+                    if let Some(mode) = attach_mode {
+                        if let Err(error) = self
+                            .runtime_store
+                            .record_bot_report_format_sent(&item.id, mode)
+                            .await
+                        {
+                            tracing::warn!("report format state was not recorded: {error}");
+                        }
+                    }
+                }
+                queued
+            }
             Err(error) => Err(error),
         };
         if let Err(error) = sent {

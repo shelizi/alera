@@ -62,6 +62,10 @@ pub enum BotWakeCause {
     /// A queued message for the worker could not be delivered (or its outcome
     /// became unknown when the Terminal closed or Agent ended).
     Undelivered,
+    /// The worker stopped because its quota or rate limit was reached.
+    QuotaPaused,
+    /// Reset time arrived, but a quota/upgrade menu is still open on screen.
+    QuotaMenuOpen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,7 +246,10 @@ impl BotWake {
         if matches!(self.cause, BotWakeCause::Answered | BotWakeCause::Undelivered) {
             return true;
         }
-        if self.cause == BotWakeCause::Interrupted {
+        if matches!(
+            self.cause,
+            BotWakeCause::Interrupted | BotWakeCause::QuotaPaused | BotWakeCause::QuotaMenuOpen
+        ) {
             return assignment.state == BotAssignmentState::Stopped;
         }
         if matches!(
@@ -407,6 +414,23 @@ impl RuntimeStore {
             .bind(assignment)
             .execute(self.pool())
             .await?;
+        Ok(())
+    }
+
+    pub async fn enqueue_quota_pause_wake(
+        &self,
+        assignment: &BotAssignment,
+        cause: BotWakeCause,
+        pause_epoch: i64,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let numbered = BotAssignment {
+            turn_sequence: pause_epoch.max(1),
+            ..assignment.clone()
+        };
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        enqueue(&mut tx, &numbered, cause, now).await?;
+        tx.commit().await?;
         Ok(())
     }
 

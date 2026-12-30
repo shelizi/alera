@@ -152,6 +152,11 @@ impl ServerActor {
             .bot_progress(&bot)
             .await
             .map_err(stored)?;
+        let pauses = self
+            .runtime_store
+            .bot_quota_pauses(&bot)
+            .await
+            .map_err(stored)?;
         let reasons = self.runtime_store.open_reasons(&bot).await.map_err(stored)?;
         let filtered = filter_assignments_by_completion(&all, include_completed, limit);
         let ids: Vec<&str> = filtered.items.iter().map(|item| &*item.id).collect();
@@ -179,6 +184,9 @@ impl ServerActor {
                 }
                 if let Some(link) = links.get(&item.id) {
                     value["link"] = json!(link);
+                }
+                if let Some(pause) = pauses.get(&item.id) {
+                    value["quotaPause"] = json!(pause);
                 }
                 self.show_neighbours(&mut value, item);
                 value
@@ -279,6 +287,14 @@ impl ServerActor {
         value["requirements"] = json!(requirements_view(&all, include_full_requirements));
         value["link"] = json!(self.link_of_work(id).await?);
         value["progress"] = json!(self.progress(&item).await?);
+        if let Some(pause) = self
+            .runtime_store
+            .bot_quota_pause(id)
+            .await
+            .map_err(stored)?
+        {
+            value["quotaPause"] = json!(pause);
+        }
         self.show_neighbours(&mut value, &item);
         Ok(json!({"kind":"assignment","assignment":value}))
     }
@@ -300,6 +316,26 @@ impl ServerActor {
         ) {
             self.show_agents_beside(value, &item.workspace_id, item.session_id.as_deref());
         }
+    }
+
+    /// Ends one of this Bot's workers that never became reported. The slot is
+    /// freed and nothing is accepted. A busy Terminal is interrupted first.
+    pub(super) async fn stop_own_assignment(
+        &mut self,
+        generation: &str,
+        id: &str,
+    ) -> HostResult<Value> {
+        self.own_assignment(generation, id).await?;
+        self.stop_worker(id).await?;
+        let item = self.own_assignment(generation, id).await?;
+        let mut value = for_bot(&item, false);
+        value["progress"] = json!(self.progress(&item).await?);
+        value["link"] = json!(self.link_of_work(id).await?);
+        Ok(json!({
+            "kind": "assignment",
+            "assignment": value,
+            "note": "The worker was stopped and its slot is free. Nothing was accepted."
+        }))
     }
 
     pub(super) async fn accept_own_assignment(
@@ -341,6 +377,7 @@ impl ServerActor {
             .consume_bot_assignment_wakes(id)
             .await
             .map_err(stored)?;
+        store.clear_bot_quota_pause(id).await.map_err(stored)?;
         self.notice_bot_work(&item.bot_id);
         Ok(item)
     }
@@ -401,8 +438,10 @@ impl ServerActor {
             .into_iter()
             .filter(|wake| wake.bot_id == bot)
             .collect();
+        let quota_pauses = store.bot_quota_pauses(bot).await?;
         Ok(
             json!({"botId":bot,"assignments":assignments,"waitingNotices":waiting,
+            "quotaPauses":quota_pauses,
             "dispatch":store.bot_dispatch_state(bot).await?,
             "maxWorkers":store.bot_worker_limit().await?,"maxWakesADay":store.bot_wakes_a_day().await?,
             "wakesToday":store.bot_wake_batches_since(bot, today(Utc::now())).await?}),
@@ -419,6 +458,16 @@ impl ServerActor {
             .map_err(stored)?
             .ok_or_else(|| HostError::state("Assignment not found"))?;
         if !item.state.is_active() {
+            if item.state == BotAssignmentState::Stopped
+                && self
+                    .runtime_store
+                    .clear_bot_quota_pause(id)
+                    .await
+                    .map_err(stored)?
+            {
+                self.notice_bot_work(&item.bot_id);
+                return Ok(item.bot_id);
+            }
             return Err(HostError::state("This worker is not active any more."));
         }
         if item.is_of_a_bot() {
@@ -451,6 +500,10 @@ impl ServerActor {
             .consume_ended_bot_wakes(id)
             .await
             .map_err(stored)?;
+        self.runtime_store
+            .clear_bot_quota_pause(id)
+            .await
+            .map_err(stored)?;
         self.notice_bot_work(&item.bot_id);
         Ok(item.bot_id)
     }
@@ -471,7 +524,9 @@ impl ServerActor {
         use BotAssignmentState as State;
         let store = &self.runtime_store;
         store.settle_interrupted_bot_wakes().await?;
+        store.settle_interrupted_quota_threshold_alerts().await?;
         store.settle_interrupted_bot_reminders().await?;
+        self.rebind_recovered_quota_pauses(Utc::now()).await?;
         for (id, live) in &self.sessions {
             if live.running() && (live.recovered || live.agent_identity.resumed.is_some()) {
                 store.keep_accepted_terminal(id, live.instance_id()).await?;

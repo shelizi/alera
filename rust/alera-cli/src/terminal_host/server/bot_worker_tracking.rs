@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use std::time::Duration;
 
 /// Many approvals are answered within seconds, and each notice costs a turn.
-const ASK_AFTER: Duration = Duration::from_secs(60);
+pub(super) const ASK_AFTER: Duration = Duration::from_secs(60);
 /// Claude Code tells itself in a prompt when background work is done. What it
 /// does then is new work only when it takes longer than a closing remark.
 const REMARK: chrono::Duration = chrono::Duration::minutes(2);
@@ -83,6 +83,11 @@ impl ServerActor {
             return self.follow_accepted_work(&item, &status, now).await;
         }
         let under_way = matches!(item.state, State::Running | State::NeedsInput);
+        // Work beside the followed Agent can update its activity, but it is not
+        // the beginning or end of the parent conversation's turn.
+        if status.beside && !under_way {
+            return Ok(());
+        }
         match (&status.questions, status.state) {
             (Some(items), AgentPresenceState::Waiting | AgentPresenceState::Blocked)
                 if under_way =>
@@ -102,6 +107,22 @@ impl ServerActor {
             && !status.beside
         {
             store.release_bot_report(&item.id).await?;
+        }
+        if status.state == AgentPresenceState::Working && !status.beside {
+            if store.clear_bot_quota_pause(&item.id).await? {
+                store.set_bot_assignment_last_error(&item.id, None).await?;
+            }
+        }
+        if status.state == AgentPresenceState::Done
+            && under_way
+            && (!status.interrupted || status.failed || self.session_has_quota_menu(status.session))
+        {
+            if self
+                .detect_and_record_quota_pause(&item, status.report.as_deref(), now)
+                .await?
+            {
+                return Ok(());
+            }
         }
         if status.state == AgentPresenceState::Done && under_way && !status.interrupted {
             // The same end can be told again.
@@ -133,7 +154,7 @@ impl ServerActor {
                 }
                 return Ok(());
             }
-            AgentPresenceState::Done if !under_way => return Ok(()),
+            AgentPresenceState::Done if !under_way || status.beside => return Ok(()),
             AgentPresenceState::Done if status.interrupted => BotAssignmentEvent::Stopped,
             AgentPresenceState::Done if status.was_busy || status.report.is_some() => {
                 BotAssignmentEvent::Reported {
@@ -186,6 +207,9 @@ impl ServerActor {
         status: &WorkerStatus<'_>,
         now: DateTime<Utc>,
     ) -> Result<()> {
+        if status.beside {
+            return Ok(());
+        }
         let seen = self.agent_presence.get(status.session);
         // Before the end of a turn it is still known what began it.
         let asked = match (status.prompt, seen) {
@@ -198,9 +222,9 @@ impl ServerActor {
                 || seen.is_some_and(|seen| now - seen.state_started_at < REMARK));
         let asked = asked.filter(|asked| !is_background_notice(asked));
         if status.state == AgentPresenceState::Working {
-            // A subagent may still say something after its Agent has ended.
-            let begins = status.began || status.prompt.is_some() || asked.is_none();
-            if status.beside || !begins {
+            // Subagent hooks and short background-work remarks do not start new work;
+            // any other Working status on accepted work shows up right away.
+            if status.beside {
                 return Ok(());
             }
             if remark {
@@ -216,6 +240,7 @@ impl ServerActor {
             if let Some(next) = next {
                 self.remember_work_start(&next).await;
                 self.notice_bot_work(&next.bot_id);
+                self.notice_room(Some(&next.project_id));
             }
             return Ok(());
         }

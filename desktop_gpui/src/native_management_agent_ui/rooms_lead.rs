@@ -20,6 +20,8 @@ pub(super) struct LeadForm {
     /// None from an older Host, and 0 for no limit.
     pub worker_limit: Option<u64>,
     /// None from an older Host.
+    pub report_format: Option<String>,
+    /// None from an older Host.
     pub lead_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
     pub dispatch_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
 }
@@ -180,6 +182,7 @@ impl NativeManagementPanel {
             instructions: input,
             asks_first,
             worker_limit: self.worker_limit(),
+            report_format: self.report_format(),
             dispatch_order,
         });
     }
@@ -187,6 +190,19 @@ impl NativeManagementPanel {
     fn worker_limit(&self) -> Option<u64> {
         let state = self.rooms.state.as_ref()?;
         state.worker_limit.filter(|_| state.can("workerLimit"))
+    }
+
+    fn report_format(&self) -> Option<String> {
+        let state = self.rooms.state.as_ref()?;
+        state
+            .report_format
+            .clone()
+            .filter(|_| state.can("reportFormat"))
+    }
+
+    fn report_format_request(&self) -> Option<Value> {
+        let chosen = self.rooms.lead_form.as_ref()?.report_format.as_deref()?;
+        (self.report_format().as_deref() != Some(chosen)).then(|| json!({"format": chosen}))
     }
 
     fn lead_order(&self) -> Option<Vec<AgentOrderEntry>> {
@@ -255,15 +271,20 @@ impl NativeManagementPanel {
             }
         };
         let limit = self.limit_request();
-        // The lead cannot change while it answers, but the limit and order can.
+        let report_format = self.report_format_request();
+        // The lead cannot change while it answers, but the limit, format, and order can.
         let same = self.known_lead().is_some_and(|lead| {
             request["instructions"] == lead.instructions.as_str()
                 && request["asksFirst"] == lead.asks_first
         });
-        if same && !self.rooms.busy && (limit.is_some() || order.is_some()) {
+        if same && !self.rooms.busy && (limit.is_some() || report_format.is_some() || order.is_some())
+        {
             self.rooms.lead_form = None;
             if let Some(limit) = limit {
                 self.change_checks("setBotWorkerLimit", limit, cx);
+            }
+            if let Some(report_format) = report_format {
+                self.change_checks("setBotReportFormat", report_format, cx);
             }
             if let Some(order) = order {
                 self.change_checks("setBotDispatchOrder", order, cx);
@@ -282,6 +303,9 @@ impl NativeManagementPanel {
                 panel.take_lead(&answer);
                 if let Some(limit) = limit {
                     panel.change_checks("setBotWorkerLimit", limit, cx);
+                }
+                if let Some(report_format) = report_format {
+                    panel.change_checks("setBotReportFormat", report_format, cx);
                 }
                 if let Some(order) = order {
                     panel.change_checks("setBotDispatchOrder", order, cx);
@@ -377,6 +401,39 @@ impl NativeManagementPanel {
                     "How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.",
                 )))
         });
+        let report_format = form.report_format.as_deref().map(|chosen| {
+            let choices = [("outline", "Outline"), ("full", "Full")]
+                .into_iter()
+                .map(|(value, title)| {
+                    let id = gpui::SharedString::from(format!("management-report-format-{value}"));
+                    action(id, self.t(title), !busy)
+                        .xsmall()
+                        .selected(chosen == value)
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            if let Some(form) = panel.rooms.lead_form.as_mut() {
+                                form.report_format = Some(value.to_owned());
+                            }
+                            cx.notify();
+                        }))
+                });
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(label("Agent Report Format"))
+                        .child(div().flex().gap_1().children(choices)),
+                )
+                .child(caption(self.t(
+                    "Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.",
+                )))
+        });
         let lead_order = form.lead_order.as_deref()
             .map(|rows| dispatch_order::render_dispatch_order(self, rows, true, busy, cx));
         let order = form
@@ -412,6 +469,7 @@ impl NativeManagementPanel {
                 "The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.",
             )))
             .children(limits)
+            .children(report_format)
             .children(lead_order)
             .children(order)
             .children(checks)

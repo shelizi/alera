@@ -450,6 +450,82 @@ async fn first_message_late_hook_review_revokes_deferred_enter() {
     assert!(!actor.agent_presence.management_input_pending("recipient"));
 }
 
+#[tokio::test]
+async fn propose_agent_message_follows_idle_unfollowed_agent_on_delivery_once() {
+    let native = id();
+    let mut fixture = own(&native).await;
+    fixture.actor.rooms.enabled = true;
+    hook(&mut fixture, "claude", &native, "Stop", "Ready").await;
+    let instance = fixture.actor.sessions["recipient"].instance_id();
+    let generation = fixture.generation.clone();
+    let mut typed = fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .capture_test_input();
+
+    let mut request = target();
+    request["text"] = json!("Run the checks");
+    let receipt = tool(&mut fixture, "alera.propose_agent_message", request)
+        .await
+        .unwrap();
+    assert_eq!(receipt["status"], "queued", "{receipt}");
+    assert!(typed().is_some());
+    assert!(fixture.actor.bot_worker("recipient").await.unwrap().is_none());
+
+    let action_id = receipt["actionId"].as_str().unwrap().to_owned();
+    fixture
+        .actor
+        .agent_presence
+        .revoke_management_input("recipient");
+    fixture
+        .actor
+        .finish_management_agent_message("recipient", instance, &generation, &action_id, None)
+        .await;
+
+    let item = fixture
+        .actor
+        .bot_worker("recipient")
+        .await
+        .unwrap()
+        .expect("agent must be followed immediately upon delivery");
+    assert_eq!(item.state, State::Running);
+    let rooms = super::room_delivery_tests::call(&mut fixture, "rooms", json!({}))
+        .await
+        .unwrap();
+    let worker = &rooms["room"]["workers"][0];
+    assert_eq!(worker["id"], item.id);
+    assert_eq!(worker["activity"]["state"], "working");
+    let listed = super::room_delivery_tests::call(&mut fixture, "roomAgents", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(listed["agents"][0]["link"], "followed");
+    assert_eq!(listed["agents"][0]["assignmentId"], item.id);
+
+    // Repeating delivery completion or receiving UserPromptSubmit must not duplicate work or wakes.
+    fixture
+        .actor
+        .finish_management_agent_message("recipient", instance, &generation, &action_id, None)
+        .await;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    assert_eq!(
+        fixture
+            .actor
+            .runtime_store
+            .bot_assignments(&fixture.bot)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(wakes(&fixture).await, 0);
+
+    hook(&mut fixture, "claude", &native, "Stop", "All green").await;
+    assert_eq!(work(&fixture, &json!(item.id)).await, State::Reported);
+    assert_eq!(wakes(&fixture).await, 1);
+}
+
 #[path = "agent_child_hook_tests.rs"]
 mod child_hooks;
 

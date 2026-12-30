@@ -256,6 +256,9 @@ pub(crate) enum ExtraRequest {
         assignment_id: String,
         evidence: String,
     },
+    StopAssignment {
+        assignment_id: String,
+    },
     KeepAssignmentOpen {
         assignment_id: String,
         reason: String,
@@ -344,6 +347,9 @@ fn extra_catalog() -> Vec<Value> {
         schema("alera.accept_assignment","Close a reported assignment after you checked its result yourself. evidence says what you checked and what you saw. Never accept because the worker says it is done.",
             json!({"assignmentId":{"type":"string","format":"uuid"},"evidence":{"type":"string","minLength":1,"maxLength":2000}}),
             &["assignmentId","evidence"],false),
+        schema("alera.stop_assignment","End one of your own workers that is still preparing, running, needs input, or uncertain, including one that finished without a status report and still holds a slot. It interrupts a busy Terminal, frees the slot, and accepts nothing. Do not use it while the Agent is still doing the task.",
+            json!({"assignmentId":{"type":"string","format":"uuid"}}),
+            &["assignmentId"],false),
         schema("alera.keep_assignment_open","Say why a reported assignment cannot be accepted yet, for example because the user has to push first. Alera then stops reminding you of this report and starts again with the next one. It accepts nothing. Use alera.message_worker instead when the worker has to do more. alera.list_assignments shows the reason as openReason.",
             json!({"assignmentId":{"type":"string","format":"uuid"},"reason":{"type":"string","minLength":1,"maxLength":500}}),
             &["assignmentId","reason"],false),
@@ -426,6 +432,7 @@ impl ExtraRequest {
                 "includeFullRequirements",
             ],
             "alera.accept_assignment" => &["assignmentId", "evidence"],
+            "alera.stop_assignment" => &["assignmentId"],
             "alera.keep_assignment_open" => &["assignmentId", "reason"],
             _ => crate::management_work_mcp::argument_names(name).ok_or("Unknown management tool")?,
         };
@@ -738,6 +745,9 @@ impl ExtraRequest {
                     .filter(|text| !text.is_empty() && text.chars().count() <= 2000)
                     .ok_or("Expected 1-2000 characters of evidence")?
                     .to_owned(),
+            },
+            "alera.stop_assignment" => Self::StopAssignment {
+                assignment_id: uuid("assignmentId")?,
             },
             _ => Self::Work(crate::management_work_mcp::WorkRequest::parse(name, args)?),
         })
@@ -1273,7 +1283,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 78);
+        assert_eq!(tools.len(), 79);
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({})).is_ok());
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({"token": "x"})).is_err());
         for tool in tools {
@@ -1282,6 +1292,7 @@ mod tests {
                 || matches!(
                     name,
                     "alera.accept_assignment"
+                        | "alera.stop_assignment"
                         | "alera.keep_assignment_open"
                         | "alera.follow_agent"
                         | "alera.unfollow_agent"

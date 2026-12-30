@@ -170,6 +170,70 @@ class _ManagementRoomAgentsPanelState extends State<ManagementRoomAgentsPanel> {
   }
 }
 
+/// Running Agents that are not in the chat yet, shown below the working list.
+class ManagementRoomOtherAgentsSection extends StatelessWidget {
+  const ManagementRoomOtherAgentsSection({
+    super.key,
+    required this.agents,
+    required this.items,
+    required this.touch,
+    required this.canControl,
+    this.agentIcon,
+  });
+  final ManagementRoomAgents agents;
+  final List<ManagementRoomAgent> items;
+  final bool touch;
+  final bool canControl;
+  final Widget Function(String provider, double size)? agentIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('management-room-other-agents'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
+          child: Semantics(
+            header: true,
+            child: ManagementText(
+              'Other Running Agents',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+        if (agents.error case final error?)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: ManagementText(
+              error,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+        for (final agent in items)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: _AgentRow(
+              key: ValueKey('management-room-other-agent-${agent.tabId}'),
+              agent: agent,
+              agents: agents,
+              touch: touch,
+              canControl: canControl,
+              icon: agentIcon,
+              compact: true,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _AgentRow extends StatelessWidget {
   const _AgentRow({
     super.key,
@@ -178,12 +242,14 @@ class _AgentRow extends StatelessWidget {
     required this.touch,
     required this.canControl,
     required this.icon,
+    this.compact = false,
   });
   final ManagementRoomAgent agent;
   final ManagementRoomAgents agents;
   final bool touch;
   final bool canControl;
   final Widget Function(String provider, double size)? icon;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -207,6 +273,15 @@ class _AgentRow extends StatelessWidget {
       _ => null,
     };
     final busy = agents.isChanging(agent.tabId);
+    final buttonStyle = compact
+        ? FilledButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: Size(0, touch ? 40 : 26),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: theme.textTheme.labelMedium,
+          )
+        : null;
     final action = !canControl || (!agent.canJoin && !agent.followed)
         ? null
         : agent.followed
@@ -215,11 +290,14 @@ class _AgentRow extends StatelessWidget {
             child: const ManagementText('Remove from Chat'),
           )
         : FilledButton.tonal(
+            style: buttonStyle,
             onPressed: busy ? null : () => agents.follow(agent),
             child: const ManagementText('Add to Chat'),
           );
     return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: touch ? 56 : 44),
+      constraints: BoxConstraints(
+        minHeight: compact ? (touch ? 48 : 36) : (touch ? 56 : 44),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(

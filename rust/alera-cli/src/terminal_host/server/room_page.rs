@@ -353,14 +353,31 @@ impl ServerActor {
             .as_deref()
             .filter(|_| self.can_reach(item))
             .and_then(|session| self.agent_presence.get(session));
-        // An app knows only these states, and its work is not done.
-        let goes_on = |state| state == AgentPresenceState::Done && item.background_until.is_some();
-        seen.map_or(Value::Null, |seen| {
-            let state = match goes_on(seen.state) {
-                true => AgentPresenceState::Working,
-                false => seen.state,
-            };
-            json!({"state":state.as_str(),"since":seen.state_started_at})
-        })
+        // An app knows only these states, and its work is not done while
+        // background work continues or while we wait for a newly delivered
+        // message to start within the expect_bot_worker deadline.
+        let awaiting_start = (item.state == BotAssignmentState::Running)
+            .then_some(item.waiting_since)
+            .flatten()
+            .filter(|since| {
+                chrono::Utc::now()
+                    .signed_duration_since(*since)
+                    .to_std()
+                    .is_ok_and(|waited| waited < super::bot_worker_tracking::ASK_AFTER)
+            });
+        match seen {
+            Some(seen) if seen.state == AgentPresenceState::Done && item.background_until.is_some() => {
+                json!({"state":AgentPresenceState::Working.as_str(),"since":seen.state_started_at})
+            }
+            Some(seen) if seen.state == AgentPresenceState::Done => match awaiting_start {
+                Some(since) => json!({"state":AgentPresenceState::Working.as_str(),"since":since}),
+                None => json!({"state":seen.state.as_str(),"since":seen.state_started_at}),
+            },
+            Some(seen) => json!({"state":seen.state.as_str(),"since":seen.state_started_at}),
+            None => match awaiting_start {
+                Some(since) => json!({"state":AgentPresenceState::Working.as_str(),"since":since}),
+                None => Value::Null,
+            },
+        }
     }
 }

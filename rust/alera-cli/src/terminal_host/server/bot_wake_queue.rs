@@ -44,6 +44,10 @@ pub(super) struct BotWakeQueue {
     sendable: bool,
     /// Chats that were busy when a reminder was due, and when to look again.
     pub(super) reminders_wait: HashMap<String, DateTime<Utc>>,
+    /// Quota threshold alert deliveries in progress, by target chat.
+    pub(super) threshold_opening: HashMap<String, (ChatDelivery, Option<DateTime<Utc>>)>,
+    #[cfg(not(test))]
+    pub(super) quota_refresh_attempted_at: Option<std::time::Instant>,
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
@@ -102,6 +106,8 @@ impl ServerActor {
         let silent = self.notice_stalled_workers(now).await;
         let held = self.report_held_workers(now).await;
         let open = self.remind_of_unaccepted_work(now).await;
+        let quota = self.process_quota_pauses(now).await;
+        let thresholds = self.process_quota_thresholds(now).await;
         self.queue_ready_todo_reminders(now).await;
         let hooks = self.restore_missing_hooks(now).await;
         let next = match self.send_bot_wakes(now).await {
@@ -111,7 +117,16 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
-        let next = next.into_iter().chain(silent).chain(held).chain(open).chain(hooks).chain(warm).min();
+        let next = next
+            .into_iter()
+            .chain(silent)
+            .chain(held)
+            .chain(open)
+            .chain(quota)
+            .chain(thresholds)
+            .chain(hooks)
+            .chain(warm)
+            .min();
         let working = self.runtime_store.has_bot_work_under_way().await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
         self.schedule_shutdown_if_idle();

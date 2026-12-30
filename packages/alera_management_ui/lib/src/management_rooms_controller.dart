@@ -334,17 +334,21 @@ class ManagementRoomsController extends ChangeNotifier {
     required String instructions,
     required bool asksFirst,
     int? workerLimit,
+    String? reportFormat,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
     List<ManagementDispatchOrderEntry>? leadOrder,
   }) async {
     final lead = this.lead;
     final provider = lead?.provider;
     if (lead == null || provider == null) return false;
-    // The lead cannot change while it answers, but the limit and order can.
+    // The lead cannot change while it answers, but the limit, format, and order can.
     final same =
         lead.instructions == instructions && lead.asksFirst == asksFirst;
     try {
-      if ((workerLimit == null && dispatchOrder == null && leadOrder == null) ||
+      if ((workerLimit == null &&
+              reportFormat == null &&
+              dispatchOrder == null &&
+              leadOrder == null) ||
           !same) {
         await client.saveRoomLead(
           name: lead.name,
@@ -355,6 +359,9 @@ class ManagementRoomsController extends ChangeNotifier {
       }
       if (workerLimit != null) {
         await client.setBotWorkerLimit(workerLimit == 0 ? null : workerLimit);
+      }
+      if (reportFormat != null) {
+        await client.setBotReportFormat(reportFormat);
       }
       if (leadOrder != null) await client.setLeadOrder(leadOrder);
       if (dispatchOrder != null) {
@@ -812,6 +819,8 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Null for an older Host, and 0 for no limit.
   int? get workerLimit =>
       offers('workerLimit') ? (_state?.workerLimit ?? 0) : null;
+  String? get reportFormat =>
+      offers('reportFormat') ? (_state?.reportFormat ?? 'outline') : null;
 
   /// Null for an older Host.
   List<ManagementDispatchOrderEntry>? get leadOrder =>

@@ -172,11 +172,18 @@ mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;
 mod bot_chat_delivery;
+mod bot_quota_recovery;
+#[cfg(test)]
+mod bot_quota_recovery_tests;
+mod bot_quota_thresholds;
+#[cfg(test)]
+mod bot_quota_thresholds_tests;
 mod bot_wake_limit;
 #[cfg(test)]
 mod bot_wake_limit_tests;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod quota_screen;
 mod room_citations;
 #[cfg(test)]
 mod room_citations_tests;
@@ -290,6 +297,9 @@ mod bot_worker_dispatch;
 mod bot_worker_limit;
 #[cfg(test)]
 mod bot_worker_limit_tests;
+mod bot_report_format;
+#[cfg(test)]
+mod bot_report_format_tests;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
 mod agent_key_screen;
