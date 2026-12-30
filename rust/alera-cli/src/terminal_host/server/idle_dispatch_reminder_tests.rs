@@ -235,6 +235,7 @@ fn the_note_is_short_and_does_not_dispatch() {
         body.contains("- Worker (codex) in Fixture / Main"),
         "{body}"
     );
+    assert!(body.contains("alera.message_worker"), "{body}");
     assert!(body.contains("alera.upsert_todo"), "{body}");
     assert!(body.contains("does not start the work"), "{body}");
     assert!(!body.contains("alera.propose_worker"), "{body}");
