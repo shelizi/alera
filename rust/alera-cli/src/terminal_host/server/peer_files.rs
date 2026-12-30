@@ -22,10 +22,12 @@ pub(super) const PEER_FILES_PENDING_TTL_HOURS: i64 = 24;
 pub(super) const PEER_FILES_RETENTION_DAYS: i64 = 7;
 
 const MAX_FILE_NAME_CHARS: usize = 80;
+/// Linux takes 255 bytes, which 80 characters can exceed.
+const MAX_FILE_NAME_BYTES: usize = 240;
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
-const WINDOWS_RESERVED_NAMES: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+const WINDOWS_RESERVED_NAMES: [&str; 24] = [
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
@@ -54,50 +56,48 @@ fn is_hidden_or_bidi(ch: char) -> bool {
 }
 
 fn is_windows_reserved_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name);
-    let upper = stem.to_ascii_uppercase();
+    // Windows looks past spaces before the dot and reads superscript digits
+    // like plain ones.
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let upper: String = stem
+        .chars()
+        .map(|ch| match ch {
+            '\u{b9}' => '1',
+            '\u{b2}' => '2',
+            '\u{b3}' => '3',
+            ch => ch.to_ascii_uppercase(),
+        })
+        .collect();
     WINDOWS_RESERVED_NAMES.contains(&upper.as_str())
 }
 
-fn cap_filename_chars(name: &str, max_chars: usize) -> String {
-    let count = name.chars().count();
-    if count <= max_chars {
-        return name.to_owned();
-    }
-    if let Some((stem, ext)) = name.rsplit_once('.') {
-        let ext_chars = ext.chars().count();
-        if !stem.is_empty() && ext_chars > 0 && ext_chars <= 12 && ext_chars + 2 < max_chars {
-            let keep_stem = max_chars - ext_chars - 1;
-            let trimmed_stem: String = stem.chars().take(keep_stem).collect();
-            let trimmed_stem = trimmed_stem.trim_end_matches(['.', ' ']);
-            if !trimmed_stem.is_empty() {
-                return format!("{trimmed_stem}.{ext}");
-            }
+/// The start of `text` that fits, without an end Windows would drop.
+fn start_within(text: &str, max_chars: usize, max_bytes: usize) -> &str {
+    let mut end = 0;
+    for (index, ch) in text.char_indices().take(max_chars) {
+        if index + ch.len_utf8() > max_bytes {
+            break;
         }
+        end = index + ch.len_utf8();
     }
-    name.chars().take(max_chars).collect()
+    text[..end].trim_end_matches(['.', ' '])
 }
 
-fn with_collision_suffix(base: &str, index: usize) -> String {
-    let suffix = format!("-{index}");
-    let suffix_chars = suffix.chars().count();
-    if let Some((stem, ext)) = base.rsplit_once('.') {
-        let ext_chars = ext.chars().count();
-        if !stem.is_empty() && ext_chars > 0 && ext_chars <= 12 {
-            let keep = MAX_FILE_NAME_CHARS
-                .saturating_sub(ext_chars + 1 + suffix_chars)
-                .max(1);
-            let stem: String = stem.chars().take(keep).collect();
-            let stem = stem.trim_end_matches(['.', ' ']);
-            let stem = if stem.is_empty() { "file" } else { stem };
-            return format!("{stem}{suffix}.{ext}");
+/// Shortens the name but keeps `suffix` and an ordinary extension.
+fn fit_filename(name: &str, suffix: &str) -> String {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && (1..=12).contains(&ext.chars().count()) => {
+            (stem, format!(".{ext}"))
         }
-    }
-    let keep = MAX_FILE_NAME_CHARS.saturating_sub(suffix_chars).max(1);
-    let stem: String = base.chars().take(keep).collect();
-    let stem = stem.trim_end_matches(['.', ' ']);
-    let stem = if stem.is_empty() { "file" } else { stem };
-    format!("{stem}{suffix}")
+        _ => (name, String::new()),
+    };
+    let chars = MAX_FILE_NAME_CHARS - suffix.chars().count() - ext.chars().count();
+    let bytes = MAX_FILE_NAME_BYTES - suffix.len() - ext.len();
+    let stem = match start_within(stem, chars, bytes) {
+        "" => "file",
+        stem => stem,
+    };
+    format!("{stem}{suffix}{ext}")
 }
 
 /// Strips directory prefixes, invalid/control/bidi characters, trailing dots or
@@ -119,19 +119,16 @@ pub(super) fn sanitize_peer_filename(raw: &str, used_lower: &mut HashSet<String>
     let mut base = if trimmed.is_empty() || matches!(trimmed, "." | "..") {
         "file".to_owned()
     } else {
-        cap_filename_chars(trimmed, MAX_FILE_NAME_CHARS)
+        fit_filename(trimmed, "")
     };
-    base = base.trim_matches(['.', ' ']).to_owned();
-    if base.is_empty() || matches!(base.as_str(), "." | "..") {
-        base = "file".to_owned();
-    }
     if is_windows_reserved_name(&base) {
-        base = cap_filename_chars(&format!("_{base}"), MAX_FILE_NAME_CHARS);
+        base = fit_filename(&format!("_{base}"), "");
     }
     let mut candidate = base.clone();
     let mut index = 2usize;
-    while !used_lower.insert(candidate.to_ascii_lowercase()) {
-        candidate = with_collision_suffix(&base, index);
+    // Windows and macOS ignore the case of every letter, not only of a to z.
+    while !used_lower.insert(candidate.to_lowercase()) {
+        candidate = fit_filename(&base, &format!("-{index}"));
         index += 1;
     }
     candidate

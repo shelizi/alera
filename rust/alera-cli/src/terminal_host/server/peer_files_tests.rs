@@ -261,3 +261,31 @@ fn a_chosen_name_never_reaches_an_unfinished_file() {
         delete_peer_assignment_dir(dir.path(), &assignment);
     }
 }
+
+#[test]
+fn names_fit_every_system_and_never_name_a_device() {
+    for (raw, safe) in [
+        ("CON .txt", "_CON.txt"),
+        ("com\u{b9}.log", "_com\u{b9}.log"),
+        ("conin$", "_conin$"),
+        ("console.txt", "console.txt"),
+    ] {
+        assert_eq!(sanitize_peer_filename(raw, &mut HashSet::new()), safe);
+    }
+    let mut used = HashSet::new();
+    assert_eq!(
+        sanitize_peer_filename("\u{c9}t\u{e9}.png", &mut used),
+        "\u{c9}t\u{e9}.png"
+    );
+    assert_eq!(
+        sanitize_peer_filename("\u{e9}t\u{e9}.png", &mut used),
+        "\u{e9}t\u{e9}-2.png"
+    );
+    let long = format!("{}.png", "\u{1f600}".repeat(120));
+    for end in ["\u{1f600}.png", "-2.png", "-3.png"] {
+        let name = sanitize_peer_filename(&long, &mut used);
+        assert!(name.ends_with(end), "{name}");
+        assert!(name.len() <= MAX_FILE_NAME_BYTES);
+        assert!(name.chars().count() <= MAX_FILE_NAME_CHARS);
+    }
+}
