@@ -6,7 +6,7 @@
 
 use crate::native_i18n::{tr, UiLocale};
 use crate::terminal::{AgentActivityState, TerminalSession};
-use crate::visual_tokens::{AGENT_BLOCKED, AGENT_DONE, AGENT_WAITING, AGENT_WORKING};
+use crate::visual_tokens::{AGENT_BLOCKED, AGENT_DONE, AGENT_WAITING, AGENT_WORKING, MUTED};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +16,8 @@ pub enum AgentVisualState {
     Blocked,
     Interrupted,
     Done,
+    /// It runs, but no Hook has reported since this Host knows it.
+    Unknown,
 }
 
 /// All dashboard lanes, including the native-only Unknown lane. An empty
@@ -68,7 +70,11 @@ impl AgentVisualState {
         {
             return None;
         }
-        Some(Self::from_hook(session.agent_state?, session.interrupted))
+        match session.agent_state {
+            Some(state) => Some(Self::from_hook(state, session.interrupted)),
+            // A removed Hook keeps its time, and that Agent has ended.
+            None => session.agent_updated_at.is_none().then_some(Self::Unknown),
+        }
     }
 
     /// Dashboard review queue: waiting/blocked Host statuses only. A
@@ -90,6 +96,7 @@ impl AgentVisualState {
             Self::Waiting => AGENT_WAITING,
             Self::Blocked | Self::Interrupted => AGENT_BLOCKED,
             Self::Done => AGENT_DONE,
+            Self::Unknown => MUTED,
         }
     }
 
@@ -100,6 +107,7 @@ impl AgentVisualState {
             Self::Working | Self::Waiting => AGENT_WAITING,
             Self::Blocked | Self::Interrupted => AGENT_BLOCKED,
             Self::Done => AGENT_DONE,
+            Self::Unknown => MUTED,
         }
     }
 
@@ -128,6 +136,7 @@ impl AgentVisualState {
             Self::Blocked => "Blocked",
             Self::Interrupted => "Interrupted",
             Self::Done => "Done",
+            Self::Unknown => "State Unknown",
         }
     }
 }
@@ -163,7 +172,9 @@ impl AgentStateSummary {
         }
         let mut seen = HashSet::new();
         for session in sessions {
-            let Some(state) = AgentVisualState::for_session(session, inventory_current) else {
+            let state = AgentVisualState::for_session(session, inventory_current)
+                .filter(|state| *state != AgentVisualState::Unknown);
+            let Some(state) = state else {
                 continue;
             };
             // Host sessions can span workspaces. Never double count two
@@ -181,6 +192,7 @@ impl AgentStateSummary {
                 AgentVisualState::Blocked => summary.blocked += 1,
                 AgentVisualState::Interrupted => summary.interrupted += 1,
                 AgentVisualState::Done => summary.done += 1,
+                AgentVisualState::Unknown => {}
             }
         }
         summary
@@ -392,6 +404,10 @@ mod tests {
             "GitHub Copilot · Blocked"
         );
         assert_eq!(
+            AgentVisualState::Unknown.tooltip("codex", UiLocale::TraditionalChinese),
+            "Codex · 狀態不明"
+        );
+        assert_eq!(
             working.tooltip("unknown-adapter", UiLocale::English),
             "unknown-adapter · Working"
         );
@@ -403,10 +419,16 @@ mod tests {
     fn stale_stopped_generic_or_unconfirmed_agent_is_never_counted() {
         let working = session("one", Some(AgentActivityState::Working));
         assert_eq!(AgentVisualState::for_session(&working, false), None);
+        let silent = session("none", None);
         assert_eq!(
-            AgentVisualState::for_session(&session("none", None), true),
-            None
+            AgentVisualState::for_session(&silent, true),
+            Some(AgentVisualState::Unknown)
         );
+        assert_eq!(AgentVisualState::for_session(&silent, false), None);
+        assert_eq!(AgentStateSummary::from_sessions(&[silent.clone()], true).total(), 0);
+        let mut ended = silent;
+        ended.agent_updated_at = Some("2026-12-30T12:00:00Z".into());
+        assert_eq!(AgentVisualState::for_session(&ended, true), None);
         let mut stopped = working.clone();
         stopped.running = false;
         assert_eq!(AgentVisualState::for_session(&stopped, true), None);

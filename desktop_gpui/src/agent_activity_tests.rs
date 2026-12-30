@@ -237,6 +237,36 @@ fn the_feed_joins_live_agents_with_finished_turns() {
 }
 
 #[test]
+fn an_agent_without_a_state_is_not_shown_as_finished() {
+    let mut store = AgentActivityStore::default();
+    let mut cleared = item("cleared", 7, 7);
+    cleared["clearedAt"] = json!(7);
+    store.apply_list(
+        &list(vec![item("silent", 9, 0), cleared]),
+        0,
+        &mut Receipts::new(),
+    );
+    let silent = |tab: &str| TerminalSession {
+        agent_state: None,
+        agent_state_started_at: None,
+        agent_context: None,
+        ..session(tab, AgentActivityState::Done)
+    };
+    let rows = feed(&store, &[silent("silent"), silent("cleared")]);
+    let summary: Vec<_> = rows
+        .iter()
+        .map(|row| (row.tab_id.as_str(), row.group, row.text.as_str(), row.at, row.unread))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("silent", AgentFeedGroup::Unknown, "The build works", 9, true),
+            ("cleared", AgentFeedGroup::Unknown, "", 0, false),
+        ]
+    );
+}
+
+#[test]
 fn a_finish_newer_than_the_list_is_unread_but_cannot_be_marked_yet() {
     let mut store = AgentActivityStore::default();
     let mut old = item("a", done_micros() - 1, 0);

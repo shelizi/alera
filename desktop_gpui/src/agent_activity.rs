@@ -2,7 +2,7 @@
 //! and device, and the one list the Agents page draws from it. What an Agent
 //! does right now always comes from its live session instead.
 use crate::{
-    agent_status_visual::dashboard_status_group, runtime_catalog::RuntimeCatalog,
+    agent_status_visual::{dashboard_status_group, AgentVisualState}, runtime_catalog::RuntimeCatalog,
     terminal::TerminalSession,
 };
 use serde::Deserialize;
@@ -279,6 +279,8 @@ fn micros(time: &str) -> Option<i64> {
 pub enum AgentFeedGroup {
     NeedsYou,
     Working,
+    /// It runs, but it has not said what it does.
+    Unknown,
     Finished,
 }
 
@@ -287,6 +289,7 @@ impl AgentFeedGroup {
         match self {
             Self::NeedsYou => "Needs You",
             Self::Working => "Working",
+            Self::Unknown => "State Unknown",
             Self::Finished => "Finished",
         }
     }
@@ -349,7 +352,8 @@ pub fn project_agent_feed(
     let mut rows = Vec::new();
     let mut live = std::collections::HashSet::new();
     for session in sessions.iter().filter(|session| session.running) {
-        let (Some(agent_type), Some(_)) = (&session.agent_type, session.agent_state) else {
+        let state = AgentVisualState::for_session(session, true);
+        let (Some(agent_type), Some(_)) = (&session.agent_type, state) else {
             continue;
         };
         live.insert(session.tab_id.as_str());
@@ -360,6 +364,7 @@ pub fn project_agent_feed(
         let group = match dashboard_status_group(session.agent_state, session.interrupted).0 {
             0 | 1 => AgentFeedGroup::NeedsYou,
             2 => AgentFeedGroup::Working,
+            5 => AgentFeedGroup::Unknown,
             _ => AgentFeedGroup::Finished,
         };
         let finished = group == AgentFeedGroup::Finished;
@@ -375,6 +380,9 @@ pub fn project_agent_feed(
         if finished && turn.is_some_and(AgentActivityEntry::cleared) {
             continue;
         }
+        // What it did last is all there is to tell about a silent one.
+        let unknown = group == AgentFeedGroup::Unknown;
+        let turn = turn.filter(|turn| !unknown || !turn.cleared());
         let context = session.agent_context.as_ref();
         let goal = context
             .map(|context| context.goal.trim())
@@ -383,7 +391,7 @@ pub fn project_agent_feed(
             .map(|context| context.progress.trim())
             .unwrap_or_default();
         let preview = turn.map(|turn| turn.preview.trim()).unwrap_or_default();
-        let candidates = if finished {
+        let candidates = if finished || unknown {
             [preview, progress, goal]
         } else {
             [goal, progress, ""]
@@ -406,7 +414,10 @@ pub fn project_agent_feed(
                 .find(|text| !text.is_empty())
                 .unwrap_or(&"")
                 .to_string(),
-            at: since,
+            at: match turn {
+                Some(turn) if unknown => turn.finished_at,
+                _ => since,
+            },
             unread: match turn {
                 Some(turn) => turn.unread(),
                 None => finished && !session.interrupted && !seen_here(session),

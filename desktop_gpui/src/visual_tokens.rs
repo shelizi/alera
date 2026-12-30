@@ -420,7 +420,8 @@ mod tests {
         assert!(compact.contains("close_verified_host_tab(target.clone(),true,cx)"));
         assert!(source.contains("let inventory_current = !self.terminals.session_list_is_stale();"));
         assert!(source.contains("if is_agent && inventory_current && tab.running"));
-        assert!(source.contains("AgentVisualState::from_hook(state, tab.interrupted).color()"));
+        assert!(source.contains("AgentVisualState::from_hook(state, tab.interrupted)"));
+        assert!(source.contains("agent_state.map(AgentVisualState::color)"));
         // Status never alters the separate 6px Tab attention slot or the
         // selected Workspace Session row.
         assert!(source.contains(".w(px(TAB_ATTENTION_DOT_SIZE))"));

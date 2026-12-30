@@ -111,6 +111,19 @@ void main() {
         ),
       );
       expect(_in('three', 'Add to Chat'), findsNothing);
+      // Nobody knows what it does, so it is not called idle.
+      for (final (label, found) in [
+        ('State Unknown', findsOneWidget),
+        ('Idle', findsNothing),
+      ]) {
+        expect(
+          find.descendant(
+            of: _row('three'),
+            matching: find.textContaining(label),
+          ),
+          found,
+        );
+      }
       await tester.ensureVisible(_row('one'));
       await tester.pump();
       // The one that lost its work comes first.
