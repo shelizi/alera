@@ -9,10 +9,12 @@ pub(super) enum Cost {
     TerminalRows,
     /// Shaping the text of painted rows.
     RowPlan,
+    /// Building the element tree of the status bar.
+    StatusBarRender,
 }
 
 thread_local! {
-    static COSTS: RefCell<[(u32, Duration); 3]> = Default::default();
+    static COSTS: RefCell<[(u32, Duration); 4]> = Default::default();
 }
 
 pub(super) struct Timer(Cost, Instant);
@@ -32,6 +34,6 @@ impl Drop for Timer {
     }
 }
 
-pub(super) fn take() -> [(u32, Duration); 3] {
+pub(super) fn take() -> [(u32, Duration); 4] {
     COSTS.take()
 }

@@ -2,9 +2,10 @@
 //! Every query is read-only and performed on the background executor.
 use super::*;
 use crate::native_spinner::Spinner;
+use crate::native_status_bar::StatusBar;
 use alera_gpui_desktop::agent_quota::{
     mark_failed_quota_refresh, merge_quota_snapshots, parse_agent_usage_summary,
-    parse_quota_snapshots, scoped_quota_refresh, status_bar_account_label,
+    parse_quota_snapshots, scoped_quota_refresh, status_bar_account_label, AgentUsageSummary,
     ClaudeExtraUsageProgress, QuotaReading, QuotaSnapshot,
 };
 use alera_gpui_desktop::agent_status_visual::AgentVisualState;
@@ -978,47 +979,53 @@ fn claude_extra_usage_progress_element(
         .into_any_element()
 }
 
+/// Test-only local preview. Requires BOTH an explicit feature and an
+/// environment opt-in in a debug executable; release binaries never
+/// substitute fixture percentages for Host-owned measurements.
+#[cfg(all(feature = "quota-visual-fixture", debug_assertions))]
+fn quota_visual_fixture_enabled() -> bool {
+    std::env::var_os("ALERA_GPUI_QUOTA_VISUAL_FIXTURE").is_some()
+}
+
+/// Classic's pin / pin-off control. A missing host field still means
+/// every row is pinned; the click writes that default through the
+/// shared Runtime Host instead of showing a dead label.
+pub(super) fn quota_pin_button(
+    locale: UiLocale,
+    id: impl Into<gpui::ElementId>,
+    pin_key: String,
+    pinned: bool,
+    settings_row: bool,
+    owner: gpui::WeakEntity<Workbench>,
+) -> gpui::AnyElement {
+    let tooltip = tr(locale, quota_pin_tooltip(pinned, settings_row));
+    Button::new(id)
+        .ghost()
+        .compact()
+        .w(px(22.0))
+        .h(px(22.0))
+        .p_0()
+        .toggled(pinned)
+        .tooltip(tooltip)
+        .child(icon(
+            quota_pin_icon(pinned),
+            12.0,
+            if pinned {
+                MUTED
+            } else {
+                alera_gpui_desktop::visual_tokens::FAINT
+            },
+        ))
+        .on_click(move |_, _, cx| {
+            let _ = owner.update(cx, |view, cx| {
+                view.toggle_quota_pin(pin_key.clone(), cx);
+            });
+        })
+        .into_any_element()
+}
+
+/// Pins are a shared setting, so the settings page changes them too.
 impl Workbench {
-    /// Test-only local preview. Requires BOTH an explicit feature and an
-    /// environment opt-in in a debug executable; release binaries never
-    /// substitute fixture percentages for Host-owned measurements.
-    #[cfg(all(feature = "quota-visual-fixture", debug_assertions))]
-    fn quota_visual_fixture_enabled() -> bool {
-        std::env::var_os("ALERA_GPUI_QUOTA_VISUAL_FIXTURE").is_some()
-    }
-
-    #[cfg(all(feature = "quota-visual-fixture", debug_assertions))]
-    fn refresh_quota_visual_fixture(&mut self, cx: &mut Context<Self>) {
-        let payload: serde_json::Value =
-            serde_json::from_str(include_str!("../tests/fixtures/agent-quotas-visual.json"))
-                .expect("fixed test fixture must contain valid JSON");
-        self.quota_snapshots = parse_quota_snapshots(&payload)
-            .expect("fixed test fixture must have quota snapshot rows");
-        self.quota_enabled_order = Some(
-            [
-                "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
-                "opencode", "vibe",
-            ]
-            .iter()
-            .map(|id| id.to_string())
-            .collect(),
-        );
-        self.quota_error = None;
-        self.quota_loading = false;
-        self.quota_last_refresh = Instant::now();
-        self.quota_hover_target = None;
-        self.quota_popover_open = true;
-        self.quota_popover_account = (std::env::var("ALERA_GPUI_QUOTA_VISUAL_FIXTURE").as_deref()
-            == Ok("agy"))
-        .then(|| "agy:default".to_owned());
-        // Seed sample unpinned profiles for visual review. This is not
-        // persisted and never sent to a Runtime Host.
-        self.settings_extra_values
-            .entry("agents.quotaUnpinnedKeys")
-            .or_insert_with(|| serde_json::json!(["claude:work", "grok"]));
-        cx.notify();
-    }
-
     pub(super) fn quota_unpinned_keys(&self) -> Vec<String> {
         self.settings_extra_values
             .get("agents.quotaUnpinnedKeys")
@@ -1033,49 +1040,9 @@ impl Workbench {
             .unwrap_or_default()
     }
 
-    /// Classic's pin / pin-off control. A missing host field still means
-    /// every row is pinned; the click writes that default through the
-    /// shared Runtime Host instead of showing a dead label.
-    pub(super) fn quota_pin_button(
-        &self,
-        id: impl Into<gpui::ElementId>,
-        pin_key: String,
-        pinned: bool,
-        settings_row: bool,
-        owner: gpui::WeakEntity<Self>,
-    ) -> gpui::AnyElement {
-        let tooltip = tr(
-            self.settings_menu_locale,
-            quota_pin_tooltip(pinned, settings_row),
-        );
-        Button::new(id)
-            .ghost()
-            .compact()
-            .w(px(22.0))
-            .h(px(22.0))
-            .p_0()
-            .toggled(pinned)
-            .tooltip(tooltip)
-            .child(icon(
-                quota_pin_icon(pinned),
-                12.0,
-                if pinned {
-                    MUTED
-                } else {
-                    alera_gpui_desktop::visual_tokens::FAINT
-                },
-            ))
-            .on_click(move |_, _, cx| {
-                let _ = owner.update(cx, |view, cx| {
-                    view.toggle_quota_pin(pin_key.clone(), cx);
-                });
-            })
-            .into_any_element()
-    }
-
     fn toggle_quota_pin(&mut self, key: String, cx: &mut Context<Self>) {
         #[cfg(all(feature = "quota-visual-fixture", debug_assertions))]
-        if Self::quota_visual_fixture_enabled() {
+        if quota_visual_fixture_enabled() {
             let mut unpinned = self.quota_unpinned_keys();
             if unpinned.iter().any(|existing| existing == &key) {
                 unpinned.retain(|existing| existing != &key);
@@ -1104,6 +1071,43 @@ impl Workbench {
             cx,
         );
     }
+}
+
+impl StatusBar {
+    #[cfg(all(feature = "quota-visual-fixture", debug_assertions))]
+    fn refresh_quota_visual_fixture(&mut self, cx: &mut Context<Self>) {
+        let payload: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/agent-quotas-visual.json"))
+                .expect("fixed test fixture must contain valid JSON");
+        self.quota_snapshots = parse_quota_snapshots(&payload)
+            .expect("fixed test fixture must have quota snapshot rows");
+        self.quota_enabled_order = Some(
+            [
+                "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
+                "opencode", "vibe",
+            ]
+            .iter()
+            .map(|id| id.to_string())
+            .collect(),
+        );
+        self.quota_error = None;
+        self.quota_loading = false;
+        self.quota_last_refresh = Instant::now();
+        self.quota_hover_target = None;
+        self.quota_popover_open = true;
+        self.quota_popover_account = (std::env::var("ALERA_GPUI_QUOTA_VISUAL_FIXTURE").as_deref()
+            == Ok("agy"))
+        .then(|| "agy:default".to_owned());
+        // Seed sample unpinned profiles for visual review. This is not
+        // persisted and never sent to a Runtime Host.
+        self.update_workbench(cx, |view, cx| {
+            view.settings_extra_values
+                .entry("agents.quotaUnpinnedKeys")
+                .or_insert_with(|| serde_json::json!(["claude:work", "grok"]));
+            cx.notify();
+        });
+        cx.notify();
+    }
 
     /// Preserve previously fetched rows on failures; a single-account
     /// refresh cannot drop other provider/account rows.
@@ -1114,14 +1118,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         #[cfg(all(feature = "quota-visual-fixture", debug_assertions))]
-        if Self::quota_visual_fixture_enabled() {
+        if quota_visual_fixture_enabled() {
             self.refresh_quota_visual_fixture(cx);
             return;
         }
         if self.quota_loading {
             return;
         }
-        let bridge = self.runtime_bridge.clone();
+        let bridge = self.runtime_bridge(cx);
         self.quota_request = self.quota_request.wrapping_add(1);
         let request = self.quota_request;
         self.quota_loading = true;
@@ -1207,7 +1211,7 @@ impl Workbench {
         self.quota_usage_error = None;
         self.quota_usage_request = self.quota_usage_request.wrapping_add(1);
         let request = self.quota_usage_request;
-        let bridge = self.runtime_bridge.clone();
+        let bridge = self.runtime_bridge(cx);
         cx.notify();
         cx.spawn(async move |view, cx| {
             let result = cx
@@ -1260,7 +1264,7 @@ impl Workbench {
                     alera_gpui_desktop::agent_quota::status_bar_contains_quota(
                         &self.quota_snapshots,
                         self.quota_enabled_order.as_deref(),
-                        &self.quota_unpinned_keys(),
+                        &self.inputs.unpinned_quotas,
                         key,
                     )
                 }
@@ -1273,7 +1277,7 @@ impl Workbench {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         let density = QuotaBarDensity::for_width(f32::from(window.viewport_size().width));
         let has_data = !self.quota_snapshots.is_empty();
         let empty_status = if self.quota_loading {
@@ -1283,7 +1287,6 @@ impl Workbench {
         } else {
             "No quota data"
         };
-        let unpinned_keys = self.quota_unpinned_keys();
         let enabled_count = alera_gpui_desktop::agent_quota::status_bar_quotas(
             &self.quota_snapshots,
             self.quota_enabled_order.as_deref(),
@@ -1293,7 +1296,7 @@ impl Workbench {
         let chips = alera_gpui_desktop::agent_quota::status_bar_quotas(
             &self.quota_snapshots,
             self.quota_enabled_order.as_deref(),
-            &unpinned_keys,
+            &self.inputs.unpinned_quotas,
         )
         .into_iter()
         .map(|snapshot| {
@@ -1558,7 +1561,7 @@ impl Workbench {
     fn load_native_usage_profiles(&mut self, cx: &mut Context<Self>) {
         let days = self.quota_usage_days;
         let ticket = self.quota_usage_profiles.open();
-        let bridge = self.runtime_bridge.clone();
+        let bridge = self.runtime_bridge(cx);
         cx.notify();
         cx.spawn(async move |view, cx| {
             let result = cx
@@ -1590,7 +1593,7 @@ impl Workbench {
     }
 
     fn native_usage_profiles(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         let state = &self.quota_usage_profiles.state;
         let opened = !matches!(state, UsageProfilePanelState::Closed);
         div()
@@ -1879,7 +1882,7 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let loading = self.quota_usage_loading;
         let period = self.quota_usage_days;
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         let summary = self.quota_usage_summary.clone();
         let error = self.quota_usage_error.clone();
         let empty = !loading && summary.is_none() && error.is_none();
@@ -2210,7 +2213,7 @@ impl Workbench {
             .h(px(22.0))
             .p_0()
             .disabled(loading)
-            .tooltip(tr(self.settings_menu_locale, tooltip))
+            .tooltip(tr(self.inputs.locale, tooltip))
             .child(icon(
                 UiIcon::Refresh,
                 13.0,
@@ -2229,14 +2232,14 @@ impl Workbench {
 
     /// Gauge hover: one text row per account, pin, and Open Usage. No bars.
     fn render_native_quota_overview(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         let mut entries = self.sorted_quota_entries();
         if let Some(account) = self.quota_popover_account.as_ref() {
             entries.retain(|row| &row.key() == account);
             return self.render_native_quota_hover_card(entries, cx);
         }
         let loading = self.quota_loading;
-        let unpinned = self.quota_unpinned_keys();
+        let unpinned = &self.inputs.unpinned_quotas;
         let all = self.quota_snapshots.clone();
         let owner = cx.entity().downgrade();
         let empty_message = if entries.is_empty() {
@@ -2254,7 +2257,7 @@ impl Workbench {
             .into_iter()
             .enumerate()
             .map(|(index, snapshot)| {
-                self.quota_overview_row(index, &snapshot, &all, &unpinned, loading, owner.clone())
+                self.quota_overview_row(index, &snapshot, &all, unpinned, loading, owner.clone())
             })
             .collect::<Vec<_>>();
         div()
@@ -2279,7 +2282,7 @@ impl Workbench {
                     Button::new("native-quota-open-usage")
                         .outline()
                         .w_full()
-                        .label(tr(self.settings_menu_locale, "Open Usage"))
+                        .label(tr(self.inputs.locale, "Open Usage"))
                         .child(quota_gauge_icon())
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.quota_hover_target = None;
@@ -2305,7 +2308,7 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let profile = status_bar_account_label(snapshot, all);
         let name = quota_overview_name(snapshot.provider_label(), profile.as_deref());
-        let tip = quota_row_tooltip(self.settings_menu_locale, snapshot, &name);
+        let tip = quota_row_tooltip(self.inputs.locale, snapshot, &name);
         let readings = snapshot.readings();
         let reading_chips = if readings.is_empty() {
             vec![quota_mono_label(
@@ -2319,7 +2322,7 @@ impl Workbench {
             readings
                 .iter()
                 .map(|reading| {
-                    quota_inline_reading(self.settings_menu_locale, &snapshot.status, reading, 9.0)
+                    quota_inline_reading(self.inputs.locale, &snapshot.status, reading, 9.0)
                 })
                 .collect::<Vec<_>>()
         };
@@ -2375,14 +2378,15 @@ impl Workbench {
                         loading,
                         snapshot.provider.clone(),
                         snapshot.account_id.clone(),
-                        owner.clone(),
+                        owner,
                     ))
-                    .child(self.quota_pin_button(
+                    .child(quota_pin_button(
+                        self.inputs.locale,
                         ("native-quota-pin-account", index),
                         pin_key,
                         pinned,
                         false,
-                        owner,
+                        self.workbench.clone(),
                     )),
             )
             .into_any_element()
@@ -2394,7 +2398,7 @@ impl Workbench {
         entries: Vec<QuotaSnapshot>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         if entries.is_empty() {
             return div()
                 .p(px(12.0))

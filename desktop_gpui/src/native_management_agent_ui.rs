@@ -1,5 +1,6 @@
 //! App-global native ACP management panel. Host owns all processes and grants.
 use super::*;
+use crate::native_status_bar::{ManagementChip, StatusBar};
 use alera_gpui_desktop::management_bot_work::{AssignmentState, BotWork};
 use alera_gpui_desktop::management_center::{
     self, ManagementAttention, ManagementCache, ManagementCaches, ManagementHistoryRow,
@@ -2206,21 +2207,24 @@ impl Workbench {
             }
         }
     }
+    pub(super) fn management_chip(&self, cx: &App) -> ManagementChip {
+        let Some(panel) = &self.management_panel else {
+            return ManagementChip::default();
+        };
+        let panel = panel.read(cx);
+        let (pending, unread) = panel.attention.counts();
+        ManagementChip { pending, unread, open: panel.open }
+    }
+}
+
+impl StatusBar {
     pub(super) fn render_management_entry(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let (pending, unread) = self
-            .management_panel
-            .as_ref()
-            .map(|panel| panel.read(cx).attention.counts())
-            .unwrap_or_default();
-        let open = self
-            .management_panel
-            .as_ref()
-            .is_some_and(|panel| panel.read(cx).open);
+        let ManagementChip { pending, unread, open } = self.inputs.management;
         let total = pending.saturating_add(unread as u64);
-        let label = management_tr(self.settings_menu_locale, "Management Agent");
+        let label = management_tr(self.inputs.locale, "Management Agent");
         let tooltip = if total > 0 {
             tr_message(
-                self.settings_menu_locale,
+                self.inputs.locale,
                 &format!("{label} · {pending} pending · {unread} unread"),
             )
         } else {
@@ -2245,7 +2249,9 @@ impl Workbench {
             .when(open, |button| button.bg(rgb(ACTIVE)))
             .tooltip(tooltip)
             .accessibility_label(label)
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_management_panel(cx)))
+            .on_click(cx.listener(|bar, _, _, cx| {
+                bar.update_workbench(cx, |view, cx| view.toggle_management_panel(cx));
+            }))
             .child(
                 div()
                     .flex()
@@ -2271,6 +2277,9 @@ impl Workbench {
             )
             .into_any_element()
     }
+}
+
+impl Workbench {
     pub(super) fn toggle_management_panel(&mut self, cx: &mut Context<Self>) {
         let step = self.management_shown(cx).on_button();
         if !self.move_management_window(step, cx) {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::native_status_bar::StatusBar;
 use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::resource_monitor::{
     keep_previous, memory, PersistedTerminalCheck, PersistedTerminalCounts, Snapshot, Usage,
@@ -43,6 +44,12 @@ pub(super) struct Monitor {
     projects: ProjectDisclosure,
     navigation_id: u64,
     navigation_busy: bool,
+}
+
+impl Monitor {
+    pub(super) fn is_open(&self) -> bool {
+        self.open
+    }
 }
 
 /// Uses the running Host's existing App-authenticated local bridge. No
@@ -288,6 +295,26 @@ impl Workbench {
         Some((self.workspace_generation, workspace.id.clone()))
     }
 
+    fn resource_target_root(&self, target: &ResourceWorkspaceTarget, project: &str) -> Option<PathBuf> {
+        if project.is_empty() {
+            return None;
+        }
+        let mut matching = self.runtime_catalog.as_ref()?.workspaces.iter()
+            .filter(|row| row.id == target.workspace);
+        let workspace = matching.next()?;
+        let path = &workspace.path;
+        (matching.next().is_none() && workspace.project_id == project
+            && !workspace.is_archived && path.is_absolute() && path != self.model.root())
+            .then(|| path.clone())
+    }
+}
+
+impl StatusBar {
+    /// Not for code that runs while the Workbench is being updated.
+    fn resource_scope(&self, cx: &App) -> Option<(u64, String)> {
+        self.workbench.upgrade()?.read(cx).resource_assessment_scope()
+    }
+
     pub(super) fn refresh_resources(&mut self, cx: &mut Context<Self>) {
         if self.monitor.busy {
             return;
@@ -297,8 +324,8 @@ impl Workbench {
         let ticket = self.monitor.ticket;
         let expanded = self.monitor.open;
         let assessment_epoch = self.monitor.assessment_epoch;
-        let assessment_scope = expanded.then(|| self.resource_assessment_scope()).flatten();
-        let bridge = self.runtime_bridge.clone();
+        let assessment_scope = expanded.then(|| self.resource_scope(cx)).flatten();
+        let bridge = self.runtime_bridge(cx);
         cx.spawn(async move |owner, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -310,7 +337,7 @@ impl Workbench {
                 .await;
             let Some(delay) = owner
                 .update(cx, |view, cx| {
-                    let current_scope = view.resource_assessment_scope();
+                    let current_scope = view.resource_scope(cx);
                     let m = &mut view.monitor;
                     m.busy = false;
                     m.assessment_scope = if m.open
@@ -360,7 +387,7 @@ impl Workbench {
     }
 
     fn check_saved_terminal_links(&mut self, cx: &mut Context<Self>) {
-        let Some(scope) = self.resource_assessment_scope() else {
+        let Some(scope) = self.resource_scope(cx) else {
             return;
         };
         if !self.monitor.open
@@ -374,7 +401,7 @@ impl Workbench {
             return;
         }
         let epoch = self.monitor.assessment_epoch;
-        let bridge = self.runtime_bridge.clone();
+        let bridge = self.runtime_bridge(cx);
         let workspace = scope.1.clone();
         cx.notify();
         cx.spawn(async move |owner, cx| {
@@ -392,7 +419,7 @@ impl Workbench {
                 })
                 .await;
             let _ = owner.update(cx, |view, cx| {
-                let current = view.resource_assessment_scope();
+                let current = view.resource_scope(cx);
                 let monitor = &mut view.monitor;
                 monitor.persisted.finish(
                     scope,
@@ -428,9 +455,23 @@ impl Workbench {
         self.monitor.navigation_id = self.monitor.navigation_id.wrapping_add(1);
         self.monitor.navigation_busy = false;
         if self.monitor.open {
-            self.execution_plans.close();
+            self.update_workbench(cx, |view, cx| {
+                view.execution_plans.close();
+                cx.notify();
+            });
         }
         self.refresh_resources(cx);
+        cx.notify();
+    }
+
+    /// The panel still shows what a row was clicked in.
+    fn shows_resource_project(&self, panel_epoch: u64, project: &str) -> bool {
+        let m = &self.monitor;
+        m.open && m.assessment_epoch == panel_epoch && !m.projects.is_collapsed(project)
+    }
+
+    fn end_resource_navigation(&mut self, cx: &mut Context<Self>) {
+        self.monitor.navigation_busy = false;
         cx.notify();
     }
 
@@ -442,13 +483,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let m = &self.monitor;
-        if !m.open || m.assessment_epoch != panel_epoch || m.projects.is_collapsed(project) {
+        if !self.shows_resource_project(panel_epoch, project) {
             return;
         }
-        let Some((generation, workspace)) = self.resource_assessment_scope() else {
+        let Some(owner) = self.workbench.upgrade() else {
             return;
         };
+        let workbench = owner.read(cx);
+        let Some((generation, workspace)) = workbench.resource_assessment_scope() else {
+            return;
+        };
+        let m = &self.monitor;
         let Some(snapshot) = m.sample.as_ref().filter(|_| {
             m.assessment_scope
                 .as_ref()
@@ -460,30 +505,22 @@ impl Workbench {
             snapshot,
             &workspace,
             generation,
-            &self.terminals,
-            &self.mixed_panes,
+            &workbench.terminals,
+            &workbench.mixed_panes,
         ) else {
             return;
         };
         // The general focus path also handles detached windows. Never reach that branch here.
-        if !self.host_tab_is_detached(host) && self.mixed_tabs.contains(id) {
+        if !workbench.host_tab_is_detached(host) && workbench.mixed_tabs.contains(id) {
+            let id = id.clone();
             self.monitor.navigation_id = self.monitor.navigation_id.wrapping_add(1);
-            self.monitor.navigation_busy = false;
-            self.focus_mixed_tab(id, window, cx);
+            self.end_resource_navigation(cx);
+            window.defer(cx, move |window, cx| {
+                owner.update(cx, |view, cx| {
+                    view.focus_mixed_tab(&id, window, cx);
+                });
+            });
         }
-    }
-
-    fn resource_target_root(&self, target: &ResourceWorkspaceTarget, project: &str) -> Option<PathBuf> {
-        if project.is_empty() {
-            return None;
-        }
-        let mut matching = self.runtime_catalog.as_ref()?.workspaces.iter()
-            .filter(|row| row.id == target.workspace);
-        let workspace = matching.next()?;
-        let path = &workspace.path;
-        (matching.next().is_none() && workspace.project_id == project
-            && !workspace.is_archived && path.is_absolute() && path != self.model.root())
-            .then(|| path.clone())
     }
 
     fn open_resource_workspace(
@@ -494,29 +531,34 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.resource_target_root(&target, &project) else { return; };
-        if !self.monitor.open || self.monitor.assessment_epoch != panel_epoch
-            || self.monitor.projects.is_collapsed(&project)
+        let Some(workbench) = self.workbench.upgrade() else { return; };
+        let Some(path) = workbench.read(cx).resource_target_root(&target, &project) else { return; };
+        if !self.shows_resource_project(panel_epoch, &project)
             || !self.monitor.sample.as_ref().is_some_and(|s| target.matches_sample(s))
         {
             return;
         }
-        let Some(bridge) = self.runtime_bridge.clone() else {
-            self.model.set_error_status(tr(self.settings_menu_locale, "Saved terminal is no longer available"));
-            cx.notify();
+        let Some(bridge) = self.runtime_bridge(cx) else {
+            let message = tr(self.inputs.locale, "Saved terminal is no longer available");
+            self.update_workbench(cx, move |view, cx| {
+                view.model.set_error_status(message);
+                cx.notify();
+            });
             return;
         };
-        self.agent_navigation.cancel();
-        let from_generation = self.workspace_generation;
-        let navigation_epoch = self.agent_navigation.epoch();
+        // Reaches nothing that could come back to this bar.
+        let (from_generation, navigation_epoch, original_center) = workbench.update(cx, |view, _| {
+            view.agent_navigation.cancel();
+            (view.workspace_generation, view.agent_navigation.epoch(), view.center_view)
+        });
+        let owner = self.workbench.clone();
         let original_focus = window.focused(cx);
-        let original_center = self.center_view;
         let window_handle = window.window_handle();
         self.monitor.navigation_id = self.monitor.navigation_id.wrapping_add(1);
         let request = self.monitor.navigation_id;
         self.monitor.navigation_busy = true;
         cx.notify();
-        cx.spawn(async move |owner, cx| {
+        cx.spawn(async move |bar, cx| {
             let started = Instant::now();
             let verify = bridge.clone();
             let req = target.clone();
@@ -526,25 +568,25 @@ impl Workbench {
                 (root.is_dir() && verify_saved_resource_target(&verify, &req, &root)).then_some(root)
             }).await;
             let transition = window_handle.update(cx, |_, window, cx| {
+                let bar = bar.upgrade()?;
                 owner.update(cx, |view, cx| {
-                    if view.monitor.navigation_id != request {
+                    let shown = bar.read(cx);
+                    if shown.monitor.navigation_id != request {
                         return None;
                     }
-                    let current = view.monitor.open && view.monitor.assessment_epoch == panel_epoch
-                        && !view.monitor.projects.is_collapsed(&project)
+                    let current = shown.shows_resource_project(panel_epoch, &project)
                         && view.workspace_generation == from_generation
                         && view.agent_navigation.epoch() == navigation_epoch
                         && view.center_view == original_center
                         && window.is_window_active() && window.focused(cx) == original_focus
                         && view.resource_target_root(&target, &project).as_ref() == Some(&path)
-                        && view.monitor.sample.as_ref().is_some_and(|s| target.matches_sample(s));
+                        && shown.monitor.sample.as_ref().is_some_and(|s| target.matches_sample(s));
                     if !current {
-                        view.monitor.navigation_busy = false;
-                        cx.notify();
+                        bar.update(cx, |bar, cx| bar.end_resource_navigation(cx));
                         return None;
                     }
                     let Some(root) = root.filter(|r| r != view.model.root() && started.elapsed() < Duration::from_secs(8)) else {
-                        view.monitor.navigation_busy = false;
+                        bar.update(cx, |bar, cx| bar.end_resource_navigation(cx));
                         view.model.set_error_status(tr(view.settings_menu_locale, "Saved terminal is no longer available"));
                         cx.notify();
                         return None;
@@ -554,7 +596,7 @@ impl Workbench {
                         || view.model.root() != root
                     {
                         // The normal switch reports a guarded/draft failure.
-                        view.monitor.navigation_busy = false;
+                        bar.update(cx, |bar, cx| bar.end_resource_navigation(cx));
                         cx.notify();
                         return None;
                     }
@@ -575,19 +617,19 @@ impl Workbench {
                     cx.background_executor().timer(Duration::from_millis(125)).await;
                 }
                 let done = window_handle.update(cx, |_, window, cx| {
+                    let Some(bar) = bar.upgrade() else { return true; };
                     owner.update(cx, |view, cx| {
-                        if view.monitor.navigation_id != request {
+                        let shown = bar.read(cx);
+                        if shown.monitor.navigation_id != request {
                             return true;
                         }
-                        if !view.monitor.open || view.monitor.assessment_epoch != panel_epoch
-                            || view.monitor.projects.is_collapsed(&project)
+                        if !shown.shows_resource_project(panel_epoch, &project)
                             || view.workspace_generation != generation || view.model.root() != root
                             || view.agent_navigation.epoch() != epoch
                             || view.center_view != CenterView::Terminal
                             || !window.is_window_active() || window.focused(cx) != focus
                         {
-                            view.monitor.navigation_busy = false;
-                            cx.notify();
+                            bar.update(cx, |bar, cx| bar.end_resource_navigation(cx));
                             return true;
                         }
                         if proof && verified_at.elapsed() < Duration::from_secs(8)
@@ -600,7 +642,7 @@ impl Workbench {
                                 if matches!(&id, WorkbenchTabIdentity::Host(host) if !view.host_tab_is_detached(host))
                                     && view.mixed_tabs.contains(&id)
                                 {
-                                    view.monitor.navigation_busy = false;
+                                    bar.update(cx, |bar, cx| bar.end_resource_navigation(cx));
                                     view.focus_mixed_tab(&id, window, cx);
                                     cx.notify();
                                     return true;
@@ -608,7 +650,7 @@ impl Workbench {
                             }
                         }
                         if !proof || attempt == 12 || verified_at.elapsed() >= Duration::from_secs(8) {
-                            view.monitor.navigation_busy = false;
+                            bar.update(cx, |bar, cx| bar.end_resource_navigation(cx));
                             view.model.set_error_status(tr(view.settings_menu_locale, "Workspace opened, but the saved terminal is unavailable"));
                             cx.notify();
                             return true;
@@ -622,7 +664,7 @@ impl Workbench {
     }
 
     pub(super) fn resource_chip(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         let sample = self
             .monitor
             .sample
@@ -709,10 +751,14 @@ impl Workbench {
     fn resource_panel(
         &self,
         window: &Window,
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> gpui::AnyElement {
+        let Some(workbench) = self.workbench.upgrade() else {
+            return div().into_any_element();
+        };
+        let workbench = workbench.read(cx);
         let viewport = window.viewport_size();
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         let t = |key: &str| tr(locale, key);
         let m = &self.monitor;
         let mut panel = div()
@@ -932,14 +978,14 @@ impl Workbench {
                     .child(div().w(px(ACTION_COL_WIDTH)).flex_shrink_0()),
             );
         let assessment = m.assessment_scope.as_ref().and_then(|scope| {
-            if self.resource_assessment_scope().as_ref() != Some(scope)
-                || self.terminals.session_list_is_stale()
+            if workbench.resource_assessment_scope().as_ref() != Some(scope)
+                || workbench.terminals.session_list_is_stale()
             {
                 return None;
             }
             s.window_tabs(
                 &scope.1,
-                self.terminals.tabs.iter().map(|tab| {
+                workbench.terminals.tabs.iter().map(|tab| {
                     (
                         tab.workspace_id.as_str(),
                         tab.tab_id.as_str(),
@@ -960,7 +1006,7 @@ impl Workbench {
                 )
             },
         );
-        let scope = self.resource_assessment_scope();
+        let scope = workbench.resource_assessment_scope();
         let persisted = m.persisted.latest(scope.as_ref(), Instant::now());
         let saved_summary = if m.persisted.pending() {
             t("Checking saved terminal links…")
@@ -977,7 +1023,7 @@ impl Workbench {
                 None => t("Check the Host for saved terminal tab links."),
             }
         };
-        let labels: std::collections::HashMap<_, _> = self
+        let labels: std::collections::HashMap<_, _> = workbench
             .terminals
             .sessions
             .iter()
@@ -988,7 +1034,7 @@ impl Workbench {
                 )
             })
             .collect();
-        let catalog = self.runtime_catalog.as_deref();
+        let catalog = workbench.runtime_catalog.as_deref();
         let workspaces: std::collections::HashMap<_, _> = catalog
             .into_iter()
             .flat_map(|c| &c.workspaces)
@@ -1134,14 +1180,14 @@ impl Workbench {
                                 r,
                                 workspace,
                                 *generation,
-                                &self.terminals,
-                                &self.mixed_panes,
+                                &workbench.terminals,
+                                &workbench.mixed_panes,
                             )
                         });
                         let navigation = (focus.is_none() && !m.navigation_busy)
                             .then(|| ResourceWorkspaceTarget::capture(s, r))
                             .flatten()
-                            .filter(|target| self.resource_target_root(target, id).is_some());
+                            .filter(|target| workbench.resource_target_root(target, id).is_some());
                         let pid_info = r
                             .shell_pid
                             .map(|p| format!("PID {p} · {} {}", r.usage.process_count, t("processes")));

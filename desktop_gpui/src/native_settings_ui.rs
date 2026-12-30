@@ -1100,8 +1100,8 @@ impl Workbench {
             "quotas" => {
                 self.refresh_quota_settings(cx);
                 self.refresh_shared_history_sync(cx);
-                if self.quota_enabled_order.is_none() {
-                    self.refresh_agent_quotas(false, None, cx);
+                if self.status_bar.read(cx).quota_enabled_order.is_none() {
+                    self.refresh_agent_quotas(cx);
                 }
             }
             "agents" => self.refresh_cli_registration(false, cx),

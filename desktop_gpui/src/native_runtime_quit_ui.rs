@@ -184,7 +184,7 @@ impl Workbench {
         cx.spawn_in(window, async move |owner, cx| {
             // A Host that is just being started or restarted would come up after
             // the check and outlive the app.
-            while owner.read_with(cx, |view, _| view.runtime_host_ui.is_busy()).unwrap_or(false) {
+            while owner.read_with(cx, |view, cx| view.status_bar.read(cx).runtime_host_ui.is_busy()).unwrap_or(false) {
                 cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
             }
             let result = cx.background_spawn(async move { bridge.prepare_runtime_quit(force.as_deref()) }).await;

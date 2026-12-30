@@ -48,6 +48,8 @@ impl Workbench {
             .map_or("", |(_, _, detail)| detail);
         let title = tr(locale, "{provider} Quotas").replace("{provider}", label);
         let enabled = self
+            .status_bar
+            .read(cx)
             .quota_enabled_order
             .as_ref()
             .is_some_and(|order| order.iter().any(|provider| provider == id));
@@ -75,7 +77,14 @@ impl Workbench {
 
     fn quota_pin_for(&self, id: String, key: String, cx: &mut Context<Self>) -> gpui::AnyElement {
         let pinned = !self.quota_unpinned_keys().contains(&key);
-        self.quota_pin_button(id, key, pinned, true, cx.entity().downgrade())
+        native_agent_quota_ui::quota_pin_button(
+            self.settings_menu_locale,
+            id,
+            key,
+            pinned,
+            true,
+            cx.entity().downgrade(),
+        )
     }
 
     pub(crate) fn render_quota_providers(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -96,7 +105,7 @@ impl Workbench {
                 .filter(|(id, _, _)| *id != "claude")
                 .map(|(id, _, _)| self.quota_provider_row(id, cx)),
         );
-        let order = match &self.quota_enabled_order {
+        let order = match &self.status_bar.read(cx).quota_enabled_order {
             Some(order) if order.is_empty() => tr(locale, "No providers enabled"),
             Some(order) => order
                 .iter()
@@ -395,10 +404,16 @@ impl Workbench {
     /// Codex accounts the Host already reads; it has no request to edit them.
     pub(crate) fn render_codex_accounts(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
-        let accounts = self
+        let codex = self
+            .status_bar
+            .read(cx)
             .quota_snapshots
             .iter()
             .filter(|row| row.provider == "codex")
+            .cloned()
+            .collect::<Vec<_>>();
+        let accounts = codex
+            .iter()
             .enumerate()
             .map(|(index, row)| {
                 // The default account is pinned from its provider row.

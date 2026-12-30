@@ -1,5 +1,6 @@
 //! Reuse Classic's actual keepawake guard, rather than merely saving a flag.
 use super::*;
+use crate::native_status_bar::{KeepAliveChip, StatusBar};
 
 impl Workbench {
     pub(super) fn restore_keep_alive(&mut self, cx: &mut Context<Self>) {
@@ -58,28 +59,40 @@ impl Workbench {
         }).detach();
     }
 
+    pub(super) fn keep_alive_chip(&self) -> KeepAliveChip {
+        KeepAliveChip {
+            enabled: self.native_settings.keep_alive_enabled,
+            active: self.keep_alive_active,
+            ready: self.native_settings_store.is_some(),
+            failure: self
+                .keep_alive_status
+                .strip_prefix("Keep-awake not applied: ")
+                .filter(|_| !self.keep_alive_active)
+                .map(str::to_owned),
+        }
+    }
+}
+
+impl StatusBar {
     pub(super) fn render_keep_alive_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let locale = self.settings_menu_locale;
-        let enabled = self.native_settings.keep_alive_enabled;
-        let active = self.keep_alive_active;
-        let has_error = !active && self.keep_alive_status.starts_with("Keep-awake not applied");
-        let color = if has_error {
+        let locale = self.inputs.locale;
+        let KeepAliveChip { enabled, active, ready, failure } = self.inputs.keep_alive.clone();
+        let color = if failure.is_some() {
             AGENT_WAITING
         } else if active || enabled {
             AGENT_DONE
         } else {
             MUTED
         };
-        let tooltip = if has_error {
-            self.keep_alive_status.trim_start_matches("Keep-awake not applied: ").to_owned()
+        let tooltip = if let Some(failure) = failure {
+            failure
         } else if active || enabled {
-            tr(self.settings_menu_locale, "Keeping this computer and display awake")
+            tr(locale, "Keeping this computer and display awake")
         } else {
-            tr(self.settings_menu_locale, "Keep this computer and display awake")
+            tr(locale, "Keep this computer and display awake")
         };
         // apply_keep_alive ignores a click while busy, so the chip does not
         // flash its disabled look for every toggle.
-        let ready = self.native_settings_store.is_some();
         gpui_kit::component::button::Button::new("keep-alive-chip")
             .ghost()
             .compact()
@@ -93,8 +106,8 @@ impl Workbench {
             .disabled(!ready)
             .tooltip(tooltip)
             .accessibility_label(tr(locale, "Keep Alive"))
-            .on_click(cx.listener(move |view, _, _, cx| {
-                view.apply_keep_alive(!enabled, true, cx);
+            .on_click(cx.listener(move |bar, _, _, cx| {
+                bar.update_workbench(cx, move |view, cx| view.apply_keep_alive(!enabled, true, cx));
             }))
             .child(
                 div()
@@ -113,7 +126,9 @@ impl Workbench {
             )
             .into_any_element()
     }
+}
 
+impl Workbench {
     pub(super) fn render_keep_alive_setting(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let ready = self.native_settings_store.is_some() && !self.keep_alive_busy;
         let locale = self.settings_menu_locale;
