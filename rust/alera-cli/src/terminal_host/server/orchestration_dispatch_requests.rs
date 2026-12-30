@@ -455,6 +455,9 @@ impl ServerActor {
         let agent_type = self.agent_presence.agent_type(&handle).unwrap_or("codex");
         let descriptor = agent_descriptor(agent_type)
             .ok_or_else(|| HostError::state(format!("no interrupt adapter for {agent_type}")))?;
+        if descriptor.interrupt_bytes == b"\x03" && self.agy_ctrl_c_closes(&handle) {
+            return Err(HostError::state(super::agy_background_input::EMPTY_INTERRUPT));
+        }
         self.queue_orchestration_control(&handle, descriptor.interrupt_bytes)?;
         self.runtime_store
             .insert_orchestration_audit_event(

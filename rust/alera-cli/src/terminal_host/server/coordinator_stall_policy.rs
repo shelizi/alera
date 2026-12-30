@@ -187,6 +187,13 @@ impl ServerActor {
         let Some(descriptor) = agent_descriptor(&agent_type) else {
             return;
         };
+        if descriptor.interrupt_bytes == b"\x03" && self.agy_ctrl_c_closes(handle) {
+            self.coordinator_log(&format!(
+                "did not interrupt worker {handle}: {}",
+                super::agy_background_input::EMPTY_INTERRUPT
+            ));
+            return;
+        }
         if let Err(error) = self.queue_orchestration_control(handle, descriptor.interrupt_bytes) {
             self.coordinator_log(&format!("could not interrupt worker {handle}: {error}"));
         }

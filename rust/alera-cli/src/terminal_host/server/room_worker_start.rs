@@ -312,12 +312,14 @@ impl ServerActor {
         {
             return Err(HostError::state("The message is no longer in that state."));
         }
-        // In an idle Agent the same key could close it.
+        // In an idle Agent the same key could close it. An empty agy composer
+        // is that case even while background work keeps the status Working.
         let busy = self
             .agent_presence
             .get(&session)
             .filter(|seen| !seen.state.accepts_injection())
-            .and_then(stop_key);
+            .and_then(stop_key)
+            .filter(|_| !self.agy_ctrl_c_closes(&session));
         if let Some(key) = busy {
             self.agent_presence.invalidate_management_input(&session);
             if let Err(error) = self.queue_orchestration_control(&session, key) {
@@ -455,6 +457,22 @@ impl ServerActor {
             attach_mode = Some(mode);
         }
         let sent = match self.room_worker_input_checked(item, is_resume).await {
+            // The exit question is not the empty composer. Do not type into it.
+            Ok(session)
+                if self.agy_ctrl_c_closes(&session)
+                    && !self.agy_background_input_open(&session) =>
+            {
+                self.runtime_store
+                    .move_room_message(
+                        &message.id,
+                        RoomDelivery::Sending,
+                        RoomDelivery::Queued,
+                        Some(super::agy_background_input::EMPTY_INTERRUPT),
+                    )
+                    .await?;
+                self.notice_room(message.project_id.as_deref());
+                return Ok(());
+            }
             Ok(session) if self.session_has_quota_menu(&session) => {
                 // Keep queued rather than marking failed if a menu appeared
                 // right before writing.
@@ -513,10 +531,13 @@ impl ServerActor {
         id: &str,
         text: &str,
     ) -> HostResult<()> {
-        let permit = self
-            .agent_presence
-            .terminal_management_input_permit(session)
-            .ok_or_else(|| HostError::state("Another message is on its way."))?;
+        let permit = if self.agy_background_input_open(session) {
+            self.agent_presence
+                .management_input_permit_for_idle_composer(session)
+        } else {
+            self.agent_presence.terminal_management_input_permit(session)
+        }
+        .ok_or_else(|| HostError::state("Another message is on its way."))?;
         let live = self
             .sessions
             .get_mut(session)

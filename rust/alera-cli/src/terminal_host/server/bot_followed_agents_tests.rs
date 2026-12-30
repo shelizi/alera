@@ -545,3 +545,6 @@ mod child_hooks;
 
 #[path = "busy_queue_tests.rs"]
 mod busy_queue;
+
+#[path = "agy_background_input_tests.rs"]
+mod agy_background;

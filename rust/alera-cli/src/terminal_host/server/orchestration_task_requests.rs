@@ -223,8 +223,12 @@ impl ServerActor {
                     self.deliver_pending_messages(&assignee).await;
                 } else if let Some(agent_type) = self.agent_presence.agent_type(&assignee) {
                     if let Some(descriptor) = agent_descriptor(agent_type) {
-                        let _ =
-                            self.queue_orchestration_control(&assignee, descriptor.interrupt_bytes);
+                        if descriptor.interrupt_bytes != b"\x03"
+                            || !self.agy_ctrl_c_closes(&assignee)
+                        {
+                            let _ = self
+                                .queue_orchestration_control(&assignee, descriptor.interrupt_bytes);
+                        }
                     }
                 }
                 return Ok(json!({ "task": task, "cancellationMessage": message }));

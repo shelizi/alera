@@ -89,6 +89,7 @@ mod agent_title_state;
 #[cfg(test)]
 mod agent_title_tests;
 mod agent_waiting_prompts;
+mod agy_background_input;
 mod ai_assist_command_execution;
 mod ai_assist_failure_detail;
 mod ai_assist_fx_plan;

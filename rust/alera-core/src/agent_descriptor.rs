@@ -394,8 +394,9 @@ pub fn canonical_agent_id(agent_type: &str) -> Option<&'static str> {
 
 /// Whether the program keeps a prompt that is submitted while it works, and
 /// reads it within the turn or right after it. The others would lose the text
-/// or answer with an error, so a message to them waits. For `agy` a blocked
-/// executor is reported, and nothing is known about `fx`.
+/// or answer with an error, so a message to them waits. `agy` stays out: a
+/// blocked executor is reported, and a live TUI probe produced no screen, so
+/// a running turn still waits. Nothing is known about `fx`.
 pub fn reads_while_working(agent_type: &str) -> bool {
     canonical_agent_id(agent_type).is_some_and(|id| {
         matches!(
