@@ -11,6 +11,7 @@ import 'src/management_assignment_card.dart';
 import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
+import 'src/management_adapter_labels.dart';
 import 'src/management_attachments.dart';
 import 'src/management_cache_time.dart';
 import 'src/management_colors.dart';
@@ -21,6 +22,7 @@ import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_chat_settings.dart';
 import 'src/management_chat_settings_controller.dart';
 import 'src/management_chat_sync_controller.dart';
 import 'src/management_file_access.dart';
@@ -84,14 +86,6 @@ export 'src/management_localizations.dart'
         ManagementLocaleScope,
         managementText,
         managementTranslate;
-
-String _adapterExitLabel(Object? outcome) => switch (outcome) {
-  'graceful' => 'normal exit',
-  'exitedWithError' => 'nonzero exit',
-  'forced' => 'forced termination',
-  'forcedHostDeadline' => 'Host shutdown deadline',
-  _ => 'cleanup unconfirmed',
-};
 
 String _phaseLabel(String? phase) => switch (phase) {
   'starting' => 'Starting',
@@ -790,15 +784,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   String? get _prefProvider => _settingsController.prefProvider;
   set _prefProvider(String? value) => _settingsController.prefProvider = value;
   bool get _mcpEnabled => _settingsController.mcpEnabled;
-  set _mcpEnabled(bool value) => _settingsController.mcpEnabled = value;
-  bool get _mcpAutoApprove => _settingsController.mcpAutoApprove;
-  set _mcpAutoApprove(bool value) => _settingsController.mcpAutoApprove = value;
-  String get _mobileAccess => _settingsController.mobileAccessLevel;
-  set _mobileAccess(String value) =>
-      _settingsController.mobileAccessLevel = value;
-  bool get _historySearchEnabled => _settingsController.historySearchEnabled;
-  set _historySearchEnabled(bool value) =>
-      _settingsController.historySearchEnabled = value;
 
   String? _sessionId;
   String? _queuedNavigationId;
@@ -2527,294 +2512,22 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     throw TimeoutException('Management Agent startup timed out');
   }
 
-  String _providerName(Object? id) => switch (id) {
-    'claude' => 'Claude Code',
-    'codex' => 'Codex',
-    'agy' => 'Antigravity',
-    'devin' => 'Devin',
-    'grok' => 'Grok',
-    'pi' => 'Pi Agent',
-    'vibe' => 'Mistral Vibe',
-    _ => 'Choose Agent',
-  };
-
-  Widget _configuration() {
-    final provider = _providers
-        .where((p) => p['provider'] == _prefProvider)
-        .firstOrNull;
-    final probe = provider?['probe'] is Map
-        ? managementJson(provider!['probe'])
-        : <String, Object?>{};
-    final savedPaths = _preferences == null
-        ? <String, Object?>{}
-        : managementJson(
-            managementJson(_preferences!['preferences'])['adapterPaths'],
-          );
-    final savedPath = savedPaths[_prefProvider]?.toString() ?? '';
-    final probeStatus = probe['status']?.toString() ?? 'notTested';
-    final discovery = provider?['discovery'] is Map
-        ? managementJson(provider!['discovery'])
-        : <String, Object?>{};
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        DropdownButtonFormField<String>(
-          key: ValueKey('management-provider-${_prefProvider ?? "none"}'),
-          initialValue: _prefProvider,
-          decoration: InputDecoration(
-            labelText: managementText(context, 'Default Agent'),
-            isDense: true,
-          ),
-          isExpanded: true,
-          items: _providers
-              .map(
-                (p) => DropdownMenuItem(
-                  value: p['provider'] as String,
-                  child: Text(
-                    '${_providerName(p['provider'])}${p['available'] == true ? '' : ' (${managementText(context, ManagementNativeProblem.of(p) == null ? 'adapter not found' : 'not ready')})'}',
-                  ),
-                ),
-              )
-              .toList(),
-          onChanged: _busy || _preferences == null
-              ? null
-              : (id) => setState(() {
-                  _prefProvider = id;
-                  _loadAdapter();
-                }),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _adapter,
-          enabled: !_busy && _prefProvider != null,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            labelText: managementText(context, 'ACP adapter path (optional)'),
-            hintText: managementText(context, 'Use installed PATH by default'),
-            isDense: true,
-          ),
-        ),
-        if (provider?['connection'] case final String connection)
-          ManagementText(
-            connection == 'native'
-                ? 'Connected directly to the installed program.'
-                : 'Connected through the ACP adapter.',
-          ),
-        if (provider?['connection'] == 'acp' &&
-            provider?['configuredPath'] is String &&
-            const {'claude', 'codex'}.contains(_prefProvider))
-          const ManagementText(
-            'You chose this adapter. Clear its path to connect directly to the installed program.',
-          ),
-        if (switch (probe['signIn']) {
-              'subscription' => 'Signed in with a subscription.',
-              'usage' => 'Signed in with an API key, billed by usage.',
-              'provider' => 'Billed by a cloud provider.',
-              _ => null,
-            }
-            case final String signIn)
-          ManagementText(signIn),
-        if (ManagementNativeProblem.of(provider) case final problem?)
-          ManagementNativeProblem(
-            problem: problem,
-            agent: _providerName(_prefProvider),
-          )
-        else if (provider?['available'] == false) ...[
-          ManagementText(switch (discovery['status']) {
-            'cliOnly' => 'CLI found, but its separate ACP adapter is missing.',
-            'configuredPathUnavailable' => 'The saved ACP adapter path is unavailable. Correct it or clear it to use PATH.',
-            _ => 'ACP adapter not found. Install it separately or enter an existing adapter path.',
-          }),
-          if (discovery['adapterPackage'] is String)
-            Text(
-              managementText(
-                context,
-                'ACP package: {package}. Install separately, then refresh or save its absolute adapter path.',
-                {'package': discovery['adapterPackage']},
-              ),
-            ),
-        ],
-        if (_prefProvider == 'pi')
-          const ManagementText(
-            'Pi needs an explicit Pi SDK installation and the ACP adapter. Install @earendil-works/pi-coding-agent (>=1.3.0 <2) alongside @openma/pi-acp, sign in with Pi, then test the saved adapter.',
-          ),
-        if (provider != null && probe.isNotEmpty) ...[
-          Text(
-            managementText(context, 'ACP initialize: {status}', {
-              'status': managementText(context, probeStatus),
-            }),
-          ),
-          if (probe['shutdownOutcome'] is String)
-            Text(
-              managementText(context, 'Adapter exit: {outcome}', {
-                'outcome': managementText(
-                  context,
-                  _adapterExitLabel(probe['shutdownOutcome']),
-                ),
-              }),
-            ),
-          if (probe['handshakeVerified'] == true)
-            Text(
-              managementText(context, 'Protocol {version} · Resume: {resume}', {
-                'version': probe['protocolVersion'],
-                'resume': managementText(
-                  context,
-                  probe['loadSession'] == true ? 'supported' : 'not advertised',
-                ),
-              }),
-            ),
-          if (probe['handshakeVerified'] == true)
-            Text(
-              managementText(context, 'MCP HTTP: {http} · SSE: {sse}', {
-                'http': managementText(
-                  context,
-                  probe['mcpHttp'] == true ? 'supported' : 'not advertised',
-                ),
-                'sse': managementText(
-                  context,
-                  probe['mcpSse'] == true ? 'supported' : 'not advertised',
-                ),
-              }),
-            ),
-          if (probe['checkedAt'] is String)
-            Text(
-              managementText(context, 'Last checked: {time}', {
-                'time': probe['checkedAt'],
-              }),
-            ),
-          if (probe['remoteCode'] != null)
-            Text(
-              managementText(context, 'Adapter error code: {code}', {
-                'code': probe['remoteCode'],
-              }),
-            ),
-          const ManagementText(
-            'Tests the saved adapter only. Conversation creation, login and prompt are not verified.',
-          ),
-          Wrap(
-            children: [
-              OutlinedButton(
-                onPressed:
-                    _busy ||
-                        _prefProvider == null ||
-                        _preferences == null ||
-                        _adapter.text.trim() != savedPath ||
-                        probeStatus == 'checking' ||
-                        provider['available'] != true
-                    ? null
-                    : () => unawaited(
-                        _run(() async {
-                          await _settingsController.probeProvider(
-                            _prefProvider!,
-                          );
-                        }),
-                      ),
-                child: const ManagementText('Test ACP connection'),
-              ),
-              TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => unawaited(
-                        _run(() async {
-                          await _settingsController.refreshProviderSnapshot();
-                        }),
-                      ),
-                child: const ManagementText('Refresh test result'),
-              ),
-            ],
-          ),
-          if (_adapter.text.trim() != savedPath)
-            const ManagementText('Save adapter path before testing.'),
-        ],
-        SwitchListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: const ManagementText('Enable management MCP'),
-          subtitle: const ManagementText('Applies to newly created sessions'),
-          value: _mcpEnabled,
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _mcpEnabled = value),
-        ),
-        DropdownButtonFormField<String>(
-          key: ValueKey('management-mobile-access-$_mobileAccess'),
-          initialValue: _mobileAccess,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: managementText(
-              context,
-              'Paired mobile management access',
-            ),
-            isDense: true,
-          ),
-          items: const [
-            DropdownMenuItem(
-              value: 'disabled',
-              child: ManagementText('Disabled'),
-            ),
-            DropdownMenuItem(
-              value: 'readOnly',
-              child: ManagementText('Read only'),
-            ),
-            DropdownMenuItem(
-              value: 'control',
-              child: ManagementText('Conversation control'),
-            ),
-            DropdownMenuItem(
-              value: 'review',
-              child: ManagementText('Control and approve actions'),
-            ),
-          ],
-          onChanged: _busy || _preferences == null
-              ? null
-              : (value) => setState(() => _mobileAccess = value ?? 'disabled'),
-        ),
-        const ManagementText(
-          'Applies to authenticated paired or relay devices on this Host. Only the last level allows remote approval of reviewed actions and ACP permissions.',
-        ),
-        SwitchListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: const ManagementText('Allow Agent history search'),
-          subtitle: const ManagementText(
-            'Index bounded previous user-message summaries locally and share matching titles and session identities with the configured management Agent.',
-          ),
-          value: _historySearchEnabled,
-          onChanged: _busy || _preferences == null
-              ? null
-              : (value) => setState(() => _historySearchEnabled = value),
-        ),
-        SwitchListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: const ManagementText('Use Alera MCP directly'),
-          subtitle: const ManagementText(
-            'Automatically allow known Alera MCP tools and apply validated actions. Other tools keep their own permissions.',
-          ),
-          value: _mcpAutoApprove,
-          onChanged: _busy || _preferences == null
-              ? null
-              : (value) => setState(() => _mcpAutoApprove = value),
-        ),
-        Row(
-          children: [
-            TextButton(
-              onPressed: _busy ? null : () => unawaited(_run(_loadPreferences)),
-              child: const ManagementText('Refresh adapters'),
-            ),
-            const Spacer(),
-            FilledButton(
-              onPressed: _busy || _preferences == null
-                  ? null
-                  : () => unawaited(_run(_save)),
-              child: const ManagementText('Save'),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+  Widget _configuration() => ManagementChatSettings(
+    controller: _settingsController,
+    adapter: _adapter,
+    busy: _busy,
+    onProviderChanged: (id) => setState(() {
+      _prefProvider = id;
+      _loadAdapter();
+    }),
+    onAdapterEdited: () => setState(() {}),
+    onProbe: (id) =>
+        unawaited(_run(() => _settingsController.probeProvider(id))),
+    onRefreshProbe: () =>
+        unawaited(_run(_settingsController.refreshProviderSnapshot)),
+    onRefresh: () => unawaited(_run(_loadPreferences)),
+    onSave: () => unawaited(_run(_save)),
+  );
 
   // These are display-only projections of live/saved receipts. A malformed
   // item must never replace the entire panel with Flutter's ErrorWidget.
@@ -3470,7 +3183,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     final query = _search.text.toLowerCase().trim();
     final rows = _sessions.where((row) {
       final record = managementJson(row['record']);
-      return "${managementChatName(context, row)} ${record['title']} ${_providerName(record['provider'])} ${record['provider']} ${record['id']}"
+      return "${managementChatName(context, row)} ${record['title']} ${managementProviderName(record['provider'])} ${record['provider']} ${record['id']}"
           .toLowerCase()
           .contains(query);
     }).toList();
@@ -3619,7 +3332,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                             ],
                           ),
                           subtitle: Text(
-                            "${managementRowBot(row)['home'] == true ? '${managementText(context, 'Home Chat')} · ' : ''}${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
+                            "${managementRowBot(row)['home'] == true ? '${managementText(context, 'Home Chat')} · ' : ''}${managementProviderName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -4149,11 +3862,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   }.toList(),
             agent: current,
             icon: widget.platform.agentIcon,
-            agentName: _providerName,
+            agentName: managementProviderName,
             agentTooltip: (agent) => _single || agent == current
-                ? _providerName(agent)
+                ? managementProviderName(agent)
                 : managementText(context, 'New session with {agent}', {
-                    'agent': _providerName(agent),
+                    'agent': managementProviderName(agent),
                   }),
             options: ManagementAgentOption.listFrom(_status['configOptions']),
             unavailable: _modelUnavailable,
@@ -4203,7 +3916,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         .firstOrNull;
     final setOption = _setOption(archived);
     final provider = _record?['provider'];
-    final agent = _providerName(provider);
+    final agent = managementProviderName(provider);
     final size = _touch ? 40.0 : 28.0;
     return Row(
       children: [
@@ -4733,7 +4446,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _fresh || _settling ? _phaseLabel(_phase) : 'Reconnecting',
     );
     final statusText =
-        "${_providerName(record['provider'])} · $phaseText${archived ? ' · ${managementText(context, 'archived')}' : ''}";
+        "${managementProviderName(record['provider'])} · $phaseText${archived ? ' · ${managementText(context, 'archived')}' : ''}";
     final quiet = _single || _sheet;
     final statusControls = IconButtonTheme(
       data: IconButtonThemeData(style: _touch ? null : _compactIconStyle),
@@ -4918,7 +4631,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       {
                         'outcome': managementText(
                           context,
-                          _adapterExitLabel(_status['shutdownOutcome']),
+                          managementAdapterExitLabel(
+                            _status['shutdownOutcome'],
+                          ),
                         ),
                       },
                     ),
@@ -4938,7 +4653,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   padding: const EdgeInsets.all(8),
                   child: ManagementNativeProblem(
                     problem: problem,
-                    agent: _providerName(_record?['provider']),
+                    agent: managementProviderName(_record?['provider']),
                     usesAdapter: _status['connection'] == 'acp',
                   ),
                 )
