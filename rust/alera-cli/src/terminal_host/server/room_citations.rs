@@ -5,7 +5,9 @@ use super::room_requests::stored;
 use super::ServerActor;
 use crate::management_room_mcp::{linked_messages, message_link};
 use crate::terminal_host::host_error::HostResult;
-use alera_core::runtime::{BotAssignmentState, RoomAuthor, RoomMessage, USER_ASSIGNMENTS};
+use alera_core::runtime::{
+    without_question_details, BotAssignmentState, RoomAuthor, RoomMessage, USER_ASSIGNMENTS,
+};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -69,7 +71,9 @@ impl ServerActor {
             // The title says more than how a report begins.
             let text = item
                 .filter(|_| message.event.is_some())
-                .map_or(&message.text, |item| &item.title);
+                .map(|item| item.title.as_str());
+            let details = questions.get(id).and_then(|asked| asked.details.as_deref());
+            let text = text.unwrap_or_else(|| without_question_details(&message.text, details));
             json!({"messageId":id,"state":state,"authorName":message.author_name,
                 "text":start_of(text.trim(), MAX_START)})
         };

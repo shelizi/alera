@@ -2,13 +2,13 @@
 //! the Bots answer. A message is marked before it is sent, so a crash can
 //! leave it unknown but never sends it twice.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
-use super::keep_warm_asking::CHECK;
+use super::keep_warm_asking::{is_all_well, CHECK};
 use super::lead_settings_requests::provider_of;
 use super::management_bot_requests::can_continue;
 use super::room_attachments::{for_a_bot, with_files};
 use super::room_commands::Meaning;
 use super::room_outline::name_other_computers;
-use super::room_prompt::{compose, Place, TurnReader, ABOUT};
+use super::room_prompt::{compose, Place, TurnReader, ABOUT, NO_ANSWER};
 use super::room_undo::RECALL;
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
@@ -487,6 +487,28 @@ impl ServerActor {
                     RoomDelivery::Interrupted
                 };
                 let mut text = turn.text;
+                if of_room && turn.complete && is_all_well(&text) {
+                    // The card of a question answers the user without words.
+                    let left = store.answer_with_questions(&chat.bot_id, &answered).await?;
+                    match left {
+                        Some(left) if left.len() < answered.len() => {
+                            text.clear();
+                            if !left.is_empty() {
+                                let answer = RoomAnswer {
+                                    bot_name: bot_name.clone(),
+                                    text: NO_ANSWER.to_owned(),
+                                    about: None,
+                                };
+                                // Posted once, also when this is read again.
+                                store
+                                    .post_early_room_answer_ids(&chat, answer, &left, now)
+                                    .await?;
+                                answered.retain(|id| !left.contains(id));
+                            }
+                        }
+                        _ => text = NO_ANSWER.to_owned(),
+                    }
+                }
                 if let Some(ran) = turn.command.filter(|_| turn.complete && text.is_empty()) {
                     text = format!("Ran {ran}.");
                 }

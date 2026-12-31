@@ -594,3 +594,61 @@ async fn a_phone_user_can_confirm_a_bot_preview() {
         2
     );
 }
+
+fn explained() -> Value {
+    let mut ask = question(false);
+    ask["details"] = json!("The app writes often.\nI recommend SQLite.");
+    ask
+}
+
+#[tokio::test]
+async fn details_are_in_the_card_and_never_stand_for_the_question() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "Add storage", bot).await.unwrap();
+    let mut wrong = question(false);
+    wrong["details"] = json!("x".repeat(4001));
+    assert!(tool(&mut fixture, "alera.ask_user", wrong).await.is_err());
+    tool(&mut fixture, "alera.ask_user", explained())
+        .await
+        .unwrap();
+    let asked = last(&mut fixture).await;
+    let details = "The app writes often.\nI recommend SQLite.";
+    assert_eq!(asked["question"]["details"], details);
+    // An older app reads the explanation first and then the question.
+    let text = asked["text"].as_str().unwrap();
+    assert!(text.starts_with(&format!("{details}\n\nWhich database?")));
+    let answer = choose(&mut fixture, &asked, json!([[0]])).await.unwrap();
+    assert_eq!(answer["text"], "SQLite");
+    let answer = last(&mut fixture).await;
+    let quote = answer["quote"]["text"].as_str().unwrap();
+    assert!(quote.starts_with("Which database?"), "{quote}");
+}
+
+#[tokio::test]
+async fn a_question_answers_the_user_without_a_second_message() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let ask = post(&mut fixture, "Add storage", bot).await.unwrap();
+    tool(&mut fixture, "alera.ask_user", explained())
+        .await
+        .unwrap();
+    answer(&mut fixture, 1, Some("room"), "ALERA_OK").await;
+    let all = page(&mut fixture).await["messages"].clone();
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[0]["delivery"], "answered");
+    assert_eq!(all[1]["replyTo"], ask["id"]);
+    assert_eq!(all[1]["question"]["open"], true);
+}
+
+#[tokio::test]
+async fn a_turn_without_a_question_never_leaves_the_user_without_an_answer() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let ask = post(&mut fixture, "Add storage", bot).await.unwrap();
+    answer(&mut fixture, 1, Some("room"), "ALERA_OK").await;
+    let said = last(&mut fixture).await;
+    assert_eq!(said["replyTo"], ask["id"]);
+    assert_eq!(said["text"], "This turn ended without an answer.");
+}

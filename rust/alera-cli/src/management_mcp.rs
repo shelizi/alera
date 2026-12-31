@@ -333,7 +333,7 @@ fn extra_catalog() -> Vec<Value> {
             json!({"workspaceId":string(),"tabId":string()}),&["workspaceId","tabId"],false),
         schema("alera.show_changes","Show the user of the group chat the changes or the Git Graph of a worktree, with an exact workspaceId from alera.list_workspaces or alera.list_agents. Use it whenever the user asks to see a diff, the changes of a branch or its Git Graph, instead of writing the diff into the chat. A message with a button for each appears in the group chat, and the user looks without leaving the worktree that is open.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.ask_user","Ask the user of the group chat to decide something, with buttons instead of text. Whatever you need from the user goes here and not into the last lines of an answer, because only this appears in the list of what waits for the user. Give confirm to have something approved: action says as a question what you want to do, and affects what it changes and who notices it. The app adds the buttons to agree, to refuse and to type an own answer. Give questions when the answer is one or several of a few options. When you ask about the same matter again, name the earlier question in replaces, so only the new one stays. multiple allows several. The app adds Other to every question, where the user types an own answer, so never offer such an option yourself. The user can also answer in words. End your turn afterwards: the answer arrives as the next message.",
+        schema("alera.ask_user","Ask the user of the group chat to decide something, with buttons instead of text. Whatever you need from the user goes here and not into the last lines of an answer, because only this appears in the list of what waits for the user. Give confirm to have something approved: action says as a question what you want to do, and affects what it changes and who notices it. The app adds the buttons to agree, to refuse and to type an own answer. Give questions when the answer is one or several of a few options. Put everything the user needs to decide into the same card: background, consequences and what you recommend go into details, which shows above the question. Do not explain it again in a message. When you ask about the same matter again, name the earlier question in replaces, so only the new one stays. multiple allows several. The app adds Other to every question, where the user types an own answer, so never offer such an option yourself. The user can also answer in words. Then end your turn: when it has nothing else that is new, answer only with ALERA_OK. The answer arrives as the next message.",
             json!({"questions":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","properties":{
                 "question":{"type":"string","minLength":1,"maxLength":1000},
                 "multiple":{"type":"boolean","default":false},
@@ -341,6 +341,7 @@ fn extra_catalog() -> Vec<Value> {
                     "label":{"type":"string","minLength":1,"maxLength":200},
                     "description":{"type":"string","maxLength":500}},"required":["label"],"additionalProperties":false}}},
                 "required":["question","options"],"additionalProperties":false}},
+                "details":{"type":"string","minLength":1,"maxLength":4000,"description":"Plain text the user needs to decide, shown above the question in the same card."},
                 "confirm":{"type":"object","properties":{
                     "action":{"type":"string","minLength":1,"maxLength":1000},
                     "affects":{"type":"string","minLength":1,"maxLength":1000}},"required":["action","affects"],"additionalProperties":false},
@@ -383,7 +384,10 @@ fn ask_of(args: &Map<String, Value>) -> Result<alera_core::runtime::RoomAsk, &'s
         }
         _ => return Err("Give either questions or confirm"),
     };
-    check_room_ask(&ask).map_err(|_| "Expected 1-4 short questions, each with 2-10 different options, or a short confirm with action and affects")?;
+    if let Some(details) = args.get("details") {
+        ask.details = Some(text(details).ok_or("Invalid details")?);
+    }
+    check_room_ask(&ask).map_err(|_| "Expected 1-4 short questions, each with 2-10 different options, or a short confirm with action and affects, and details of at most 4000 characters")?;
     if let Some(earlier) = args.get("replaces") {
         let earlier = earlier.as_str().ok_or("Invalid replaces")?;
         let id = earlier.strip_prefix(MESSAGE_LINK).unwrap_or(earlier);
@@ -430,7 +434,7 @@ impl ExtraRequest {
             "alera.message_worker" => &["assignmentId", "title", "text"],
             "alera.show_terminal" => &["workspaceId", "tabId"],
             "alera.show_changes" => &["workspaceId"],
-            "alera.ask_user" => &["questions", "confirm", "replaces"],
+            "alera.ask_user" => &["questions", "confirm", "replaces", "details"],
             "alera.withdraw_question" => &["question", "reason"],
             "alera.list_assignments" => &["includeCompleted", "limit", "overview"],
             "alera.get_assignment" => &[

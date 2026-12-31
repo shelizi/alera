@@ -6,8 +6,8 @@ use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{
-    comparable_source_path, BotAssignment, BotAssignmentState, RemoteRoomWork, RoomMessage,
-    RoomTargetKind, WorkspaceTabRecord,
+    comparable_source_path, without_question_details, BotAssignment, BotAssignmentState,
+    RemoteRoomWork, RoomMessage, RoomTargetKind, WorkspaceTabRecord,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -111,6 +111,8 @@ impl ServerActor {
             .collect();
         let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
+        let explained: Vec<&str> = quoted.keys().copied().collect();
+        let explained = store.room_questions_of(&explained).await.map_err(stored)?;
         let terminals = store.room_terminals(&ids).await.map_err(stored)?;
         let worktrees = store.shown_worktrees(&ids).await.map_err(stored)?;
         let handoffs = store.room_handoffs(&ids).await.map_err(stored)?;
@@ -187,12 +189,16 @@ impl ServerActor {
         let quote_of = |id: &str| {
             let quoted = quoted.get(id)?;
             let work = quoted.assignment_id.as_deref();
+            let details = explained.get(id).and_then(|asked| asked.details.as_deref());
             let text = work
                 .filter(|_| quoted.text.trim().is_empty())
                 .and_then(|work| silent.get(work))
                 .map(|work| earlier.get(&quoted.id).unwrap_or(&work.title))
                 .or_else(|| Some(&named.get(&quoted.id)?.first()?.name))
-                .unwrap_or(&quoted.text);
+                .map_or_else(
+                    || without_question_details(&quoted.text, details),
+                    String::as_str,
+                );
             Some(json!({"authorName":quoted.author_name,"text":start_of(text, MAX_QUOTE)}))
         };
         let with = |message: &RoomMessage| {

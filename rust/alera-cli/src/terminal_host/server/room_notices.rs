@@ -3,7 +3,9 @@
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::protocol::event;
 use crate::terminal_host::push_notifications::{PushEvent, PushLocation};
-use alera_core::runtime::{BotAssignment, BotAssignmentState, RoomMessage};
+use alera_core::runtime::{
+    without_question_details, BotAssignment, BotAssignmentState, RoomMessage,
+};
 use chrono::Utc;
 use serde_json::json;
 
@@ -58,10 +60,14 @@ impl ServerActor {
             }
         };
         if let Some(asked) = asked {
+            let known = self.runtime_store.room_questions(id).await;
+            let details = known.ok().flatten().and_then(|known| known.details);
+            let words = without_question_details(&asked.text, details.as_deref());
+            let title = one_line(words.lines().next().unwrap_or_default());
             self.announce(RoomNotice {
                 kind: "question",
                 id: asked.id,
-                title: one_line(asked.text.lines().next().unwrap_or_default()),
+                title,
                 agent_name: asked.author_name,
                 agent_type: None,
                 project_id: asked.project_id,

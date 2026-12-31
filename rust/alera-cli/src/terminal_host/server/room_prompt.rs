@@ -10,7 +10,7 @@ pub(super) const ABOUT: &str = "Assignment: ";
 
 /// Posted for a Bot that was told about its workers and did not say that
 /// there is nothing to say.
-const NO_ANSWER: &str = "This turn ended without an answer.";
+pub(super) const NO_ANSWER: &str = "This turn ended without an answer.";
 
 pub(super) const ONLY_FILES: &str = "(Only files, without words.)";
 

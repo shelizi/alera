@@ -1,6 +1,7 @@
 //! Questions of the group chat that nobody has to answer any more, and those
 //! that still wait for the user.
 use super::{
+    room_question_details_store::strip_details,
     room_question_store::RoomQuestion,
     room_store::{message, RoomMessage},
     store::format_timestamp,
@@ -75,6 +76,8 @@ pub struct RoomAsk {
     pub confirm: Option<RoomConfirm>,
     /// An earlier question about the same matter.
     pub replaces: Option<String>,
+    /// What the user needs to know to decide, shown above the question.
+    pub details: Option<String>,
 }
 
 impl RoomAsk {
@@ -95,6 +98,7 @@ impl RoomAsk {
                 bot_creation: None,
             }),
             replaces: None,
+            details: None,
         }
     }
 }
@@ -216,12 +220,17 @@ impl RuntimeStore {
             .bind(limit)
             .fetch_all(self.pool())
             .await?;
-        rows.iter()
+        let found: Result<Vec<(RoomMessage, RoomQuestionEnded)>> = rows
+            .iter()
             .map(|row| {
                 let ended: String = sqlx::Row::try_get(row, "ended")?;
                 Ok((message(row)?, serde_json::from_str(&ended)?))
             })
-            .collect()
+            .collect();
+        let mut found = found?;
+        let messages = found.iter_mut().map(|(message, _)| message);
+        strip_details(&mut *self.pool().acquire().await?, messages).await?;
+        Ok(found)
     }
 
     /// Call once the Bot has read it, and never before.

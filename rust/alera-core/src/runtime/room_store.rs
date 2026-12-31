@@ -18,6 +18,7 @@ use super::{
     room_handoff_store::ROOM_HANDOFF_TABLE,
     room_notice_store::{note, RoomNoticeKind, ROOM_NOTICE_TABLE},
     room_outline_store::ROOM_OUTLINE_TABLE,
+    room_question_details_store::strip_details,
     room_question_store::{close, ROOM_QUESTION_COLUMNS, ROOM_QUESTION_TABLE},
     room_remote_store::settle_unsent,
     room_search_store::ROOM_PIN_TABLE,
@@ -797,6 +798,8 @@ impl RuntimeStore {
             thread.push(found);
         }
         thread.reverse();
+        // A Bot knows what it explained, and a long quote is cut at its end.
+        strip_details(&mut connection, thread.iter_mut()).await?;
         Ok(thread)
     }
 
