@@ -2408,7 +2408,7 @@ fn step(
                             favorite: fixture.favorites.borrow().contains(&row.reference()),
                             branch: row.clone(),
                         }).collect::<Vec<_>>();
-                    let rows = Rc::new(viewport.entries(rows));
+                    let rows = Rc::new(viewport.entries_for(rows));
                     let select_viewport = viewport.clone();
                     let select_input = input.clone();
                     let selected = fixture.selected.clone();
@@ -2433,6 +2433,7 @@ fn step(
                                 let _ = favorite_owner.update(cx, |_, cx| cx.notify());
                             },
                             move |cx| { let _ = tree_owner.update(cx, |_, cx| cx.notify()); },
+                            None,
                         )).into_any_element();
                     (body, viewport, input)
                 });
@@ -2484,7 +2485,7 @@ fn step(
         138 => {
             use native_branch_picker_ui::{FavoriteBranchRow, BranchPickerEntry};
             let fixture = model.read(cx).branch_picker.as_ref().unwrap();
-            let entries = fixture.viewport.entries(fixture.rows.iter().map(|row| FavoriteBranchRow {
+            let entries = fixture.viewport.entries_for(fixture.rows.iter().map(|row| FavoriteBranchRow {
                 branch: row.clone(), current: row.name == "topic-00" && !row.remote,
                 favorite: fixture.favorites.borrow().contains(&row.reference()),
             }).collect());

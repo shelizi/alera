@@ -1,0 +1,1932 @@
+{
+  "<1 min": [
+    "不到 1 分鐘",
+    "不到 1 分钟",
+    "1 分未満"
+  ],
+  "A bounded Agent report is available to the management conversation.": [
+    "管理對話可取得有限的 Agent 回報。",
+    "管理会话可获取有限的代理报告。",
+    "管理会話で限定的なエージェントレポートを利用できます。"
+  ],
+  "A delivered receipt does not confirm Agent task completion.": [
+    "已送達的回執不代表 Agent 任務已完成。",
+    "已送达的回执不代表代理任务已完成。",
+    "配信済みレシートはタスク完了を保証しません。"
+  ],
+  "A file is larger than 10 MB and was not attached.": [
+    "有檔案超過 10 MB，未附加。",
+    "有文件超过 10 MB，未附加。",
+    "10 MB を超えるファイルは添付されませんでした。"
+  ],
+  "A message can hold 10 attachments.": [
+    "一則訊息最多可附加 10 個檔案。",
+    "一条消息最多可附加 10 个文件。",
+    "1 件のメッセージに添付できるのは 10 件までです。"
+  ],
+  "ACP adapter not found. Install it separately or enter an existing adapter path.": [
+    "找不到 ACP 介接器。請另外安裝或輸入既有路徑。",
+    "找不到 ACP 适配器。请另外安装或输入现有路径。",
+    "ACP アダプターが見つかりません。別途インストールするか既存のパスを入力してください。"
+  ],
+  "ACP adapter path": [
+    "ACP 介接器路徑",
+    "ACP 适配器路径",
+    "ACP アダプターのパス"
+  ],
+  "ACP adapter path (optional)": [
+    "ACP 介接器路徑（選填）",
+    "ACP 适配器路径（选填）",
+    "ACP アダプターのパス（任意）"
+  ],
+  "ACP initialize: {status}": [
+    "ACP 初始化：{status}",
+    "ACP 初始化：{status}",
+    "ACP 初期化：{status}"
+  ],
+  "ACP package: {package}. Install separately, then refresh or save its absolute adapter path.": [
+    "ACP 套件：{package}。請另外安裝後重新整理，或儲存其絕對路徑。",
+    "ACP 软件包：{package}。请另外安装后刷新，或保存其绝对路径。",
+    "ACP パッケージ：{package}。別途インストールして更新するか、絶対パスを保存してください。"
+  ],
+  "Accept": [
+    "接受",
+    "接受",
+    "適用"
+  ],
+  "Account ID: {id}": [
+    "帳號 ID：{id}",
+    "账号 ID：{id}",
+    "アカウント ID：{id}"
+  ],
+  "Adapter cannot resume the original conversation.": [
+    "介接器無法恢復原始對話。",
+    "适配器无法恢复原始会话。",
+    "アダプターは元の会話を再開できません。"
+  ],
+  "Adapter error code: {code}": [
+    "介接器錯誤碼：{code}",
+    "适配器错误码：{code}",
+    "アダプターエラーコード：{code}"
+  ],
+  "Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Your next message uses the original session only.": [
+    "未確認介接器正常結束：{outcome}。原生歷史可能不完整，下一則訊息只會使用原始對話。",
+    "未确认适配器正常退出：{outcome}。原生历史可能不完整，下一条消息只会使用原始会话。",
+    "アダプターの正常終了を確認できません：{outcome}。履歴が不完全な可能性があります。次のメッセージは元のセッションのみを使用します。"
+  ],
+  "Adapter exit: {outcome}": [
+    "介接器結束：{outcome}",
+    "适配器退出：{outcome}",
+    "アダプター終了：{outcome}"
+  ],
+  "Agent": [
+    "Agent",
+    "代理",
+    "エージェント"
+  ],
+  "Agent did not become ready; draft retained.": [
+    "Agent 未就緒，草稿已保留。",
+    "代理未就绪，草稿已保留。",
+    "エージェントの準備ができませんでした。下書きは保持されています。"
+  ],
+  "Agent did not confirm the configuration change.": [
+    "Agent 未確認設定變更。",
+    "代理未确认设置变更。",
+    "エージェントが設定変更を確認しませんでした。"
+  ],
+  "Agent history search: Off": [
+    "Agent 歷史搜尋：關閉",
+    "代理历史搜索：关闭",
+    "履歴検索：オフ"
+  ],
+  "Agent history search: On": [
+    "Agent 歷史搜尋：開啟",
+    "代理历史搜索：开启",
+    "履歴検索：オン"
+  ],
+  "Agent permission": [
+    "Agent 權限",
+    "代理权限",
+    "エージェントの権限"
+  ],
+  "Agent permission request": [
+    "Agent 權限請求",
+    "代理权限请求",
+    "エージェントの権限要求"
+  ],
+  "Agent startup identity changed; draft retained.": [
+    "Agent 啟動識別已變更，草稿已保留。",
+    "代理启动标识已变更，草稿已保留。",
+    "起動対象が変更されました。下書きは保持されています。"
+  ],
+  "Agent: {agent}": [
+    "Agent：{agent}",
+    "Agent：{agent}",
+    "エージェント：{agent}"
+  ],
+  "Alera MCP direct use: Off": [
+    "Alera MCP 直接使用：關閉",
+    "Alera MCP 直接使用：关闭",
+    "Alera MCP 直接使用：オフ"
+  ],
+  "Alera MCP direct use: On": [
+    "Alera MCP 直接使用：開啟",
+    "Alera MCP 直接使用：开启",
+    "Alera MCP 直接使用：オン"
+  ],
+  "Alera asks before it ends.": [
+    "Alera 會在到期前確認一次。",
+    "Alera 会在到期前确认一次。",
+    "期限が切れる前に Alera が確認します。"
+  ],
+  "Allow Agent history search": [
+    "允許 Agent 搜尋歷史",
+    "允许代理搜索历史",
+    "エージェントの履歴検索を許可"
+  ],
+  "Allow Once": [
+    "允許一次",
+    "允许一次",
+    "今回のみ許可"
+  ],
+  "Applies to authenticated paired or relay devices on this Host.": [
+    "適用於此 Host 已驗證的配對或 Relay 裝置。",
+    "适用于此 Host 已验证的配对或 Relay 设备。",
+    "この Host で認証済みのペアリングまたはリレーデバイスに適用されます。"
+  ],
+  "Applies to authenticated paired or relay devices on this Host. Only the last level allows remote approval of reviewed actions and ACP permissions.": [
+    "適用於此 Host 已驗證的配對或 Relay 裝置。僅最高權限允許遠端審核操作及 ACP 權限。",
+    "适用于此 Host 已验证的配对或 Relay 设备。仅最高权限允许远程审核操作及 ACP 权限。",
+    "この Host の認証済みデバイスに適用されます。最上位の権限のみ、操作と ACP 権限のリモート承認が可能です。"
+  ],
+  "Applies to newly created sessions": [
+    "適用於新建立的對話",
+    "适用于新创建的会话",
+    "新規セッションに適用"
+  ],
+  "Ask Management Agent...": [
+    "詢問管理代理…",
+    "询问管理代理…",
+    "管理エージェントに質問…"
+  ],
+  "Ask about projects, Agents, settings, or opening a Terminal.": [
+    "可以詢問專案、Agent、設定，或請 Agent 開啟終端機。",
+    "可以询问项目、代理、设置，或请代理打开终端。",
+    "プロジェクト、エージェント、設定、ターミナルの起動について質問できます。"
+  ],
+  "Ask anything, / for commands": [
+    "問任何問題，輸入 / 使用指令",
+    "问任何问题，输入 / 使用命令",
+    "何でも聞いてください（/ でコマンド）"
+  ],
+  "Ask anything, @ or /": [
+    "問任何問題，可用 @ 或 /",
+    "问任何问题，可用 @ 或 /",
+    "何でも聞いてください（@ または /）"
+  ],
+  "Ask anything, @ to mention files, / for commands": [
+    "問任何問題，@ 提及檔案，/ 使用指令",
+    "问任何问题，@ 提及文件，/ 使用命令",
+    "何でも聞いてください（@ でファイル、/ でコマンド）"
+  ],
+  "Ask {name} anything. It remembers what matters across chats.": [
+    "有任何問題都可以問 {name}，它會在不同聊天間記住重要的事。",
+    "有任何问题都可以问 {name}，它会在不同聊天间记住重要的事。",
+    "{name} に何でも聞いてください。大切なことはチャットをまたいで覚えています。"
+  ],
+  "Attach Anyway": [
+    "仍要附上",
+    "仍要附加",
+    "それでも添付"
+  ],
+  "Attach Files": [
+    "附加檔案",
+    "附加文件",
+    "ファイルを添付"
+  ],
+  "Automatic send cancelled; draft retained.": [
+    "已取消自動送出，草稿已保留。",
+    "已取消自动发送，草稿已保留。",
+    "自動送信をキャンセルしました。下書きは保持されています。"
+  ],
+  "Automatic send timed out; draft retained.": [
+    "自動送出逾時，草稿已保留。",
+    "自动发送超时，草稿已保留。",
+    "自動送信がタイムアウトしました。下書きは保持されています。"
+  ],
+  "Automatically allow known Alera MCP tools and apply validated actions. Other tools keep their own permissions.": [
+    "自動允許已知 Alera MCP 工具並執行通過檢核的操作；其他工具維持各自權限。",
+    "自动允许已知 Alera MCP 工具并执行通过校验的操作；其他工具保留各自权限。",
+    "既知の Alera MCP ツールを自動許可し、検証済みの操作を実行します。他のツールの権限は変更しません。"
+  ],
+  "Back to conversation": [
+    "返回對話",
+    "返回会话",
+    "会話に戻る"
+  ],
+  "Billed by a cloud provider.": [
+    "由雲端供應商計費。",
+    "由云服务商计费。",
+    "クラウドプロバイダーから課金されます。"
+  ],
+  "By your setting, not found out.": [
+    "依你的設定，不是查到的時間。",
+    "按你的设置，不是查到的时间。",
+    "設定した時間です。確認された時間ではありません。"
+  ],
+  "CLI found, but its separate ACP adapter is missing.": [
+    "已找到 CLI，但缺少獨立 ACP 介接器。",
+    "已找到 CLI，但缺少独立 ACP 适配器。",
+    "CLI は見つかりましたが、別途 ACP アダプターが必要です。"
+  ],
+  "Cache Expired": [
+    "快取已過期",
+    "缓存已过期",
+    "キャッシュ期限切れ"
+  ],
+  "Cancel Edit": [
+    "取消編輯",
+    "取消编辑",
+    "編集をキャンセル"
+  ],
+  "Cancel permission": [
+    "取消權限請求",
+    "取消权限请求",
+    "権限要求をキャンセル"
+  ],
+  "Cancelling": [
+    "取消中",
+    "取消中",
+    "キャンセル中"
+  ],
+  "Changing model settings…": [
+    "正在切換模型設定…",
+    "正在切换模型设置…",
+    "モデル設定を変更中…"
+  ],
+  "Choose session": [
+    "選擇對話",
+    "选择会话",
+    "セッションを選択"
+  ],
+  "Clear All": [
+    "全部清除",
+    "全部清除",
+    "すべて消去"
+  ],
+  "Clear and Start Over": [
+    "清空重新開始",
+    "清空重新开始",
+    "消去してやり直す"
+  ],
+  "Code": [
+    "程式碼",
+    "代码",
+    "コード"
+  ],
+  "Codex is waiting for the user to review Hooks. Nothing was sent.": [
+    "Codex 正在等候使用者檢視 Hooks。尚未傳送任何內容。",
+    "Codex 正在等待用户检查 Hooks。尚未发送任何内容。",
+    "Codex はユーザーによる Hooks の確認を待っています。何も送信されていません。"
+  ],
+  "Compact panel": [
+    "縮小面板",
+    "缩小面板",
+    "パネルを縮小"
+  ],
+  "Configuration change outcome is unknown.": [
+    "設定變更結果未確認。",
+    "设置变更结果未确认。",
+    "設定変更の結果を確認できません。"
+  ],
+  "Connected directly to the installed program.": [
+    "直接連線到已安裝的程式。",
+    "直接连接到已安装的程序。",
+    "インストール済みのプログラムに直接接続しています。"
+  ],
+  "Connected through the ACP adapter.": [
+    "透過 ACP 介接器連線。",
+    "通过 ACP 适配器连接。",
+    "ACP アダプター経由で接続しています。"
+  ],
+  "Control and approve actions": [
+    "控制並審核操作",
+    "控制并审核操作",
+    "操作および承認"
+  ],
+  "Conversation control": [
+    "對話控制",
+    "会话控制",
+    "会話の操作"
+  ],
+  "Conversation: {id}": [
+    "對話識別：{id}",
+    "会话标识：{id}",
+    "会話 ID：{id}"
+  ],
+  "Copy ID": [
+    "複製 ID",
+    "复制 ID",
+    "ID をコピー"
+  ],
+  "Copy tool call ID": [
+    "複製工具呼叫 ID",
+    "复制工具调用 ID",
+    "ツール呼び出し ID をコピー"
+  ],
+  "Create a management session to get started.": [
+    "建立管理代理對話以開始使用。",
+    "创建管理代理会话以开始使用。",
+    "管理セッションを作成して開始してください。"
+  ],
+  "Creation pending: {id} / {provider}. Retry uses the same ID.": [
+    "建立待確認：{id} / {provider}。重試使用相同 ID。",
+    "创建待确认：{id} / {provider}。重试使用相同 ID。",
+    "作成保留：{id} / {provider}。同じ ID で再試行します。"
+  ],
+  "Default Agent": [
+    "預設 Agent",
+    "默认代理",
+    "既定のエージェント"
+  ],
+  "Default Agent and ACP adapter": [
+    "預設 Agent 與 ACP 介接器",
+    "默认代理与 ACP 适配器",
+    "既定のエージェントと ACP アダプター"
+  ],
+  "Delete Queued Message": [
+    "刪除排隊訊息",
+    "删除排队消息",
+    "待機中のメッセージを削除"
+  ],
+  "Details": [
+    "詳細資料",
+    "详细信息",
+    "詳細"
+  ],
+  "Details matched to this turn's tool call.": [
+    "詳細資料與本輪工具呼叫相符。",
+    "详细信息与本轮工具调用匹配。",
+    "詳細はこのターンのツール呼び出しと一致しています。"
+  ],
+  "Details matched to this turn’s tool call.": [
+    "詳細資料與本輪工具呼叫相符。",
+    "详细信息与本轮工具调用匹配。",
+    "詳細はこのターンのツール呼び出しと一致しています。"
+  ],
+  "Discard pending creation": [
+    "捨棄待建立對話",
+    "放弃待创建会话",
+    "保留中の作成を破棄"
+  ],
+  "Dismiss warning": [
+    "關閉警告",
+    "关闭警告",
+    "警告を閉じる"
+  ],
+  "Dock": [
+    "放回主視窗",
+    "放回主窗口",
+    "メインウィンドウに戻す"
+  ],
+  "Download": [
+    "下載",
+    "下载",
+    "ダウンロード"
+  ],
+  "Earlier history could not be loaded.": [
+    "無法載入較早的歷史。",
+    "无法加载较早的历史。",
+    "過去の履歴を読み込めませんでした。"
+  ],
+  "Earlier history is unavailable or limited by retention.": [
+    "較早歷史無法取得或受保留限制。",
+    "较早历史无法获取或受保留限制。",
+    "過去の履歴は取得不能または保持制限があります。"
+  ],
+  "Earlier history scope changed.": [
+    "較早歷史的對話範圍已變更。",
+    "较早历史的会话范围已变更。",
+    "過去の履歴の対象が変更されました。"
+  ],
+  "Edit Queued Message": [
+    "編輯排隊訊息",
+    "编辑排队消息",
+    "待機中のメッセージを編集"
+  ],
+  "Edit and Send Again": [
+    "編輯並重新傳送",
+    "编辑并重新发送",
+    "編集して再送信"
+  ],
+  "Editing {count} file": [
+    "正在編輯 {count} 個檔案",
+    "正在编辑 {count} 个文件",
+    "{count} 件のファイルを編集中"
+  ],
+  "Editing {count} files": [
+    "正在編輯 {count} 個檔案",
+    "正在编辑 {count} 个文件",
+    "{count} 件のファイルを編集中"
+  ],
+  "Enable management MCP": [
+    "啟用管理 MCP",
+    "启用管理 MCP",
+    "管理 MCP を有効化"
+  ],
+  "Enter a complete Action ID.": [
+    "請輸入完整操作 ID。",
+    "请输入完整操作 ID。",
+    "完全な操作 ID を入力してください。"
+  ],
+  "Estimated.": [
+    "估計值。",
+    "估计值。",
+    "推定値です。"
+  ],
+  "Exact Action ID": [
+    "完整操作 ID",
+    "完整操作 ID",
+    "正確な操作 ID"
+  ],
+  "Exact instruction (submit once):": [
+    "完整指令（僅送出一次）：",
+    "完整指令（仅发送一次）：",
+    "正確な指示（一度だけ送信）："
+  ],
+  "Failed": [
+    "失敗",
+    "失败",
+    "失敗"
+  ],
+  "Failed after {duration}": [
+    "執行 {duration} 後失敗",
+    "执行 {duration} 后失败",
+    "{duration} で失敗"
+  ],
+  "File removed": [
+    "檔案已清除",
+    "文件已清除",
+    "ファイル削除済み"
+  ],
+  "Find in Chat": [
+    "在聊天中尋找",
+    "在聊天中查找",
+    "チャット内を検索"
+  ],
+  "Fork before Here": [
+    "從這則訊息之前分支",
+    "从这条消息之前分支",
+    "この前から分岐"
+  ],
+  "Fork from Here": [
+    "從這裡分支",
+    "从这里分支",
+    "ここから分岐"
+  ],
+  "Found outside of this worktree": [
+    "在其他地方找到，選一個開啟",
+    "在其他位置找到，请选择一个打开",
+    "別の場所で見つかりました。開くファイルを選んでください"
+  ],
+  "Given to the Agent, Not Read Yet": [
+    "已交給 Agent，等它讀取",
+    "已交给 Agent，等它读取",
+    "エージェントに渡し済み、未読"
+  ],
+  "Hide details for {title}": [
+    "收合「{title}」的細節",
+    "收起“{title}”的详情",
+    "「{title}」の詳細を隠す"
+  ],
+  "History sync interrupted. Cached messages retained; retrying automatically.": [
+    "歷史同步中斷，已保留快取訊息並自動重試。",
+    "历史同步中断，已保留缓存消息并自动重试。",
+    "履歴の同期が中断されました。キャッシュを保持して自動再試行します。"
+  ],
+  "Host shutdown deadline": [
+    "Host 關閉期限",
+    "Host 关闭期限",
+    "Host 終了期限"
+  ],
+  "Host unavailable; cached history is read-only.": [
+    "Host 無法使用，快取歷史僅供唯讀。",
+    "Host 无法使用，缓存历史仅供只读。",
+    "Host に接続できません。履歴は読み取り専用です。"
+  ],
+  "Image": [
+    "圖片",
+    "图片",
+    "画像"
+  ],
+  "Incomplete or changed review. Cancel this permission.": [
+    "審核資料不完整或已變更，請取消此權限請求。",
+    "审核资料不完整或已变更，请取消此权限请求。",
+    "確認内容が不完全または変更されています。この権限要求をキャンセルしてください。"
+  ],
+  "Incomplete request; cancel this permission.": [
+    "請求不完整，請取消此權限請求。",
+    "请求不完整，请取消此权限请求。",
+    "要求が不完全です。この権限要求をキャンセルしてください。"
+  ],
+  "Index bounded previous user-message summaries locally and share matching titles and session identities with the configured management Agent.": [
+    "在本機建立有限的先前使用者訊息摘要索引，並與已設定的管理代理分享符合的標題與對話識別。",
+    "在本地建立有限的先前用户消息摘要索引，并与已设置的管理代理共享匹配的标题与会话标识。",
+    "過去のユーザーメッセージの限定的な要約をローカルで索引化し、一致するタイトルとセッション ID を管理エージェントに共有します。"
+  ],
+  "Input": [
+    "輸入",
+    "输入",
+    "入力"
+  ],
+  "Install it again with: {command}": [
+    "重新安裝指令：{command}",
+    "重新安装命令：{command}",
+    "再インストールコマンド：{command}"
+  ],
+  "Install it with: {command}": [
+    "安裝指令：{command}",
+    "安装命令：{command}",
+    "インストールコマンド：{command}"
+  ],
+  "Interrupted": [
+    "已中斷",
+    "已中断",
+    "中断しました"
+  ],
+  "Interrupted after {duration}": [
+    "執行 {duration} 後中斷",
+    "执行 {duration} 后中断",
+    "{duration} で中断"
+  ],
+  "Invalid receipt archive scope.": [
+    "回執歷史範圍無效。",
+    "回执历史范围无效。",
+    "操作履歴の対象が無効です。"
+  ],
+  "Jump to latest message": [
+    "跳至最新訊息",
+    "跳至最新消息",
+    "最新メッセージへ移動"
+  ],
+  "Keep on Top": [
+    "保持在最上層",
+    "保持在最上层",
+    "常に手前に表示"
+  ],
+  "Last checked: {time}": [
+    "上次檢查：{time}",
+    "上次检查：{time}",
+    "最終確認：{time}"
+  ],
+  "Latest reported result": [
+    "最近回報結果",
+    "最近报告结果",
+    "最新の報告結果"
+  ],
+  "Lead Todo {progress}": [
+    "組長待辦 {progress}",
+    "组长待办 {progress}",
+    "リーダーのToDo {progress}"
+  ],
+  "Leave Out This Time": [
+    "這次不帶",
+    "本次不带",
+    "今回は含めない"
+  ],
+  "Leave blank for Agent-generated title.": [
+    "留空由 Agent 自動命名。",
+    "留空由代理自动命名。",
+    "空欄にするとエージェントがタイトルを付けます。"
+  ],
+  "Load earlier messages": [
+    "載入較早訊息",
+    "加载较早消息",
+    "過去のメッセージを読み込む"
+  ],
+  "Loading": [
+    "載入中",
+    "加载中",
+    "読み込み中"
+  ],
+  "Loading details…": [
+    "正在載入詳細內容…",
+    "正在加载详细内容…",
+    "詳細を読み込み中…"
+  ],
+  "Loading earlier messages…": [
+    "正在載入較早訊息…",
+    "正在加载较早消息…",
+    "過去のメッセージを読み込み中…"
+  ],
+  "Loading management sessions…": [
+    "正在載入管理代理對話…",
+    "正在加载管理代理会话…",
+    "管理セッションを読み込み中…"
+  ],
+  "Local ACP adapter path (optional)": [
+    "本機 ACP 介接器路徑（選填）",
+    "本地 ACP 适配器路径（选填）",
+    "ローカル ACP アダプターのパス（任意）"
+  ],
+  "Local history window limit reached. Newest messages are retained.": [
+    "已達本機歷史視窗上限，保留最新訊息。",
+    "已达本地历史窗口上限，保留最新消息。",
+    "ローカル履歴の上限に達しました。最新メッセージを保持します。"
+  ],
+  "MCP HTTP: {http} · SSE: {sse}": [
+    "MCP HTTP：{http} · SSE：{sse}",
+    "MCP HTTP：{http} · SSE：{sse}",
+    "MCP HTTP：{http} · SSE：{sse}"
+  ],
+  "Management Agent": [
+    "管理代理",
+    "管理代理",
+    "管理エージェント"
+  ],
+  "Management Agent did not become ready": [
+    "管理 Agent 沒有進入可用狀態",
+    "管理 Agent 未能就绪",
+    "管理 Agent の準備ができませんでした"
+  ],
+  "Management Agent requires a running Runtime Host": [
+    "管理代理需要運作中的 Runtime Host",
+    "管理代理需要运行中的 Runtime Host",
+    "管理エージェントには実行中の Runtime Host が必要です"
+  ],
+  "Management MCP": [
+    "管理 MCP",
+    "管理 MCP",
+    "管理 MCP"
+  ],
+  "Management MCP: Off": [
+    "管理 MCP：關閉",
+    "管理 MCP：关闭",
+    "管理 MCP：オフ"
+  ],
+  "Management MCP: On": [
+    "管理 MCP：開啟",
+    "管理 MCP：开启",
+    "管理 MCP：オン"
+  ],
+  "Management action: {status}": [
+    "管理操作：{status}",
+    "管理操作：{status}",
+    "管理操作：{status}"
+  ],
+  "Management preferences unavailable.": [
+    "無法取得管理代理偏好設定。",
+    "无法获取管理代理偏好设置。",
+    "管理エージェントの設定を取得できません。"
+  ],
+  "Message": [
+    "訊息",
+    "消息",
+    "メッセージ"
+  ],
+  "Model": [
+    "模型",
+    "模型",
+    "モデル"
+  ],
+  "Model for This Time": [
+    "這次使用的模型",
+    "本次使用的模型",
+    "今回使うモデル"
+  ],
+  "Model selection unavailable": [
+    "此代理目前不支援模型切換",
+    "此代理目前不支持模型切换",
+    "このエージェントはモデル切替に対応していません"
+  ],
+  "Model: loads when you write": [
+    "模型：開始輸入後載入",
+    "模型：开始输入后加载",
+    "モデル：入力時に読み込み"
+  ],
+  "Model: waiting for Agent": [
+    "模型：等待 Agent",
+    "模型：等待 Agent",
+    "モデル：エージェント待機中"
+  ],
+  "Model: {name}": [
+    "模型：{name}",
+    "模型：{name}",
+    "モデル: {name}"
+  ],
+  "More files with this name are not listed.": [
+    "還有更多同名檔案沒有列出。",
+    "还有更多同名文件未列出。",
+    "一覧にないファイルがほかにもあります。"
+  ],
+  "Native turn: {status} (success not verified)": [
+    "原生對話輪次：{status}（未驗證成功）",
+    "原生会话轮次：{status}（未验证成功）",
+    "ネイティブターン：{status}（成功未検証）"
+  ],
+  "New Messages": [
+    "有新訊息",
+    "有新消息",
+    "新着メッセージ"
+  ],
+  "New management session": [
+    "建立管理代理對話",
+    "创建管理代理会话",
+    "管理セッションを作成"
+  ],
+  "New session": [
+    "新對話",
+    "新会话",
+    "新規セッション"
+  ],
+  "New session (default Agent)": [
+    "新對話（預設 Agent）",
+    "新会话（默认代理）",
+    "新規セッション（既定のエージェント）"
+  ],
+  "New session with options": [
+    "選擇代理建立對話",
+    "选择代理创建会话",
+    "オプション付きでセッションを作成"
+  ],
+  "New session with {agent}": [
+    "使用 {agent} 開新對話",
+    "使用 {agent} 新建会话",
+    "{agent} で新しいセッション"
+  ],
+  "New session · {agent}": [
+    "新對話 · {agent}",
+    "新对话 · {agent}",
+    "新規セッション · {agent}"
+  ],
+  "Newer": [
+    "較新",
+    "较新",
+    "新しい順"
+  ],
+  "Newest": [
+    "最新",
+    "最新",
+    "最新"
+  ],
+  "Next Picture": [
+    "下一張圖片",
+    "下一张图片",
+    "次の画像"
+  ],
+  "No Longer There": [
+    "已不在",
+    "已不在",
+    "削除済み"
+  ],
+  "No available management Agent.": [
+    "沒有可用的管理代理。",
+    "没有可用的管理代理。",
+    "利用可能な管理エージェントがありません。"
+  ],
+  "No details were kept.": [
+    "沒有保留詳細內容。",
+    "没有保留详细内容。",
+    "詳細は保存されていません。"
+  ],
+  "No input or output was saved for this call.": [
+    "這次呼叫沒有儲存輸入或輸出。",
+    "这次调用没有保存输入或输出。",
+    "この呼び出しの入出力は保存されていません。"
+  ],
+  "No items match the selected Agent types: {types}.": [
+    "沒有符合所選 Agent 類型的項目：{types}。",
+    "没有符合所选 Agent 类型的项目：{types}。",
+    "選択した Agent の種類に一致する項目はありません: {types}。"
+  ],
+  "No matching sessions": [
+    "沒有符合的對話",
+    "没有匹配的会话",
+    "一致するセッションがありません"
+  ],
+  "No models match your search.": [
+    "沒有符合搜尋的模型。",
+    "没有匹配的模型。",
+    "一致するモデルがありません。"
+  ],
+  "No result items reported in this update.": [
+    "本次更新未回報結果項目。",
+    "本次更新未报告结果项目。",
+    "この更新に結果項目はありません。"
+  ],
+  "No saved receipt found in this session.": [
+    "此對話沒有符合的已儲存回執。",
+    "此会话没有匹配的已保存回执。",
+    "このセッションに保存済みレシートがありません。"
+  ],
+  "No sessions yet": [
+    "尚無對話",
+    "暂无会话",
+    "セッションがありません"
+  ],
+  "No status reported by the Agent.": [
+    "Agent 尚未回報狀態。",
+    "代理尚未报告状态。",
+    "エージェントから状態が報告されていません。"
+  ],
+  "Not kept alive: no work is open.": [
+    "沒有保溫：沒有未結束的工作。",
+    "没有保温：没有未结束的工作。",
+    "維持していません：未完了の作業がありません。"
+  ],
+  "Not kept alive: switched off in the settings.": [
+    "沒有保溫：設定中已關閉。",
+    "没有保温：设置中已关闭。",
+    "維持していません：設定でオフになっています。"
+  ],
+  "Not kept alive: the last request did not come from the cache.": [
+    "沒有保溫：上一次沒有用到快取。",
+    "没有保温：上一次没有用到缓存。",
+    "維持していません：前回はキャッシュが使われませんでした。"
+  ],
+  "Not kept alive: you wrote nothing for a while.": [
+    "沒有保溫：你有一段時間沒有發言。",
+    "没有保温：你有一段时间没有发言。",
+    "維持していません：しばらく発言がありません。"
+  ],
+  "Older records were pruned. Select Newest to reload.": [
+    "較早紀錄已清除，請選擇「最新」重新載入。",
+    "较早记录已清除，请选择“最新”重新加载。",
+    "古い記録は削除されました。「最新」を選択して再読み込みしてください。"
+  ],
+  "Open in Chat": [
+    "在聊天室開啟",
+    "在聊天室打开",
+    "チャットで開く"
+  ],
+  "Opened {count} web page": [
+    "開啟 {count} 個網頁",
+    "打开 {count} 个网页",
+    "{count} 件のページを表示"
+  ],
+  "Opened {count} web pages": [
+    "開啟 {count} 個網頁",
+    "打开 {count} 个网页",
+    "{count} 件のページを表示"
+  ],
+  "Opening {count} web page": [
+    "正在開啟 {count} 個網頁",
+    "正在打开 {count} 个网页",
+    "{count} 件の Web ページを表示中"
+  ],
+  "Opening {count} web pages": [
+    "正在開啟 {count} 個網頁",
+    "正在打开 {count} 个网页",
+    "{count} 件の Web ページを表示中"
+  ],
+  "Operation history": [
+    "操作紀錄",
+    "操作记录",
+    "操作履歴"
+  ],
+  "Original creation outcome is unknown. Create a separate session.": [
+    "原始對話建立結果未知，請另建對話。",
+    "原始会话创建结果未知，请另建会话。",
+    "元の作成結果が不明です。別のセッションを作成してください。"
+  ],
+  "Original session could not be loaded. Saved history is retained; Try Again retries only that conversation.": [
+    "無法載入原始對話，已保留歷史；重試只會使用該對話。",
+    "无法加载原始会话，已保留历史；重试只会使用该会话。",
+    "元のセッションを読み込めません。履歴は保持され、再試行は元の会話のみが対象です。"
+  ],
+  "Output": [
+    "輸出",
+    "输出",
+    "出力"
+  ],
+  "PTY instance: {id}": [
+    "PTY 實例：{id}",
+    "PTY 实例：{id}",
+    "PTY インスタンス：{id}"
+  ],
+  "Paired mobile management access": [
+    "已配對手機管理權限",
+    "已配对手机管理权限",
+    "ペアリング済みモバイルの管理アクセス"
+  ],
+  "Part of the conversation is unavailable.": [
+    "部分對話無法取得。",
+    "部分会话无法获取。",
+    "会話の一部を取得できません。"
+  ],
+  "Part of this was too long and is not kept.": [
+    "部分內容過長，未保留。",
+    "部分内容过长，未保留。",
+    "長すぎる部分は保存されていません。"
+  ],
+  "Pending approval · expires in {seconds}s": [
+    "待審核 · {seconds} 秒後到期",
+    "待审核 · {seconds} 秒后到期",
+    "承認待ち · 残り {seconds} 秒"
+  ],
+  "Pending review on the desktop.": [
+    "等待於桌面端審核。",
+    "等待在桌面端审核。",
+    "デスクトップでの確認待ちです。"
+  ],
+  "Permissions: {name}": [
+    "權限：{name}",
+    "权限：{name}",
+    "権限: {name}"
+  ],
+  "Photos": [
+    "照片",
+    "照片",
+    "写真"
+  ],
+  "Pi needs an explicit Pi SDK installation and the ACP adapter. Install @earendil-works/pi-coding-agent (>=1.3.0 <2) alongside @openma/pi-acp, sign in with Pi, then test the saved adapter.": [
+    "Pi 需要明確安裝 Pi SDK 與 ACP 橋接器。請一併安裝 @earendil-works/pi-coding-agent（>=1.3.0 <2）及 @openma/pi-acp，使用 Pi 登入後再測試已儲存的橋接器。",
+    "Pi 需要显式安装 Pi SDK 与 ACP 适配器。请同时安装 @earendil-works/pi-coding-agent（>=1.3.0 <2）及 @openma/pi-acp，使用 Pi 登录后再测试已保存的适配器。",
+    "Pi SDK と ACP アダプターを明示的にインストールしてください。@earendil-works/pi-coding-agent（>=1.3.0 <2）と @openma/pi-acp を用意し、Pi にログインしてから保存済みアダプターをテストしてください。"
+  ],
+  "Pin": [
+    "釘選",
+    "置顶",
+    "ピン留め"
+  ],
+  "Pop Out": [
+    "移到獨立視窗",
+    "移到独立窗口",
+    "別ウィンドウで表示"
+  ],
+  "Previous Picture": [
+    "上一張圖片",
+    "上一张图片",
+    "前の画像"
+  ],
+  "Previous prompt outcome is unknown. Inspect the conversation before retrying.": [
+    "先前訊息結果未知，請檢查對話後再重試。",
+    "先前消息结果未知，请检查会话后再重试。",
+    "前回の送信結果が不明です。会話を確認してから再試行してください。"
+  ],
+  "Previous prompt outcome unknown. Inspect before retrying.": [
+    "先前訊息結果未知，請確認後再重試。",
+    "先前消息结果未知，请确认后再重试。",
+    "前回の送信結果が不明です。確認してから再試行してください。"
+  ],
+  "Prompt exceeds the 64 KiB limit.": [
+    "訊息超過 64 KiB 上限。",
+    "消息超过 64 KiB 上限。",
+    "メッセージが 64 KiB の上限を超えています。"
+  ],
+  "Prompt rejected": [
+    "訊息遭拒絕",
+    "消息被拒绝",
+    "プロンプトが拒否されました"
+  ],
+  "Protocol {version} · Resume: {resume}": [
+    "協定 {version} · 恢復：{resume}",
+    "协议 {version} · 恢复：{resume}",
+    "プロトコル {version} · 再開：{resume}"
+  ],
+  "Queue Message ({shortcut} to interrupt and send)": [
+    "排入訊息（按 {shortcut} 中斷並傳送）",
+    "排入消息（按 {shortcut} 中断并发送）",
+    "メッセージを追加（{shortcut} で中断して送信）"
+  ],
+  "Queue a message to run after the stop": [
+    "排入停止後要執行的訊息",
+    "排入停止后要执行的消息",
+    "停止後に実行するメッセージを追加"
+  ],
+  "Queued": [
+    "排隊中",
+    "排队中",
+    "待機中"
+  ],
+  "Queued messages are paused because the last turn did not finish normally.": [
+    "上一輪沒有正常結束，排隊的訊息已暫停。",
+    "上一轮没有正常结束，排队的消息已暂停。",
+    "前のターンが正常に終了しなかったため、待機中のメッセージを一時停止しました。"
+  ],
+  "Quote": [
+    "引用",
+    "引用",
+    "引用"
+  ],
+  "Ran {count} command": [
+    "執行 {count} 個指令",
+    "执行 {count} 个命令",
+    "{count} 件のコマンドを実行"
+  ],
+  "Ran {count} commands": [
+    "執行 {count} 個指令",
+    "执行 {count} 个命令",
+    "{count} 件のコマンドを実行"
+  ],
+  "Read only": [
+    "唯讀",
+    "只读",
+    "読み取り専用"
+  ],
+  "Read {count} file": [
+    "讀取 {count} 個檔案",
+    "读取 {count} 个文件",
+    "{count} 件のファイルを読み取り"
+  ],
+  "Read {count} files": [
+    "讀取 {count} 個檔案",
+    "读取 {count} 个文件",
+    "{count} 件のファイルを読み取り"
+  ],
+  "Reading {count} file": [
+    "正在讀取 {count} 個檔案",
+    "正在读取 {count} 个文件",
+    "{count} 件のファイルを読み取り中"
+  ],
+  "Reading {count} files": [
+    "正在讀取 {count} 個檔案",
+    "正在读取 {count} 个文件",
+    "{count} 件のファイルを読み取り中"
+  ],
+  "Reconnecting": [
+    "重新連線中",
+    "重新连接中",
+    "再接続中"
+  ],
+  "Refresh adapters": [
+    "重新整理介接器",
+    "刷新适配器",
+    "アダプターを更新"
+  ],
+  "Refresh test result": [
+    "重新整理測試結果",
+    "刷新测试结果",
+    "テスト結果を更新"
+  ],
+  "Reject": [
+    "拒絕",
+    "拒绝",
+    "拒否"
+  ],
+  "Remove Attachment": [
+    "移除附件",
+    "移除附件",
+    "添付を削除"
+  ],
+  "Rename session": [
+    "重新命名對話",
+    "重命名会话",
+    "セッション名を変更"
+  ],
+  "Reported by the Agent.": [
+    "由 Agent 回報。",
+    "由 Agent 报告。",
+    "Agent が報告した時間です。"
+  ],
+  "Reported status history": [
+    "回報狀態歷程",
+    "报告状态历史",
+    "報告された状態履歴"
+  ],
+  "Request details": [
+    "請求詳細資料",
+    "请求详细信息",
+    "要求の詳細"
+  ],
+  "Request details truncated; cancel this request": [
+    "請求詳細資料已截斷，請取消此請求",
+    "请求详细信息已截断，请取消此请求",
+    "要求の詳細が切り詰められています。キャンセルしてください"
+  ],
+  "Request failed or outcome unknown. Inspect current state before retrying.": [
+    "請求失敗或結果未知。重試前請確認目前狀態。",
+    "请求失败或结果未知。重试前请确认当前状态。",
+    "要求が失敗したか結果が不明です。再試行前に状態を確認してください。"
+  ],
+  "Request in progress...": [
+    "正在處理請求…",
+    "正在处理请求…",
+    "要求を処理中…"
+  ],
+  "Restore archived session": [
+    "還原已封存對話",
+    "恢复已归档会话",
+    "アーカイブ済みセッションを復元"
+  ],
+  "Resume": [
+    "繼續",
+    "继续",
+    "再開"
+  ],
+  "Retry creating session": [
+    "重試建立對話",
+    "重试创建会话",
+    "セッション作成を再試行"
+  ],
+  "Retry save": [
+    "重試儲存",
+    "重试保存",
+    "保存を再試行"
+  ],
+  "Review Change": [
+    "檢視修改",
+    "查看修改",
+    "変更を確認"
+  ],
+  "Running": [
+    "執行中",
+    "运行中",
+    "実行中"
+  ],
+  "Running {count} command": [
+    "正在執行 {count} 個指令",
+    "正在运行 {count} 个命令",
+    "{count} 件のコマンドを実行中"
+  ],
+  "Running {count} commands": [
+    "正在執行 {count} 個指令",
+    "正在运行 {count} 个命令",
+    "{count} 件のコマンドを実行中"
+  ],
+  "Save adapter path before testing.": [
+    "請先儲存介接器路徑再測試。",
+    "请先保存适配器路径再测试。",
+    "テスト前にアダプターのパスを保存してください。"
+  ],
+  "Saved action receipts": [
+    "已儲存操作回執",
+    "已保存操作回执",
+    "保存済み操作レシート"
+  ],
+  "Saved adapter settings changed. Refresh adapters before testing.": [
+    "介接器設定已變更，請重新整理再測試。",
+    "适配器设置已变更，请刷新后再测试。",
+    "アダプター設定が変更されました。更新してからテストしてください。"
+  ],
+  "Saved adapter settings changed. Reopen Settings before testing.": [
+    "介接器設定已變更，請重新開啟設定再測試。",
+    "适配器设置已变更，请重新打开设置后再测试。",
+    "アダプター設定が変更されました。設定を開き直してからテストしてください。"
+  ],
+  "Saved receipt history (read-only)": [
+    "已儲存回執歷史（唯讀）",
+    "已保存回执历史（只读）",
+    "保存済み操作履歴（読み取り専用）"
+  ],
+  "Scroll to Top of Message": [
+    "捲動到訊息頂端",
+    "滚动到消息顶部",
+    "メッセージの先頭へ移動"
+  ],
+  "Search models…": [
+    "搜尋模型…",
+    "搜索模型…",
+    "モデルを検索…"
+  ],
+  "Search or write a model…": [
+    "搜尋或輸入模型…",
+    "搜索或输入模型…",
+    "モデルを検索または入力…"
+  ],
+  "Search sessions": [
+    "搜尋對話",
+    "搜索会话",
+    "セッションを検索"
+  ],
+  "Searched {count} time": [
+    "搜尋 {count} 次",
+    "搜索 {count} 次",
+    "{count} 回検索"
+  ],
+  "Searched {count} times": [
+    "搜尋 {count} 次",
+    "搜索 {count} 次",
+    "{count} 回検索"
+  ],
+  "Searching {count} time": [
+    "正在搜尋 {count} 次",
+    "正在搜索 {count} 次",
+    "{count} 回検索中"
+  ],
+  "Searching {count} times": [
+    "正在搜尋 {count} 次",
+    "正在搜索 {count} 次",
+    "{count} 回検索中"
+  ],
+  "Selected Text": [
+    "選取文字",
+    "选中文字",
+    "選択テキスト"
+  ],
+  "Selection not attached": [
+    "未附選取文字",
+    "未附选中文字",
+    "選択テキストは添付しません"
+  ],
+  "Send Now, Stopping the Current Turn": [
+    "立即傳送並停止目前回合",
+    "立即发送并停止当前回合",
+    "現在のターンを停止して今すぐ送信"
+  ],
+  "Sending replaces this message and removes everything after it. Changed files stay as they are.": [
+    "傳送後會取代這則訊息，並移除之後的所有內容。已變更的檔案會維持原狀。",
+    "发送后会替换这条消息，并移除之后的所有内容。已更改的文件会保持原状。",
+    "送信するとこのメッセージを置き換え、以降をすべて削除します。変更済みのファイルはそのままです。"
+  ],
+  "Session list sync interrupted. Retrying automatically.": [
+    "對話清單同步中斷，正在自動重試。",
+    "会话列表同步中断，正在自动重试。",
+    "セッション一覧の同期が中断されました。自動再試行します。"
+  ],
+  "Session options": [
+    "對話選項",
+    "会话选项",
+    "セッションのオプション"
+  ],
+  "Session title": [
+    "對話標題",
+    "会话标题",
+    "セッションタイトル"
+  ],
+  "Session: {id}": [
+    "對話：{id}",
+    "会话：{id}",
+    "セッション：{id}"
+  ],
+  "Sessions": [
+    "對話",
+    "会话",
+    "セッション"
+  ],
+  "Several files have this name": [
+    "有好幾個同名的檔案",
+    "有多个同名文件",
+    "同じ名前のファイルが複数あります"
+  ],
+  "Show Full Message": [
+    "顯示完整訊息",
+    "显示完整消息",
+    "全文を表示"
+  ],
+  "Show Less": [
+    "收合",
+    "收起",
+    "折りたたむ"
+  ],
+  "Show archived": [
+    "顯示已封存",
+    "显示已归档",
+    "アーカイブを表示"
+  ],
+  "Show details for {title}": [
+    "查看「{title}」的細節",
+    "查看“{title}”的详情",
+    "「{title}」の詳細を表示"
+  ],
+  "Show work": [
+    "顯示過程",
+    "显示过程",
+    "作業内容を表示"
+  ],
+  "Signed in with a subscription.": [
+    "以訂閱方案登入。",
+    "以订阅方案登录。",
+    "サブスクリプションでサインインしています。"
+  ],
+  "Signed in with an API key, billed by usage.": [
+    "以 API 金鑰登入，依用量計費。",
+    "以 API 密钥登录，按用量计费。",
+    "API キーでサインインしています。使用量に応じて課金されます。"
+  ],
+  "Size of the conversation: {count} tokens": [
+    "對話大小：{count} tokens",
+    "对话大小：{count} tokens",
+    "会話のサイズ：{count} トークン"
+  ],
+  "Some earlier history is unavailable or has been pruned.": [
+    "部分較早歷史無法取得或已清除。",
+    "部分较早历史无法获取或已清除。",
+    "一部の過去履歴が取得不能または削除済みです。"
+  ],
+  "Some live history has not been saved.": [
+    "部分即時歷史尚未儲存。",
+    "部分实时历史尚未保存。",
+    "一部の履歴が未保存です。"
+  ],
+  "Start a chat with {name}": [
+    "開始與 {name} 聊天",
+    "开始与 {name} 聊天",
+    "{name} とチャットを始める"
+  ],
+  "Starting Agent…": [
+    "正在啟動 Agent…",
+    "正在启动代理…",
+    "エージェントを起動中…"
+  ],
+  "Status": [
+    "狀態",
+    "状态",
+    "状態"
+  ],
+  "Status not reported": [
+    "未回報狀態",
+    "未报告状态",
+    "状態未報告"
+  ],
+  "Status since: {time}": [
+    "狀態起始時間：{time}",
+    "状态起始时间：{time}",
+    "この状態の開始: {time}"
+  ],
+  "Stopping": [
+    "停止中",
+    "停止中",
+    "停止中"
+  ],
+  "Submit with Enter": [
+    "按 Enter 送出",
+    "按 Enter 提交",
+    "Enter で送信"
+  ],
+  "Task (sent once):": [
+    "任務（只送出一次）：",
+    "任务（只发送一次）：",
+    "作業 (1 回だけ送信):"
+  ],
+  "Tasks {done}/{count}": [
+    "任務 {done}/{count}",
+    "任务 {done}/{count}",
+    "タスク {done}/{count}"
+  ],
+  "Test ACP connection": [
+    "測試 ACP 連線",
+    "测试 ACP 连接",
+    "ACP 接続をテスト"
+  ],
+  "Tests saved adapter only; login, conversation creation and prompt are not verified.": [
+    "僅測試已儲存的介接器，未驗證登入、建立對話或送出訊息。",
+    "仅测试已保存的适配器，未验证登录、创建会话或发送消息。",
+    "保存済みアダプターのみをテストします。ログイン、会話作成、プロンプトは未検証です。"
+  ],
+  "Tests the saved adapter only. Conversation creation, login and prompt are not verified.": [
+    "僅測試已儲存的介接器，未驗證建立對話、登入或送出訊息。",
+    "仅测试已保存的适配器，未验证创建会话、登录或发送消息。",
+    "保存済みアダプターのみをテストします。会話作成、ログイン、プロンプト送信は未検証です。"
+  ],
+  "The Agent asks for approval. Answer it in the chat.": [
+    "Agent 要求批准，請到聊天室回覆。",
+    "Agent 请求批准，请到聊天室回复。",
+    "Agent が承認を求めています。チャットで回答してください。"
+  ],
+  "The Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.": [
+    "Agent 停在額度選單。請在它的終端機關閉選單；Alera 不會自動選擇升級或換模型選項。",
+    "Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。",
+    "Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。"
+  ],
+  "The Agent is waiting for the user to sign in. Nothing was sent.": [
+    "Agent 正在等待使用者登入，尚未送出。",
+    "Agent 正在等待用户登录，尚未发送。",
+    "Agent はサインインを待っています。何も送信されていません。"
+  ],
+  "The Agent is waiting for the user to trust this project or folder. Nothing was sent.": [
+    "Agent 正在等待使用者信任此專案或資料夾，尚未送出。",
+    "Agent 正在等待用户信任此项目或文件夹，尚未发送。",
+    "Agent はこのプロジェクトまたはフォルダーの信頼確認を待っています。何も送信されていません。"
+  ],
+  "The Agent is waiting for user confirmation in its Terminal. Nothing was sent.": [
+    "Agent 正在終端機等待使用者確認，尚未送出。",
+    "Agent 正在终端等待用户确认，尚未发送。",
+    "Agent はターミナルで確認を待っています。何も送信されていません。"
+  ],
+  "The file could not be read.": [
+    "無法讀取檔案。",
+    "无法读取文件。",
+    "ファイルを読み込めませんでした。"
+  ],
+  "The file is no longer there.": [
+    "檔案已經不在了。",
+    "文件已经不在了。",
+    "ファイルはもうありません。"
+  ],
+  "The last message was too long to take this": [
+    "上一則訊息太長，沒有帶上",
+    "上一条消息太长，没有带上",
+    "前のメッセージが長すぎて添付できませんでした"
+  ],
+  "The model {model} is not offered here, so {actual} is used.": [
+    "這裡沒有模型 {model}，改用 {actual}。",
+    "这里没有模型 {model}，改用 {actual}。",
+    "モデル {model} はここでは使えないため、{actual} を使います。"
+  ],
+  "The original conversation creation is uncertain. Create a separate session instead of silently starting another.": [
+    "原始對話是否建立成功尚未確認。請另建對話，不要默默重建。",
+    "原始会话是否创建成功尚未确认。请另建会话，不要静默重建。",
+    "元の会話の作成結果が不明です。別のセッションを作成してください。"
+  ],
+  "The original session is retained. Try Again retries only that conversation.": [
+    "原始對話已保留，重試只會使用該對話。",
+    "原始会话已保留，重试只会使用该会话。",
+    "元のセッションは保持されています。再試行はその会話のみが対象です。"
+  ],
+  "The provider has probably dropped this conversation from its cache.": [
+    "廠商的快取大概已經沒有這個對話了。",
+    "厂商的缓存大概已经没有这个对话了。",
+    "提供元のキャッシュから、この会話はおそらく消えています。"
+  ],
+  "The queue is full. Wait for a turn to end or delete a queued message.": [
+    "排隊已滿。請等這一輪結束，或刪除一則排隊訊息。",
+    "排队已满。请等这一轮结束，或删除一条排队消息。",
+    "キューがいっぱいです。ターンの終了を待つか、待機中のメッセージを削除してください。"
+  ],
+  "The saved ACP adapter path is unavailable. Correct it or clear it to use PATH.": [
+    "已儲存的 ACP 路徑無法使用。請修正或清除以使用 PATH。",
+    "已保存的 ACP 路径无法使用。请修正或清除以使用 PATH。",
+    "保存済み ACP パスは使用できません。修正するか、クリアして PATH を使用してください。"
+  ],
+  "Thinking level: {name}": [
+    "思考程度：{name}",
+    "思考程度：{name}",
+    "思考レベル: {name}"
+  ],
+  "Thinking…": [
+    "思考中…",
+    "思考中…",
+    "思考中…"
+  ],
+  "This adapter cannot resume the original conversation. Saved history is read-only.": [
+    "此介接器無法恢復原始對話，已儲存歷史僅供唯讀。",
+    "此适配器无法恢复原始会话，已保存历史仅供只读。",
+    "このアダプターでは元の会話を再開できません。履歴は読み取り専用です。"
+  ],
+  "This chat keeps its adapter. A new chat connects directly once this is fixed.": [
+    "這個對話會繼續使用介接器。處理好之後，新對話就會直接連線。",
+    "此对话会继续使用适配器。处理好之后，新对话就会直接连接。",
+    "このチャットはアダプターを使い続けます。解決すると、新しいチャットは直接接続します。"
+  ],
+  "This chat uses the ACP adapter, which may offer fewer models and options.": [
+    "這個對話使用 ACP 介接器，可選的模型和設定可能較少。",
+    "此对话使用 ACP 适配器，可选的模型和设置可能较少。",
+    "このチャットは ACP アダプターを使用しており、選べるモデルや設定が少ない場合があります。"
+  ],
+  "This chat was archived or removed, so it cannot be shown here. Archived chats are listed in Management Agent.": [
+    "這個聊天已封存或移除，無法在這裡顯示。封存的聊天列在管理 Agent 中。",
+    "此聊天已归档或移除，无法在这里显示。已归档的聊天列在管理 Agent 中。",
+    "このチャットはアーカイブまたは削除されたため、ここには表示できません。アーカイブしたチャットは管理 Agent に表示されます。"
+  ],
+  "This chat was created without Alera tools. Start a new chat of this Bot to use them.": [
+    "這個聊天建立時未啟用 Alera 工具。要使用工具，請為這個 Bot 開新聊天。",
+    "此聊天创建时未启用 Alera 工具。要使用工具，请为这个 Bot 新建聊天。",
+    "このチャットは Alera ツールなしで作成されました。ツールを使うには、この Bot の新しいチャットを開始してください。"
+  ],
+  "Thought": [
+    "思考過程",
+    "思考过程",
+    "思考"
+  ],
+  "Time until the provider drops this conversation from its cache.": [
+    "廠商的快取還會保留這個對話多久。",
+    "厂商的缓存还会保留这个对话多久。",
+    "提供元のキャッシュからこの会話が消えるまでの時間です。"
+  ],
+  "Title must be at most 256 UTF-8 bytes and contain no control characters.": [
+    "標題不得超過 256 個 UTF-8 位元組，且不得包含控制字元。",
+    "标题不得超过 256 个 UTF-8 字节，且不得包含控制字符。",
+    "タイトルは UTF-8 で 256 バイト以内、制御文字なしで入力してください。"
+  ],
+  "Too many attachments.": [
+    "附件數量過多。",
+    "附件数量过多。",
+    "添付ファイルが多すぎます。"
+  ],
+  "Tool": [
+    "工具",
+    "工具",
+    "ツール"
+  ],
+  "Tool call": [
+    "工具呼叫",
+    "工具调用",
+    "ツール呼び出し"
+  ],
+  "Tool operation": [
+    "工具操作",
+    "工具操作",
+    "ツール操作"
+  ],
+  "Tool type: {kind}": [
+    "工具類型：{kind}",
+    "工具类型：{kind}",
+    "ツールの種類：{kind}"
+  ],
+  "Turn interrupted; outcome unknown. Verify before retrying.": [
+    "本輪中斷，結果未知。請確認後再重試。",
+    "本轮中断，结果未知。请确认后再重试。",
+    "ターンが中断され、結果が不明です。確認してから再試行してください。"
+  ],
+  "Turn: {reason}": [
+    "輪次：{reason}",
+    "轮次：{reason}",
+    "ターン：{reason}"
+  ],
+  "Type text without Enter": [
+    "輸入文字（不送出）",
+    "输入文字（不提交）",
+    "Enter を押さずに入力"
+  ],
+  "Unknown": [
+    "未知",
+    "未知",
+    "不明"
+  ],
+  "Unpin": [
+    "取消釘選",
+    "取消置顶",
+    "ピン留め解除"
+  ],
+  "Unsaved": [
+    "未儲存",
+    "未保存",
+    "未保存"
+  ],
+  "Unsaved history - retry save": [
+    "未儲存歷史－重試儲存",
+    "未保存历史－重试保存",
+    "未保存の履歴－保存を再試行"
+  ],
+  "Unsupported action. Update the client before approving.": [
+    "不支援此操作。核准前請更新用戶端。",
+    "不支持此操作。批准前请更新客户端。",
+    "未対応の操作です。承認前にクライアントを更新してください。"
+  ],
+  "Update it with: {command}": [
+    "更新指令：{command}",
+    "更新命令：{command}",
+    "更新コマンド：{command}"
+  ],
+  "Use Alera MCP directly": [
+    "直接使用 Alera MCP",
+    "直接使用 Alera MCP",
+    "Alera MCP を直接使用"
+  ],
+  "Use Suggestion": [
+    "使用建議",
+    "使用建议",
+    "候補を使用"
+  ],
+  "Use installed PATH by default": [
+    "預設使用 PATH 已安裝程式",
+    "默认使用 PATH 已安装程序",
+    "既定で PATH 上のプログラムを使用"
+  ],
+  "Used {count} tool": [
+    "使用 {count} 個工具",
+    "使用 {count} 个工具",
+    "{count} 件のツールを使用"
+  ],
+  "Used {count} tools": [
+    "使用 {count} 個工具",
+    "使用 {count} 个工具",
+    "{count} 件のツールを使用"
+  ],
+  "Using {count} tool": [
+    "正在使用 {count} 個工具",
+    "正在使用 {count} 个工具",
+    "{count} 件のツールを使用中"
+  ],
+  "Using {count} tools": [
+    "正在使用 {count} 個工具",
+    "正在使用 {count} 个工具",
+    "{count} 件のツールを使用中"
+  ],
+  "Waiting for Your Answer": [
+    "等你回答",
+    "等你回答",
+    "回答待ち"
+  ],
+  "Waiting for the Current Request": [
+    "等待目前的要求",
+    "等待当前的请求",
+    "現在の依頼を待っています"
+  ],
+  "Waiting for your approval": [
+    "等待你的核准",
+    "等待你的批准",
+    "承認を待っています"
+  ],
+  "When enabled, matching historical user-message titles and session IDs may be sent to the management Agent.": [
+    "啟用後，符合的歷史訊息標題及對話 ID 可能傳給管理代理。",
+    "启用后，匹配的历史消息标题及会话 ID 可能发送给管理代理。",
+    "有効にすると、一致する履歴のタイトルとセッション ID が管理エージェントに送信される場合があります。"
+  ],
+  "Worked for {duration}": [
+    "工作了 {duration}",
+    "工作了 {duration}",
+    "{duration} 作業しました"
+  ],
+  "Working for {duration}": [
+    "已執行 {duration}",
+    "已执行 {duration}",
+    "{duration} 実行中"
+  ],
+  "Working…": [
+    "工作中…",
+    "工作中…",
+    "作業中…"
+  ],
+  "You": [
+    "你",
+    "你",
+    "あなた"
+  ],
+  "You chose this adapter. Clear its path to connect directly to the installed program.": [
+    "這是你指定的介接器。清空路徑就會直接連線到已安裝的程式。",
+    "这是你指定的适配器。清空路径就会直接连接到已安装的程序。",
+    "指定されたアダプターを使用しています。パスを消去すると、インストール済みのプログラムに直接接続します。"
+  ],
+  "adapter not found": [
+    "找不到介接器",
+    "找不到适配器",
+    "アダプターが見つかりません"
+  ],
+  "agentMessage": [
+    "代理指令",
+    "代理指令",
+    "エージェントへの指示"
+  ],
+  "allow_always": [
+    "永久允許",
+    "永久允许",
+    "常に許可"
+  ],
+  "allow_once": [
+    "允許一次",
+    "允许一次",
+    "一度だけ許可"
+  ],
+  "archived": [
+    "已封存",
+    "已归档",
+    "アーカイブ済み"
+  ],
+  "assistant": [
+    "代理",
+    "代理",
+    "エージェント"
+  ],
+  "cancelled": [
+    "已取消",
+    "已取消",
+    "キャンセル済み"
+  ],
+  "checking": [
+    "檢查中",
+    "检查中",
+    "確認中"
+  ],
+  "cleanup unconfirmed": [
+    "未確認清理完成",
+    "未确认清理完成",
+    "後処理未確認"
+  ],
+  "completed": [
+    "已完成",
+    "已完成",
+    "完了"
+  ],
+  "declined": [
+    "已拒絕",
+    "已拒绝",
+    "拒否済み"
+  ],
+  "edit": [
+    "編輯",
+    "编辑",
+    "編集"
+  ],
+  "end_turn": [
+    "輪次結束",
+    "轮次结束",
+    "ターン終了"
+  ],
+  "execute": [
+    "執行",
+    "执行",
+    "実行"
+  ],
+  "failed": [
+    "失敗",
+    "失败",
+    "失敗"
+  ],
+  "fetch": [
+    "擷取",
+    "获取",
+    "取得"
+  ],
+  "forced termination": [
+    "強制終止",
+    "强制终止",
+    "強制終了"
+  ],
+  "move": [
+    "移動",
+    "移动",
+    "移動"
+  ],
+  "nonzero exit": [
+    "非零結束碼",
+    "非零退出码",
+    "非ゼロ終了"
+  ],
+  "normal exit": [
+    "正常結束",
+    "正常退出",
+    "正常終了"
+  ],
+  "not advertised": [
+    "未宣告支援",
+    "未声明支持",
+    "未通知"
+  ],
+  "not ready": [
+    "尚未就緒",
+    "尚未就绪",
+    "準備ができていません"
+  ],
+  "notTested": [
+    "尚未測試",
+    "尚未测试",
+    "未テスト"
+  ],
+  "pending": [
+    "待處理",
+    "待处理",
+    "保留中"
+  ],
+  "pendingApproval": [
+    "待審核",
+    "待审核",
+    "承認待ち"
+  ],
+  "read": [
+    "讀取",
+    "读取",
+    "読み取り"
+  ],
+  "ready": [
+    "就緒",
+    "就绪",
+    "準備完了"
+  ],
+  "reject_always": [
+    "永久拒絕",
+    "永久拒绝",
+    "常に拒否"
+  ],
+  "reject_once": [
+    "拒絕一次",
+    "拒绝一次",
+    "一度だけ拒否"
+  ],
+  "running": [
+    "執行中",
+    "运行中",
+    "実行中"
+  ],
+  "saved for next start": [
+    "已存供下次啟動使用",
+    "已存供下次启动使用",
+    "次回起動用に保存済み"
+  ],
+  "sent, unconfirmed": [
+    "已送出，未確認",
+    "已发送，未确认",
+    "送信済み（未確認）"
+  ],
+  "startWorker": [
+    "開始 Agent 任務",
+    "启动 Agent 任务",
+    "エージェント作業を開始"
+  ],
+  "status": [
+    "狀態",
+    "状态",
+    "状態"
+  ],
+  "switch_mode": [
+    "切換模式",
+    "切换模式",
+    "モード切替"
+  ],
+  "think": [
+    "思考",
+    "思考",
+    "思考"
+  ],
+  "turnEnded": [
+    "輪次已結束",
+    "轮次已结束",
+    "ターン終了"
+  ],
+  "{agent} did not say its version in time. Alera asks it again by itself.": [
+    "{agent} 沒有及時回報版本，Alera 會自動再試。",
+    "{agent} 没有及时报告版本，Alera 会自动重试。",
+    "{agent} がバージョンを時間内に返しませんでした。Alera が自動で再試行します。"
+  ],
+  "{agent} is installed but does not start.": [
+    "{agent} 已安裝，但無法啟動。",
+    "{agent} 已安装，但无法启动。",
+    "{agent} はインストールされていますが、起動しません。"
+  ],
+  "{agent} was not found on this computer.": [
+    "這台電腦上找不到 {agent}。",
+    "这台电脑上找不到 {agent}。",
+    "このコンピューターに {agent} が見つかりません。"
+  ],
+  "{agent} {found} is too old. Version {needed} or newer is needed.": [
+    "{agent} {found} 版本太舊，需要 {needed} 以上。",
+    "{agent} {found} 版本太旧，需要 {needed} 或更高版本。",
+    "{agent} {found} は古すぎます。{needed} 以降が必要です。"
+  ],
+  "{count} failed": [
+    "{count} 個失敗",
+    "{count} 个失败",
+    "{count} 件失敗"
+  ],
+  "{count} min": [
+    "{count} 分鐘",
+    "{count} 分钟",
+    "{count} 分"
+  ],
+  "{count} new results": [
+    "{count} 個新結果",
+    "{count} 个新结果",
+    "新しい結果 {count} 件"
+  ],
+  "{count} of {total} sessions": [
+    "符合 {count}／{total} 個對話",
+    "匹配 {count}／{total} 个会话",
+    "{total} 件中 {count} 件"
+  ],
+  "{count} pending": [
+    "{count} 項待處理",
+    "{count} 项待处理",
+    "{count} 件保留"
+  ],
+  "{count} queued": [
+    "{count} 則排隊中",
+    "{count} 条排队中",
+    "{count} 件が待機中"
+  ],
+  "{count} sessions": [
+    "{count} 個對話",
+    "{count} 个会话",
+    "{count} 件のセッション"
+  ],
+  "{count} waiting": [
+    "{count} 項等你處理",
+    "{count} 项等你处理",
+    "{count} 件が対応待ち"
+  ],
+  "{count} waiting in conversations": [
+    "對話中有 {count} 項等你處理或查看",
+    "对话中有 {count} 项等你处理或查看",
+    "会話に対応待ちまたは新しい結果が {count} 件あります"
+  ],
+  "{name} in Group Chat": [
+    "{name}（群組聊天室）",
+    "{name}（群聊）",
+    "{name}（グループチャット）"
+  ],
+  "{name}, line {start}": [
+    "{name} 第 {start} 行",
+    "{name} 第 {start} 行",
+    "{name} の {start} 行目"
+  ],
+  "{name}, lines {start}-{end}": [
+    "{name} 第 {start}–{end} 行",
+    "{name} 第 {start}–{end} 行",
+    "{name} の {start}～{end} 行目"
+  ],
+  "{name}: this Agent cannot see pictures, so it gets a link to the file.": [
+    "{name}：這個 Agent 看不到圖片，因此只會收到檔案連結。",
+    "{name}：这个 Agent 看不到图片，因此只会收到文件链接。",
+    "{name}: この Agent は画像を見られないため、ファイルへのリンクを渡します。"
+  ],
+  "{percent}% of the context left, {used} of {size} tokens used": [
+    "上下文剩餘 {percent}%，已使用 {used}／{size} tokens",
+    "上下文剩余 {percent}%，已使用 {used}／{size} tokens",
+    "コンテキスト残り {percent}%、{used}／{size} トークン使用済み"
+  ],
+  "{status} · {count} event": [
+    "{status} · {count} 個事件",
+    "{status} · {count} 个事件",
+    "{status} · {count} 件のイベント"
+  ],
+  "{status} · {count} events": [
+    "{status} · {count} 個事件",
+    "{status} · {count} 个事件",
+    "{status} · {count} 件のイベント"
+  ],
+  "{title} (Fork)": [
+    "{title}（分支）",
+    "{title}（分支）",
+    "{title}（分岐）"
+  ]
+}

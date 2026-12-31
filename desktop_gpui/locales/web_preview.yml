@@ -150,3 +150,18 @@ _version: 2
   zh-TW: "按一下以用預設瀏覽器開啟；按住 Ctrl 或 Command 再按一下可在 Alera 預覽中開啟"
   zh-CN: "单击以用默认浏览器打开；按住 Ctrl 或 Command 再单击可在 Alera 预览中打开"
   ja: "クリックすると既定のブラウザーで開きます。Ctrl または Command を押しながらクリックすると Alera のプレビューで開きます"
+"Web Preview":
+  en: "Web Preview"
+  zh-TW: "網頁預覽"
+  zh-CN: "网页预览"
+  ja: "ウェブプレビュー"
+"HTTP or HTTPS address":
+  en: "HTTP or HTTPS address"
+  zh-TW: "HTTP 或 HTTPS 網址"
+  zh-CN: "HTTP 或 HTTPS 网址"
+  ja: "HTTP または HTTPS アドレス"
+"Web preview could not be placed: {error}":
+  en: "Web preview could not be placed: {error}"
+  zh-TW: "無法擺放網頁預覽：{error}"
+  zh-CN: "无法放置网页预览：{error}"
+  ja: "ウェブプレビューを配置できませんでした：{error}"

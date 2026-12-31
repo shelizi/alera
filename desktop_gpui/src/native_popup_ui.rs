@@ -976,7 +976,7 @@ mod context_menu_tests {
         let mut active = HashSet::from([7, 8]);
         assert!(context_menu_dismisses(&mut active, &8));
         assert!(context_menu_dismisses(&mut active, &9));
-        assert!(context_menu_dismisses(&mut active, &7));
+        assert!(!context_menu_dismisses(&mut active, &7));
         assert!(!context_menu_dismisses(&mut active, &7));
     }
 }

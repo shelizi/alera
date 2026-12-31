@@ -62,7 +62,7 @@ impl NativeManagementPanel {
         for (words, _) in &mut found {
             *words = words.start + start..words.end + start;
         }
-        let web_links = crate::management_markdown::web_links_in_text(&text)
+        let web_links = alera_gpui_desktop::management_markdown::web_links_in_text(&text)
             .into_iter()
             .filter(|(words, _)| words.start >= start)
             .collect::<Vec<_>>();
@@ -104,7 +104,7 @@ impl NativeManagementPanel {
         let shown = targets
             .iter()
             .map(|(words, target)| match target {
-                PlainTextLink::File(link) => file_link(self.locale, words.clone(), link),
+                PlainTextLink::File(link) => file_link(self.locale, words.clone(), &link),
                 PlainTextLink::Web(_) => TextLink {
                     words: words.clone(),
                     tooltip: Some(
@@ -124,12 +124,12 @@ impl NativeManagementPanel {
                     return;
                 };
                 match target {
-                    PlainTextLink::File(link) => panel.follow_file_link(link, position, window, cx),
+                    PlainTextLink::File(link) => panel.follow_file_link(&link, position, window, cx),
                     PlainTextLink::Web(url) => {
                         if modifiers.control || modifiers.platform {
-                            panel.emit(BotChatEvent::OpenWebPreview(url.clone()));
+                            cx.emit(BotChatEvent::OpenWebPreview(url.clone()));
                         } else {
-                            cx.open_url(url);
+                            cx.open_url(&url);
                         }
                     }
                 }

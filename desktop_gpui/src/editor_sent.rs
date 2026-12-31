@@ -89,7 +89,11 @@ mod tests {
         let record = SentText::default();
         assert_eq!(state(&record, "from the box", "chat:1"), "full");
         assert_eq!(state(&record, "from the chat", "chat:1"), "unchanged");
-        assert_eq!(state(&record, "/compact", "chat:1"), "full");
+        assert_eq!(
+            record.message("/compact", Some("chat:1"), context(), 65536),
+            "/compact"
+        );
+        assert_eq!(state(&record, "after compact", "chat:1"), "full");
         record.forget("chat");
         assert_eq!(state(&record, "again", "chat:1"), "full");
     }

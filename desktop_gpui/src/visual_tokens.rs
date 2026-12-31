@@ -916,7 +916,9 @@ mod tests {
             "projects-sidebar-resize-handle",
         ] {
             let needle = format!(r#".id("{id}")"#);
-            let source = if id == "projects-sidebar-expanded" {
+            let source = if matches!(id, "native-right-sidebar-scroll" | "right-sidebar-rail") {
+                include_str!("native_right_sidebar.rs")
+            } else if id == "projects-sidebar-expanded" {
                 include_str!("native_projects_sidebar_render.rs")
             } else if matches!(id, "projects-sidebar-rail" | "projects-sidebar-resize-handle") {
                 include_str!("native_projects_sidebar_chrome.rs")

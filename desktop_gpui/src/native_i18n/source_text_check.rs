@@ -194,11 +194,13 @@ struct Catalogs {
 impl Catalogs {
     fn read(root: &Path) -> Self {
         let own = Catalog::read(&root.join("locales"));
-        let words = std::fs::read_to_string(
-            root.join("../packages/alera_management_ui/l10n/management_strings.json"),
-        )
-        .unwrap();
-        let words: HashMap<String, [String; 3]> = serde_json::from_str(&words).unwrap();
+        let folder = root.join("../packages/alera_management_ui/l10n/management_strings");
+        let mut words = HashMap::<String, [String; 3]>::new();
+        for file in std::fs::read_dir(folder).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            let entries: HashMap<String, [String; 3]> = serde_json::from_str(&text).unwrap();
+            words.extend(entries);
+        }
         let shared = Catalog::default().with(words.into_keys());
         // The patterns of their `match`; the compiler checks the languages.
         let table = |file: &str| {

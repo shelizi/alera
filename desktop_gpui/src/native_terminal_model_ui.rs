@@ -1,6 +1,6 @@
 //! Compact Agent Terminal model and thinking-level quick menu for GPUI.
 //! Shares the Host RPC contract (`terminalModel.{get,switch,cancel}`) and the
-//! `management_strings.json` catalog with Mobile, Classic, and Web.
+//! `management_strings/` catalogs with Mobile, Classic, and Web.
 use super::native_terminal_toolbar_ui::TOOLBAR_INSET;
 use super::*;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr};

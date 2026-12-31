@@ -113,6 +113,27 @@ pub fn tr(locale: UiLocale, source: &str) -> String {
     rust_i18n::t!(source, locale = locale.tag()).into_owned()
 }
 
+/// One file for each topic. A test fails when the folder has another one.
+const MANAGEMENT_CATALOGS: &[&str] = &[
+    include_str!("../../packages/alera_management_ui/l10n/management_strings/bots.json"),
+    include_str!("../../packages/alera_management_ui/l10n/management_strings/chat.json"),
+    include_str!("../../packages/alera_management_ui/l10n/management_strings/computers.json"),
+    include_str!("../../packages/alera_management_ui/l10n/management_strings/general.json"),
+    include_str!("../../packages/alera_management_ui/l10n/management_strings/rooms.json"),
+    include_str!("../../packages/alera_management_ui/l10n/management_strings/terminals.json"),
+    include_str!("../../packages/alera_management_ui/l10n/management_strings/work.json"),
+];
+
+fn management_catalog() -> std::collections::HashMap<String, [String; 3]> {
+    let mut all = std::collections::HashMap::new();
+    for file in MANAGEMENT_CATALOGS {
+        let entries: std::collections::HashMap<String, [String; 3]> =
+            serde_json::from_str(file).expect("valid shared management translations");
+        all.extend(entries);
+    }
+    all
+}
+
 /// Management Agent has a shared catalog with the Classic/mobile package.
 /// Keep the established window locale as the source of truth.
 pub fn management_tr(locale: UiLocale, source: &str) -> String {
@@ -125,12 +146,7 @@ pub fn management_tr(locale: UiLocale, source: &str) -> String {
         UiLocale::Japanese => 2,
     };
     CATALOG
-        .get_or_init(|| {
-            serde_json::from_str(include_str!(
-                "../../packages/alera_management_ui/l10n/management_strings.json"
-            ))
-            .expect("valid shared management translations")
-        })
+        .get_or_init(management_catalog)
         .get(source)
         .map(|row| row[index].clone())
         .unwrap_or_else(|| source.to_owned())
@@ -165,10 +181,22 @@ mod tests {
 
     #[test]
     fn management_catalog_all_locales_and_exact_templates() {
-        let catalog: std::collections::HashMap<String, [String; 3]> = serde_json::from_str(
-            include_str!("../../packages/alera_management_ui/l10n/management_strings.json"),
-        )
-        .unwrap();
+        let folder = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../packages/alera_management_ui/l10n/management_strings"
+        );
+        let files = std::fs::read_dir(folder).unwrap().count();
+        assert_eq!(files, MANAGEMENT_CATALOGS.len());
+        let catalog = management_catalog();
+        let rows: usize = MANAGEMENT_CATALOGS
+            .iter()
+            .map(|file| {
+                serde_json::from_str::<std::collections::HashMap<String, [String; 3]>>(file)
+                    .unwrap()
+                    .len()
+            })
+            .sum();
+        assert_eq!(rows, catalog.len(), "a sentence is in two files");
         for (key, row) in catalog {
             assert_eq!(management_tr(UiLocale::English, &key), key);
             for (index, locale) in UiLocale::ALL[1..].iter().enumerate() {
@@ -1160,6 +1188,11 @@ mod tests {
                 UiLocale::Japanese,
             ] {
                 let label = tr(locale, source);
+                // Product terms that Traditional Chinese keeps in English.
+                if locale == UiLocale::TraditionalChinese && source == "Agents" {
+                    assert_eq!(label, source);
+                    continue;
+                }
                 assert_ne!(label, source, "{source} missing in {}", locale.tag());
                 assert!(!label.trim().is_empty());
             }
@@ -1262,6 +1295,10 @@ mod tests {
                 UiLocale::Japanese,
             ] {
                 let localized = tr(locale, source);
+                if locale == UiLocale::TraditionalChinese && matches!(source, "Commit" | "Push") {
+                    assert_eq!(localized, source);
+                    continue;
+                }
                 assert_ne!(localized, source, "Missing {source} in {}", locale.tag());
                 assert!(!localized.trim().is_empty());
             }

@@ -13,7 +13,7 @@ MOBILE_STRINGS = ROOT / "mobile" / "lib" / "src" / "app" / "localization" / "mob
 WEB_LOCALIZATION_ROOT = ROOT / "web_app" / "lib" / "src" / "app" / "localization"
 GPUI_LOCALE_ROOT = ROOT / "desktop_gpui" / "locales"
 GPUI_SETTINGS_OVERRIDES = GPUI_LOCALE_ROOT / "settings_overrides.json"
-MANAGEMENT_STRINGS = ROOT / "packages" / "alera_management_ui" / "l10n" / "management_strings.json"
+MANAGEMENT_STRINGS = ROOT / "packages" / "alera_management_ui" / "l10n" / "management_strings"
 
 SURFACES = ("classic", "mobile", "web", "gpui")
 SURFACE_LABELS = {
@@ -184,7 +184,16 @@ def _surface_from_dart_arrays(path: Path) -> dict[str, str]:
 
 
 def _management_translations() -> dict[str, str]:
-    catalog = json.loads(MANAGEMENT_STRINGS.read_text(encoding="utf-8"))
+    catalog: dict[str, list[str]] = {}
+
+    def add(pairs: list[tuple[str, list[str]]]) -> None:
+        for source, values in pairs:
+            if source in catalog:
+                raise CatalogError(f"Management string {source!r} appears twice")
+            catalog[source] = values
+
+    for path in sorted(MANAGEMENT_STRINGS.glob("*.json")):
+        json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=add)
     return {source: values[0] for source, values in catalog.items() if values}
 
 

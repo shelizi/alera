@@ -334,14 +334,21 @@ fn inline(node: &Node, source: &str, out: &mut Inline, mut style: InlineStyle, d
                             .get(..8)
                             .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
                     {
-                        if let Some((range, url)) = find_web_links(raw, &[]).into_iter().next() {
+                        // A bare address that runs on into CJK text can
+                        // hold more than one address.
+                        let found = find_web_links(raw, &[]);
+                        if !found.is_empty() {
                             let mut link_style = style;
                             link_style.link = true;
-                            push(out, &raw[..range.start], style);
-                            let linked_start = out.text.len();
-                            push(out, &url, link_style);
-                            out.web_links.push((linked_start..out.text.len(), url));
-                            push(out, &raw[range.end..], style);
+                            let mut shown = 0;
+                            for (range, url) in found {
+                                push(out, &raw[shown..range.start], style);
+                                let linked_start = out.text.len();
+                                push(out, &url, link_style);
+                                out.web_links.push((linked_start..out.text.len(), url));
+                                shown = range.end;
+                            }
+                            push(out, &raw[shown..], style);
                             return;
                         }
                     }

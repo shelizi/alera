@@ -1253,6 +1253,9 @@ impl Workbench {
             ) => {
                 return Some(self.render_account_mobile_row(row.title, cx));
             }
+            Some(SettingsOperationalAction::ManageAccountDevices) => {
+                return Some(self.render_account_devices(cx));
+            }
             Some(SettingsOperationalAction::ManagePeerAccess) => {
                 return Some(self.render_peer_access_row(row.title, cx));
             }

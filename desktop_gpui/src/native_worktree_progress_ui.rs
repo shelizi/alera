@@ -359,7 +359,7 @@ mod tests {
         let target = root.join(".worktrees").join("feature");
         assert_eq!(
             active_worktree_removal_fallback(&target, &target, &root),
-            Some(root),
+            Some(root.clone()),
         );
         assert_eq!(
             active_worktree_removal_fallback(Path::new("other"), &target, &root),
