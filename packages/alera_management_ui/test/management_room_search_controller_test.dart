@@ -71,4 +71,39 @@ void main() {
     state.dispose();
     rooms.dispose();
   });
+
+  test('a page that arrived meanwhile is not read again', () async {
+    final page = Completer<ManagementJson>();
+    final choice = Completer<ManagementJson>();
+    final rooms = ManagementRoomsController(
+      ManagementAgentClient((method, payload, _) {
+        if (method.endsWith('searchRoomMessages')) return page.future;
+        if (method.endsWith('setRoomSearchFuzzy')) return choice.future;
+        return Future.value(<String, Object?>{});
+      }),
+      const Stream.empty(),
+    );
+    final state = ManagementRoomSearchState()
+      ..fuzzy = true
+      ..found = []
+      ..searchSnapshot = 7
+      ..nextSearchOffset = 2;
+    state.text.text = 'plan';
+    final search = ManagementRoomSearchController(rooms, state);
+    final more = search.search(more: true);
+    final toggled = search.setFuzzy(false);
+    page.complete({
+      'messages': <Object?>[],
+      'hasMore': true,
+      'searchSnapshot': 7,
+      'nextSearchOffset': 4,
+    });
+    await more;
+    choice.completeError(StateError('gone'));
+    await toggled;
+    expect((state.searchSnapshot, state.nextSearchOffset), (7, 4));
+    search.dispose();
+    state.dispose();
+    rooms.dispose();
+  });
 }
