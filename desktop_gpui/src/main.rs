@@ -8408,6 +8408,10 @@ fn main() {
     if let Some(code) = alera_native_preview::dispatch_worker(std::env::args_os().skip(1)) {
         std::process::exit(code);
     }
+    // Before GPUI creates its platform, and while there is only this thread.
+    // Without it a preview or web view is hidden behind what GPUI draws.
+    #[cfg(windows)]
+    alera_native_preview::request_windowed_composition();
     let startup_started = Instant::now();
     let native_preview_smoke = cfg!(all(
         windows,

@@ -93,7 +93,10 @@ mod worker_main;
 #[cfg(windows)]
 pub use anchor::PreviewAnchor;
 #[cfg(windows)]
-pub use host_window::{clip_native_children, release_composition_request, DISABLE_DIRECT_COMPOSITION};
+pub use host_window::{
+    clip_native_children, release_composition_request, request_windowed_composition,
+    DISABLE_DIRECT_COMPOSITION,
+};
 #[cfg(windows)]
 pub use worker::{document_open_timeout, PreviewRequest, PreviewSize, PreviewWorker, WorkerStatus, DEFAULT_OPEN_TIMEOUT, WORKER_FLAG};
 #[cfg(windows)]

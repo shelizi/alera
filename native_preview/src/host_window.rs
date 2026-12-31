@@ -22,7 +22,7 @@ static REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Ask GPUI to draw into its window instead of above it. A value the user set
 /// themselves is kept. Call before the UI starts, while there is one thread.
-pub(crate) fn request_windowed_composition() {
+pub fn request_windowed_composition() {
     if should_request(std::env::var_os(DISABLE_DIRECT_COMPOSITION).as_deref()) {
         std::env::set_var(DISABLE_DIRECT_COMPOSITION, "1");
         REQUESTED.store(true, Ordering::SeqCst);
@@ -76,9 +76,9 @@ mod tests {
     }
 
     #[test]
-    fn the_app_start_requests_it_and_hands_it_back() {
+    fn the_request_is_handed_back() {
         std::env::remove_var(DISABLE_DIRECT_COMPOSITION);
-        assert_eq!(crate::dispatch_worker(Vec::new()), None);
+        request_windowed_composition();
         assert_eq!(
             std::env::var(DISABLE_DIRECT_COMPOSITION).as_deref(),
             Ok("1")
