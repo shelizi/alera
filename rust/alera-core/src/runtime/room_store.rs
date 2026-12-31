@@ -15,6 +15,7 @@ use super::{
         attach, RoomAttachment, ROOM_ATTACHMENT_TABLE, ROOM_REPORT_PICTURE_TABLE,
     },
     room_copy_store::{copy_for, keep_also_answered, ROOM_COPY_TABLES},
+    room_handoff_store::ROOM_HANDOFF_TABLE,
     room_notice_store::{note, RoomNoticeKind, ROOM_NOTICE_TABLE},
     room_outline_store::ROOM_OUTLINE_TABLE,
     room_question_store::{close, ROOM_QUESTION_COLUMNS, ROOM_QUESTION_TABLE},
@@ -159,6 +160,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     sqlx::query(ROOM_OUTLINE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_TERMINAL_TABLE).execute(pool).await?;
     sqlx::query(SHOWN_WORKTREE_TABLE).execute(pool).await?;
+    sqlx::query(ROOM_HANDOFF_TABLE).execute(pool).await?;
     sqlx::query(WORK_PLACE_TABLE).execute(pool).await?;
     sqlx::query(KEEP_WARM_TABLE).execute(pool).await?;
     sqlx::query(SYNCED_BOTS_TABLE).execute(pool).await?;

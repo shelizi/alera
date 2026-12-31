@@ -689,7 +689,9 @@ impl ServerActor {
             message.text.clone()
         } else {
             let others = self.others_asked(&message.id).await?;
+            let handoffs = store.room_handoffs(&[&message.id]).await?;
             let place = Place {
+                handoff: handoffs.get(&message.id),
                 others: &others,
                 project: project.as_deref(),
                 worktree: worktree.as_deref(),

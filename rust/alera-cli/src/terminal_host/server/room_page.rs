@@ -113,6 +113,7 @@ impl ServerActor {
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
         let terminals = store.room_terminals(&ids).await.map_err(stored)?;
         let worktrees = store.shown_worktrees(&ids).await.map_err(stored)?;
+        let handoffs = store.room_handoffs(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
         let report_sources = match files.is_empty() {
             true => HashMap::new(),
@@ -301,6 +302,9 @@ impl ServerActor {
             }
             if let Some(worktree) = worktrees.get(&message.id) {
                 value["showsWorktree"] = json!(worktree);
+            }
+            if let Some(handoff) = handoffs.get(&message.id) {
+                value["handoff"] = json!(handoff);
             }
             value
         };

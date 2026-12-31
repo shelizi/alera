@@ -220,6 +220,7 @@ mod dispatch_profiles;
 mod external_attach_requests;
 mod first_agent_message;
 mod folder_trust_prompt;
+mod handed_over_chat;
 mod host_problems;
 mod host_service_agent_integrations;
 mod host_service_agent_quota;
@@ -384,6 +385,7 @@ mod room_citations;
 #[cfg(test)]
 mod room_citations_tests;
 mod room_closing;
+mod room_handoff;
 #[cfg(test)]
 mod room_closing_tests;
 mod room_commands;

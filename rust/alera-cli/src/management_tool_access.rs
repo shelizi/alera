@@ -57,6 +57,8 @@ enum Need {
     /// It shows or asks something in the group chat.
     RoomChat,
     Lead,
+    /// Whoever has a lead other than itself.
+    NotLead,
     /// The lead, and what it asks appears in the group chat.
     RoomLead,
 }
@@ -141,7 +143,9 @@ fn need(tool: &str) -> Option<Need> {
         | "alera.get_merge_batch"
         | "alera.merge_batch_branch"
         | "alera.read_terminal_screen"
-        | "alera.send_agent_keys" => Need::Lead,
+        | "alera.send_agent_keys"
+        | "alera.read_handed_over_chat" => Need::Lead,
+        "alera.hand_to_lead" => Need::NotLead,
         "alera.propose_bot_creation" => Need::RoomLead,
         _ => return None,
     })
@@ -162,6 +166,10 @@ pub(crate) fn check(caller: Caller, tool: &str) -> Result<(), &'static str> {
         Need::Lead => (
             caller.leads(),
             "Only the lead of the group chat can use this tool.",
+        ),
+        Need::NotLead => (
+            !caller.leads(),
+            "You are the lead of the group chat, so there is nobody to hand this over to.",
         ),
         Need::RoomLead => (
             caller == Caller::RoomLead,
@@ -242,6 +250,8 @@ mod tests {
             let leads = caller.leads();
             assert_eq!(has(caller, "alera.assign_bot"), leads);
             assert_eq!(has(caller, "alera.merge_batch_branch"), leads);
+            assert_eq!(has(caller, "alera.read_handed_over_chat"), leads);
+            assert_eq!(has(caller, "alera.hand_to_lead"), !leads);
             assert_eq!(has(caller, "alera.list_todos"), caller != Caller::Plain);
             assert_eq!(has(caller, "alera.ask_user"), caller.in_room());
             let proposes = caller == Caller::RoomLead;

@@ -333,6 +333,16 @@ impl ManagementAgent {
         reads.filter(|_| run.turn.is_some())
     }
 
+    /// What it was told since its program started, as far as that is still in
+    /// memory, oldest first, with the generation the cursors belong to.
+    pub(crate) fn recent_prompts(&self, id: &str) -> Option<(String, Vec<(u64, Value)>)> {
+        let run = state(&self.named.get(id)?.shared);
+        let prompts = run.events.iter();
+        let prompts = prompts.filter(|event| event.value["kind"] == "userPrompt");
+        let prompts = prompts.map(|event| (event.cursor, event.value.clone()));
+        Some((run.generation.clone(), prompts.collect()))
+    }
+
     /// The message that began the turn it works on.
     pub(crate) fn began(&self, id: &str) -> Option<Value> {
         let run = state(&self.named.get(id)?.shared);
