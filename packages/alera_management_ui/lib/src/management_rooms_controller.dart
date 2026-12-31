@@ -10,10 +10,11 @@ import 'management_host_reason.dart';
 import 'management_remote_hosts.dart';
 import 'management_room_agents_controller.dart';
 import 'management_room_answers.dart';
+import 'management_room_approvals.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_history.dart';
 import 'management_room_pinning.dart';
-import 'management_room_approvals.dart';
+import 'management_room_read_marks.dart';
 import 'management_room_todos.dart';
 import 'management_suggestions.dart';
 
@@ -161,8 +162,6 @@ class ManagementRoomsController extends ChangeNotifier {
   bool _disposed = false;
   bool _knowsRead = false;
 
-  /// What was shown up to here, by project, until the Host confirms it.
-  final _seen = <String, int>{};
   bool _readingRooms = false;
   bool _roomsAgain = false;
   Future<void>? _roomsReading;
@@ -1101,35 +1100,18 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Whether that is still missing.
   bool get missesRead => _state == null && _rooms.isEmpty;
 
-  int get _unreadShown => showsAll ? unread : ofProject(_project)?.unread ?? 0;
-
-  /// What was read in one project alone is not new in the whole either.
-  int _readOf(String project) => [
-    _state?.readSequence ?? 0,
-    ofProject(project)?.readSequence ?? 0,
-    _seen[''] ?? 0,
-    _seen[project] ?? 0,
-  ].reduce(math.max);
-
-  bool _isUnread(ManagementRoomMessage message) =>
-      message.author != ManagementRoomAuthor.user &&
-      message.sequence > _readOf(message.projectId);
+  late final _marks = ManagementRoomReadMarks(
+    client: () => client,
+    readInAll: () => _state?.readSequence ?? 0,
+    readIn: (project) => ofProject(project)?.readSequence ?? 0,
+    unreadShown: () => showsAll ? unread : ofProject(_project)?.unread ?? 0,
+  );
 
   /// The oldest loaded message that nobody has seen.
-  String? get firstUnread =>
-      _unreadShown == 0 ? null : _messages.where(_isUnread).firstOrNull?.id;
+  String? get firstUnread => _marks.firstUnread(_messages);
 
   /// Reads back until a message is there that was seen before.
-  Future<void> reachRead() async {
-    if (_unreadShown == 0) return;
-    for (var page = 0; page < _maxPages; page++) {
-      final first = _messages.firstOrNull;
-      if (!hasMore || _disposed || first == null) return;
-      if (first.sequence <= _readOf(first.projectId)) return;
-      await loadOlder();
-      if (_messages.firstOrNull?.sequence == first.sequence) return;
-    }
-  }
+  Future<void> reachRead() => _marks.reachRead(_history);
 
   /// Remembers that everything up to the message [id] was seen, or up to the
   /// newest one.
@@ -1137,25 +1119,7 @@ class ManagementRoomsController extends ChangeNotifier {
     final project = _project;
     final last = _byId[id] ?? _messages.lastOrNull;
     if (last == null || project == null || _worktree != null) return;
-    final read = showsAll
-        ? _state?.readSequence ?? 0
-        : ofProject(project)?.readSequence ?? 0;
-    final seen = last.sequence;
-    if (_unreadShown == 0 || seen <= math.max(read, _seen[project] ?? 0)) {
-      return;
-    }
-    _seen[project] = seen;
-    unawaited(
-      client
-          .markRoomRead(project, seen)
-          .then<void>(
-            (_) {},
-            // Asked again with the next look.
-            onError: (Object _) {
-              if (_seen[project] == seen) _seen.remove(project);
-            },
-          ),
-    );
+    _marks.markRead(project, last);
   }
 
   /// What a message is about. A new Agent and a worker bring their project

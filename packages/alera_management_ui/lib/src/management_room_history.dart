@@ -33,6 +33,7 @@ class ManagementRoomHistory {
   /// Counts the views. Whatever was read for an earlier one is dropped.
   int get view => _view;
   int _view = 0;
+  bool get closed => _closed;
   bool _closed = false;
 
   /// Goes to another view, with what was kept of it.
