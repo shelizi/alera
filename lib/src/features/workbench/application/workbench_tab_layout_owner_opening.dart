@@ -40,6 +40,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
     bool autoCloseOnSuccess = false,
     String? agentType,
     String? agyAccountId,
+    bool revealWorkbench = true,
   }) async {
     try {
       final previousTabs = _host.readState().tabsFor(workspace.id);
@@ -69,7 +70,8 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
           DateTime.now().toUtc(),
         ),
       ).run();
-      _host.emitState(_host.readState().copyWith(error: null).shown());
+      final state = _host.readState().copyWith(error: null);
+      _host.emitState(revealWorkbench ? state.shown() : state);
       return tab;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
@@ -149,6 +151,8 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
         spawnOnCreate: true,
         initialCommandOnce: true,
         autoCloseOnSuccess: true,
+        // Setup can run while the user is in a different workspace or view.
+        revealWorkbench: false,
       );
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));

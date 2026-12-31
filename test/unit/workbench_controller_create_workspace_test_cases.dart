@@ -285,6 +285,39 @@ void _registerWorkbenchControllerCreateWorkspaceTests() {
     },
   );
 
+  test('background creation starts Setup without revealing it', () async {
+    await _harness.dispose();
+    _harness = _WorkbenchHarness(
+      const _ManagedWorkspaceRuntimeWithDeferredSetup(_setupCommand),
+    );
+    _controller = _harness._controller;
+    await _controller.bootstrap();
+    final main = await _selectMainWorkspace(_controller, _harness);
+    final before = _controller.state;
+
+    final result = await _controller.createWorkspace(
+      project: _harness.project,
+      sourceBranch: 'main',
+      newBranchName: 'feature/background-setup',
+      shouldSelect: () => false,
+    );
+
+    final after = _controller.state;
+    final savedTabs = await _harness.workbenchRepository.listWorkspaceTabs(
+      result.workspace.id,
+    );
+    final setup = savedTabs.single;
+    expect(setup.title, 'Setup');
+    expect(setup.initialCommand, _setupCommand);
+    expect(setup.initialCommandOnce, isTrue);
+    expect(setup.spawnOnCreate, isTrue);
+    expect(setup.autoCloseOnSuccess, isTrue);
+    expect(after.layoutFor(result.workspace.id)?.activeTabId, setup.id);
+    expect(after.activeWorkspaceId, main.id);
+    expect(after.activeWorkspaceTab?.id, before.activeWorkspaceTab?.id);
+    expect(after.showRequests, before.showRequests);
+  });
+
   test('prompt creation opens the agent first and Setup second without a blank terminal', () async {
     await _harness.dispose();
     _harness = _WorkbenchHarness(

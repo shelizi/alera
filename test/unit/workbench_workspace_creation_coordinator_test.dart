@@ -99,7 +99,7 @@ void main() {
     expect(events, <String>['create']);
   });
 
-  test('creation still reconciles when the window declines selection', () async {
+  test('creation still opens Setup when the window declines selection', () async {
     final events = <String>[];
     final result = _result();
     final coordinator = WorkbenchWorkspaceCreationCoordinator(
@@ -120,7 +120,7 @@ void main() {
     );
 
     expect(created, same(result));
-    expect(events, <String>['reconcile', 'parent']);
+    expect(events, <String>['reconcile', 'setup', 'parent']);
   });
 
   test(

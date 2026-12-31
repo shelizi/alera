@@ -48,8 +48,10 @@ final class WorkbenchWorkspaceCreationCoordinator {
   }) async {
     final result = await _createWorkspace();
     _reconcileWorkspace(project, result.workspace);
-    if (initializeTabs && (shouldSelect?.call() ?? true)) {
-      await _selectWorkspace(project, result.workspace);
+    if (initializeTabs) {
+      if (shouldSelect?.call() ?? true) {
+        await _selectWorkspace(project, result.workspace);
+      }
       await _openDeferredSetupTab(result);
     }
     return _attachParent(result: result, parentWorkspaceId: parentWorkspaceId);
