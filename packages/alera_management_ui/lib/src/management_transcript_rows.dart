@@ -1,6 +1,17 @@
 import 'package:alera_management/alera_management.dart';
 
-enum ManagementRowKind { message, tools, turn, changes, workers }
+/// `routine` is a whole turn that Alera began and that had nothing to tell,
+/// `routines` several of them in a row, and `reminder` the words Alera sent.
+enum ManagementRowKind {
+  message,
+  tools,
+  turn,
+  changes,
+  workers,
+  routine,
+  routines,
+  reminder,
+}
 
 /// How a turn is going, or how it ended.
 enum ManagementTurnState { running, done, interrupted, failed }
@@ -19,6 +30,7 @@ class ManagementTranscriptRow {
     this.live = false,
     this.endsAnswer = false,
     this.gap = blockGap,
+    this.members = const [],
   });
 
   /// Between messages, and around the bar and the changes of a turn.
@@ -51,8 +63,13 @@ class ManagementTranscriptRow {
   /// Space below this row.
   final double gap;
 
+  /// The keys of the turns a [ManagementRowKind.routines] row stands for.
+  final List<String> members;
+
   bool covers(int index) =>
-      (kind == ManagementRowKind.message || kind == ManagementRowKind.tools) &&
+      kind != ManagementRowKind.turn &&
+      kind != ManagementRowKind.changes &&
+      kind != ManagementRowKind.workers &&
       start <= index &&
       index < end;
 
@@ -68,8 +85,13 @@ class ManagementTranscriptRow {
     live: live,
     endsAnswer: endsAnswer,
     gap: gap,
+    members: members,
   );
 }
+
+/// A turn of Alera that had nothing to tell, from its message at [start] to
+/// the line that ends it at [finish].
+typedef _Quiet = ({int start, int finish});
 
 // Bound each run so a long history never builds every call in one widget.
 const _maxToolRun = 24;
@@ -113,6 +135,39 @@ List<ManagementTranscriptRow> managementTranscriptRows(
 
   bool isWorker(int index) => workers.contains(messages[index].actionId);
 
+  // Answers that only say that there is nothing to tell are not shown, but
+  // only below a message of Alera. A message of the user ends that.
+  final silent = <int>{};
+  final quiet = <int, _Quiet>{};
+  var notice = -1;
+  var plain = true;
+  var said = false;
+  for (var i = 0; i < messages.length; i++) {
+    final message = messages[i];
+    if (message.startsTurn) {
+      notice = message.kind == 'notice' ? i : -1;
+      (plain, said) = (true, false);
+    } else if (notice < 0) {
+      continue;
+    } else if (message.turnEnd != null) {
+      if (plain && said && message.turnEnd == 'end_turn') {
+        quiet[notice] = (start: notice, finish: i);
+      }
+      notice = -1;
+    } else if (message.kind == 'assistant' &&
+        (managementIsAllWell(message.text) ||
+            live &&
+                i == messages.length - 1 &&
+                managementBeginsAllWell(message.text))) {
+      silent.add(i);
+      said = true;
+    } else if (message.kind != 'thought' &&
+        (message.tool == null || message.tool!.files.isNotEmpty) ||
+        isWorker(i)) {
+      plain = false;
+    }
+  }
+
   void addWorkers(int start, int end) {
     for (var i = start; i < end; i++) {
       if (!isWorker(i)) continue;
@@ -128,19 +183,22 @@ List<ManagementTranscriptRow> managementTranscriptRows(
     }
   }
 
-  void addMessage(int index, {bool endsAnswer = false}) => rows.add(
-    ManagementTranscriptRow(
-      ManagementRowKind.message,
-      index,
-      index + 1,
-      key: _messageKey(messages[index], index),
-      endsAnswer: endsAnswer,
-    ),
-  );
+  void addMessage(int index, {bool endsAnswer = false}) {
+    if (silent.contains(index)) return;
+    rows.add(
+      ManagementTranscriptRow(
+        ManagementRowKind.message,
+        index,
+        index + 1,
+        key: _messageKey(messages[index], index),
+        endsAnswer: endsAnswer,
+      ),
+    );
+  }
 
   void addWork(int start, int end, {int last = -1, bool growing = false}) {
     while (start < end) {
-      if (isWorker(start)) {
+      if (isWorker(start) || silent.contains(start)) {
         start++;
         continue;
       }
@@ -197,14 +255,14 @@ List<ManagementTranscriptRow> managementTranscriptRows(
     final (first, tail) = answer(start, finish);
     final shown = [
       for (var i = start; i < finish; i++)
-        if (i >= first && i < tail ||
+        if (i >= first && i < tail && !silent.contains(i) ||
             messages[i].kind == 'status' && !isWorker(i))
           i,
     ];
     final state = managementTurnState(end.turnEnd!);
     final hidden = [
       for (var i = start; i < finish; i++)
-        if (isWorker(i)) i,
+        if (isWorker(i) || silent.contains(i)) i,
     ].length;
     final hasWork = shown.length + hidden < finish - start;
     final key = 'turn-${_messageKey(end, finish)}';
@@ -260,7 +318,11 @@ List<ManagementTranscriptRow> managementTranscriptRows(
   for (var i = 0; i < messages.length; i++) {
     if (messages[i].startsTurn) {
       addOpenEnd(start, i);
-      addMessage(i);
+      if (quiet[i] != null) {
+        i = _addQuiet(rows, messages, quiet, i, openTurns, addWork);
+      } else {
+        addMessage(i);
+      }
       start = i + 1;
     } else if (messages[i].turnEnd != null) {
       addTurn(start, i);
@@ -287,6 +349,9 @@ List<ManagementTranscriptRow> managementTranscriptRows(
     addOpenEnd(start, messages.length);
   }
 
+  bool quietRow(ManagementTranscriptRow row) =>
+      row.kind == ManagementRowKind.routine ||
+      row.kind == ManagementRowKind.routines;
   bool step(ManagementTranscriptRow row) =>
       row.kind == ManagementRowKind.tools ||
       row.kind == ManagementRowKind.message &&
@@ -295,6 +360,8 @@ List<ManagementTranscriptRow> managementTranscriptRows(
   for (var i = 0; i + 1 < rows.length; i++) {
     final row = rows[i];
     final close =
+        quietRow(row) && (quietRow(rows[i + 1]) || row.open) ||
+        row.kind == ManagementRowKind.reminder ||
         // The actions below a message already keep the bar away from it.
         rows[i + 1].kind == ManagementRowKind.turn ||
         (step(row) && !row.endsAnswer ||
@@ -304,4 +371,76 @@ List<ManagementTranscriptRow> managementTranscriptRows(
     if (close) rows[i] = row._spaced(ManagementTranscriptRow.stepGap);
   }
   return rows;
+}
+
+bool _isRoutine(List<ManagementMessage> messages, _Quiet turn) =>
+    messages[turn.start].reminder?.routine == true;
+
+/// Adds the line of the quiet turn that begins at [first], or one line for all
+/// quiet routine turns that follow each other from there. Returns the index of
+/// the last message the line stands for.
+int _addQuiet(
+  List<ManagementTranscriptRow> rows,
+  List<ManagementMessage> messages,
+  Map<int, _Quiet> quiet,
+  int first,
+  Set<String> openTurns,
+  void Function(int start, int end) addWork,
+) {
+  final turns = [quiet[first]!];
+  if (_isRoutine(messages, turns.first)) {
+    while (true) {
+      final next = quiet[turns.last.finish + 1];
+      if (next == null || !_isRoutine(messages, next)) break;
+      turns.add(next);
+    }
+  }
+  String keyOf(_Quiet turn) =>
+      'routine-${_messageKey(messages[turn.start], turn.start)}';
+
+  void addTurn(_Quiet turn) {
+    final key = keyOf(turn);
+    final open = openTurns.contains(key);
+    rows.add(
+      ManagementTranscriptRow(
+        ManagementRowKind.routine,
+        turn.start,
+        turn.finish + 1,
+        key: key,
+        elapsed: messages[turn.finish].turnElapsed,
+        open: open,
+      ),
+    );
+    if (!open) return;
+    rows.add(
+      ManagementTranscriptRow(
+        ManagementRowKind.reminder,
+        turn.start,
+        turn.start + 1,
+        key: _messageKey(messages[turn.start], turn.start),
+      ),
+    );
+    addWork(turn.start + 1, turn.finish);
+  }
+
+  if (turns.length == 1) {
+    addTurn(turns.single);
+  } else {
+    // Any member keeps the line open when an earlier page or a later turn
+    // joins it.
+    final members = [for (final turn in turns) 'group-${keyOf(turn)}'];
+    final open = members.any(openTurns.contains);
+    rows.add(
+      ManagementTranscriptRow(
+        ManagementRowKind.routines,
+        turns.first.start,
+        turns.last.finish + 1,
+        key: members.first,
+        open: open,
+        members: members,
+      ),
+    );
+    if (open) turns.forEach(addTurn);
+  }
+  return turns.last.finish;
 }

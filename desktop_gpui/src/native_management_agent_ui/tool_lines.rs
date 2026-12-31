@@ -47,6 +47,7 @@ impl NativeManagementPanel {
             detail: items.last().filter(|_| live).map(|last| last.text.clone()),
             counts: change_notes(&files),
             open: Some(open),
+            strong: false,
         }
         .render()
         .on_click(cx.listener(move |panel, _, _, cx| {

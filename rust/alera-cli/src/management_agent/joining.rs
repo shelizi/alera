@@ -28,6 +28,9 @@ pub(super) struct HeldPrompt {
     pub(super) files: Value,
     #[serde(default)]
     pub(super) project: Value,
+    /// What a message of Alera is about.
+    #[serde(default)]
+    pub(super) wake: Value,
 }
 
 impl HeldPrompt {
@@ -39,6 +42,7 @@ impl HeldPrompt {
         message: Option<&str>,
         attached: Vec<Attachment>,
         project: Option<&AboutProject>,
+        wake: Value,
     ) -> Self {
         let files = if attached.is_empty() {
             Value::Null
@@ -55,6 +59,7 @@ impl HeldPrompt {
             attached,
             files,
             project,
+            wake,
         }
     }
 
@@ -71,6 +76,9 @@ impl HeldPrompt {
         }
         if self.project.is_object() {
             event["project"] = self.project.clone();
+        }
+        if !self.wake.is_null() {
+            event["wake"] = self.wake.clone();
         }
         event
     }
@@ -428,7 +436,15 @@ impl ManagementAgent {
                 return Err(ManagerError::State);
             }
             let origin = Some("room");
-            self.prompt_from(generation, text, attached, origin, Some(message), None)?;
+            self.prompt_from(
+                generation,
+                text,
+                attached,
+                origin,
+                Some(message),
+                None,
+                Value::Null,
+            )?;
             state(&run.shared).alone = command;
             return Ok(());
         }

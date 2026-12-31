@@ -162,6 +162,7 @@ mod rooms_work;
 mod rooms_worker_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_worker_model_smoke;
+mod reminder_lines;
 mod rooms_working;
 mod selectable_text;
 mod session_views;
@@ -1887,6 +1888,8 @@ impl NativeManagementPanel {
             transcript_rows::RowKind::Turn { .. } => 0,
             transcript_rows::RowKind::Changes => local.changes_layout(&row.key, items),
             transcript_rows::RowKind::Workers => local.workers_layout(items),
+            transcript_rows::RowKind::Routine { open, .. } => history_hash(&open),
+            transcript_rows::RowKind::Routines { count, open } => history_hash(&(count, open)),
             _ => Self::history_message_layout(items, local, markdown),
         };
         history_hash(&(content, row.ends_answer, row.gap.to_bits()))
@@ -1981,7 +1984,12 @@ impl NativeManagementPanel {
                 let layout = Self::history_row_layout(row, &self.messages, local, &self.markdown);
                 if row.kind.is_summary() {
                     // The bar stands for the messages that no row shows.
-                    let bar = matches!(row.kind, transcript_rows::RowKind::Turn { .. });
+                    let bar = matches!(
+                        row.kind,
+                        transcript_rows::RowKind::Turn { .. }
+                            | transcript_rows::RowKind::Routine { .. }
+                            | transcript_rows::RowKind::Routines { .. }
+                    );
                     next.push(ManagementHistoryRow {
                         key: row.key.clone(),
                         members: row

@@ -5,6 +5,7 @@ use super::bot_reminder_message::{compose_reminders, merge_reminders};
 use super::bot_unaccepted_work::also_unaccepted;
 use super::bot_wake_message::{compose, Update};
 use super::management_bot_requests::can_continue;
+use super::wake_summary::{self, reminder_item, worker_item};
 use super::{ServerActor, ServerCommand};
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::protocol::event;
@@ -481,6 +482,7 @@ impl ServerActor {
                 if live.as_ref().is_some_and(waits_for_user) {
                     opening.free_since = None;
                 } else if now - *opening.free_since.get_or_insert(now) >= SETTLE_FOR {
+                    let mut about: Vec<_> = current_reminders.iter().map(reminder_item).collect();
                     let (text, used_wakes) = if updates.is_empty() {
                         (compose_reminders(&current_reminders), 0)
                     } else {
@@ -490,6 +492,7 @@ impl ServerActor {
                         let messages = self.runtime_store.room_messages_of_work(&ids).await?;
                         let also = also_unaccepted(&open, &messages, now);
                         let (wake_text, used) = compose(&updates, &also);
+                        about = updates[..used].iter().map(worker_item).chain(about).collect();
                         (merge_reminders(wake_text, &current_reminders), used)
                     };
                     let reminder_ids: Vec<String> =
@@ -515,17 +518,20 @@ impl ServerActor {
                     };
                     let mut text = text;
                     let quota_ids = self
-                        .add_quota_alerts(&mut text, &bot.id, &[&chat, &source_chat], now)
+                        .add_quota_alerts(
+                            &mut text,
+                            &bot.id,
+                            &[&chat, &source_chat],
+                            now,
+                            &mut about,
+                        )
                         .await;
                     if let Some(prepared) = &agent_changes {
                         super::agent_changes_note::append(&mut text, prepared);
                     }
-                    let sent = self.management_agent.prompt_with(
-                        &generation,
-                        text,
-                        Vec::new(),
-                        Some("wake"),
-                    );
+                    let sent = self
+                        .management_agent
+                        .prompt_wake(&generation, text, wake_summary::wake(about));
                     let delivered = sent.is_ok();
                     if !quota_ids.is_empty() {
                         if let Err(error) = self

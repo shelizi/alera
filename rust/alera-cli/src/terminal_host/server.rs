@@ -347,6 +347,7 @@ mod terminal_startup_reconciliation;
 mod terminal_tab_transfer;
 mod turn_inputs;
 mod vibe_title_interrupt;
+mod wake_summary;
 mod wire_fixture_tests;
 mod wire_fixture_tests_lifecycle;
 mod wire_fixture_tests_lifecycle_hello;

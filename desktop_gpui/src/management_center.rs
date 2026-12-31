@@ -1,5 +1,6 @@
 //! UI-independent GPUI management session state. The Host remains the owner
 //! of sessions, native ACP processes, permissions and mutations.
+use crate::management_reminder::Reminder;
 use crate::management_runtime_bridge::ManagementRelay;
 use serde_json::{json, Value};
 use std::{
@@ -238,6 +239,8 @@ pub struct ManagementMessage {
     pub action_id: Option<String>,
     /// What a person wrote about: the id and the name.
     pub project: Option<(String, String)>,
+    /// What a message of Alera is about, on a `Notice`. None when unknown.
+    pub reminder: Option<Reminder>,
 }
 impl ManagementMessage {
     /// Written by a person, or by Alera to tell a Bot about its workers.
@@ -797,6 +800,10 @@ impl ManagementCache {
                     kind,
                     text,
                     tool: None,
+                    reminder: (kind == "Notice")
+                        .then(|| value["text"].as_str())
+                        .flatten()
+                        .and_then(|text| Reminder::read(&value["wake"], text)),
                     elapsed_ms: value["elapsedMs"]
                         .as_u64()
                         .filter(|_| value["kind"] == "promptFinished"),

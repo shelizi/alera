@@ -57,3 +57,7 @@ New work waits as `preparing` until the Bot has ended the turn it is in, and alw
 The record keeps who gave the work out first (`originBotId`), the first work (`rootId`), the work above it (`parentId`), the level (`depth`) and the Hosts (`originHostId`, `hostId`). Today the level is always 1 and the Hosts are empty. They are there for handing work on later.
 
 An older app shows this work with the name of the Bot and offers nothing that needs a Terminal. An app with an older Host never sees any.
+
+### How Messages Of Alera Show
+
+A message that Alera sends to a Bot (work update, reminder, quota alert, automatic check) carries a `wake` field in its `userPrompt` event: `{"at": "<RFC 3339>", "items": [{"kind", "agent", "title", "count", "remaining"}]}` (`wake_summary.rs`). The words the Bot gets are unchanged. The chats name the message from these fields, and read the text only for messages of an earlier Host (`management_reminder.dart` and its GPUI mirror `management_reminder.rs`). A turn that Alera began, that changed no file, started no worker and whose answers are only `ALERA_OK` shows as one line, and consecutive routine ones share a line. A message of the user is never folded away.

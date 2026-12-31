@@ -32,7 +32,70 @@ List<String> shape(List<ManagementTranscriptRow> rows) => [
   for (final row in rows) '${row.kind.name} ${row.start}-${row.end}',
 ];
 
+ManagementMessage sent(String key, String kind) => ManagementMessage(
+  'notice',
+  'words',
+  key: key,
+  reminder: ManagementReminder([ManagementReminderItem(kind)]),
+);
+
 void main() {
+  test('a turn with nothing to tell is one line, several of them too', () {
+    final messages = [
+      sent('g:1', 'longRunning'),
+      tool('g:2'),
+      said('assistant', 'g:3'),
+      ended('g:4', 'end_turn'),
+      sent('g:5', 'timer'),
+      ManagementMessage('assistant', '**ALERA_OK**', key: 'g:6'),
+      ended('g:7', 'end_turn'),
+    ];
+    final quiet = [
+      sent('g:1', 'longRunning'),
+      ManagementMessage('assistant', 'ALERA_OK', key: 'g:3'),
+      ended('g:4', 'end_turn', 15),
+      ...messages.sublist(4),
+    ];
+    expect(shape(managementTranscriptRows(quiet)), ['routines 0-6']);
+    final open = managementTranscriptRows(
+      quiet,
+      openTurns: {'group-routine-g:1', 'routine-g:1'},
+    );
+    expect(shape(open), [
+      'routines 0-6',
+      'routine 0-3',
+      'reminder 0-1',
+      'routine 3-6',
+    ]);
+    // An answer with something to tell stays as it is.
+    expect(
+      managementTranscriptRows(messages).first.kind,
+      ManagementRowKind.message,
+    );
+  });
+
+  test('a report and a message of the user are never folded together', () {
+    ManagementMessage ok(String key) =>
+        ManagementMessage('assistant', 'ALERA_OK', key: key);
+    final rows = managementTranscriptRows([
+      sent('g:1', 'timer'),
+      ok('g:2'),
+      ended('g:3', 'end_turn'),
+      sent('g:4', 'report'),
+      ok('g:5'),
+      ended('g:6', 'end_turn'),
+      said('user', 'g:7'),
+      ok('g:8'),
+      ended('g:9', 'end_turn'),
+    ]);
+    expect(shape(rows), [
+      'routine 0-3',
+      'routine 3-6',
+      'message 6-7',
+      'message 7-8',
+    ]);
+  });
+
   test('a finished turn shows its answer and folds the work before it', () {
     final messages = [
       said('user', 'g:1'),

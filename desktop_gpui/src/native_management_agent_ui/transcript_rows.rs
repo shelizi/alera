@@ -1,5 +1,7 @@
 //! Which transcript rows exist. Pure, so folding can be tested without a window.
 use super::*;
+use alera_gpui_desktop::management_reminder::{begins_all_well, is_all_well};
+use std::collections::{HashMap, HashSet};
 
 /// Bounds one run, so a long history never builds every call in one element.
 const MAX_TOOL_RUN: usize = 24;
@@ -36,12 +38,28 @@ pub(super) enum RowKind {
     Changes,
     /// The workers a turn started.
     Workers,
+    /// A whole turn that Alera began and that had nothing to tell.
+    Routine {
+        elapsed_ms: Option<u64>,
+        open: bool,
+    },
+    /// Several of them in a row.
+    Routines { count: usize, open: bool },
+    /// The words Alera sent, below an opened line.
+    Reminder,
 }
 
 impl RowKind {
     /// Stands for messages of its turn instead of showing them.
     pub fn is_summary(self) -> bool {
-        matches!(self, Self::Turn { .. } | Self::Changes | Self::Workers)
+        matches!(
+            self,
+            Self::Turn { .. }
+                | Self::Changes
+                | Self::Workers
+                | Self::Routine { .. }
+                | Self::Routines { .. }
+        )
     }
 }
 
@@ -104,11 +122,63 @@ fn generation(message: &ManagementMessage) -> Option<&str> {
     (!generation.is_empty()).then_some(generation)
 }
 
+/// The key that keeps the line of a quiet turn open.
+pub(super) fn routine_key(notice: &ManagementMessage) -> String {
+    format!("routine:{}", notice.key)
+}
+
+/// Answers that only say that there is nothing to tell, and the turns that
+/// consist of nothing else: from their message to the index of their end.
+/// Only below a message of Alera; a message of the user ends that.
+fn quiet_turns(
+    messages: &[ManagementMessage],
+    live: bool,
+    is_worker: &dyn Fn(&str) -> bool,
+) -> (HashSet<usize>, HashMap<usize, usize>) {
+    let mut silent = HashSet::new();
+    let mut quiet = HashMap::new();
+    let (mut notice, mut plain, mut said) = (None, true, false);
+    for (at, message) in messages.iter().enumerate() {
+        if message.starts_turn() {
+            notice = (message.kind == "Notice").then_some(at);
+            (plain, said) = (true, false);
+            continue;
+        }
+        let Some(began) = notice else {
+            continue;
+        };
+        if let Some(reason) = turn_end(message) {
+            if plain && said && reason == "end_turn" {
+                quiet.insert(began, at);
+            }
+            notice = None;
+        } else if message.kind == "Agent"
+            && (is_all_well(&message.text)
+                || live && at + 1 == messages.len() && begins_all_well(&message.text))
+        {
+            silent.insert(at);
+            said = true;
+        } else if message.kind != "Thought"
+            && message
+                .tool
+                .as_ref()
+                .is_none_or(|tool| !tool.files.is_empty())
+            || message.action_id.as_deref().is_some_and(is_worker)
+        {
+            plain = false;
+        }
+    }
+    (silent, quiet)
+}
+
 struct Rows<'a> {
     messages: &'a [ManagementMessage],
     /// Whether an action started a worker that has a card.
     is_worker: &'a dyn Fn(&str) -> bool,
     rows: Vec<TranscriptRow>,
+    silent: HashSet<usize>,
+    /// From the message of a quiet turn to its end.
+    quiet: HashMap<usize, usize>,
 }
 
 impl Rows<'_> {
@@ -137,6 +207,9 @@ impl Rows<'_> {
 
     /// `last` is the message that ends the answer.
     fn message(&mut self, index: usize, last: Option<usize>) {
+        if self.silent.contains(&index) {
+            return;
+        }
         let key = format!("message:{}", self.messages[index].key);
         self.push(RowKind::Message, index..index + 1, key);
         self.rows.last_mut().unwrap().ends_answer = last == Some(index);
@@ -145,7 +218,7 @@ impl Rows<'_> {
     fn work(&mut self, mut start: usize, end: usize, last: Option<usize>, live: bool) {
         let messages = self.messages;
         while start < end {
-            if self.starts_worker(start) {
+            if self.starts_worker(start) || self.silent.contains(&start) {
                 start += 1;
                 continue;
             }
@@ -200,12 +273,12 @@ impl Rows<'_> {
         let last = answer.clone().next_back();
         let shown = (start..finish)
             .filter(|index| {
-                answer.contains(index)
+                answer.contains(index) && !self.silent.contains(index)
                     || messages[*index].kind == "Status" && !self.starts_worker(*index)
             })
             .collect::<Vec<_>>();
         let carded = (start..finish)
-            .filter(|index| self.starts_worker(*index))
+            .filter(|index| self.starts_worker(*index) || self.silent.contains(index))
             .count();
         let hides = shown.len() + carded < finish - start;
         let key = format!("turn:{}", end.key);
@@ -242,6 +315,54 @@ impl Rows<'_> {
         }
     }
 
+    /// The line of the quiet turn that begins at `first`, or one line for all
+    /// quiet routine turns that follow each other from there. Returns the last
+    /// message the line stands for.
+    fn quiet_line(&mut self, first: usize, is_open: &dyn Fn(&str) -> bool) -> usize {
+        let messages = self.messages;
+        let routine = |at: usize| {
+            let reminder = messages[at].reminder.as_ref();
+            reminder.is_some_and(|reminder| reminder.routine())
+        };
+        let mut turns = vec![(first, self.quiet[&first])];
+        while routine(first) {
+            let next = turns[turns.len() - 1].1 + 1;
+            match self.quiet.get(&next) {
+                Some(finish) if routine(next) => turns.push((next, *finish)),
+                _ => break,
+            }
+        }
+        let last = turns[turns.len() - 1].1;
+        let group = |at: usize| format!("group:{}", routine_key(&messages[at]));
+        if turns.len() > 1 {
+            // Any member keeps the line open when a turn joins it.
+            let open = turns.iter().any(|(at, _)| is_open(&group(*at)));
+            let kind = RowKind::Routines {
+                count: turns.len(),
+                open,
+            };
+            self.push(kind, first..last + 1, group(first));
+            if !open {
+                return last;
+            }
+        }
+        for (at, finish) in turns {
+            let key = routine_key(&messages[at]);
+            let open = is_open(&key);
+            let kind = RowKind::Routine {
+                elapsed_ms: messages[finish].elapsed_ms,
+                open,
+            };
+            self.push(kind, at..finish + 1, key);
+            if open {
+                let key = format!("message:{}", messages[at].key);
+                self.push(RowKind::Reminder, at..at + 1, key);
+                self.work(at + 1, finish, None, false);
+            }
+        }
+        last
+    }
+
     /// Messages of a turn whose end is not known.
     fn unfinished(&mut self, start: usize, end: usize) {
         let last = self.answer(start, end).next_back();
@@ -251,7 +372,7 @@ impl Rows<'_> {
 
     fn is_step(&self, row: &TranscriptRow) -> bool {
         match row.kind {
-            RowKind::Tools | RowKind::Thought => true,
+            RowKind::Tools | RowKind::Thought | RowKind::Reminder => true,
             RowKind::Message => {
                 let message = &self.messages[row.range.start];
                 !message.starts_turn() && message.kind != "Status"
@@ -267,10 +388,18 @@ impl Rows<'_> {
                 RowKind::Turn { state, open, .. } => {
                     open == Some(true) || state == TurnState::Running
                 }
+                RowKind::Routine { open: true, .. }
+                | RowKind::Routines { open: true, .. }
+                | RowKind::Reminder => true,
                 _ => self.is_step(row) && !row.ends_answer,
             };
+            let quiet = |kind| matches!(kind, RowKind::Routine { .. } | RowKind::Routines { .. });
+            let lines = quiet(row.kind) && (quiet(next.kind) || step);
             // The actions below a message already keep the bar away from it.
-            if matches!(next.kind, RowKind::Turn { .. }) || step && self.is_step(next) {
+            if matches!(next.kind, RowKind::Turn { .. })
+                || lines
+                || step && self.is_step(next)
+            {
                 self.rows[index - 1].gap = STEP_GAP;
             }
         }
@@ -286,17 +415,28 @@ pub(super) fn transcript_rows(
     is_open: &dyn Fn(&str) -> bool,
     is_worker: &dyn Fn(&str) -> bool,
 ) -> Vec<TranscriptRow> {
+    let (silent, quiet) = quiet_turns(messages, live, is_worker);
     let mut rows = Rows {
+        silent,
+        quiet,
         messages,
         is_worker,
         rows: Vec::with_capacity(messages.len()),
     };
     let mut start = 0;
     for (index, message) in messages.iter().enumerate() {
+        // Already part of the line of a quiet turn.
+        if index < start {
+            continue;
+        }
         if message.starts_turn() {
             rows.unfinished(start, index);
-            rows.message(index, None);
-            start = index + 1;
+            if rows.quiet.contains_key(&index) {
+                start = rows.quiet_line(index, is_open) + 1;
+            } else {
+                rows.message(index, None);
+                start = index + 1;
+            }
         } else if turn_end(message).is_some() {
             rows.turn(start, index, is_open);
             start = index + 1;

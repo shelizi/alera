@@ -24,6 +24,11 @@
     "一条消息最多可附加 10 个文件。",
     "1 件のメッセージに添付できるのは 10 件までです。"
   ],
+  "A message did not reach {agent}: {title}": [
+    "訊息沒有送到 {agent}：{title}",
+    "消息没有送到 {agent}：{title}",
+    "{agent} にメッセージが届きませんでした：{title}"
+  ],
   "ACP adapter not found. Install it separately or enter an existing adapter path.": [
     "找不到 ACP 介接器。請另外安裝或輸入既有路徑。",
     "找不到 ACP 适配器。请另外安装或输入现有路径。",
@@ -204,6 +209,11 @@
     "附加文件",
     "ファイルを添付"
   ],
+  "Automatic check": [
+    "自動檢查",
+    "自动检查",
+    "自動確認"
+  ],
   "Automatic send cancelled; draft retained.": [
     "已取消自動送出，草稿已保留。",
     "已取消自动发送，草稿已保留。",
@@ -223,6 +233,11 @@
     "返回對話",
     "返回会话",
     "会話に戻る"
+  ],
+  "Background work ended": [
+    "背景工作結束",
+    "后台工作结束",
+    "バックグラウンドの作業が終了しました"
   ],
   "Billed by a cloud provider.": [
     "由雲端供應商計費。",
@@ -263,6 +278,16 @@
     "正在切換模型設定…",
     "正在切换模型设置…",
     "モデル設定を変更中…"
+  ],
+  "Check the report of {agent}: {title}": [
+    "請檢查 {agent} 的回報：{title}",
+    "请检查 {agent} 的汇报：{title}",
+    "{agent} の報告を確認してください：{title}"
+  ],
+  "Checked {count} times, nothing to report": [
+    "已檢查 {count} 次，沒有異常",
+    "已检查 {count} 次，没有异常",
+    "{count} 回確認、異常なし"
   ],
   "Choose session": [
     "選擇對話",
@@ -514,6 +539,11 @@
     "Host 无法使用，缓存历史仅供只读。",
     "Host に接続できません。履歴は読み取り専用です。"
   ],
+  "Idle Agent reminder": [
+    "閒置 Agent 提醒",
+    "闲置 Agent 提醒",
+    "待機中の Agent のお知らせ"
+  ],
   "Image": [
     "圖片",
     "图片",
@@ -578,6 +608,11 @@
     "上次檢查：{time}",
     "上次检查：{time}",
     "最終確認：{time}"
+  ],
+  "Latest at {time}": [
+    "最近 {time}",
+    "最近 {time}",
+    "最新 {time}"
   ],
   "Latest reported result": [
     "最近回報結果",
@@ -849,6 +884,11 @@
     "没有保温：你有一段时间没有发言。",
     "維持していません：しばらく発言がありません。"
   ],
+  "Nothing to report": [
+    "沒有異常",
+    "没有异常",
+    "異常なし"
+  ],
   "Older records were pruned. Select Newest to reload.": [
     "較早紀錄已清除，請選擇「最新」重新載入。",
     "较早记录已清除，请选择“最新”重新加载。",
@@ -1003,6 +1043,11 @@
     "上一輪沒有正常結束，排隊的訊息已暫停。",
     "上一轮没有正常结束，排队的消息已暂停。",
     "前のターンが正常に終了しなかったため、待機中のメッセージを一時停止しました。"
+  ],
+  "Quota reminder: {agent} has {remaining} left": [
+    "額度提醒：{agent} 剩 {remaining}",
+    "额度提醒：{agent} 剩 {remaining}",
+    "利用枠のお知らせ：{agent} の残り {remaining}"
   ],
   "Quote": [
     "引用",
@@ -1168,6 +1213,11 @@
     "已儲存回執歷史（唯讀）",
     "已保存回执历史（只读）",
     "保存済み操作履歴（読み取り専用）"
+  ],
+  "Scheduled check: {count} Agents running long": [
+    "定時檢查：{count} 個 Agent 執行很久",
+    "定时检查：{count} 个 Agent 运行很久",
+    "定期確認：{count} 件の Agent が長時間実行中"
   ],
   "Scroll to Top of Message": [
     "捲動到訊息頂端",
@@ -1484,10 +1534,25 @@
     "厂商的缓存还会保留这个对话多久。",
     "提供元のキャッシュからこの会話が消えるまでの時間です。"
   ],
+  "Timer: {title}": [
+    "定時器：{title}",
+    "定时器：{title}",
+    "タイマー：{title}"
+  ],
   "Title must be at most 256 UTF-8 bytes and contain no control characters.": [
     "標題不得超過 256 個 UTF-8 位元組，且不得包含控制字元。",
     "标题不得超过 256 个 UTF-8 字节，且不得包含控制字符。",
     "タイトルは UTF-8 で 256 バイト以内、制御文字なしで入力してください。"
+  ],
+  "Todo reminder": [
+    "待辦提醒",
+    "待办提醒",
+    "ToDo のお知らせ"
+  ],
+  "Todo reminder: {count} open": [
+    "待辦提醒：{count} 項",
+    "待办提醒：{count} 项",
+    "ToDo のお知らせ：{count} 件"
   ],
   "Too many attachments.": [
     "附件數量過多。",
@@ -1613,6 +1678,16 @@
     "啟用後，符合的歷史訊息標題及對話 ID 可能傳給管理代理。",
     "启用后，匹配的历史消息标题及会话 ID 可能发送给管理代理。",
     "有効にすると、一致する履歴のタイトルとセッション ID が管理エージェントに送信される場合があります。"
+  ],
+  "Work from another computer: {title}": [
+    "來自另一台電腦的工作：{title}",
+    "来自另一台电脑的工作：{title}",
+    "別のコンピューターからの作業：{title}"
+  ],
+  "Work on another computer: {title}": [
+    "另一台電腦的工作：{title}",
+    "另一台电脑的工作：{title}",
+    "別のコンピューターの作業：{title}"
   ],
   "Worked for {duration}": [
     "工作了 {duration}",
@@ -1824,15 +1899,65 @@
     "轮次已结束",
     "ターン終了"
   ],
+  "{agent} could not start: {title}": [
+    "{agent} 啟動失敗：{title}",
+    "{agent} 启动失败：{title}",
+    "{agent} を起動できませんでした：{title}"
+  ],
   "{agent} did not say its version in time. Alera asks it again by itself.": [
     "{agent} 沒有及時回報版本，Alera 會自動再試。",
     "{agent} 没有及时报告版本，Alera 会自动重试。",
     "{agent} がバージョンを時間内に返しませんでした。Alera が自動で再試行します。"
   ],
+  "{agent} finished: {title}": [
+    "{agent} 完成回報：{title}",
+    "{agent} 完成汇报：{title}",
+    "{agent} の完了報告：{title}"
+  ],
+  "{agent} has been silent: {title}": [
+    "{agent} 很久沒有動靜：{title}",
+    "{agent} 很久没有动静：{title}",
+    "{agent} から長く反応がありません：{title}"
+  ],
+  "{agent} is in an unknown state: {title}": [
+    "{agent} 的狀態不明：{title}",
+    "{agent} 的状态不明：{title}",
+    "{agent} の状態が不明です：{title}"
+  ],
   "{agent} is installed but does not start.": [
     "{agent} 已安裝，但無法啟動。",
     "{agent} 已安装，但无法启动。",
     "{agent} はインストールされていますが、起動しません。"
+  ],
+  "{agent} is paused by its quota: {title}": [
+    "{agent} 因額度暫停：{title}",
+    "{agent} 因额度暂停：{title}",
+    "{agent} は利用上限で停止しています：{title}"
+  ],
+  "{agent} needs you: {title}": [
+    "{agent} 需要你處理：{title}",
+    "{agent} 需要你处理：{title}",
+    "{agent} が対応を待っています：{title}"
+  ],
+  "{agent} replied: {title}": [
+    "{agent} 有新回覆：{title}",
+    "{agent} 有新回复：{title}",
+    "{agent} から返信：{title}"
+  ],
+  "{agent} shares its worktree: {title}": [
+    "{agent} 與其他 Agent 共用工作樹：{title}",
+    "{agent} 与其他 Agent 共用工作树：{title}",
+    "{agent} はワークツリーを共有しています：{title}"
+  ],
+  "{agent} stopped early: {title}": [
+    "{agent} 的工作中斷：{title}",
+    "{agent} 的工作中断：{title}",
+    "{agent} の作業が中断しました：{title}"
+  ],
+  "{agent} waits for acceptance: {title}": [
+    "{agent} 的回報等待驗收：{title}",
+    "{agent} 的汇报等待验收：{title}",
+    "{agent} の報告は受け入れ待ちです：{title}"
   ],
   "{agent} was not found on this computer.": [
     "這台電腦上找不到 {agent}。",
@@ -1928,5 +2053,10 @@
     "{title}（分支）",
     "{title}（分支）",
     "{title}（分岐）"
+  ],
+  "{title} ({count} in total)": [
+    "{title}（共 {count} 項）",
+    "{title}（共 {count} 项）",
+    "{title}（全 {count} 件）"
   ]
 }

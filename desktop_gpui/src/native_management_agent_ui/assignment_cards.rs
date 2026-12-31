@@ -1,6 +1,6 @@
 //! Workers of a Bot as cards in its chat, updated in place while they run.
 use super::{
-    center_tabs::BotChatEvent, rooms_folded, transcript_line::TranscriptLine, *,
+    center_tabs::BotChatEvent, reminder_lines::reminder_line, rooms_folded, *,
 };
 use alera_gpui_desktop::management_bot_work::{Assignment, AssignmentState};
 
@@ -282,13 +282,13 @@ impl NativeManagementPanel {
     ) -> gpui::AnyElement {
         let open = local.chat.full_prompts.contains(&message.key);
         let key = message.key.clone();
-        let line = TranscriptLine {
-            id: format!("management-notice-{key}"),
-            icon: Some((UiIcon::Activity, MUTED)),
-            label: self.t("Alera reported about workers"),
-            open: Some(open),
-            ..Default::default()
-        }
+        let line = reminder_line(
+            self.locale,
+            format!("management-notice-{key}"),
+            message.reminder.as_ref(),
+            open,
+            None,
+        )
         .render()
         .on_click(cx.listener(move |panel, _, _, cx| {
             if let Some(local) = panel.selected_local() {

@@ -11,6 +11,8 @@ pub(super) struct TranscriptLine {
     pub id: String,
     pub icon: Option<(UiIcon, u32)>,
     pub label: String,
+    /// Reports something, so it stands out from the lines around it.
+    pub strong: bool,
     /// A quiet remark that belongs to the label.
     pub note: Option<String>,
     /// What happens right now, smaller and after the label.
@@ -38,7 +40,17 @@ impl TranscriptLine {
                 self.icon
                     .map(|(kind, color)| icon(kind, LINE_ICON, color).flex_shrink_0()),
             )
-            .child(div().min_w_0().truncate().child(self.label))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(self.strong, |label| {
+                        label
+                            .text_color(rgb(TEXT))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                    })
+                    .child(self.label),
+            )
             .children(self.note.map(|note| {
                 div()
                     .flex_shrink_0()
