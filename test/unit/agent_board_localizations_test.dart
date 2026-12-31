@@ -59,6 +59,7 @@ void main() {
     'global_agent_inspector_dialog.dart',
     'global_agent_launch_dialog.dart',
     'global_agent_history_panel.dart',
+    'workspace_agent_context_panel.dart',
   ]) {
     test('every sentence of $file is translated', () {
       final source = File('$_folder/$file').readAsStringSync();
