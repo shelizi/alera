@@ -258,6 +258,10 @@ async fn lead_with_agent(
     state: AgentPresenceState,
 ) -> (super::bot_worker_dispatch_tests::Fixture, DateTime<Utc>) {
     let mut fixture = waking().await;
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
     let start = Utc::now();
     let store = fixture.actor.runtime_store.clone();
     store.set_room_lead(Some(&fixture.bot)).await.unwrap();

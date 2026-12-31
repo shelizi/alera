@@ -32,18 +32,12 @@ fn body(id: &str, text: &str) -> Value {
 async fn allow(actor: &mut ServerActor, key: &str) {
     let store = actor.runtime_store.clone();
     actor.account_push.private_cloud_enabled = true;
-    let now = chrono::Utc::now();
-    let account = alera_core::runtime::LocalAleraAccount {
-        account_id: "account".into(),
-        email: "peer@example.test".into(),
-        providers: Vec::new(),
-        runtime_id: "here".into(),
-        cloud_base_url: "http://127.0.0.1:9".into(),
-        signed_in_at: now,
-        access_token_expires_at: now + chrono::Duration::hours(1),
-        push_subscription_count: 0,
-    };
-    store.set_alera_account(&account).await.unwrap();
+    actor
+        .account_push
+        .service
+        .install_isolated_account("account")
+        .await
+        .unwrap();
     let mut settings = store.peer_access_settings().await.unwrap();
     settings.enabled = true;
     settings.project_ids.insert("project".into());
@@ -96,11 +90,23 @@ pub(crate) fn write_fake_agent(
     let python = python_exe();
     #[cfg(not(windows))]
     let python = std::path::PathBuf::from("python3");
+    #[cfg(windows)]
+    let node = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join("node.exe"))
+        .find(|path| std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
+        .expect("node.exe on PATH");
+    #[cfg(not(windows))]
+    let node = std::path::PathBuf::from("node");
     let script_text = format!(
-        "@echo off\r\nsetlocal DisableDelayedExpansion\r\n>>\"%~dp0args.txt\" echo(%*\r\n>>\"%~dp0runs.txt\" echo ran\r\n\"{}\" \"%~dp0read.py\"\r\n",
-        python.display()
+        "@echo off\r\nsetlocal DisableDelayedExpansion\r\n>>\"%~dp0args.txt\" echo(%*\r\n>>\"%~dp0runs.txt\" echo ran\r\n\"{}\" \"%~dp0codex\"\r\n",
+        node.display()
     );
     std::fs::write(&script, script_text).unwrap();
+    let launcher = format!(
+        r#"require('child_process').execFileSync({}, [__dirname+'/read.py'], {{stdio:'inherit'}});"#,
+        serde_json::json!(python)
+    );
+    std::fs::write(dir.join("codex"), launcher).unwrap();
     // The fake Agent uses UTF-8 console input and records raw bytes because
     // libuv translates Windows key events.
     let program = r#"import os, sys, time

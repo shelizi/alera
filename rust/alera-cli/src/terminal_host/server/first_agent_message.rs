@@ -1487,10 +1487,11 @@ mod tests {
                 "{agent} idle"
             );
             let draft = format!("{screen}\x1b[mhalf typed");
+            let visible = visible_screen_text(&draft, (80, 24)).unwrap_or_default();
             assert_eq!(
                 check_stopped_worker_screen(agent, &draft, (80, 24)),
                 Err(DRAFT),
-                "{agent} draft"
+                "{agent} draft: {visible:?}"
             );
         }
         assert_eq!(check_stopped_worker_screen("vibe", "", (80, 24)), Ok(()));

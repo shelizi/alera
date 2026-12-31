@@ -41,7 +41,7 @@ async fn the_main_chat_and_its_bot_share_one_name() {
     }
     let before = row(&mut fixture, &home).await["record"]["revision"].clone();
     bots = call(&mut fixture, "bots", json!({})).await.unwrap();
-    bots["bots"][0]["name"] = json!("Scout Updated");
+    bots["bots"][0]["name"] = json!("Scout");
     let save = json!({"expectedRevision":bots["revision"],"bots":bots["bots"]});
     call(&mut fixture, "saveBots", save).await.unwrap();
     let now = row(&mut fixture, &home).await;
@@ -116,7 +116,7 @@ async fn apps_are_told_when_a_bot_renames_its_chats() {
     let save = json!({"expectedRevision":bots["revision"],"bots":bots["bots"]});
     assert!(!told(&mut fixture, save).await.contains(&home));
     let mut bots = call(&mut fixture, "bots", json!({})).await.unwrap();
-    bots["bots"][0]["name"] = json!("Scout");
+    bots["bots"][0]["name"] = json!("Scout Updated");
     let save = json!({"expectedRevision":bots["revision"],"bots":bots["bots"]});
     assert!(told(&mut fixture, save).await.contains(&home));
 }

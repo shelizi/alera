@@ -275,7 +275,24 @@ mod tests {
 
     #[cfg(windows)]
     fn path() -> std::ffi::OsString {
-        std::env::var_os("PATH").unwrap()
+        let system = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let system_paths = [
+            system.join("System32"),
+            system.join("System32").join("WindowsPowerShell").join("v1.0"),
+        ];
+        std::env::join_paths(
+            system_paths
+                .into_iter()
+                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
+        )
+        .unwrap()
+    }
+
+    #[cfg(not(windows))]
+    fn path() -> std::ffi::OsString {
+        std::env::var_os("PATH").unwrap_or_default()
     }
 
     #[test]
@@ -306,14 +323,19 @@ mod tests {
         let ask = |file: &Path, path: &std::ffi::OsStr| {
             version_of(file, PROGRAM.minimum, Patience::Start, path)
         };
-        let short = std::env::var_os("PATH").unwrap();
+        let short = path();
         let all = [node.clone()].into_iter().chain(std::env::split_paths(&short));
         let all = std::env::join_paths(all).unwrap();
         let program = put_program(&own, "codex");
-        assert_eq!(ask(&program, &short), Told::Nonsense);
+        assert_eq!(ask(&program, &short), Told::Nonsense, "PATH={short:?}");
         put_node(&node);
-        assert_eq!(ask(&program, &short), Told::Nonsense);
-        assert_eq!(ask(&program, &all), Told::Version([0, 180, 0]));
+        assert_eq!(ask(&program, &short), Told::Nonsense, "PATH={short:?}");
+        assert_eq!(
+            ask(&program, &all),
+            Told::Version([0, 180, 0]),
+            "PATH={all:?}; PATHEXT={:?}",
+            std::env::var_os("PATHEXT")
+        );
         // One installer puts both into the same folder.
         let beside = put_program(&node, "codex");
         assert_eq!(ask(&beside, &short), Told::Version([0, 180, 0]));
@@ -331,7 +353,12 @@ mod tests {
         assert_eq!(version_of(&program, PROGRAM.minimum, Patience::Start, &path()), Told::Nonsense);
         std::fs::write(&ready, "codex 0.178.1").unwrap();
         let before = Instant::now();
-        assert_eq!(version_of(&program, PROGRAM.minimum, Patience::Look, &path()), Told::Nonsense);
+        let path = path();
+        assert_eq!(
+            version_of(&program, PROGRAM.minimum, Patience::Look, &path),
+            Told::Nonsense,
+            "PATH={path:?}"
+        );
         assert!(before.elapsed() < Duration::from_secs(1));
         assert_eq!(version_of(&program, PROGRAM.minimum, Patience::Start, &path()), Told::Version([0, 178, 1]));
         let newer = [0, 179, 0];
@@ -410,10 +437,19 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join("codex.cmd");
         std::fs::write(&program, "@ping -n 8 127.0.0.1 >nul\r\n").unwrap();
-        assert_eq!(version_of(&program, PROGRAM.minimum, Patience::Look, &path()), Told::Nothing);
+        let path = path();
+        assert_eq!(
+            version_of(&program, PROGRAM.minimum, Patience::Look, &path),
+            Told::Nothing,
+            "PATH={path:?}"
+        );
         // The next list does not wait for it again.
         let before = Instant::now();
-        assert_eq!(version_of(&program, PROGRAM.minimum, Patience::Look, &path()), Told::Nothing);
+        assert_eq!(
+            version_of(&program, PROGRAM.minimum, Patience::Look, &path),
+            Told::Nothing,
+            "PATH={path:?}"
+        );
         assert!(before.elapsed() < Duration::from_secs(1));
     }
 }
