@@ -39,7 +39,8 @@ pub(super) struct RemoteResultsView {
     diffs: HashMap<String, Result<ToolDetail, ()>>,
     diff_failures: HashMap<String, Words>,
     failures: HashMap<String, Words>,
-    /// Answers about an earlier list are dropped.
+    /// Counts the lists that arrived. Answers about an earlier one are dropped,
+    /// but not while the next is only asked for, which may fail.
     generation: u64,
     watching: bool,
 }
@@ -76,7 +77,6 @@ impl RemoteResultsView {
 
     /// Also the way to see a file as it is now, which has another ID then.
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.generation += 1;
         self.loading = true;
         self.failed = None;
         let payload = json!({"assignmentId": self.work});
@@ -87,6 +87,7 @@ impl RemoteResultsView {
                 view.loading = false;
                 match answer {
                     Ok(answer) => {
+                        view.generation += 1;
                         view.results = Some(parse_results(&answer));
                         view.open.clear();
                         view.diffs.clear();
