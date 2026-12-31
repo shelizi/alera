@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_offline_list_notice.dart';
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
 import 'package:alera_mobile/src/app/navigation/last_opened_location.dart';
@@ -118,6 +119,85 @@ class _Quotas extends AgentQuotaController {
 }
 
 void main() {
+  testWidgets('workspaces and Agents stay while offline and update after', (
+    tester,
+  ) async {
+    final host = PairedHostProfile(
+      id: 'host',
+      displayName: 'Example Host',
+      endpoint: 'ws://127.0.0.1:6768',
+      runtimeId: 'host',
+      deviceId: 'phone',
+      pairedAt: DateTime.utc(2026),
+    );
+    final repository = MemoryHostRepository();
+    await repository.savePairedHost(host, 'test-token');
+    final client = _CatalogClient();
+    addTearDown(client.dispose);
+    var online = true;
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        hostRepositoryProvider.overrideWithValue(repository),
+        cloudAccountRepositoryProvider.overrideWithValue(
+          MemoryCloudAccountRepository(),
+        ),
+        hostConnectionControllerProvider.overrideWith2((_) => _Offline()),
+        workspaceClientProvider(host.id).overrideWith(
+          (ref) async => online ? client : throw StateError('offline'),
+        ),
+        terminalClientProvider(host.id).overrideWith((ref) async => client),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAleraMobileDarkTheme(),
+          home: RuntimeWorkspacesScreen(
+            host: host,
+            initialSection: MobileHostSection.workspaces,
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await settle();
+    final notice = find.byType(MobileOfflineListNotice);
+    await tester.tap(find.byKey(const ValueKey('host-section-agents')));
+    await settle();
+    await tester.tap(find.byKey(const ValueKey('host-section-workspaces')));
+    await settle();
+    expect(find.text('Needle workspace'), findsWidgets);
+    expect(notice, findsNothing);
+    final reads = client.catalogReads;
+
+    online = false;
+    container.invalidate(workspaceClientProvider(host.id));
+    await settle();
+    expect(find.text('Needle workspace'), findsWidgets);
+    expect(notice, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('host-section-agents')));
+    await settle();
+    expect(find.byType(MobileAgentDashboardScreen), findsOneWidget);
+    expect(find.text('Dashboard unavailable'), findsNothing);
+    expect(notice, findsOneWidget);
+
+    online = true;
+    container.invalidate(workspaceClientProvider(host.id));
+    await settle();
+    expect(notice, findsNothing);
+    expect(client.catalogReads, greaterThan(reads));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle();
+  });
+
   testWidgets(
     'four lazy Host sections and project management support swipe and back',
     (tester) async {

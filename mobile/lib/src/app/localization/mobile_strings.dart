@@ -752,6 +752,11 @@ const mobileStrings = <String, List<String>>{
   'Active Workspaces Only': ['僅顯示作用中的工作區', '仅显示活动工作区', 'アクティブなワークスペースのみ'],
   'Active': ['作用中', '活动中', 'アクティブ'],
   'Update required': ['需要更新', '需要更新', '更新が必要です'],
+  'Offline. Showing what was loaded before.': [
+    '離線中，顯示的是先前載入的內容。',
+    '离线中，显示的是之前加载的内容。',
+    'オフラインです。前に読み込んだ内容を表示しています。',
+  ],
   'Connection failed': ['連線失敗', '连接失败', '接続に失敗しました'],
   'Could not update view: {error}': [
     '無法更新檢視：{error}',
