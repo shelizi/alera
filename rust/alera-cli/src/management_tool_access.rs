@@ -356,13 +356,23 @@ mod tests {
             ),
             ("alera.upsert_todo", &["waitForAssignmentId"]),
             (
+                "alera.list_agent_quotas",
+                &[
+                    "do not give that task to an Agent that is nearly out",
+                    "Never make up work",
+                    "never suggest paying",
+                    "not a guessed number",
+                    "is an estimate",
+                ],
+            ),
+            (
                 "alera.search_tabs",
                 &["same query and filters", "nextSource as resumeSource"],
             ),
         ] {
             let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
             let text = tool["description"].as_str().unwrap();
-            assert!(text.len() <= 950, "{name}: {}", text.len());
+            assert!(text.len() <= 1_000, "{name}: {}", text.len());
             for rule in rules {
                 assert!(text.contains(rule), "{name}: {rule}");
             }

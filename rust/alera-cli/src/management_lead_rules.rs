@@ -42,6 +42,10 @@ pub(crate) const BATCH_MERGE: &str = "Merge a mergeable branch with alera.merge_
 pub(crate) const BATCH_REFUSED: &str = "Nothing was changed. Have the named checks done for the current commit and record them with alera.record_merge_check. Never merge it with Git instead.";
 pub(crate) const BATCH_CONFLICT: &str = "Never merge it with Git instead.";
 
+/// How to use weekly quotas, with every answer about them. Whoever may read
+/// them may also start an Agent, so this is not only for the lead.
+pub(crate) const WEEKLY_QUOTAS: &str = "What is left of a weekly quota at its reset is lost, so try to have it used up by then. When an Agent is behind its plan, give it more suitable work that is waiting, in parallel where the parts do not depend on each other. When it is ahead, or its five-hour period is about to run out, give new work to another Agent first. An Agent the user named comes before this. The figures are estimates. Never make up work to use a quota, and never suggest paying for more.";
+
 /// Whether a check found much to read. What Git could not measure counts too.
 pub(crate) fn reads_a_lot(check: &Value) -> bool {
     let number = |name: &str| check[name].as_u64();

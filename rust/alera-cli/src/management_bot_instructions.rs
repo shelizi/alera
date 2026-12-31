@@ -43,8 +43,9 @@ const HAND_OVER: &str = "\nWhen the user asks you to give the matter of this con
 /// For every lead. Direct Git cannot be blocked, so the rule has to be
 /// explicit. The steps come with the answers of the tools.
 const MERGE_BATCHES: &str = "\n## Merge Batches\n\nWhen branches are merged as one batch, keep the batch in Alera from the start with alera.create_merge_batch, and merge only with alera.merge_batch_branch, never with git merge or another Git tool: Alera cannot block direct Git commands. Each answer names the next step.\n";
-/// For every lead, whatever instructions the user wrote for it.
-const WEEKLY_QUOTAS: &str = "\n## Weekly Quotas\n\nWhat is left of a weekly quota at its reset is lost, so try to have it used up by then. Before you hand out work, look at the plan of each Agent in alera.list_agent_quotas. When an Agent is behind, give it more suitable work that is waiting, in parallel where the parts do not depend on each other. When it is ahead, or its five-hour period is about to run out, give new work to another Agent first. An Agent the user named comes before this. The figures are estimates. Never make up work to use a quota, and never suggest paying for more.\n";
+/// For every lead, whatever instructions the user wrote for it. The rest is
+/// [`crate::management_lead_rules::WEEKLY_QUOTAS`].
+const WEEKLY_QUOTAS: &str = "\n## Weekly Quotas\n\nBefore you hand out work, look at alera.list_agent_quotas. Its answer says how to use the quotas up before their reset. An Agent the user named comes before this.\n";
 /// For every lead. The rest is in the descriptions of these tools, in
 /// [`crate::management_lead_rules::OPEN_TODO`] and in the reminders.
 const TIMERS_AND_TODOS: &str = "\nNever rely on memory for what comes later: use alera.set_schedule for a follow-up at some time, and alera.upsert_todo for work in several steps (separate from your in-turn plan). Alera reminds you of both.\n";

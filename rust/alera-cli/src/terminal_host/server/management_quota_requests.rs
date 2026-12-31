@@ -29,6 +29,12 @@ pub(super) struct ManagementQuotasFinished<'a> {
     pub(super) result: HostResult<Value>,
 }
 
+/// What an Agent gets. Other readers of the view need no rule.
+pub(super) fn with_quota_rule(mut view: Value) -> Value {
+    view["howToUse"] = json!(crate::management_lead_rules::WEEKLY_QUOTAS);
+    view
+}
+
 impl ServerActor {
     pub(super) async fn start_list_agent_quotas(
         &mut self,
@@ -229,7 +235,7 @@ impl ServerActor {
             self.client_write(client_id, error_response(request_id, &denied()));
             return;
         }
-        self.client_write(client_id, ok_response(request_id, view));
+        self.client_write(client_id, ok_response(request_id, with_quota_rule(view)));
     }
 }
 
@@ -241,6 +247,7 @@ mod tests {
     use serde_json::json;
 
     use super::ManagementQuotasFinished;
+    use crate::management_lead_rules::WEEKLY_QUOTAS;
     use crate::terminal_host::client::ClientHandle;
     use crate::terminal_host::server::actor_test_harness::{local_client, test_actor};
 
@@ -286,6 +293,7 @@ mod tests {
         assert!(!encoded.contains("TOKEN"));
         assert_eq!(view["fromCache"], true);
         assert_eq!(view["stale"], false);
+        assert_eq!(view["howToUse"], WEEKLY_QUOTAS);
         let codex = view["agents"]
             .as_array()
             .unwrap()
@@ -308,7 +316,7 @@ mod tests {
     #[tokio::test]
     async fn quota_finish_estimates_against_prior_history_and_records_fresh_sample() {
         let dir = tempfile::tempdir().unwrap();
-        let (cli, _rx) = ClientHandle::test_channels();
+        let (cli, mut rx) = ClientHandle::test_channels();
         let mut actor = test_actor(
             &dir,
             HashMap::from([(1, local_client(cli))]),
@@ -354,6 +362,15 @@ mod tests {
             token: &token,
             result: Ok(second),
         });
+        let told: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|frame| frame.as_json())
+            .filter(|reply| reply.to_string().contains(WEEKLY_QUOTAS))
+            .collect();
+        assert_eq!(
+            told.len(),
+            2,
+            "each answer about quotas says how to use them"
+        );
         // Cached view after the second fetch must still estimate 3h remaining
         // by comparing the cached t=now reading against the t=now-hour baseline.
         let cached = actor.cached_quota_view().await.unwrap();
