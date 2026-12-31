@@ -21,6 +21,13 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
         ),
       );
     }
+    // After the frame: the box has to be there, and a menu that opened it has
+    // given the editor its focus back by then.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && _assist != null) _assistFocus.requestFocus();
+      })
+      ..ensureVisualUpdate();
   }
 
   /// The editor's own offset, in code points, of a UTF-16 one.
@@ -189,6 +196,7 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
       apply: _applyProposal,
       onProposal: _showProposal,
       onClose: _closeEditorAssist,
+      focusNode: _assistFocus,
       onOpenChat: (id) => ref
           .read(managementBotTabsProvider.notifier)
           .open(id, label: managementText(context, 'Editor Assistant')),

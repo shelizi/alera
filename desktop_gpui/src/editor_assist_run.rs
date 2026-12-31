@@ -12,6 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const POLL: Duration = Duration::from_millis(400);
+/// Polls without any more of the turn being saved, about 16 seconds.
+const SAVE_STALL_POLLS: u32 = 40;
+const NOT_SAVED: &str = "Some live history has not been saved.";
 const TOO_MANY: &str = "Too many archived editor assistant conversations.";
 
 pub type Relay<'a> = dyn Fn(&str, Value) -> std::io::Result<Value> + 'a;
@@ -112,6 +115,56 @@ impl Run<'_> {
                 return Ok(live);
             }
             std::thread::sleep(POLL);
+        }
+    }
+
+    /// The Host saves a turn shortly after it ended, and refuses to be asked
+    /// to while the conversation lives. `ended` is the status that showed the
+    /// end, so its latest event is the last one of the answer.
+    fn wait_until_saved(&self, id: &str, ended: Value) -> Result<(), AssistFailure> {
+        let latest = ended["latestCursor"].as_u64().unwrap_or(0);
+        let generation = ended["generation"].clone();
+        let mut live = ended;
+        let (mut best, mut stalled) = (0, 0);
+        loop {
+            let saved = live["historySavedThroughCursor"].as_u64().unwrap_or(0);
+            // A new run only starts after the earlier one was saved.
+            if saved >= latest || live["generation"] != generation {
+                return Ok(());
+            }
+            if saved > best {
+                (best, stalled) = (saved, 0);
+            } else if stalled >= SAVE_STALL_POLLS {
+                return Err(AssistFailure::Said(NOT_SAVED.into()));
+            }
+            stalled += 1;
+            std::thread::sleep(POLL);
+            live = self.status(id)?["live"].clone();
+            self.check()?;
+        }
+    }
+
+    /// The saved answer to `text`, reading back until the request is found.
+    fn answer(&self, id: &str, text: &str) -> Result<String, AssistFailure> {
+        let mut cache = ManagementCache::default();
+        let mut before = None;
+        loop {
+            let mut payload = json!({"managementSessionId":id,"limit":128});
+            if let Some(before) = before {
+                payload["beforeSequence"] = json!(before);
+            }
+            let page = self.call("sessionHistory", payload)?;
+            cache.append_tail(id, &page, before)?;
+            self.check()?;
+            let messages = cache.messages();
+            before = cache.before();
+            if asked_at(text, &messages).is_some()
+                || !cache.has_older
+                || cache.local_limit
+                || before.is_none()
+            {
+                return Ok(answer_to(text, &messages));
+            }
         }
     }
 
@@ -293,8 +346,8 @@ impl Run<'_> {
                 return Err(error);
             }
         };
-        match self.wait(id, &["queued", "running", "cancelling"]) {
-            Ok(_) => {}
+        let ended = match self.wait(id, &["queued", "running", "cancelling"]) {
+            Ok(live) => live,
             Err(AssistFailure::Cancelled) => {
                 // Only the turn that this request started is ended.
                 self.memory.sent.forget(&key);
@@ -320,16 +373,9 @@ impl Run<'_> {
                 return Err(AssistFailure::Cancelled);
             }
             Err(error) => return Err(error),
-        }
-        self.call("flushHistory", json!({"managementSessionId":id}))?;
-        let page = self.call(
-            "sessionHistory",
-            json!({"managementSessionId":id,"limit":64}),
-        )?;
-        let mut cache = ManagementCache::default();
-        cache.append_tail(id, &page, None)?;
-        self.check()?;
-        Ok(answer_to(&text, &cache.messages()))
+        };
+        self.wait_until_saved(id, ended)?;
+        self.answer(id, &text)
     }
 
     fn compose(&self, words: &str, context: Option<EditorChatContext>, key: &str) -> String {
@@ -397,8 +443,8 @@ pub fn start_over(relay: &Relay<'_>, workspace_id: &str) -> std::io::Result<()> 
     Ok(())
 }
 
-/// What the Agent said to `text`, not to what was typed in the chat after it.
-fn answer_to(text: &str, messages: &[ManagementMessage]) -> String {
+/// Where the message of this request is.
+fn asked_at(text: &str, messages: &[ManagementMessage]) -> Option<usize> {
     let tag = text.find("alera-edit:").map(|at| {
         let id = &text[at + "alera-edit:".len()..];
         let length = id
@@ -406,9 +452,14 @@ fn answer_to(text: &str, messages: &[ManagementMessage]) -> String {
             .unwrap_or(id.len());
         &text[at..at + "alera-edit:".len() + length]
     });
-    let from = messages.iter().rposition(|message| {
+    messages.iter().rposition(|message| {
         message.kind == "You" && tag.map_or(message.text == text, |tag| message.text.contains(tag))
-    });
+    })
+}
+
+/// What the Agent said to `text`, not to what was typed in the chat after it.
+fn answer_to(text: &str, messages: &[ManagementMessage]) -> String {
+    let from = asked_at(text, messages);
     // The request may be further back than what was read.
     if from.is_none() && messages.iter().any(|message| message.kind == "You") {
         return String::new();

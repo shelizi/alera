@@ -82,3 +82,72 @@ fn a_failed_cancel_still_gives_the_borrowed_model_back() {
     assert!(matches!(result, Err(AssistFailure::Said(_))));
     assert_eq!(*models.borrow(), [json!("once"), json!("usual")]);
 }
+
+/// The Host saves a turn after it ended, and refuses to be asked to while the
+/// conversation lives.
+#[test]
+fn the_answer_is_read_once_the_host_has_saved_all_of_it() {
+    let events = RefCell::new(Vec::<Value>::new());
+    let saved = Cell::new(0);
+    let running = Cell::new(false);
+    let relay = |method: &str, payload: Value| -> std::io::Result<Value> {
+        Ok(match method {
+            "sessions" => json!({"items":[{"record":record("w")}]}),
+            "flushHistory" => {
+                return Err(Error::other(
+                    "The active session checkpoints automatically.",
+                ))
+            }
+            "sessionStatus" => {
+                let phase = if running.replace(false) {
+                    "running"
+                } else {
+                    saved.set((saved.get() + 100).min(events.borrow().len()));
+                    "ready"
+                };
+                json!({"live":{"phase":phase,"generation":"g",
+                    "latestCursor":events.borrow().len(),
+                    "historySavedThroughCursor":saved.get()}})
+            }
+            "prompt" => {
+                let mut events = events.borrow_mut();
+                events.push(json!({"kind":"userPrompt","text":payload["text"]}));
+                for n in 0..300 {
+                    events.push(json!({"kind":"update","update":{
+                        "sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":format!("{n};")}}}));
+                }
+                events.push(json!({"kind":"promptFinished","turnId":"turn"}));
+                running.set(true);
+                json!({"turnId":"turn"})
+            }
+            "sessionHistory" => {
+                let end = payload["beforeSequence"]
+                    .as_u64()
+                    .map_or(saved.get(), |before| before as usize - 1);
+                let start = end.saturating_sub(payload["limit"].as_u64().unwrap() as usize);
+                let items: Vec<Value> = (start..end)
+                    .map(|n| {
+                        json!({"sequence":n + 1,"cursor":n + 1,"generation":"g",
+                            "event":events.borrow()[n]})
+                    })
+                    .collect();
+                json!({"managementSessionId":payload["managementSessionId"],"items":items,
+                    "nextBeforeSequence":(end > start).then_some(start + 1),
+                    "latestSequence":(end > start).then_some(end),"hasOlder":start > 0})
+            }
+            _ => json!({}),
+        })
+    };
+    let job = AssistJob {
+        workspace_id: "w".into(),
+        title: "t".into(),
+        words: "words".into(),
+        context: None,
+        choice: AssistChoice::default(),
+    };
+    let cancelled = AtomicBool::new(false);
+    let result = run_assist(&relay, job, &AssistMemory::default(), &cancelled, &|_| {});
+    let expected: String = (0..300).map(|n| format!("{n};")).collect();
+    assert!(matches!(result, Ok(answer) if answer == expected));
+}

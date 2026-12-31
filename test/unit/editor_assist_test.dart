@@ -77,4 +77,117 @@ void main() {
     expect(composed, ['one', 'two']);
     await runner.cancelAll();
   });
+
+  test('the answer is read once the Host has saved all of it', () async {
+    final host = _Host(savedPerPoll: 100);
+    final runner = host.ask();
+    while (runner.busy) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(runner.error, isNull);
+    // More than one page of history, all of it.
+    expect(runner.reply, List.generate(300, (n) => '$n;').join());
+  });
+
+  testWidgets('a turn that is never saved is told, not shown in part', (
+    tester,
+  ) async {
+    final runner = _Host(savedPerPoll: 0).ask();
+    await tester.pump(const Duration(seconds: 30));
+    for (var n = 0; n < 60; n++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    expect(runner.error, 'Some live history has not been saved.');
+    expect(runner.reply, isNull);
+  });
+}
+
+/// A conversation as the Host keeps it: it saves a turn after it ended, and
+/// refuses to be asked to while the conversation lives.
+class _Host {
+  _Host({required this.savedPerPoll});
+
+  final int savedPerPoll;
+  final events = <Map<String, Object?>>[];
+  var saved = 0;
+  var phase = 'ready';
+
+  EditorAssistRunner ask() =>
+      EditorAssistRunner(
+        client: ManagementAgentClient(_call),
+        workspaceId: 'workspace',
+        abandoned: () => false,
+      )..ask(
+        EditorAssistRequest(
+          tabId: 'tab',
+          words: 'words',
+          choice: (provider: null, model: null, thinking: null, once: false),
+          compose: (_) => 'words',
+          forget: (_) {},
+        ),
+      );
+
+  Future<Map<String, Object?>> _call(
+    String method,
+    Map<String, Object?> payload,
+    Object? _,
+  ) async {
+    final id = payload['managementSessionId'];
+    switch (method.split('.').last) {
+      case 'sessions' || 'providers':
+        return {'items': <Object?>[]};
+      case 'preferences':
+        return {'defaultProvider': 'codex'};
+      case 'flushHistory':
+        throw StateError('The active session checkpoints automatically.');
+      case 'sessionStatus':
+        if (phase == 'running') {
+          phase = 'ready';
+        } else {
+          saved = (saved + savedPerPoll).clamp(0, events.length);
+        }
+        return {
+          'live': {
+            'phase': phase,
+            'generation': 'g',
+            'latestCursor': events.length,
+            'historySavedThroughCursor': saved,
+          },
+        };
+      case 'prompt':
+        events.add({'kind': 'userPrompt', 'text': payload['text']});
+        for (var n = 0; n < 300; n++) {
+          events.add({
+            'kind': 'update',
+            'update': {
+              'sessionUpdate': 'agent_message_chunk',
+              'content': {'type': 'text', 'text': '$n;'},
+            },
+          });
+        }
+        events.add({'kind': 'promptFinished', 'turnId': 't'});
+        phase = 'running';
+        return {'turnId': 't'};
+      case 'sessionHistory':
+        final end = ((payload['beforeSequence'] as int?) ?? saved + 1) - 1;
+        final start = (end - (payload['limit'] as int)).clamp(0, end);
+        return {
+          'managementSessionId': id,
+          'items': [
+            for (var n = start; n < end; n++)
+              {
+                'sequence': n + 1,
+                'cursor': n + 1,
+                'generation': 'g',
+                'event': events[n],
+              },
+          ],
+          'nextBeforeSequence': end > start ? start + 1 : null,
+          'latestSequence': end > start ? end : null,
+          'hasOlder': start > 0,
+        };
+      default:
+        return <String, Object?>{};
+    }
+  }
 }

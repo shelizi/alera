@@ -133,6 +133,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   WorkspaceEditorPerformanceProfile? _lastPerformanceProfile;
   Offset? _lastSecondaryTapGlobalPosition;
   _EditorAssistOpen? _assist;
+  final _assistFocus = FocusNode();
 
   /// The text that the shown difference was drawn over.
   String? _assistDrawn;
@@ -354,6 +355,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _controller.dispose();
     _verticalScrollController.dispose();
     _assistEdits.dispose();
+    _assistFocus.dispose();
     _horizontalScrollController.dispose();
     _focusNode.dispose();
     super.dispose();
