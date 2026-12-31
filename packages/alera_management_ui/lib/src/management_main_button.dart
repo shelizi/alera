@@ -80,3 +80,71 @@ class ManagementNotAccepted extends StatelessWidget {
     );
   }
 }
+
+/// The way to the Terminal of a worker. It stands out from the other buttons of
+/// a card without rivaling the one the card waits for.
+class ManagementOpenAgentButton extends StatelessWidget {
+  const ManagementOpenAgentButton({
+    super.key,
+    required this.onPressed,
+    required this.touch,
+    this.label = 'Open Agent',
+    this.values = const {},
+    this.line = false,
+    this.labelled = true,
+    this.ground = true,
+  });
+
+  final VoidCallback? onPressed;
+  final bool touch;
+  final String label;
+  final Map<String, String> values;
+
+  /// In one line or a heading, not among the buttons of a card.
+  final bool line;
+
+  /// Without room for the words only the icon shows.
+  final bool labelled;
+
+  /// Off beside an answer that has no ground of its own, which it would hide.
+  final bool ground;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.brightness == Brightness.light
+        ? const Color(0xFF1D4ED8)
+        : ManagementColors.link;
+    // A line or heading keeps its height on a phone, so only the width grows.
+    final height = line ? (touch ? 32.0 : 24.0) : (touch ? 44.0 : 28.0);
+    final style = TextButton.styleFrom(
+      foregroundColor: color,
+      iconColor: color,
+      backgroundColor: ground && !line ? color.withValues(alpha: 0.16) : null,
+      padding: EdgeInsets.symmetric(horizontal: line ? 6 : 10),
+      minimumSize: Size(touch ? 44 : 0, height),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: theme.textTheme.labelMedium,
+    );
+    if (!labelled) {
+      return IconButton(
+        tooltip: managementText(context, label, values),
+        onPressed: onPressed,
+        iconSize: 14,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints.tight(Size(touch ? 44 : 24, height)),
+        style: IconButton.styleFrom(
+          foregroundColor: color,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: const Icon(Icons.open_in_new),
+      );
+    }
+    return TextButton.icon(
+      style: style,
+      onPressed: onPressed,
+      icon: const Icon(Icons.open_in_new, size: 14),
+      label: ManagementText(label, values: values, maxLines: 1),
+    );
+  }
+}

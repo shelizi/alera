@@ -1,5 +1,6 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
+    rooms_folded,
     rooms_peer,
     center_tabs::BotChatEvent,
     chat_list::{at_end, jump_button},
@@ -408,6 +409,8 @@ impl NativeManagementPanel {
             localized_action(self.locale, id, label, enabled).xsmall()
         };
         let mut buttons = Vec::new();
+        // First among the buttons, and drawn apart from them.
+        let mut open_worker = None;
         let worker = message
             .assignment_id
             .as_ref()
@@ -475,18 +478,18 @@ impl NativeManagementPanel {
                 .as_ref()
                 .map_or("", |remote| remote.host_name.as_str());
             let label = self.tf("Open On {name}", &[("name", name)]);
-            let open = action(
-                format!("room-open-remote-{}", message.id),
-                label,
-                enabled,
-            )
-            .xsmall()
+            let id = gpui::SharedString::from(format!("room-open-remote-{}", message.id));
+            let open = rooms_folded::open_button(id, label, true, true)
+            .disabled(!enabled)
             .on_click(cx.listener(move |panel, _, window, cx| {
                 panel.open_remote_place(&item, window, cx);
             }));
-            buttons.push(open);
+            open_worker = Some(open);
         } else if let Some((workspace, tab)) = tab {
-            buttons.push(button(link_label(message)).on_click(cx.listener(
+            let id = gpui::SharedString::from(format!("room-open-{}", message.id));
+            let label = self.t(link_label(message));
+            let open = rooms_folded::open_button(id, label, true, true).disabled(!enabled);
+            open_worker = Some(open.on_click(cx.listener(
                 move |panel, _, _, cx| {
                     panel.rooms.peek = None;
                     cx.emit(BotChatEvent::OpenWorker {
@@ -522,6 +525,9 @@ impl NativeManagementPanel {
                 panel.show_report(&report, cx);
             }));
             buttons.insert(0, show);
+        }
+        if let Some(open) = open_worker {
+            buttons.insert(0, open);
         }
         // The rest belongs to the chat itself.
         if peeked {

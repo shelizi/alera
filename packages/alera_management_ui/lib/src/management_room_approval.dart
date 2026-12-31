@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'management_approval_frame.dart';
 import 'management_localizations.dart';
+import 'management_main_button.dart';
 import 'management_permission_card.dart';
 import 'management_transcript_line.dart';
 
@@ -94,6 +95,12 @@ class _ManagementRoomApprovalCardState extends State<ManagementRoomApprovalCard>
           ),
       ],
       answers: [
+        if (widget.onOpen case final open?)
+          ManagementOpenAgentButton(
+            touch: widget.touch,
+            ground: false,
+            onPressed: open,
+          ),
         OutlinedButton(
           key: const Key('management-room-deny'),
           style: style,
@@ -109,12 +116,6 @@ class _ManagementRoomApprovalCardState extends State<ManagementRoomApprovalCard>
             child: const ManagementText('Allow'),
           ),
         ),
-        if (widget.onOpen case final open?)
-          TextButton(
-            style: style,
-            onPressed: open,
-            child: const ManagementText('Open Agent'),
-          ),
       ],
     );
   }

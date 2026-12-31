@@ -1,6 +1,6 @@
 //! Workers of a Bot as cards in its chat, updated in place while they run.
 use super::{
-    center_tabs::BotChatEvent, transcript_line::TranscriptLine, *,
+    center_tabs::BotChatEvent, rooms_folded, transcript_line::TranscriptLine, *,
 };
 use alera_gpui_desktop::management_bot_work::{Assignment, AssignmentState};
 
@@ -211,7 +211,9 @@ impl NativeManagementPanel {
         let mut row = div().pl(px(16.)).flex().flex_wrap().gap_1();
         if let Some(tab) = item.tab_id.clone() {
             let workspace = item.workspace_id.clone();
-            row = row.child(button("Open Agent", true).on_click(cx.listener(
+            let id = gpui::SharedString::from(format!("worker-open-{}", item.id));
+            let open = rooms_folded::open_button(id, self.t("Open Agent"), true, true);
+            row = row.child(open.on_click(cx.listener(
                 move |panel, _, _, cx| {
                     panel.error = None;
                     cx.emit(BotChatEvent::OpenWorker {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 import 'management_localizations.dart';
+import 'management_main_button.dart';
 import 'management_transcript_line.dart';
 
 /// What a person can do with a worker. Anything left out is hidden.
@@ -141,11 +142,10 @@ class ManagementAssignmentCard extends StatelessWidget {
       item.workspaceName,
     ].where((part) => part.isNotEmpty).join(' · ');
     final report = item.report?.trim() ?? '';
-    final buttons = [
-      ('Open Agent', actions.open),
-      ('Reply', actions.reply),
-      ('Stop', actions.stop),
-    ];
+    final buttons = [('Reply', actions.reply), ('Stop', actions.stop)];
+    final touch =
+        theme.platform == TargetPlatform.android ||
+        theme.platform == TargetPlatform.iOS;
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
@@ -213,7 +213,8 @@ class ManagementAssignmentCard extends StatelessWidget {
               child: Text(note, style: muted),
             ),
           if (ManagementWorkEvidence.of(item)) ManagementWorkEvidence(item),
-          if (buttons.any((button) => button.$2 != null))
+          if (actions.open != null ||
+              buttons.any((button) => button.$2 != null))
             Padding(
               padding: const EdgeInsets.only(left: 12, top: 4),
               child: Wrap(
@@ -221,6 +222,8 @@ class ManagementAssignmentCard extends StatelessWidget {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (actions.open case final open?)
+                    ManagementOpenAgentButton(touch: touch, onPressed: open),
                   for (final (label, action) in buttons)
                     if (action != null)
                       TextButton(

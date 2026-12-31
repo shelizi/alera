@@ -75,6 +75,7 @@ export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
 export 'src/management_transcript_line.dart' show ManagementSpinner;
 export 'src/management_web_links.dart' show ManagementWebLinks;
+export 'src/management_main_button.dart' show ManagementOpenAgentButton;
 export 'src/management_markdown.dart' show ManagementMarkdown;
 export 'src/management_localizations.dart'
     show

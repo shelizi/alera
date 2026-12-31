@@ -299,17 +299,13 @@ class ManagementRoomEntry extends StatelessWidget {
     );
     final event = message.event;
     final kind = ManagementEntryKind.of(message);
+    // First among the buttons, and drawn apart from them.
+    final open = actions.offersWorker && onFold == null
+        ? actions.openWorker
+        : null;
     final buttons = [
       ('View Report', actions.showReport),
       ('Open Chat', actions.openChat),
-      (
-        _remote
-            ? 'Open On {name}'
-            : message.terminal == null
-            ? 'Open Agent'
-            : 'Open Terminal',
-        actions.offersWorker && onFold == null ? actions.openWorker : null,
-      ),
       ('Automatic Checks', actions.checks),
       ('Check Again', actions.check),
       ('Stop', actions.stop),
@@ -478,12 +474,11 @@ class ManagementRoomEntry extends StatelessWidget {
     // order for everyone: who and when, the words, then what became of it.
     final openAgent = onFold == null || actions.openWorker == null
         ? null
-        : managementEntryButton(
-            context,
-            icon: Icons.open_in_new,
-            label: 'Open Agent',
+        : (bool labelled) => ManagementOpenAgentButton(
             touch: touch,
-            onPressed: actions.openWorker!,
+            line: true,
+            labelled: labelled,
+            onPressed: actions.openWorker,
           );
     final entry = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -502,31 +497,35 @@ class ManagementRoomEntry extends StatelessWidget {
         else
           ConstrainedBox(
             constraints: ManagementEntryKind.heading(touch),
-            child: Row(
-              children: [
-                Expanded(child: Row(children: heading)),
-                const SizedBox(width: 8),
-                // Gives way in a very narrow card, unlike the buttons.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 150),
-                  child: Text(
-                    when,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: muted,
+            child: LayoutBuilder(
+              builder: (context, size) => Row(
+                children: [
+                  Expanded(child: Row(children: heading)),
+                  const SizedBox(width: 8),
+                  // Gives way in a very narrow card, unlike the buttons.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 150),
+                    child: Text(
+                      when,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: muted,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                ...tools,
-                ?openAgent,
-                if (onFold case final fold?)
-                  managementFoldButton(
-                    context,
-                    open: true,
-                    touch: touch,
-                    tap: fold,
+                  const SizedBox(width: 4),
+                  ...tools,
+                  ?openAgent?.call(
+                    size.maxWidth >= ManagementRoomSentLine.labelledFrom,
                   ),
-              ],
+                  if (onFold case final fold?)
+                    managementFoldButton(
+                      context,
+                      open: true,
+                      touch: touch,
+                      tap: fold,
+                    ),
+                ],
+              ),
             ),
           ),
         if (!folded) ...[
@@ -724,6 +723,7 @@ class ManagementRoomEntry extends StatelessWidget {
           ),
         if (_mine && !apart && (busy ?? delivery ?? takenBack) != null ||
             actions.accept != null ||
+            open != null ||
             buttons.isNotEmpty)
           Padding(
             padding: actions.accept == null
@@ -733,6 +733,17 @@ class ManagementRoomEntry extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 4,
               children: [
+                if (open != null)
+                  ManagementOpenAgentButton(
+                    touch: touch,
+                    label: _remote
+                        ? 'Open On {name}'
+                        : message.terminal == null
+                        ? 'Open Agent'
+                        : 'Open Terminal',
+                    values: {'name': worker?.remote?.hostName ?? ''},
+                    onPressed: open,
+                  ),
                 if (actions.accept case final accept?
                     when worker?.remote != null)
                   ManagementMainButton(

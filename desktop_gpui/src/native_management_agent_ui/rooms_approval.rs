@@ -2,6 +2,7 @@
 //! user in person answers, and never by accident.
 use super::{
     permission_view::{exact_text, option_name, selectable},
+    rooms_folded,
     rooms_working::RoomPlace,
     *,
 };
@@ -150,7 +151,8 @@ impl NativeManagementPanel {
         });
         let answers = answers.collect::<Vec<_>>();
         let open = ask.open.clone().map(|place| {
-            action("management-room-ask-open", self.t("Open Agent"), true)
+            let label = self.t("Open Agent");
+            rooms_folded::open_button("management-room-ask-open", label, false, true)
                 .on_click(cx.listener(move |panel, _, _, cx| {
                     panel.open_room_place(place.clone(), cx);
                 }))
@@ -189,7 +191,7 @@ impl NativeManagementPanel {
                     160.,
                 ))
             })
-            .child(div().flex().flex_wrap().gap_2().children(answers).children(open));
+            .child(div().flex().flex_wrap().gap_2().children(open).children(answers));
         Some(transcript_view::column(card))
     }
 }
