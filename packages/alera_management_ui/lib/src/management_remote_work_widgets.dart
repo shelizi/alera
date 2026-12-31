@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_remote_hosts.dart';
+import 'management_worker_pill.dart';
 
 /// The other computer some work belongs to: where it runs, or with [from] who
 /// asked this one for it. Work of this computer has no label.
@@ -75,6 +76,9 @@ class ManagementRemoteState extends StatelessWidget {
   static bool of(ManagementAssignment? item) => switch (item?.remote) {
     final remote? =>
       remote.stopping ||
+          remote.model != null ||
+          remote.effort != null ||
+          remote.modelNote != null ||
           remote.stopProblem != null ||
           remote.contact != null ||
           remote.checking ||
@@ -171,12 +175,32 @@ class ManagementRemoteState extends StatelessWidget {
             ),
       ],
     ];
+    final chosen = messageId != null
+        ? const <String>[]
+        : [
+            if (remote.model case final model?)
+              managementText(context, 'Model: {model}', {'model': model}),
+            if (remote.effort case final effort?)
+              managementText(context, 'Thinking Level: {level}', {
+                'level': managementEffortName(effort),
+              }),
+            if (remote.modelNote case final note?)
+              managementText(context, note),
+          ];
     final hasError = failedFiles.isNotEmpty;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
+        if (chosen.isNotEmpty)
+          Text(
+            chosen.join(' · '),
+            key: ValueKey('management-remote-model-${item.id}'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
         if (lines.isNotEmpty)
           Text(
             lines.join(' '),

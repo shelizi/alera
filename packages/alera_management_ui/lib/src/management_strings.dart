@@ -4062,4 +4062,24 @@ const managementStrings = <String, List<String>>{
     '另一台电脑在这里没有可选的项目。',
     '相手のコンピューターには選べる項目がありません。',
   ],
+  'As Set There': ['照對面設定', '照对面设置', '相手の設定のまま'],
+  'Model: {model}': ['模型：{model}', '模型：{model}', 'モデル：{model}'],
+  'Thinking Level: {level}': ['思考程度：{level}', '思考程度：{level}', '思考レベル：{level}'],
+  'The other computer lists no model. The work starts as it is set there.': [
+    '另一台電腦沒有列出任何模型，工作會照那邊的設定開始。',
+    '另一台电脑没有列出任何模型，工作会照那边的设置开始。',
+    '相手のコンピューターはモデルを一覧にしていません。作業はあちらの設定で始まります。',
+  ],
+  'Alera on the other computer cannot choose a model or thinking level yet. Update it there, or leave them empty.':
+      [
+        '另一台電腦的 Alera 還不能指定模型或思考程度。請在那邊更新，或不要指定。',
+        '另一台电脑的 Alera 还不能指定模型或思考程度。请在那边更新，或不要指定。',
+        '相手のコンピューターの Alera はまだモデルや思考レベルを指定できません。そちらで更新するか、指定しないでください。',
+      ],
+  'Alera could not read the list of this Agent on that computer. Leave model and effort empty to use what its profile says.':
+      [
+        'Alera 無法讀取那台電腦上這個 Agent 的清單。不指定模型和思考程度，就會照那邊的設定。',
+        'Alera 无法读取那台电脑上这个 Agent 的列表。不指定模型和思考程度，就会照那边的设置。',
+        'そのコンピューターのこの Agent の一覧を読み取れませんでした。モデルと思考レベルを指定しなければ、あちらの設定が使われます。',
+      ],
 };

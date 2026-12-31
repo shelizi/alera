@@ -71,6 +71,26 @@ List<String> _texts(Object? value) => [
     for (final item in value)
       if (item is String) item,
 ];
+
+/// What an Agent can be started with, as a Host answers it.
+ManagementAgentModels managementAgentModels(ManagementJson answer) {
+  return (
+    models: [
+      for (final item in managementItems(answer['models']))
+        if (item['id'] case final String id)
+          (
+            id: id,
+            name: item['name'] as String? ?? id,
+            efforts: item['efforts'] is List ? _texts(item['efforts']) : null,
+          ),
+    ],
+    complete: answer['complete'] == true,
+    choosesModel: answer['choosesModel'] == true,
+    efforts: _texts(answer['efforts']),
+    problem: answer['problem'] as String?,
+  );
+}
+
 typedef ManagementRoomStartWorktree = ({
   String id,
   String name,
@@ -1411,21 +1431,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     final answer = await request('roomAgentModels', {
       'profileId': profileId,
     }, const Duration(seconds: 60));
-    return (
-      models: [
-        for (final item in managementItems(answer['models']))
-          if (item['id'] case final String id)
-            (
-              id: id,
-              name: item['name'] as String? ?? id,
-              efforts: item['efforts'] is List ? _texts(item['efforts']) : null,
-            ),
-      ],
-      complete: answer['complete'] == true,
-      choosesModel: answer['choosesModel'] == true,
-      efforts: _texts(answer['efforts']),
-      problem: answer['problem'] as String?,
-    );
+    return managementAgentModels(answer);
   }
 
   /// Interrupts the worker that a queued message waits for.

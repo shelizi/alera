@@ -81,6 +81,9 @@ class ManagementRemoteWork {
     this.contact,
     this.stopping = false,
     this.stopProblem,
+    this.model,
+    this.effort,
+    this.modelNote,
     this.arrived = true,
     this.checking = false,
     this.canCheck = false,
@@ -103,6 +106,9 @@ class ManagementRemoteWork {
         contact: json['contact'] as String?,
         stopping: json['stopping'] == true,
         stopProblem: json['stopProblem'] as String?,
+        model: json['model'] as String?,
+        effort: json['effort'] as String?,
+        modelNote: json['modelNote'] as String?,
         arrived: json['arrived'] != false,
         checking: json['checking'] == true,
         canCheck: json['canCheck'] == true,
@@ -133,6 +139,13 @@ class ManagementRemoteWork {
   /// A stop is on its way there.
   final bool stopping;
   final String? stopProblem;
+
+  /// What the work was started with. Null for what is set on that computer.
+  final String? model;
+  final String? effort;
+
+  /// Why nobody can say that it runs with [model].
+  final String? modelNote;
 
   /// Whether the other computer ever confirmed it.
   final bool arrived;
@@ -226,6 +239,7 @@ class ManagementRemoteHost {
     this.looking = false,
     this.problem,
     this.supportsAttachments = false,
+    this.supportsModelChoice = false,
     this.projects = const [],
     this.profiles = const [],
   });
@@ -237,6 +251,7 @@ class ManagementRemoteHost {
         looking: json['state'] == 'looking' || json['state'] == 'unknown',
         problem: json['problem'] as String?,
         supportsAttachments: json['supportsAttachments'] == true,
+        supportsModelChoice: json['supportsModelChoice'] == true,
         projects: [
           for (final item in managementItems(json['projects']))
             if (item['id'] case final String id)
@@ -270,6 +285,9 @@ class ManagementRemoteHost {
   /// Why nothing can be sent there now, as a sentence of the Host.
   final String? problem;
   final bool supportsAttachments;
+
+  /// Whether a model and a thinking level can be chosen for work there.
+  final bool supportsModelChoice;
   final List<ManagementRemoteProject> projects;
   final List<ManagementRemoteProfile> profiles;
 
@@ -319,12 +337,25 @@ extension ManagementRemoteRequests on ManagementAgentClient {
   Future<void> askLeadForPeerWork(String id) =>
       request('askLeadForPeerWork', {'assignmentId': id});
 
+  /// Asks the computer that would do the work what the Agent offers there,
+  /// which can take seconds. It says why when it cannot tell.
+  Future<ManagementAgentModels> remoteAgentModels({
+    required String runtimeId,
+    required String profileId,
+  }) async => managementAgentModels(
+    await request('remoteAgentModels', {
+      'runtimeId': runtimeId,
+      'profileId': profileId,
+    }, const Duration(seconds: 90)),
+  );
+
   /// Sends [text] to another computer as the task of a new Agent. The same
   /// [id] starts it once. The answer says only that it is on its way.
   Future<ManagementRoomMessage?> startRemoteRoomWorker({
     required String id,
     required ManagementRemoteStart start,
     required String text,
+    ManagementWorkerChoice choice = (model: null, effort: null),
     List<ManagementAttachment> attachments = const [],
   }) async {
     final json = await request('startRemoteRoomWorker', {
@@ -334,6 +365,8 @@ extension ManagementRemoteRequests on ManagementAgentClient {
       'workspaceId': start.workspaceId,
       'profileId': start.profileId,
       'text': text,
+      'model': ?choice.model,
+      'effort': ?choice.effort,
       if (attachments.isNotEmpty)
         'attachments': [for (final item in attachments) item.toRequest()],
     });

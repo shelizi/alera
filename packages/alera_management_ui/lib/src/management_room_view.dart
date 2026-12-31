@@ -941,6 +941,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       return;
     }
     if (offer.project) {
+      if (_remote != null) _choice = (model: null, effort: null);
       _remote = null;
       _about = offer.target.id;
       _dropped = null;
@@ -1048,7 +1049,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
       remote: remote?.start(_remoteHost),
-      choice: _choice,
+      // What was chosen for another computer counts only while it takes it.
+      choice: remote == null || _rooms.choosesModelOn(remote.runtimeId)
+          ? _choice
+          : (model: null, effort: null),
       join: _join,
       attachments: _takesFiles ? _files.items : const [],
     );
@@ -2496,6 +2500,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   void _removeRemote() => setState(() {
     _remote = null;
+    _choice = (model: null, effort: null);
     _offer();
   });
 
@@ -2773,11 +2778,40 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     onPressed: _removeRecipient,
   );
 
+  /// The model and the thinking level of the Agent chosen there, where both
+  /// computers can take them.
+  Widget? _remoteModel() {
+    final remote = _remote;
+    final agent = remote?.profile(_remoteHost);
+    if (remote == null ||
+        agent == null ||
+        !_rooms.choosesModelOn(remote.runtimeId)) {
+      return null;
+    }
+    return ManagementWorkerPill.elsewhere(
+      agentType: agent.agentType,
+      choice: _choice,
+      touch: widget.touch,
+      agentIcon: widget.agentIcon,
+      load: () => _rooms.client.remoteAgentModels(
+        runtimeId: remote.runtimeId,
+        profileId: agent.id,
+      ),
+      onChosen: widget.canControl
+          ? (choice) => setState(() => _choice = choice)
+          : null,
+    );
+  }
+
   /// The Agent and the worktree, as the other computer offers them.
   List<Widget> _remoteChoices(ManagementRemoteDraft remote) {
     final touch = widget.touch;
     final host = _remoteHost;
     void choose(ManagementRemoteDraft next) => setState(() {
+      // A model of one Agent means nothing to another.
+      if (next.profileId != remote.profileId) {
+        _choice = (model: null, effort: null);
+      }
       _remote = next;
       _offer();
     });
@@ -2850,6 +2884,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             children: [
               for (final choice in _remoteChoices(remote))
                 Flexible(child: choice),
+              if (_remoteModel() case final model?) Flexible(child: model),
               ?_projectChoice(context),
             ],
           ),
@@ -2963,6 +2998,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ..._remoteChoices(remote),
+              ?_remoteModel(),
               ManagementProjectTag(
                 name: remote.place,
                 touch: true,

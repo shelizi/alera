@@ -164,7 +164,11 @@ class ManagementModelPill extends StatelessWidget {
     required this.touch,
     required this.onPressed,
     this.icon,
+    this.wraps = false,
   });
+
+  /// Shows the whole names, on as many lines as they need.
+  final bool wraps;
   final Widget? icon;
   final String agent;
   final String? model;
@@ -183,8 +187,8 @@ class ManagementModelPill extends StatelessWidget {
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
-          minimumSize: Size(0, touch ? 40 : 24),
-          maximumSize: const Size(288, 40),
+          minimumSize: Size(0, wraps ? 44 : (touch ? 40 : 24)),
+          maximumSize: wraps ? Size.infinite : const Size(288, 40),
           padding: const EdgeInsets.symmetric(horizontal: 6),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -197,8 +201,8 @@ class ManagementModelPill extends StatelessWidget {
             Flexible(
               child: Text(
                 model ?? agent,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: wraps ? null : 1,
+                overflow: wraps ? null : TextOverflow.ellipsis,
                 style: small?.copyWith(color: theme.colorScheme.onSurface),
               ),
             ),
@@ -207,8 +211,8 @@ class ManagementModelPill extends StatelessWidget {
               Flexible(
                 child: Text(
                   effort!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: wraps ? null : 1,
+                  overflow: wraps ? null : TextOverflow.ellipsis,
                   style: small?.copyWith(color: muted),
                 ),
               ),

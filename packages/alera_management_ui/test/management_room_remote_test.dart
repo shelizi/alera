@@ -503,6 +503,120 @@ void main() {
     await close(tester);
   });
 
+  Future<_Hosts> choosing(
+    WidgetTester tester, {
+    bool supported = true,
+    bool phone = false,
+    double? width,
+    ManagementJson? listed,
+  }) async {
+    final hosts = _Hosts(phone: phone)
+      ..studio = {..._readyStudio(), 'supportsModelChoice': supported};
+    hosts.rooms.extra['features'] = [
+      'attachments',
+      'board',
+      'remoteModelChoice',
+    ];
+    hosts.rooms.host.answers['remoteAgentModels'] = (request) =>
+        listed ??
+        {
+          'choosesModel': true,
+          'complete': true,
+          'efforts': ['low', 'high'],
+          'models': [
+            {'id': 'opus', 'name': 'Opus'},
+          ],
+          'problem': null,
+        };
+    await hosts.show(tester, touch: phone, width: width);
+    await tester.enterText(input, 'Fix the header #website');
+    await settle(tester);
+    await tester.tap(find.text('Studio / Website'));
+    await settle(tester);
+    return hosts;
+  }
+
+  final pill = find.byKey(const Key('management-worker-pill'));
+
+  testWidgets('a model is chosen for work on another computer', (tester) async {
+    final hosts = await choosing(tester);
+    expect(find.text('As Set There'), findsOneWidget);
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Opus'));
+    await tester.pumpAndSettle();
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent.single['model'], 'opus');
+    await close(tester);
+  });
+
+  testWidgets('a computer that takes no choice gets no menu', (tester) async {
+    final hosts = await choosing(tester, supported: false);
+    expect(pill, findsNothing);
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent.single.containsKey('model'), isFalse);
+    await close(tester);
+  });
+
+  testWidgets('a list that could not be read is explained', (tester) async {
+    const problem = 'The other computer did not approve this one yet.';
+    final hosts = await choosing(
+      tester,
+      listed: {
+        'models': <Object?>[],
+        'efforts': <Object?>[],
+        'problem': problem,
+      },
+    );
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    expect(find.text(problem), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent.single.containsKey('model'), isFalse);
+    await close(tester);
+  });
+
+  for (final width in const [320.0, 390.0]) {
+    testWidgets('a phone $width wide chooses a model from below', (
+      tester,
+    ) async {
+      await choosing(tester, phone: true, width: width);
+      expect(tester.getSize(pill).height, greaterThanOrEqualTo(44));
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.tap(find.text('Opus'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('the card names what the work was started with', (tester) async {
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('running', {'model': 'opus', 'effort': 'high'}),
+      ]
+      ..event('running', '');
+    await hosts.show(tester);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('management-remote-model-job')),
+          )
+          .data,
+      'Model: opus · Thinking Level: High',
+    );
+    await close(tester);
+  });
+
   testWidgets('a project of another computer gets the task', (tester) async {
     final hosts = _Hosts();
     await hosts.show(tester);

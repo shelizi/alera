@@ -11,6 +11,7 @@ const mobileManagementAccessEventsCapability = 'mobileManagementAccessEventsV1';
 const mobileRemoteDispatchCapability = 'mobileRemoteDispatchV1';
 const mobileRemoteDispatchRequests = {
   'remoteProjects',
+  'remoteAgentModels',
   'startRemoteRoomWorker',
   'takeOverPeerWork',
   'handBackPeerWork',

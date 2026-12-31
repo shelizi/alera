@@ -445,6 +445,12 @@ class ManagementRoomsController extends ChangeNotifier {
   ManagementRemoteHost? remoteHost(String runtimeId) =>
       peers.isEmpty ? null : _remote.of(runtimeId);
 
+  /// Whether both this Host and that computer take a model and a thinking
+  /// level for work there.
+  bool choosesModelOn(String runtimeId) =>
+      offers('remoteModelChoice') &&
+      (remoteHost(runtimeId)?.supportsModelChoice ?? false);
+
   /// Asks the other computers, if there are any.
   void lookForRemoteProjects() {
     if (peers.isNotEmpty) unawaited(_remote.look(refresh: true));
@@ -1384,6 +1390,7 @@ class ManagementRoomsController extends ChangeNotifier {
 
       final stored = await (remote != null
           ? client.startRemoteRoomWorker(
+              choice: outgoing.choice,
               id: outgoing.id,
               start: remote,
               text: outgoing.text,
