@@ -48,6 +48,7 @@ mod management_acp_transport;
 mod management_agent;
 mod management_native;
 mod management_bot_instructions;
+mod management_card_format;
 mod management_lead_rules;
 mod management_permission_review;
 mod management_actions;
@@ -148,6 +149,8 @@ use crate::ssh_bootstrap::{
 };
 use crate::tab_record_factory::tab_from_args;
 
+use alera_core::chat_diagram::WORKER_ARGUMENT;
+
 /// Usage-error exit code, matching the Dart CLI (`_usageExitCode`).
 const USAGE_EXIT_CODE: i32 = 64;
 
@@ -162,6 +165,12 @@ fn main() {
     #[cfg(any(windows, unix))]
     if terminal_host::session::pty_worker::is_invocation() {
         std::process::exit(terminal_host::session::pty_worker::run());
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == WORKER_ARGUMENT)
+    {
+        std::process::exit(alera_core::chat_diagram::run_worker());
     }
     if bot_worker::is_invocation() {
         std::process::exit(bot_worker::run());

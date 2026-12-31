@@ -27,6 +27,9 @@ const mobileRemoteResultRequests = {
   'readRemoteResult',
 };
 
+/// The Host draws the Mermaid blocks of a chat.
+const mobileDiagramsCapability = 'chatDiagramsV1';
+
 /// The access answer with what the connected Host can do, for the pages.
 ManagementJson mobileManagementAccessAt(
   ManagementJson access,
@@ -35,6 +38,7 @@ ManagementJson mobileManagementAccessAt(
   ...access,
   'remoteDispatch': capabilities.contains(mobileRemoteDispatchCapability),
   'remoteResults': capabilities.contains(mobileRemoteResultsCapability),
+  'diagrams': capabilities.contains(mobileDiagramsCapability),
 };
 
 /// Sent by a Host with [mobileManagementAccessEventsCapability] when access may
@@ -76,6 +80,7 @@ const mobileManagementReads = {
   'leadTodos',
   'toolDetail',
   'attachmentContent',
+  'renderDiagram',
 };
 const mobileManagementReviews = {'permission', 'actionDecision'};
 const mobileManagementControls = {

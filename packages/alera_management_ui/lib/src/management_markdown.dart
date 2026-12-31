@@ -7,7 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'management_card_view.dart';
+import 'management_cards.dart';
 import 'management_colors.dart';
+import 'management_diagram_fences.dart';
+import 'management_diagram_view.dart';
+import 'management_diagrams.dart';
 import 'management_file_links.dart';
 import 'management_localizations.dart';
 import 'management_markdown_parser.dart';
@@ -55,6 +60,8 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
   Widget? _built;
   int _codeBlocks = 0;
   int _codeUnits = 0;
+  int _diagrams = 0;
+  int _cards = 0;
 
   final _links = <String, TapGestureRecognizer>{};
 
@@ -238,6 +245,9 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     final language = code is md.Element
         ? (code.attributes['class'] ?? '').replaceFirst('language-', '')
         : '';
+    if (_card(language, raw) case final card?) {
+      return ManagementCardView(card: card, source: raw);
+    }
     final colors = Theme.of(context).colorScheme;
     final brightness = Theme.of(context).brightness;
     final base = managementCodeBase(brightness);
@@ -254,6 +264,14 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         () => highlightManagementCode(raw, language, brightness),
       );
     }
+    final shown = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
+      child: syntax == null
+          ? Text(raw, style: base)
+          : Text.rich(syntax, style: base),
+    );
+    final diagrams = _drawn(language, raw);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -297,16 +315,36 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
               ],
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
-            child: syntax == null
-                ? Text(raw, style: base)
-                : Text.rich(syntax, style: base),
-          ),
+          if (diagrams == null)
+            shown
+          else
+            ManagementDiagramBody(store: diagrams, source: raw, code: shown),
         ],
       ),
     );
+  }
+
+  /// The card of a finished block, or null when it stays text.
+  ManagementCardBlock? _card(String language, String raw) {
+    if (language.toLowerCase() != managementCardLanguage ||
+        managementStillWriting(widget.source, raw) ||
+        _cards >= managementCardsPerMessage) {
+      return null;
+    }
+    _cards++;
+    return readManagementCard(raw);
+  }
+
+  /// Where the picture of a block comes from, or null when it stays text.
+  ManagementDiagramStore? _drawn(String language, String raw) {
+    if (!managementDiagramLanguages.contains(language.toLowerCase()) ||
+        managementStillWriting(widget.source, raw) ||
+        _diagrams >= managementDiagramsPerMessage) {
+      return null;
+    }
+    final store = ManagementDiagrams.of(context);
+    if (store != null) _diagrams++;
+    return store;
   }
 
   Widget _table(md.Element node) {
@@ -500,6 +538,8 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
   Widget _content() {
     _codeBlocks = 0;
     _codeUnits = 0;
+    _diagrams = 0;
+    _cards = 0;
     _usedCodeSpans.clear();
     _files.begin(context, widget.files);
     final nodes = _nodes;

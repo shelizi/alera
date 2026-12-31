@@ -1,5 +1,7 @@
 pub mod agent_descriptor;
 pub mod agent_order;
+pub mod chat_card;
+pub mod chat_diagram;
 pub mod child_process;
 pub mod desktop_settings_contract;
 pub mod git;

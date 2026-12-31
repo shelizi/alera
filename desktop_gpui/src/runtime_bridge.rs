@@ -170,6 +170,41 @@ impl RuntimeStatus {
     }
 }
 
+/// The `alera` program that ships beside the app, or the one `ALERA_CLI_PATH`
+/// names.
+pub fn cli_executable() -> io::Result<PathBuf> {
+    let configured = std::env::var_os("ALERA_CLI_PATH").filter(|value| !value.is_empty());
+    let executable = match configured {
+        Some(value) => {
+            let path = PathBuf::from(value);
+            if !path.is_absolute() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "ALERA_CLI_PATH must be an absolute executable path",
+                ));
+            }
+            path
+        }
+        None => {
+            let current = std::env::current_exe()?;
+            current
+                .parent()
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::NotFound, "no executable directory")
+                })?
+                .join(if cfg!(windows) { "alera.exe" } else { "alera" })
+        }
+    };
+    let executable = dunce::canonicalize(executable)?;
+    if !executable.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Alera CLI is not a file",
+        ));
+    }
+    Ok(executable)
+}
+
 #[derive(Debug, Clone)]
 pub struct RuntimeCliBridge {
     executable: PathBuf,
@@ -200,36 +235,7 @@ impl RuntimeCliBridge {
     }
 
     pub fn discover() -> io::Result<Self> {
-        let configured = std::env::var_os("ALERA_CLI_PATH").filter(|value| !value.is_empty());
-        let executable = match configured {
-            Some(value) => {
-                let path = PathBuf::from(value);
-                if !path.is_absolute() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "ALERA_CLI_PATH must be an absolute executable path",
-                    ));
-                }
-                path
-            }
-            None => {
-                let current = std::env::current_exe()?;
-                current
-                    .parent()
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::NotFound, "no executable directory")
-                    })?
-                    .join(if cfg!(windows) { "alera.exe" } else { "alera" })
-            }
-        };
-        let executable = dunce::canonicalize(executable)?;
-        if !executable.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Alera CLI is not a file",
-            ));
-        }
-        Ok(Self::new(executable, default_runtime_dir()))
+        Ok(Self::new(cli_executable()?, default_runtime_dir()))
     }
 
     pub fn new(executable: impl Into<PathBuf>, runtime_dir: impl Into<PathBuf>) -> Self {

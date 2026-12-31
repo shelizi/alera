@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_diagrams.dart';
 import 'management_file_access.dart';
 import 'management_localizations.dart';
 import 'management_message_links.dart';
@@ -33,6 +34,7 @@ Future<void> showManagementRoomPeek(
   final locale = managementLocale(context);
   final files = ManagementFileScope.of(context, listen: false);
   final withWebLinks = ManagementWebLinks.carriedFrom(context);
+  final withDiagrams = ManagementDiagrams.carriedFrom(context);
   final size = MediaQuery.sizeOf(context);
   return showDialog<void>(
     context: context,
@@ -49,18 +51,20 @@ Future<void> showManagementRoomPeek(
           child: _withFiles(
             context,
             files,
-            withWebLinks(
-              ManagementRoomPeek(
-                rooms: rooms,
-                memory: memory,
-                messageId: messageId,
-                canControl: canControl,
-                canDecide: canDecide,
-                touch: touch,
-                localFiles: localFiles,
-                openWorker: openWorker,
-                onJump: onJump,
-                reply: reply,
+            withDiagrams(
+              withWebLinks(
+                ManagementRoomPeek(
+                  rooms: rooms,
+                  memory: memory,
+                  messageId: messageId,
+                  canControl: canControl,
+                  canDecide: canDecide,
+                  touch: touch,
+                  localFiles: localFiles,
+                  openWorker: openWorker,
+                  onJump: onJump,
+                  reply: reply,
+                ),
               ),
             ),
           ),

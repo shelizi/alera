@@ -102,6 +102,7 @@ mod bot_worker_tracking;
 mod bot_worker_tracking_tests;
 mod bot_worker_watch;
 mod branch_favorites_tool;
+mod chat_diagram_requests;
 mod checkpoint_timer;
 mod claude_interrupt;
 mod client_accept_loop;

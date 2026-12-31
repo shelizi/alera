@@ -265,6 +265,14 @@ impl ServerActor {
             self.start_deferred_request(client_id, request_id, request_type, part)?;
             return Ok(true);
         }
+        if matches!(
+            request_type,
+            "managementAgent.renderDiagram" | "mobile.management.renderDiagram"
+        ) {
+            self.start_chat_diagram(client_id, request_id, request_type, payload)
+                .await?;
+            return Ok(true);
+        }
         if request_type=="terminal.attach"
             && self.try_start_portable_attach(client_id,request_id,payload).await? {
             return Ok(true);

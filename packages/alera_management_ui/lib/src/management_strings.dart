@@ -658,6 +658,7 @@ const managementStrings = <String, List<String>>{
   'Copy ID': ['複製 ID', '复制 ID', 'ID をコピー'],
   'Copy code': ['複製程式碼', '复制代码', 'コードをコピー'],
   'Copy message': ['複製訊息', '复制消息', 'メッセージをコピー'],
+  'Copy source': ['複製原始碼', '复制源代码', 'ソースをコピー'],
   'Copy tool call ID': ['複製工具呼叫 ID', '复制工具调用 ID', 'ツール呼び出し ID をコピー'],
   'Could not change the Agent. Wait for its current reply, then try again.': [
     '無法更換 Agent。請等目前的回覆結束再試。',
@@ -815,6 +816,7 @@ const managementStrings = <String, List<String>>{
     '详细信息与本轮工具调用匹配。',
     '詳細はこのターンのツール呼び出しと一致しています。',
   ],
+  'Diagram': ['圖表', '图表', '図'],
   'Did Not Start': ['未能啟動', '未能启动', '起動失敗'],
   'Disabled': ['停用', '禁用', '無効'],
   'Discard': ['捨棄', '放弃', '破棄'],
@@ -833,6 +835,7 @@ const managementStrings = <String, List<String>>{
   'Don\'t': ['不要', '不要', 'しない'],
   'Done': ['完成', '完成', '完了'],
   'Download': ['下載', '下载', 'ダウンロード'],
+  'Drawing diagram...': ['正在繪製圖表...', '正在绘制图表...', '図を描画中...'],
   'Drop to start in {name}': [
     '放開以在 {name} 啟動',
     '松开以在 {name} 启动',
@@ -917,6 +920,7 @@ const managementStrings = <String, List<String>>{
     'Enter 发送 · Shift+Enter 换行',
     'Enter で送信 · Shift+Enter で改行',
   ],
+  'Error': ['錯誤', '错误', 'エラー'],
   'Estimated.': ['估計值。', '估计值。', '推定値です。'],
   'Every Day': ['每天', '每天', '毎日'],
   'Every Hour': ['每小時', '每小时', '毎時'],
@@ -998,6 +1002,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Free': ['免費', '免费', '無料'],
   'Friday': ['星期五', '星期五', '金曜日'],
+  'From the Agent': ['來自 Agent', '来自代理', 'Agent から'],
   'From {name}': ['來自 {name}', '来自 {name}', '{name} から'],
   'Full': ['完整', '完整', '詳細'],
   'Future new sessions will also use this setting.': [
@@ -1049,6 +1054,7 @@ const managementStrings = <String, List<String>>{
     '{time} に起きました。このときコンピューターは未接続でした。',
   ],
   'Hide Message': ['收合訊息', '收起消息', 'メッセージを折りたたむ'],
+  'Hide Source': ['隱藏原始碼', '隐藏源代码', 'ソースを隠す'],
   'Hide archived': ['隱藏已封存', '隐藏已归档', 'アーカイブを非表示'],
   'Hide details for {title}': [
     '收合「{title}」的細節',
@@ -1613,6 +1619,7 @@ const managementStrings = <String, List<String>>{
     '还没有关于这个项目的消息。',
     'このプロジェクトに関するメッセージはまだありません。',
   ],
+  'OK': ['正常', '正常', '正常'],
   'Older': ['較早', '较早', '古い順'],
   'Older messages have not been searched yet.': [
     '還有更早的訊息尚未搜尋。',
@@ -1659,6 +1666,7 @@ const managementStrings = <String, List<String>>{
         'ターミナルの確認、質問への回答、作業の承認は、{name} で Alera を開いて行ってください。',
       ],
   'Open Chat': ['開啟聊天', '打开聊天', 'チャットを開く'],
+  'Open Diagram': ['開啟圖表', '打开图表', '図を開く'],
   'Open On {name}': ['在 {name} 上開啟', '在 {name} 上打开', '{name} で開く'],
   'Open Terminal': ['開啟終端機', '打开终端', 'ターミナルを開く'],
   'Open With Default App': ['用預設程式開啟', '用默认程序打开', '既定のアプリで開く'],
@@ -2633,6 +2641,11 @@ const managementStrings = <String, List<String>>{
         'このチャットは Bot に表示されなくなります。この Bot 用に作られたものはアーカイブされます。',
       ],
   'The chat stayed busy.': ['聊天一直在忙。', '聊天一直在忙。', 'チャットが使用中のままでした。'],
+  'The computer cannot draw diagrams right now.': [
+    '電腦目前無法繪製圖表。',
+    '电脑目前无法绘制图表。',
+    '現在コンピューターで図を描画できません。',
+  ],
   'The computer is slow to answer. Trying again...': [
     '電腦回應較慢，正在重試…',
     '电脑响应较慢，正在重试…',
@@ -3548,6 +3561,16 @@ const managementStrings = <String, List<String>>{
     '这段对话已在另一个标签页打开。',
     'この会話はすでに別のタブで開かれています。',
   ],
+  'This diagram could not be drawn.': [
+    '無法繪製這張圖。',
+    '无法绘制这张图。',
+    'この図を描画できませんでした。',
+  ],
+  'This diagram is too large to draw.': [
+    '這張圖太大，無法繪製。',
+    '这张图太大，无法绘制。',
+    'この図は大きすぎて描画できません。',
+  ],
   'This file can run as a program, so it is not opened here. It can be found on the computer of this chat.':
       [
         '這個檔案可以當程式執行，因此不在這裡開啟。可以在這個聊天所在的電腦上找到它。',
@@ -3918,6 +3941,7 @@ const managementStrings = <String, List<String>>{
     '等待 worker 空闲。',
     'ワーカーが空くまで待機します。',
   ],
+  'Warning': ['警告', '警告', '警告'],
   'Wednesday': ['星期三', '星期三', '水曜日'],
   'Weekdays': ['平日', '工作日', '平日'],
   'Weekdays at {time}': ['平日 {time}', '工作日 {time}', '平日 {time}'],

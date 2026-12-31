@@ -12,6 +12,8 @@ mod agent_runtime_bridge;
 pub mod agent_type_filter;
 pub mod ai_assist_model_discovery;
 pub mod ai_assist_reasoning_draft;
+pub mod chat_diagram_cache;
+mod chat_diagram_fences;
 pub mod usage_profiles;
 pub use agent_runtime_bridge::{AgentProfileDocument, AgentProfileDraft, AgentProfileSave};
 pub mod agent_status_notifications;

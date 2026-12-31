@@ -860,6 +860,7 @@ mod tests {
             "alera.list_tabs",
             "alera.list_terminals",
             "alera.list_agent_profiles",
+            "alera.card_format",
             "alera.search_agent_sessions",
             "alera.list_settings",
             "alera.get_setting",

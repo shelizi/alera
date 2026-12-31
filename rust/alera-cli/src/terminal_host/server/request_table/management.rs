@@ -301,6 +301,9 @@ pub(super) const REQUESTS: &[Request] = &[
     .needs("mobileRemoteDispatchV1")
     .on_desktop()
     .desktop_waits(Long),
+    management("mobile.management.renderDiagram", MOBILE, Read, &["source", "theme"])
+        .needs("chatDiagramsV1")
+        .on_desktop(),
     management(
         "mobile.management.remoteProjects",
         MOBILE,

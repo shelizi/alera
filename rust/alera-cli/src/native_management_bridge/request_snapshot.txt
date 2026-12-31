@@ -44,6 +44,7 @@ remoteAgentModels	managementAgent.remoteAgentModels	60000	runtimeId,profileId	-
 remoteProjects	managementAgent.remoteProjects	15000	refresh	-
 remoteResultDiff	managementAgent.remoteResultDiff	100000	assignmentId,resultId	-
 remoteResults	managementAgent.remoteResults	100000	assignmentId	-
+renderDiagram	managementAgent.renderDiagram	15000	source,theme	-
 reopenRoomWorker	managementAgent.reopenRoomWorker	60000	assignmentId	-
 resolveBotCreationQuestion	managementAgent.resolveBotCreationQuestion	15000	messageId,questionId,approved	-
 retryRoomMessage	managementAgent.retryRoomMessage	15000	messageId,confirmed	-

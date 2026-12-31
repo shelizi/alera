@@ -34,6 +34,7 @@ remoteAgentModels	runtimeId,profileId	-	-	Control,Review
 remoteProjects	refresh	-	-	Control,Review
 remoteResultDiff	assignmentId,resultId	-	-	Control,Review
 remoteResults	assignmentId	-	-	Control,Review
+renderDiagram	source,theme	-	-	ReadOnly,Control,Review
 resolveBotCreationQuestion	messageId,questionId,approved	-	-	Control,Review
 retryRoomMessage	messageId,confirmed	-	-	Control,Review
 rewindSession	managementSessionId,expectedRevision,generation,cursor	session	generation	Control,Review

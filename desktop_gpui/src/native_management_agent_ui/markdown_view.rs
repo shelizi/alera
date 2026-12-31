@@ -1,13 +1,16 @@
 //! Render management transcript Markdown without changing its parsed content.
 
 use super::{
+    chat_cards, chat_diagrams,
     rooms_file_links::file_link,
     rooms_view::LINK,
     selectable_text::{selectable, SelectableStyledText, TextLink},
     transcript_view::TEXT_SIZE,
     *,
 };
+use alera_core::chat_card::is_card_fence;
 use alera_gpui_desktop::management_citations::{cited_line, CitationState, CitedStyle};
+use alera_gpui_desktop::markdown_references::is_diagram_fence;
 
 /// `key` names the place of the text in what is shown.
 fn markdown_inline(
@@ -65,7 +68,10 @@ fn markdown_inline(
         words: words.clone(),
         tooltip: None,
     });
-    let files = line.files.iter().map(|(words, link)| file_link(locale, words.clone(), link));
+    let files = line
+        .files
+        .iter()
+        .map(|(words, link)| file_link(locale, words.clone(), link));
     let web_links = line.web_links.iter().map(|(words, _)| TextLink {
         words: words.clone(),
         tooltip: Some(
@@ -184,7 +190,12 @@ pub(super) fn markdown_blocks(
                 language,
                 text,
                 spans,
-            } => {
+            } => 'code: {
+                if is_card_fence(language) {
+                    if let Some(card) = chat_cards::card_part(locale, text, &key, cx) {
+                        break 'code card;
+                    }
+                }
                 let copy = text.clone();
                 // The frame ends with the last line; copying keeps the exact text.
                 let shown = text.trim_end_matches(['\r', '\n']);
@@ -209,6 +220,9 @@ pub(super) fn markdown_blocks(
                             )
                         }),
                 );
+                let diagram = is_diagram_fence(language)
+                    .then(|| chat_diagrams::diagram_part(locale, shown, &key, cx));
+                let source_shown = !diagram.as_ref().is_some_and(|part| part.replaces_source);
                 div()
                     .min_w_0()
                     .rounded(px(10.))
@@ -255,22 +269,25 @@ pub(super) fn markdown_blocks(
                                 )),
                             ),
                     )
-                    .child(
-                        div()
-                            .id(gpui::SharedString::from(format!("{key}-code-scroll")))
-                            .min_w_0()
-                            .overflow_x_scroll()
-                            .px_2()
-                            .pb_2()
-                            .text_color(rgb(palette.foreground))
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .font_family("JetBrains Mono")
-                                    .text_xs()
-                                    .child(code),
-                            ),
-                    )
+                    .children(diagram.map(|part| part.element))
+                    .when(source_shown, |block| {
+                        block.child(
+                            div()
+                                .id(gpui::SharedString::from(format!("{key}-code-scroll")))
+                                .min_w_0()
+                                .overflow_x_scroll()
+                                .px_2()
+                                .pb_2()
+                                .text_color(rgb(palette.foreground))
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .font_family("JetBrains Mono")
+                                        .text_xs()
+                                        .child(code),
+                                ),
+                        )
+                    })
                     .into_any_element()
             }
             MarkdownBlock::Quote(children) => div()
