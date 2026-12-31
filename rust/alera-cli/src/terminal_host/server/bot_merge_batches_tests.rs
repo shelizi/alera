@@ -14,7 +14,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 /// Starts it like a request of the lead and returns before it is done.
-async fn start(
+pub(super) async fn start(
     fixture: &mut Fixture,
     request_id: i64,
     name: &str,
@@ -31,7 +31,7 @@ async fn start(
     Ok(())
 }
 
-async fn next_result(
+pub(super) async fn next_result(
     commands: &mut UnboundedReceiver<ServerCommand>,
 ) -> (i64, Result<Value, String>) {
     let found = async {
@@ -60,17 +60,17 @@ async fn tool(fixture: &mut Fixture, name: &str, arguments: Value) -> Result<Val
 }
 
 /// Like a merge that takes long.
-async fn hold_lane(fixture: &Fixture) -> MergeTurn {
+pub(super) async fn hold_lane(fixture: &Fixture) -> MergeTurn {
     let place = fixture.actor.rooms.merges.take_place().await.unwrap();
     place.turn().await.unwrap()
 }
 
-fn merge_of(batch: &str, branch: &str) -> Value {
+pub(super) fn merge_of(batch: &str, branch: &str) -> Value {
     json!({"batchId":batch,"branch":branch,"integrationBranch":"integration"})
 }
 
 /// One batch with branches that passed their check.
-async fn checked_batch(fixture: &mut Fixture, branches: &[(&str, &str)]) -> String {
+pub(super) async fn checked_batch(fixture: &mut Fixture, branches: &[(&str, &str)]) -> String {
     let batch = make_batch(fixture, "Ready").await;
     for (branch, tip) in branches {
         let added = json!({"batchId":batch,"branch":branch,"workspaceId":"workspace",
@@ -111,7 +111,7 @@ fn commit_file(repo: &Repository, file: &str, contents: &str, message: &str) -> 
     oid.to_string()
 }
 
-fn branch_tip_id(repo: &Repository, name: &str) -> String {
+pub(super) fn branch_tip_id(repo: &Repository, name: &str) -> String {
     repo.find_branch(name, BranchType::Local)
         .unwrap()
         .get()
@@ -121,7 +121,7 @@ fn branch_tip_id(repo: &Repository, name: &str) -> String {
         .to_string()
 }
 
-fn init_repo(dir: &Path) -> (Repository, String) {
+pub(super) fn init_repo(dir: &Path) -> (Repository, String) {
     let repo = Repository::init(dir).unwrap();
     let mut config = repo.config().unwrap();
     config.set_str("user.name", "Test User").unwrap();
@@ -138,7 +138,7 @@ fn init_repo(dir: &Path) -> (Repository, String) {
     (repo, base)
 }
 
-fn create_branch_with_commit(
+pub(super) fn create_branch_with_commit(
     repo: &Repository,
     branch: &str,
     from: &str,
@@ -167,7 +167,7 @@ fn create_branch_with_commit(
     oid.to_string()
 }
 
-async fn setup_lead(repo_path: &Path) -> (Fixture, String) {
+pub(super) async fn setup_lead(repo_path: &Path) -> (Fixture, String) {
     let fixture = working("claude").await;
     let store = fixture.actor.runtime_store.clone();
     let path_str = repo_path.to_string_lossy().to_string();

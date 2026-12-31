@@ -41,6 +41,7 @@ pub(crate) const BATCH_CHECK_RECORDED: &str =
 pub(crate) const BATCH_MERGE: &str = "Merge a mergeable branch with alera.merge_batch_branch, never with git merge or another Git tool. Missing, failed or outdated checks are refused.";
 pub(crate) const BATCH_REFUSED: &str = "Nothing was changed. Have the named checks done for the current commit and record them with alera.record_merge_check. Never merge it with Git instead.";
 pub(crate) const BATCH_CONFLICT: &str = "Never merge it with Git instead.";
+pub(crate) const BATCH_MERGING: &str = "The merge is still running and goes on in the background. This is not a failure, although the worktree may look half done. Do not restore files, do not delete lock files, do not run Git there and do not send the merge again. Alera wakes you once when it has ended; alera.get_merge_batch shows it until then.";
 
 /// How to use weekly quotas, with every answer about them. Whoever may read
 /// them may also start an Agent, so this is not only for the lead.

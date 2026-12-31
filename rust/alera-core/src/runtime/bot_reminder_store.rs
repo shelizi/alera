@@ -45,6 +45,8 @@ pub enum BotReminderKind {
     RemoteWork,
     /// Work of another computer that the user here gave to this Bot.
     PeerWork,
+    /// The end of a merge that was still running when its tool answered.
+    MergeBatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

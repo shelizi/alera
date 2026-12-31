@@ -2,6 +2,8 @@
 //! asked for. Two worktrees can share one repository, so all of them share
 //! this lane. Requests that wait take no place of other deferred work.
 use crate::terminal_host::host_error::{HostError, HostResult};
+use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 use std::future::{poll_fn, ready, Future};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -10,11 +12,75 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 const MAX_REQUESTS: usize = 64;
+/// Below the time an Agent waits for the answer of a tool.
+const RECEIPT_AFTER: Duration = Duration::from_secs(40);
+
+/// The branch merges that were asked for and have not ended, by batch and
+/// branch.
+#[derive(Clone, Default)]
+pub(super) struct RunningMerges(Arc<std::sync::Mutex<HashMap<(String, String), RunningMerge>>>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RunningMerge {
+    pub(super) integration_branch: String,
+    pub(super) started_at: DateTime<Utc>,
+}
+
+/// Dropping it ends the entry.
+pub(super) struct RunningClaim {
+    running: RunningMerges,
+    key: (String, String),
+}
+
+impl RunningMerges {
+    /// The error is the merge of this branch that already runs.
+    pub(super) fn claim(
+        &self,
+        batch: &str,
+        branch: &str,
+        merge: RunningMerge,
+    ) -> Result<RunningClaim, RunningMerge> {
+        let key = (batch.to_owned(), branch.to_owned());
+        let mut all = self.0.lock().unwrap_or_else(|lock| lock.into_inner());
+        if let Some(known) = all.get(&key) {
+            return Err(known.clone());
+        }
+        all.insert(key.clone(), merge);
+        Ok(RunningClaim {
+            running: self.clone(),
+            key,
+        })
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        let all = self.0.lock().unwrap_or_else(|lock| lock.into_inner());
+        all.is_empty()
+    }
+
+    pub(super) fn of(&self, batch: &str, branch: &str) -> Option<RunningMerge> {
+        let all = self.0.lock().unwrap_or_else(|lock| lock.into_inner());
+        all.get(&(batch.to_owned(), branch.to_owned())).cloned()
+    }
+}
+
+impl Drop for RunningClaim {
+    fn drop(&mut self) {
+        let mut all = self
+            .running
+            .0
+            .lock()
+            .unwrap_or_else(|lock| lock.into_inner());
+        all.remove(&self.key);
+    }
+}
 
 pub(super) struct MergeLane {
     turn: Arc<Mutex<()>>,
     /// Closed as soon as the Host ends.
     places: Arc<Semaphore>,
+    pub(super) running: RunningMerges,
+    /// When a merge that goes on is answered with a receipt.
+    pub(super) receipt_after: Duration,
 }
 
 /// A place in the row. Dropping it lets the next one move up.
@@ -37,6 +103,8 @@ impl Default for MergeLane {
         Self {
             turn: Arc::default(),
             places: Arc::new(Semaphore::new(MAX_REQUESTS)),
+            running: RunningMerges::default(),
+            receipt_after: RECEIPT_AFTER,
         }
     }
 }

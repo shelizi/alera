@@ -1,9 +1,9 @@
 //! Persistent merge batches of the lead. The Host, not the model, decides
 //! whether the required evidence is fresh enough for a merge. What reads or
-//! changes a repository runs beside the server, because a merge can take half
-//! a minute.
+//! changes a repository runs beside the server, because a merge can take
+//! minutes.
 use super::client_delivery::LocalClientRole;
-use super::merge_lane::MergePlace;
+use super::merge_lane::{MergePlace, RunningMerges};
 use super::room_requests::stored;
 use super::slow_work::SlowWork;
 use super::{ClientKind, ServerActor, ServerCommand};
@@ -24,9 +24,12 @@ use git2::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[path = "bot_merge_batch_link_safety.rs"]
 mod link_safety;
+#[path = "bot_merge_runs.rs"]
+mod runs;
 
 const MAX_BATCHES: usize = 50;
 const MAX_CONFLICTS: usize = 50;
@@ -321,6 +324,7 @@ fn merge_checked(
     if !valid_branch(source) || !valid_branch(integration) {
         return Err("Invalid Git branch name.".to_owned());
     }
+    let mut phases = runs::Phases::start();
     let repo = open_repository(path)?;
     let source_ref = format!("refs/heads/{source}");
     let integration_ref = format!("refs/heads/{integration}");
@@ -331,6 +335,7 @@ fn merge_checked(
         .map_err(git_problem)?;
 
     clean_checkout(&repo)?;
+    phases.mark("cleanCheck");
     let (current, head_id) = head_branch(&repo)?;
     if current != integration {
         return Err(format!(
@@ -410,11 +415,12 @@ fn merge_checked(
         (commit, tree)
     };
     let new_commit = repo.find_commit(new_head).map_err(git_problem)?;
-    link_safety::ensure_checkout_paths_do_not_traverse_links(&repo, &head_tree, tree_id)?;
+    phases.mark("prepare");
     let mut preflight = CheckoutBuilder::new();
     preflight.safe().dry_run().overwrite_ignored(false);
     repo.checkout_tree(new_commit.as_object(), Some(&mut preflight))
         .map_err(git_problem)?;
+    phases.mark("dryRun");
     if head_branch(&repo)? != (integration.to_owned(), head_id.clone()) {
         return Err("The integration workspace changed while the merge was prepared.".to_owned());
     }
@@ -424,6 +430,7 @@ fn merge_checked(
         restore_head_checkout(&repo, &head);
         return Err(git_problem(error));
     }
+    phases.mark("checkout");
     let mut index = repo.index().map_err(|error| {
         restore_head_checkout(&repo, &head);
         git_problem(error)
@@ -440,6 +447,7 @@ fn merge_checked(
             "The checkout did not match the reviewed merge; no branch was moved.".to_owned(),
         );
     }
+    phases.mark("verifyTree");
     let head_before_move = match head_branch(&repo) {
         Ok(head_before_move) => head_before_move,
         Err(error) => {
@@ -549,6 +557,7 @@ struct MergeLead {
     store: RuntimeStore,
     bot: String,
     name: String,
+    running: RunningMerges,
 }
 
 impl ServerActor {
@@ -558,6 +567,7 @@ impl ServerActor {
             store: self.runtime_store.clone(),
             bot,
             name: "Lead".into(),
+            running: self.rooms.merges.running.clone(),
         };
         lead.still_leads().await?;
         let bots = lead.store.management_bots().await.map_err(stored)?;
@@ -607,12 +617,16 @@ impl ServerActor {
                 },
             );
         }
+        if matches!(request, WorkRequest::MergeBatchBranch { .. }) {
+            return self
+                .start_branch_merge(client_id, request_id, generation, lead, request, lease)
+                .await;
+        }
         let place = self.rooms.merges.take_place().await?;
         let inbox = self.inbox.clone();
-        // Never cancelled when the client leaves: a merge that began has to
-        // store its result.
         tokio::spawn(async move {
-            let result = lead.in_turn(request, place, &lease).await;
+            let promised = AtomicBool::new(false);
+            let result = lead.in_turn(request, place, &lease, &promised).await;
             let _ = inbox.send(ServerCommand::ManagementLookupFinished {
                 client_id,
                 request_id,
@@ -691,6 +705,7 @@ impl MergeLead {
         mut request: WorkRequest,
         place: MergePlace,
         lease: &ManagementSearchLease,
+        promised: &AtomicBool,
     ) -> HostResult<Value> {
         if let WorkRequest::RecordMergeCheck {
             batch_id,
@@ -707,7 +722,8 @@ impl MergeLead {
         }
         let turn = place.turn().await?;
         let _slow = SlowWork::watch_background("managementMcp.merge", turn.waited_ms);
-        if !lease.is_current() {
+        // A merge the lead was told will go on outlives the turn that asked.
+        if !promised.load(Ordering::SeqCst) && !lease.is_current() {
             return Err(denied());
         }
         self.still_leads().await?;
@@ -907,6 +923,7 @@ impl MergeLead {
             .map_err(stored)?;
         let mut items = Vec::new();
         let mut mergeable = 0;
+        let mut next = lead_rules::BATCH_MERGE;
         for entry in &branches {
             let tip = match self.merge_workspace(&entry.workspace_id).await {
                 Ok(workspace) => {
@@ -927,7 +944,12 @@ impl MergeLead {
                 .filter(|check| check.branch == entry.branch)
                 .cloned()
                 .collect();
-            let item = branch_json(entry, &checks, tip, details);
+            let mut item = branch_json(entry, &checks, tip, details);
+            if let Some(run) = self.running.of(&batch_id, &entry.branch) {
+                item["merging"] = json!({"startedAt":run.started_at,
+                    "integrationBranch":run.integration_branch});
+                next = lead_rules::BATCH_MERGING;
+            }
             if item["mergeable"] == true {
                 mergeable += 1;
             }
@@ -936,7 +958,7 @@ impl MergeLead {
         Ok(
             json!({"kind":"mergeBatch","batchId":&batch.id,"title":&batch.title,
             "projectId":&batch.project_id,"total":branches.len(),"mergeable":mergeable,
-            "branches":items,"next":lead_rules::BATCH_MERGE}),
+            "branches":items,"next":next}),
         )
     }
 

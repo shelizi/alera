@@ -162,6 +162,8 @@ impl ServerActor {
             || self.bot_schedules.keeps_host
             || self.bot_wakes.keeps_host
             || self.rooms.keeps_host
+            // A merge can outlive the turn that asked for it.
+            || !self.rooms.merges.running.is_empty()
             || self.management_agent.is_active()
         {
             self.cancel_shutdown_timer();

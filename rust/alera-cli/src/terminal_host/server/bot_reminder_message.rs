@@ -21,6 +21,7 @@ fn reminder_sections(reminders: &[BotReminder]) -> String {
             BotReminderKind::IdleDispatch => "Idle agents",
             BotReminderKind::RemoteWork => "Work on another computer",
             BotReminderKind::PeerWork => "Work from another computer",
+            BotReminderKind::MergeBatch => "Merge",
         };
         text.push_str(&format!("\n{label}: {}\n", one_line(&reminder.title)));
         let body = reminder.body.trim();

@@ -37,6 +37,7 @@ pub(super) fn reminder_item(reminder: &BotReminder) -> Value {
         BotReminderKind::IdleDispatch => "idle",
         BotReminderKind::RemoteWork => "remoteWork",
         BotReminderKind::PeerWork => "peerWork",
+        BotReminderKind::MergeBatch => "merge",
     };
     let mut item = json!({"kind":kind,"title":line(&reminder.title)});
     if reminder.kind == BotReminderKind::Todo {
