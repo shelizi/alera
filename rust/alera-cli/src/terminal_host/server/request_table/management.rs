@@ -45,6 +45,13 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .needs("mobileManagementRoomsV1"),
     management(
+        "mobile.management.askLeadForPeerWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileRemoteDispatchV1"),
+    management(
         "mobile.management.askLeadToCheck",
         MOBILE_CONFLICT,
         Control,
@@ -157,6 +164,13 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .of_session()
     .needs("mobileManagementBotsV1"),
+    management(
+        "mobile.management.handBackPeerWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileRemoteDispatchV1"),
     management("mobile.management.leadTodos", MOBILE, Read, &["botId"])
         .needs("mobileManagementBotsV1"),
     management(
@@ -228,6 +242,13 @@ pub(super) const REQUESTS: &[Request] = &[
         &["messageId"],
     )
     .needs("mobileManagementRoomsV1"),
+    management(
+        "mobile.management.remoteProjects",
+        MOBILE,
+        Control,
+        &["refresh"],
+    )
+    .needs("mobileRemoteDispatchV1"),
     management(
         "mobile.management.resolveBotCreationQuestion",
         MOBILE_CONFLICT,
@@ -512,6 +533,21 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .needs("mobileManagementRoomsV1"),
     management(
+        "mobile.management.startRemoteRoomWorker",
+        MOBILE_CONFLICT,
+        Control,
+        &[
+            "messageId",
+            "runtimeId",
+            "projectId",
+            "workspaceId",
+            "profileId",
+            "text",
+            "attachments",
+        ],
+    )
+    .needs("mobileRemoteDispatchV1"),
+    management(
         "mobile.management.startRoomWorker",
         MOBILE_CONFLICT,
         Control,
@@ -572,6 +608,13 @@ pub(super) const REQUESTS: &[Request] = &[
         &["assignmentId"],
     )
     .needs("mobileManagementRoomsV1"),
+    management(
+        "mobile.management.takeOverPeerWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileRemoteDispatchV1"),
     management(
         "mobile.management.toolDetail",
         MOBILE,

@@ -9,12 +9,12 @@ use std::time::Duration as Elapsed;
 
 const PROJECT: &str = "peer:1a2b-studio:p1";
 
-fn command() -> String {
+pub(super) fn command() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
 /// No test here reaches a server: what would leave is stored, not sent.
-async fn actor(paired: bool) -> (tempfile::TempDir, ServerActor) {
+pub(super) async fn actor(paired: bool) -> (tempfile::TempDir, ServerActor) {
     let dir = tempfile::Builder::new()
         .prefix("remote-work-")
         .tempdir()
@@ -78,7 +78,11 @@ async fn begin(store: &RuntimeStore, id: &str) -> String {
     target
 }
 
-async fn call(actor: &mut ServerActor, method: &str, payload: Value) -> Result<Value, String> {
+pub(super) async fn call(
+    actor: &mut ServerActor,
+    method: &str,
+    payload: Value,
+) -> Result<Value, String> {
     let method = format!("managementAgent.{method}");
     let answer = Box::pin(actor.dispatch_management_agent(&method, &payload)).await;
     answer.map_err(|error| error.to_string())
@@ -115,7 +119,7 @@ fn full_catalog() -> Value {
     catalog(json!([project]), json!([profile()]))
 }
 
-fn request(id: &str) -> Value {
+pub(super) fn request(id: &str) -> Value {
     json!({"messageId":id,"runtimeId":"1a2b-studio","projectId":"p1",
         "workspaceId":"w1","profileId":"codex","text":"Fix the page"})
 }
@@ -136,7 +140,7 @@ async fn refused(actor: &mut ServerActor, problem: &str) {
     assert!(store.room_message(&id).await.unwrap().is_none());
 }
 
-async fn messages(actor: &mut ServerActor) -> usize {
+pub(super) async fn messages(actor: &mut ServerActor) -> usize {
     let page = call(actor, "roomMessages", json!({"projectId": PROJECT})).await;
     page.unwrap()["messages"].as_array().unwrap().len()
 }
@@ -643,7 +647,7 @@ async fn files_for_another_computer_are_read_beside_the_host() {
                 break (request, prepared);
             }
         };
-        let answer = actor.finish_remote_files(*request, prepared).await;
+        let answer = actor.finish_remote_files(1, None, *request, prepared).await;
         assert_eq!(answer.is_ok(), sent);
         if let Err(error) = answer {
             // With a code the apps would not show the reason.
@@ -753,6 +757,13 @@ async fn taken_over_with_a_phone(lead: bool) -> (tempfile::TempDir, ServerActor,
         .save_remote_events(&target, &id, 0, &[event(1, "reported"), taken])
         .await
         .unwrap();
+    pair_phone(&mut actor).await;
+    (dir, actor, id)
+}
+
+/// A paired phone with full control as client 2, allowed to control.
+pub(super) async fn pair_phone(actor: &mut ServerActor) {
+    let store = actor.runtime_store.clone();
     store
         .upsert_mobile_device(alera_core::runtime::MobileDevice {
             id: "phone".into(),
@@ -777,7 +788,6 @@ async fn taken_over_with_a_phone(lead: bool) -> (tempfile::TempDir, ServerActor,
     actor
         .clients
         .insert(2, super::actor_test_harness::mobile_client(client, "phone"));
-    (dir, actor, id)
 }
 
 async fn phone_accepts(actor: &mut ServerActor, id: &str, confirmed: bool) -> Option<String> {

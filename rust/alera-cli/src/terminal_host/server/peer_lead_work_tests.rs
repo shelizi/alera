@@ -258,3 +258,38 @@ async fn files_of_the_task_another_computer_sent_cannot_be_sent_on() {
     assert!(refused.contains("came from another computer"), "{refused}");
     drain(actor).await;
 }
+
+#[tokio::test]
+async fn a_paired_phone_takes_work_over_hands_it_back_and_asks_the_lead() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, Some("user")).await;
+    let id = assignment(actor, &command).await;
+    crate::terminal_host::server::remote_room_work_tests::pair_phone(actor).await;
+    let payload = json!({"assignmentId":id});
+    for (method, owner) in [
+        ("mobile.management.takeOverPeerWork", PeerOwner::HostUser),
+        ("mobile.management.handBackPeerWork", PeerOwner::RemoteUser),
+    ] {
+        let done = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+        done.unwrap();
+        let control = actor.runtime_store.peer_control(&id).await.unwrap();
+        assert_eq!(control.unwrap().owner, owner);
+    }
+    // Admitted, and then answered like the computer about a missing lead.
+    let method = "mobile.management.askLeadForPeerWork";
+    let asked = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    let asked = asked
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(!asked.contains("not authorized"), "{asked}");
+    let store = actor.runtime_store.clone();
+    store.revoke_mobile_device("phone").await.unwrap();
+    let method = "mobile.management.takeOverPeerWork";
+    let refused = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    assert!(refused.is_err());
+    drain(actor).await;
+}
