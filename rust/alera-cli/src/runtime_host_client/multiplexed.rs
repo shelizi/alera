@@ -100,6 +100,8 @@ struct IncomingFrame {
     ok: Option<bool>,
     payload: Option<Value>,
     error: Option<String>,
+    #[serde(rename = "errorCode")]
+    error_code: Option<String>,
     event: Option<String>,
 }
 
