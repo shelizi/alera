@@ -1451,6 +1451,10 @@ impl NativeEditor {
         self.tabs.keep_unsaved_for_switch()
     }
 
+    pub fn unsaved_names(&self, folder: &Path) -> Vec<String> {
+        self.tabs.unsaved_names(folder)
+    }
+
     fn doc(&self) -> &EditorDocument {
         self.tabs.document().expect("native editor is installed")
     }

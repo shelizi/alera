@@ -917,6 +917,19 @@ impl EditorTabs {
         }
     }
 
+    /// Names of all tabs with unsaved text, files as paths below `folder`.
+    pub fn unsaved_names(&self, folder: &Path) -> Vec<String> {
+        self.tabs
+            .iter()
+            .filter_map(EditorSession::document)
+            .filter(|document| document.is_dirty())
+            .map(|document| match document.path() {
+                Some(path) => crate::editor::shown_file_name(folder, path),
+                None => document.scratch_title().unwrap_or("Untitled").to_owned(),
+            })
+            .collect()
+    }
+
     /// Store every unsaved buffer in its recovery draft and return the
     /// file-backed paths. Fails while any text would exist only in memory.
     pub fn keep_unsaved_for_switch(&self) -> Result<Vec<PathBuf>, String> {
@@ -1271,6 +1284,7 @@ mod tests {
         leaving.open_scratch(&root).unwrap();
         leaving.document_mut().unwrap().replace(None, "note").unwrap();
         leaving.open_file(&root, &clean).unwrap();
+        assert_eq!(leaving.unsaved_names(&root), ["edited.txt", "Untitled"]);
         assert_eq!(leaving.keep_unsaved_for_switch().unwrap(), vec![edited.clone()]);
         drop(leaving);
         assert_eq!(std::fs::read_to_string(&edited).unwrap(), "disk");

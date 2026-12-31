@@ -104,7 +104,14 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Seconds between looks while answers take too long.
   static const _tryAgainAfter = [2, 5, 10, 20];
   Timer? _tryAgain;
-  int _tries = 0;
+
+  /// Answers in a row that took too long. They are counted apart, because the
+  /// rooms may be answered while the messages never are.
+  int _slowRooms = 0;
+  int _slowMessages = 0;
+
+  /// This many in a row are told, so nobody takes old messages for new ones.
+  static const _slowTold = 3;
 
   /// Only what changed is read again.
   final _copies = ManagementRoomCopies();
@@ -482,10 +489,13 @@ class ManagementRoomsController extends ChangeNotifier {
   /// still there then, so what is shown stays and nothing is reported.
   void _tryAgainLater() {
     if (_disposed || _tryAgain?.isActive == true) return;
-    final wait = _tryAgainAfter[math.min(_tries, _tryAgainAfter.length - 1)];
-    _tries++;
+    final tries = math.max(_slowRooms, _slowMessages) - 1;
+    final wait = _tryAgainAfter[tries.clamp(0, _tryAgainAfter.length - 1)];
     _tryAgain = Timer(Duration(seconds: wait), refresh);
   }
+
+  /// Whether the Host has not answered for a while. It is still asked.
+  bool get stillTrying => _slowRooms >= _slowTold || _slowMessages >= _slowTold;
 
   bool get hasMore => _hasMore;
 
@@ -664,7 +674,7 @@ class ManagementRoomsController extends ChangeNotifier {
           client.bots(),
         ).wait;
         _roomsKnown = true;
-        _tries = 0;
+        _roomsAnswered();
         if (state != null &&
             managementSameJson(state.source, _state?.source) &&
             managementSameJson(
@@ -712,7 +722,10 @@ class ManagementRoomsController extends ChangeNotifier {
       if ('${error.errors}'.contains('Unknown management')) _supported = false;
       if (error.errors case (AsyncError? rooms, AsyncError? bots)
           when [rooms, bots].nonNulls.every(_tookTooLong)) {
+        _slowRooms++;
         _tryAgainLater();
+      } else {
+        _slowRooms = 0;
       }
       _notify();
     } finally {
@@ -722,6 +735,19 @@ class ManagementRoomsController extends ChangeNotifier {
         _notify();
       }
     }
+  }
+
+  /// What was read may be the same as before, which tells nobody.
+  void _roomsAnswered() {
+    final told = stillTrying;
+    _slowRooms = 0;
+    if (told != stillTrying) _notify();
+  }
+
+  void _messagesAnswered() {
+    final told = stillTrying;
+    _slowMessages = 0;
+    if (told != stillTrying) _notify();
   }
 
   static bool _tookTooLong(AsyncError error) => error.error is TimeoutException;
@@ -757,6 +783,7 @@ class ManagementRoomsController extends ChangeNotifier {
         try {
           final page = await _read();
           final between = await _missed(page, epoch);
+          _messagesAnswered();
           if (_disposed || epoch != _epoch) {
             _messagesAgain = _project != null;
             continue;
@@ -795,8 +822,10 @@ class ManagementRoomsController extends ChangeNotifier {
           _forgetSentNow();
           _loaded = true;
         } on TimeoutException {
+          _slowMessages++;
           _tryAgainLater();
         } catch (_) {
+          _slowMessages = 0;
           if (epoch == _epoch) {
             _error = _notLoaded;
           }

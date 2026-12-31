@@ -41,6 +41,15 @@ class _TerminalSurfaceState extends ConsumerState<TerminalSurface> {
   int _refreshGeneration = 0;
   late bool _composerVisible;
 
+  /// The session for which the Host has no model menu.
+  String? _sessionWithoutModels;
+
+  void _modelsAvailable(String session, {required bool available}) {
+    final without = available ? null : session;
+    if (!mounted || _sessionWithoutModels == without) return;
+    setState(() => _sessionWithoutModels = without);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -290,6 +299,7 @@ class _TerminalSurfaceState extends ConsumerState<TerminalSurface> {
                   workspaceId: widget.session.workspaceId,
                   tabId: widget.session.tabId,
                   sessionId: widget.session.terminalSessionId!,
+                  onAvailable: _modelsAvailable,
                 ),
               ),
           ],
@@ -319,6 +329,8 @@ class _TerminalSurfaceState extends ConsumerState<TerminalSurface> {
               sessionId: widget.session.isRunning
                   ? widget.session.terminalSessionId
                   : null,
+              available:
+                  _sessionWithoutModels != widget.session.terminalSessionId,
               child: view,
             )
           : view,

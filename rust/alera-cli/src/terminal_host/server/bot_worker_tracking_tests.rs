@@ -425,15 +425,13 @@ async fn a_report_that_mentions_quota_is_still_a_report() {
     let reported = item(&fixture).await;
     assert_eq!(reported.state, State::Reported);
     assert_eq!(reported.report.as_deref(), Some(report));
-    assert!(
-        fixture
-            .actor
-            .runtime_store
-            .bot_quota_pause(WORKER)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause(WORKER)
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
@@ -455,7 +453,50 @@ async fn a_short_quota_error_as_the_whole_report_still_pauses() {
             .unwrap()
             .unwrap();
         assert_eq!(pause.kind, BotQuotaPauseKind::QuotaExhausted, "{report}");
+        assert!(pause.resets_at.is_some(), "{report}");
     }
+}
+
+#[tokio::test]
+async fn a_short_report_about_limits_is_still_a_report() {
+    for report in [
+        "已修好 weekly limit 的顯示。",
+        "Fixed the usage limit label.",
+        "已補上 Individual quota reached 和 out of extra usage 的辨識。",
+        "Added a test for what happens when you run out of quota.",
+    ] {
+        let native = uuid::Uuid::new_v4().to_string();
+        let mut fixture = working("claude").await;
+        hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+        hook(&mut fixture, "claude", &native, "Stop", report).await;
+        let reported = item(&fixture).await;
+        assert_eq!(reported.state, State::Reported, "{report}");
+        assert_eq!(reported.report.as_deref(), Some(report));
+    }
+}
+
+#[tokio::test]
+async fn an_empty_report_pauses_when_the_screen_tells_of_the_quota() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("codex").await;
+    hook(&mut fixture, "codex", &native, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"\r\nYou've reached your quota limit. Resets 11am\r\n");
+    hook(&mut fixture, "codex", &native, "Stop", "").await;
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    let pause = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause(WORKER)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!pause.menu_open);
+    assert!(pause.resets_at.is_some_and(|at| at > Utc::now()));
 }
 
 #[tokio::test]

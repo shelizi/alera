@@ -1715,6 +1715,11 @@ const managementStrings = <String, List<String>>{
     '无法加载群组聊天室，请重试。',
     'グループチャットを読み込めませんでした。もう一度お試しください。',
   ],
+  'The Host is taking long to answer. Still trying…': [
+    'Host 很久沒有回應，仍在重試…',
+    'Host 很久没有响应，仍在重试…',
+    'Host からの応答に時間がかかっています。再試行しています…',
+  ],
   'Choose a project first. The Host is older than this app.': [
     '請先選擇專案。Host 的版本比這個 App 舊。',
     '请先选择项目。Host 的版本比这个应用旧。',

@@ -26,7 +26,10 @@ class _FakeHost extends Fake implements RuntimeHostClient {
     Duration? timeout,
   ]) async {
     requests.add((method: type, payload: Map<String, Object?>.from(payload)));
-    if (type == 'terminalModel.get') return menuResponse;
+    if (type == 'terminalModel.get') {
+      if (menuResponse.isEmpty) throw StateError('Unknown request.');
+      return menuResponse;
+    }
     if (type == 'terminalModel.switch') {
       return const {'saved': true, 'pending': null};
     }
@@ -128,6 +131,68 @@ void main() {
       ),
       TerminalModelInset.height,
     );
+  });
+
+  testWidgets('no room is kept when the Host has no model menu', (
+    tester,
+  ) async {
+    final host = _FakeHost(menuResponse: const {});
+    addTearDown(host.events.close);
+    var shown = true;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          runtimeHostClientProvider.overrideWithValue(host),
+          agentStatusByTerminalSessionProvider('sess-1').overrideWithValue(
+            AgentStatusEntry(
+              terminalSessionId: 'sess-1',
+              workspaceId: 'ws-1',
+              tabId: 'tab-1',
+              agentType: AgentType.claude,
+              state: AgentStatusState.done,
+              prompt: '',
+              updatedAt: DateTime.utc(2026),
+              stateStartedAt: DateTime.utc(2026),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (_, setState) => Stack(
+                children: [
+                  TerminalModelInset(
+                    sessionId: 'sess-1',
+                    available: shown,
+                    child: const SizedBox.expand(key: Key('content')),
+                  ),
+                  TerminalModelMenuControl(
+                    workspaceId: 'ws-1',
+                    tabId: 'tab-1',
+                    sessionId: 'sess-1',
+                    onAvailable: (_, {required bool available}) =>
+                        setState(() => shown = available),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    double top() => tester.getTopLeft(find.byKey(const Key('content'))).dy;
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('terminal-model-chip')), findsNothing);
+    expect(top(), 0);
+
+    // The Host was replaced by a newer one.
+    host.menuResponse = _claudeMenu();
+    host.events.add(
+      const RuntimeHostEvent('terminalModelChanged', {'sessionId': 'sess-1'}),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('terminal-model-chip')), findsOneWidget);
+    expect(top(), TerminalModelInset.height);
   });
 
   testWidgets(

@@ -273,6 +273,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let is_active = self.project_tree_groups.iter()
+            .any(|group| group.root == root && group.is_active);
+        if let Some(reason) = is_active.then(|| self.removal_leave_refusal(cx)).flatten() {
+            self.model.set_info_status(reason);
+            cx.notify();
+            return;
+        }
         self.open_sidebar_options_dialog(
             SidebarOptionsTarget::RemoveProject {
                 root: root.clone(),

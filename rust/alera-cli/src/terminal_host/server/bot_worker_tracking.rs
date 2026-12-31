@@ -1,6 +1,7 @@
 //! Follows the workers of Bots through the status their Agents already report.
 //! A failure here is only logged: it must never affect Agent status, titles or
 //! notifications.
+use super::quota_screen::report_is_quota_stop;
 use super::{ServerActor, ServerCommand};
 use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
@@ -169,19 +170,23 @@ impl ServerActor {
         }
         if status.state == AgentPresenceState::Done && under_way {
             let menu_open = self.session_has_quota_menu(status.session);
-            // A turn the user did not interrupt and that did not fail pauses
-            // through the full screen check; a clean finish pauses only when
-            // its whole report is the short quota error itself, so a real
-            // report that mentions the wording is still saved as a report.
-            let paused = if status.interrupted && !status.failed && !menu_open {
-                false
-            } else if !status.interrupted && !status.failed && !menu_open {
-                self.detect_report_quota_pause(&item, status.report.as_deref(), now)
-                    .await?
+            let clean = !status.interrupted && !status.failed && !menu_open;
+            let report = status
+                .report
+                .as_deref()
+                .filter(|text| !text.trim().is_empty());
+            // What the user interrupted is no quota stop. A clean end with a
+            // report is one only when the report is that error itself. Some
+            // Agents report nothing then, and only the screen tells.
+            let may_pause = if clean {
+                report.is_none_or(report_is_quota_stop)
             } else {
-                self.detect_and_record_quota_pause(&item, status.report.as_deref(), now)
-                    .await?
+                status.failed || menu_open
             };
+            let paused = may_pause
+                && self
+                    .detect_and_record_quota_pause(&item, report, now)
+                    .await?;
             if paused {
                 return Ok(());
             }
