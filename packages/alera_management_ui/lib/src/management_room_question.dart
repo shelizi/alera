@@ -26,6 +26,7 @@ class ManagementRoomQuestionCard extends StatefulWidget {
     this.onResolveBotCreation,
     this.onDismiss,
     this.onShowAnswer,
+    this.cardAnswer,
     this.touch = false,
   });
   final ManagementRoomQuestions asked;
@@ -47,6 +48,10 @@ class ManagementRoomQuestionCard extends StatefulWidget {
 
   /// Goes to the message with which the user answered it.
   final void Function(String id)? onShowAnswer;
+
+  /// The stored message for an answer submitted from this card. Its answer
+  /// content is already shown above; this keeps its time and message actions.
+  final Widget? cardAnswer;
   final bool touch;
 
   @override
@@ -248,6 +253,8 @@ class _ManagementRoomQuestionCardState
                 },
               ),
             ),
+          if (widget.cardAnswer case final answer?)
+            Padding(padding: const EdgeInsets.only(top: 8), child: answer),
           if (asked.open && botCreation != null && !canResolveBotCreation)
             Padding(
               padding: const EdgeInsets.only(top: 6),

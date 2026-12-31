@@ -119,11 +119,18 @@ async fn a_repeated_answer_is_the_same_message_and_another_one_is_refused() {
         .answer_room_question(answer(1, &shown.id), &answers, &[], start())
         .await
         .unwrap();
-    assert_eq!((again.id, new), (first.id, false));
+    assert_eq!((again.id, new), (first.id.clone(), false));
     let other = store.answer_room_question(answer(2, &shown.id), &answers, &[], start());
     assert!(other.await.is_err());
     let kept = store.room_questions(&shown.id).await.unwrap().unwrap();
     assert_eq!((kept.open, kept.answers), (false, Some(answers.to_vec())));
+    assert_eq!(
+        kept.answered_by,
+        Some(super::RoomAnsweredBy {
+            id: first.id.clone(),
+            text: None,
+        })
+    );
 }
 
 #[tokio::test]

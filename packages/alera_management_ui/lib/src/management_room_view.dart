@@ -1062,10 +1062,21 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (_panel != null) _show(null);
     _giveUp();
     final search = _search;
-    final there = await _rooms.reach(id);
+    var target = id;
+    final there = await _rooms.reach(target);
     if (!mounted || search != _search) return;
     if (!there) return _showRelations(id);
-    _messages.currentState?.show(id);
+    final answer = _rooms.message(target);
+    final parent = answer?.replyTo;
+    if (parent != null) {
+      if (_rooms.message(parent) == null) await _rooms.reach(parent);
+      if (!mounted || search != _search) return;
+      if (managementRoomQuestionForCardAnswer(_rooms.messages, target)?.id ==
+          parent) {
+        target = parent;
+      }
+    }
+    _messages.currentState?.show(target);
   }
 
   void _showRelations(String id) {
@@ -1898,7 +1909,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// Messages to Agents that show in full.
   final _opened = <String>{};
 
-  Widget _entry(ManagementRoomMessage message, ManagementRoomMessageLook look) {
+  Widget _entry(
+    ManagementRoomMessage message,
+    ManagementRoomMessageLook look, {
+    bool inlineCardAnswer = false,
+  }) {
     final actions = _actions(
       message,
       look.newest,
@@ -1927,14 +1942,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               _rooms.pin(message.id, pinned: !_rooms.isPinned(message.id)),
             )
           : null,
-      builder: (tools) => ManagementRoomFold(
-        id: message.id,
-        opened: _opened,
-        builder: (open, toggle) => ManagementRoomEntry(
+      builder: (tools) {
+        ManagementRoomEntry entry({
+          bool folded = false,
+          VoidCallback? onFold,
+        }) => ManagementRoomEntry(
           message: message,
           tools: tools,
-          folded: folds && !open,
-          onFold: folds ? toggle : null,
+          folded: folded,
+          onFold: onFold,
           worker: _rooms.worker(message.assignmentId),
           sent: _sentTo(message),
           lastReport: look.report,
@@ -1975,8 +1991,36 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               ),
             _ => null,
           },
-        ),
-      ),
+          compactCardAnswer: inlineCardAnswer,
+          cardAnswer: switch (message.question?.cardAnswerId) {
+            final id? => _cardAnswer(id),
+            null => null,
+          },
+        );
+        if (inlineCardAnswer) return entry();
+        return ManagementRoomFold(
+          id: message.id,
+          opened: _opened,
+          builder: (open, toggle) =>
+              entry(folded: folds && !open, onFold: folds ? toggle : null),
+        );
+      },
+    );
+  }
+
+  Widget? _cardAnswer(String id) {
+    final answer = _rooms.message(id);
+    if (answer == null) return null;
+    return KeyedSubtree(
+      key: ValueKey('management-room-card-answer-$id'),
+      child: _entry(answer, (
+        newest: false,
+        report: false,
+        open: false,
+        marked: false,
+        accepted: null,
+        belowReport: false,
+      ), inlineCardAnswer: true),
     );
   }
 

@@ -84,7 +84,7 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        sqlx::query("SELECT messageId,questions,answers,own,confirm,ended,closedAt,details,answeredBy,(SELECT substr(m.text,1,300) FROM roomMessages m WHERE m.id=roomQuestions.answeredBy) AS answerText FROM roomQuestions WHERE messageId IN (SELECT value FROM json_each(?))")
+        sqlx::query("SELECT messageId,questions,answers,own,confirm,ended,closedAt,details,answeredBy,CASE WHEN answers IS NULL THEN (SELECT substr(m.text,1,300) FROM roomMessages m WHERE m.id=roomQuestions.answeredBy) END AS answerText FROM roomQuestions WHERE messageId IN (SELECT value FROM json_each(?))")
             .bind(list(ids)?).fetch_all(self.pool()).await?.iter()
             .map(|row| Ok((row.try_get("messageId")?, questions(row)?)))
             .collect()

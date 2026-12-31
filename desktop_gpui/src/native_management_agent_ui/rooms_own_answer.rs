@@ -162,19 +162,23 @@ impl NativeManagementPanel {
         Some(div().flex().flex_col().gap_1().child(row).children(field))
     }
 
-    /// The message with which the user answered it instead, looking like an own
-    /// answer in the card. Leads to that message.
+    /// Shows a card answer with its question, or a separate typed reply as a
+    /// preview that leads to its message.
     pub(super) fn answered_by(
         &self,
         message: &RoomMessage,
         asked: &RoomQuestions,
         peeked: bool,
         cx: &mut Context<Self>,
-    ) -> Option<gpui::Stateful<gpui::Div>> {
+    ) -> Option<gpui::AnyElement> {
         let by = asked
             .answered_by
             .as_ref()
             .filter(|_| asked.was_answered())?;
+        if asked.card_answer_id() == Some(by.id.as_str()) {
+            let answer = self.rooms.page_with(&by.id).message(&by.id)?;
+            return Some(self.message_entry(answer, false, true, cx));
+        }
         // Blank when only files were sent.
         let text = by.text.as_ref()?.trim().to_owned();
         let shows = peeked || self.shows_relations();
@@ -208,7 +212,7 @@ impl NativeManagementPanel {
             .child(choice_mark(true, false, false))
             .child(words);
         if !shows {
-            return Some(row);
+            return Some(row.into_any_element());
         }
         let label = self.t("Go to Your Answer");
         let id = by.id.clone();
@@ -222,7 +226,8 @@ impl NativeManagementPanel {
                 .on_click(cx.listener(move |panel, _, _, cx| match peeked {
                     true => panel.peek_message(&id, cx),
                     false => panel.go_to_message(id.clone(), cx),
-                })),
+                }))
+                .into_any_element(),
         )
     }
 
