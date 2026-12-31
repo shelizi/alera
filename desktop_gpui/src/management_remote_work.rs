@@ -38,7 +38,62 @@ pub struct RemoteWork {
     pub can_check: bool,
     pub stopping: bool,
     pub stop_problem: Option<String>,
+    /// What the work was started with. None for what is set on that computer.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// Why nobody can say that it runs with the model.
+    pub model_note: Option<String>,
     pub files: Vec<RemoteFile>,
+    /// Who is in charge. None for work that takes no further orders, and from
+    /// an older Host.
+    pub owner: Option<PeerOwner>,
+    /// Someone on the other computer is in charge.
+    pub taken_over: bool,
+    pub accepted_by: Option<PeerOwner>,
+    pub can_accept: bool,
+    pub can_take_back: bool,
+}
+
+/// Who is in charge of work one computer does for another. "Remote" is the
+/// computer that gave the work out, "host" the one that does it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PeerOwner {
+    RemoteLead,
+    RemoteUser,
+    HostUser,
+    HostLead,
+}
+
+impl PeerOwner {
+    pub fn read(value: &Value) -> Option<Self> {
+        Some(match value.as_str()? {
+            "remoteLead" => Self::RemoteLead,
+            "remoteUser" => Self::RemoteUser,
+            "hostUser" => Self::HostUser,
+            "hostLead" => Self::HostLead,
+            _ => return None,
+        })
+    }
+}
+
+/// Who is in charge of work another computer asked this one for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PeerControl {
+    pub owner: PeerOwner,
+    pub accepted_by: Option<PeerOwner>,
+    pub can_take_over: bool,
+    pub can_hand_back: bool,
+}
+
+impl PeerControl {
+    pub fn read(value: &Value) -> Option<Self> {
+        Some(Self {
+            owner: PeerOwner::read(&value["owner"])?,
+            accepted_by: PeerOwner::read(&value["acceptedBy"]),
+            can_take_over: value["canTakeOver"] == true,
+            can_hand_back: value["canHandBack"] == true,
+        })
+    }
 }
 
 /// A file the other computer is receiving for this work.
@@ -50,6 +105,8 @@ pub struct RemoteFile {
     pub sent_bytes: u64,
     pub state: String,
     pub problem: Option<String>,
+    /// The message it goes with. Empty from an older Host.
+    pub message_id: String,
 }
 
 impl RemoteFile {
@@ -64,7 +121,13 @@ impl RemoteFile {
                 .unwrap_or(0),
             state: text(value, "state").unwrap_or_else(|| "pending".into()),
             problem: text(value, "problem"),
+            message_id: text(value, "messageId").unwrap_or_default(),
         })
+    }
+
+    /// Whether the file was given out with this work, not with a later message.
+    pub fn of_work(&self, assignment: &str) -> bool {
+        self.message_id.is_empty() || self.message_id == assignment
     }
 
     pub fn done(&self) -> bool {
@@ -96,6 +159,14 @@ impl RemoteWork {
             can_check: value["canCheck"] == true,
             stopping: value["stopping"] == true,
             stop_problem: text(value, "stopProblem"),
+            model: text(value, "model"),
+            effort: text(value, "effort"),
+            model_note: text(value, "modelNote"),
+            owner: PeerOwner::read(&value["owner"]),
+            taken_over: value["takenOver"] == true,
+            accepted_by: PeerOwner::read(&value["acceptedBy"]),
+            can_accept: value["canAccept"] == true,
+            can_take_back: value["canTakeBack"] == true,
             files: value["files"]
                 .as_array()
                 .into_iter()
@@ -141,6 +212,8 @@ pub struct RemoteHost {
     pub state: String,
     pub problem: Option<String>,
     pub supports_attachments: bool,
+    /// Whether a model and a thinking level can be chosen for work there.
+    pub supports_model_choice: bool,
     pub projects: Vec<RemoteProject>,
     pub profiles: Vec<RemoteProfile>,
 }
@@ -177,6 +250,7 @@ impl RemoteHost {
             state: text(value, "state").unwrap_or_else(|| "unknown".into()),
             problem: text(value, "problem"),
             supports_attachments: value["supportsAttachments"] == true,
+            supports_model_choice: value["supportsModelChoice"] == true,
             projects: value["projects"]
                 .as_array()
                 .into_iter()
@@ -237,6 +311,45 @@ pub fn remote_file_problem(text: &str) -> Option<(&'static str, String)> {
     })
 }
 
+/// What a Host says about a model or a thinking level it does not take. A
+/// longer sentence comes before one that would take it in.
+const MODEL_PROBLEM_TEMPLATES: [&str; 9] = [
+    "The computer that does the work could not check whether its Agent has the model {model}. Look at its Terminal.",
+    "{agent} does not offer the model {model}. It offers: {models}.",
+    "{agent} does not offer the model {model}.",
+    "The model {model} has no thinking levels to choose from.",
+    "The model {model} does not take the thinking level {effort}. It takes: {efforts}.",
+    "{agent} does not know this thinking level. It takes: {efforts}.",
+    "{agent} cannot be started with a chosen model.",
+    "{agent} cannot be started with a chosen thinking level.",
+    "This is not the name of a model of {agent}.",
+];
+
+/// The template that [text] was made from, and what was put into it. The names
+/// of models may hold a slash.
+pub fn remote_model_problem(text: &str) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+    MODEL_PROBLEM_TEMPLATES.iter().find_map(|template| {
+        let mut parts = template.split('{');
+        let mut rest = text.strip_prefix(parts.next()?)?;
+        let mut said = Vec::new();
+        let mut parts = parts.peekable();
+        while let Some(part) = parts.next() {
+            let (name, after) = part.split_once('}')?;
+            // What follows the last name ends the sentence.
+            let end = match parts.peek() {
+                None => rest.strip_suffix(after)?.len(),
+                Some(_) => rest.find(after)?,
+            };
+            if end == 0 {
+                return None;
+            }
+            said.push((name, rest[..end].to_owned()));
+            rest = &rest[end + after.len()..];
+        }
+        Some((*template, said))
+    })
+}
+
 /// A remote Host, project, worktree and Agent selected for dispatch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RemoteRoomStart {
@@ -283,6 +396,49 @@ pub fn split_remote_room_id(id: &str) -> Option<(&str, &str)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_sentence_about_a_model_is_matched_with_all_its_names() {
+        let (template, said) =
+            remote_model_problem("Codex does not offer the model a/b-1.2. It offers: x, y.")
+                .unwrap();
+        assert!(template.ends_with("It offers: {models}."));
+        let said: Vec<_> = said.iter().map(|(name, value)| (*name, &**value)).collect();
+        assert_eq!(
+            said,
+            [("agent", "Codex"), ("model", "a/b-1.2"), ("models", "x, y")]
+        );
+        let (short, _) = remote_model_problem("Codex does not offer the model gpt-5.5.").unwrap();
+        assert_eq!(short, "{agent} does not offer the model {model}.");
+        assert_eq!(remote_model_problem("The transfer failed."), None);
+    }
+
+    #[test]
+    fn who_is_in_charge_is_read_and_an_older_host_says_nothing() {
+        let work = RemoteWork::read(&json!({"runtimeId":"r","hostName":"Studio",
+            "owner":"hostUser","takenOver":true,"canAccept":true,"canTakeBack":true}))
+        .unwrap();
+        assert_eq!(work.owner, Some(PeerOwner::HostUser));
+        assert!(work.taken_over && work.can_accept && work.can_take_back);
+        let older = RemoteWork::read(&json!({"runtimeId":"r","hostName":"Studio"})).unwrap();
+        assert!(older.owner.is_none() && !older.taken_over);
+        assert!(!older.can_accept && !older.can_take_back);
+        let control = PeerControl::read(&json!({"owner":"remoteLead","canTakeOver":true})).unwrap();
+        assert!(control.can_take_over && !control.can_hand_back);
+        assert!(PeerControl::read(&json!(null)).is_none());
+    }
+
+    #[test]
+    fn files_of_a_later_message_do_not_count_for_the_work() {
+        let work = RemoteWork::read(&json!({"runtimeId":"r","hostName":"Studio","files":[
+            {"messageId":"job","fileId":"a","name":"a.png"},
+            {"messageId":"more","fileId":"b","name":"b.png"},
+            {"fileId":"c","name":"c.png"}]}))
+        .unwrap();
+        let own = work.files.iter().filter(|file| file.of_work("job"));
+        assert!(own.map(|file| file.file_id.as_str()).eq(["a", "c"]));
+        assert_eq!(work.files[1].message_id, "more");
+    }
 
     #[test]
     fn remote_room_ids_keep_projects_separate_between_computers() {
@@ -335,8 +491,7 @@ mod tests {
         assert_eq!(host.project("app").unwrap().worktrees[0].id, "main");
         assert_eq!(host.profiles[0].agent_type, "codex");
         assert!(RemoteWork::read(&json!({"runtimeId":"studio"})).is_none());
-        let older = RemoteWork::read(&json!({"runtimeId":"studio","hostName":"Studio"}))
-            .unwrap();
+        let older = RemoteWork::read(&json!({"runtimeId":"studio","hostName":"Studio"})).unwrap();
         assert!(older.arrived && !older.checking && !older.can_check);
         let work = RemoteWork::read(&json!({
             "runtimeId":"studio","hostName":"Studio","contact":"offline",

@@ -62,8 +62,38 @@ String managementHostWords(BuildContext context, String text) {
   }
   final changed = _modelChangeNotice(context, text);
   if (changed != null) return changed;
+  for (final (pattern, template, name) in _otherComputer) {
+    if (pattern.firstMatch(text) case final match?) {
+      return managementText(context, template, {name: match[1]!});
+    }
+  }
   return managementCloseQuestion(context, text);
 }
+
+/// What the Host posts about work between two computers, with the computer or
+/// the title in it.
+final _otherComputer = [
+  for (final (template, name) in const [
+    ('The user took this work over on {host}.', 'host'),
+    ('The lead of {host} takes care of this work now.', 'host'),
+    ('{host} handed this work back.', 'host'),
+    (
+      'This work was taken over on {host}, and its Agent has been waiting there for 30 minutes. It was not handed back yet.',
+      'host',
+    ),
+    (
+      '"{title}" came from another computer and was taken over here. Its Agent has been waiting for 30 minutes. Accept the work or hand it back.',
+      'title',
+    ),
+  ])
+    (
+      RegExp(
+        '^${template.split('{$name}').map(RegExp.escape).join('(.+?)')}\$',
+      ),
+      template,
+      name,
+    ),
+];
 
 String? _modelChangeNotice(BuildContext context, String text) {
   final matched = _modelChange.firstMatch(text);

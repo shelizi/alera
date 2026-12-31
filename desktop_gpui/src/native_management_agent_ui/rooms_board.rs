@@ -361,6 +361,7 @@ impl NativeManagementPanel {
                 self.remote_place_label(item)
                     .map(|label| muted().child(label))
             )
+            .children(self.remote_model_note(item).map(|note| muted().child(note)))
             .children(self.remote_status_note(item).map(|note| {
                 muted().text_color(rgb(AGENT_BLOCKED)).child(note)
             }))

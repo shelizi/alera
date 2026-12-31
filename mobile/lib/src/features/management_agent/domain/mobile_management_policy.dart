@@ -7,6 +7,26 @@ const mobileRoomsCapability = 'mobileManagementRoomsV1';
 const mobileManagementAttentionCapability = 'mobileManagementAttentionV1';
 const mobileManagementAccessEventsCapability = 'mobileManagementAccessEventsV1';
 
+/// The Host takes the requests of a phone that concern another computer.
+const mobileRemoteDispatchCapability = 'mobileRemoteDispatchV1';
+const mobileRemoteDispatchRequests = {
+  'remoteProjects',
+  'remoteAgentModels',
+  'startRemoteRoomWorker',
+  'takeOverPeerWork',
+  'handBackPeerWork',
+  'askLeadForPeerWork',
+};
+
+/// The access answer with what the connected Host can do, for the pages.
+ManagementJson mobileManagementAccessAt(
+  ManagementJson access,
+  Set<String> capabilities,
+) => {
+  ...access,
+  'remoteDispatch': capabilities.contains(mobileRemoteDispatchCapability),
+};
+
 /// Sent by a Host with [mobileManagementAccessEventsCapability] when access may
 /// be different from its last answer.
 const mobileManagementAccessChanged = 'managementAccessChanged';
@@ -135,6 +155,10 @@ bool mobileManagementAllows(ManagementJson? access, String method) {
   if (mobileManagementReads.contains(method)) return true;
   if (mobileManagementReviews.contains(method)) {
     return access['canReview'] == true;
+  }
+  if (mobileRemoteDispatchRequests.contains(method) &&
+      access['remoteDispatch'] != true) {
+    return false;
   }
   return access['canControl'] == true &&
       mobileManagementControls.contains(method);

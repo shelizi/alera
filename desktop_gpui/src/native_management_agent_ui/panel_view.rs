@@ -174,6 +174,7 @@ impl Render for NativeManagementPanel {
         if !self.open {
             return div().hidden().into_any_element();
         }
+        self.show_peer_question(window, cx);
         self.watch_room();
         self.watch_chat(cx);
         self.find_room_place(cx);
@@ -209,9 +210,9 @@ impl Render for NativeManagementPanel {
             .on_action(
                 cx.listener(|panel, _: &PreviousChatMatch, _, cx| panel.step_find(false, cx)),
             )
-            .on_action(cx.listener(|panel, _: &HideChatFind, window, cx| {
-                panel.hide_find(window, cx)
-            }))
+            .on_action(
+                cx.listener(|panel, _: &HideChatFind, window, cx| panel.hide_find(window, cx)),
+            )
             .map(|panel| {
                 if page {
                     return panel.size_full();

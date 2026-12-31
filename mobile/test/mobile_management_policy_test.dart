@@ -2,6 +2,7 @@ import 'package:alera_mobile/management_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, Object?> _access(String mode) => {
+  'remoteDispatch': true,
   'mode': mode,
   'enabled': mode != 'disabled',
   'canControl': mode == 'control' || mode == 'review',
@@ -32,6 +33,19 @@ void main() {
       isTrue,
     );
     expect(mobileManagementAllows(null, mobileManagementReads.first), isFalse);
+  });
+
+  test('another computer needs a Host that takes it and full control', () {
+    for (final method in mobileRemoteDispatchRequests) {
+      bool allows(String mode, Set<String> capabilities) =>
+          mobileManagementAllows(
+            mobileManagementAccessAt(_access(mode), capabilities),
+            method,
+          );
+      expect(allows('control', {mobileRemoteDispatchCapability}), isTrue);
+      expect(allows('readOnly', {mobileRemoteDispatchCapability}), isFalse);
+      expect(allows('control', const {}), isFalse);
+    }
   });
 
   test('an answer that contradicts itself is refused', () {

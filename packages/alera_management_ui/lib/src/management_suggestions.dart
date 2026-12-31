@@ -121,7 +121,11 @@ class ManagementSuggestionList extends StatefulWidget {
     required this.onChosen,
     required this.touch,
     this.unavailable = const {},
+    this.stacked = false,
   });
+
+  /// The detail stands below the title, and both wrap instead of being cut.
+  final bool stacked;
   final List<ManagementSuggestion> items;
   final int selected;
   final ValueChanged<ManagementSuggestion> onChosen;
@@ -175,11 +179,44 @@ class _ManagementSuggestionListState extends State<ManagementSuggestionList> {
           controller: _scroll,
           shrinkWrap: true,
           padding: EdgeInsets.zero,
-          itemExtent: _rowHeight,
+          itemExtent: widget.stacked ? null : _rowHeight,
           itemCount: widget.items.length,
           itemBuilder: (context, index) {
             final item = widget.items[index];
             final open = !widget.unavailable.contains(index);
+            final titleStyle = open
+                ? theme.textTheme.bodyMedium
+                : theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  );
+            final detailStyle = theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            );
+            if (widget.stacked) {
+              return InkWell(
+                canRequestFocus: false,
+                onTap: open ? () => widget.onChosen(item) : null,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  color: index == widget.selected
+                      ? colors.primary.withValues(alpha: 0.16)
+                      : null,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(item.title, style: titleStyle),
+                      if (item.detail.isNotEmpty)
+                        Text(item.detail, style: detailStyle),
+                    ],
+                  ),
+                ),
+              );
+            }
             return InkWell(
               canRequestFocus: false,
               onTap: open ? () => widget.onChosen(item) : null,

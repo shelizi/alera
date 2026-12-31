@@ -417,6 +417,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         sendNow: null,
         cancel: null,
         retry: null,
+        again: null,
         openChat: null,
         openWorker:
             open == null ||
@@ -435,6 +436,10 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
             : null,
         stop: null,
         showProject: null,
+        reclaim: null,
+        takeOver: null,
+        handBack: null,
+        askLead: null,
         answer: widget.canControl
             ? (choices, own) => _answer(message, choices, own)
             : null,

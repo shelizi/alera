@@ -19,7 +19,7 @@ pub(super) struct WorkerModel {
 }
 
 /// Agents name their levels in English, also in their own programs.
-fn effort_name(level: &str) -> String {
+pub(super) fn effort_name(level: &str) -> String {
     if level == "xhigh" {
         return "Extra High".into();
     }
@@ -27,6 +27,8 @@ fn effort_name(level: &str) -> String {
     let first = letters.next().map(|letter| letter.to_ascii_uppercase());
     first.into_iter().chain(letters).collect()
 }
+
+const NO_MODELS: &str = "The other computer lists no model. The work starts as it is set there.";
 
 /// What is written in the search field, when it can only be another model.
 fn other_model<'a>(known: &AgentModels, query: &'a str) -> Option<&'a str> {
@@ -64,11 +66,18 @@ impl WorkerModel {
         }
     }
 
-    fn options(&self, agent: &StartAgent, usual: &str) -> Vec<Value> {
+    /// Another computer that could not read its list, or has an empty one, is
+    /// not offered as if only its own setting existed.
+    fn listed(known: &AgentModels, elsewhere: bool) -> bool {
+        !elsewhere || known.chooses_model && (!known.models.is_empty() || !known.complete)
+    }
+
+    fn options(&self, agent: &StartAgent, usual: &str, elsewhere: bool) -> Vec<Value> {
         let usual = json!({"value":USUAL,"name":usual});
         let current = |value: &Option<String>| value.clone().unwrap_or_else(|| USUAL.into());
         let mut options = Vec::new();
-        if let Some(known) = &self.known {
+        let known = self.known.as_ref();
+        if let Some(known) = known.filter(|known| Self::listed(known, elsewhere)) {
             let mut models = vec![usual.clone()];
             let chosen = self.choice.model.iter();
             let other = chosen.filter(|id| known.models.iter().all(|model| model.id != **id));
@@ -94,12 +103,41 @@ impl WorkerModel {
 
 impl NativeManagementPanel {
     /// The Agent that starts, when something can be chosen for it.
-    pub(super) fn choosable_worker(&self) -> Option<&StartAgent> {
+    pub(super) fn choosable_worker(&self) -> Option<StartAgent> {
+        if let Some((_, agent)) = self.remote_worker() {
+            return Some(agent);
+        }
         let target = self.rooms.target.as_ref().filter(|_| self.rooms.starts)?;
         let start = &self.rooms.state.as_ref()?.start;
         let mut agents = start.agents.iter();
         let agent = agents.find(|agent| agent.id == target.id)?;
-        (agent.chooses_model || !agent.efforts.is_empty()).then_some(agent)
+        (agent.chooses_model || !agent.efforts.is_empty()).then(|| agent.clone())
+    }
+
+    /// The Agent chosen on another computer, where both take a choice, and
+    /// that computer. Its levels are known once it was asked.
+    pub(super) fn remote_worker(&self) -> Option<(String, StartAgent)> {
+        let selected = self.rooms.remote.selected.as_ref()?;
+        let state = self.rooms.state.as_ref()?;
+        if !state.offers("remoteModelChoice") {
+            return None;
+        }
+        let host = self.rooms.remote.host(&selected.runtime_id)?;
+        if !host.supports_model_choice {
+            return None;
+        }
+        let profile_id = selected.profile_id.as_ref()?;
+        let profile = host.profiles.iter().find(|it| it.id == *profile_id)?;
+        let asked = self.rooms.worker.of == format!("{}/{}", host.runtime_id, profile.id);
+        let known = self.rooms.worker.known.as_ref().filter(|_| asked);
+        let agent = StartAgent {
+            id: profile.id.clone(),
+            agent_type: profile.agent_type.clone(),
+            chooses_model: known.is_none_or(|known| known.chooses_model),
+            efforts: known.map_or_else(Vec::new, |known| known.efforts.clone()),
+            ..Default::default()
+        };
+        Some((host.runtime_id.clone(), agent))
     }
 
     pub(super) fn set_worker_menu(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -110,27 +148,39 @@ impl NativeManagementPanel {
             }
             return;
         }
-        let Some(agent) = self.choosable_worker().cloned() else {
+        let Some(agent) = self.choosable_worker() else {
             return;
         };
+        let elsewhere = self.remote_worker().map(|(runtime, _)| runtime);
         self.model_search
             .update(cx, |input, cx| input.set_query("", cx));
+        let of = match &elsewhere {
+            Some(runtime) => format!("{runtime}/{}", agent.id),
+            None => agent.id.clone(),
+        };
         let worker = &mut self.rooms.worker;
         worker.menu = true;
-        if worker.of != agent.id {
+        if worker.of != of {
             worker.known = None;
         }
-        worker.of.clone_from(&agent.id);
+        worker.of = of;
         worker.failed = false;
         worker.turn = worker.turn.wrapping_add(1);
-        if !agent.chooses_model {
+        // Another computer is always asked, because nothing is known before.
+        if !agent.chooses_model && elsewhere.is_none() {
             return;
         }
         let (turn, relay) = (worker.turn, self.relay.clone());
         cx.spawn(async move |owner, cx| {
-            let payload = json!({"profileId":agent.id});
+            let (method, payload) = match elsewhere {
+                Some(runtime) => (
+                    "remoteAgentModels",
+                    json!({"runtimeId":runtime,"profileId":agent.id}),
+                ),
+                None => ("roomAgentModels", json!({"profileId":agent.id})),
+            };
             let answer = cx
-                .background_spawn(async move { relay.request("roomAgentModels", payload).ok() })
+                .background_spawn(async move { relay.request(method, payload).ok() })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 if panel.rooms.worker.turn == turn {
@@ -157,7 +207,7 @@ impl NativeManagementPanel {
         value: String,
         cx: &mut Context<Self>,
     ) {
-        let Some(agent) = self.choosable_worker().cloned() else {
+        let Some(agent) = self.choosable_worker() else {
             return;
         };
         self.rooms.worker.choose(&agent, &option, value);
@@ -170,7 +220,9 @@ impl NativeManagementPanel {
     pub(super) fn worker_pill(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let agent = self.choosable_worker()?;
         let worker = &self.rooms.worker;
-        let usual = if agent.chooses_model {
+        let usual = if self.remote_worker().is_some() {
+            "As Set There"
+        } else if agent.chooses_model {
             "Default Model"
         } else {
             "Default"
@@ -185,7 +237,7 @@ impl NativeManagementPanel {
             open: worker.menu,
             disabled: self.rooms.busy,
         };
-        let menu = worker.menu.then(|| self.worker_menu(agent, cx));
+        let menu = worker.menu.then(|| self.worker_menu(&agent, cx));
         let on_open = cx.listener(|panel, open: &bool, _, cx| panel.set_worker_menu(*open, cx));
         let pill = self.pill_with_menu(pill, menu, on_open);
         Some(div().min_w_0().flex().justify_end().child(pill))
@@ -193,7 +245,12 @@ impl NativeManagementPanel {
 
     fn worker_menu(&self, agent: &StartAgent, cx: &mut Context<Self>) -> gpui::Div {
         let worker = &self.rooms.worker;
-        let options = worker.options(agent, &self.t("Default"));
+        let elsewhere = self.remote_worker().is_some();
+        let usual = if elsewhere { "As Set There" } else { "Default" };
+        let options = worker.options(agent, &self.t(usual), elsewhere);
+        let known = worker.known.as_ref().filter(|_| elsewhere);
+        let problem = known.and_then(|known| known.problem.as_deref());
+        let empty = known.is_some_and(|known| known.chooses_model && known.models.is_empty());
         let source = ConfigChoices {
             prefix: "management-worker",
             options: &options,
@@ -207,6 +264,11 @@ impl NativeManagementPanel {
             .gap_2()
             .min_w_0()
             .child(menu_caption(note));
+        // Why the list of another computer is short, above what there is.
+        if options.iter().any(|option| is_kind(option, "model")) {
+            let said = problem.or(empty.then_some(NO_MODELS));
+            menu = menu.children(said.map(|said| menu_caption(self.problem_text(said))));
+        }
         let find = |kind: &str| options.iter().find(|option| is_kind(option, kind));
         menu = match (find("model"), &worker.known) {
             (Some(model), Some(known)) => {
@@ -235,10 +297,14 @@ impl NativeManagementPanel {
                     menu.child(list)
                 })
             }
-            _ => menu.child(menu_caption(self.t(if !agent.chooses_model {
-                "This Agent starts with its own model."
-            } else if worker.failed {
+            _ => menu.child(menu_caption(self.problem_text(if worker.failed {
                 "The models could not be loaded. Try again."
+            } else if let Some(problem) = problem {
+                problem
+            } else if !agent.chooses_model {
+                "This Agent starts with its own model."
+            } else if empty {
+                NO_MODELS
             } else {
                 "Loading models…"
             }))),
@@ -271,7 +337,7 @@ mod tests {
         };
         worker.choose(&agent, "effort", "xhigh".into());
         worker.choose(&agent, "model", "big".into());
-        let options = worker.options(&agent, "Default");
+        let options = worker.options(&agent, "Default", false);
         assert_eq!(named_choice(&options, "model").as_deref(), Some("Big"));
         assert_eq!(
             named_choice(&options, "thought_level").as_deref(),
@@ -280,11 +346,23 @@ mod tests {
         // This model does not take the level.
         worker.choose(&agent, "model", "mini".into());
         assert_eq!(worker.choice.effort, None);
-        assert_eq!(choices(&worker.options(&agent, "Default")[1]).len(), 2);
+        assert_eq!(
+            choices(&worker.options(&agent, "Default", false)[1]).len(),
+            2
+        );
         worker.choose(&agent, "model", USUAL.into());
         assert_eq!(worker.choice, WorkerChoice::default());
-        let options = worker.options(&agent, "As set");
+        let options = worker.options(&agent, "As set", false);
         assert_eq!(named_choice(&options, "model").as_deref(), Some("As set"));
+    }
+
+    #[test]
+    fn a_list_another_computer_could_not_read_offers_no_model() {
+        let failed = AgentModels::read(&json!({"models":[],"complete":false,
+            "problem":"It could not be read."}))
+        .unwrap();
+        assert!(!WorkerModel::listed(&failed, true));
+        assert!(WorkerModel::listed(&failed, false));
     }
 
     #[test]

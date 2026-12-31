@@ -126,7 +126,11 @@ class ManagementAgentPicker extends StatefulWidget {
     required this.onOption,
     this.takesOtherModels = false,
     this.icon,
+    this.note,
   });
+
+  /// Already translated. Said above the models.
+  final String? note;
 
   /// Whether a model can be written that is not in the list.
   final bool takesOtherModels;
@@ -193,6 +197,16 @@ class _ManagementAgentPickerState extends State<ManagementAgentPicker> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.note case final note?)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                note,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
           if (model != null &&
               (model.choices.length > 8 || widget.takesOtherModels)) ...[
             TextField(

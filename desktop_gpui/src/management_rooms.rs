@@ -3,9 +3,9 @@ use crate::management_bot_work::{Assignment, AssignmentState};
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use crate::management_citations::{Citation, CitationState};
+use crate::management_remote_work::{RemotePeer, RemoteRoom, RemoteRoomStart};
 use crate::management_room_agents::RoomAgent;
 use crate::management_room_waiting::{RoomQuestionEnd, RoomWaitingBot};
-use crate::management_remote_work::{RemotePeer, RemoteRoom, RemoteRoomStart};
 use crate::message_file_links::{read_file_links, FileLinks};
 use crate::worktree_review::ReviewTarget;
 use serde_json::{json, Value};
@@ -369,6 +369,10 @@ pub struct RoomMessage {
     pub author_name: String,
     /// The computer that asked this Host to do the work.
     pub from: Option<String>,
+    /// When the other computer saw what this tells.
+    pub remote_at: Option<String>,
+    /// This computer heard of it only later, because it was not connected.
+    pub while_away: bool,
     pub text: String,
     pub search_matches: Vec<(usize, usize)>,
     pub reply_to: Option<String>,
@@ -761,6 +765,8 @@ impl RoomMessage {
             author_id: known(value, "authorId"),
             author_name: known(value, "authorName").unwrap_or_default(),
             from: known(value, "from"),
+            remote_at: known(value, "remoteAt"),
+            while_away: value["whileAway"] == true,
             text: known(value, "text").unwrap_or_default(),
             search_matches: value["searchMatches"]
                 .as_array()
@@ -1265,6 +1271,8 @@ impl RoomDraft {
             author_id: None,
             author_name: "You".into(),
             from: None,
+            remote_at: None,
+            while_away: false,
             text: self.text.clone(),
             search_matches: Vec::new(),
             reply_to: self.reply_to.clone(),
@@ -1317,23 +1325,29 @@ impl RoomDraft {
         request
     }
 
+    fn add_choice(&self, request: &mut Value) {
+        for (key, value) in [
+            ("model", &self.choice.model),
+            ("effort", &self.choice.effort),
+        ] {
+            if let Some(value) = value {
+                request[key] = json!(value);
+            }
+        }
+    }
+
     fn words(&self) -> Value {
         if let Some(remote) = &self.remote {
-            return json!({"messageId":self.id,"runtimeId":remote.runtime_id,
+            let mut request = json!({"messageId":self.id,"runtimeId":remote.runtime_id,
                 "projectId":remote.project_id,"workspaceId":remote.workspace_id,
                 "profileId":remote.profile_id,"text":self.text});
+            self.add_choice(&mut request);
+            return request;
         }
         if let (Some(worktree), Some(agent)) = (&self.start_in, &self.target) {
             let mut request = json!({"messageId":self.id,"projectId":self.project_id,
                 "text":self.text,"workspaceId":worktree,"profileId":agent.id});
-            for (key, value) in [
-                ("model", &self.choice.model),
-                ("effort", &self.choice.effort),
-            ] {
-                if let Some(value) = value {
-                    request[key] = json!(value);
-                }
-            }
+            self.add_choice(&mut request);
             return request;
         }
         let mut request = json!({"messageId":self.id,"projectId":self.project_id,"text":self.text});

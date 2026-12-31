@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_remote_hosts.dart';
+import 'management_worker_pill.dart';
 
 /// The other computer some work belongs to: where it runs, or with [from] who
 /// asked this one for it. Work of this computer has no label.
@@ -49,19 +50,40 @@ class ManagementHostLabel extends StatelessWidget {
 }
 
 /// What is not known about work on another computer, or keeps it from being
-/// stopped. Empty while everything is as its state says.
+/// stopped. Empty while everything is as its state says. With [messageId] it
+/// is only about the files of that further message.
 class ManagementRemoteState extends StatelessWidget {
-  const ManagementRemoteState(this.item, {super.key});
+  const ManagementRemoteState(this.item, {super.key, this.messageId});
   final ManagementAssignment item;
+  final String? messageId;
+
+  /// The files the work was given out with have its ID, and those an older
+  /// Host names none for.
+  static List<ManagementRemoteFile> _files(
+    ManagementAssignment item,
+    String? messageId,
+  ) => [
+    for (final file in item.remote?.files ?? const <ManagementRemoteFile>[])
+      if (messageId == null
+          ? file.messageId.isEmpty || file.messageId == item.id
+          : file.messageId == messageId)
+        file,
+  ];
+
+  static bool ofMessage(ManagementAssignment item, String messageId) =>
+      _files(item, messageId).any((file) => !file.done);
 
   static bool of(ManagementAssignment? item) => switch (item?.remote) {
     final remote? =>
       remote.stopping ||
+          remote.model != null ||
+          remote.effort != null ||
+          remote.modelNote != null ||
           remote.stopProblem != null ||
           remote.contact != null ||
           remote.checking ||
           _maybeLost(item!) ||
-          remote.files.any((file) => !file.done) ||
+          _files(item!, null).any((file) => !file.done) ||
           item.state == ManagementAssignmentState.unknown,
     null => false,
   };
@@ -90,30 +112,32 @@ class ManagementRemoteState extends StatelessWidget {
               ),
             ),
           ].join(' ');
-    final files = remote.files;
+    final files = _files(item, messageId);
     final totalFiles = files.length;
     final doneFiles = files.where((file) => file.done).length;
     final activeFile = files.where((file) => file.active).firstOrNull;
     final failedFiles = files.where((file) => file.state == 'failed').toList();
     final lines = [
-      if (_maybeLost(item))
-        managementText(context, 'It is not known whether it arrived.'),
-      if (remote.contact case final problem?) ...[
-        if (time != null && remote.arrived)
-          managementText(context, 'This is how it stood at {time}.', {
-            'time': time,
-          }),
-        managementText(context, problem),
+      if (messageId == null) ...[
+        if (_maybeLost(item))
+          managementText(context, 'It is not known whether it arrived.'),
+        if (remote.contact case final problem?) ...[
+          if (time != null && remote.arrived)
+            managementText(context, 'This is how it stood at {time}.', {
+              'time': time,
+            }),
+          managementText(context, problem),
+        ],
+        if (_maybeLost(item) &&
+            (remote.canCheck || remote.checking || remote.contact == null))
+          managementText(
+            context,
+            'Alera keeps asking. It can be sent again once {name} says that it never got it.',
+            {'name': remote.hostName},
+          ),
+        if (remote.checking && remote.arrived)
+          managementText(context, 'Asking the Other Computer…'),
       ],
-      if (_maybeLost(item) &&
-          (remote.canCheck || remote.checking || remote.contact == null))
-        managementText(
-          context,
-          'Alera keeps asking. It can be sent again once {name} says that it never got it.',
-          {'name': remote.hostName},
-        ),
-      if (remote.checking && remote.arrived)
-        managementText(context, 'Asking the Other Computer…'),
       if (activeFile != null && remote.contact == null)
         managementText(
           context,
@@ -131,27 +155,56 @@ class ManagementRemoteState extends StatelessWidget {
           managementText(context, '{name} could not be sent.', {
             'name': file.name,
           }),
-      if (item.state == ManagementAssignmentState.unknown)
-        managementText(
-          context,
-          'This Alera does not know this state. Update it to see more.',
-        ),
-      if (remote.stopping) managementText(context, 'Stopping…'),
-      if (remote.stopProblem case final problem? when !remote.stopping)
-        managementText(context, 'Not stopped: {reason}', {
-          'reason': managementText(context, problem),
-        }),
+      if (messageId == null) ...[
+        if (item.state == ManagementAssignmentState.unknown)
+          managementText(
+            context,
+            'This Alera does not know this state. Update it to see more.',
+          ),
+        if (remote.stopping) managementText(context, 'Stopping…'),
+        if (remote.stopProblem case final problem? when !remote.stopping)
+          // Also an accept or take back that failed, and what nobody can say
+          // after a restart, which is no failure.
+          if (problem.startsWith('Alera closed before it was finished'))
+            managementText(context, problem)
+          else
+            managementText(
+              context,
+              'The last request did not go through: {reason}',
+              {'reason': managementText(context, problem)},
+            ),
+      ],
     ];
+    final chosen = messageId != null
+        ? const <String>[]
+        : [
+            if (remote.model case final model?)
+              managementText(context, 'Model: {model}', {'model': model}),
+            if (remote.effort case final effort?)
+              managementText(context, 'Thinking Level: {level}', {
+                'level': managementEffortName(effort),
+              }),
+            if (remote.modelNote case final note?)
+              managementText(context, note),
+          ];
     final hasError = failedFiles.isNotEmpty;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
+        if (chosen.isNotEmpty)
+          Text(
+            chosen.join(' · '),
+            key: ValueKey('management-remote-model-${item.id}'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
         if (lines.isNotEmpty)
           Text(
             lines.join(' '),
-            key: ValueKey('management-remote-state-${item.id}'),
+            key: ValueKey('management-remote-state-${messageId ?? item.id}'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: hasError ? colors.error : ManagementColors.waiting,
             ),
@@ -274,8 +327,12 @@ class ManagementRemoteChoice extends StatelessWidget {
     required this.hint,
     required this.tooltip,
     required this.onChosen,
+    this.touch = false,
   });
   final List<({String id, String name})> items;
+
+  /// A finger chooses from a panel that comes from below, and nothing is cut.
+  final bool touch;
 
   /// The name, or null while nothing is chosen.
   final String? chosen;
@@ -286,6 +343,23 @@ class ManagementRemoteChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: chosen == null ? theme.colorScheme.error : null,
+    );
+    final name = chosen ?? managementText(context, hint);
+    if (touch) {
+      return Tooltip(
+        message: managementText(context, tooltip),
+        child: InkWell(
+          onTap: () => _choose(context),
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+            child: Text(name, style: style),
+          ),
+        ),
+      );
+    }
     return PopupMenuButton<String>(
       tooltip: managementText(context, tooltip),
       enabled: items.isNotEmpty,
@@ -297,14 +371,59 @@ class ManagementRemoteChoice extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Text(
-          chosen ?? managementText(context, hint),
+          name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: chosen == null ? theme.colorScheme.error : null,
+          style: style,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _choose(BuildContext context) async {
+    final locale = managementLocale(context);
+    // The keyboard would leave no room for the panel.
+    FocusManager.instance.primaryFocus?.unfocus();
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => ManagementLocaleScope(
+        locale: locale,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheet).height * 0.8,
+          ),
+          child: SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: ManagementText(
+                    tooltip,
+                    style: Theme.of(sheet).textTheme.titleSmall,
+                  ),
+                ),
+                if (items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: ManagementText(
+                      'The other computer offers nothing to choose here.',
+                    ),
+                  ),
+                for (final item in items)
+                  ListTile(
+                    minTileHeight: 48,
+                    title: Text(item.name),
+                    onTap: () => Navigator.of(sheet).pop(item.id),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
+    if (id != null) onChosen(id);
   }
 }

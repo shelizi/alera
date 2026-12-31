@@ -95,8 +95,39 @@ pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
     if let Some(changed) = model_change_notice(locale, text) {
         return changed;
     }
+    for (pattern, template, name) in OTHER_COMPUTER.iter() {
+        if let Some(found) = pattern.captures(text) {
+            return management_template(locale, template, &[(name, &found[1])]);
+        }
+    }
     close_question(locale, text)
 }
+
+/// What the Host posts about work between two computers, with the computer or
+/// the title in it.
+static OTHER_COMPUTER: std::sync::LazyLock<Vec<(regex::Regex, &str, &str)>> =
+    std::sync::LazyLock::new(|| {
+        [
+            ("The user took this work over on {host}.", "host"),
+            ("The lead of {host} takes care of this work now.", "host"),
+            ("{host} handed this work back.", "host"),
+            (
+                "This work was taken over on {host}, and its Agent has been waiting there for 30 minutes. It was not handed back yet.",
+                "host",
+            ),
+            (
+                "\"{title}\" came from another computer and was taken over here. Its Agent has been waiting for 30 minutes. Accept the work or hand it back.",
+                "title",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(template, name)| {
+            let (before, after) = template.split_once(&format!("{{{name}}}"))?;
+            let pattern = format!("^{}(.+?){}$", regex::escape(before), regex::escape(after));
+            Some((regex::Regex::new(&pattern).ok()?, template, name))
+        })
+        .collect()
+    });
 
 fn model_change_notice(locale: UiLocale, text: &str) -> Option<String> {
     let matched = MODEL_CHANGE.captures(text)?;
@@ -227,6 +258,10 @@ mod tests {
             "My Bot \"Helper\" was created."
         );
         assert!(!asks_to_close("Create Bot \"Helper\"?"));
+        assert_eq!(
+            said("Studio handed this work back."),
+            "Studio 已交還這項工作。"
+        );
         assert_eq!(told("Close Codex?"), "要關閉 Codex 嗎？");
         assert_eq!(told("Close the door? Or not."), "Close the door? Or not.");
         assert_eq!(told("Create Bot \"Helper\"?"), "要建立 Bot「Helper」嗎？");

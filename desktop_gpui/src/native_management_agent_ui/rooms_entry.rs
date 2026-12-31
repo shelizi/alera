@@ -1,6 +1,7 @@
 //! How one message of the group chat looks. Everything about it lies in its
 //! card: the heading, the words, the files, and then what became of it.
 use super::{
+    rooms_peer,
     rooms_close_question::{asks_to_close, host_words, is_no_answer},
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
     rooms_accept::evidence, rooms_relations::card_answer_question, rooms_undo::taken_back_label,
@@ -237,10 +238,26 @@ impl NativeManagementPanel {
             let title = muted().truncate().text_color(rgb(linked)).child(title);
             let title = to_worker("title", title, cx);
             entry = entry.child(div().max_w_full().min_w_0().flex().pl(px(20.)).child(title));
+            let chosen = self.remote_model_note(worker);
+            entry = entry.children(chosen.map(|note| muted().pl(px(20.)).child(note)));
             entry = entry.children(self.remote_status_note(worker).map(|note| {
                 muted().pl(px(20.)).text_color(rgb(AGENT_BLOCKED)).child(note)
             }));
         }
+        let owner = worker.filter(|_| page.is_newest_of_worker(message));
+        entry = entry.children(owner.and_then(|worker| self.peer_owner_note(worker)).map(|note| {
+            muted().pl(px(20.)).child(note)
+        }));
+        let away = message.while_away.then(|| {
+            local_time(message.remote_at.as_deref())
+        });
+        entry = entry.children(away.flatten().map(|time| {
+            let words = self.tf(
+                "Happened at {time}, while this computer was not connected.",
+                &[("time", &time)],
+            );
+            muted().pl(px(20.)).child(words)
+        }));
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();
         let key = format!("room-{}", message.id);
@@ -272,7 +289,19 @@ impl NativeManagementPanel {
                     .child(self.problem_text(problem)),
             );
         }
-        let (busy, delivery) = self.room_progress(message);
+        let (busy, mut delivery) = self.room_progress(message);
+        if rooms_peer::is_further_remote(message) {
+            if message.delivery.as_deref() == Some("uncertain") {
+                delivery = Some("It Is Not Known Whether It Arrived");
+            }
+            // Its files, below the message they were added to.
+            let work = message.target.as_ref();
+            let work = work.and_then(|target| page.workers.get(&target.id));
+            let note = work.and_then(|work| self.remote_message_note(work, &message.id));
+            entry = entry.children(note.map(|note| {
+                muted().pl(px(20.)).text_color(rgb(AGENT_BLOCKED)).child(note)
+            }));
+        }
         // What a Bot tells a worker is on its way like a message of the user.
         if let (false, Some(target)) = (mine, &message.target) {
             let to = self.tf("To: {name}", &[("name", &target.name)]);

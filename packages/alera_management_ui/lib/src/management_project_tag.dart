@@ -5,7 +5,15 @@ import 'management_localizations.dart';
 
 /// The project a message is about, chosen with `#`.
 class ManagementProjectTag extends StatelessWidget {
-  const ManagementProjectTag({super.key, required this.name, this.onRemove});
+  const ManagementProjectTag({
+    super.key,
+    required this.name,
+    this.onRemove,
+    this.touch = false,
+  });
+
+  /// The whole name, on a target a finger can hit.
+  final bool touch;
   final String name;
 
   /// Null where the message is about it anyway.
@@ -15,12 +23,12 @@ class ManagementProjectTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final label = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: EdgeInsets.symmetric(horizontal: 6, vertical: touch ? 14 : 4),
       child: Text(
         '# $name',
         key: const Key('management-project-tag'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        maxLines: touch ? null : 1,
+        overflow: touch ? null : TextOverflow.ellipsis,
         style: theme.textTheme.bodySmall?.copyWith(
           color: onRemove == null
               ? theme.colorScheme.onSurfaceVariant

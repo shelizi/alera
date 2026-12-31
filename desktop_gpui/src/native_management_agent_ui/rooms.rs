@@ -1,5 +1,6 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
+    rooms_peer,
     center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::{show_row, RoomRelations, RoomSeek}, chat_list::{adjacent, at_end, keep_place}, chat_reader::ChatReader, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, rooms_view::NOT_INTERRUPTED, *,
@@ -15,7 +16,10 @@ use alera_gpui_desktop::{
         RoomTarget,
     },
 };
-use std::{collections::BTreeSet, rc::Rc};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    rc::Rc,
+};
 
 const SHOWN_INTERVAL: Duration = Duration::from_millis(1200);
 const LIST_INTERVAL: Duration = Duration::from_secs(4);
@@ -125,6 +129,11 @@ pub(super) struct NativeRooms {
     /// Who was closed last, and how many files it left uncommitted. None when
     /// Git could not tell.
     pub(super) left_behind: Option<(String, Option<u64>)>,
+    /// Refusals the user is still to be asked about, in the order they came.
+    pub(super) peer_questions: VecDeque<rooms_peer::PeerQuestion>,
+    /// Orders the user confirmed while another request was on its way.
+    waiting_orders: VecDeque<(&'static str, Value, &'static str)>,
+    pub(super) taking_back: std::collections::HashSet<String>,
     /// The request on screen, and since when.
     pub(super) asked: Option<(String, Instant)>,
     notices: RoomNotices,
@@ -229,6 +238,9 @@ impl Default for NativeRooms {
             diffs: Default::default(),
             closing: None,
             left_behind: None,
+            peer_questions: VecDeque::new(),
+            waiting_orders: VecDeque::new(),
+            taking_back: Default::default(),
             asked: None,
             notices: RoomNotices::default(),
             marked: None,
@@ -435,6 +447,22 @@ impl NativeManagementPanel {
                     || state.is_some_and(|state| state.reachable.contains(&target.id))
             }
         };
+        // Work on another computer is what a further message is written to,
+        // and only while its Host says so.
+        let remote = message.project_id.starts_with("peer:") && message.author != RoomAuthor::Bot;
+        let work = message.assignment_id.as_ref();
+        let work = work.or(message.target.as_ref().map(|target| &target.id));
+        let work = work.filter(|_| remote).and_then(|id| {
+            let item = self.rooms.page_with(&message.id).workers.get(id)?;
+            Some(RoomTarget {
+                bot: false,
+                id: id.clone(),
+                name: item.profile_name.clone(),
+            })
+        });
+        if let Some(target) = work.filter(known) {
+            return Some(target);
+        }
         let asked = if message.author == RoomAuthor::User {
             message.target.clone()
         } else {
@@ -1019,6 +1047,32 @@ impl NativeManagementPanel {
         let sent_now = (method == "sendRoomMessageNow")
             .then(|| payload["messageId"].as_str().map(str::to_owned))
             .flatten();
+        // Why a message did not get to another computer is worth saying.
+        let elsewhere = matches!(method, "retryRoomMessage" | "cancelRoomMessage")
+            && payload["messageId"]
+                .as_str()
+                .and_then(|id| self.rooms.page.message(id))
+                .is_some_and(|message| message.project_id.starts_with("peer:"));
+        // What to send again if someone over there is in charge and the user
+        // agrees. A lead's message is refused then too.
+        let order = match method {
+            "stopAssignment" => Some(rooms_peer::PeerOrder::Stop),
+            "retryRoomMessage" => Some(rooms_peer::PeerOrder::Retry),
+            _ => None,
+        };
+        let lead_wrote = method == "retryRoomMessage"
+            && payload["messageId"]
+                .as_str()
+                .and_then(|id| self.rooms.page.message(id))
+                .is_some_and(|message| message.author != RoomAuthor::User);
+        let again = order.filter(|_| payload["confirmed"] != true).map(|order| {
+            let mut payload = payload.clone();
+            payload["confirmed"] = json!(true);
+            (order, payload)
+        });
+        let took_back = (method == "takeBackRemoteWork")
+            .then(|| payload["assignmentId"].as_str().map(str::to_owned))
+            .flatten();
         let relay = self.relay.clone();
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let relay = chat_waiting_smoke::HostOfTest::of(relay, method, &payload);
@@ -1026,16 +1080,28 @@ impl NativeManagementPanel {
             let done = cx
                 .background_spawn(async move { relay.request(method, payload) })
                 .await;
+            let taken = done.as_ref().err().and_then(rooms_peer::taken_over);
             let reason = done.as_ref().err().and_then(host_reason).map(str::to_owned);
             let done = done.ok();
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.busy = false;
+                if let Some(id) = &took_back {
+                    panel.rooms.taking_back.remove(id);
+                }
                 panel.rooms.error = done.is_none().then_some(failure);
                 panel.rooms.reason = reason
                     .filter(|_| {
-                        matches!(
+                        elsewhere
+                            || matches!(
                             method,
-                            "answerRoomQuestion" | "dismissRoomQuestion" | "sendRoomMessageNow"
+                            "answerRoomQuestion"
+                                | "dismissRoomQuestion"
+                                | "sendRoomMessageNow"
+                                | "stopAssignment"
+                                | "takeBackRemoteWork"
+                                | "takeOverPeerWork"
+                                | "handBackPeerWork"
+                                | "askLeadForPeerWork"
                         )
                     })
                     .map(|reason| (failure, reason));
@@ -1044,6 +1110,21 @@ impl NativeManagementPanel {
                 panel.rooms.source.version = None;
                 panel.rooms.looked = None;
                 complete(panel, done, cx);
+                match (taken, again) {
+                    (Some(_), _) if lead_wrote => {
+                        panel.rooms.reason = Some((failure, rooms_peer::LEAD_WROTE_IT.to_owned()));
+                    }
+                    (Some(computer), Some((order, payload))) => {
+                        panel.rooms.error = None;
+                        let then: rooms_peer::Then = std::rc::Rc::new(move |panel, cx| {
+                            let payload = payload.clone();
+                            panel.change_room_in_turn(method, payload, failure, cx);
+                        });
+                        panel.ask_again(computer, order, then, None, cx);
+                    }
+                    _ => {}
+                }
+                panel.run_waiting_order(cx);
                 panel.load_peek(cx);
                 cx.notify();
                 panel.refresh_rooms(cx);
@@ -1051,6 +1132,44 @@ impl NativeManagementPanel {
         })
         .detach();
         cx.notify();
+    }
+
+    /// An order the user confirmed. It waits for the request before it instead
+    /// of being dropped.
+    pub(super) fn change_room_in_turn(
+        &mut self,
+        method: &'static str,
+        payload: Value,
+        failure: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        if method == "takeBackRemoteWork" {
+            let id = payload["assignmentId"].as_str().unwrap_or_default();
+            if !self.rooms.taking_back.insert(id.to_owned()) {
+                return;
+            }
+        }
+        if self.rooms.busy {
+            self.rooms
+                .waiting_orders
+                .push_back((method, payload, failure));
+            cx.notify();
+        } else {
+            self.change_room(method, payload, failure, |_, _, _| {}, cx);
+        }
+    }
+
+    fn run_waiting_order(&mut self, cx: &mut Context<Self>) {
+        if self.rooms.busy {
+            return;
+        }
+        let Some((method, payload, failure)) = self.rooms.waiting_orders.pop_front() else {
+            return;
+        };
+        // Why the one before failed stays until this one is answered.
+        let shown = (self.rooms.error, self.rooms.reason.clone());
+        self.change_room(method, payload, failure, |_, _, _| {}, cx);
+        (self.rooms.error, self.rooms.reason) = shown;
     }
 
     pub(super) fn send_room_message(&mut self, cx: &mut Context<Self>) {
@@ -1086,7 +1205,11 @@ impl NativeManagementPanel {
             also_to: self.rooms.also_to.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
             remote: self.remote_start(),
-            choice: self.rooms.worker.choice.clone(),
+            // What was chosen for another computer counts only while it takes it.
+            choice: match &self.rooms.remote.selected {
+                Some(_) if self.remote_worker().is_none() => Default::default(),
+                _ => self.rooms.worker.choice.clone(),
+            },
             join: self.rooms.join.clone(),
             attachments: std::mem::take(&mut self.rooms.files.ready),
             undo: self.undo_setting() == Some(true),

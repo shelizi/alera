@@ -11,6 +11,7 @@ import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
 import 'management_remote_hosts.dart';
+import 'management_peer_orders.dart';
 import 'management_remote_work_widgets.dart';
 import 'management_room_question.dart';
 import 'management_room_sent.dart';
@@ -29,12 +30,23 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? sendNow,
   VoidCallback? cancel,
   VoidCallback? retry,
+
+  /// For a task another computer did not take, to choose something else.
+  VoidCallback? again,
   VoidCallback? openChat,
   VoidCallback? openWorker,
   bool offersWorker,
   VoidCallback? discard,
   VoidCallback? accept,
   VoidCallback? stop,
+
+  /// Takes charge again of work someone on the other computer took over.
+  VoidCallback? reclaim,
+
+  /// For work another computer gave this one.
+  VoidCallback? takeOver,
+  VoidCallback? handBack,
+  VoidCallback? askLead,
 
   /// Asks the other computer how the work stands.
   VoidCallback? check,
@@ -83,6 +95,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.lastReport = false,
     this.accepted,
     this.accepting = false,
+    this.takingBack = false,
     this.notAccepted,
     this.marked = false,
     this.localFiles = false,
@@ -121,6 +134,7 @@ class ManagementRoomEntry extends StatelessWidget {
   /// All that was said when it was accepted, if no other message shows it.
   final String? accepted;
   final bool accepting;
+  final bool takingBack;
 
   /// Why the result could not be accepted.
   final String? notAccepted;
@@ -248,6 +262,19 @@ class ManagementRoomEntry extends StatelessWidget {
   /// It is about a project of another computer.
   bool get _remote => managementIsRemoteProject(message.projectId);
 
+  /// The other computer is being asked about this work, which the card says.
+  bool get _asking => worker?.remote?.checking ?? false;
+
+  /// It was written for work that already runs on another computer.
+  bool get _further => switch (message.target) {
+    final target? => _remote && !target.bot && target.id != message.id,
+    null => false,
+  };
+
+  /// Of work between two computers, whose buttons a phone has to hit.
+  bool get _betweenComputers =>
+      _remote || message.from != null || worker?.from != null;
+
   /// Nobody is asked while the computers are not connected.
   bool get _isAsked => switch (sent?.remote) {
     final remote? =>
@@ -287,9 +314,14 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Stop', actions.stop),
       ('Undo', actions.undo),
       ('Take Back', actions.takeBack),
+      (takingBack ? 'Taking Back…' : 'Take Back', actions.reclaim),
+      ('Take Over', actions.takeOver),
+      ('Hand Back', actions.handBack),
+      ('Ask the Lead to Join', actions.askLead),
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
+      ('Change and Send Again', actions.again),
       ('Discard', actions.discard),
     ].where((button) => button.$2 != null);
     // The label turns into a sign of life while someone works on it.
@@ -314,7 +346,9 @@ class ManagementRoomEntry extends StatelessWidget {
         : sent != null && !_isAsked
         ? 'State Unknown'
         : _remote && message.delivery == ManagementRoomDelivery.uncertain
-        ? 'Asking the Other Computer…'
+        ? (_further
+              ? 'It Is Not Known Whether It Arrived'
+              : 'Asking the Other Computer…')
         : _deliveryLabel(message.delivery);
     final takenBack = _takenBackLabel(message.takenBack);
     // Several Bots get along at their own pace, unless nothing differs yet.
@@ -607,6 +641,38 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 4),
               child: ManagementRemoteState(worker!),
             ),
+          if (current && worker != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 4),
+              child: ManagementPeerOwnerLine(worker!),
+            ),
+          // Its files on their way, on the message they were added to.
+          if (_further)
+            if (told case final told?
+                when ManagementRemoteState.ofMessage(told, message.id))
+              Padding(
+                padding: const EdgeInsets.only(left: 20, top: 4),
+                child: ManagementRemoteState(told, messageId: message.id),
+              ),
+          if (message.whileAway)
+            if (message.remoteAt?.toLocal() case final at?)
+              Padding(
+                padding: const EdgeInsets.only(left: 20, top: 4),
+                child: ManagementText(
+                  'Happened at {time}, while this computer was not connected.',
+                  values: {
+                    'time': [
+                      local.formatShortMonthDay(at),
+                      local.formatTimeOfDay(
+                        TimeOfDay.fromDateTime(at),
+                        alwaysUse24HourFormat:
+                            MediaQuery.alwaysUse24HourFormatOf(context),
+                      ),
+                    ].join(' '),
+                  },
+                  style: muted,
+                ),
+              ),
           if (lastReport && ManagementWorkEvidence.of(worker))
             ManagementWorkEvidence(worker!, words: accepted),
           // What a Bot tells a worker is on its way like a message of the user.
@@ -661,7 +727,16 @@ class ManagementRoomEntry extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 4,
               children: [
-                if (actions.accept case final accept?)
+                if (actions.accept case final accept?
+                    when worker?.remote != null)
+                  ManagementMainButton(
+                    label: accepting ? 'Accepting…' : 'Accept Work',
+                    icon: Icons.check,
+                    color: ManagementColors.done,
+                    touch: touch,
+                    onPressed: accepting || _asking ? null : accept,
+                  )
+                else if (actions.accept case final accept?)
                   (worker?.leadCheck == null
                       ? ManagementMainButton.accept
                       : ManagementMainButton.askLead)(
@@ -693,11 +768,18 @@ class ManagementRoomEntry extends StatelessWidget {
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 26),
+                      minimumSize: Size(
+                        0,
+                        touch && _betweenComputers ? 44 : 26,
+                      ),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       textStyle: theme.textTheme.labelMedium,
                     ),
-                    onPressed: action,
+                    onPressed:
+                        label == 'Taking Back…' ||
+                            _asking && action == actions.reclaim
+                        ? null
+                        : action,
                     child: ManagementText(
                       label,
                       values: {'name': worker?.remote?.hostName ?? ''},

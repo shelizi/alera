@@ -128,7 +128,7 @@ A paired phone with full control, while the desktop allows phones to do more tha
 
 On the computer that does the work, such a phone also does what its user can do there with `assignmentId`: `takeOverPeerWork`, `handBackPeerWork` and `askLeadForPeerWork`. A request to approve an Agent's permission is still answered only on that computer.
 
-Work a phone gives out is the user's: it cannot name a lead or another source. It is admitted again after its files are read, and only stored while the phone is still connected, so a phone sends it again with the same `messageId`, which never gives it out twice. `room.peers` is sent to a phone that may give work, and to no other. A Host that takes these requests lists `mobileRemoteDispatchV1` in `mobile.hello`, and a phone MUST NOT send them without it.
+Work a phone gives out is the user's: it cannot name a lead or another source. It is admitted again after its files are read, and only stored while the phone is still connected, so a phone sends it again with the same `messageId`, which never gives it out twice. `room.peers` is sent to a phone that may give work, and to no other. A Host that takes these requests lists `mobileRemoteDispatchV1` in `mobile.hello`, and a phone MUST NOT send them without it. The phone and web apps offer giving new work to another computer, **Take Over**, **Hand Back** and **Ask the Lead to Join** only when the Host lists it and the phone has full control.
 
 A phone cannot ask to check on work on another computer (`checkRemoteWork`). The requests for taking over, handing back and asking the lead to join concern only work done by the Host the phone is paired with. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`.
 
@@ -136,13 +136,19 @@ A phone names files by the ID of their upload, never by a path. Like those of th
 
 A message a lead wrote can be sent again by the user, but it is still the lead's there, so it is refused while someone else is in charge. Write it anew then.
 
-The confirmation on the phone is not built yet. What it needs:
+#### The Screens
 
-- Taking back is offered for work whose `inCharge` is `hostUser` or `hostLead`, as on the desktop. A Host that does not have the request yet refuses it, and the screen shows that.
-- The confirmation opens only after the Host refused one of the four requests with the code `taken_over`. Nothing is sent with `confirmed` before that, which also keeps an older Host, which refuses the unknown field, out of it. `inCharge` of the work (`hostUser` or `hostLead`) may label the card beforehand.
+The desktop apps, phones and the web client ask in the same way. GPUI, the shared screens of the desktop, phone and web client, and what they are tested with are written but have not been compiled or run.
+
+- The confirmation opens only after the Host refused `postRoomMessage`, `retryRoomMessage`, `acceptAssignment` or `stopAssignment` with the code `taken_over`. Nothing is sent with `confirmed` before that, which also keeps an older Host, which refuses the unknown field, out of it.
 - Title: `Taken Over On Another Computer`.
-- Text: `This work was taken over on {computer}. Go on anyway?`
+- Text: `This work was taken over on {computer}. Go on anyway?` and what going on does.
 - Buttons: `Cancel`, and by request `Send Anyway`, `Retry Anyway`, `Accept Anyway` or `Stop Anyway`. Confirming sends the same request again with `confirmed: true` and the same `messageId`. Cancel sends nothing and keeps the written text.
+- No confirmation is offered for sending a lead's message again, because it would be refused too. The app says to write it anew.
+- Stopping work on another computer is asked about before the first request as well.
+- **Take Back** is offered with `canTakeBack`. **Take Over**, **Hand Back** and **Ask the Lead to Join** are offered on the computer that does the work and on a phone connected to it. A phone chooses the Agent and the worktree from a panel that comes from below, and shows the computer and the project in full above the send button. Once an Agent is chosen, the apps offer the model and thinking level menu of work here, when `room.features` has `remoteModelChoice` and that computer `supportsModelChoice`. The list is asked for when the menu opens, **As Set There** is the default, and a choice is dropped when the computer or the Agent changes. The card of the work names what was chosen and `remote.modelNote`, when the Host sends it. The apps translate the sentences the Host words about a model or a thinking level. A task written here that the other computer did not take has **Change and Send Again**, which puts its words, files, computer, project and Agent back into an empty composer. It is sent as a new message, and the failed one stays.
+- The files of the work (`messageId` equal to the assignment ID, or none from an older Host) show on its card, and those of a later message below that message.
+
 - When someone on the other computer is in charge, `postRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` of the user fail with the error code `taken_over`. The GPUI bridge passes the code of a refusal as `errorCode` beside `reason`; an app that does not know the field ignores it. Ask the user, then send again with `confirmed: true`.
 - `remote` of an assignment also has `owner`, `ownerSince`, `takenOver`, `leadBotId`, `background`, `acceptedBy`, `canAccept` and `canTakeBack`. `owner` is null for work that takes no further orders. `canBeTold` is true while it does.
 - A message that tells what happened on the other computer has `remoteAt`, its time there, and `whileAway`, true when this computer heard of it only later.
@@ -166,7 +172,7 @@ With `hostId`, `alera.propose_worker`, and for work on another computer `alera.m
 
 A folder above a file may be a link or a junction, because projects often lie below one. The secret check looks at where the file truly lies, and every part that is sent is read from that very place again, or not at all.
 
-Accepting and taking back are asked for one at a time: while the computer is being asked about that work, the request fails with `order_busy` and nothing was sent. What was asked is kept until its answer is noted. When Alera closed in between, the computer is first asked how the work stands. That happens in the background, so the card does not show a check and a new order is not refused because of it. While the computer stays away it is asked less and less often, from 15 seconds up to 10 minutes, and at once when something else reaches it or the Host starts again. A newer order replaces the kept one, and an older answer does not touch it. If it does not show what was asked, the card (`remote.stopProblem`) and a lead that asked are told that this is not certain. Nothing is sent again by itself.
+Accepting and taking back are asked for one at a time: while the computer is being asked about that work, the request fails with `order_busy` and nothing was sent. What was asked is kept until its answer is noted. When Alera closed in between, the computer is first asked how the work stands. That happens in the background, so the card does not show a check and a new order is not refused because of it. While the computer stays away it is asked less and less often, from 15 seconds up to 10 minutes, and at once when something else reaches it or the Host starts again. A newer order replaces the kept one, and an older answer does not touch it. If it does not show what was asked, the card (`remote.stopProblem`) and a lead that asked are told that this is not certain. Nothing is sent again by itself. The apps show what is in `remote.stopProblem` as the last request that did not go through, and the sentence about not being certain as it is, never as a failed stop. Accept and **Take Back** cannot be pressed while `checking`.
 
 ## Test With Two Hosts
 

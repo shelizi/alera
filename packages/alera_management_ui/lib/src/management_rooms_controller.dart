@@ -12,6 +12,16 @@ import 'management_room_agents_controller.dart';
 import 'management_room_changes_card.dart';
 import 'management_suggestions.dart';
 
+/// What the user orders from work on another computer.
+enum ManagementPeerOrder { send, retry, accept, stop }
+
+/// Asks the user whether an order goes out although someone on [computer] is in
+/// charge of the work.
+typedef ManagementTakenOverQuestion = Future<bool> Function(
+  ManagementPeerOrder order,
+  String computer,
+);
+
 /// What a lead starts with, in the language of the user.
 typedef ManagementLeadDefaults = ({String name, String instructions});
 
@@ -31,6 +41,15 @@ typedef _KeptRoom = ({
 
 /// A look for an Agent that the user asked for.
 enum ManagementLeadLook { checking, nothing }
+
+/// A lead's message stays the lead's on the other computer, so a confirmation
+/// would not help.
+const _leadWroteIt =
+    'The lead wrote this message, and someone on the other computer is in charge now. Write it again yourself.';
+
+class _NotConfirmed implements Exception {
+  const _NotConfirmed();
+}
 
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
@@ -145,6 +164,10 @@ class ManagementRoomsController extends ChangeNotifier {
   /// In the order in which they were sent.
   List<ManagementRoomOutgoing> _outgoing = [];
   Future<void> _line = Future.value();
+
+  /// Further messages of work on another computer wait only for each other:
+  /// one of them may wait for the user to answer.
+  final _workLines = <String, Future<void>>{};
 
   /// False for a Host without a group chat.
   bool get supported => _supported;
@@ -408,16 +431,25 @@ class ManagementRoomsController extends ChangeNotifier {
       managementRemoteRoom(room.projectId, room.hostName, room.name),
   ];
 
-  /// The other computers this one may send work to. Empty with one computer
-  /// only, and in an app that is not the computer itself.
+  /// False in an app that must not offer anything on other computers.
+  bool otherComputers = true;
+
+  /// The other computers the Host may send work to. It names none to a phone
+  /// that may not, and an older Host never does.
   List<ManagementRoomPeer> get peers =>
-      _client.isRemote ? const [] : _state?.peers ?? const [];
+      otherComputers ? _state?.peers ?? const [] : const [];
 
   /// What they offer, once somebody looked for it.
   List<ManagementRemoteHost> get remoteHosts =>
       peers.isEmpty ? const [] : _remote.hosts;
   ManagementRemoteHost? remoteHost(String runtimeId) =>
       peers.isEmpty ? null : _remote.of(runtimeId);
+
+  /// Whether both this Host and that computer take a model and a thinking
+  /// level for work there.
+  bool choosesModelOn(String runtimeId) =>
+      offers('remoteModelChoice') &&
+      (remoteHost(runtimeId)?.supportsModelChoice ?? false);
 
   /// Asks the other computers, if there are any.
   void lookForRemoteProjects() {
@@ -1194,6 +1226,27 @@ class ManagementRoomsController extends ChangeNotifier {
     return managementIsRemoteProject(project) ? '' : project;
   }
 
+  /// The last tasks sent to another computer, which it may still refuse.
+  final _sentElsewhere = <String, ManagementRoomOutgoing>{};
+
+  /// What the message [id] was made of, when it asked another computer for a
+  /// new Agent and was written here.
+  ManagementRoomOutgoing? remoteTask(String id) =>
+      _outgoing
+          .where((sent) => sent.id == id && sent.remote != null)
+          .firstOrNull ??
+      _sentElsewhere[id];
+
+  /// What the other computers offer, for a task that is taken up again.
+  Future<void> findRemoteProjects() async {
+    if (peers.isNotEmpty) await _remote.look(refresh: true);
+  }
+
+  void report(String problem) {
+    _error = problem;
+    _notify();
+  }
+
   /// The newest message written on this device.
   String? lastSent;
 
@@ -1268,8 +1321,17 @@ class ManagementRoomsController extends ChangeNotifier {
     outgoing.problem = null;
     _error = null;
     _notify();
+    final target = outgoing.target;
+    final elsewhere =
+        target != null && !target.bot && worker(target.id)?.remote != null
+        ? target.id
+        : null;
     if (outgoing.startIn != null || outgoing.remote != null) {
       unawaited(_deliver(outgoing));
+    } else if (elsewhere != null) {
+      _workLines[elsewhere] = (_workLines[elsewhere] ?? Future.value()).then(
+        (_) => _deliver(outgoing),
+      );
     } else {
       _line = _line.then((_) => _deliver(outgoing));
     }
@@ -1315,27 +1377,50 @@ class ManagementRoomsController extends ChangeNotifier {
         name: outgoing.target!.name,
       );
     }
+    // A further message for work on another computer.
+    final elsewhere = switch (outgoing.target) {
+      (bot: false, :final id, name: _) =>
+        worker(id)?.remote != null ? id : null,
+      _ => null,
+    };
     try {
       final remote = outgoing.remote;
+      Future<ManagementRoomMessage?> post(bool confirmed) =>
+          client.postRoomMessage(
+            id: outgoing.id,
+            projectId: outgoing.projectId,
+            workspaceId: outgoing.workspaceId,
+            text: outgoing.text,
+            target: outgoing.target,
+            alsoTo: outgoing.alsoTo,
+            replyTo: outgoing.replyTo,
+            attachments: outgoing.attachments,
+            undo: undoes ?? false,
+            confirmed: confirmed,
+          );
+      Future<ManagementRoomMessage?> further() async {
+        ManagementRoomMessage? stored;
+        final sent = await _confirmed(
+          elsewhere!,
+          ManagementPeerOrder.send,
+          (confirmed) async => stored = await post(confirmed),
+        );
+        if (!sent) throw const _NotConfirmed();
+        return stored;
+      }
+
       final stored = await (remote != null
           ? client.startRemoteRoomWorker(
+              choice: outgoing.choice,
               id: outgoing.id,
               start: remote,
               text: outgoing.text,
               attachments: outgoing.attachments,
             )
+          : elsewhere != null
+          ? further()
           : startIn == null
-          ? client.postRoomMessage(
-              id: outgoing.id,
-              projectId: outgoing.projectId,
-              workspaceId: outgoing.workspaceId,
-              text: outgoing.text,
-              target: outgoing.target,
-              alsoTo: outgoing.alsoTo,
-              replyTo: outgoing.replyTo,
-              attachments: outgoing.attachments,
-              undo: undoes ?? false,
-            )
+          ? post(false)
           : client.startRoomWorker(
               id: outgoing.id,
               projectId: outgoing.projectId,
@@ -1347,6 +1432,12 @@ class ManagementRoomsController extends ChangeNotifier {
             ));
       if (outgoing.text.isNotEmpty) _sent.add(outgoing.text);
       if (stored != null && stored.held) _held[stored.id] = outgoing;
+      if (outgoing.remote != null) {
+        _sentElsewhere[outgoing.id] = outgoing;
+        if (_sentElsewhere.length > 20) {
+          _sentElsewhere.remove(_sentElsewhere.keys.first);
+        }
+      }
       if (stored == null) {
         if (_project != null) await _loadMessages();
       } else if (_shows(stored) && _loaded) {
@@ -1358,8 +1449,14 @@ class ManagementRoomsController extends ChangeNotifier {
       }
       _outgoing.remove(outgoing);
       if (!_disposed && _project != null) unawaited(_loadMessages());
+    } on _NotConfirmed {
+      // The words stay, and Retry asks again.
+      outgoing.problem =
+          'Not sent. Someone on the other computer is in charge of this work.';
     } catch (error) {
-      outgoing.problem = outgoing.remote != null
+      outgoing.problem = elsewhere != null
+          ? managementHostReason(error) ?? 'The message could not be sent to the other computer. Try again.'
+          : outgoing.remote != null
           ? managementHostReason(error) ??
                 'The work could not be sent to the other computer. Try again.'
           : startIn == null
@@ -1380,6 +1477,7 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<bool> cancel(ManagementRoomMessage message) => _act(
     () => client.cancelRoomMessage(message.id),
     'The message is already on its way.',
+    reasons: isFurtherRemoteMessage(message),
   );
   Future<bool> sendNow(ManagementRoomMessage message) async {
     final sent = await _act(
@@ -1457,17 +1555,116 @@ class ManagementRoomsController extends ChangeNotifier {
     'The Bot preview could not be resolved. Check the settings and try again.',
     reasons: true,
   );
+
+  /// Set by the view. Without it nothing is confirmed.
+  ManagementTakenOverQuestion? confirmTakenOver;
+
+  /// Sends an order to [work] as the user gave it, and once more with the
+  /// confirmation when the Host said that the work was taken over and the user
+  /// agreed. False when the user did not.
+  Future<bool> _confirmed(
+    String work,
+    ManagementPeerOrder order,
+    Future<void> Function(bool confirmed) send,
+  ) async {
+    try {
+      await send(false);
+    } catch (error) {
+      if (error is! ManagementCodedFailure || error.code != 'taken_over') {
+        rethrow;
+      }
+      final ask = confirmTakenOver;
+      if (ask == null ||
+          !await ask(order, worker(work)?.remote?.hostName ?? '')) {
+        return false;
+      }
+      await send(true);
+    }
+    return true;
+  }
+
+  /// A further message of work on another computer, not the one that asked for
+  /// the work, which has the ID of the work.
+  bool isFurtherRemoteMessage(ManagementRoomMessage message) {
+    final target = message.target;
+    return managementIsRemoteProject(message.projectId) &&
+        target != null &&
+        !target.bot &&
+        target.id != message.id;
+  }
+
+  final _takingBack = <String>{};
+
+  bool isTakingBack(String worker) => _takingBack.contains(worker);
+
+  Future<bool> takeBackRemote(ManagementAssignment item) async {
+    if (!_takingBack.add(item.id)) return false;
+    _notify();
+    try {
+      return await _peerOrder(
+        () => client.takeBackRemoteWork(item.id),
+        'The work could not be taken back. Try again.',
+      );
+    } finally {
+      _takingBack.remove(item.id);
+      _notify();
+    }
+  }
+
+  Future<bool> takeOverPeer(ManagementAssignment item) => _peerOrder(
+    () => client.takeOverPeerWork(item.id),
+    'The work could not be taken over. Try again.',
+  );
+  Future<bool> handBackPeer(ManagementAssignment item) => _peerOrder(
+    () => client.handBackPeerWork(item.id),
+    'The work could not be handed back. Try again.',
+  );
+  Future<bool> askLeadForPeer(ManagementAssignment item) => _peerOrder(
+    () => client.askLeadForPeerWork(item.id),
+    'The lead could not be asked. Try again.',
+  );
+
+  Future<bool> _peerOrder(Future<void> Function() send, String failure) async {
+    final done = await _act(send, failure, reasons: true);
+    if (!_disposed && _project != null) await _loadMessages();
+    return done;
+  }
+
   Future<bool> retry(ManagementRoomMessage message) async {
     for (final outgoing in _outgoing) {
       if (outgoing.id != message.id) continue;
       if (outgoing.problem != null) _send(outgoing);
       return true;
     }
-    return _act(
-      () => client.retryRoomMessage(message.id),
+    final further = isFurtherRemoteMessage(message);
+    final work = further ? message.target!.id : message.id;
+    var leadWroteIt = false;
+    final sent = await _act(
+      () async {
+        if (message.author == ManagementRoomAuthor.user) {
+          await _confirmed(
+            work,
+            ManagementPeerOrder.retry,
+            (confirmed) =>
+                client.retryRoomMessage(message.id, confirmed: confirmed),
+          );
+          return;
+        }
+        try {
+          await client.retryRoomMessage(message.id);
+        } on ManagementCodedFailure catch (error) {
+          leadWroteIt = error.code == 'taken_over';
+          rethrow;
+        }
+      },
       'The message could not be sent. The recipient may be gone.',
-      reasons: worker(message.id)?.remote != null,
+      reasons: further || worker(message.id)?.remote != null,
     );
+    if (leadWroteIt) {
+      _error = _leadWroteIt;
+      _notify();
+    }
+    return sent;
   }
 
   final _accepting = <String>{};
@@ -1483,8 +1680,12 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Whether the user can end this report, or ask the lead to check it. A
   /// phone cannot end work at an older Host.
   bool canFinish(ManagementAssignment item, {required bool decides}) =>
-      item.waitsForUser &&
-      (item.leadCheck != null || decides || offers('accept'));
+      switch (item.remote) {
+        final remote? => remote.canAccept,
+        null =>
+          item.waitsForUser &&
+              (item.leadCheck != null || decides || offers('accept')),
+      };
 
   /// What the button of a report does. With a lead nothing is accepted by it:
   /// the lead is asked to check the result.
@@ -1496,13 +1697,23 @@ class ManagementRoomsController extends ChangeNotifier {
       if (item.leadCheck != null) {
         await client.askLeadToCheck(item.id);
       } else {
-        await client.acceptRoomWork(item.id, managementMarkedDone);
+        return await _confirmed(
+          item.id,
+          ManagementPeerOrder.accept,
+          (confirmed) => client.acceptRoomWork(
+            item.id,
+            managementMarkedDone,
+            confirmed: confirmed,
+          ),
+        );
       }
       return true;
     } catch (error) {
       _notAccepted[item.id] =
           managementHostReason(error) ??
-          (item.leadCheck == null
+          (item.remote != null
+              ? 'The work could not be accepted on the other computer. Try again.'
+              : item.leadCheck == null
               ? 'The work could not be marked as done. Its state may have changed.'
               : 'The lead could not be asked. Try again.');
       return false;
@@ -1549,7 +1760,11 @@ class ManagementRoomsController extends ChangeNotifier {
           _ => null,
         };
   Future<bool> stop(ManagementAssignment item) => _act(
-    () => client.stopRoomWork(item.id),
+    () => _confirmed(
+      item.id,
+      ManagementPeerOrder.stop,
+      (confirmed) => client.stopRoomWork(item.id, confirmed: confirmed),
+    ),
     item.remote != null
         ? 'The other computer could not be asked to stop it. Try again.'
         : item.workerBotId == null

@@ -1,8 +1,13 @@
 //! Host labels, location details and choices for remote group-chat work.
 use super::{rooms_recipient, *};
 use alera_gpui_desktop::management_bot_work::Assignment;
-use alera_gpui_desktop::management_remote_work::{remote_file_problem, split_remote_room_id};
+use alera_gpui_desktop::management_remote_work::{
+    remote_file_problem, remote_model_problem, split_remote_room_id, RemoteFile,
+};
 use gpui_kit::component::menu::DropdownMenu as _;
+
+/// How the Host begins to say that it does not know what became of an order.
+const NOT_CERTAIN: &str = "Alera closed before it was finished";
 
 impl NativeManagementPanel {
     /// Why something was not sent, in the language of the user. What the Host
@@ -12,8 +17,14 @@ impl NativeManagementPanel {
         if known != problem {
             return known;
         }
-        match remote_file_problem(problem) {
-            Some((template, name)) => self.tf(template, &[("name", &name)]),
+        if let Some((template, name)) = remote_file_problem(problem) {
+            return self.tf(template, &[("name", &name)]);
+        }
+        match remote_model_problem(problem) {
+            Some((template, said)) => {
+                let said: Vec<_> = said.iter().map(|(name, value)| (*name, &**value)).collect();
+                self.tf(template, &said)
+            }
             None => known,
         }
     }
@@ -128,6 +139,10 @@ impl NativeManagementPanel {
                         .on_click(move |_, _, cx| {
                             let _ = owner.update(cx, |panel, cx| {
                                 if let Some(selected) = &mut panel.rooms.remote.selected {
+                                    // A model of one Agent means nothing to another.
+                                    if selected.profile_id.as_ref() != Some(&id) {
+                                        panel.rooms.worker.choice = Default::default();
+                                    }
                                     selected.profile_id = Some(id.clone());
                                 }
                                 cx.notify();
@@ -278,6 +293,23 @@ impl NativeManagementPanel {
             .into_any_element()
     }
 
+    /// What the work was started with, instead of what is set over there.
+    pub(super) fn remote_model_note(&self, item: &Assignment) -> Option<String> {
+        let remote = item.remote.as_ref()?;
+        let mut lines = Vec::new();
+        if let Some(model) = &remote.model {
+            lines.push(self.tf("Model: {model}", &[("model", model)]));
+        }
+        if let Some(effort) = &remote.effort {
+            let level = super::rooms_worker_model::effort_name(effort);
+            lines.push(self.tf("Thinking Level: {level}", &[("level", &level)]));
+        }
+        if let Some(note) = &remote.model_note {
+            lines.push(self.problem_text(note));
+        }
+        (!lines.is_empty()).then(|| lines.join(" · "))
+    }
+
     pub(super) fn remote_status_note(&self, item: &Assignment) -> Option<String> {
         let remote = item.remote.as_ref()?;
         let mut lines = Vec::new();
@@ -304,10 +336,50 @@ impl NativeManagementPanel {
         if remote.checking && remote.arrived {
             lines.push(self.t("Asking the Other Computer…"));
         }
-        let total_files = remote.files.len();
-        let done_files = remote.files.iter().filter(|file| file.done()).count();
-        if let Some(file) = remote.files.iter().find(|file| file.active()) {
-            if remote.contact.is_none() {
+        let own = remote.files.iter().filter(|file| file.of_work(&item.id));
+        lines.extend(self.remote_file_lines(&own.collect::<Vec<_>>(), remote.contact.is_none()));
+        if item.state == AssignmentState::Unknown {
+            lines.push(self.t("This Alera does not know this state. Update it to see more."));
+        }
+        if remote.stopping {
+            lines.push(self.t("Stopping…"));
+        }
+        if let Some(problem) = remote.stop_problem.as_ref().filter(|_| !remote.stopping) {
+            // Also an accept or take back that failed, and what nobody can say
+            // after a restart, which is no failure.
+            let reason = self.t(problem);
+            lines.push(match problem.starts_with(NOT_CERTAIN) {
+                true => reason,
+                false => self.tf(
+                    "The last request did not go through: {reason}",
+                    &[("reason", &reason)],
+                ),
+            });
+        }
+        (!lines.is_empty()).then(|| lines.join(" "))
+    }
+
+    /// The files of a further message, which show below it.
+    pub(super) fn remote_message_note(
+        &self,
+        item: &Assignment,
+        message_id: &str,
+    ) -> Option<String> {
+        let remote = item.remote.as_ref()?;
+        let own = remote
+            .files
+            .iter()
+            .filter(|file| file.message_id == message_id);
+        let lines = self.remote_file_lines(&own.collect::<Vec<_>>(), remote.contact.is_none());
+        (!lines.is_empty()).then(|| lines.join(" "))
+    }
+
+    fn remote_file_lines(&self, files: &[&RemoteFile], reachable: bool) -> Vec<String> {
+        let mut lines = Vec::new();
+        let total_files = files.len();
+        let done_files = files.iter().filter(|file| file.done()).count();
+        if let Some(file) = files.iter().find(|file| file.active()) {
+            if reachable {
                 let index = done_files.saturating_add(1).min(total_files).to_string();
                 let total = total_files.to_string();
                 let percent = file.progress_percent().to_string();
@@ -317,22 +389,13 @@ impl NativeManagementPanel {
                 ));
             }
         }
-        for file in remote.files.iter().filter(|file| file.state == "failed") {
+        for file in files.iter().filter(|file| file.state == "failed") {
             let line = match file.problem.as_deref() {
                 Some(problem) => self.problem_text(problem),
                 None => self.tf("{name} could not be sent.", &[("name", &file.name)]),
             };
             lines.push(line);
         }
-        if item.state == AssignmentState::Unknown {
-            lines.push(self.t("This Alera does not know this state. Update it to see more."));
-        }
-        if remote.stopping {
-            lines.push(self.t("Stopping…"));
-        }
-        if let Some(problem) = remote.stop_problem.as_ref().filter(|_| !remote.stopping) {
-            lines.push(self.tf("Not stopped: {reason}", &[("reason", &self.t(problem))]));
-        }
-        (!lines.is_empty()).then(|| lines.join(" "))
+        lines
     }
 }

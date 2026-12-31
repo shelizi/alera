@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_management_ui/src/management_remote_draft.dart';
@@ -77,9 +79,38 @@ class _Hosts {
       };
     };
     answers['stopAssignment'] = (request) {
+      _refuseTaken(request);
       stopped.add(request);
       return const <String, Object?>{};
     };
+    answers['acceptAssignment'] = (request) {
+      _refuseTaken(request);
+      accepted.add(request);
+      return const <String, Object?>{};
+    };
+    answers['postRoomMessage'] = (request) {
+      // Only work on the other computer was taken over.
+      if (request['projectId'] == _website) _refuseTaken(request);
+      posted.add(request);
+      return const <String, Object?>{};
+    };
+    answers['retryRoomMessage'] = (request) {
+      retries.add(request);
+      _refuseTaken(request);
+      return const <String, Object?>{};
+    };
+    for (final method in const [
+      'takeBackRemoteWork',
+      'takeOverPeerWork',
+      'handBackPeerWork',
+      'askLeadForPeerWork',
+    ]) {
+      answers[method] = (request) async {
+        ordered.add((method, request));
+        await answering?.future;
+        return const <String, Object?>{};
+      };
+    }
     answers['checkRemoteWork'] = (request) {
       checked.add(request);
       return const <String, Object?>{};
@@ -100,6 +131,20 @@ class _Hosts {
   final begun = <String>[];
   final stopped = <ManagementJson>[];
   final checked = <ManagementJson>[];
+  final accepted = <ManagementJson>[];
+  final posted = <ManagementJson>[];
+  final retries = <ManagementJson>[];
+  final ordered = <(String, ManagementJson)>[];
+
+  /// Holds back the answer to an order.
+  Completer<void>? answering;
+
+  /// Someone on the other computer is in charge.
+  bool taken = false;
+
+  void _refuseTaken(ManagementJson request) {
+    if (taken && request['confirmed'] != true) throw _TakenOver();
+  }
 
   /// A task nobody confirmed, and its work with the same ID.
   void unsure([ManagementJson more = const {}]) {
@@ -192,6 +237,8 @@ class _Hosts {
   Future<void> show(
     WidgetTester tester, {
     bool touch = false,
+    double? width,
+    bool otherComputers = true,
     Future<List<ManagementAttachment>> Function()? pickFiles,
   }) async {
     addTearDown(controller.dispose);
@@ -199,13 +246,14 @@ class _Hosts {
       MaterialApp(
         home: Scaffold(
           body: SizedBox(
-            width: touch ? 400 : 760,
+            width: width ?? (touch ? 400 : 760),
             height: 560,
             child: ManagementRoomView(
               controller: controller,
               memory: rooms.host.memory,
               touch: touch,
               canDecide: !touch,
+              otherComputers: otherComputers,
               pickFiles: pickFiles,
             ),
           ),
@@ -214,6 +262,25 @@ class _Hosts {
     );
     await settle(tester);
   }
+}
+
+class _TakenOver implements ManagementCodedFailure {
+  @override
+  String get code => 'taken_over';
+
+  @override
+  String get message =>
+      'This work was taken over on Studio. Confirm to go on anyway.';
+}
+
+class _Refused implements ManagementCodedFailure {
+  const _Refused(this.message);
+
+  @override
+  String get code => 'refused';
+
+  @override
+  final String message;
 }
 
 final _problem = find.byKey(const Key('management-remote-problem'));
@@ -321,13 +388,256 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a phone never asks other computers', (tester) async {
-    final hosts = _Hosts(phone: true);
+  testWidgets('a phone names no computer of an older Host', (tester) async {
+    final hosts = _Hosts(phone: true, other: false);
     await hosts.show(tester, touch: true);
     await tester.enterText(input, 'Fix #');
     await settle(tester);
     expect(find.text('This Computer'), findsNothing);
     expect(hosts.asked, isEmpty);
+    await close(tester);
+  });
+
+  for (final width in const [320.0, 390.0]) {
+    testWidgets('a phone $width wide starts work on another computer', (
+      tester,
+    ) async {
+      final hosts = _Hosts(phone: true)
+        ..studio = {
+          ..._readyStudio(),
+          'profiles': [
+            {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+            {'id': 'codex', 'name': 'Codex', 'agentType': 'codex'},
+          ],
+        };
+      await hosts.show(tester, touch: true, width: width);
+      await tester.enterText(input, 'Fix the header #website');
+      await settle(tester);
+      await tester.tap(find.text('Studio / Website'));
+      await settle(tester);
+      expect(find.text('# Studio / Website'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('management-remote-agent')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      // Back closes the panel first and chooses nothing.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Choose an Agent'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('management-remote-agent')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Codex'));
+      await tester.pumpAndSettle();
+      expect(find.text('New: Codex'), findsOneWidget);
+      expect(tester.getSize(_send).height, greaterThanOrEqualTo(44));
+      await tester.tap(_send);
+      await settle(tester);
+      expect(hosts.sent.single['profileId'], 'codex');
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('a phone takes over work of another computer', (tester) async {
+    final hosts = _Hosts(phone: true, other: false);
+    hosts.work = [
+      {
+        ...hosts.rooms.work.single,
+        'state': 'running',
+        'from': 'Laptop',
+        'peerControl': {'owner': 'remoteLead', 'canTakeOver': true},
+      },
+    ];
+    hosts.rooms.say(
+      '',
+      more: {
+        'author': 'worker',
+        'authorId': worker,
+        'authorName': 'Codex',
+        'event': 'running',
+        'assignmentId': worker,
+        'from': 'Laptop',
+      },
+    );
+    await hosts.show(tester, touch: true);
+    expect(find.text('Ask the Lead to Join'), findsWidgets);
+    await tester.tap(find.text('Take Over').first);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-peer-confirm')));
+    await settle(tester);
+    expect(hosts.ordered.single.$1, 'takeOverPeerWork');
+    await close(tester);
+  });
+
+  testWidgets('without the right nothing of other computers is offered', (
+    tester,
+  ) async {
+    final hosts = _Hosts(phone: true);
+    hosts.work = [
+      {
+        ...hosts.rooms.work.single,
+        'state': 'running',
+        'from': 'Laptop',
+        'peerControl': {'owner': 'remoteLead', 'canTakeOver': true},
+      },
+    ];
+    hosts.rooms.say(
+      '',
+      more: {
+        'author': 'worker',
+        'authorId': worker,
+        'authorName': 'Codex',
+        'event': 'running',
+        'assignmentId': worker,
+        'from': 'Laptop',
+      },
+    );
+    await hosts.show(tester, touch: true, otherComputers: false);
+    expect(find.text('From Laptop'), findsOneWidget);
+    expect(find.text('Take Over'), findsNothing);
+    expect(find.text('Ask the Lead to Join'), findsNothing);
+    await tester.enterText(input, 'Fix #');
+    await settle(tester);
+    expect(find.text('This Computer'), findsNothing);
+    expect(hosts.asked, isEmpty);
+    await close(tester);
+  });
+
+  Future<_Hosts> choosing(
+    WidgetTester tester, {
+    bool supported = true,
+    bool phone = false,
+    double? width,
+    ManagementJson? listed,
+  }) async {
+    final hosts = _Hosts(phone: phone)
+      ..studio = {..._readyStudio(), 'supportsModelChoice': supported};
+    hosts.rooms.extra['features'] = [
+      'attachments',
+      'board',
+      'remoteModelChoice',
+    ];
+    hosts.rooms.host.answers['remoteAgentModels'] = (request) =>
+        listed ??
+        {
+          'choosesModel': true,
+          'complete': true,
+          'efforts': ['low', 'high'],
+          'models': [
+            {'id': 'opus', 'name': 'Opus'},
+          ],
+          'problem': null,
+        };
+    await hosts.show(tester, touch: phone, width: width);
+    await tester.enterText(input, 'Fix the header #website');
+    await settle(tester);
+    await tester.tap(find.text('Studio / Website'));
+    await settle(tester);
+    return hosts;
+  }
+
+  final pill = find.byKey(const Key('management-worker-pill'));
+
+  testWidgets('a model is chosen for work on another computer', (tester) async {
+    final hosts = await choosing(tester);
+    expect(find.text('As Set There'), findsOneWidget);
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Opus'));
+    await tester.pumpAndSettle();
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent.single['model'], 'opus');
+    await close(tester);
+  });
+
+  testWidgets('a computer that takes no choice gets no menu', (tester) async {
+    final hosts = await choosing(tester, supported: false);
+    expect(pill, findsNothing);
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent.single.containsKey('model'), isFalse);
+    await close(tester);
+  });
+
+  testWidgets('a list that could not be read is explained', (tester) async {
+    const problem = 'The other computer did not approve this one yet.';
+    final hosts = await choosing(
+      tester,
+      listed: {
+        'models': <Object?>[],
+        'efforts': <Object?>[],
+        'problem': problem,
+      },
+    );
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    expect(find.text(problem), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent.single.containsKey('model'), isFalse);
+    await close(tester);
+  });
+
+  for (final width in const [320.0, 390.0]) {
+    testWidgets('a phone $width wide chooses a model from below', (
+      tester,
+    ) async {
+      await choosing(tester, phone: true, width: width);
+      expect(tester.getSize(pill).height, greaterThanOrEqualTo(44));
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.tap(find.text('Opus'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('a task another computer did not take is written again', (
+    tester,
+  ) async {
+    final hosts = await choosing(tester);
+    await tester.tap(_send);
+    await settle(tester);
+    final id = hosts.sent.single['messageId'];
+    hosts.work = [
+      {...hosts.job('failed'), 'id': id},
+    ];
+    hosts.rooms.messages.last['delivery'] = 'failed';
+    hosts.rooms.changes.add(null);
+    await settle(tester);
+    await tester.tap(find.text('Change and Send Again'));
+    await settle(tester);
+    expect(find.text('Fix the header'), findsWidgets);
+    expect(pill, findsOneWidget);
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent, hasLength(2));
+    expect(hosts.sent.last['messageId'], isNot(id));
+    await close(tester);
+  });
+
+  testWidgets('the card names what the work was started with', (tester) async {
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('running', {'model': 'opus', 'effort': 'high'}),
+      ]
+      ..event('running', '');
+    await hosts.show(tester);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('management-remote-model-job')),
+          )
+          .data,
+      'Model: opus · Thinking Level: High',
+    );
     await close(tester);
   });
 
@@ -565,6 +875,10 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Stop').first);
     await settle(tester);
+    expect(find.text('Stop Work on Studio?'), findsOneWidget);
+    expect(hosts.stopped, isEmpty);
+    await tester.tap(find.byKey(const Key('management-peer-confirm')));
+    await settle(tester);
     expect(hosts.stopped, [
       {'assignmentId': 'job'},
     ]);
@@ -648,9 +962,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a phone stops the work but does not send it again', (
-    tester,
-  ) async {
+  testWidgets('a phone stops the work and sends it again', (tester) async {
     final hosts = _Hosts(phone: true);
     hosts
       ..work = [hosts.job('running')]
@@ -662,7 +974,7 @@ void main() {
       ..event('running', '');
     await hosts.show(tester, touch: true);
     expect(find.text('Fix the footer'), findsOneWidget);
-    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Stop'), findsWidgets);
     await close(tester);
   });
@@ -786,4 +1098,300 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
     await close(tester);
   });
+
+  testWidgets('taken over work is asked about before an order goes out', (
+    tester,
+  ) async {
+    final hosts = _Hosts()..taken = true;
+    hosts
+      ..work = [
+        hosts.job('reported', {
+          'owner': 'hostUser',
+          'takenOver': true,
+          'canAccept': true,
+          'canTakeBack': true,
+        }),
+      ]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester);
+    expect(find.text('Taken over on Studio by its user.'), findsOneWidget);
+    await tester.tap(find.text('Accept Work'));
+    await settle(tester);
+    expect(find.text('Taken Over On Another Computer'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-peer-cancel')));
+    await settle(tester);
+    expect(hosts.accepted, isEmpty);
+    await tester.tap(find.text('Accept Work'));
+    await settle(tester);
+    await tester.tap(find.text('Accept Anyway'));
+    await settle(tester);
+    expect(hosts.accepted.single['confirmed'], true);
+    await tester.tap(find.text('Take Back'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-peer-confirm')));
+    await settle(tester);
+    expect(hosts.ordered.single.$1, 'takeBackRemoteWork');
+    await close(tester);
+  });
+
+  testWidgets('a phone accepts and takes back what a lead gave out', (
+    tester,
+  ) async {
+    final hosts = _Hosts(phone: true);
+    hosts
+      ..work = [
+        hosts.job('reported', {
+          'owner': 'remoteLead',
+          'leadBotId': lead,
+          'canAccept': true,
+          'canTakeBack': true,
+        }),
+      ]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester, touch: true);
+    expect(find.text('Accept Work'), findsOneWidget);
+    expect(find.text('Take Back'), findsOneWidget);
+    expect(find.text('Take Over'), findsNothing);
+    await close(tester);
+  });
+
+  for (final author in const ['user', 'bot']) {
+    testWidgets('sending a $author message again over there', (tester) async {
+      final hosts = _Hosts(phone: true)..taken = true;
+      hosts
+        ..work = [
+          {
+            ...hosts.job('running', {'owner': 'hostUser', 'takenOver': true}),
+            'canBeTold': true,
+          },
+        ]
+        ..rooms.say(
+          'Also the footer',
+          id: 'more',
+          project: _website,
+          more: {
+            'author': author,
+            'authorName': author == 'user' ? 'You' : 'Scout',
+            'delivery': 'failed',
+            'target': {'kind': 'assignment', 'id': 'job', 'name': 'Claude'},
+          },
+        );
+      await hosts.show(tester, touch: true);
+      await tester.tap(find.text('Retry'));
+      await settle(tester);
+      if (author == 'bot') {
+        // A confirmation would be refused too, so none is offered.
+        expect(find.text('Retry Anyway'), findsNothing);
+        expect(find.textContaining('The lead wrote this message'), findsOne);
+        expect(hosts.retries, hasLength(1));
+      } else {
+        expect(hosts.retries.single.containsKey('confirmed'), isFalse);
+        await tester.tap(find.text('Retry Anyway'));
+        await settle(tester);
+        expect(hosts.retries.last['confirmed'], true);
+      }
+      await close(tester);
+    });
+  }
+
+  testWidgets('files of a later message stay with that message', (
+    tester,
+  ) async {
+    final hosts = _Hosts();
+    Map<String, Object?> file(String message, String id) => {
+      'messageId': message,
+      'fileId': id,
+      'name': '$id.png',
+      'size': 10,
+      'sentBytes': 0,
+      'state': 'failed',
+      'problem': null,
+    };
+    hosts
+      ..work = [
+        hosts.job('running', {
+          'files': [file('job', 'first'), file('more', 'second')],
+        }),
+      ]
+      ..rooms.say(
+        'Also this picture',
+        id: 'more',
+        project: _website,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'failed',
+          'target': {'kind': 'assignment', 'id': 'job', 'name': 'Claude'},
+        },
+      )
+      ..event('running', '');
+    await hosts.show(tester);
+    Finder state(String id) =>
+        find.byKey(ValueKey('management-remote-state-$id'));
+    expect(tester.widget<Text>(state('job')).data, contains('first.png'));
+    expect(
+      tester.widget<Text>(state('job')).data,
+      isNot(contains('second.png')),
+    );
+    expect(tester.widget<Text>(state('more')).data, contains('second.png'));
+    expect(
+      tester.widget<Text>(state('more')).data,
+      isNot(contains('first.png')),
+    );
+    await close(tester);
+  });
+
+  test('a refusal with a code is read, but not that of a takeover', () {
+    expect(
+      managementHostReason(const _Refused('This work has ended.')),
+      'This work has ended.',
+    );
+    expect(managementHostReason(_TakenOver()), isNull);
+  });
+
+  testWidgets('an open question holds back only messages of that work', (
+    tester,
+  ) async {
+    final hosts = _Hosts()..taken = true;
+    hosts.work = [
+      {
+        ...hosts.job('running', {'owner': 'hostUser', 'takenOver': true}),
+        'canBeTold': true,
+      },
+    ];
+    final asked = Completer<bool>();
+    await tester.pumpWidget(const SizedBox());
+    final rooms = hosts.controller;
+    addTearDown(rooms.dispose);
+    await settle(tester);
+    rooms.confirmTakenOver = (_, _) => asked.future;
+    const there = (bot: false, id: 'job', name: 'Claude');
+    rooms.send('First', project: _website, target: there);
+    rooms.send('Second', project: _website, target: there);
+    rooms.send('Elsewhere', project: 'app');
+    await settle(tester);
+    expect([for (final post in hosts.posted) post['text']], ['Elsewhere']);
+    hosts.taken = false;
+    asked.complete(true);
+    await settle(tester);
+    expect(
+      [for (final post in hosts.posted) post['text']],
+      ['Elsewhere', 'First', 'Second'],
+    );
+  });
+
+  testWidgets('taking back shows until the Host has answered', (tester) async {
+    final hosts = _Hosts()..answering = Completer<void>();
+    hosts
+      ..work = [
+        hosts.job('running', {'owner': 'hostUser', 'canTakeBack': true}),
+      ]
+      ..event('running', '');
+    await hosts.show(tester);
+    await tester.tap(find.text('Take Back'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-peer-confirm')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Taking Back…'), findsOneWidget);
+    await tester.tap(find.text('Taking Back…'), warnIfMissed: false);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(hosts.ordered, hasLength(1));
+    hosts.answering!.complete();
+    await settle(tester);
+    expect(find.text('Taking Back…'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a busy order says why and can be given again', (tester) async {
+    const busy =
+        'The other computer is being asked about this work right now. Try again in a moment.';
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('reported', {'owner': 'remoteUser', 'canAccept': true}),
+      ]
+      ..event('reported', 'The header is fixed');
+    hosts.rooms.host.answers['acceptAssignment'] = (_) =>
+        throw const _Refused(busy);
+    await hosts.show(tester);
+    await tester.tap(find.text('Accept Work'));
+    await settle(tester);
+    expect(find.text(busy), findsOneWidget);
+    expect(find.text('Accept Work'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('an order nobody confirmed is not called a failed stop', (
+    tester,
+  ) async {
+    const unsure =
+        'Alera closed before it was finished, so it is not certain whether this work will be accepted. Check it and ask again.';
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('reported', {'stopProblem': unsure}),
+      ]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('management-remote-state-job')),
+          )
+          .data,
+      unsure,
+    );
+    await close(tester);
+  });
+
+  testWidgets('an older Host offers nothing about who is in charge', (
+    tester,
+  ) async {
+    final hosts = _Hosts();
+    hosts
+      ..work = [hosts.job('reported')]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester);
+    for (final label in const ['Accept Work', 'Take Back', 'Reply']) {
+      expect(find.text(label), findsNothing);
+    }
+    expect(
+      find.byKey(const ValueKey('management-peer-owner-job')),
+      findsNothing,
+    );
+    await close(tester);
+  });
+
+  for (final width in const [320.0, 390.0]) {
+    testWidgets('work of another computer fits $width', (tester) async {
+      tester.view
+        ..physicalSize = Size(width, 700)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final hosts = _Hosts(other: false);
+      hosts.work = [
+        {
+          ...hosts.rooms.work.single,
+          'state': 'reported',
+          'from': 'Laptop',
+          'peerControl': {
+            'owner': 'remoteLead',
+            'canTakeOver': true,
+            'canHandBack': false,
+          },
+        },
+      ];
+      hosts.rooms.report('The header is fixed');
+      await hosts.show(tester);
+      expect(find.text('The lead on Laptop is in charge.'), findsOneWidget);
+      expect(find.text('Take Over'), findsOneWidget);
+      await tester.tap(find.text('Ask the Lead to Join'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('management-peer-confirm')));
+      await settle(tester);
+      expect(hosts.ordered.single.$1, 'askLeadForPeerWork');
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
 }
