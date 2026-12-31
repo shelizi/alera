@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -8,11 +11,13 @@ import 'management_rooms_test.dart' hide main;
 
 /// What was chosen is neither dropped nor sent to someone else unasked.
 
+const _other = '99999999-9999-4999-8999-999999999999';
 const _takesNoFiles =
     'This Host does not take files now. Remove them to send only the text.';
 const _oneBot = 'This Host sends to one Bot at a time. Keep only one.';
 const _tooMany = 'A message can go to at most 10 Bots.';
 const _noAgents = 'This Host cannot add Agents now. Choose someone else.';
+const _notThere = 'Those who are not on this Host were removed. Choose again.';
 
 final _attach = find.byKey(const Key('management-room-attach'));
 final _removeFile = find.byTooltip('Remove Attachment');
@@ -46,6 +51,39 @@ ManagementJson _bot(String id, String name) => {
   'archived': false,
   'sessionIds': <Object?>[],
 };
+
+/// Another computer, which has a Bot of its own and not Scout.
+Rooms _elsewhere() {
+  final rooms = Rooms();
+  rooms.host.answers['bots'] = (_) => {
+    'revision': 1,
+    'bots': [_bot(_other, 'Other')],
+    'schedules': <Object?>[],
+  };
+  return rooms;
+}
+
+ManagementRoomsController _controller(Rooms rooms) {
+  final made = ManagementRoomsController(
+    rooms.host.client,
+    rooms.changes.stream,
+  )..open('');
+  addTearDown(made.dispose);
+  return made;
+}
+
+Widget _view(Rooms memory, ManagementRoomsController controller) => MaterialApp(
+  home: Scaffold(
+    body: SizedBox(
+      width: 760,
+      height: 588,
+      child: ManagementRoomView(
+        controller: controller,
+        memory: memory.host.memory,
+      ),
+    ),
+  ),
+);
 
 void main() {
   testWidgets('files wait while the Host does not take them', (tester) async {
@@ -148,6 +186,81 @@ void main() {
     expect(find.text(_noAgents), findsNothing);
     await send(tester);
     expect(rooms.posted.single['target'], isNull);
+    await close(tester);
+  });
+
+  testWidgets('who is not on another Host is removed, not the words', (
+    tester,
+  ) async {
+    final here = SeveralBots();
+    final there = _elsewhere();
+    await _open(tester, _view(here, _controller(here)));
+    await name(tester, '@Sco', 'Scout');
+    await _write(tester, 'Look at it');
+    await _open(tester, _view(here, _controller(there)));
+    expect(written(tester), 'Look at it');
+    expect(find.text('To: Scout'), findsNothing);
+    expect(find.text(_notThere), findsOneWidget);
+    await send(tester);
+    expect(there.posted.single['target'], isNull);
+    await close(tester);
+  });
+
+  testWidgets('who is also on the new Host stays', (tester) async {
+    final here = SeveralBots();
+    final again = SeveralBots();
+    await _open(tester, _view(here, _controller(here)));
+    await name(tester, '@Sco', 'Scout');
+    await name(tester, '@Wri', 'Writer');
+    await _write(tester, 'Look at it');
+    await _open(tester, _view(here, _controller(again)));
+    expect(chip(bot), findsOneWidget);
+    expect(chip(writer), findsOneWidget);
+    expect(find.text(_notThere), findsNothing);
+    await send(tester);
+    expect(again.posted.single['alsoTo'], [writer]);
+    await close(tester);
+  });
+
+  testWidgets('nobody is removed or sent to before the new Host is read', (
+    tester,
+  ) async {
+    final here = SeveralBots();
+    final there = _elsewhere();
+    final read = Completer<void>();
+    final bots = there.host.answers['bots']!;
+    there.host.answers['bots'] = (request) async {
+      await read.future;
+      return await bots(request);
+    };
+    await _open(tester, _view(here, _controller(here)));
+    await name(tester, '@Sco', 'Scout');
+    await _write(tester, 'Look at it');
+    await _open(tester, _view(here, _controller(there)));
+    expect(find.text('To: Scout'), findsOneWidget);
+    await send(tester);
+    expect(there.posted, isEmpty);
+    expect(written(tester), 'Look at it');
+    read.complete();
+    await settle(tester);
+    expect(find.text('To: Scout'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a new client of the same controller is checked too', (
+    tester,
+  ) async {
+    final here = SeveralBots();
+    final there = _elsewhere();
+    final controller = _controller(here);
+    await _open(tester, _view(here, controller));
+    await name(tester, '@Sco', 'Scout');
+    await _write(tester, 'Look at it');
+    controller.client = there.host.client;
+    await _open(tester, _view(here, controller));
+    expect(written(tester), 'Look at it');
+    expect(find.text('To: Scout'), findsNothing);
+    expect(find.text(_notThere), findsOneWidget);
     await close(tester);
   });
 }

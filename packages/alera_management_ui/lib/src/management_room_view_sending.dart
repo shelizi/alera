@@ -91,6 +91,7 @@ extension _RoomViewSending on _ManagementRoomViewState {
       _clearRecipient();
       _about = null;
       _panel = null;
+      _notice = null;
     });
     _giveUp();
     _messages.currentState?.toEnd();

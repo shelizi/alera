@@ -57,11 +57,65 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
   /// to start.
   bool get _canStart =>
       _unsendable == null &&
+      // Nobody is written to before the new Host is known to have them.
+      (identical(_recipientsFrom, _rooms.client) ||
+          _target == null && _remote == null) &&
       switch (_remote) {
         final remote? =>
           _remoteProblem == null && remote.start(_remoteHost) != null,
         null => !_starts || _startWorktree != null,
       };
+
+  /// Takes out whoever the Host of a new client does not have. The words stay.
+  void _verifyRecipients() {
+    final client = _rooms.client;
+    if (identical(_recipientsFrom, client) || !_rooms.peopleCurrent) return;
+    final adds = _rooms.offers('followAgents');
+    if (_join != null && adds && !_rooms.openAgents.current) return;
+    _recipientsFrom = client;
+    if (_about case final about?
+        when !managementIsRemoteProject(about) &&
+            _rooms.ofProject(about) == null) {
+      _about = null;
+    }
+    bool there(ManagementRoomTarget target) {
+      if (_starts) return _rooms.agents.any((agent) => agent.id == target.id);
+      // A Host that cannot add says so beside the message.
+      if (_join case final join?) {
+        return !adds || _rooms.openAgents.of(join.tabId) != null;
+      }
+      return _rooms.targets.any(
+        (each) => each.id == target.id && each.bot == target.bot,
+      );
+    }
+
+    final kept = [
+      for (final target in _recipients)
+        if (there(target)) target,
+    ];
+    final computerGone =
+        _remote != null &&
+        !_rooms.peers.any((peer) => peer.runtimeId == _remote!.runtimeId);
+    if (!computerGone && kept.length == _recipients.length) return;
+    final tagged = _draft.tag != null;
+    if (computerGone || kept.isEmpty) {
+      _clearRecipient();
+    } else {
+      _keepRecipients(kept);
+    }
+    final also = _alsoTo;
+    _draft.unaddress();
+    // A phone names those that stay in the text again.
+    if (tagged && _target != null) {
+      _alsoTo = also;
+      _tagRecipient();
+      for (final each in also) {
+        _draft.address(each.name, added: true);
+      }
+    }
+    // Kept here: the controller forgets its errors with the next thing it does.
+    _notice = 'Those who are not on this Host were removed. Choose again.';
+  }
 
   /// On a phone the recipient stands in the text. The lead gets everything
   /// else, so it is only named there when it was chosen by name.

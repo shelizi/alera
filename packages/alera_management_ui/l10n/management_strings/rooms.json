@@ -1059,6 +1059,11 @@
     "这个 Agent 的工作已经结束，请让 Bot 开一个新的。",
     "この Agent の作業は終了しました。Bot に新しい Agent を開始させてください。"
   ],
+  "Those who are not on this Host were removed. Choose again.": [
+    "這個 Host 上沒有的對象已移除。請重新選擇。",
+    "这个 Host 上没有的对象已移除。请重新选择。",
+    "この Host にない宛先は外しました。選び直してください。"
+  ],
   "To: {name}": [
     "傳給：{name}",
     "发给：{name}",

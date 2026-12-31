@@ -146,6 +146,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   ManagementRoomsController get _rooms => widget.controller;
 
+  /// Through which the recipients were last known to exist, and the one that
+  /// was asked about since.
+  late ManagementAgentClient _recipientsFrom, _askedOf;
+
+  /// Why who the message is for is not what the user chose, until they choose.
+  String? _notice;
+
   @override
   void initState() {
     super.initState();
@@ -154,6 +161,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _rooms.addListener(_changed);
     _rooms.confirmTakenOver = _askTakenOver;
     _rooms.otherComputers = widget.otherComputers;
+    _recipientsFrom = _askedOf = _rooms.client;
     final every = Duration(seconds: widget.touch ? 30 : 10);
     var waited = Duration.zero;
     _catchUp = Timer.periodic(every, (_) {
@@ -207,6 +215,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         !identical(old.controller, widget.controller)) {
       _list = null;
     }
+    _askAboutRecipients();
     if (identical(old.controller, widget.controller)) return;
     old.controller.removeListener(_changed);
     if (old.controller.confirmTakenOver == _askTakenOver) {
@@ -239,6 +248,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   void _redraw() => setState(() {});
+
+  /// Another Host may be behind the client now. Once the widget is built, so
+  /// that nothing is told while it is.
+  void _askAboutRecipients() {
+    if (identical(_askedOf, _rooms.client)) return;
+    _askedOf = _rooms.client;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _rooms.refresh();
+      _changed();
+    });
+  }
 
   bool get _takesFiles => widget.canControl && _rooms.offers('attachments');
 
@@ -311,6 +332,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (!mounted) return;
     if (_rooms.project != _shown) _filtered();
     _lookForAgents();
+    _verifyRecipients();
     _offer();
     setState(() {});
     _offerLead();
@@ -346,7 +368,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   void _agentsChanged() {
-    if (mounted) setState(_offer);
+    if (!mounted) return;
+    _verifyRecipients();
+    setState(_offer);
   }
 
   @override
@@ -400,7 +424,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ? 'The Terminal of this worker is gone.'
         : _unreached
         ? 'The message could not be shown. Try again.'
-        : _files.problem ?? _rooms.error;
+        : _files.problem ?? _notice ?? _rooms.error;
     final view = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

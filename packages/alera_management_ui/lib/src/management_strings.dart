@@ -3622,6 +3622,11 @@ const managementStrings = <String, List<String>>{
     '这个 worktree 已经删除，没有内容可以显示。',
     'このワークツリーは削除されたため、表示するものがありません。',
   ],
+  'Those who are not on this Host were removed. Choose again.': [
+    '這個 Host 上沒有的對象已移除。請重新選擇。',
+    '这个 Host 上没有的对象已移除。请重新选择。',
+    'この Host にない宛先は外しました。選び直してください。',
+  ],
   'Thought': ['思考過程', '思考过程', '思考'],
   'Thursday': ['星期四', '星期四', '木曜日'],
   'Time until the provider drops this conversation from its cache.': [

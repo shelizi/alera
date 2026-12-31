@@ -91,6 +91,16 @@ class ManagementRoomsController extends ChangeNotifier {
     _remote.forget();
   }
 
+  /// Whom the people and the page shown were read from. The Host of another
+  /// client may not know them.
+  ManagementAgentClient? _peopleFrom, _pageFrom;
+
+  /// Whether everyone who can be written to was read through [client].
+  bool get peopleCurrent =>
+      _loaded &&
+      identical(_peopleFrom, _client) &&
+      identical(_pageFrom, _client);
+
   /// Those that are open somewhere, in the chat or not.
   final ManagementRoomAgents openAgents;
   final Future<List<String>> Function()? _agents;
@@ -707,18 +717,23 @@ class ManagementRoomsController extends ChangeNotifier {
     try {
       do {
         _roomsAgain = false;
+        final asked = _client;
         final ((rooms, state), bots) = await (
           client.rooms(_copies),
           client.bots(),
         ).wait;
         _roomsKnown = true;
         _roomsAnswered();
+        final first = !identical(_peopleFrom, asked);
+        _peopleFrom = asked;
         if (state != null &&
             managementSameJson(state.source, _state?.source) &&
             managementSameJson(
               [for (final bot in bots.bots) bot.toJson()],
               [for (final bot in _bots) bot.toJson()],
             )) {
+          // The same as before is news from a new client.
+          if (first) _notify();
           continue;
         }
         if (_project != null) {
@@ -818,6 +833,7 @@ class ManagementRoomsController extends ChangeNotifier {
         _messagesAgain = false;
         final epoch = _epoch;
         final finished = _finished;
+        final asked = _client;
         try {
           final page = await _read();
           final between = await _missed(page, epoch);
@@ -829,6 +845,10 @@ class ManagementRoomsController extends ChangeNotifier {
           if (finished.isEmpty &&
               _error != _notLoaded &&
               managementSameJson(page.source, _page?.source)) {
+            if (!identical(_pageFrom, asked)) {
+              _pageFrom = asked;
+              _notify();
+            }
             continue;
           }
           _page = page;
@@ -859,6 +879,7 @@ class ManagementRoomsController extends ChangeNotifier {
           if (_error == _notLoaded) _error = null;
           _forgetSentNow();
           _loaded = true;
+          _pageFrom = asked;
         } on TimeoutException {
           _slowMessages++;
           _tryAgainLater();

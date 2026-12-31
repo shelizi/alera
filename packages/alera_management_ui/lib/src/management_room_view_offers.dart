@@ -210,6 +210,7 @@ extension _RoomViewOffers on _ManagementRoomViewState {
       (!widget.touch || _draft.tag != null);
 
   void _take(_Offer offer) => setState(() {
+    _notice = null;
     if (offer.remote case final remote?) {
       _clearRecipient();
       _about = null;
