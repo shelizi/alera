@@ -124,7 +124,9 @@ raw-window-handle = "=0.6.2"
 windows-core = "=0.62.2"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
-wry = { version = "=0.58.3", default-features = false, features = ["os-webview"] }
+mime_guess = "=2.0.5"
+percent-encoding = "=2.3.2"
+wry = { version = "=0.56.0", default-features = false, features = ["os-webview"] }
 
 [build-dependencies]
 # Already pinned in Cargo.lock via GPUI's Windows backend. Embed Classic's

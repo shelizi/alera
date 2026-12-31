@@ -1,0 +1,93 @@
+# Web preview dependency audit
+
+Checked against the crates.io version API on 2026-12-31. Versions newly present in `desktop_gpui/Cargo.lock` compared with `91cfeb8bd` are listed below, along with the two direct dependencies whose locked versions already existed in the base lockfile. Every listed version was published more than 30 days before the check date.
+
+`wry` is pinned to `=0.56.0` (Apache-2.0 OR MIT). It is maintained in the Tauri project and its `os-webview` feature uses the Windows WebView2 and macOS WKWebView system components. `mime_guess` and `percent-encoding` are pinned exactly because the preview uses them to serve safe workspace resources.
+
+| Crate | Version | Published |
+| --- | --- | --- |
+| atk | 0.18.2 | 2024-12-09 |
+| atk-sys | 0.18.2 | 2024-12-09 |
+| cairo-rs | 0.18.5 | 2023-12-30 |
+| cairo-sys-rs | 0.18.2 | 2023-09-14 |
+| cesu8 | 1.1.0 | 2016-05-15 |
+| cfg-expr | 0.15.8 | 2024-04-10 |
+| combine | 4.6.9 | 2026-10-15 |
+| cookie | 0.18.3 | 2026-11-23 |
+| crossbeam-channel | 0.5.17 | 2026-09-05 |
+| cssparser | 0.37.0 | 2026-03-17 |
+| cssparser-macros | 0.7.1 | 2026-09-07 |
+| dirs | 6.0.0 | 2025-01-12 |
+| dirs-sys | 0.5.0 | 2025-01-11 |
+| dom_query | 0.28.0 | 2026-05-18 |
+| dpi | 0.1.2 | 2025-05-02 |
+| field-offset | 0.3.1 | 2020-05-22 |
+| gdk | 0.18.2 | 2024-12-09 |
+| gdk-pixbuf | 0.18.5 | 2023-12-30 |
+| gdk-pixbuf-sys | 0.18.0 | 2023-07-23 |
+| gdk-sys | 0.18.2 | 2024-12-09 |
+| gio | 0.18.4 | 2023-12-09 |
+| gio-sys | 0.18.1 | 2023-08-01 |
+| glib | 0.18.5 | 2023-12-30 |
+| glib-macros | 0.18.5 | 2023-12-30 |
+| glib-sys | 0.18.1 | 2023-08-01 |
+| gobject-sys | 0.18.0 | 2023-07-23 |
+| gtk | 0.18.2 | 2024-12-09 |
+| gtk-sys | 0.18.2 | 2024-12-09 |
+| gtk3-macros | 0.18.2 | 2024-12-09 |
+| html5ever | 0.39.0 | 2026-03-13 |
+| javascriptcore-rs | 1.1.2 | 2023-10-26 |
+| javascriptcore-rs-sys | 1.1.1 | 2023-10-26 |
+| jni | 0.21.1 | 2023-03-15 |
+| markup5ever | 0.39.0 | 2026-03-13 |
+| memoffset | 0.5.6 | 2020-09-20 |
+| ndk | 0.9.0 | 2024-04-26 |
+| num_enum | 0.7.6 | 2026-03-15 |
+| num_enum_derive | 0.7.6 | 2026-03-15 |
+| objc2-exception-helper | 0.1.1 | 2025-01-22 |
+| objc2-web-kit | 0.3.2 | 2025-10-04 |
+| pango | 0.18.3 | 2023-11-03 |
+| pango-sys | 0.18.0 | 2023-07-23 |
+| proc-macro-crate | 1.3.1 | 2023-02-27 |
+| proc-macro-crate | 2.0.0 | 2023-10-03 |
+| proc-macro-error | 1.0.4 | 2020-07-31 |
+| proc-macro-error-attr | 1.0.4 | 2020-07-31 |
+| redox_users | 0.5.3 | 2026-09-16 |
+| rustc_version | 0.2.3 | 2018-08-03 |
+| selectors | 0.38.0 | 2026-05-06 |
+| semver | 0.9.0 | 2017-10-19 |
+| semver-parser | 0.7.0 | 2017-02-02 |
+| soup3 | 0.5.0 | 2023-08-01 |
+| soup3-sys | 0.5.0 | 2023-08-01 |
+| string_cache | 0.9.0 | 2025-08-26 |
+| string_cache_codegen | 0.6.1 | 2025-09-08 |
+| syn | 1.0.109 | 2023-02-24 |
+| system-deps | 6.2.2 | 2024-03-19 |
+| tao-macros | 0.1.4 | 2026-07-29 |
+| target-lexicon | 0.12.16 | 2024-07-30 |
+| tendril | 0.5.1 | 2026-07-06 |
+| time-macros | 0.2.32 | 2026-07-20 |
+| toml_edit | 0.19.15 | 2023-09-08 |
+| toml_edit | 0.20.7 | 2023-10-27 |
+| version-compare | 0.2.1 | 2025-10-31 |
+| web_atoms | 0.2.6 | 2026-08-09 |
+| webkit2gtk | 2.0.2 | 2025-12-16 |
+| webkit2gtk-sys | 2.0.2 | 2025-12-16 |
+| webview2-com | 0.38.2 | 2026-01-07 |
+| webview2-com-macros | 0.8.1 | 2026-01-07 |
+| webview2-com-sys | 0.38.2 | 2026-01-07 |
+| windows-sys | 0.45.0 | 2023-01-21 |
+| windows-targets | 0.42.2 | 2023-03-13 |
+| windows_aarch64_gnullvm | 0.42.2 | 2023-03-13 |
+| windows_aarch64_msvc | 0.42.2 | 2023-03-13 |
+| windows_i686_gnu | 0.42.2 | 2023-03-13 |
+| windows_i686_msvc | 0.42.2 | 2023-03-13 |
+| windows_x86_64_gnu | 0.42.2 | 2023-03-13 |
+| windows_x86_64_gnullvm | 0.42.2 | 2023-03-13 |
+| windows_x86_64_msvc | 0.42.2 | 2023-03-13 |
+| winnow | 0.5.40 | 2024-02-12 |
+| wry | 0.56.0 | 2026-07-30 |
+| mime_guess | 2.0.5 | 2024-06-29 |
+| percent-encoding | 2.3.2 | 2025-08-21 |
+
+The unrelated `base64 0.23.1` selection was removed; the pre-existing `base64 0.22.1` remains selected for the existing `serde-saphyr` dependency.
