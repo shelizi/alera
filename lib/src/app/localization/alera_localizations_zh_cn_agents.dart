@@ -72,6 +72,9 @@ const Map<String, String> _simplifiedChineseAgents = <String, String>{
       '关闭仍有运行中程序或作用中代理的标签页前先要求确认。',
   'Close Unsaved Editor?': '关闭未保存的编辑器？',
   'Close Unsaved Editors?': '关闭未保存的编辑器标签页？',
+  "Don't Save": '不保存',
+  'Restart Alera to finish installing the update.':
+      '重启 Alera 以完成更新安装。',
   'Stop Running Agent?': '停止运行中的代理？',
   'Stop Running Command?': '停止运行中的命令？',
   'Close Busy Terminals?': '关闭忙碌的终端？',

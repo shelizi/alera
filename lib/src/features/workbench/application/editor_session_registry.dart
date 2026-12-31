@@ -88,6 +88,61 @@ class EditorSessionRegistry extends ChangeNotifier
     await _sessions[tabId]?.save();
   }
 
+  /// Set by the app, so that every path that ends the process asks first.
+  Future<bool> Function()? exitConfirmation;
+
+  Future<bool> confirmExit() async => await exitConfirmation?.call() ?? true;
+
+  /// File names, by tab, whose edits would be lost when the process ends.
+  /// Scratch documents have no workspace path and their drafts are kept on disk.
+  Map<String, String> unsavedFiles() {
+    return <String, String>{
+      for (final tabId in <String>{..._documents.keys, ..._sessions.keys})
+        if (_documents[tabId] case final document?
+            when document.workspacePath != null && isDirty(tabId))
+          tabId: p.basename(document.relativePath ?? tabId),
+    };
+  }
+
+  /// Saves one tab, also when its editor is not mounted.
+  Future<void> saveTab(
+    String tabId,
+    WorkspaceFileService workspaceFiles,
+  ) async {
+    final session = _sessions[tabId];
+    if (session != null) {
+      await session.save();
+      return;
+    }
+    await _writeUnmounted(_documents[tabId], workspaceFiles);
+  }
+
+  Future<bool> _writeUnmounted(
+    EditorDocumentSession? document,
+    WorkspaceFileService workspaceFiles,
+  ) async {
+    if (document == null ||
+        !document.isDirty ||
+        !document.canSave ||
+        document.workspacePath == null ||
+        document.relativePath == null) {
+      return false;
+    }
+    final saved = await workspaceFiles.writeEditorTextFile(
+      workspacePath: document.workspacePath!,
+      relativePath: document.relativePath!,
+      currentDisplayContent: document.currentText ?? '',
+      originalRawContent: document.loadedRawText,
+      originalDisplayContent: document.loadedText,
+      expectedContentToken: document.contentToken,
+      overwriteIfChanged: false,
+      tabSize: document.tabSize,
+      encoding: document.encoding!,
+    );
+    document.acceptSaved(saved);
+    return true;
+  }
+
   /// What each change that was asked for is about, until its tab is closed.
   final editTargets = <String, EditorEditTarget>{};
 
@@ -139,28 +194,10 @@ class EditorSessionRegistry extends ChangeNotifier
       }
     }
     for (final entry in _documents.entries) {
-      final tabId = entry.key;
-      final document = entry.value;
-      if (_sessions.containsKey(tabId) ||
-          !document.isDirty ||
-          !document.canSave ||
-          document.workspacePath == null ||
-          document.relativePath == null) {
-        continue;
+      if (!_sessions.containsKey(entry.key) &&
+          await _writeUnmounted(entry.value, workspaceFiles)) {
+        savedCount += 1;
       }
-      final saved = await workspaceFiles.writeEditorTextFile(
-        workspacePath: document.workspacePath!,
-        relativePath: document.relativePath!,
-        currentDisplayContent: document.currentText ?? '',
-        originalRawContent: document.loadedRawText,
-        originalDisplayContent: document.loadedText,
-        expectedContentToken: document.contentToken,
-        overwriteIfChanged: false,
-        tabSize: document.tabSize,
-        encoding: document.encoding!,
-      );
-      document.acceptSaved(saved);
-      savedCount += 1;
     }
     return savedCount;
   }

@@ -1,19 +1,19 @@
 import 'dart:async';
 
-import 'package:alera/src/features/workbench/application/shared_engine_detached_quit_guard.dart';
+import 'package:alera/src/features/workbench/application/unsaved_editors_quit_guard.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'normal quit with no detached dirty Editor proceeds without prompt',
+    'normal quit with no dirty Editor proceeds without prompt',
     () async {
       var prompts = 0;
-      final result = await const SharedEngineDetachedQuitGuard().confirmAndSave(
+      final result = await const UnsavedEditorsQuitGuard().confirm(
         tabIds: const ['editor-a'],
         isDirty: (_) => false,
-        confirm: (_) async {
+        ask: (_) async {
           prompts++;
-          return false;
+          return UnsavedEditorsChoice.cancel;
         },
         save: (_) async => fail('clean editor should not be saved'),
       );
@@ -22,14 +22,14 @@ void main() {
     },
   );
 
-  test('cancelling quit leaves dirty child untouched and app alive', () async {
+  test('cancelling quit leaves a dirty editor untouched and app alive', () async {
     var saves = 0;
-    final result = await const SharedEngineDetachedQuitGuard().confirmAndSave(
+    final result = await const UnsavedEditorsQuitGuard().confirm(
       tabIds: const ['editor-a'],
       isDirty: (_) => true,
-      confirm: (ids) async {
+      ask: (ids) async {
         expect(ids, ['editor-a']);
-        return false;
+        return UnsavedEditorsChoice.cancel;
       },
       save: (_) async => saves++,
     );
@@ -38,15 +38,15 @@ void main() {
   });
 
   test(
-    'saving a dirty child permits quit only after disk write completes',
+    'saving a dirty editor permits quit only after disk write completes',
     () async {
       final dirty = <String>{'editor-a'};
       final saveGate = Completer<void>();
       var saving = false;
-      final quitting = const SharedEngineDetachedQuitGuard().confirmAndSave(
+      final quitting = const UnsavedEditorsQuitGuard().confirm(
         tabIds: const ['editor-a'],
         isDirty: dirty.contains,
-        confirm: (_) async => true,
+        ask: (_) async => UnsavedEditorsChoice.save,
         save: (id) async {
           saving = true;
           await saveGate.future;
@@ -62,13 +62,13 @@ void main() {
   );
 
   test(
-    'failed or incomplete save forbids closing shared Engine with dirty Editor',
+    'failed or incomplete save forbids closing the app with a dirty Editor',
     () async {
       final errors = <Object>[];
-      final result = await const SharedEngineDetachedQuitGuard().confirmAndSave(
+      final result = await const UnsavedEditorsQuitGuard().confirm(
         tabIds: const ['editor-a', 'editor-b'],
         isDirty: (id) => true,
-        confirm: (_) async => true,
+        ask: (_) async => UnsavedEditorsChoice.save,
         save: (id) async {
           if (id == 'editor-a') throw StateError('write failed');
         },
@@ -81,14 +81,24 @@ void main() {
 
   test('saving without actually clearing dirty buffer forbids quit', () async {
     final errors = <Object>[];
-    final result = await const SharedEngineDetachedQuitGuard().confirmAndSave(
+    final result = await const UnsavedEditorsQuitGuard().confirm(
       tabIds: const ['editor-a'],
       isDirty: (_) => true,
-      confirm: (_) async => true,
+      ask: (_) async => UnsavedEditorsChoice.save,
       save: (_) async {},
       onSaveFailure: errors.add,
     );
     expect(result, isFalse);
     expect(errors, hasLength(1));
+  });
+
+  test('giving up the edits quits without writing any file', () async {
+    final result = await const UnsavedEditorsQuitGuard().confirm(
+      tabIds: const ['editor-a'],
+      isDirty: (_) => true,
+      ask: (_) async => UnsavedEditorsChoice.discard,
+      save: (_) async => fail('discarded editor should not be saved'),
+    );
+    expect(result, isTrue);
   });
 }

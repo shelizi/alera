@@ -72,6 +72,9 @@ const Map<String, String> _japaneseAgents = <String, String>{
       '実行中のプロセスやアクティブな Agent があるタブを閉じる前に確認します。',
   'Close Unsaved Editor?': '保存していないエディターを閉じますか？',
   'Close Unsaved Editors?': '保存していないエディタータブを閉じますか？',
+  "Don't Save": '保存しない',
+  'Restart Alera to finish installing the update.':
+      'Alera を再起動して更新のインストールを完了してください。',
   'Stop Running Agent?': '実行中の Agent を停止しますか？',
   'Stop Running Command?': '実行中のコマンドを停止しますか？',
   'Close Busy Terminals?': '処理中のターミナルを閉じますか？',
