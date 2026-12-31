@@ -7,6 +7,13 @@ class OpenDialogs extends NavigatorObserver {
 
   bool get any => _routes.isNotEmpty;
 
+  /// Whether one of them holds text, which nothing brings back.
+  bool get typed => _routes.any(
+    (route) =>
+        route is ModalRoute<Object?> &&
+        hasTypedText(route.subtreeContext as Element?),
+  );
+
   @override
   void didPush(Route<Object?> route, Route<Object?>? previousRoute) =>
       _add(route);
@@ -30,9 +37,10 @@ class OpenDialogs extends NavigatorObserver {
   }
 }
 
-/// Whether any text field of the page holds text. The document editor is left
-/// out: it shows whole files, and its unsaved edits are counted on their own.
-bool hasTypedText() {
+/// Whether any text field under [root], or of the whole page, holds text. The
+/// document editor is left out: it shows whole files, and its unsaved edits are
+/// counted on their own.
+bool hasTypedText([Element? root]) {
   var typed = false;
   void visit(Element element) {
     if (typed) return;
@@ -46,6 +54,6 @@ bool hasTypedText() {
     element.visitChildren(visit);
   }
 
-  WidgetsBinding.instance.rootElement?.visitChildren(visit);
+  (root ?? WidgetsBinding.instance.rootElement)?.visitChildren(visit);
   return typed;
 }

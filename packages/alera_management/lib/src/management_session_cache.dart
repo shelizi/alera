@@ -1032,6 +1032,12 @@ class ManagementSessionMemory {
   bool get includeArchived => _conversations.includeArchived;
   set includeArchived(bool value) => _conversations.includeArchived = value;
 
+  /// The unsent text of every conversation that has some.
+  Map<String, String> get unsentTexts => {
+    for (final MapEntry(:key, :value) in _drafts.entries)
+      if (value.isNotEmpty) key: value,
+  };
+
   /// Text written and not sent, in the group chat or a conversation.
   bool get hasUnsentText =>
       _conversations.roomDraft.isNotEmpty ||

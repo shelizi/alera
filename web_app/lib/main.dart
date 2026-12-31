@@ -5,7 +5,6 @@ import 'package:alera_web/src/app/localization/web_language.dart';
 import 'package:alera_web/src/app/browser_page_state.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/management/application/file_saver.dart';
-import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/management/infra/browser_file_saver.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/app/unload_guard.dart';
@@ -13,6 +12,7 @@ import 'package:alera_web/src/app/web_app_shell.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/infra/browser_device_identity_store.dart';
 import 'package:alera_web/src/features/account/infra/browser_session_store.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/features/version/application/web_update_ports.dart';
 import 'package:alera_web/src/features/version/infra/browser_update.dart';
 import 'package:alera_web/src/features/version/presentation/page_activity.dart';
@@ -78,8 +78,7 @@ Future<void> main() async {
   onPageHidden(() {
     if (container.read(webAccountControllerProvider) == null) return;
     container.read(documentDraftsProvider.notifier).keepForReload();
-    final host = container.read(workbenchPlaceControllerProvider)?.runtimeId;
-    if (host != null) keepMessagesForReload(container, host);
+    container.read(pageWorkProvider).keepForReload();
   });
   container.listen(
     documentDraftsProvider,

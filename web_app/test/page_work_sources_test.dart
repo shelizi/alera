@@ -1,3 +1,4 @@
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/management/application/management_access.dart';
 import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
@@ -32,6 +33,22 @@ void main() {
     container.read(provider.notifier).write('fix: it');
     expect(work.busy, isTrue);
     expect(work.wouldLose, isFalse);
+  });
+
+  test('a reload keeps the drafts of every Host that was used', () {
+    final first = container.read(managementDraftsProvider('one'));
+    first.bots.saveDraft('chat', 'kept');
+    container.read(managementDraftsProvider('two')).bots.roomDraft = 'too';
+    work.keepForReload();
+    final store = container.read(pageStateStoreProvider);
+    expect(store.read('messages/one'), {
+      'room': '',
+      'chats': {'chat': 'kept'},
+    });
+    expect(store.read('messages/two'), {
+      'room': 'too',
+      'chats': <String, String>{},
+    });
   });
 
   test('unsent chat text waits, and unsent attachments would be lost', () {

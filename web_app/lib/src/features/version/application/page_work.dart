@@ -15,6 +15,22 @@ class PageWork {
     return () => _sources.remove(source);
   }
 
+  final _keepers = <void Function()>[];
+
+  /// Returns a function that takes [keep] away again. It writes down what a
+  /// reload is to bring back.
+  void Function() keeper(void Function() keep) {
+    _keepers.add(keep);
+    return () => _keepers.remove(keep);
+  }
+
+  /// Called when the page is put aside, reloaded or closed.
+  void keepForReload() {
+    for (final keep in _keepers) {
+      keep();
+    }
+  }
+
   /// Counts [work] as busy until it ends.
   Future<T> during<T>(Future<T> work) async {
     final done = watch(() => true);

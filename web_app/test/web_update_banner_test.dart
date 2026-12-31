@@ -79,7 +79,9 @@ void main() {
     expect(tester.getBottomLeft(find.byType(TextField)).dy, 640);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Update Now'));
+    final button = find.byType(FilledButton);
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+    await tester.tap(button);
     expect(reloads, 1);
   });
 
@@ -89,7 +91,7 @@ void main() {
     await tester.tap(find.text('立即更新'));
     await tester.pump();
     expect(reloads, 0);
-    expect(find.text('更新會遺失上傳中的檔案和尚未送出的訊息。'), findsOneWidget);
+    expect(find.text('更新會遺失上傳中的檔案、尚未送出的訊息和對話框裡的內容。'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('取消'));
@@ -99,6 +101,23 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('仍要更新'));
     expect(reloads, 1);
+  });
+
+  testBanner('asks before text typed into a dialog is lost', (tester) async {
+    await open(tester);
+    showDialog<void>(
+      context: tester.element(find.byType(Scaffold)),
+      builder: (_) => const AlertDialog(content: TextField()),
+    ).ignore();
+    await tester.pumpAndSettle();
+    final work = container.read(pageWorkProvider);
+    expect(work.wouldLose, isFalse, reason: 'an empty dialog loses nothing');
+    await tester.enterText(find.byType(TextField).last, 'new name');
+    await tester.tap(find.text('Update Now'));
+    await tester.pump();
+    expect(reloads, 0);
+    expect(find.text('Update Anyway'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testBanner('typed text and open dialogs keep the page from reloading', (

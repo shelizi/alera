@@ -49,7 +49,7 @@ final class WebUpdateProvider extends $NotifierProvider<WebUpdate, DateTime?> {
   }
 }
 
-String _$webUpdateHash() => r'f382430bf5cad562d150a160bea3d18bb0a90e40';
+String _$webUpdateHash() => r'ced78102c3fcb53f291e3e79d2a3ce4674f061b0';
 
 /// When the newer build on the server was made, or null while the page knows of
 /// none. It looks on opening, on coming back and now and then while visible,

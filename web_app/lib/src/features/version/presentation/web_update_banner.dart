@@ -19,6 +19,7 @@ class const WebUpdateBanner({
 
 class _WebUpdateBannerState extends ConsumerState<WebUpdateBanner> {
   late final void Function() _unwatch;
+  late final void Function() _unwatchDialogs;
 
   /// Whether the user was told what reloading now would lose.
   bool _confirming = false;
@@ -26,14 +27,18 @@ class _WebUpdateBannerState extends ConsumerState<WebUpdateBanner> {
   @override
   void initState() {
     super.initState();
-    _unwatch = ref
-        .read(pageWorkProvider)
-        .watch(() => widget.dialogs.any || hasTypedText(), lost: false);
+    final work = ref.read(pageWorkProvider);
+    _unwatch = work.watch(
+      () => widget.dialogs.any || hasTypedText(),
+      lost: false,
+    );
+    _unwatchDialogs = work.watch(() => widget.dialogs.typed);
   }
 
   @override
   void dispose() {
     _unwatch();
+    _unwatchDialogs();
     super.dispose();
   }
 
@@ -62,6 +67,15 @@ class _WebUpdateBannerState extends ConsumerState<WebUpdateBanner> {
     );
   }
 
+  /// The theme's buttons are too low for a finger.
+  static const _touchSize = ButtonStyle(
+    minimumSize: WidgetStatePropertyAll(
+      Size(AleraTokens.minTapTarget, AleraTokens.minTapTarget),
+    ),
+    tapTargetSize: .padded,
+    visualDensity: .standard,
+  );
+
   Widget _strip(BuildContext context) => Material(
     color: AleraTokens.surfaceElevated,
     child: SafeArea(
@@ -71,26 +85,38 @@ class _WebUpdateBannerState extends ConsumerState<WebUpdateBanner> {
           horizontal: AleraTokens.space12,
           vertical: AleraTokens.space4,
         ),
-        child: Row(
-          spacing: AleraTokens.space8,
-          children: [
-            Expanded(
-              child: Tr(
+        // The buttons move below the words where a phone has no room beside.
+        child: SizedBox(
+          width: .infinity,
+          child: Wrap(
+            alignment: .spaceBetween,
+            crossAxisAlignment: .center,
+            spacing: AleraTokens.space8,
+            children: [
+              Tr(
                 _confirming
-                    ? 'Updating loses uploads and messages that were not sent.'
+                    ? 'Updating loses uploads, unsent messages and what a dialog holds.'
                     : 'A new version is available.',
               ),
-            ),
-            if (_confirming)
-              TextButton(
-                onPressed: () => setState(() => _confirming = false),
-                child: const Tr('Cancel'),
+              // Large text can make even the two buttons too wide for one row.
+              Wrap(
+                spacing: AleraTokens.space8,
+                children: [
+                  if (_confirming)
+                    TextButton(
+                      style: _touchSize,
+                      onPressed: () => setState(() => _confirming = false),
+                      child: const Tr('Cancel'),
+                    ),
+                  FilledButton(
+                    style: _touchSize,
+                    onPressed: _update,
+                    child: Tr(_confirming ? 'Update Anyway' : 'Update Now'),
+                  ),
+                ],
               ),
-            TextButton(
-              onPressed: _update,
-              child: Tr(_confirming ? 'Update Anyway' : 'Update Now'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
