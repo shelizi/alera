@@ -1,12 +1,12 @@
 _version: 2
 "Find in Group Chat":
   en: "Find in Group Chat"
-  zh-TW: "搜尋群組聊天訊息"
+  zh-TW: "在群組聊天室中尋找"
   zh-CN: "搜索群聊消息"
   ja: "グループチャットを検索"
 "Open the group chat message search.":
   en: "Open the group chat message search."
-  zh-TW: "開啟群組聊天訊息搜尋。"
+  zh-TW: "開啟群組聊天室訊息搜尋。"
   zh-CN: "打开群聊消息搜索。"
   ja: "グループチャットのメッセージ検索を開きます。"
 "When a Terminal Is Focused":

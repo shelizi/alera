@@ -24,9 +24,8 @@ class const TerminalModelInset({
         available &&
         session != null &&
         ref.watch(
-          agentStatusByTerminalSessionProvider(
-            session,
-          ).select((status) => status != null),
+          agentStatusByTerminalSessionProvider(session)
+              .select((status) => status != null),
         );
     return Padding(
       padding: EdgeInsets.only(top: shown ? height : 0),

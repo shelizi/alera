@@ -22,6 +22,7 @@ import 'support/lan_test_certificate.dart';
 import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
 import 'support/relay_runtime_gateway.dart';
+import 'support/unused_port.dart';
 
 final _provider = hostConnectionControllerProvider('runtime-1');
 
@@ -60,7 +61,7 @@ void main() {
   });
 
   test('A refused relay does not end the search for the direct path', () async {
-    final port = await _unusedPort();
+    final port = await unusedLoopbackPort();
     final relayGateway = await RelayRuntimeGateway.start();
     addTearDown(relayGateway.dispose);
     final relay = RelayCloudFixture(
@@ -129,7 +130,7 @@ void main() {
         keepsOnlyNewest: true,
       );
       addTearDown(relayGateway.dispose);
-      final endpoint = 'ws://127.0.0.1:${await _unusedPort()}';
+      final endpoint = 'ws://127.0.0.1:${await unusedLoopbackPort()}';
       final lifecycle = ControlledAppLifecycle(AppLifecycleState.resumed);
       final older = await _container(
         endpoint,
@@ -175,7 +176,7 @@ void main() {
       );
       addTearDown(relayGateway.dispose);
       final container = await _container(
-        'ws://127.0.0.1:${await _unusedPort()}',
+        'ws://127.0.0.1:${await unusedLoopbackPort()}',
         relay: RelayCloudFixture(relayGateway),
         timing: const HostConnectionTiming(retryDelay: _shortRetryDelay),
       );
@@ -197,7 +198,7 @@ void main() {
       discoveryFailure: () =>
           reachable ? null : const SocketException('Network is unreachable'),
     );
-    final port = await _unusedPort();
+    final port = await unusedLoopbackPort();
     final container = await _container('ws://127.0.0.1:$port', relay: relay);
     await expectLater(container.read(_provider.future), throwsA(anything));
     reachable = true;
@@ -307,13 +308,6 @@ Future<ProviderContainer> _container(
 
 Duration _shortRetryDelay(int attempt, Object failure, bool immediate) =>
     Duration(milliseconds: 20 + attempt);
-
-Future<int> _unusedPort() async {
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-  final port = server.port;
-  await server.close(force: true);
-  return port;
-}
 
 Future<void> _until(
   bool Function() condition, {

@@ -80,7 +80,6 @@ void main() {
   ) async {
     final events = <String>[];
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     var expanded = false;
     await tester.pumpWidget(
       MaterialApp(
@@ -133,5 +132,6 @@ void main() {
     await tester.tap(find.byKey(const Key('delete-0')));
     await tester.tap(find.byKey(const Key('todo-tray-toggle')));
     expect(events, ['delete-0', 'toggle']);
+    semantics.dispose();
   });
 }

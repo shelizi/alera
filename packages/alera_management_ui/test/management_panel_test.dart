@@ -1148,7 +1148,7 @@ void main() {
       );
       expect(tester.widget<TextField>(title).controller!.text, isEmpty);
       expect(tester.widget<TextField>(title).decoration!.hintText, '新對話');
-      expect(find.text('留空由代理自動命名。'), findsOneWidget);
+      expect(find.text('留空由 Agent 自動命名。'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, '建立'));
       await tester.pumpAndSettle();
       final first = f.requests

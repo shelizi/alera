@@ -276,11 +276,11 @@ mod management_change_notices;
 mod management_history_requests;
 mod management_lookups;
 mod management_mcp_requests;
-mod management_tool_callers;
 mod management_mobile_requests;
 mod management_quota_requests;
 mod management_session_names;
 mod management_session_requests;
+mod management_tool_callers;
 #[cfg(test)]
 mod mcp_agent_focus_tests;
 mod mcp_agent_requests;
@@ -394,7 +394,6 @@ mod room_citations;
 #[cfg(test)]
 mod room_citations_tests;
 mod room_closing;
-mod room_handoff;
 #[cfg(test)]
 mod room_closing_tests;
 mod room_commands;
@@ -406,6 +405,7 @@ mod room_delivery_accepted_tests;
 #[cfg(test)]
 mod room_delivery_tests;
 mod room_file_links;
+mod room_handoff;
 mod room_lead;
 mod room_lead_changes;
 mod room_lead_options;

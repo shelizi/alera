@@ -151,7 +151,7 @@ fn grok_uses_exact_saved_uuid_home_and_workspace_never_title_or_new_id() {
     let mut environment = BTreeMap::from([
         ("GROK_HOME".into(), home.to_str().unwrap().to_owned()),
         (
-            "USERPROFILE".into(),
+            if cfg!(windows) { "USERPROFILE" } else { "HOME" }.into(),
             dir.path().to_str().unwrap().to_owned(),
         ),
     ]);

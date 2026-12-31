@@ -21,9 +21,8 @@ class const AleraBadgeSurface({
         label,
         maxLines: 1,
         overflow: .ellipsis,
-        style: Theme.of(
-          context,
-        ).textTheme.labelSmall?.copyWith(color: foregroundColor),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: foregroundColor),
       ),
     );
   }

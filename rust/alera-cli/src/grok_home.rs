@@ -95,6 +95,7 @@ fn path_launchers(environment: &BTreeMap<String, String>) -> Vec<PathBuf> {
 
 /// Returns every Grok home Alera may run, plus the conventional home so stale
 /// managed hooks are reconciled when an installation changes.
+#[cfg(any(windows, not(test)))]
 pub(crate) fn resolve_grok_homes(
     configured_executable: Option<&Path>,
     environment: &BTreeMap<String, String>,
@@ -242,14 +243,15 @@ pub(crate) fn resolve_grok_homes_for_host() -> Option<Vec<PathBuf>> {
     #[cfg(not(test))]
     {
         let home = crate::user_home::home_dir()?;
-        let mut environment = std::env::vars().collect::<BTreeMap<_, _>>();
+        let environment = std::env::vars();
         #[cfg(windows)]
-        environment.insert(
+        let environment = environment.chain([(
             "PATH".to_string(),
             crate::login_shell_environment::windows_program_search_path()
                 .to_string_lossy()
                 .into_owned(),
-        );
+        )]);
+        let environment = environment.collect::<BTreeMap<_, _>>();
         Some(resolve_grok_homes(None, &environment, &home))
     }
 }

@@ -1,6 +1,7 @@
 import 'package:alera_management_ui/src/management_markdown.dart';
 import 'package:alera_management_ui/src/management_code_highlight.dart';
 import 'package:alera_management_ui/src/management_message_links.dart';
+import 'package:alera_management_ui/src/management_web_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

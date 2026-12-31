@@ -23,10 +23,7 @@ class AleraHistoryEditStatus extends StatelessWidget {
     return AleraHistoryEditStatusSurface(
       phase: phase,
       message: mobileText(context, historyEditStatusMessage(phase)),
-      retryLabel: mobileText(
-        context,
-        historyEditStatusRetryLabel(phase),
-      ),
+      retryLabel: mobileText(context, historyEditStatusRetryLabel(phase)),
       error: error,
       onRetry: onRetry,
       padding: const EdgeInsets.all(AleraTokens.space8),
