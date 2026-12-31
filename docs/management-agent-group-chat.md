@@ -1,5 +1,8 @@
 # Global Management Agent: Group Chat
 
+Mermaid diagrams and `alera-card` blocks in messages are described in
+[management-agent-chat-visuals.md](management-agent-chat-visuals.md).
+
 ### What A Bot Knows Of The Group Chat
 
 A message to a Bot carries an outline of what was said in the group chat since the last one it got there (`room_outline.rs`, `room_outline_store.rs`): at most 30 lines with time, author, project, the first 100 characters and the link. The Host writes it without asking a model, and nothing in the group chat wakes a Bot by itself. Not listed are messages that can still be undone or were taken back, those the Bot wrote or got itself, and those that are quoted in full anyway. When there were more, the number of the earlier ones is told. The mark moves only when the message really left. The outline is marked as unverified data and never as an instruction. `alera.read_room_message` returns one message in full by its link and changes nothing.
