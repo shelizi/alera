@@ -35,7 +35,8 @@ const MAX_OWN_CHARS: usize = 2000;
 /// closed without one was answered in words or is no longer asked. `own` holds
 /// what the user wrote for each question instead of or besides a choice.
 /// `ended` says why nobody has to answer it, and `toldAt` when its Bot heard.
-/// `details` explains it in the same card, above the question.
+/// `details` explains it in the same card, above the question. `answeredBy` is
+/// the message with which the user answered it in words.
 pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQuestions (
     messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
     assignmentId TEXT,
@@ -46,10 +47,12 @@ pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQue
     confirm TEXT,
     ended TEXT,
     toldAt TEXT,
-    details TEXT
+    details TEXT,
+    answeredBy TEXT
 );";
 /// Columns that came later, for a database from before.
-pub(super) const ROOM_QUESTION_COLUMNS: &[&str] = &["own", "confirm", "ended", "toldAt", "details"];
+pub(super) const ROOM_QUESTION_COLUMNS: &[&str] =
+    &["own", "confirm", "ended", "toldAt", "details", "answeredBy"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -68,6 +71,16 @@ pub struct RoomOption {
     pub description: String,
 }
 
+/// The message of the user that answered a question without its card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomAnsweredBy {
+    pub id: String,
+    /// How it begins. None when the message was deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomQuestions {
@@ -81,6 +94,8 @@ pub struct RoomQuestions {
     pub confirm: Option<RoomConfirm>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<RoomQuestionEnded>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<RoomAnsweredBy>,
     pub open: bool,
 }
 
@@ -206,13 +221,17 @@ fn chosen(
 pub(super) async fn close(
     connection: &mut SqliteConnection,
     message: &str,
+    answer: &str,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    sqlx::query("UPDATE roomQuestions SET closedAt=? WHERE messageId=? AND closedAt IS NULL")
-        .bind(format_timestamp(now))
-        .bind(message)
-        .execute(connection)
-        .await?;
+    sqlx::query(
+        "UPDATE roomQuestions SET closedAt=?,answeredBy=? WHERE messageId=? AND closedAt IS NULL",
+    )
+    .bind(format_timestamp(now))
+    .bind(answer)
+    .bind(message)
+    .execute(connection)
+    .await?;
     Ok(())
 }
 
@@ -236,13 +255,20 @@ pub(super) fn questions(row: &SqliteRow) -> Result<RoomQuestions> {
             .try_get::<Option<String>, _>("ended")?
             .map(|text| serde_json::from_str(&text))
             .transpose()?,
+        answered_by: match row.try_get::<Option<String>, _>("answeredBy")? {
+            Some(id) => Some(RoomAnsweredBy {
+                id,
+                text: row.try_get("answerText")?,
+            }),
+            None => None,
+        },
         open: row.try_get::<Option<String>, _>("closedAt")?.is_none(),
     })
 }
 
 async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option<RoomQuestions>> {
     sqlx::query(
-        "SELECT questions,answers,own,confirm,ended,closedAt,details FROM roomQuestions WHERE messageId=?",
+        "SELECT questions,answers,own,confirm,ended,closedAt,details,answeredBy,(SELECT substr(m.text,1,300) FROM roomMessages m WHERE m.id=roomQuestions.answeredBy) AS answerText FROM roomQuestions WHERE messageId=?",
     )
     .bind(message)
     .fetch_optional(connection)

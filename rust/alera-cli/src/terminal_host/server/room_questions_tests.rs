@@ -272,6 +272,30 @@ async fn an_own_answer_reaches_the_bot_as_words_of_the_user() {
 }
 
 #[tokio::test]
+async fn a_message_that_answers_a_question_is_named_in_it() {
+    let mut fixture = room().await;
+    let bot = json!({"kind":"bot","id":fixture.bot});
+    let ask = json!({"target":bot});
+    post(&mut fixture, "Add storage", ask).await.unwrap();
+    tool(&mut fixture, "alera.ask_user", question(false))
+        .await
+        .unwrap();
+    let asked = last(&mut fixture).await;
+    let reply = json!({"target":bot,"replyTo":asked["id"]});
+    let sent = post(&mut fixture, "The small one", reply).await.unwrap();
+    let messages = page(&mut fixture).await["messages"].clone();
+    let shown = &messages[messages.as_array().unwrap().len() - 2]["question"];
+    assert_eq!(
+        shown["answeredBy"],
+        json!({"id":sent["id"],"text":"The small one"})
+    );
+    assert_eq!(
+        (&shown["open"], &shown["answers"]),
+        (&json!(false), &Value::Null)
+    );
+}
+
+#[tokio::test]
 async fn bot_creation_requires_the_room_control_in_direct_and_manual_modes() {
     for auto_approve in [true, false] {
         let (mut fixture, _) = bot_creation_room(auto_approve).await;

@@ -277,7 +277,7 @@ pub use room_question_end_store::{
     MAX_WITHDRAW_REASON_CHARS,
 };
 pub use room_question_store::{
-    check_room_ask, check_room_questions, RoomOption, RoomQuestion, RoomQuestions,
+    check_room_ask, check_room_questions, RoomAnsweredBy, RoomOption, RoomQuestion, RoomQuestions,
 };
 pub use room_reading_store::RoomWorktree;
 pub use room_remote_store::{

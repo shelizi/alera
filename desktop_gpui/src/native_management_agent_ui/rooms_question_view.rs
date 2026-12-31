@@ -254,19 +254,20 @@ impl NativeManagementPanel {
 
     /// Several questions are shown one at a time, and all answers once more
     /// before they are sent, so the card stays short. `listed` in the list of
-    /// what waits for the user.
+    /// what waits for the user, `peeked` above the chat.
     pub(super) fn room_question(
         &self,
         message: &RoomMessage,
         asked: &RoomQuestions,
         listed: bool,
+        peeked: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let chosen = self.room_choices(&message.id, asked);
         let own = self.own_answers(&message.id, asked, cx);
         let muted = || div().text_xs().text_color(rgb(MUTED));
         let confirms = asked.is_confirmation();
-        let answered = !asked.open && asked.answers.is_some();
+        let answered = asked.was_answered();
         let place = if listed { "list" } else { "chat" };
         let mut card = room_card();
         if answered {
@@ -437,6 +438,7 @@ impl NativeManagementPanel {
                 card = card.children(self.own_answer(message, asked, at, own.get(at), listed, cx));
             }
         }
+        card = card.children(self.answered_by(message, asked, peeked, cx));
         if asked.open {
             let next = (paged && !reviews).then_some(page + 1);
             card = card.child(self.question_buttons(&parts, next, page, cx));

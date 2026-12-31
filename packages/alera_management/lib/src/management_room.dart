@@ -150,6 +150,7 @@ class ManagementRoomQuestions {
     this.details,
     this.botCreation,
     this.ended,
+    this.answeredBy,
     this.open = false,
   });
 
@@ -215,6 +216,16 @@ class ManagementRoomQuestions {
         ),
         _ => null,
       },
+      answeredBy: switch (json['answeredBy']) {
+        {'id': final String id} && final Map<Object?, Object?> by => (
+          id: id,
+          text: switch (by['text']) {
+            final String text => text,
+            _ => null,
+          },
+        ),
+        _ => null,
+      },
       open: json['open'] == true,
     );
   }
@@ -239,8 +250,18 @@ class ManagementRoomQuestions {
 
   /// Why nobody has to answer it any more.
   final ManagementRoomQuestionEnded? ended;
+
+  /// The message with which the user answered it instead of using its card.
+  /// An older Host does not tell.
+  final ManagementRoomAnsweredBy? answeredBy;
   final bool open;
+
+  /// Whether the user answered it, with its card or in words.
+  bool get answered => !open && (answers != null || answeredBy != null);
 }
+
+/// [text] is how the message begins, and null when it was deleted.
+typedef ManagementRoomAnsweredBy = ({String id, String? text});
 
 enum ManagementRoomQuestionEnd { withdrawn, notNeeded, replaced }
 

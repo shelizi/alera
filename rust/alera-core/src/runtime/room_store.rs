@@ -655,7 +655,7 @@ pub(super) async fn post(
         if find(connection, reply).await?.is_none() {
             bail!("The answered message is gone");
         }
-        close(connection, reply, now).await?;
+        close(connection, reply, &new.id, now).await?;
     }
     let target = new.target.as_ref();
     sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'user','You',?,?,?,?,?,?,?)")

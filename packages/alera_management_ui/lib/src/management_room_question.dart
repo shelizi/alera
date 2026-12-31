@@ -25,6 +25,7 @@ class ManagementRoomQuestionCard extends StatefulWidget {
     this.onAnswer,
     this.onResolveBotCreation,
     this.onDismiss,
+    this.onShowAnswer,
     this.touch = false,
   });
   final ManagementRoomQuestions asked;
@@ -43,6 +44,9 @@ class ManagementRoomQuestionCard extends StatefulWidget {
 
   /// Closes it without an answer. Gets the words for a Bot that waits for it.
   final Future<bool> Function(String text)? onDismiss;
+
+  /// Goes to the message with which the user answered it.
+  final void Function(String id)? onShowAnswer;
   final bool touch;
 
   @override
@@ -64,7 +68,7 @@ class _ManagementRoomQuestionCardState
 
   List<Set<int>> get _chosen => widget.choices.chosen;
   int get _page => widget.choices.page;
-  bool get _answered => !widget.asked.open && widget.asked.answers != null;
+  bool get _answered => widget.asked.answered;
   int get _count => widget.asked.items.length;
   bool get _complete =>
       Iterable<int>.generate(_count).every((at) => _isAnswered(at));
@@ -231,6 +235,19 @@ class _ManagementRoomQuestionCardState
             for (var at = 0; at < _count; at++) _answer(context, at, muted),
           ] else if (_count > 0)
             ..._question(context, paged ? _page : 0, muted, open),
+          if (asked.answeredBy case (:final id, :final text?)
+              when asked.answered)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: ManagementQuestionReply(
+                text,
+                touch: widget.touch,
+                onShow: switch (widget.onShowAnswer) {
+                  final show? => () => show(id),
+                  null => null,
+                },
+              ),
+            ),
           if (asked.open && botCreation != null && !canResolveBotCreation)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -485,7 +502,10 @@ class _ManagementRoomQuestionCardState
   Widget _answer(BuildContext context, int at, TextStyle? muted) {
     final asked = widget.asked;
     final item = asked.items[at];
-    final marked = (asked.answers?[at] ?? _chosen[at]).toList()..sort();
+    final marked =
+        (asked.open ? _chosen[at] : asked.answers?[at] ?? const <int>{})
+            .toList()
+          ..sort();
     final own = _own(at);
     final missing = own != null && own.isEmpty;
     final given = Text(

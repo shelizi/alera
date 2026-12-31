@@ -316,7 +316,7 @@ impl NativeManagementPanel {
             .on_click(cx.listener(move |panel, _, _, cx| panel.toggle_waiting(&id, cx)));
         let asked = message.question.as_ref().filter(|_| open);
         let card = asked.map(|asked| {
-            let card = self.room_question(message, asked, true, cx);
+            let card = self.room_question(message, asked, true, false, cx);
             div().pr(px(6.)).pt(px(2.)).pb(px(8.)).child(card)
         });
         div()

@@ -46,7 +46,8 @@ typedef ManagementRoomEntryActions = ({
   Future<bool> Function(String text)? dismiss,
   VoidCallback? showQuoted,
 
-  /// The same for one of several messages it answers.
+  /// The same for one of several messages it answers, or for the one that
+  /// answered its question.
   void Function(String id)? showAlso,
 
   /// From an acceptance to the report it is about.
@@ -552,6 +553,7 @@ class ManagementRoomEntry extends StatelessWidget {
               onAnswer: actions.answer,
               onResolveBotCreation: actions.resolveBotCreation,
               onDismiss: actions.dismiss,
+              onShowAnswer: actions.showAlso,
               touch: touch,
             )
           else if (message.handoff case final handoff?)

@@ -154,7 +154,7 @@ impl NativeManagementPanel {
     /// user answered it, or why nobody has to. Each has a sign of its own, so
     /// they differ without their colors.
     pub(super) fn question_status(&self, asked: &RoomQuestions) -> gpui::Div {
-        let answered = asked.answers.is_some();
+        let answered = asked.was_answered();
         let glyph = match &asked.ended {
             _ if answered => UiIcon::Success,
             Some(RoomQuestionEnd::Withdrawn { .. }) => UiIcon::Reset,

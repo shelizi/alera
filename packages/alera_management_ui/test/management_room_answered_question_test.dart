@@ -46,6 +46,8 @@ void main() {
     WidgetTester tester,
     ManagementRoomQuestions asked, {
     bool touch = false,
+    ManagementRoomChoices? choices,
+    void Function(String id)? onShowAnswer,
   }) => tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -55,10 +57,11 @@ void main() {
             child: ManagementRoomQuestionCard(
               key: UniqueKey(),
               asked: asked,
-              choices: ManagementRoomChoices(asked.items.length),
+              choices: choices ?? ManagementRoomChoices(asked.items.length),
               ownAnswers: true,
               onAnswer: (_, _) async => fail('it is settled'),
               onDismiss: (_) async => fail('it is settled'),
+              onShowAnswer: onShowAnswer,
               touch: touch,
             ),
           ),
@@ -157,6 +160,62 @@ void main() {
       expect(_within(answer, find.text(words)), findsOne);
       expect(_within(answer, find.byIcon(Icons.check_circle)), findsOne);
     }
+  });
+
+  final reply = find.byKey(const Key('management-room-answered-by'));
+  for (final (confirms, several, touch) in [
+    (false, false, false),
+    (true, false, false),
+    (true, false, true),
+    (false, true, true),
+  ]) {
+    testWidgets(
+      'an answer in words is one too, $confirms, $several, touch: $touch',
+      (tester) async {
+        final went = <String>[];
+        final asked = _asked(
+          {
+            'answeredBy': {'id': 'reply', 'text': 'After lunch'},
+          },
+          confirms: confirms,
+          several: several,
+        );
+        // Marked before the user wrote instead. That is no answer.
+        final choices = ManagementRoomChoices(asked.items.length);
+        choices.chosen.first.add(0);
+        await show(
+          tester,
+          asked,
+          touch: touch,
+          choices: choices,
+          onShowAnswer: went.add,
+        );
+        expect(_status, findsOne);
+        expect(tint(tester), ManagementColors.done);
+        expect(_within(reply, find.text('After lunch')), findsOne);
+        // One for the status and one for the message, none for a choice.
+        expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
+        expect(find.byIcon(Icons.check), findsNothing);
+        expect(find.byType(ManagementMainButton), findsNothing);
+        if (several) expect(find.text('Agree'), findsNothing);
+        await tester.tap(reply);
+        expect(went, ['reply']);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('a deleted answer has nothing to go to', (tester) async {
+    final by = {
+      'answeredBy': {'id': 'reply'},
+    };
+    await show(tester, _asked(by), onShowAnswer: (_) {});
+    expect(_status, findsOne);
+    expect(reply, findsNothing);
+    // Only files were sent.
+    by['answeredBy']!['text'] = '';
+    await show(tester, _asked(by), onShowAnswer: (_) {});
+    expect(_within(reply, find.text('Your Own Answer')), findsOne);
   });
 
   for (final confirms in [false, true]) {

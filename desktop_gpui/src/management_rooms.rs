@@ -555,6 +555,16 @@ pub struct RoomQuestions {
     pub bot_creation: Option<RoomBotCreationPreview>,
     /// Why it was closed without an answer.
     pub ended: Option<RoomQuestionEnd>,
+    /// The message with which the user answered it instead of using its card.
+    /// An older Host does not tell.
+    pub answered_by: Option<RoomAnsweredBy>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoomAnsweredBy {
+    pub id: String,
+    /// How it begins. None when the message was deleted.
+    pub text: Option<String>,
 }
 
 impl RoomQuestions {
@@ -598,7 +608,16 @@ impl RoomQuestions {
                 None
             },
             ended: RoomQuestionEnd::read(&value["ended"]),
+            answered_by: known(&value["answeredBy"], "id").map(|id| RoomAnsweredBy {
+                id,
+                text: value["answeredBy"]["text"].as_str().map(str::to_owned),
+            }),
         })
+    }
+
+    /// Whether the user answered it, with its card or in words.
+    pub fn was_answered(&self) -> bool {
+        !self.open && (self.answers.is_some() || self.answered_by.is_some())
     }
 
     /// One question with the two choices of the Host, to agree or not.

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 import 'management_localizations.dart';
+import 'management_transcript_line.dart';
 
 /// The first line of a question that takes no answer any more: that the user
 /// answered it, or why nobody has to. Each has a sign of its own, so they
@@ -14,7 +15,7 @@ class ManagementQuestionStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final answered = asked.answers != null;
+    final answered = asked.answered;
     final by = asked.ended?.by ?? '';
     final reason = asked.ended?.reason ?? '';
     final (icon, words) = switch (asked.ended?.how) {
@@ -52,6 +53,77 @@ class ManagementQuestionStatus extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The message with which the user answered a question, looking like an own
+/// answer in its card. Leads to that message.
+class ManagementQuestionReply extends StatelessWidget {
+  const ManagementQuestionReply(
+    this.text, {
+    super.key,
+    this.onShow,
+    this.touch = false,
+  });
+
+  /// Blank when only files were sent.
+  final String text;
+  final VoidCallback? onShow;
+  final bool touch;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final show = managementText(context, 'Go to Your Answer');
+    final words = text.trim();
+    return Tooltip(
+      message: onShow == null ? '' : show,
+      child: InkWell(
+        key: const Key('management-room-answered-by'),
+        onTap: onShow,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          constraints: BoxConstraints(minHeight: touch ? 44 : 0),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: ManagementColors.mine.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Row(
+            spacing: 8,
+            children: [
+              const Icon(
+                Icons.check_circle,
+                size: 18,
+                color: ManagementColors.mine,
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (words.isNotEmpty)
+                      Text(
+                        words,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: managementBody(context)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ManagementText(
+                      'Your Own Answer',
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                    ),
+                  ],
+                ),
+              ),
+              if (onShow != null)
+                Icon(Icons.arrow_forward, size: 16, color: muted),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

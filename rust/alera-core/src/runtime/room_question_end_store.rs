@@ -202,7 +202,7 @@ impl RuntimeStore {
     /// An answer that was taken back before it left does not count. The same
     /// moment tells that this message closed the question.
     pub async fn reopen_room_question(&self, answer: &str) -> Result<()> {
-        sqlx::query("UPDATE roomQuestions SET closedAt=NULL,answers=NULL,own=NULL WHERE ended IS NULL AND EXISTS(SELECT 1 FROM roomMessages m WHERE m.id=? AND m.delivery='cancelled' AND m.replyTo=roomQuestions.messageId AND m.createdAt=roomQuestions.closedAt)")
+        sqlx::query("UPDATE roomQuestions SET closedAt=NULL,answers=NULL,own=NULL,answeredBy=NULL WHERE ended IS NULL AND EXISTS(SELECT 1 FROM roomMessages m WHERE m.id=? AND m.delivery='cancelled' AND m.replyTo=roomQuestions.messageId AND m.createdAt=roomQuestions.closedAt)")
             .bind(answer)
             .execute(self.pool())
             .await?;

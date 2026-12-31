@@ -194,6 +194,11 @@ fn answered() -> Vec<Value> {
             "發佈 1.4.0？",
             json!({"open":false,"answers":[[]],"own":[OWN]}),
         ),
+        confirm(
+            "told",
+            "合併 feat/login？",
+            json!({"open":false,"answeredBy":{"id":"m0","text":"可以，但等測試跑完"}}),
+        ),
         many,
         pick,
         confirm(
