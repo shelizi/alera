@@ -11,6 +11,10 @@ class WebPreviewFiles({required final String workspacePath}) {
   /// The full path of [requested], which is relative to the workspace and
   /// already decoded, or null when the page of [entry] may not have it.
   ///
+  /// The page gets what is in its own folder and below. From the rest of the
+  /// workspace it gets only what pages are made of, such as styles and
+  /// pictures.
+  ///
   /// Links are followed before the check, so none can lead out of the
   /// workspace. Hidden files, such as `.env` and `.git`, are refused unless the
   /// previewed file is in that hidden folder itself: a page could send them
@@ -22,6 +26,7 @@ class WebPreviewFiles({required final String workspacePath}) {
     final folder = webPreviewPathParts(entry);
     final parts = webPreviewPathParts(requested);
     if (folder == null || parts == null) return null;
+    final isEntry = folder.join('/') == parts.join('/');
     folder.removeLast();
     if (_showsHidden(folder, parts)) return null;
     try {
@@ -34,10 +39,21 @@ class WebPreviewFiles({required final String workspacePath}) {
           !await FileSystemEntity.isFile(file)) {
         return null;
       }
-      return file;
+      if (isEntry || _isPagePart(file)) return file;
+      final own = await Directory(p.joinAll([root, ...folder]))
+          .resolveSymbolicLinks();
+      return isPathWithinOrSame(own, file) ? file : null;
     } on FileSystemException {
       return null;
     }
+  }
+
+  /// Styles, scripts, pictures, fonts, sound and video.
+  static bool _isPagePart(String path) {
+    final type = webPreviewMimeType(path);
+    return const {'text/css', 'text/javascript'}.contains(type) ||
+        const {'image', 'font', 'audio', 'video'}
+            .contains(type.split('/').first);
   }
 
   static bool _showsHidden(List<String> folder, List<String> path) {

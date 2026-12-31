@@ -16,6 +16,10 @@ void main() {
     for (final path in [
       'workspace/site/index.html',
       'workspace/site/app.js',
+      'workspace/site/data/list.json',
+      'workspace/site/run.bat',
+      'workspace/other.html',
+      'workspace/secrets.json',
       'workspace/site/.env',
       'workspace/.git/config',
       'workspace/.preview/index.html',
@@ -34,8 +38,13 @@ void main() {
   Future<String?> read(String requested, {String entry = 'site/index.html'}) =>
       files.resolve(entry: entry, requested: requested);
 
-  test('a page reads the files of its workspace', () async {
-    for (final path in ['site/index.html', 'site/app.js', 'shared.css']) {
+  test('a page reads its folder and what pages are made of', () async {
+    for (final path in [
+      'site/index.html',
+      'site/app.js',
+      'site/data/list.json',
+      'shared.css',
+    ]) {
       final file = await read(path);
       expect(file, isNotNull, reason: path);
       expect(await File(file!).readAsString(), 'workspace/$path');
@@ -50,6 +59,8 @@ void main() {
       '../outside/secret.txt',
       'site/../../outside/secret.txt',
       'site/.env',
+      'secrets.json',
+      'other.html',
       '.git/config',
       '.preview/style.css',
       p.join(folder.path, 'outside', 'secret.txt'),
@@ -64,6 +75,11 @@ void main() {
     expect(await read('.git/config', entry: entry), isNull);
   });
 
+  test('a page at the top reads the whole workspace', () async {
+    expect(await read('secrets.json', entry: 'other.html'), isNotNull);
+    expect(await read('.git/config', entry: 'other.html'), isNull);
+  });
+
   test('a workspace that comes back later is found', () async {
     final later = p.join(folder.path, 'later');
     final files = WebPreviewFiles(workspacePath: later);
@@ -72,6 +88,24 @@ void main() {
     expect(await page(), isNull);
     await File(p.join(later, 'a.html')).create(recursive: true);
     expect(await page(), isNotNull);
+  });
+
+  test('a link does not pass for a picture', () async {
+    Future<void> link(String from, String to) =>
+        Link(p.join(workspace, from)).create(p.join(workspace, to));
+    try {
+      await link('page.html', 'site/index.html');
+      await link('site/data.png', 'secrets.json');
+      await link('linked', 'site');
+    } on FileSystemException {
+      markTestSkipped('This account may not make links.');
+      return;
+    }
+    expect(await read('site/data.png'), isNull);
+    expect(await read('page.html', entry: 'page.html'), isNotNull);
+    const linked = 'linked/index.html';
+    expect(await read(linked, entry: linked), isNotNull);
+    expect(await read('linked/run.bat', entry: linked), isNotNull);
   });
 
   test('a link does not lead out of the workspace', () async {

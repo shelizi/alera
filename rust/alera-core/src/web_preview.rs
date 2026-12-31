@@ -70,12 +70,15 @@ pub fn is_html_path(path: &str) -> bool {
 /// the page may not have it. `requested` is relative to the workspace and
 /// already percent-decoded.
 ///
+/// The page gets what is in its own folder and below. From the rest of the
+/// workspace it gets only what pages are made of, such as styles and pictures.
+///
 /// Links are followed before the check, so none can lead out of the workspace.
 /// Hidden files, such as `.env` and `.git`, are refused unless the previewed
 /// file is in that hidden folder itself: a page could send them elsewhere.
 pub fn web_preview_file(workspace: &Path, entry: &str, requested: &str) -> Option<PathBuf> {
-    let folder = relative_parts(entry)?;
-    let folder = &folder[..folder.len().saturating_sub(1)];
+    let entry = relative_parts(entry)?;
+    let folder = &entry[..entry.len().saturating_sub(1)];
     let requested = relative_parts(requested)?;
     if shows_hidden(folder, &requested) {
         return None;
@@ -93,7 +96,22 @@ pub fn web_preview_file(workspace: &Path, entry: &str, requested: &str) -> Optio
     if shows_hidden(folder, &real) || !file.is_file() {
         return None;
     }
-    Some(file)
+    let name = real.last()?;
+    let allowed = requested == entry
+        || is_page_part(name)
+        || dunce::canonicalize(root.join(folder.join("/")))
+            .is_ok_and(|own| file.starts_with(own));
+    allowed.then_some(file)
+}
+
+/// Styles, scripts, pictures, fonts, sound and video.
+fn is_page_part(name: &str) -> bool {
+    const ENDINGS: &[&str] = &[
+        "css", "js", "mjs", "cjs", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp",
+        "ico", "woff", "woff2", "ttf", "otf", "mp3", "m4a", "wav", "ogg", "mp4", "webm",
+    ];
+    name.rsplit_once('.')
+        .is_some_and(|(_, ending)| ENDINGS.contains(&ending.to_ascii_lowercase().as_str()))
 }
 
 fn shows_hidden(folder: &[String], path: &[String]) -> bool {
@@ -183,7 +201,10 @@ mod tests {
         }
         for file in [
             "site/index.html",
+            "site/data.json",
             "logo.png",
+            "other.html",
+            "secrets.json",
             ".env",
             ".git/config",
             ".out/index.html",
@@ -194,10 +215,14 @@ mod tests {
         std::fs::write(outside.path().join("secret.txt"), "x").unwrap();
         let read = |entry, file| web_preview_file(&root, entry, file).is_some();
         assert!(read("site/index.html", "site/index.html"));
+        assert!(read("site/index.html", "site/data.json"));
         assert!(read("site/index.html", "logo.png"));
+        assert!(read("other.html", "secrets.json"));
         assert!(read(".out/index.html", ".out/app.js"));
         for file in [
             "../secret.txt",
+            "secrets.json",
+            "other.html",
             ".env",
             ".git/config",
             ".out/app.js",
@@ -221,5 +246,25 @@ mod tests {
         std::os::unix::fs::symlink(root.join(".env"), root.join("env")).unwrap();
         assert_eq!(web_preview_file(&root, "a.html", "out"), None);
         assert_eq!(web_preview_file(&root, "a.html", "env"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_does_not_pass_for_a_picture() {
+        use std::os::unix::fs::symlink;
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        std::fs::create_dir_all(root.join("site")).unwrap();
+        for file in ["site/run.command", "site/real.html", "data.json"] {
+            std::fs::write(root.join(file), "x").unwrap();
+        }
+        symlink(root.join("site/real.html"), root.join("page.html")).unwrap();
+        symlink(root.join("data.json"), root.join("site/data.png")).unwrap();
+        symlink(root.join("site"), root.join("linked")).unwrap();
+        let read = |entry, file| web_preview_file(root, entry, file).is_some();
+        assert!(!read("site/real.html", "site/data.png"));
+        assert!(read("page.html", "page.html"));
+        assert!(read("linked/real.html", "linked/real.html"));
+        assert!(read("linked/real.html", "linked/run.command"));
     }
 }
