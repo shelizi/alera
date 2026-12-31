@@ -21,6 +21,7 @@ Map<String, Object?> _file(
   'shown': shown,
   'project': project,
   'worktree': worktree,
+  'workspaceId': 'workspace-$worktree',
 };
 
 List<ManagementFileLink> _links(List<Map<String, Object?>> json) =>
@@ -75,6 +76,7 @@ void main() {
     List<ManagementFileLink> links, {
     bool local = true,
     bool workspace = false,
+    bool Function(ManagementLinkedFile file, {int? line})? linked,
     bool asTabs = true,
     double width = 900,
     String content = '',
@@ -86,6 +88,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final platform = ManagementChatPlatform(
+      openLinkedFile: linked,
       openWorkspaceFile: workspace
           ? (path, {line, stay = false}) async {
               opened.add('$line $stay');
@@ -285,6 +288,37 @@ void main() {
     expect(find.text('two'), findsOneWidget);
     expect(find.text('Alera › main'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an app may open a link where its worktree is shown', (
+    tester,
+  ) async {
+    final asked = <String>[];
+    for (final takes in [true, false]) {
+      asked.clear();
+      await show(
+        tester,
+        'notes.txt:2',
+        _links([
+          {
+            'text': 'notes.txt:2',
+            'near': true,
+            'line': 2,
+            'files': [_file('docs/notes.txt')],
+          },
+        ]),
+        local: false,
+        width: 380,
+        content: 'one\ntwo',
+        linked: (file, {line}) {
+          asked.add('${file.workspaceId} ${file.shown} $line');
+          return takes;
+        },
+      );
+      await press(tester, 'notes.txt:2');
+      expect(asked, ['workspace-main docs/notes.txt 2']);
+      expect(tabs, hasLength(takes ? 0 : 1));
+    }
   });
 
   testWidgets('without a file to open the words stay words', (tester) async {

@@ -1,3 +1,5 @@
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementAgentPanel;
 import 'package:alera_mobile/management_client.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_language.dart';
@@ -5,6 +7,7 @@ import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/automations/presentation/automations_page.dart';
 import 'package:alera_web/src/features/management/application/file_saver.dart';
+import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/quotas/application/agent_quotas.dart';
 import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
 import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
@@ -30,6 +33,49 @@ class _Client extends FixtureClient {
 
   /// Whether the Host has the group chat.
   final bool chats;
+
+  /// What is in the group chat.
+  static const messages = [
+    {
+      'sequence': 1,
+      'id': 'm1',
+      'projectId': '',
+      'author': 'bot',
+      'authorName': 'Scout',
+      'kind': 'text',
+      'text': 'See main.dart:12 and old.dart',
+      'createdAt': '2026-12-31T08:00:00Z',
+      'fileLinks': [
+        {
+          'text': 'main.dart:12',
+          'line': 12,
+          'near': true,
+          'files': [
+            {
+              'name': 'main.dart',
+              'ref': 'one',
+              'shown': 'lib/main.dart',
+              'worktree': 'main',
+              'workspaceId': 'main',
+            },
+          ],
+        },
+        {
+          'text': 'old.dart',
+          'near': true,
+          'files': [
+            {
+              'name': 'old.dart',
+              'ref': 'two',
+              'shown': 'lib/old.dart',
+              'worktree': 'gone',
+              'workspaceId': 'gone',
+            },
+          ],
+        },
+      ],
+    },
+  ];
 
   @override
   bool get isConnectionUsable => true;
@@ -62,6 +108,11 @@ class _Client extends FixtureClient {
       'room': {'unread': 0, 'features': <Object?>[]},
     },
     'roomAgents' => {'agents': <Object?>[]},
+    'roomMessages' => {
+      'messages': messages,
+      'assignments': <Object?>[],
+      'hasMore': false,
+    },
     _ => {'items': <Object?>[], 'hasMore': false},
   };
 
@@ -345,6 +396,48 @@ void main() {
     expect(
       container.read(currentWorkbenchViewProvider),
       WorkbenchView.workspace,
+    );
+  });
+
+  _testWorkbench('a file a message names opens in the workspace', (
+    tester,
+    container,
+  ) async {
+    await tester.tap(_page('Chats'));
+    await _settle(tester);
+    const input = Key('management-room-input');
+    await tester.enterText(find.byKey(input), 'not sent yet');
+    final chat = tester.state(find.byType(ManagementAgentPanel));
+
+    await tester.tapOnText(find.textRange.ofSubstring('main.dart:12'));
+    await _settle(tester);
+    expect(
+      container.read(currentWorkbenchViewProvider),
+      WorkbenchView.workspace,
+    );
+    final place = container.read(workbenchPlaceControllerProvider)!;
+    expect(place.workspaceId, 'main');
+    expect(place.showDocument, isTrue);
+    expect((place.document!.path, place.document!.line), ('lib/main.dart', 12));
+    expect(container.read(openChatsProvider(fixtureHost)).files, isEmpty);
+
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(container.read(currentWorkbenchViewProvider), WorkbenchView.chats);
+    // The very same one, so it is where it was.
+    expect(tester.state(find.byType(ManagementAgentPanel)), same(chat));
+    expect(
+      tester.widget<TextField>(find.byKey(input)).controller!.text,
+      'not sent yet',
+    );
+
+    // Its workspace is gone, so only the chat can show it.
+    await tester.tapOnText(find.textRange.ofSubstring('old.dart'));
+    await _settle(tester);
+    expect(container.read(currentWorkbenchViewProvider), WorkbenchView.chats);
+    expect(
+      container.read(openChatsProvider(fixtureHost)).files.single.name,
+      'old.dart',
     );
   });
 

@@ -133,6 +133,11 @@ Future<void> openManagementFileLink(
   if (access == null) return;
   final chosen = link.only ?? await _choose(context, link, at);
   if (chosen == null || !context.mounted) return;
+  if (access.platform().openLinkedFile?.call(chosen, line: link.line) ??
+      false) {
+    ManagementFileScope.shown(context);
+    return;
+  }
   await openManagementFile(
     context,
     access,

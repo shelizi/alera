@@ -214,6 +214,25 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         );
   }
 
+  /// Files the workspace cannot show. The chat offers to download them.
+  static final _onlyToDownload = RegExp(
+    r'\.(apk|aab|ipa|exe|msi|dmg|deb|rpm|zip|7z|rar|gz|tgz|xz|zst|tar|jar|'
+    r'docx?|xlsx?|pptx?|mp[34]|mov|webm|wav)$',
+    caseSensitive: false,
+  );
+
+  /// Opens a file that a message names. The way back leads to the chat.
+  bool _openChatFile(String workspaceId, String path, {int? line}) {
+    final catalog = ref.read(hostCatalogProvider(_host.id)).value;
+    if (_workspaceOf(catalog, workspaceId) == null ||
+        _onlyToDownload.hasMatch(path)) {
+      return false;
+    }
+    _openWorkspace(workspaceId);
+    _openDocument(workspaceId, .new(path: path, line: line));
+    return true;
+  }
+
   /// Null when there is no earlier or later workspace.
   VoidCallback? _step(HostCatalog? catalog, int by) {
     final navigation = workspaceNavigationProvider(_host.id);
@@ -701,33 +720,41 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                 ? () => _searchHistory(client)
                 : null,
           ),
-        if (view == .chats)
+        // A phone goes back to where the reader was, so the chat that led away
+        // stays below.
+        if (view == .chats || _phone && _wayBack?.view == .chats)
           Positioned.fill(
+            key: const ValueKey('chats'),
             top: _phone ? 0 : AleraWebTokens.headerHeight + 1,
-            child: Material(
-              color: AleraTokens.bg,
-              child: OpenChatPage(
-                runtimeId: _host.id,
-                workspacePath: workspace?.path,
-                openPlace: workspace == null
-                    ? null
-                    : ManagementOpenPlace(
-                        project: catalog.value?.projects
-                            .where((one) => one.id == workspace.projectId)
-                            .firstOrNull
-                            ?.name,
-                        worktree: workspace.name,
-                        branch: workspace.branch,
-                      ),
-                onOpenTerminal: _openWorkspace,
-                leading: _phone
-                    ? PhoneProjectsButton(onPressed: _toggleSidebar)
-                    : null,
-                trailing: _phone
-                    ? PhoneMoreButton(
-                        onMore: (button) => _showMore(button, workspace),
-                      )
-                    : null,
+            child: Visibility(
+              visible: view == .chats,
+              maintainState: true,
+              child: Material(
+                color: AleraTokens.bg,
+                child: OpenChatPage(
+                  runtimeId: _host.id,
+                  workspacePath: workspace?.path,
+                  openPlace: workspace == null
+                      ? null
+                      : ManagementOpenPlace(
+                          project: catalog.value?.projects
+                              .where((one) => one.id == workspace.projectId)
+                              .firstOrNull
+                              ?.name,
+                          worktree: workspace.name,
+                          branch: workspace.branch,
+                        ),
+                  onOpenTerminal: _openWorkspace,
+                  onOpenFile: _phone ? _openChatFile : null,
+                  leading: _phone
+                      ? PhoneProjectsButton(onPressed: _toggleSidebar)
+                      : null,
+                  trailing: _phone
+                      ? PhoneMoreButton(
+                          onMore: (button) => _showMore(button, workspace),
+                        )
+                      : null,
+                ),
               ),
             ),
           ),

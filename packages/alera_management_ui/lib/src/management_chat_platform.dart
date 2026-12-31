@@ -30,6 +30,7 @@ class ManagementChatPlatform {
     this.openRoomMessage,
     this.openWorker,
     this.openReview,
+    this.openLinkedFile,
     this.openWorkspaceFile,
     this.showFile,
     this.openFile,
@@ -108,6 +109,10 @@ class ManagementChatPlatform {
 
   /// Shows the changes or the Git Graph of a worktree beside the chat.
   final ManagementReviewOpener? openReview;
+
+  /// Opens a file that a link names where its worktree is shown, instead of
+  /// beside the chat. False leaves it to the chat.
+  final bool Function(ManagementLinkedFile file, {int? line})? openLinkedFile;
 
   /// Opens a file that belongs to a worktree in its own tab there. False when
   /// it belongs to none, or to one that is not open while [stay] is set.
