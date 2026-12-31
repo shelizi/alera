@@ -48,6 +48,18 @@ pub(super) const MERGE_BATCH_SCHEMA: &[&str] = &[
         createdAt TEXT NOT NULL
     );",
     "CREATE INDEX IF NOT EXISTS mergeBatchChecksBranchIdx ON mergeBatchChecks(batchId,branch,checkKind,createdAt);",
+    "CREATE TABLE IF NOT EXISTS mergeBatchRuns (
+        id TEXT PRIMARY KEY,
+        batchId TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        integrationBranch TEXT NOT NULL,
+        repositoryPath TEXT NOT NULL,
+        sourceCommit TEXT NOT NULL,
+        botId TEXT NOT NULL,
+        chatId TEXT NOT NULL,
+        startedAt TEXT NOT NULL,
+        UNIQUE(batchId,branch)
+    );",
 ];
 
 const MAX_TITLE_CHARS: usize = 80;

@@ -64,6 +64,7 @@ pub use super::management_session_store::{ManagementSessionRecord, ManagementSto
 pub use super::merge_batch_store::{
     MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, NewMergeCheck,
 };
+pub use super::merge_run_store::MergeRunRecord;
 pub use super::models::*;
 pub use super::native_ai_assist_settings::{
     apply_native_ai_assist_edit, NativeAiAssistEdit, NativeAiAssistSnapshot,

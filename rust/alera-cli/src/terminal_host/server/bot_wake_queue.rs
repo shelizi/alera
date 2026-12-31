@@ -230,9 +230,13 @@ impl ServerActor {
                 .await?;
             // User-requested checks and explicit timers are never blocked by the automatic wake limit.
             let asked = wakes.iter().any(|wake| wake.cause == BotWakeCause::CheckRequested)
-                || reminders
-                    .iter()
-                    .any(|reminder| reminder.kind == BotReminderKind::Schedule);
+                || reminders.iter().any(|reminder| {
+                    // The lead was promised the end of a merge.
+                    matches!(
+                        reminder.kind,
+                        BotReminderKind::Schedule | BotReminderKind::MergeBatch
+                    )
+                });
             if used >= limit && !asked {
                 self.block_chat(&source, &bot.id, &wakes, &reminders, LIMIT_REASON)
                     .await?;
@@ -434,6 +438,8 @@ impl ServerActor {
                     .peer_control(&reminder.ref_id)
                     .await?
                     .is_some_and(|control| control.owner == PeerOwner::HostLead),
+                // What happened stays true.
+                BotReminderKind::MergeBatch => true,
             };
             if keep {
                 current_reminders.push(reminder);
