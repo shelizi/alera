@@ -7,7 +7,7 @@ extension _RoomViewFooter on _ManagementRoomViewState {
   /// The model and the thinking level of the Agent chosen there, where both
   /// computers can take them.
   Widget? _remoteModel() {
-    final remote = _remote;
+    final remote = _to.remote;
     final agent = remote?.profile(_remoteHost);
     if (remote == null ||
         agent == null ||
@@ -16,7 +16,7 @@ extension _RoomViewFooter on _ManagementRoomViewState {
     }
     return ManagementWorkerPill.elsewhere(
       agentType: agent.agentType,
-      choice: _choice,
+      choice: _to.choice,
       touch: widget.touch,
       agentIcon: widget.agentIcon,
       load: () => _rooms.client.remoteAgentModels(
@@ -24,7 +24,7 @@ extension _RoomViewFooter on _ManagementRoomViewState {
         profileId: agent.id,
       ),
       onChosen: widget.canControl
-          ? (choice) => setState(() => _choice = choice)
+          ? (choice) => setState(() => _to.choice = choice)
           : null,
     );
   }
@@ -36,9 +36,9 @@ extension _RoomViewFooter on _ManagementRoomViewState {
     void choose(ManagementRemoteDraft next) => setState(() {
       // A model of one Agent means nothing to another.
       if (next.profileId != remote.profileId) {
-        _choice = (model: null, effort: null);
+        _to.choice = (model: null, effort: null);
       }
-      _remote = next;
+      _to.remote = next;
       _offer();
     });
     return [
@@ -76,7 +76,7 @@ extension _RoomViewFooter on _ManagementRoomViewState {
   Widget _footer(BuildContext context, double width) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final target = _target;
+    final target = _to.target;
     final name = target?.name ?? _rooms.leadName;
     final starting = _choosable;
     final twoLines = (_leadAnswers || starting != null) && width < 480;
@@ -88,17 +88,17 @@ extension _RoomViewFooter on _ManagementRoomViewState {
         target != null &&
         target.id != _rooms.leadTarget?.id &&
         _draft.tag == null;
-    final remote = _remote;
+    final remote = _to.remote;
     // A phone shows where it goes in full, on lines of its own.
     final apartOnPhone = widget.touch && remote != null;
     final tellsWho =
         !widget.touch ||
         remote != null ||
         name == null ||
-        _starts ||
-        _join != null ||
+        _to.starts ||
+        _to.join != null ||
         untagged;
-    final tells = tellsWho || _about != null;
+    final tells = tellsWho || _to.about != null;
     final about = [
       if (!twoLines) ?attach,
       const SizedBox(width: 8),
@@ -116,20 +116,20 @@ extension _RoomViewFooter on _ManagementRoomViewState {
           ),
         )
       else if (!tellsWho) ...[
-        if (_about != null) ?_projectChoice(context),
+        if (_to.about != null) ?_projectChoice(context),
         const Spacer(),
       ] else
         Expanded(
-          child: _alsoTo.isNotEmpty
+          child: _to.alsoTo.isNotEmpty
               ? _severalBots(context)
               : Text(
                   name == null
                       ? managementText(context, 'Note: nobody is asked to act')
                       : managementText(
                           context,
-                          _starts
+                          _to.starts
                               ? 'New: {name}'
-                              : _join != null
+                              : _to.join != null
                               ? 'Add to Chat and Send to: {name}'
                               : 'To: {name}',
                           {'name': name},
@@ -143,14 +143,14 @@ extension _RoomViewFooter on _ManagementRoomViewState {
                   ),
                 ),
         ),
-      if (_starts) _worktreeChoice(context),
-      if (_alsoTo.isNotEmpty && !widget.touch) const SizedBox(width: 8),
-      if (remote == null && tellsWho && (_startWorktree == null || !_starts))
+      if (_to.starts) _worktreeChoice(context),
+      if (_to.alsoTo.isNotEmpty && !widget.touch) const SizedBox(width: 8),
+      if (remote == null && tellsWho && (_startWorktree == null || !_to.starts))
         ?_projectChoice(context),
-      if (_alsoTo.isEmpty &&
+      if (_to.alsoTo.isEmpty &&
           (widget.touch
               ? untagged
-              : target != null || _replyTo != null || remote != null))
+              : target != null || _to.replyTo != null || remote != null))
         _removeButton(context),
     ];
     // These give way, so the send button always stays in reach.
@@ -159,12 +159,12 @@ extension _RoomViewFooter on _ManagementRoomViewState {
         Flexible(
           child: ManagementWorkerPill(
             agent: starting,
-            choice: _choice,
+            choice: _to.choice,
             touch: widget.touch,
             agentIcon: widget.agentIcon,
             load: () => _rooms.client.roomAgentModels(starting.id),
             onChosen: widget.canControl
-                ? (choice) => setState(() => _choice = choice)
+                ? (choice) => setState(() => _to.choice = choice)
                 : null,
           ),
         ),

@@ -99,7 +99,7 @@ extension _PanelState on _ManagementAgentPanelState {
   bool get _active => !['stopped', 'failed', 'loading'].contains(_phase);
 
   bool _isCurrent(String id, int epoch) =>
-      mounted && !_disposed && _sessionId == id && _selectionEpoch == epoch;
+      mounted && !_disposed && _chosen.isCurrent(id, epoch);
 
   bool _recent(DateTime? value, int milliseconds) =>
       value != null &&

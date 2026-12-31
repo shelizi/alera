@@ -9,64 +9,6 @@ extension _PanelFind on _ManagementAgentPanelState {
     WidgetsBinding.instance.scheduleFrame();
   }
 
-  void _openFind() {
-    setState(() => _finding = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _findFocus.requestFocus();
-      _find.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: _find.text.length,
-      );
-    });
-    unawaited(_findEarlier());
-  }
-
-  void _closeFind() {
-    setState(() {
-      _finding = false;
-      _found = null;
-    });
-    if (!_touch) _draftFocus.requestFocus();
-  }
-
-  void _stepFind(int step) {
-    final matches = managementFindMatches(
-      _cache?.messages ?? const [],
-      _find.text,
-    );
-    if (matches.isEmpty) return;
-    final at = matches.indexOf(_found ?? '');
-    setState(() => _found = matches[(at + step) % matches.length]);
-    _showMessage(_found!);
-  }
-
-  /// A search covers the whole chat, so earlier pages are read for it.
-  Future<void> _findEarlier() async {
-    if (_findingEarlier) return;
-    _findingEarlier = true;
-    try {
-      while (mounted &&
-          _finding &&
-          _canRead &&
-          _find.text.trim().isNotEmpty &&
-          _cache?.hasOlder == true &&
-          !_cache!.localLimit) {
-        final before = _cache!.beforeSequence;
-        await _loadOlder();
-        if (!mounted || !_finding) return;
-        if (_found == null) _findChanged();
-        // Busy with something else, or the connection is gone for a moment.
-        if (_cache?.beforeSequence == before) {
-          await Future<void>.delayed(const Duration(milliseconds: 400));
-        }
-      }
-    } finally {
-      _findingEarlier = false;
-      if (mounted) setState(() {});
-    }
-  }
-
   /// Goes to the request that the editor's prompt box asked to see.
   void _showWanted(String? id) {
     if (id == null) return;

@@ -9,7 +9,7 @@ extension _PanelRefresh on _ManagementAgentPanelState {
     _draftController.resetTranscriptState();
     _revealed.clear();
     _toolDetails.clear();
-    _found = null;
+    _finder.current = null;
   }
 
   void _schedule({bool immediate = false}) =>
@@ -156,7 +156,7 @@ extension _PanelRefresh on _ManagementAgentPanelState {
             _drawnCaughtUp == _historyCaughtUp &&
             beforeSyncWarning == null &&
             !listFailed &&
-            !_finding &&
+            !_finder.isOpen &&
             _rows.isNotEmpty &&
             _rows.last.kind == ManagementRowKind.message &&
             _rows.last.start == afterMessages.length - 1 &&
@@ -231,7 +231,7 @@ extension _PanelRefresh on _ManagementAgentPanelState {
     setState(() {
       _busy = true;
       _showReceiptArchive = false;
-      _selectionEpoch++; // Invalidate reads that started before this mutation.
+      _chosen.invalidate(); // Reads that started before this change.
       _error = null;
     });
     try {

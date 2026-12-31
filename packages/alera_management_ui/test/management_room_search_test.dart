@@ -233,6 +233,38 @@ void main() {
     }
   });
 
+  testWidgets('the results of new words are read from the top', (tester) async {
+    final rooms = _Searched();
+    for (var i = 0; i < 40; i++) {
+      rooms.say('Plan $i');
+    }
+    rooms.host.answers['searchRoomMessages'] = (request) => {
+      'messages': rooms.messages,
+      'hasMore': false,
+    };
+    await _open(tester, rooms);
+    await tester.tap(_button);
+    await settle(tester);
+    ScrollPosition position() => tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byKey(const Key('management-room-search-results')),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    await tester.enterText(_field, 'Plan');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    position().jumpTo(200);
+    await tester.pump();
+    await tester.enterText(_field, 'Pla');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(position().pixels, 0);
+    await close(tester);
+  });
+
   testWidgets('a very old message behind a filter is found, and it stays', (
     tester,
   ) async {

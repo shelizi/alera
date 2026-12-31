@@ -13,6 +13,7 @@ import 'src/management_colors.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
 import 'src/management_chat_find.dart';
+import 'src/management_chat_finder.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
@@ -25,6 +26,7 @@ import 'src/management_chat_composer.dart';
 import 'src/management_chat_draft_controller.dart';
 import 'src/management_chat_rows.dart';
 import 'src/management_chat_settings.dart';
+import 'src/management_chat_selection.dart';
 import 'src/management_chat_settings_controller.dart';
 import 'src/management_chat_sidebar.dart';
 import 'src/management_chat_sync_controller.dart';
@@ -209,10 +211,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   /// A read failed since the last one that worked.
   bool _lostHost = false;
-  bool _finding = false;
-  final _find = TextEditingController();
-  final _findFocus = FocusNode();
-  String? _found;
+  late final _finder = ManagementChatFinder(
+    messages: () => _cache?.messages ?? const [],
+    hasEarlier: () => _cache?.hasOlder == true && !_cache!.localLimit,
+    position: () => _cache?.beforeSequence,
+    canRead: () => _canRead,
+    loadEarlier: _loadOlder,
+    show: _showMessage,
+    changed: () {
+      if (mounted) setState(() {});
+    },
+    alive: () => mounted,
+  );
 
   List<ManagementTranscriptRow> _rows = const [];
   final _tailVersion = ValueNotifier<int>(0);
@@ -232,7 +242,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   late final ManagementChatSettingsController _settingsController;
 
-  String? _sessionId;
+  final _chosen = ManagementChatSelection();
+  String? get _sessionId => _chosen.id;
   String? _queuedNavigationId;
   bool _settings = false;
   bool _showSessions = false;
@@ -250,7 +261,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   /// What the chat on screen was built with.
   bool _drawnCaughtUp = false;
-  int _selectionEpoch = 0;
+  int get _selectionEpoch => _chosen.epoch;
 
   @override
   void initState() {
@@ -349,8 +360,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       },
     );
     _sessions = List.of(_memory.sessionSummaries);
-    _sessionId = widget.onlySessionId ?? _memory.selectedId;
-    if (widget.sessionsElsewhere.contains(_sessionId)) _sessionId = null;
+    _chosen.restore(
+      only: widget.onlySessionId,
+      remembered: _memory.selectedId,
+      elsewhere: widget.sessionsElsewhere,
+    );
     if (_sessionId != null) {
       _draft.text = _memory.draft(_sessionId!);
       _place.restoring = true;
@@ -381,7 +395,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _draft
       ..addListener(_rememberDraft)
       ..addListener(_suggest);
-    _find.addListener(_findChanged);
     _draftFocus.addListener(_prepareAgent);
     if (widget.navigationTarget != null || widget.takesKeyboard) {
       _focusComposer();
@@ -459,7 +472,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _fresh = false;
       _showReceiptArchive = false;
       _syncWarning = null;
-      _selectionEpoch++;
+      _chosen.invalidate();
       // The Host may have closed an idle Agent in the meantime.
       _preparedId = null;
       _preparing = null;
@@ -503,8 +516,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ..saveProject(id, editing.aside.project);
     }
     _suggestions.dispose();
-    _find.dispose();
-    _findFocus.dispose();
+    _finder.dispose();
     _chatFocus.dispose();
     _rooms?.dispose();
     _tailVersion.dispose();
@@ -543,22 +555,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   }
 
   void _suggest() => _draftController.suggest();
-
-  void _findChanged() {
-    if (!_finding) return;
-    final matches = managementFindMatches(
-      _cache?.messages ?? const [],
-      _find.text,
-    );
-    if (!matches.contains(_found)) {
-      _found = matches.lastOrNull;
-      if (_found != null) _showMessage(_found!);
-    }
-    setState(() {});
-    unawaited(_findEarlier());
-  }
-
-  bool _findingEarlier = false;
 
   @override
   void edit(TextEditingValue Function(TextEditingValue draft) change) {

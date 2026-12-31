@@ -20,6 +20,7 @@ import 'management_lead_help.dart';
 import 'management_next_message.dart';
 import 'management_picture_paste.dart';
 import 'management_recall.dart';
+import 'management_room_address.dart';
 import 'management_room_sent.dart';
 import 'management_room_agents_panel.dart';
 import 'management_message_links.dart';
@@ -34,6 +35,7 @@ import 'management_room_entry.dart';
 import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
 import 'management_room_messages.dart';
+import 'management_room_offers.dart';
 import 'management_room_peek.dart';
 import 'management_room_pins.dart';
 import 'management_room_place.dart';
@@ -94,40 +96,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   bool _seeking = false;
   bool _unreached = false;
   final _looked = ManagementRoomSearchState();
-  ManagementRoomTarget? _target;
-
-  /// More Bots that get the message, each on its own.
-  List<ManagementRoomTarget> _alsoTo = const [];
-
-  /// The recipient is an Agent that starts with this message.
-  bool _starts = false;
-  String? _startIn;
-  ManagementWorkerChoice _choice = (model: null, effort: null);
-
-  /// The recipient is added to the chat with this message.
-  ManagementRoomAgent? _join;
+  final _to = ManagementRoomAddress();
 
   /// Whether the open Agents are followed, for the suggestions.
   bool _looksForAgents = false;
   String? _expandedTodoId;
 
-  /// The project chosen after a `#`.
-  String? _about;
-
-  /// Set when the chosen project is on another computer. Then the message
-  /// starts an Agent there, and has no other recipient.
-  ManagementRemoteDraft? _remote;
-
-  /// The other computers were asked for the name being written now.
-  bool _asked = false;
-  ManagementRoomMessage? _replyTo;
-
-  /// The worktree dropped on the composer, for an Agent chosen afterwards.
-  String? _dropped;
-
-  List<_Offer> _offered = const [];
-  int _selected = 0;
-  bool _dismissed = false;
+  final _offers = ManagementRoomOffers();
 
   /// Suggested before the last message was sent, so it is out of date.
   String? _oldSuggestion;
@@ -175,7 +150,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           waited = Duration.zero;
           _rooms.refresh();
         }
-        if (_remote != null) _rooms.lookForRemoteProjects();
+        if (_to.remote != null) _rooms.lookForRemoteProjects();
       }
     });
     _lifecycle = AppLifecycleListener(onShow: _rooms.refresh);
@@ -297,15 +272,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final choice = _choiceOf(place);
     if (choice == null) return;
     if (choice.target case final target?) {
-      _take(_Offer(target: target));
+      _take(ManagementRoomOffer(target: target));
     } else if (choice.project case final project?) {
       final target = (bot: false, id: project.projectId, name: project.name);
-      _take(_Offer(target: target, project: true));
-      _dropped = place.workspaceId;
+      _take(ManagementRoomOffer(target: target, project: true));
+      _to.dropped = place.workspaceId;
       if (choice.startIn case final worktree?) {
         setState(() {
-          _startIn = worktree;
-          _about = null;
+          _to.startIn = worktree;
+          _to.about = null;
         });
       }
     }
@@ -364,7 +339,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (_draft.takeLost()) _tagDeleted();
     // Whoever comes back to the draft writes to the lead again.
     widget.memory.roomDraft = _draft.untagged;
-    _dismissed = false;
+    _offers.reopen();
     setState(_offer);
   }
 

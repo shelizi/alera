@@ -129,7 +129,7 @@ extension _PanelHeaderView on _ManagementAgentPanelState {
     canRemove: () => widget.platform.removeChat != null,
     includeArchived: () => _memory.includeArchived,
     onNewWithOptions: () => unawaited(_run(() => _create(chooseAgent: true))),
-    onFind: _openFind,
+    onFind: _finder.open,
     onRemove: () => widget.platform.removeChat?.call(),
     onOperationHistory: () {
       _place.remember();
