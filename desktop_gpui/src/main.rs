@@ -3399,7 +3399,6 @@ impl Workbench {
         let generation = self.workspace_generation;
         let action_ticket = self.git_action_request;
         self.git_loading = true;
-        self.git_error = None;
         cx.spawn(async move |view, cx| {
             let requested = root.clone();
             let result = cx
@@ -3448,8 +3447,9 @@ impl Workbench {
                             }
                         }
                         Err(error) if !trailing => {
-                            view.git_snapshot = None;
-                            view.git_local_branches.clear();
+                            if view.git_snapshot.is_none() {
+                                view.git_local_branches.clear();
+                            }
                             view.git_error = Some(error);
                         }
                         Err(_) => {}
@@ -3476,6 +3476,8 @@ impl Workbench {
     /// Keep what the status read does not know until the metadata read answers,
     /// and drop selected rows that are gone.
     fn accept_git_snapshot(&mut self, mut snapshot: GitSnapshot, cx: &mut Context<Self>) {
+        let filter = self.git_graph_search_input.read(cx).query().to_owned();
+        self.preserve_graph_scroll_for_working_boundary_change(&snapshot, &filter);
         if let Some(previous) = self
             .git_snapshot
             .as_ref()
@@ -3593,6 +3595,10 @@ impl Workbench {
         self.load_git_history(None, cx);
     }
 
+    fn refresh_git_history_background(&mut self, cx: &mut Context<Self>) {
+        self.load_git_history_with_page_anchor(None, None, true, cx);
+    }
+
     /// Installing the selected graph is the success boundary for MCP:
     /// a queued background read is NOT a visible Git Graph.
     fn load_git_history(
@@ -3600,7 +3606,7 @@ impl Workbench {
         mcp_command: Option<NativeMcpUiCommand>,
         cx: &mut Context<Self>,
     ) {
-        self.load_git_history_with_page_anchor(mcp_command, None, cx);
+        self.load_git_history_with_page_anchor(mcp_command, None, false, cx);
     }
 
     /// Only explicit page expansion is allowed to migrate an existing
@@ -3609,6 +3615,7 @@ impl Workbench {
         &mut self,
         mcp_command: Option<NativeMcpUiCommand>,
         page_anchor: Option<native_git_graph_rows_ui::GraphRangeAnchor>,
+        background: bool,
         cx: &mut Context<Self>,
     ) {
         self.git_history_options.selected_repository = self.git_scope();
@@ -3629,6 +3636,10 @@ impl Workbench {
             self.git_graph_selected_commit = None;
         }
         let options = self.git_history_options.clone();
+        let retained_current_graph = self
+            .git_graph_render_cache
+            .as_ref()
+            .is_some_and(|cache| cache.retains_perspective(generation, &options));
         if self
             .git_graph_render_cache
             .as_ref()
@@ -3648,11 +3659,26 @@ impl Workbench {
             .as_ref()
             .and(self.git_history.as_ref())
             .cloned();
+        let previous_snapshot = retained_current_graph
+            .then(|| self.git_history.clone())
+            .flatten();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.git_history_cancel.store(true, Ordering::Release);
         self.git_history_cancel = Arc::clone(&cancelled);
         self.git_history_request = self.git_history_request.wrapping_add(1);
         let request = self.git_history_request;
+        let previous_anchor = if background && retained_current_graph {
+            self.git_graph_range_anchor.take().filter(|anchor| {
+                anchor.generation == generation
+                    && anchor.request == request.wrapping_sub(1)
+                    && anchor.perspective.same_history_perspective(&options)
+                    && self.git_history_tab_open
+                    && anchor.filter == self.git_graph_search_input.read(cx).query()
+            })
+        } else {
+            self.git_graph_range_anchor = None;
+            None
+        };
         self.git_graph_range_anchor = page_anchor
             .filter(|anchor| {
                 anchor.generation == generation
@@ -3660,12 +3686,12 @@ impl Workbench {
                     && self.git_history_tab_open
                     && anchor.filter == self.git_graph_search_input.read(cx).query()
             })
+            .or(previous_anchor)
             .map(|mut anchor| {
                 anchor.request = request;
                 anchor
             });
         self.git_history_loading = true;
-        self.git_history_error = None;
         if self.git_history_options.git_diff_root != self.git_favorites_last_directory {
             self.refresh_shared_git_favorites(cx);
         }
@@ -3679,16 +3705,25 @@ impl Workbench {
                         previous_history.as_deref(),
                         &is_cancelled,
                     )?;
-                    let cache = native_git_graph_rows_ui::GitGraphViewCache::prepare_reusing(
-                        &history,
-                        &options,
-                        generation,
-                        request,
-                        &filter,
-                        previous_graph.as_deref(),
-                        &is_cancelled,
-                    )
-                    .ok_or_else(|| "Git Graph preparation cancelled".to_owned())?;
+                    let cache = if previous_snapshot
+                        .as_deref()
+                        .is_some_and(|previous| previous.same_display_content(&history))
+                    {
+                        None
+                    } else {
+                        Some(
+                            native_git_graph_rows_ui::GitGraphViewCache::prepare_reusing(
+                                &history,
+                                &options,
+                                generation,
+                                request,
+                                &filter,
+                                previous_graph.as_deref(),
+                                &is_cancelled,
+                            )
+                            .ok_or_else(|| "Git Graph preparation cancelled".to_owned())?,
+                        )
+                    };
                     Ok::<_, String>((history, cache))
                 })
                 .await;
@@ -3709,59 +3744,129 @@ impl Workbench {
                 view.git_history_loading = false;
                 let refresh_after = std::mem::take(&mut view.git_history_watch_pending);
                 let mut applied = false;
+                let mut should_notify = false;
                 match result {
-                    Ok((history, mut cache)) => {
-                        // A replaced page may lose the old commit if refs moved
-                        // or the scan limit was reached. Never compare a stale
-                        // anchor. Also honor cancel/filter changes during load.
-                        if view.git_graph_range_anchor.is_some()
-                            && (view.current_graph_range_anchor(cx).is_none()
-                                || !view.git_graph_range_anchor.as_ref().is_some_and(|anchor| {
-                                    history.commits.iter().any(|row| row.oid == anchor.oid)
-                                }))
-                        {
-                            view.git_graph_range_anchor = None;
-                        }
-                        if view
-                            .git_history_options
-                            .active_scoped_favorites()
-                            .is_some_and(|scope| {
-                                history.repository_relative_root.as_ref()
-                                    != Some(&scope.relative_root)
-                            })
-                        {
-                            view.git_history_options.scoped_favorites = None;
-                        }
-                        let same_repository = history.repository_relative_root.is_some()
-                            && view.git_history.as_ref().is_some_and(|previous| {
-                                previous.repository_relative_root
-                                    == history.repository_relative_root
+                    Ok((history, cache)) => {
+                        if let Some(mut cache) = cache {
+                            let previous_dense_controls = view
+                                .git_graph_render_cache
+                                .as_ref()
+                                .is_some_and(|previous| {
+                                    previous.prepared.lane_count > 12
+                                        && !previous.sparse_search
+                                        && previous.prepared.topology_error.is_none()
+                                });
+                            let next_dense_controls = cache.prepared.lane_count > 12
+                                && !cache.sparse_search
+                                && cache.prepared.topology_error.is_none();
+                            let previous_range_hint =
+                                view.current_graph_range_anchor(cx).is_some();
+                            // A replaced page may lose the old commit if refs moved
+                            // or the scan limit was reached. Never compare a stale
+                            // anchor. Also honor cancel/filter changes during load.
+                            if view.git_graph_range_anchor.is_some()
+                                && (view.current_graph_range_anchor(cx).is_none()
+                                    || !view.git_graph_range_anchor.as_ref().is_some_and(|anchor| {
+                                        history.commits.iter().any(|row| row.oid == anchor.oid)
+                                    }))
+                            {
+                                view.git_graph_range_anchor = None;
+                            }
+                            let next_range_hint = view.current_graph_range_anchor(cx).is_some();
+                            let external_top_delta = (next_dense_controls as i32
+                                - previous_dense_controls as i32)
+                                as f32
+                                * native_git_graph_center_ui::DENSE_RAIL_CONTROL_HEIGHT
+                                + (next_range_hint as i32 - previous_range_hint as i32) as f32
+                                    * native_git_graph_rows_ui::GRAPH_RANGE_HINT_HEIGHT;
+                            if view
+                                .git_history_options
+                                .active_scoped_favorites()
+                                .is_some_and(|scope| {
+                                    history.repository_relative_root.as_ref()
+                                        != Some(&scope.relative_root)
+                                })
+                            {
+                                view.git_history_options.scoped_favorites = None;
+                            }
+                            let same_repository = history.repository_relative_root.is_some()
+                                && view.git_history.as_ref().is_some_and(|previous| {
+                                    previous.repository_relative_root
+                                        == history.repository_relative_root
+                                });
+                            if same_repository {
+                                let filter = view.git_graph_search_input.read(cx).query().to_owned();
+                                view.restore_git_graph_reading_position(
+                                    &mut cache,
+                                    &history,
+                                    &filter,
+                                    external_top_delta,
+                                );
+                            }
+                            view.git_history = Some(Arc::new(history));
+                            view.git_graph_render_cache = Some(cache);
+                            view.git_history_error = None;
+                            should_notify = true;
+                            applied = view.git_history_open
+                                && (mcp_command.is_none()
+                                    || (view.git_history_tab_open
+                                        && view.mcp_git_history_instance.current().is_some()
+                                        && view
+                                            .mixed_panes
+                                            .active_in(view.mixed_panes.focused_pane())
+                                            == Some(&WorkbenchTabIdentity::GitHistory)));
+                        } else {
+                            let unchanged = view.git_graph_render_cache.as_ref().is_some_and(|cache| {
+                                cache.retains_perspective(
+                                    view.workspace_generation,
+                                    &view.git_history_options,
+                                ) && view.git_history.as_ref().is_some_and(|previous| {
+                                    previous.same_display_content(&history)
+                                })
                             });
-                        if same_repository {
-                            let filter = view.git_graph_search_input.read(cx).query().to_owned();
-                            view.restore_git_graph_reading_position(&mut cache, &history, &filter);
+                            if unchanged {
+                                let had_error = view.git_history_error.take().is_some();
+                                should_notify = !background || had_error;
+                                applied = view.git_history_open
+                                    && (mcp_command.is_none()
+                                        || (view.git_history_tab_open
+                                            && view.mcp_git_history_instance.current().is_some()
+                                            && view
+                                                .mixed_panes
+                                                .active_in(view.mixed_panes.focused_pane())
+                                                == Some(&WorkbenchTabIdentity::GitHistory)));
+                            } else {
+                                view.git_history = None;
+                                view.git_ref_lookup.get_mut().take();
+                                view.git_graph_render_cache = None;
+                                view.git_graph_range_anchor = None;
+                                view.git_history_error = Some(
+                                    "Git Graph refresh lost its retained history".into(),
+                                );
+                                should_notify = true;
+                            }
                         }
-                        view.git_history = Some(Arc::new(history));
-                        view.git_graph_render_cache = Some(cache);
-                        view.git_history_error = None;
-                        applied = view.git_history_open
-                            && (mcp_command.is_none()
-                                || (view.git_history_tab_open
-                                    && view.mcp_git_history_instance.current().is_some()
-                                    && view
-                                        .mixed_panes
-                                        .active_in(view.mixed_panes.focused_pane())
-                                        == Some(&WorkbenchTabIdentity::GitHistory)));
                     }
                     Err(error) => {
-                        view.git_graph_range_anchor = None;
-                        view.git_history = None;
-                        view.git_ref_lookup.get_mut().take();
-                        view.git_graph_render_cache = None;
+                        let retained = view.git_graph_render_cache.as_ref().is_some_and(|cache| {
+                            cache.retains_perspective(
+                                view.workspace_generation,
+                                &view.git_history_options,
+                            )
+                        });
+                        let error_changed = view.git_history_error.as_deref() != Some(error.as_str());
+                        if !retained {
+                            view.git_graph_range_anchor = None;
+                            view.git_history = None;
+                            view.git_ref_lookup.get_mut().take();
+                            view.git_graph_render_cache = None;
+                        }
                         view.git_history_error = Some(error);
+                        should_notify = !retained || error_changed;
                     }
                 }
                 if let Some(command) = mcp_command {
+                    should_notify = true;
                     if let Some(bridge) = view.mcp_ui_bridge.as_mut() {
                         let _ = bridge.complete(
                             &command.request_id,
@@ -3781,14 +3886,18 @@ impl Workbench {
                     };
                 }
                 if refresh_after && view.git_history_open {
-                    view.refresh_git_history(cx);
+                    view.refresh_git_history_background(cx);
                 }
-                cx.notify();
+                if should_notify {
+                    cx.notify();
+                }
             })
             .ok();
         })
         .detach();
-        cx.notify();
+        if !background {
+            cx.notify();
+        }
     }
 
     fn load_more_git_history(&mut self, cx: &mut Context<Self>) {
@@ -3809,7 +3918,7 @@ impl Workbench {
         };
         let anchor = self.current_graph_range_anchor(cx).cloned();
         self.git_history_options.max_commits = next;
-        self.load_git_history_with_page_anchor(None, anchor, cx);
+        self.load_git_history_with_page_anchor(None, anchor, false, cx);
     }
 
     fn search_all_git_history(&mut self, cx: &mut Context<Self>) {

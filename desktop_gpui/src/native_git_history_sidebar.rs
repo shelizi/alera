@@ -87,7 +87,17 @@ impl Workbench {
             self.git_history_sidebar_open && self.git_sidebar_history.installed == request
                 && self.git_sidebar_history.history.is_some()
         } else {
-            self.git_history_open && !self.git_history_loading && self.git_history_request == request
+            self.git_history_open
+                && !self.git_history_loading
+                && self.git_history_error.is_none()
+                && (self.git_history_request == request
+                    || self.git_graph_render_cache.as_ref().is_some_and(|cache| {
+                        cache.history_request == request
+                            && cache.retains_perspective(
+                                self.workspace_generation,
+                                &self.git_history_options,
+                            )
+                    }))
         }
     }
 
@@ -185,7 +195,11 @@ impl Workbench {
     /// so it is followed by one more instead of being trusted.
     pub(super) fn git_refs_changed(&mut self, cx: &mut Context<Self>) {
         if self.git_history_open {
-            if self.git_history_loading { self.git_history_watch_pending = true; } else { self.refresh_git_history(cx); }
+            if self.git_history_loading {
+                self.git_history_watch_pending = true;
+            } else {
+                self.refresh_git_history_background(cx);
+            }
         }
         if self.git_history_sidebar_open {
             if self.git_sidebar_history.loading { self.git_sidebar_history.watch_pending = true; } else { self.refresh_sidebar_git_history(cx); }

@@ -5,6 +5,7 @@ use alera_gpui_desktop::git_history::GitCommitRow;
 use alera_gpui_desktop::visual_tokens::{ACCENT,FAINT};
 
 const ROW_HEIGHT: f32 = 28.0;
+pub(super) const GRAPH_RANGE_HINT_HEIGHT: f32 = 28.;
 // Classic central row: 8px leading + 12px trailing + 4px graph gap.
 // Additional metadata columns each retain Classic's 8px gap.
 const CENTER_ROW_FIXED_WIDTH: f32 = 8.0 + 12.0 + 4.0;
@@ -179,7 +180,7 @@ impl GitGraphViewCache {
 /// pending scroll request (keyboard, filter reset or navigation).
 fn restore_graph_reading_offset(
     scroll:&UniformListScrollHandle,previous:&GitGraphViewCache,next:&GitGraphViewCache,
-    height:f32,trailing_rows:usize,
+    height:f32,trailing_rows:usize,external_top_delta:f32,
 ){
     let state=scroll.0.borrow();
     if state.deferred_scroll_to_item.is_some() || state.y_flipped || state.last_item_size.is_none(){return;}
@@ -188,11 +189,12 @@ fn restore_graph_reading_offset(
     let viewport=f32::from(state.base_handle.bounds().size.height);
     let offset=state.base_handle.offset();
     let top=-f32::from(offset.y);
-    if !height.is_finite() || height<=0. || !viewport.is_finite() || viewport<=0. || !top.is_finite() || top<=0.{return;}
+    if !height.is_finite() || height<=0. || !viewport.is_finite() || viewport<=0. || !top.is_finite()
+        || (top<=0. && external_top_delta==0.){return;}
     let old_position=(top/height).floor() as usize;
     let remainder=(top-old_position as f32*height).clamp(0.,height);
     let target=next.projection.remap_reading_position(&previous.projection,&previous.prepared,&next.prepared,old_position);
-    let new_top=target.map_or(0.,|position|position as f32*height+remainder);
+    let new_top=(target.map_or(0.,|position|position as f32*height+remainder)+external_top_delta).max(0.);
     // Clamp now as well, including the case where the new list is shorter
     // than the viewport, which otherwise may leave a positive scroll offset.
     let max_top=((next.projection.len()+trailing_rows) as f32*height-viewport).max(0.);
@@ -202,7 +204,7 @@ fn restore_graph_reading_offset(
 impl Workbench {
     /// Use the live retained viewport immediately before the replacement
     /// snapshot installs, so scrolling during the background refresh wins.
-    pub(super) fn restore_git_graph_reading_position(&self,next:&mut GitGraphViewCache,history:&GitHistorySnapshot,filter:&str){
+    pub(super) fn restore_git_graph_reading_position(&self,next:&mut GitGraphViewCache,history:&GitHistorySnapshot,filter:&str,external_top_delta:f32){
         // A query typed during the history worker must not cause a large
         // synchronous scan when that snapshot installs. The next render
         // schedules it, and the old reading anchor is irrelevant.
@@ -216,7 +218,7 @@ impl Workbench {
             && self.git_history_options.max_commits.max(HISTORY_PAGE_STEP)<MAX_HISTORY_PAGE;
         if self.git_history_tab_open && self.git_graph_center_open
             && self.git_center_graph_filter==format!("{}:{filter}",next.sparse_search){
-            restore_graph_reading_offset(&self.git_center_graph_scroll,previous,next,ROW_HEIGHT,usize::from(more));
+            restore_graph_reading_offset(&self.git_center_graph_scroll,previous,next,ROW_HEIGHT,usize::from(more),external_top_delta);
         }
     }
 }
@@ -379,7 +381,8 @@ impl Workbench {
     }
 
     pub(super) fn git_graph_more_available(&self)->bool{
-        !self.git_history_loading && self.git_history_open
+        (!self.git_history_loading || self.retains_git_graph_while_loading())
+            && self.git_history_open
             && self.git_history.as_ref().is_some_and(|history|history.truncated && !history.scan_limit_reached)
             && self.git_history_options.max_commits.max(HISTORY_PAGE_STEP)<MAX_HISTORY_PAGE
     }
@@ -410,8 +413,7 @@ impl Workbench {
         let cache=self.git_graph_render_cache.as_ref()?;
         let history=self.git_history.as_ref()?;
         if !cache.retains_perspective(self.workspace_generation,&self.git_history_options)
-            || !cache.matches(self.workspace_generation,self.git_history_request,
-                self.git_history_options.merged_visibility,self.git_history_options.search_query.is_some())
+            || cache.sparse_search!=self.git_history_options.search_query.is_some()
             || cache.pending_filter.is_some()
             || cache.display_filter.trim()!=self.git_graph_search_input.read(cx).query().trim()
             || cache.prepared.topology_error.is_some() {
@@ -446,6 +448,10 @@ impl Workbench {
         let visibility=self.git_history_options.merged_visibility;
         let Some(cache)=self.git_graph_render_cache.as_mut().filter(|cache|
             if self.git_history_loading{retained && cache.sparse_search==sparse}
+            else if self.git_history_error.is_some() || cache.history_request!=self.git_history_request {
+                cache.retains_perspective(self.workspace_generation,&self.git_history_options)
+                    && cache.sparse_search==sparse
+            }
             else{cache.matches(self.workspace_generation,self.git_history_request,visibility,sparse)})
         else{return (None,Arc::new(Vec::new()),None);};
         let pending_view=|| (None,Arc::new(Vec::new()),None);
@@ -495,9 +501,14 @@ impl Workbench {
             || !Arc::ptr_eq(&cache.projection,projection){return None;}
         if self.git_history_loading {
             self.retains_git_graph_while_loading().then_some(false)
+        } else if self.git_history_error.is_some() {
+            cache
+                .retains_perspective(self.workspace_generation, &self.git_history_options)
+                .then_some(false)
         }else{
-            cache.matches(self.workspace_generation,self.git_history_request,
-                self.git_history_options.merged_visibility,self.git_history_options.search_query.is_some()).then_some(true)
+            (cache.matches(self.workspace_generation,self.git_history_request,
+                self.git_history_options.merged_visibility,self.git_history_options.search_query.is_some())
+                || cache.retains_perspective(self.workspace_generation,&self.git_history_options)).then_some(true)
         }
     }
 
@@ -574,7 +585,7 @@ impl Workbench {
         let anchor=self.current_graph_range_anchor(cx)?;
         let short=anchor.oid.chars().take(8).collect::<String>();
         let modifier=if cfg!(target_os="macos"){"Cmd"}else{"Ctrl"};
-        Some(div().id("git-graph-range-anchor").h(px(28.)).flex_shrink_0().flex().items_center().gap_2().px_2().bg(rgb(ELEVATED)).border_b_1().border_color(rgb(BORDER))
+        Some(div().id("git-graph-range-anchor").h(px(GRAPH_RANGE_HINT_HEIGHT)).flex_shrink_0().flex().items_center().gap_2().px_2().bg(rgb(ELEVATED)).border_b_1().border_color(rgb(BORDER))
             .child(icon(UiIcon::GitCompare,14.,TEXT))
              .child(div().flex_1().min_w_0().truncate().text_xs().child(tr(self.settings_menu_locale,"Comparing from {commit}. {modifier}+click another commit.").replace("{commit}",&short).replace("{modifier}",modifier)))
             .child(icon_button("git-graph-range-clear",UiIcon::Close,tr(self.settings_menu_locale,"Clear comparison base"),false)

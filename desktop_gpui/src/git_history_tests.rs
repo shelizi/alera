@@ -29,6 +29,28 @@ fn history_retains_full_utf8_messages_and_rejects_incomplete_records() {
 }
 
 #[test]
+fn identical_graph_content_ignores_revision_cache_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    let sig = git2::Signature::now("Incremental fixture", "fixture@example.invalid").unwrap();
+    let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "stable commit", &tree, &[]).unwrap();
+
+    let original = GitHistorySnapshot::load(dir.path()).unwrap();
+    let mut same = original.clone();
+    same.revision_order_reused = !same.revision_order_reused;
+    assert!(original.same_display_content(&same));
+
+    let mut changed_commit = same.clone();
+    changed_commit.commits[0].subject.push_str(" changed");
+    assert!(!original.same_display_content(&changed_commit));
+
+    let mut changed_ref = same;
+    changed_ref.branches[0].favorite = !changed_ref.branches[0].favorite;
+    assert!(!original.same_display_content(&changed_ref));
+}
+
+#[test]
 fn graph_tracking_reads_exact_local_upstream_and_anchors_real_divergence() {
     let dir=tempfile::tempdir().unwrap();
     let repo=Repository::init(dir.path()).unwrap();
