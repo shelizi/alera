@@ -101,7 +101,7 @@ pub(super) struct RoomCourier {
     pub(super) remote_hosts: super::remote_room_work::RemoteHosts,
     pub(super) remote_checks: super::remote_room_work::RemoteChecks,
     /// Set only while the tool call they belong to goes on.
-    pub(super) lead_files: Option<super::remote_lead_tools::LeadFiles>,
+    pub(super) lead_files: Option<super::remote_lead_files::LeadFiles>,
     pub(super) peer_writes: super::peer_file_writing::PeerWrites,
     /// The Bots that waited for an approval at the last look.
     pub(super) waiting: Vec<serde_json::Value>,
@@ -1356,7 +1356,11 @@ impl ServerActor {
     }
 
     /// Says why a message waits, once.
-    pub(super) async fn explain_room_message(&self, message: &RoomMessage, problem: &str) -> Result<()> {
+    pub(super) async fn explain_room_message(
+        &self,
+        message: &RoomMessage,
+        problem: &str,
+    ) -> Result<()> {
         let Some(state) = message.delivery else {
             return Ok(());
         };

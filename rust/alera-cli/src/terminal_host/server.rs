@@ -363,6 +363,7 @@ mod reconnected_agents;
 mod relay_catch_up_tests;
 mod remote_files;
 mod remote_lead_courier;
+mod remote_lead_files;
 mod remote_lead_tools;
 mod remote_lead_work;
 mod remote_relay;
@@ -894,9 +895,7 @@ impl ServerActor {
             }
             ServerCommand::ReconnectedAgents(found) => self.restore_reconnected_agents(found).await,
             ServerCommand::HeldWorkerStart(held) => self.finish_held_worker_start(held).await,
-            ServerCommand::HeldLeadFiles(held) => {
-                Box::pin(self.finish_held_lead_files(held)).await
-            }
+            ServerCommand::HeldLeadFiles(held) => Box::pin(self.finish_held_lead_files(held)).await,
             ServerCommand::AgentChangesCounted {
                 client_id,
                 request_id,

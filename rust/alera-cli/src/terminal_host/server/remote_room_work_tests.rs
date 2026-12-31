@@ -691,7 +691,10 @@ async fn after_a_takeover_there_an_order_from_here_needs_to_be_confirmed() {
         .await
         .unwrap();
     for (method, payload) in [
-        ("acceptAssignment", json!({"assignmentId":id,"evidence":"Seen"})),
+        (
+            "acceptAssignment",
+            json!({"assignmentId":id,"evidence":"Seen"}),
+        ),
         (
             "postRoomMessage",
             json!({"messageId":command(),"projectId":"","text":"And now?",

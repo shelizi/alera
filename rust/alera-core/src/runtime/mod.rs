@@ -104,6 +104,7 @@ mod quota_reading_store;
 mod quota_recovery_store;
 mod quota_threshold_store;
 mod quota_use_up_store;
+mod remote_lead_store;
 mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
@@ -123,7 +124,6 @@ mod room_question_store_tests;
 mod room_reading_store;
 #[cfg(test)]
 mod room_reading_store_tests;
-mod remote_lead_store;
 mod room_remote_store;
 #[cfg(test)]
 mod room_remote_store_tests;
@@ -272,9 +272,7 @@ pub use quota_threshold_store::{
     lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
 };
 pub use quota_use_up_store::NewQuotaUseUp;
-pub use remote_lead_store::{
-    NewRemoteMessage, RemoteLead, RemoteMessage, RemoteWithdrawal,
-};
+pub use remote_lead_store::{NewRemoteMessage, RemoteLead, RemoteMessage, RemoteWithdrawal};
 pub use room_attachment_store::{comparable_source_path, RoomAttachment};
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_handoff_store::{HandedOver, RoomHandoff};
