@@ -6,6 +6,7 @@ use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentEvent, BotAssignmentState, ContinuedTurn, HeldTurn, RoomQuestion,
+    Unanswered,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -39,7 +40,7 @@ pub(super) struct WorkerStatus<'a> {
     pub questions: Option<Vec<RoomQuestion>>,
     /// The ID and the kind of what still runs at the end of the turn.
     pub background: Vec<(String, String)>,
-    /// Messages it got but has not read yet.
+    /// Messages it got that the end of this turn does not answer for certain.
     pub waiting: Vec<String>,
     /// The turn ended with an error of the provider. The user did not end it.
     pub failed: bool,
@@ -67,6 +68,27 @@ impl ServerActor {
         self.runtime_store
             .bot_assignment_of_session(session, instance)
             .await
+    }
+
+    /// The messages to the worker in this Terminal that the turn which ends
+    /// here did not answer for certain.
+    pub(super) async fn unanswered_messages(&self, event: &AgentHookEvent) -> Vec<String> {
+        let store = &self.runtime_store;
+        let sent = async {
+            match self.bot_worker(&event.terminal_session_id).await? {
+                Some(item) => store.unanswered_assignment_messages(&item.id).await,
+                None => Ok(Vec::new()),
+            }
+        };
+        match sent.await {
+            // Most turns end without a message, and then no file is read.
+            Ok(sent) if sent.is_empty() => Vec::new(),
+            Ok(sent) => super::agent_context_transcript::unanswered(store, event, sent).await,
+            Err(error) => {
+                tracing::warn!("the messages to a worker were not looked for: {error}");
+                Vec::new()
+            }
+        }
     }
 
     async fn follow_bot_worker(&self, status: WorkerStatus<'_>, now: DateTime<Utc>) -> Result<()> {
@@ -165,7 +187,10 @@ impl ServerActor {
             }
             AgentPresenceState::Done => return Ok(()),
         };
-        let (now_at, new) = store.advance_bot_assignment(&item.id, event, now).await?;
+        let unanswered = Unanswered::Texts(&status.waiting);
+        let (now_at, new) = store
+            .advance_leaving_unanswered(&item.id, event, unanswered, now)
+            .await?;
         self.notice_bot_work(&item.bot_id);
         match (item.state, now_at.state) {
             (_, State::Reported) if new => {

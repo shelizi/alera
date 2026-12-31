@@ -317,11 +317,10 @@ impl ServerActor {
                 self.name_work(&event.tab_id, &event.terminal_session_id, title, true).await;
             }
             let background = hook_event_background_work(&event);
-            // It is only looked at when the turn may be a step.
-            let waiting = if background.is_empty() {
-                Vec::new()
+            let waiting = if normalized.state == AgentPresenceState::Done {
+                self.unanswered_messages(&event).await
             } else {
-                super::agent_context_transcript::waiting_prompts(&self.runtime_store, &event).await
+                Vec::new()
             };
             self.track_bot_worker(
                 WorkerStatus {

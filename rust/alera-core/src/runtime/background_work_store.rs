@@ -74,8 +74,8 @@ impl RuntimeStore {
     }
 
     /// Keeps the work running and posts what the Agent said as a step of it.
-    /// `waiting` is what its Agent has not read yet. False when the work is not
-    /// under way.
+    /// `waiting` is what this turn did not answer for certain. False when the
+    /// work is not under way.
     pub async fn hold_bot_report(
         &self,
         id: &str,

@@ -108,6 +108,67 @@ async fn what_happens_to_work_is_posted_once_with_what_was_said() {
 }
 
 #[tokio::test]
+async fn a_report_leaves_open_what_it_does_not_answer() {
+    let (_dir, store) = room().await;
+    let work = reach(&store, 1, 1, &[State::Running]).await;
+    let mut sent = Vec::new();
+    for (n, text) in [(1, "Say  OK"), (2, "Fix the\nbuild")] {
+        let target = Some((RoomTargetKind::Assignment, work.id.clone()));
+        let ask = say(n, text, target);
+        let ask = store.post_room_message(ask, start()).await.unwrap();
+        for (from, to) in [
+            (RoomDelivery::Queued, RoomDelivery::Sending),
+            (RoomDelivery::Sending, RoomDelivery::Delivered),
+        ] {
+            let moved = store.move_room_message(&ask.id, from, to, None).await;
+            assert!(moved.unwrap());
+        }
+        sent.push(ask.id);
+    }
+    let open = store.unanswered_assignment_messages(&work.id).await;
+    let open: Vec<_> = open.unwrap().into_iter().map(|(text, _)| text).collect();
+    assert_eq!(open, ["Say  OK", "Fix the\nbuild"]);
+    let report = |text: &str| BotAssignmentEvent::Reported {
+        report: Some(text.into()),
+    };
+    let delivery = |id: String| {
+        let store = store.clone();
+        async move { store.room_message(&id).await.unwrap().unwrap().delivery }
+    };
+
+    let left = Unanswered::Texts(&open[1..]);
+    store
+        .advance_leaving_unanswered(&work.id, report("OK"), left, start())
+        .await
+        .unwrap();
+    assert_eq!(
+        delivery(sent[0].clone()).await,
+        Some(RoomDelivery::Answered)
+    );
+    assert_eq!(
+        delivery(sent[1].clone()).await,
+        Some(RoomDelivery::Delivered)
+    );
+    let last = all(&store).await.pop().unwrap();
+    assert_eq!(last.reply_to.as_deref(), Some(&*sent[0]));
+
+    for (unanswered, now) in [
+        (Unanswered::All, RoomDelivery::Delivered),
+        (Unanswered::Texts(&[]), RoomDelivery::Answered),
+    ] {
+        store
+            .advance_bot_assignment(&work.id, BotAssignmentEvent::Resumed, start())
+            .await
+            .unwrap();
+        store
+            .advance_leaving_unanswered(&work.id, report("Next"), unanswered, start())
+            .await
+            .unwrap();
+        assert_eq!(delivery(sent[1].clone()).await, Some(now));
+    }
+}
+
+#[tokio::test]
 async fn reading_everything_reads_each_project() {
     let (_dir, store) = room().await;
     reach(&store, 1, 1, &[State::Running, State::Reported]).await;

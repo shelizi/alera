@@ -488,6 +488,7 @@ mod terminal_spawn_startup_delivery;
 mod terminal_startup_commands;
 mod terminal_startup_reconciliation;
 mod terminal_tab_transfer;
+mod turn_inputs;
 mod vibe_title_interrupt;
 #[cfg(test)]
 mod wire_fixture_tests;

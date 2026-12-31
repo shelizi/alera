@@ -138,13 +138,21 @@ pub(super) async fn first_message(store: &RuntimeStore, event: &AgentHookEvent) 
     message_of(read, store, event).await
 }
 
-/// What was typed to Claude Code while it worked and waits for its next turn.
-/// Other Agents do not write that down.
-pub(super) async fn waiting_prompts(store: &RuntimeStore, event: &AgentHookEvent) -> Vec<String> {
-    prompt_queue(store, event).await.unwrap_or_default().waiting
+/// Those of the `sent` messages that the turn which ends here did not answer for
+/// certain. None of them when the transcript of the Agent cannot be read.
+pub(super) async fn unanswered(
+    store: &RuntimeStore,
+    event: &AgentHookEvent,
+    sent: Vec<(String, DateTime<Utc>)>,
+) -> Vec<String> {
+    match message_of(super::turn_inputs::read, store, event).await {
+        Some(inputs) => inputs.unanswered(sent),
+        None => Vec::new(),
+    }
 }
 
-/// None when it cannot be known.
+/// What was typed to Claude Code while it worked, which other Agents do not
+/// write down. None when it cannot be known.
 pub(super) async fn prompt_queue(
     store: &RuntimeStore,
     event: &AgentHookEvent,

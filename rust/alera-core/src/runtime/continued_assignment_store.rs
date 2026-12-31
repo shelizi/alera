@@ -10,7 +10,7 @@ use super::{
     bot_assignment_store::{excerpt, find, insert},
     bot_wake_store::{enqueue, to_column, BotWakeCause},
     continued_title::continued_title,
-    room_store::{post_assignment_event, post_progress},
+    room_store::{post_assignment_event, post_progress, Unanswered},
     store::format_timestamp,
     RuntimeStore,
 };
@@ -131,7 +131,9 @@ impl RuntimeStore {
             if item.bot_id != USER_ASSIGNMENTS {
                 enqueue(&mut tx, &item, BotWakeCause::Reported, now).await?;
             }
-            post_assignment_event(&mut tx, &item, BotAssignmentState::Running, now).await?;
+            // What was sent names the work before, so nothing is answered here.
+            let running = BotAssignmentState::Running;
+            post_assignment_event(&mut tx, &item, running, Unanswered::All, now).await?;
         }
         tx.commit().await?;
         Ok(Some(item))

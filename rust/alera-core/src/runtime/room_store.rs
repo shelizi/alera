@@ -465,13 +465,24 @@ struct Answered {
     asked_by_bot: bool,
 }
 
-/// `waiting` is what its Agent has not read yet, which this turn cannot have
-/// answered.
+/// Which messages the end of a turn leaves as delivered, because nothing says
+/// that the Agent answered them.
+#[derive(Clone, Copy, Debug)]
+pub enum Unanswered<'a> {
+    /// Those with these texts.
+    Texts(&'a [String]),
+    /// No turn ended just now.
+    All,
+}
+
 async fn answer_delivered(
     connection: &mut SqliteConnection,
     assignment: &str,
-    waiting: &[String],
+    unanswered: Unanswered<'_>,
 ) -> Result<Answered> {
+    let Unanswered::Texts(waiting) = unanswered else {
+        return Ok(Answered::default());
+    };
     let plain = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let waiting: Vec<_> = waiting.iter().map(|text| plain(text)).collect();
     let delivered: Vec<(String, String, String)> = sqlx::query_as("SELECT id,author,text FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
@@ -529,7 +540,7 @@ pub(super) async fn post_progress(
         // Without words nothing was answered yet.
         return Ok(());
     }
-    let answered = answer_delivered(connection, asked, waiting).await?;
+    let answered = answer_delivered(connection, asked, Unanswered::Texts(waiting)).await?;
     // They may already be there, read from the transcript of this turn.
     let last: Option<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND event IS NULL ORDER BY sequence DESC LIMIT 1")
         .bind(&item.id).fetch_optional(&mut *connection).await?;
@@ -562,6 +573,7 @@ pub(super) async fn post_assignment_event(
     connection: &mut SqliteConnection,
     item: &BotAssignment,
     from: BotAssignmentState,
+    unanswered: Unanswered<'_>,
     now: DateTime<Utc>,
 ) -> Result<()> {
     use BotAssignmentState as State;
@@ -577,7 +589,11 @@ pub(super) async fn post_assignment_event(
         State::Preparing | State::Running => return Ok(()),
     };
     let answered = match item.state {
-        State::Reported => answer_delivered(connection, &item.id, &[]).await?.last,
+        State::Reported => {
+            answer_delivered(connection, &item.id, unanswered)
+                .await?
+                .last
+        }
         _ => None,
     };
     // What it said last may already be there as one of its steps.
@@ -904,6 +920,22 @@ impl RuntimeStore {
     pub async fn open_room_messages(&self) -> Result<Vec<RoomMessage>> {
         sqlx::query("SELECT m.* FROM roomMessages m LEFT JOIN roomMessageOrder o ON o.messageId=m.id WHERE m.delivery IN ('queued','sending','answering') ORDER BY COALESCE(o.place,m.sequence)")
             .fetch_all(self.pool()).await?.iter().map(message).collect()
+    }
+
+    /// The text of each message its Agent got but has not answered, and when it
+    /// was written.
+    pub async fn unanswered_assignment_messages(
+        &self,
+        assignment: &str,
+    ) -> Result<Vec<(String, DateTime<Utc>)>> {
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT text,createdAt FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
+            .bind(assignment)
+            .fetch_all(self.pool())
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(text, at)| (text, parse_timestamp(&at)))
+            .collect())
     }
 
     /// False when the message was in another state by then.
