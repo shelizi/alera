@@ -22,7 +22,36 @@ flutter build web --release --no-web-resources-cdn
 node tool/local_stack.mjs start <alera-cloud> <alera> <new-empty-dir>
 ```
 
-The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command, which signs the Host out and removes its credential from the system keyring.
+The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command. The debug Host stores the test login in its runtime directory, and stop signs it out and clears the credential.
+
+### Several Hosts on one computer
+
+Use a private cloud binary with peer support (`GET /v1/runtime/peers`) and trusted debug Host binaries built with `isolated-host-conformance`. You can reuse existing binaries and web assets.
+
+```sh
+node tool/local_stack.mjs start <alera-cloud> <alera> <empty-run-dir> 18480 --hosts 2 --web-root <existing-build/web>
+node tool/local_stack.mjs restart-host <run-dir> 2
+node tool/local_stack.mjs stop <run-dir>
+```
+
+`--host-exe 2=<other-isolated-alera>` overrides a numbered Host's binary. Each Host has its own name and Git project under `hosts/<number>/sample-project`, home directory, runtime control file and login. The web and cloud ports are the base and base + 1. Mobile listeners use base + 2 and up. The Host control ports are assigned by the OS. All listeners are on loopback. Each Host enrolls separately in the same disposable account. Restart keeps its runtime identity and login. Stop signs out every Host, closes the web and cloud servers, and removes the multi Host run data. Keep logs outside the run directory and omit the generated password when sharing logs.
+
+For peer dispatch, enable Accept Work From Other Computers on the recipient, select its sample project and a fixture Agent profile, and confirm the matching pairing code on both Hosts. The private cloud approval that the script performs is separate from that pairing. Use fake Agents that run locally and have no external credentials.
+
+This setup can exercise discovery, pairing, dispatch, reports, attachments and reconnection with compatible binaries. It does not represent WAN latency or loss, firewall or NAT behavior, separate machines or OS accounts, different operating systems, or real Agent login and hooks.
+
+
+### Peer smoke test on Windows
+
+The smoke starts and stops its own two Hosts on an empty run directory. It needs Python 3.11 or later, Node, Git, the isolated Host build, and a private cloud with the peer API. Point it at existing web assets.
+
+```powershell
+python web_app/tool/peer_stack_smoke.py --cloud <alera-cloud.exe> --host <isolated-alera.exe> --web-root <build/web> --runs <test-log-directory> --port 18510
+```
+
+The smoke uses a fake Codex terminal reader and supplies its report through the local status RPC after it confirms the task was submitted. It observes a partial 20 MiB file before restarting the receiving Host, verifies the resumed file's hash, and revokes permission during a separate transfer. The read and revocation steps pause only the sender of the test stack briefly. If the transfer finishes before the script can interrupt it, that step fails. Use `--legacy-host <isolated-alera.exe>` with a build that supports peer pairing and dispatch and lacks `peerFilesV1` to check the compatibility message and a plain task on the old Host. This optional Host shares the same private cloud during the run.
+
+Each run keeps its own log in the supplied directory. An old cloud logs `SKIP 伺服器太舊`, exits successfully and cleans up the fixture. Check the individual `PASS` lines for the steps actually exercised.
 
 ## Build for a server
 
