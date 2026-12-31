@@ -2,6 +2,15 @@
 //! that is not named under From is left as it is. "any" means that the update
 //! itself asks for no state.
 //!
+//! "uncertain is not sent again" is about messages of this computer. One for or
+//! from another computer keeps its ID, so the reader does it once, and the user
+//! or that computer may send it again.
+//!
+//! A waiting task of another computer starts and ends from any state, because
+//! its message has no state until then (`create_peer_pending_dispatch`), and
+//! everything that takes a message back asks for one. It cannot meet one that
+//! was taken back.
+//!
 //! A change of one message goes through `RoomDeliveryChange`, and `rule` below
 //! is the only place that says which states it takes and gives. A statement
 //! that changes several messages keeps its own SQL and names its rows here.
