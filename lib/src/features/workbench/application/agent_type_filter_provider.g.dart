@@ -63,11 +63,11 @@ final agentTypeFilterProvider = AgentTypeFilterProvider._();
 final class AgentTypeFilterProvider
     extends
         $FunctionalProvider<
-          AgentTypeFilterController,
-          AgentTypeFilterController,
-          AgentTypeFilterController
+          AgentTypeFilterHandle,
+          AgentTypeFilterHandle,
+          AgentTypeFilterHandle
         >
-    with $Provider<AgentTypeFilterController> {
+    with $Provider<AgentTypeFilterHandle> {
   AgentTypeFilterProvider._()
     : super(
         from: null,
@@ -84,22 +84,22 @@ final class AgentTypeFilterProvider
 
   @$internal
   @override
-  $ProviderElement<AgentTypeFilterController> $createElement(
+  $ProviderElement<AgentTypeFilterHandle> $createElement(
     $ProviderPointer pointer,
   ) => $ProviderElement(pointer);
 
   @override
-  AgentTypeFilterController create(Ref ref) {
+  AgentTypeFilterHandle create(Ref ref) {
     return agentTypeFilter(ref);
   }
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(AgentTypeFilterController value) {
+  Override overrideWithValue(AgentTypeFilterHandle value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<AgentTypeFilterController>(value),
+      providerOverride: $SyncValueProvider<AgentTypeFilterHandle>(value),
     );
   }
 }
 
-String _$agentTypeFilterHash() => r'c13956edb4a62e4be92f28c5872237495de751db';
+String _$agentTypeFilterHash() => r'195145def34a4367d181a83fa52498f3f851d70e';
