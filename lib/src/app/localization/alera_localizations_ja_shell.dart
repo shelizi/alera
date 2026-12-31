@@ -882,6 +882,4 @@ const Map<String, String> _japaneseShell = <String, String>{
       'Alera コマンドを登録すると、ターミナルと Agent から使えます。',
   'Registered file was written, but permissions update failed.':
       '登録ファイルは書き込みましたが、権限の更新に失敗しました。',
-  'Register': '登録',
-  'Installer Output': 'インストーラーの出力',
 };

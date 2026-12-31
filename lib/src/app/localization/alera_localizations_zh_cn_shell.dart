@@ -864,6 +864,4 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
       '注册 Alera 命令，即可在终端与 Agent 中使用。',
   'Registered file was written, but permissions update failed.':
       '已写入注册文件，但更新权限失败。',
-  'Register': '注册',
-  'Installer Output': '安装程序输出',
 };
