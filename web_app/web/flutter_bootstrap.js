@@ -8,11 +8,47 @@
   // The only renderer override accepted from the URL is the JavaScript one.
   const renderer = params.get('renderer') === 'canvaskit' ? 'canvaskit' : undefined;
 
+  // No service worker keeps files of this app, so a reload always gets what the
+  // server has. One that an older build registered is taken away.
+  try {
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      for (const registration of registrations) {
+        const worker = registration.active || registration.waiting;
+        if (worker && worker.scriptURL.includes('flutter_service_worker.js')) {
+          registration.unregister();
+        }
+      }
+    }, () => {});
+  } catch (error) {}
+
+  // A page that was loaded in the middle of a deployment may never start, and
+  // an installed app has no reload button of its own.
+  const offerReload = () => {
+    if (started || document.getElementById('alera-reload')) return;
+    const button = document.createElement('button');
+    button.id = 'alera-reload';
+    button.type = 'button';
+    button.textContent = navigator.language.toLowerCase().startsWith('zh')
+      ? '載入失敗，按此重新載入'
+      : 'Alera did not load. Reload';
+    button.style.cssText =
+      'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);' +
+      'z-index:1;padding:12px 20px;border:1px solid #323232;' +
+      'border-radius:8px;background:#242424;color:#f5f5f5;font:14px sans-serif';
+    button.addEventListener('click', () => window.location.reload());
+    document.body.appendChild(button);
+  };
+  let started = false;
+  const slow = window.setTimeout(offerReload, 45000);
+  window.addEventListener('flutter-first-frame', () => {
+    started = true;
+    window.clearTimeout(slow);
+    const button = document.getElementById('alera-reload');
+    if (button) button.remove();
+  });
+
   const loaded = Promise.resolve(
     _flutter.loader.load({
-      serviceWorkerSettings: {
-        serviceWorkerVersion: {{flutter_service_worker_version}}
-      },
       config: {
         renderer: renderer,
         // Without COOP/COEP, skwasm runs single-threaded; the loader warns
@@ -25,7 +61,10 @@
   const builds = (_flutter.buildConfig && _flutter.buildConfig.builds) || [];
   if (!builds.some((build) => build.compileTarget === 'dart2wasm')) {
     // A JavaScript-only build has no other renderer to fall back to.
-    loaded.catch((error) => console.error('Alera failed to load:', error));
+    loaded.catch((error) => {
+      console.error('Alera failed to load:', error);
+      offerReload();
+    });
     return;
   }
 
@@ -50,6 +89,7 @@
     (error) => {
       console.error('Alera failed to load:', error);
       if (renderer === 'canvaskit' || retried) {
+        offerReload();
         return;
       }
       try {

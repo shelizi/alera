@@ -55,7 +55,13 @@ Each run keeps its own log in the supplied directory. An old cloud logs `SKIP ä¼
 
 ## Build for a server
 
-Tell the build what it is, or Settings shows it as a development version. Build from a clean checkout of the commit you name. Run this in `web_app/`, with the version of the release:
+Tell the build what it is, or Settings shows it as a development version and open pages never learn that there is a newer one. Build from a clean checkout of the commit you name. Run this in `web_app/`, with the version of the release:
+
+```sh
+node tool/build_web.mjs 1.33.0
+```
+
+It takes further arguments of `flutter build web` after the version, and fails when `version.json` has no build time. `node tool/build_web.mjs --check <folder>` checks a folder before or after it is copied to the server. The same build without the script:
 
 ```sh
 version=1.33.0
@@ -85,7 +91,15 @@ flutter build web --release --no-web-resources-cdn `
 | `--build-number` | The same text as `ALERA_WEB_BUILD_TIME` | Written to `version.json`, which an open page compares with its own build time |
 | `--build-name` | The same text as `ALERA_WEB_VERSION` | Written to `version.json` |
 
-A missing or malformed value is shown as unknown, never guessed. When Settings opens, the page reads `version.json` from the server and says whether that is the same build. If not, it asks the user to reload and never reloads by itself, because that could lose what is being typed. The build time decides, so going back to an earlier build is noticed too. Without the two matching build times it says nothing about the server. `version.json` has to be deployed with the other files, and pages from before this feature cannot tell.
+A missing or malformed value is shown as unknown, never guessed. The build time decides whether the server has another build, so going back to an earlier one is noticed too. Without the two matching build times the page says nothing about the server. `version.json` has to be deployed with the other files, and pages from before this feature cannot tell.
+
+## Updates
+
+An open page, also an installed one, reads `version.json` when it opens, when it comes back to the front, after it reconnects to a Host and every 15 minutes while it is visible. When the server cannot be reached nothing happens. When the server has another build, a row above the page says so and offers Update Now, which reloads the page. It asks once more when a reload would lose uploads, attachments or messages that were not confirmed.
+
+A page in the background reloads by itself, unless something is going on: a text field with text, unsent chat text or attachments, an upload, a message being sent or queued, unsaved edits, a commit message, a line typed into a terminal and not sent, or an open dialog or menu. It does so only once for each build, so a server in the middle of a deployment does not make it reload again and again; after that only the row remains. A page that does not start within 45 seconds, or fails to load, offers a button to reload.
+
+The app has no service worker, and the server tells the browser to check every file again (`Cache-Control: no-cache`), so a reload gets the new build. A worker that a much older build registered is removed. Keep `flutter_service_worker.js` deployed, because it is how such a worker removes itself.
 
 ## Deploy
 
@@ -110,6 +124,7 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 - List, run, pause, edit and add automations.
 - Get a system notification when an Agent waits for you or finishes while you look elsewhere. Both are off until you turn them on in Settings. The number of Agents that want attention is in the page title and on the icon of the installed app. Both only work while the page is open and connected to the Host, and only for that Host.
 - See the version, commit and build time of the open page and the version of the Host under Version in Settings, and whether the server has another build.
+- Learn of a newer build of the page and switch to it, by itself while the page is in the background and nothing is going on. See "Updates".
 - Install it from the browser's menu to open it in a window of its own. It needs the network and has no offline mode.
 - Open terminals and start the Agents installed on the Host. The sidebar shows an icon for each Agent and what it is doing.
 - Drag a file or folder from Explorer, a search result, a change or a workspace into a terminal to type its path. Files of the open workspace are typed relative to it.

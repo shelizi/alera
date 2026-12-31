@@ -1031,6 +1031,28 @@ class ManagementSessionMemory {
       _conversations.summaries = value;
   bool get includeArchived => _conversations.includeArchived;
   set includeArchived(bool value) => _conversations.includeArchived = value;
+
+  /// Text written and not sent, in the group chat or a conversation.
+  bool get hasUnsentText =>
+      _conversations.roomDraft.isNotEmpty ||
+      _drafts.values.any((text) => text.isNotEmpty);
+
+  /// What only lives in memory: attachments, choices, and messages that were
+  /// sent or queued and not confirmed.
+  bool get hasUnsentWork =>
+      _conversations.roomAttachments.isNotEmpty ||
+      _conversations.roomOutgoing.isNotEmpty ||
+      _conversations.pendingCreate != null ||
+      _attachments.values.any((files) => files.isNotEmpty) ||
+      _outgoing.isNotEmpty ||
+      _prompts.isNotEmpty ||
+      _queues.values.any((queue) => !queue.isEmpty) ||
+      _conversations.roomChoices.values.any(
+        (choices) =>
+            choices.chosen.any((chosen) => chosen.isNotEmpty) ||
+            choices.own.any((own) => own.isNotEmpty),
+      );
+
   ManagementJson? get pendingCreate => _conversations.pendingCreate;
   set pendingCreate(ManagementJson? value) =>
       _conversations.pendingCreate = value;

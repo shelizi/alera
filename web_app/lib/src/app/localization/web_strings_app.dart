@@ -1,6 +1,14 @@
 /// English sources with their zh-TW, zh-CN and ja translations.
 const appStrings = <String, List<String>>{
   '5 hour': ['5 小時', '5 小时', '5 時間'],
+  'A new version is available.': ['有新版本。', '有新版本。', '新しいバージョンがあります。'],
+  'Update Now': ['立即更新', '立即更新', '今すぐ更新'],
+  'Update Anyway': ['仍要更新', '仍要更新', 'このまま更新'],
+  'Updating loses uploads and messages that were not sent.': [
+    '更新會遺失上傳中的檔案和尚未送出的訊息。',
+    '更新会丢失正在上传的文件和尚未发送的消息。',
+    '更新すると、アップロード中のファイルと未送信のメッセージは失われます。',
+  ],
   'Active': ['作用中', '活动中', 'アクティブ'],
   'Alera is already open in another tab or window of this browser. A Host opened here as well disconnects there.':
       [

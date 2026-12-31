@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_mobile/management_client.dart';
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
@@ -94,7 +95,10 @@ ManagementDrafts managementDrafts(Ref ref, String runtimeId) {
   final drafts = ManagementDrafts(
     places: _PagePlaces(ref.read(pageStateStoreProvider), runtimeId),
   );
+  final work = ref.read(pageWorkProvider);
   ref
+    ..onDispose(work.watch(() => drafts.bots.hasUnsentText, lost: false))
+    ..onDispose(work.watch(() => drafts.bots.hasUnsentWork))
     ..onDispose(drafts.places.clear)
     ..onDispose(drafts.clear);
   ref.watch(pageStateStoreProvider).restore('messages/$runtimeId', (saved) {
