@@ -130,7 +130,7 @@ fn is_ignored_directory_junction(repo: &Repository, relative_path: &str) -> bool
             "{}/",
             relative_path.replace('\\', "/").trim_end_matches('/')
         );
-        return repo.status_should_ignore(&directory_path).unwrap_or(false);
+        return repo.status_should_ignore(std::path::Path::new(&directory_path)).unwrap_or(false);
     }
     #[cfg(not(windows))]
     {
@@ -253,10 +253,10 @@ mod tests {
         let remaining = statuses
             .iter()
             .filter(|entry| !status_entry_is_ignored_junction(&repo, entry))
-            .filter_map(|entry| entry.path().ok())
+            .filter_map(|entry| entry.path().ok().map(str::to_owned))
             .collect::<Vec<_>>();
-        assert!(!remaining.contains(&"ignored-link"));
-        assert!(remaining.contains(&"visible-link"));
+        assert!(!remaining.iter().any(|path| path == "ignored-link"));
+        assert!(remaining.iter().any(|path| path == "visible-link"));
 
         let symlink = root.join("ignored-symlink");
         let linked = std::os::windows::fs::symlink_dir(target.path(), &symlink);

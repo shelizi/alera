@@ -106,6 +106,7 @@ mod claude_interrupt;
 mod client_accept_loop;
 mod client_delivery;
 mod client_dispose;
+mod client_kind;
 mod codex_app_server;
 mod codex_app_server_session_state;
 mod codex_dictation;

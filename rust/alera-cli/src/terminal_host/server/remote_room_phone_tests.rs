@@ -52,7 +52,7 @@ async fn a_phone_sees_the_other_computers_and_gives_work_once() {
     }
     assert_eq!(messages(&mut actor).await, 1);
     let work = store.remote_room_work(&id).await.unwrap().unwrap();
-    assert!(work.lead.is_none());
+    assert!(work.bot_id.is_none());
     // Nothing lets a phone speak for a lead or name a source.
     for field in ["origin", "lead", "by"] {
         let mut claimed = request(&command());
@@ -90,7 +90,8 @@ async fn a_phone_that_was_never_approved_or_was_revoked_gives_no_work() {
     let stranger = super::actor_test_harness::mobile_client(client, "stranger");
     actor.clients.insert(3, stranger);
     let id = command();
-    let refused = actor.handle_mobile_management_request(3, START, &request(&id));
+    let asked = request(&id);
+    let refused = actor.handle_mobile_management_request(3, START, &asked);
     assert!(Box::pin(refused).await.is_err());
     store.revoke_mobile_device("phone").await.unwrap();
     let refused = phone(&mut actor, "startRemoteRoomWorker", request(&id)).await;

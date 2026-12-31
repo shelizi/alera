@@ -57,12 +57,6 @@ pub(crate) const TERMINAL_INPUT_BACKPRESSURE_CODE: &str = "terminal_input_backpr
 pub(super) const OUTPUT_BATCH_MAX_BYTES: usize = 64 * 1024;
 pub(super) const ORCHESTRATION_ACTIVITY_WRITE_INTERVAL: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ClientKind {
-    Local,
-    Mobile,
-}
-
 pub(super) struct ClientState {
     pub(super) handle: ClientHandle,
     pub(super) authenticated: bool,

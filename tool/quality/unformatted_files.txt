@@ -248,6 +248,7 @@ rust/alera-cli/src/terminal_host/server/runtime_mutation_requests.rs
 rust/alera-cli/src/terminal_host/server/runtime_mutations.rs
 rust/alera-cli/src/terminal_host/server/server_mobile_gateway_tests.rs
 rust/alera-cli/src/terminal_host/server/server_orchestration_tests.rs
+rust/alera-cli/src/terminal_host/server/server_runner.rs
 rust/alera-cli/src/terminal_host/server/server_ssh_bootstrap_tests.rs
 rust/alera-cli/src/terminal_host/server/session_termination.rs
 rust/alera-cli/src/terminal_host/server/session_termination_tests.rs
@@ -260,7 +261,6 @@ rust/alera-cli/src/terminal_host/server/wire_fixture_tests_lifecycle_hello.rs
 rust/alera-cli/src/terminal_host/server/wire_fixture_tests_requests.rs
 rust/alera-cli/src/terminal_host/server/workspace_contract_tests.rs
 rust/alera-cli/src/terminal_host/server/workspace_tab_requests.rs
-rust/alera-cli/src/terminal_host/server_runner.rs
 rust/alera-cli/src/terminal_host/session.rs
 rust/alera-cli/src/terminal_host/session/conpty_cursor_query.rs
 rust/alera-cli/src/terminal_host/session/pty_worker_recovery.rs

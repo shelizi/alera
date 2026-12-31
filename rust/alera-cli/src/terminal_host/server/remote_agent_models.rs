@@ -1,7 +1,7 @@
 //! What an Agent of another computer can be started with, asked there when
 //! somebody wants to choose. Never part of the list that computer offers.
 use super::client_delivery::LocalClientRole;
-use super::remote_work::peer_failure;
+use super::peer_access_requests::peer_failure;
 use super::room_requests::stored;
 use super::worker_choices::{for_reading, MOBILE};
 use super::{ClientKind, ServerActor, ServerCommand};

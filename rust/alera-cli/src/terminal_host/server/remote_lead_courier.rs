@@ -15,7 +15,7 @@ use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use tokio::sync::mpsc::WeakUnboundedSender;
 
 pub(super) const UPDATE_THERE: &str = "Update Alera on the other computer first.";
@@ -68,7 +68,7 @@ enum Sent {
 }
 
 struct Courier {
-    service: AleraAccountService,
+    service: Arc<AleraAccountService>,
     store: RuntimeStore,
     runtime_dir: PathBuf,
     account: String,

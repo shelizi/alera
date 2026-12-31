@@ -5,6 +5,7 @@ use super::{open_repo, GitError, GitErrorKind};
 use git2::{DiffOptions, ErrorCode, ObjectType, Oid, Patch, Repository, StatusOptions, StatusShow};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 pub const MAX_WORK_FILES: usize = 50;
 pub const MAX_WORK_DIFF_BYTES: usize = 64 * 1024;

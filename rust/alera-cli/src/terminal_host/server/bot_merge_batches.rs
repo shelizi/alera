@@ -61,6 +61,7 @@ impl From<&MergeCheck> for CheckState {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 struct Gate {
     missing: Vec<MergeCheckKind>,
     stale: Vec<MergeCheckKind>,
@@ -87,6 +88,7 @@ fn gate(required: &[MergeCheckKind], checks: &[CheckState], tip: &str) -> Gate {
     gate
 }
 
+#[derive(Debug)]
 enum MergeRun {
     Refused {
         gate: Gate,
