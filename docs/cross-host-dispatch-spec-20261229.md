@@ -394,7 +394,7 @@ B 新增 `peerSources`（已同意的來源和範圍）、`peerCommands`（處�
 
 ## 讓 Bot 往下派工
 
-狀態：只有規劃。目前組長能派工給其他 Bot（見 `management-agent-acp.md` 的「Work For Another Bot」），但做組長工作的 Bot 不能再經由 Alera 往下派，由 Host 擋下。這一節是之後放行時的設計，和跨 Host 派工用同一套紀錄和檢查。
+狀態：只有規劃。目前組長能派工給其他 Bot（見 `management-agent-bots.md` 的「Work For Another Bot」），但做組長工作的 Bot 不能再經由 Alera 往下派，由 Host 擋下。這一節是之後放行時的設計，和跨 Host 派工用同一套紀錄和檢查。
 
 ### 只管經由 Alera 的派工
 
