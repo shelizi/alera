@@ -129,6 +129,9 @@ mod bot_lead_work;
 mod bot_merge_batches;
 #[cfg(test)]
 mod bot_merge_batches_tests;
+mod bot_quota_recovered;
+#[cfg(test)]
+mod bot_quota_recovered_tests;
 mod bot_quota_recovery;
 #[cfg(test)]
 mod bot_quota_recovery_tests;

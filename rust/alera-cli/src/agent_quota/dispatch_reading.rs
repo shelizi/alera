@@ -606,6 +606,11 @@ fn enabled_ids(providers: &[String]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// Whether a figure can be expected for this Agent at all.
+pub(crate) fn quota_can_be_read(agent: &str, enabled_providers: &[String]) -> bool {
+    enabled_ids(enabled_providers).contains(agent)
+}
+
 fn public_account(raw: &str) -> Option<String> {
     let raw = raw.trim();
     if raw.is_empty() || raw.eq_ignore_ascii_case("default") {

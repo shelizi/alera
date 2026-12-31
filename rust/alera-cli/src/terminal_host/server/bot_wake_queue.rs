@@ -46,10 +46,16 @@ pub(super) struct BotWakeQueue {
     pub(super) reminders_wait: HashMap<String, DateTime<Utc>>,
     /// Quota threshold alert deliveries in progress, by target chat.
     pub(super) threshold_opening: HashMap<String, (ChatDelivery, Option<DateTime<Utc>>)>,
-    #[cfg(not(test))]
-    pub(super) quota_refresh_attempted_at: Option<std::time::Instant>,
+    pub(super) quota_refresh_attempted_at: Option<DateTime<Utc>>,
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
     timer: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl BotWakeQueue {
+    /// Whether a message about workers or reminders is about to reach the chat.
+    pub(super) fn is_telling(&self, chat: &str) -> bool {
+        self.opening.contains_key(chat)
+    }
 }
 
 impl Drop for BotWakeQueue {
@@ -492,6 +498,9 @@ impl ServerActor {
                         }
                     };
                     let mut text = text;
+                    let quota_ids = self
+                        .add_quota_alerts(&mut text, &bot.id, &[&chat, &source_chat], now)
+                        .await;
                     if let Some(prepared) = &agent_changes {
                         super::agent_changes_note::append(&mut text, prepared);
                     }
@@ -502,6 +511,15 @@ impl ServerActor {
                         Some("wake"),
                     );
                     let delivered = sent.is_ok();
+                    if !quota_ids.is_empty() {
+                        if let Err(error) = self
+                            .runtime_store
+                            .finish_quota_threshold_alerts(&quota_ids, delivered)
+                            .await
+                        {
+                            tracing::warn!("told quota alerts were not saved: {error}");
+                        }
+                    }
                     self.runtime_store
                         .finish_bot_wakes(&batch, delivered)
                         .await?;
