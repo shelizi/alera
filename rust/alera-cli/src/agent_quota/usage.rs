@@ -3,6 +3,7 @@ mod grok_transcripts;
 mod native_profiles;
 mod pricing;
 mod transcripts;
+mod work_usage;
 
 #[cfg(test)]
 mod grok_tests;
@@ -27,6 +28,7 @@ use self::pricing::{load_rates, PricingState, RateTable};
 use self::transcripts::{
     might_carry_usage, parse_claude_line, parse_codex_line, CodexScanState, UsageRecord,
 };
+pub(crate) use self::work_usage::{read_session_use, AccountRise, QuotaRise, SessionUse};
 use super::{home_dir, shell_environment_value, ClaudeProfileRequest};
 
 const MAX_WINDOW_DAYS: i64 = 90;

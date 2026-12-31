@@ -114,7 +114,7 @@ fn is_readable(row: &Value) -> bool {
 
 /// The account as the store knows it and as the lead reads it. Accounts whose
 /// name is not shown are told apart by their place.
-fn account_of(row: &Value) -> (String, Option<String>) {
+pub(super) fn account_of(row: &Value) -> (String, Option<String>) {
     if let Some(name) = row["account"].as_str() {
         return (name.to_owned(), Some(line(name)));
     }
