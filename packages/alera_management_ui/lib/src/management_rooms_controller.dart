@@ -10,6 +10,7 @@ import 'management_available_agents.dart';
 import 'management_remote_hosts.dart';
 import 'management_room_agents_controller.dart';
 import 'management_room_changes_card.dart';
+import 'management_room_history.dart';
 import 'management_suggestions.dart';
 
 /// What the user orders from work on another computer.
@@ -111,8 +112,18 @@ class ManagementRoomsController extends ChangeNotifier {
   List<ManagementBot> _bots = const [];
   String? _project;
   String? _worktree;
-  int _epoch = 0;
-  List<ManagementRoomMessage> _messages = const [];
+  late final _history = ManagementRoomHistory(
+    read: _read,
+    maxPages: () => _maxPages,
+    learn: (workers) => _workers = {
+      for (final worker in workers) worker.id: worker,
+      ..._workers,
+    },
+    changed: _notify,
+  );
+  List<ManagementRoomMessage> get _messages => _history.messages;
+  set _messages(List<ManagementRoomMessage> value) => _history.messages = value;
+  int get _epoch => _history.view;
   Map<String, ManagementAssignment> _workers = const {};
   Set<String> _reachable = const {};
   Map<(String, String), String> _chats = const {};
@@ -147,8 +158,6 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// What was shown of other projects and worktrees.
   final _kept = <(String, String?), _KeptRoom>{};
-  bool _hasMore = false;
-  Future<void>? _older;
   bool _loaded = false;
   bool _supported = true;
   bool _disposed = false;
@@ -549,7 +558,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Whether the Host has not answered for a while. It is still asked.
   bool get stillTrying => _slowRooms >= _slowTold || _slowMessages >= _slowTold;
 
-  bool get hasMore => _hasMore;
+  bool get hasMore => _history.hasMore;
 
   /// What the user wrote, also when the filter hides it.
   List<String> get sentTexts {
@@ -674,14 +683,13 @@ class ManagementRoomsController extends ChangeNotifier {
     if (project == null || page == null) return;
     final key = (project, _worktree);
     _kept.remove(key);
-    _kept[key] = (messages: _messages, page: page, hasMore: _hasMore);
+    _kept[key] = (messages: _messages, page: page, hasMore: _history.hasMore);
     if (_kept.length > 4) _kept.remove(_kept.keys.first);
   }
 
   void _restart() {
-    _epoch++;
     final kept = _kept.remove((_project ?? '', _worktree));
-    _messages = kept?.messages ?? const [];
+    _history.restart(kept?.messages, more: kept?.hasMore);
     _workers = {
       for (final worker in _state?.people.workers ?? const [])
         worker.id: worker,
@@ -694,9 +702,7 @@ class ManagementRoomsController extends ChangeNotifier {
     _page = null;
     _finished = const [];
     _finishedAgain?.cancel();
-    _hasMore = kept?.hasMore ?? false;
     _loaded = false;
-    _older = null;
     _error = null;
     _notify();
     if (_project != null) unawaited(_loadMessages());
@@ -840,7 +846,7 @@ class ManagementRoomsController extends ChangeNotifier {
         final asked = _client;
         try {
           final page = await _read();
-          final between = await _missed(page, epoch);
+          final between = await _history.missed(page, asked: epoch);
           _messagesAnswered();
           if (_disposed || epoch != _epoch) {
             _messagesAgain = _project != null;
@@ -856,23 +862,11 @@ class ManagementRoomsController extends ChangeNotifier {
             continue;
           }
           _page = page;
-          final first = page.messages.firstOrNull?.sequence;
-          // After a very long absence there are still messages in between.
-          final gap = between == null;
-          final older = [
-            if (first != null && !gap)
-              for (final message in _messages)
-                if (message.sequence < first) message,
-          ];
-          // Written after this page was read.
-          final last = page.messages.lastOrNull?.sequence ?? 0;
-          final newer = _messages.where((message) => message.sequence > last);
-          _messages = [...older, ...?between, ...page.messages, ...newer];
+          _history.take(page, between);
           _outgoing.removeWhere(
             (outgoing) =>
                 page.messages.any((message) => message.id == outgoing.id),
           );
-          if (older.isEmpty) _hasMore = page.hasMore;
           _workers = {
             ..._workers,
             for (final worker in page.workers) worker.id: worker,
@@ -918,37 +912,6 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Pages read back at most, such as to join what was there before a long
   /// absence. Those of a remote app have half as many messages.
   int get _maxPages => _client.isRemote ? 20 : 10;
-
-  /// What was written between the messages that are shown and [page], so that
-  /// nobody who reads loses them. Null when that is too much.
-  Future<List<ManagementRoomMessage>?> _missed(
-    ManagementRoomPage page,
-    int epoch,
-  ) async {
-    final known = _messages.lastOrNull?.sequence;
-    var between = <ManagementRoomMessage>[];
-    var (first, more) = (page.messages.firstOrNull?.sequence, page.hasMore);
-    for (var pages = 0; ; pages++) {
-      if (first == null || !more || known != null && known >= first) {
-        return between;
-      }
-      if (known == null || pages == _maxPages) return null;
-      final before = await _read(first);
-      if (_disposed || epoch != _epoch) return null;
-      between = [
-        for (final message in before.messages)
-          if (message.sequence > known) message,
-        ...between,
-      ];
-      _workers = {
-        for (final worker in before.workers) worker.id: worker,
-        ..._workers,
-      };
-      final reached = before.messages.firstOrNull?.sequence;
-      if (reached == null || reached >= first) return between;
-      (first, more) = (reached, before.hasMore);
-    }
-  }
 
   /// Null for an older Host, which only shows answers.
   bool? get showsLive => _state?.showsLive;
@@ -1071,16 +1034,8 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// Reads back until [id] is there. False when it is too far away, or when
   /// the filter hides it.
-  Future<bool> reach(String id) async {
-    for (var page = 0; page < _maxPages; page++) {
-      if (message(id) != null) return true;
-      final first = _messages.firstOrNull?.sequence;
-      if (!_hasMore || _disposed) return false;
-      await loadOlder();
-      if (_messages.firstOrNull?.sequence == first) return false;
-    }
-    return message(id) != null;
-  }
+  Future<bool> reach(String id) =>
+      _history.readBackUntil(() => message(id) != null);
 
   /// The most messages between here and one that is looked for among all
   /// projects. Beyond that its own project, of which the Host keeps fewer, is
@@ -1120,7 +1075,7 @@ class ManagementRoomsController extends ChangeNotifier {
     while (current()) {
       if (message(found.id) != null) return true;
       final first = _messages.firstOrNull?.sequence;
-      if (!_hasMore || first == null || first <= found.sequence) return false;
+      if (!hasMore || first == null || first <= found.sequence) return false;
       await loadOlder();
       if (current() && _messages.firstOrNull?.sequence == first) return false;
     }
@@ -1142,33 +1097,7 @@ class ManagementRoomsController extends ChangeNotifier {
     if (!_disposed) removeListener(look);
   }
 
-  Future<void> loadOlder() async {
-    final first = _messages.firstOrNull;
-    if (!_hasMore || first == null) return;
-    // Whoever asks meanwhile waits for the same messages.
-    if (_older case final reading?) return reading;
-    final reading = _older = _readOlder(first.sequence);
-    await reading;
-    if (identical(_older, reading)) _older = null;
-  }
-
-  Future<void> _readOlder(int before) async {
-    final epoch = _epoch;
-    try {
-      final page = await _read(before);
-      if (_disposed || epoch != _epoch) return;
-      _messages = [...page.messages, ..._messages];
-      _hasMore = page.hasMore;
-      // What is newer was read later, so it wins.
-      _workers = {
-        for (final worker in page.workers) worker.id: worker,
-        ..._workers,
-      };
-    } catch (_) {
-      // Asked again with the next scroll.
-    }
-    _notify();
-  }
+  Future<void> loadOlder() => _history.loadOlder();
 
   /// Whether the Host has said which messages are new, or could not.
   bool get knowsRead => _knowsRead;
@@ -1199,7 +1128,7 @@ class ManagementRoomsController extends ChangeNotifier {
     if (_unreadShown == 0) return;
     for (var page = 0; page < _maxPages; page++) {
       final first = _messages.firstOrNull;
-      if (!_hasMore || _disposed || first == null) return;
+      if (!hasMore || _disposed || first == null) return;
       if (first.sequence <= _readOf(first.projectId)) return;
       await loadOlder();
       if (_messages.firstOrNull?.sequence == first.sequence) return;
@@ -2063,6 +1992,7 @@ class ManagementRoomsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _history.close();
     _leadAgain?.cancel();
     _finishedAgain?.cancel();
     _tryAgain?.cancel();
