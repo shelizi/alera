@@ -996,6 +996,13 @@
       }
     },
     {
+      "source": "Exit",
+      "translations": {
+        "classic": "結束",
+        "mobile": "離開"
+      }
+    },
+    {
       "source": "Expand panel",
       "translations": {
         "classic": "展開面板",

@@ -4075,7 +4075,7 @@ const managementStrings = <String, List<String>>{
     '{agent} から返信：{title}',
   ],
   '{agent} shares its worktree: {title}': [
-    '{agent} 與其他 Agent 共用工作樹：{title}',
+    '{agent} 與其他 Agent 共用 Worktree：{title}',
     '{agent} 与其他 Agent 共用工作树：{title}',
     '{agent} はワークツリーを共有しています：{title}',
   ],
