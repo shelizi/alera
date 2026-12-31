@@ -1,0 +1,892 @@
+{
+  "A file changed while it was being sent. Send it again.": [
+    "檔案在傳送期間有變動，請重新傳送。",
+    "文件在发送期间有变动，请重新发送。",
+    "送信中にファイルが変更されました。もう一度送信してください。"
+  ],
+  "A file could not be verified after transfer.": [
+    "檔案傳送後驗證失敗。",
+    "文件传输后验证失败。",
+    "送信後のファイル検証に失敗しました。"
+  ],
+  "A file is larger than 25 MB and cannot be sent.": [
+    "檔案超過 25 MB，無法傳送。",
+    "文件超过 25 MB，无法发送。",
+    "ファイルが 25 MB を超えているため送信できません。"
+  ],
+  "A file looks like a secret and was not sent.": [
+    "檔案看起來包含機密資訊，未予傳送。",
+    "文件看起来包含机密信息，未予发送。",
+    "機密情報の可能性があるファイルのため送信しませんでした。"
+  ],
+  "A file no longer exists.": [
+    "檔案已不存在。",
+    "文件已不存在。",
+    "ファイルが見つかりません。"
+  ],
+  "A file path is not allowed.": [
+    "不允許使用這個檔案路徑。",
+    "不允许使用这个文件路径。",
+    "このファイルパスは許可されていません。"
+  ],
+  "A message can send at most 20 files to another computer.": [
+    "傳送到另一台電腦時，每則訊息最多 20 個檔案。",
+    "发送到另一台电脑时，每条消息最多 20 个文件。",
+    "別のコンピューターへは 1 メッセージあたり最大 20 個のファイルを送信できます。"
+  ],
+  "Accept Anyway": [
+    "仍要驗收",
+    "仍要验收",
+    "それでも受け入れる"
+  ],
+  "Accepted by the lead on this computer.": [
+    "已由這台電腦的組長驗收。",
+    "已由这台电脑的组长验收。",
+    "このコンピューターのリードが受け入れました。"
+  ],
+  "Accepted by the lead on {name}.": [
+    "已由 {name} 的組長驗收。",
+    "已由 {name} 的组长验收。",
+    "{name} のリードが受け入れました。"
+  ],
+  "Accepted from this computer.": [
+    "已在這台電腦驗收。",
+    "已在这台电脑验收。",
+    "このコンピューターから受け入れました。"
+  ],
+  "Accepted on this computer.": [
+    "已在這台電腦驗收。",
+    "已在这台电脑验收。",
+    "このコンピューターで受け入れました。"
+  ],
+  "Accepted on {name}.": [
+    "已在 {name} 驗收。",
+    "已在 {name} 验收。",
+    "{name} で受け入れられました。"
+  ],
+  "Access stays off, and these tasks keep running.": [
+    "權限維持關閉，這些工作會繼續執行。",
+    "权限维持关闭，这些任务会继续执行。",
+    "アクセスはオフのままにし、これらのタスクは継続します。"
+  ],
+  "Alera closed before it was sent.": [
+    "還沒送出 Alera 就關閉了。",
+    "还没发送 Alera 就关闭了。",
+    "送信前に Alera が終了しました。"
+  ],
+  "Alera closed while it was sent.": [
+    "送出途中 Alera 已關閉。",
+    "发送途中 Alera 已关闭。",
+    "送信中に Alera が終了しました。"
+  ],
+  "Alera could not read the list of this Agent on that computer. Leave model and effort empty to use what its profile says.": [
+    "Alera 無法讀取那台電腦上這個 Agent 的清單。不指定模型和思考程度，就會照那邊的設定。",
+    "Alera 无法读取那台电脑上这个 Agent 的列表。不指定模型和思考程度，就会照那边的设置。",
+    "そのコンピューターのこの Agent の一覧を読み取れませんでした。モデルと思考レベルを指定しなければ、あちらの設定が使われます。"
+  ],
+  "Alera keeps asking. It can be sent again once {name} says that it never got it.": [
+    "Alera 會持續詢問。{name} 回覆沒有收到後，就能重新傳送。",
+    "Alera 会持续询问。{name} 回复没有收到后，就能重新发送。",
+    "Alera は確認を続けます。{name} が受け取っていないと答えると、もう一度送信できます。"
+  ],
+  "Alera on the other computer cannot choose a model or thinking level yet. Update it there, or leave them empty.": [
+    "另一台電腦的 Alera 還不能指定模型或思考程度。請在那邊更新，或不要指定。",
+    "另一台电脑的 Alera 还不能指定模型或思考程度。请在那边更新，或不要指定。",
+    "相手のコンピューターの Alera はまだモデルや思考レベルを指定できません。そちらで更新するか、指定しないでください。"
+  ],
+  "Alera refused the request.": [
+    "Alera 拒絕了這個要求。",
+    "Alera 拒绝了这个请求。",
+    "Alera がリクエストを拒否しました。"
+  ],
+  "An empty file cannot be sent.": [
+    "無法傳送空檔案。",
+    "无法发送空文件。",
+    "空のファイルは送信できません。"
+  ],
+  "Ask the Lead to Join": [
+    "請組長加入",
+    "请组长加入",
+    "リードに参加を依頼"
+  ],
+  "Ask the Lead to Join?": [
+    "請組長加入？",
+    "请组长加入？",
+    "リードに参加を依頼しますか？"
+  ],
+  "Ask to Join": [
+    "請組長加入",
+    "请组长加入",
+    "参加を依頼"
+  ],
+  "Asking the Other Computer…": [
+    "正在向另一台電腦確認…",
+    "正在向另一台电脑确认…",
+    "相手のコンピューターに確認中…"
+  ],
+  "Cancelled": [
+    "已取消",
+    "已取消",
+    "キャンセル済み"
+  ],
+  "Choose a Worktree": [
+    "選擇 Worktree",
+    "选择 Worktree",
+    "Worktree を選択"
+  ],
+  "Choose an Agent": [
+    "選擇 Agent",
+    "选择 Agent",
+    "Agent を選択"
+  ],
+  "Computer no longer paired.": [
+    "已經沒有和另一台電腦配對。",
+    "已经没有和另一台电脑配对。",
+    "相手のコンピューターとのペアリングは解除されています。"
+  ],
+  "Computer not approved.": [
+    "另一台電腦還沒有核准連線。",
+    "另一台电脑还没有批准连接。",
+    "相手のコンピューターは接続を承認していません。"
+  ],
+  "Computer not paired.": [
+    "尚未與另一台電腦配對。",
+    "尚未与另一台电脑配对。",
+    "相手のコンピューターとペアリングされていません。"
+  ],
+  "Confirmed": [
+    "已確認",
+    "已确认",
+    "確認済み"
+  ],
+  "Files are on their way to that computer. Try again in a moment.": [
+    "檔案正在傳到那台電腦，請稍後再試。",
+    "文件正在传到那台电脑，请稍后再试。",
+    "ファイルをそのコンピューターに送信中です。しばらくしてからお試しください。"
+  ],
+  "Files could not be prepared.": [
+    "無法準備檔案。",
+    "无法准备文件。",
+    "ファイルを準備できませんでした。"
+  ],
+  "Hand Back": [
+    "交還",
+    "交还",
+    "返す"
+  ],
+  "It did not reach the other computer.": [
+    "沒有送到另一台電腦。",
+    "没有送达另一台电脑。",
+    "相手のコンピューターに届きませんでした。"
+  ],
+  "It is not known whether it arrived.": [
+    "不確定是否已送達。",
+    "不确定是否已送达。",
+    "届いたかどうか不明です。"
+  ],
+  "It is not known yet what the other computer offers. Try again.": [
+    "還不知道另一台電腦提供哪些專案，請再試一次。",
+    "还不知道另一台电脑提供哪些项目，请重试。",
+    "相手のコンピューターが提供する内容がまだわかりません。もう一度お試しください。"
+  ],
+  "It offers no project to this computer.": [
+    "它沒有提供專案給這台電腦。",
+    "它没有向这台电脑提供项目。",
+    "このコンピューターに提供されているプロジェクトはありません。"
+  ],
+  "It still works there. Try again.": [
+    "它還在那台電腦上工作，請再試一次。",
+    "它还在那台电脑上工作，请重试。",
+    "まだ相手のコンピューターで作業中です。もう一度お試しください。"
+  ],
+  "Its Agent gets your message. {computer} stays in charge.": [
+    "Agent 會收到你的訊息，負責方仍是 {computer}。",
+    "Agent 会收到你的消息，负责方仍是 {computer}。",
+    "Agent にメッセージが届きます。担当は {computer} のままです。"
+  ],
+  "Keep": [
+    "保留",
+    "保留",
+    "閉じない"
+  ],
+  "Model: {model}": [
+    "模型：{model}",
+    "模型：{model}",
+    "モデル：{model}"
+  ],
+  "No such computer is connected.": [
+    "沒有連接這台電腦。",
+    "没有连接这台电脑。",
+    "そのコンピューターは接続されていません。"
+  ],
+  "Nobody over there took this work over.": [
+    "另一台電腦上沒有人接手這項工作。",
+    "另一台电脑上没有人接手这项工作。",
+    "別のコンピューターでは引き継がれていません。"
+  ],
+  "Older": [
+    "較早",
+    "较早",
+    "古い順"
+  ],
+  "Only work that was reported can be accepted.": [
+    "只有已回報的工作可以驗收。",
+    "只有已汇报的工作可以验收。",
+    "報告済みの作業だけ受け入れできます。"
+  ],
+  "Open Alera on {name} to see its Terminal, to answer it or to accept its work.": [
+    "請到 {name} 開啟 Alera，查看終端機、回答問題或驗收工作。",
+    "请到 {name} 打开 Alera，查看终端、回答问题或验收工作。",
+    "ターミナルの確認、質問への回答、作業の承認は、{name} で Alera を開いて行ってください。"
+  ],
+  "Retry Anyway": [
+    "仍要重送",
+    "仍要重试",
+    "それでも再送"
+  ],
+  "Send Anyway": [
+    "仍要送出",
+    "仍要发送",
+    "それでも送信"
+  ],
+  "Send or clear what you are writing first.": [
+    "請先送出或清除正在寫的內容。",
+    "请先发送或清除正在写的内容。",
+    "先に入力中の内容を送るか消してください。"
+  ],
+  "Sending attachment {index}/{total} ({percent}%)": [
+    "正在傳送附件 {index}/{total}（{percent}%）",
+    "正在发送附件 {index}/{total}（{percent}%）",
+    "添付ファイルを送信中 {index}/{total}（{percent}%）"
+  ],
+  "Sign in to Alera to reach the other computer.": [
+    "登入 Alera 才能連到另一台電腦。",
+    "登录 Alera 才能连接另一台电脑。",
+    "相手のコンピューターに接続するには Alera にサインインしてください。"
+  ],
+  "Someone else is in charge of this work now.": [
+    "現在由其他人負責這項工作。",
+    "现在由其他人负责这项工作。",
+    "現在はほかの人が担当しています。"
+  ],
+  "Someone else took this work over before it was read.": [
+    "Agent 讀到之前，已有其他人接手。",
+    "Agent 读到之前，已有其他人接手。",
+    "読まれる前にほかの人が引き継ぎました。"
+  ],
+  "Someone on the other computer is in charge of this work now.": [
+    "現在由另一台電腦上的人負責這項工作。",
+    "现在由另一台电脑上的人负责这项工作。",
+    "現在は別のコンピューターの人が担当しています。"
+  ],
+  "Someone took this work over on the other computer before it was read.": [
+    "Agent 讀到之前，另一台電腦上已有人接手。",
+    "Agent 读到之前，另一台电脑上已有人接手。",
+    "読まれる前に別のコンピューターで引き継がれました。"
+  ],
+  "Stop Anyway": [
+    "仍要停止",
+    "仍要停止",
+    "それでも停止"
+  ],
+  "Stop Work on {name}?": [
+    "停止 {name} 上的工作？",
+    "停止 {name} 上的工作？",
+    "{name} の作業を停止しますか？"
+  ],
+  "Stopping…": [
+    "停止中…",
+    "停止中…",
+    "停止中…"
+  ],
+  "Stops the active tasks dispatched by other computers.": [
+    "停止由其他電腦派出且仍在執行的工作。",
+    "停止由其他电脑派出且仍在执行的任务。",
+    "他のコンピューターから送られた実行中のタスクを停止します。"
+  ],
+  "Stops the active tasks dispatched by this computer.": [
+    "停止由這台電腦派出且仍在執行的工作。",
+    "停止由这台电脑派出且仍在执行的任务。",
+    "このコンピューターから送られた実行中のタスクを停止します。"
+  ],
+  "Take Back From {name}?": [
+    "從 {name} 收回？",
+    "从 {name} 收回？",
+    "{name} から取り戻しますか？"
+  ],
+  "Take Over This Work?": [
+    "接手這項工作？",
+    "接手这项工作？",
+    "この作業を引き継ぎますか？"
+  ],
+  "Taken Over On Another Computer": [
+    "已在另一台電腦接手",
+    "已在另一台电脑接手",
+    "別のコンピューターで引き継ぎ済み"
+  ],
+  "Taken over on {name} by its lead.": [
+    "{name} 的組長已接手。",
+    "{name} 的组长已接手。",
+    "{name} のリードが引き継ぎました。"
+  ],
+  "Taken over on {name} by its user.": [
+    "{name} 的使用者已接手。",
+    "{name} 的用户已接手。",
+    "{name} のユーザーが引き継ぎました。"
+  ],
+  "The Agent could not be started.": [
+    "無法啟動 Agent。",
+    "无法启动 Agent。",
+    "Agent を起動できませんでした。"
+  ],
+  "The Agent on the other computer did not get it.": [
+    "另一台電腦上的 Agent 沒有收到。",
+    "另一台电脑上的 Agent 没有收到。",
+    "別のコンピューターの Agent に届きませんでした。"
+  ],
+  "The Agent working on it there is stopped.": [
+    "那台電腦上正在做這項工作的 Agent 會停止。",
+    "那台电脑上正在做这项工作的 Agent 会停止。",
+    "そのコンピューターで作業中の Agent は停止します。"
+  ],
+  "The computer that does the work could not check whether its Agent has the model {model}. Look at its Terminal.": [
+    "執行工作的電腦無法確認它的 Agent 有沒有模型 {model}。請查看它的 Terminal。",
+    "执行工作的电脑无法确认它的 Agent 有没有模型 {model}。请查看它的 Terminal。",
+    "作業を行うコンピューターは、その Agent にモデル {model} があるか確認できませんでした。その Terminal を確認してください。"
+  ],
+  "The file transfer is out of sync. Try again.": [
+    "檔案傳送進度不一致，請再試一次。",
+    "文件传输进度不一致，请重试。",
+    "ファイル送信の位置が一致しません。もう一度お試しください。"
+  ],
+  "The files did not finish arriving within 24 hours.": [
+    "附件未在 24 小時內傳送完成。",
+    "附件未在 24 小时内传输完成。",
+    "添付ファイルが 24 時間以内に届きませんでした。"
+  ],
+  "The last request did not go through: {reason}": [
+    "上一個要求沒有成功：{reason}",
+    "上一个请求没有成功：{reason}",
+    "直前のリクエストは完了しませんでした：{reason}"
+  ],
+  "The lead could not be asked. Try again.": [
+    "無法通知組長，請再試一次。",
+    "无法通知组长，请重试。",
+    "リーダーに依頼できませんでした。もう一度お試しください。"
+  ],
+  "The lead on this computer checks this work until you accept it or hand it back. The lead on {name} only sees how it goes.": [
+    "由這台的組長檢查這項工作，直到你驗收或交還為止。{name} 的組長只能看進度。",
+    "由这台的组长检查这项工作，直到你验收或交还为止。{name} 的组长只能看进度。",
+    "受け入れるか返すまで、このコンピューターのリードが作業を確認します。{name} のリードは進み具合を見るだけです。"
+  ],
+  "The lead on this computer is in charge.": [
+    "由這台電腦的組長負責。",
+    "由这台电脑的组长负责。",
+    "このコンピューターのリードが担当しています。"
+  ],
+  "The lead on {name} is in charge.": [
+    "由 {name} 的組長負責。",
+    "由 {name} 的组长负责。",
+    "{name} のリードが担当しています。"
+  ],
+  "The lead wrote this message, and someone on the other computer is in charge now. Write it again yourself.": [
+    "這則訊息是組長寫的，現在由對面那台電腦上的人負責。請自己重新寫一則。",
+    "这条消息是组长写的，现在由对面那台电脑上的人负责。请自己重新写一条。",
+    "このメッセージはリードが書いたもので、今は相手のコンピューター側が担当しています。自分で書き直してください。"
+  ],
+  "The message and attached file paths exceed 4096 bytes.": [
+    "訊息文字與附件路徑合計超過 4096 位元組。",
+    "消息文字与附件路径合计超过 4096 字节。",
+    "メッセージ本文と添付ファイルパスの合計が 4096 バイトを超えています。"
+  ],
+  "The message and the paths of its files exceed 4096 bytes.": [
+    "訊息加上附件路徑超過 4096 位元組。",
+    "消息加上附件路径超过 4096 字节。",
+    "メッセージと添付のパスが 4096 バイトを超えています。"
+  ],
+  "The message is no longer in that state.": [
+    "這則訊息的狀態已經改變。",
+    "这条消息的状态已经改变。",
+    "このメッセージの状態は変わっています。"
+  ],
+  "The model {model} does not take the thinking level {effort}. It takes: {efforts}.": [
+    "模型 {model} 不接受思考程度 {effort}。它接受：{efforts}。",
+    "模型 {model} 不接受思考程度 {effort}。它接受：{efforts}。",
+    "モデル {model} は思考レベル {effort} に対応していません。対応するレベル：{efforts}。"
+  ],
+  "The model {model} has no thinking levels to choose from.": [
+    "模型 {model} 沒有可選的思考程度。",
+    "模型 {model} 没有可选的思考程度。",
+    "モデル {model} には選べる思考レベルがありません。"
+  ],
+  "The other computer already has another message with this ID.": [
+    "另一台電腦已有內容不同的同一則訊息，請重新寫一則。",
+    "另一台电脑已有内容不同的同一条消息，请重新写一条。",
+    "相手のコンピューターに内容の異なる同じメッセージがあります。新しく書いてください。"
+  ],
+  "The other computer already works on as many tasks as it allows.": [
+    "另一台電腦同時進行的工作已達上限。",
+    "另一台电脑同时进行的工作已达上限。",
+    "相手のコンピューターは同時に実行できる作業数の上限に達しています。"
+  ],
+  "The other computer cannot do this for this work.": [
+    "另一台電腦無法對這項工作做這個操作。",
+    "另一台电脑无法对这项工作做这个操作。",
+    "この作業ではその操作ができません。"
+  ],
+  "The other computer cannot receive files yet. Update Alera there.": [
+    "另一台電腦還不能接收檔案，請在那台更新 Alera。",
+    "另一台电脑还不能接收文件，请在那台更新 Alera。",
+    "まだファイルを受け取れません。そちらで Alera を更新してください。"
+  ],
+  "The other computer could not accept this work as it stands.": [
+    "另一台電腦目前無法驗收這項工作。",
+    "另一台电脑目前无法验收这项工作。",
+    "現在の状態では別のコンピューターで受け入れできません。"
+  ],
+  "The other computer could not answer. Try again in a moment.": [
+    "另一台電腦暫時無法回應，請稍後再試。",
+    "另一台电脑暂时无法响应，请稍后重试。",
+    "相手のコンピューターが応答できませんでした。しばらくしてからもう一度お試しください。"
+  ],
+  "The other computer could not be reached for 10 minutes.": [
+    "10 分鐘內連不上另一台電腦。",
+    "10 分钟内连不上另一台电脑。",
+    "10 分間、別のコンピューターに接続できませんでした。"
+  ],
+  "The other computer could not drop the unfinished message, so later ones may wait there for up to 24 hours. Update Alera there.": [
+    "另一台電腦無法撤掉未傳完的訊息，之後的訊息可能最多等 24 小時。請在那台更新 Alera。",
+    "另一台电脑无法撤掉未传完的消息，之后的消息可能最多等 24 小时。请在那台更新 Alera。",
+    "未完了のメッセージを取り消せないため、以降は最大 24 時間待つことがあります。そちらで Alera を更新してください。"
+  ],
+  "The other computer could not start the Agent. Its worktree may be in use.": [
+    "另一台電腦無法啟動 Agent，Worktree 可能正在使用中。",
+    "另一台电脑无法启动 Agent，工作树可能正在使用中。",
+    "相手のコンピューターで Agent を起動できませんでした。ワークツリーが使用中の可能性があります。"
+  ],
+  "The other computer did not approve this one yet.": [
+    "另一台電腦還沒有核准這一台。",
+    "另一台电脑还没有批准这一台。",
+    "相手のコンピューターはまだこのコンピューターを承認していません。"
+  ],
+  "The other computer did not confirm it within 10 minutes.": [
+    "另一台電腦 10 分鐘內沒有確認收到。",
+    "另一台电脑 10 分钟内没有确认收到。",
+    "別のコンピューターが 10 分以内に受信を確認しませんでした。"
+  ],
+  "The other computer did not confirm this work yet. Try again in a moment.": [
+    "另一台電腦還沒有確認這項工作，請稍後再試。",
+    "另一台电脑还没有确认这项工作，请稍后重试。",
+    "相手のコンピューターがこの作業をまだ確認していません。しばらくしてからもう一度お試しください。"
+  ],
+  "The other computer does not accept work from this one any more.": [
+    "另一台電腦不再接受這一台的工作。",
+    "另一台电脑不再接受这一台的工作。",
+    "相手のコンピューターはこのコンピューターからの作業を受け付けなくなりました。"
+  ],
+  "The other computer does not accept work.": [
+    "另一台電腦沒有開啟接受工作。",
+    "另一台电脑没有开启接受工作。",
+    "相手のコンピューターは作業を受け付けていません。"
+  ],
+  "The other computer does not have enough storage space for the files.": [
+    "另一台電腦的儲存空間不足，放不下這些檔案。",
+    "另一台电脑的存储空间不足，放不下这些文件。",
+    "相手のコンピューターにファイルを保存する空き容量がありません。"
+  ],
+  "The other computer does not have enough storage space for these files.": [
+    "另一台電腦的空間不足，無法接收這些檔案。",
+    "另一台电脑的空间不足，无法接收这些文件。",
+    "相手のコンピューターにこれらのファイルを保存する空き容量がありません。"
+  ],
+  "The other computer does not have enough storage space for {name}.": [
+    "另一台電腦的空間不足，放不下 {name}。",
+    "另一台电脑的空间不足，放不下 {name}。",
+    "相手のコンピューターには {name} を保存する空き容量がありません。"
+  ],
+  "The other computer does not know this work.": [
+    "另一台電腦找不到這項工作。",
+    "另一台电脑找不到这项工作。",
+    "相手のコンピューターにこの作業は見つかりません。"
+  ],
+  "The other computer does not offer this Agent any more.": [
+    "另一台電腦不再提供這個 Agent。",
+    "另一台电脑不再提供这个 Agent。",
+    "相手のコンピューターはこの Agent を提供しなくなりました。"
+  ],
+  "The other computer does not offer this project any more.": [
+    "另一台電腦不再提供這個專案。",
+    "另一台电脑不再提供这个项目。",
+    "相手のコンピューターはこのプロジェクトを提供しなくなりました。"
+  ],
+  "The other computer does not offer this worktree any more.": [
+    "另一台電腦不再提供這個 Worktree。",
+    "另一台电脑不再提供这个工作树。",
+    "相手のコンピューターはこのワークツリーを提供しなくなりました。"
+  ],
+  "The other computer does not support receiving files yet. Update Alera there.": [
+    "另一台電腦還不支援接收檔案，請先更新該台電腦的 Alera。",
+    "另一台电脑还不支持接收文件，请先更新该台电脑的 Alera。",
+    "相手のコンピューターはまだファイル受信に対応していません。そちらの Alera を更新してください。"
+  ],
+  "The other computer gave this up before all of it arrived.": [
+    "全部傳到之前，另一台電腦已放棄傳送。",
+    "全部传到之前，另一台电脑已放弃发送。",
+    "すべて届く前に別のコンピューターが取りやめました。"
+  ],
+  "The other computer got a new key after this was written. Send it as a new message.": [
+    "寫下這則訊息後，另一台電腦換了新金鑰。請改用新訊息傳送。",
+    "写下这条消息后，另一台电脑更换了新密钥。请改用新消息发送。",
+    "このメッセージを書いた後に相手のコンピューターのキーが新しくなりました。新しいメッセージとして送信してください。"
+  ],
+  "The other computer has a new key. Connect to it again.": [
+    "另一台電腦換了新的金鑰，請重新連線。",
+    "另一台电脑换了新的密钥，请重新连接。",
+    "相手のコンピューターのキーが変わりました。もう一度接続してください。"
+  ],
+  "The other computer has this message with another text.": [
+    "另一台電腦已有同一則訊息，但內容不同。",
+    "另一台电脑已有同一条消息，但内容不同。",
+    "相手のコンピューターには、同じメッセージが別の内容で届いています。"
+  ],
+  "The other computer is being asked about this work right now. Try again in a moment.": [
+    "正在向另一台電腦確認這項工作，請稍後再試。",
+    "正在向另一台电脑确认这项工作，请稍后再试。",
+    "相手のコンピューターにこの作業を確認中です。しばらくしてからお試しください。"
+  ],
+  "The other computer is being asked by another one.": [
+    "另一台電腦正在回應其他電腦的連線要求。",
+    "另一台电脑正在回应其他电脑的连接请求。",
+    "相手のコンピューターは別のコンピューターからの接続要求に応答しています。"
+  ],
+  "The other computer is busy. Try again in a moment.": [
+    "另一台電腦正在忙，請稍後再試。",
+    "另一台电脑正忙，请稍后重试。",
+    "相手のコンピューターは処理中です。しばらくしてからもう一度お試しください。"
+  ],
+  "The other computer is not connected.": [
+    "另一台電腦沒有連線。",
+    "另一台电脑没有连接。",
+    "相手のコンピューターは接続されていません。"
+  ],
+  "The other computer is not connected. File transfer paused.": [
+    "另一台電腦未連線，檔案傳送已暫停。",
+    "另一台电脑未连接，文件传输已暂停。",
+    "相手のコンピューターに接続されていません。ファイル送信を一時停止しました。"
+  ],
+  "The other computer needs a newer Alera.": [
+    "另一台電腦需要更新 Alera。",
+    "另一台电脑需要更新 Alera。",
+    "相手のコンピューターの Alera を更新する必要があります。"
+  ],
+  "The other computer no longer allows this.": [
+    "另一台電腦不再允許這項操作。",
+    "另一台电脑不再允许这项操作。",
+    "別のコンピューターはこの操作を許可しなくなりました。"
+  ],
+  "The other computer no longer has the files. Send it as a new message.": [
+    "另一台電腦已經沒有這些檔案，請當成新訊息重送。",
+    "另一台电脑已经没有这些文件，请当作新消息重发。",
+    "別のコンピューターにファイルが残っていません。新しいメッセージとして送ってください。"
+  ],
+  "The other computer offers nothing to choose here.": [
+    "另一台電腦在這裡沒有可選的項目。",
+    "另一台电脑在这里没有可选的项目。",
+    "相手のコンピューターには選べる項目がありません。"
+  ],
+  "The other computer refused the connection or needs a newer Alera.": [
+    "另一台電腦拒絕連線，或需要更新 Alera。",
+    "另一台电脑拒绝连接，或需要更新 Alera。",
+    "相手のコンピューターが接続を拒否したか、Alera の更新が必要です。"
+  ],
+  "The other computer refused the request.": [
+    "另一台電腦拒絕了這個要求。",
+    "另一台电脑拒绝了这个请求。",
+    "相手のコンピューターが要求を拒否しました。"
+  ],
+  "The other computer rejected a file.": [
+    "另一台電腦拒絕接收檔案。",
+    "另一台电脑拒绝接收文件。",
+    "相手のコンピューターがファイルを拒否しました。"
+  ],
+  "The other computer sent an invalid answer.": [
+    "另一台電腦傳回無法辨識的回應。",
+    "另一台电脑返回了无法识别的响应。",
+    "相手のコンピューターから無効な応答が返されました。"
+  ],
+  "The other computer took as many tasks today as it allows.": [
+    "另一台電腦今天接受的工作已達上限。",
+    "另一台电脑今天接受的工作已达上限。",
+    "相手のコンピューターが今日受け付けられる作業数の上限に達しました。"
+  ],
+  "The question was already closed there.": [
+    "那台電腦上的問題已經結束。",
+    "那台电脑上的问题已经结束。",
+    "その質問は相手側ですでに終了しています。"
+  ],
+  "The server cannot be reached.": [
+    "無法連到伺服器。",
+    "无法连接服务器。",
+    "サーバーに接続できません。"
+  ],
+  "The server needs an update for this.": [
+    "伺服器需要更新才能使用這項功能。",
+    "服务器需要更新才能使用这项功能。",
+    "この機能を使うにはサーバーの更新が必要です。"
+  ],
+  "The work changed meanwhile. Look at it again.": [
+    "這期間工作有變動，請重新查看。",
+    "这期间工作有变动，请重新查看。",
+    "その間に作業が変わりました。もう一度確認してください。"
+  ],
+  "The work could not be handed back. Try again.": [
+    "無法交還這項工作，請再試一次。",
+    "无法交还这项工作，请重试。",
+    "作業を返せませんでした。もう一度お試しください。"
+  ],
+  "The work could not be taken back. Try again.": [
+    "無法收回這項工作，請再試一次。",
+    "无法收回这项工作，请重试。",
+    "作業を取り戻せませんでした。もう一度お試しください。"
+  ],
+  "The work could not be taken over. Try again.": [
+    "無法接手這項工作，請再試一次。",
+    "无法接手这项工作，请重试。",
+    "作業を引き継げませんでした。もう一度お試しください。"
+  ],
+  "The work ended before it was read.": [
+    "Agent 讀到之前工作已結束。",
+    "Agent 读到之前工作已结束。",
+    "読まれる前に作業が終了しました。"
+  ],
+  "The work ended before this was read.": [
+    "Agent 讀到之前工作已結束。",
+    "Agent 读到之前工作已结束。",
+    "読まれる前に作業が終了しました。"
+  ],
+  "The work had ended already.": [
+    "這項工作已經結束。",
+    "这项工作已经结束。",
+    "この作業はすでに終了しています。"
+  ],
+  "The work is accepted and ends there.": [
+    "工作會視為驗收完成，在那台電腦結束。",
+    "工作会视为验收完成，在那台电脑结束。",
+    "作業は受け入れられ、そのコンピューターで終了します。"
+  ],
+  "There is no lead who could take care of this. Set up a lead first.": [
+    "還沒有組長可以處理，請先設定組長。",
+    "还没有组长可以处理，请先设置组长。",
+    "担当できるリードがいません。先にリードを設定してください。"
+  ],
+  "Thinking Level: {level}": [
+    "思考程度：{level}",
+    "思考程度：{level}",
+    "思考レベル：{level}"
+  ],
+  "This Alera does not know this state. Update it to see more.": [
+    "這個版本的 Alera 不認識這個狀態，請更新後再查看。",
+    "此版本的 Alera 不认识这个状态，请更新后再查看。",
+    "この Alera では認識できない状態です。更新すると確認できます。"
+  ],
+  "This Work Is on {name}": [
+    "這項工作在 {name} 上",
+    "这项工作在 {name} 上",
+    "この作業は {name} にあります"
+  ],
+  "This cannot be done from here for this work. Update Alera on the other computer.": [
+    "這裡無法對這項工作做這個操作，請更新另一台電腦的 Alera。",
+    "这里无法对这项工作做这个操作，请更新另一台电脑的 Alera。",
+    "ここからは操作できません。別のコンピューターの Alera を更新してください。"
+  ],
+  "This computer is not approved in the account yet.": [
+    "這台電腦還沒有在帳號中核准。",
+    "这台电脑还没有在账号中批准。",
+    "このコンピューターはまだアカウントで承認されていません。"
+  ],
+  "This computer is not connected to the other one any more.": [
+    "這台電腦已經沒有和另一台連線。",
+    "这台电脑已经没有和另一台连接。",
+    "このコンピューターと相手との接続は解除されています。"
+  ],
+  "This computer is not connected to the other one any more. Connect to it again to follow this work.": [
+    "這台電腦已不再與另一台連線。請重新連線，以繼續追蹤這項工作。",
+    "这台电脑已不再与另一台连接。请重新连接，以继续跟踪这项工作。",
+    "このコンピューターは相手と接続されていません。この作業を追跡するには、もう一度接続してください。"
+  ],
+  "This is how it stood at {time}.": [
+    "這是 {time} 的狀態。",
+    "这是 {time} 的状态。",
+    "{time} 時点の状態です。"
+  ],
+  "This is not the name of a model of {agent}.": [
+    "這不是 {agent} 的模型名稱。",
+    "这不是 {agent} 的模型名称。",
+    "これは {agent} のモデル名ではありません。"
+  ],
+  "This work began before the other computer got a new key, so it cannot be followed or stopped from here. Open Alera there to see it.": [
+    "這項工作在另一台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在那台電腦上開啟 Alera 查看。",
+    "这项工作在另一台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在那台电脑上打开 Alera 查看。",
+    "この作業は相手のコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手側で Alera を開いて確認してください。"
+  ],
+  "This work began before this computer got a new key, so it cannot be followed or stopped from here. Open Alera on the other computer to see it.": [
+    "這項工作在這台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在另一台電腦上開啟 Alera 查看。",
+    "这项工作在这台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在另一台电脑上打开 Alera 查看。",
+    "この作業はこのコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手のコンピューターで Alera を開いて確認してください。"
+  ],
+  "This work cannot be stopped any more.": [
+    "這項工作已經無法停止。",
+    "这项工作已经无法停止。",
+    "この作業はもう停止できません。"
+  ],
+  "This work did not come from another computer that can hand it over.": [
+    "這項工作不是從可交接的另一台電腦派來的。",
+    "这项工作不是从可交接的另一台电脑派来的。",
+    "引き継ぎに対応した別のコンピューターからの作業ではありません。"
+  ],
+  "This work has ended. Give new work instead.": [
+    "這項工作已結束，請改派新工作。",
+    "这项工作已结束，请改派新工作。",
+    "この作業は終了しました。新しい作業を出してください。"
+  ],
+  "This work is no longer waiting for files.": [
+    "這項工作已不再等待附件。",
+    "这项工作已不再等待附件。",
+    "この作業はもう添付ファイルを待っていません。"
+  ],
+  "This work was taken over on {computer}. Go on anyway?": [
+    "{computer} 上已有人接手這項工作。仍要繼續嗎？",
+    "{computer} 上已有人接手这项工作。仍要继续吗？",
+    "この作業は {computer} で引き継がれています。続けますか？"
+  ],
+  "This worker is not active any more.": [
+    "這個 Agent 已經不在工作。",
+    "这个 Agent 已经不在工作。",
+    "この Agent はもう作業していません。"
+  ],
+  "Too many messages already wait for this Agent.": [
+    "這個 Agent 等待中的訊息太多了。",
+    "这个 Agent 等待中的消息太多了。",
+    "この Agent への待機中メッセージが多すぎます。"
+  ],
+  "Too many requests. Try again in ten minutes.": [
+    "要求次數過多，請十分鐘後再試。",
+    "请求次数过多，请十分钟后再试。",
+    "要求が多すぎます。10分後にもう一度お試しください。"
+  ],
+  "Update Alera on the other computer first.": [
+    "請先更新另一台電腦的 Alera。",
+    "请先更新另一台电脑的 Alera。",
+    "先に別のコンピューターの Alera を更新してください。"
+  ],
+  "Waiting for attachments ({done}/{total})": [
+    "等待附件中（{done}/{total}）",
+    "等待附件中（{done}/{total}）",
+    "添付ファイル待ち（{done}/{total}）"
+  ],
+  "You are in charge from this computer.": [
+    "由你在這台電腦負責。",
+    "由你在这台电脑负责。",
+    "このコンピューターからあなたが担当しています。"
+  ],
+  "You are in charge of this work.": [
+    "這項工作由你負責。",
+    "这项工作由你负责。",
+    "この作業はあなたが担当しています。"
+  ],
+  "You take charge here. The lead on {name} can no longer give it orders until you hand it back.": [
+    "改由你在這台負責。交還之前，{name} 的組長不能再對它下指令。",
+    "改由你在这台负责。交还之前，{name} 的组长不能再对它下指令。",
+    "このコンピューターであなたが担当します。返すまで {name} のリードは指示できません。"
+  ],
+  "settings": [
+    "設定變更",
+    "设置变更",
+    "設定変更"
+  ],
+  "the other computer": [
+    "另一台電腦",
+    "另一台电脑",
+    "相手のコンピューター"
+  ],
+  "{agent} cannot be started with a chosen model.": [
+    "{agent} 無法指定模型啟動。",
+    "{agent} 无法指定模型启动。",
+    "{agent} はモデルを指定して起動できません。"
+  ],
+  "{agent} cannot be started with a chosen thinking level.": [
+    "{agent} 無法指定思考程度啟動。",
+    "{agent} 无法指定思考程度启动。",
+    "{agent} は思考レベルを指定して起動できません。"
+  ],
+  "{agent} does not know this thinking level. It takes: {efforts}.": [
+    "{agent} 不認得這個思考程度。它接受：{efforts}。",
+    "{agent} 不认得这个思考程度。它接受：{efforts}。",
+    "{agent} はこの思考レベルを認識できません。対応するレベル：{efforts}。"
+  ],
+  "{agent} does not offer the model {model}.": [
+    "{agent} 不提供模型 {model}。",
+    "{agent} 不提供模型 {model}。",
+    "{agent} はモデル {model} を提供していません。"
+  ],
+  "{agent} does not offer the model {model}. It offers: {models}.": [
+    "{agent} 不提供模型 {model}。可用的有：{models}。",
+    "{agent} 不提供模型 {model}。可用的有：{models}。",
+    "{agent} はモデル {model} を提供していません。使えるモデル：{models}。"
+  ],
+  "{name} changed while it was being sent. Send it again.": [
+    "{name} 在傳送途中有變更，請重新傳送。",
+    "{name} 在发送途中有变更，请重新发送。",
+    "{name} は送信中に変更されました。もう一度送信してください。"
+  ],
+  "{name} could not be read.": [
+    "無法讀取 {name}。",
+    "无法读取 {name}。",
+    "{name} を読み取れませんでした。"
+  ],
+  "{name} could not be sent.": [
+    "無法傳送 {name}。",
+    "无法发送 {name}。",
+    "{name} を送信できませんでした。"
+  ],
+  "{name} could not be verified after transfer.": [
+    "{name} 傳送後未通過核對。",
+    "{name} 发送后未通过核对。",
+    "{name} は転送後の検証に失敗しました。"
+  ],
+  "{name} is empty and cannot be sent.": [
+    "{name} 是空的，無法傳送。",
+    "{name} 是空的，无法发送。",
+    "{name} は空のため送信できません。"
+  ],
+  "{name} is in charge.": [
+    "由 {name} 負責。",
+    "由 {name} 负责。",
+    "{name} が担当しています。"
+  ],
+  "{name} is larger than 25 MB and cannot be sent.": [
+    "{name} 超過 25 MB，無法傳送。",
+    "{name} 超过 25 MB，无法发送。",
+    "{name} は 25 MB を超えているため送信できません。"
+  ],
+  "{name} is no longer in charge. Whoever gave the work out is in charge again.": [
+    "{name} 不再負責這項工作，改回由原本派工的一方負責。",
+    "{name} 不再负责这项工作，改回由原来派工的一方负责。",
+    "{name} は担当ではなくなり、作業を出した側が再び担当します。"
+  ],
+  "{name} is not a regular file that can be sent.": [
+    "{name} 不是可以傳送的一般檔案。",
+    "{name} 不是可以发送的普通文件。",
+    "{name} は送信できる通常のファイルではありません。"
+  ],
+  "{name} looks like a secret file and was not sent.": [
+    "{name} 看起來是機密檔案，沒有傳送。",
+    "{name} 看起来是机密文件，没有发送。",
+    "{name} は機密ファイルと思われるため送信しませんでした。"
+  ],
+  "{name} no longer exists.": [
+    "{name} 已不存在。",
+    "{name} 已不存在。",
+    "{name} はもう存在しません。"
+  ]
+}

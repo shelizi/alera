@@ -236,12 +236,17 @@ fn the_defaults_of_the_app_are_known() {
         .collect();
     assert!(text.len() > 100);
     assert!(is_default_lead_instructions(&text), "{text}");
-    let catalog: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../packages/alera_management_ui/l10n/management_strings.json"
-    ))
-    .unwrap();
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/alera_management_ui/l10n/management_strings"
+    );
+    let catalog = std::fs::read_dir(folder).unwrap().find_map(|file| {
+        let file = std::fs::read_to_string(file.unwrap().path()).unwrap();
+        let entries: serde_json::Value = serde_json::from_str(&file).unwrap();
+        entries.get(text.as_str()).cloned()
+    });
     let translations = catalog
-        .get(text.as_str())
+        .as_ref()
         .and_then(|value| value.as_array())
         .expect("the current default is translated");
     assert_eq!(translations.len(), 3);

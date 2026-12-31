@@ -1,0 +1,1247 @@
+{
+  "\"{title}\" came from another computer and was taken over here. Its Agent has been waiting for 30 minutes. Accept the work or hand it back.": [
+    "「{title}」是另一台電腦派來、在這台接手的工作。Agent 已等了 30 分鐘，請驗收或交還。",
+    "“{title}”是另一台电脑派来、在这台接手的工作。Agent 已等了 30 分钟，请验收或交还。",
+    "「{title}」は別のコンピューターから来て、ここで引き継いだ作業です。Agent が 30 分待っています。受け入れるか返してください。"
+  ],
+  "A command runs on its own, so it is sent when the turn is done.": [
+    "指令要單獨執行，這一輪結束後就會送出。",
+    "指令要单独执行，这一轮结束后就会发送。",
+    "コマンドは単独で実行されるため、このターンの終了後に送信されます。"
+  ],
+  "A message to another computer cannot be taken back once it left.": [
+    "送出的訊息無法從另一台電腦收回。",
+    "发出的消息无法从另一台电脑收回。",
+    "別のコンピューターに送ったメッセージは取り戻せません。"
+  ],
+  "A user with room control must confirm this Bot setup.": [
+    "這項 Bot 設定必須由具備聊天室控制權的使用者確認。",
+    "这项 Bot 设置必须由具备聊天室控制权的用户确认。",
+    "この Bot 設定は、ルームを操作できるユーザーの確認が必要です。"
+  ],
+  "Add to Chat": [
+    "納入聊天室",
+    "纳入聊天室",
+    "チャットに追加"
+  ],
+  "Add to Chat and Send to: {name}": [
+    "納入聊天室並傳給：{name}",
+    "纳入聊天室并发给：{name}",
+    "チャットに追加して送信：{name}"
+  ],
+  "Affects: {text}": [
+    "影響：{text}",
+    "影响：{text}",
+    "影響：{text}"
+  ],
+  "Agent Default": [
+    "Agent 預設值",
+    "代理默认",
+    "Agent の既定"
+  ],
+  "Agent: {value}": [
+    "Agent：{value}",
+    "Agent：{value}",
+    "Agent：{value}"
+  ],
+  "Agents in the Chat": [
+    "納入聊天室的 Agent",
+    "纳入聊天室的 Agent",
+    "チャットに参加するエージェント"
+  ],
+  "Agree": [
+    "同意",
+    "同意",
+    "同意する"
+  ],
+  "All Projects": [
+    "所有專案",
+    "所有项目",
+    "すべてのプロジェクト"
+  ],
+  "All Workers": [
+    "所有工作 Agent",
+    "所有工作 Agent",
+    "すべての作業 Agent"
+  ],
+  "All Worktrees": [
+    "所有 Worktree",
+    "所有 Worktree",
+    "すべての Worktree"
+  ],
+  "Allow": [
+    "允許",
+    "允许",
+    "許可"
+  ],
+  "An Agent you add tells the chat when it finishes, asks or stops. It stays added when its conversation is resumed.": [
+    "納入的 Agent 做完、提問或停止時，會回報到聊天室。之後重新開啟同一個對話，仍然保持納入。",
+    "纳入的 Agent 做完、提问或停止时，会回报到聊天室。之后重新打开同一个对话，仍然保持纳入。",
+    "追加したエージェントは、完了・質問・停止したときにチャットへ報告します。同じ会話を再開しても追加されたままです。"
+  ],
+  "Answer": [
+    "回答",
+    "回答",
+    "回答"
+  ],
+  "Answered": [
+    "已回覆",
+    "已回复",
+    "回答済み"
+  ],
+  "Any Time": [
+    "不限時間",
+    "不限时间",
+    "すべての期間"
+  ],
+  "Anyone": [
+    "所有人",
+    "所有人",
+    "全員"
+  ],
+  "Asked again in a newer message": [
+    "已改用較新的問題",
+    "已改用较新的问题",
+    "新しい質問に置き換えられました"
+  ],
+  "Asked to Ignore This": [
+    "已要求收回",
+    "已要求收回",
+    "取り消しを依頼済み"
+  ],
+  "Asks for Approval": [
+    "等你核准",
+    "等你核准",
+    "承認待ち"
+  ],
+  "Avatar: {value}": [
+    "頭像：{value}",
+    "头像：{value}",
+    "アバター：{value}"
+  ],
+  "Back to the Previous Message": [
+    "回到上一則訊息",
+    "返回上一条消息",
+    "前のメッセージに戻る"
+  ],
+  "Bot": [
+    "機器人",
+    "机器人",
+    "ボット"
+  ],
+  "Bot \"{name}\" was created.": [
+    "已建立 Bot「{name}」。",
+    "已创建 Bot“{name}”。",
+    "Bot「{name}」を作成しました。"
+  ],
+  "Bot Created.": [
+    "Bot 已建立。",
+    "Bot 已创建。",
+    "Bot を作成しました。"
+  ],
+  "Bot Creation Cancelled.": [
+    "已取消建立 Bot。",
+    "已取消创建 Bot。",
+    "Bot の作成をキャンセルしました。"
+  ],
+  "Bot Setup Preview": [
+    "Bot 設定預覽",
+    "Bot 设置预览",
+    "Bot 設定のプレビュー"
+  ],
+  "Bot creation for \"{name}\" was cancelled.": [
+    "已取消建立 Bot「{name}」。",
+    "已取消创建 Bot“{name}”。",
+    "Bot「{name}」の作成を取り消しました。"
+  ],
+  "Change and Send Again": [
+    "改選後另派",
+    "改选后另派",
+    "選び直して送る"
+  ],
+  "Check your answers before you send them.": [
+    "送出前請確認你的答案。",
+    "发送前请确认你的答案。",
+    "送信する前に回答を確認してください。"
+  ],
+  "Choose Dates…": [
+    "選擇日期…",
+    "选择日期…",
+    "日付を選択…"
+  ],
+  "Choose a project first. The Host is older than this app.": [
+    "請先選擇專案。Host 的版本比這個 App 舊。",
+    "请先选择项目。Host 的版本比这个应用旧。",
+    "先にプロジェクトを選択してください。Host がこのアプリより古いバージョンです。"
+  ],
+  "Choose one": [
+    "單選",
+    "单选",
+    "1 つ選択"
+  ],
+  "Choose one or more": [
+    "可複選",
+    "可多选",
+    "複数選択可"
+  ],
+  "Close {name} \"{title}\"?": [
+    "要關閉 {name}「{title}」嗎？",
+    "要关闭 {name}“{title}”吗？",
+    "{name}「{title}」を閉じますか？"
+  ],
+  "Conversation Handed Over to the Lead": [
+    "交給組長的對話",
+    "交给组长的对话",
+    "リーダーに引き継いだ会話"
+  ],
+  "Copy message": [
+    "複製訊息",
+    "复制消息",
+    "メッセージをコピー"
+  ],
+  "Could not update the todo list. Try again.": [
+    "無法更新待辦清單，請再試一次。",
+    "无法更新待办清单，请重试。",
+    "ToDo リストを更新できませんでした。再試行してください。"
+  ],
+  "Create Bot \"{name}\"?": [
+    "要建立 Bot「{name}」嗎？",
+    "要创建 Bot“{name}”吗？",
+    "Bot「{name}」を作成しますか？"
+  ],
+  "Delete Todo": [
+    "刪除待辦",
+    "删除待办",
+    "ToDo を削除"
+  ],
+  "Delivered": [
+    "已送達",
+    "已送达",
+    "配信済み"
+  ],
+  "Delivered, This Agent Reports No Progress": [
+    "已送達，這個 Agent 不回報進度",
+    "已送达，这个 Agent 不汇报进度",
+    "送達済み（この Agent は進捗を報告しません）"
+  ],
+  "Deny": [
+    "拒絕",
+    "拒绝",
+    "拒否"
+  ],
+  "Docs": [
+    "文件",
+    "文档",
+    "ドキュメント"
+  ],
+  "Does Not Report to the Chat": [
+    "不會回報到聊天室",
+    "不会回报到聊天室",
+    "チャットに報告しません"
+  ],
+  "Don't": [
+    "不要",
+    "不要",
+    "しない"
+  ],
+  "Drop to start in {name}": [
+    "放開以在 {name} 啟動",
+    "松开以在 {name} 启动",
+    "ドロップして {name} で開始"
+  ],
+  "Drop to write about {name}": [
+    "放開以選擇專案 {name}",
+    "松开以选择项目 {name}",
+    "ドロップしてプロジェクト {name} を選択"
+  ],
+  "Drop to write to {name}": [
+    "放開以傳訊給 {name}",
+    "松开以发消息给 {name}",
+    "ドロップして {name} に送信"
+  ],
+  "Ends the Agent and closes its tab. Files and the conversation stay.": [
+    "結束這個 Agent 並關閉它的分頁，檔案和對話都會保留。",
+    "结束这个 Agent 并关闭它的标签页，文件和对话都会保留。",
+    "Agent を終了してタブを閉じます。ファイルと会話は残ります。"
+  ],
+  "Everything an Agent says appears while it works.": [
+    "Agent 處理時說的每段話都會即時出現。",
+    "Agent 处理时说的每段话都会实时出现。",
+    "Agent の作業中の発言をすべてその場で表示します。"
+  ],
+  "Filter by worktree": [
+    "依 worktree 篩選",
+    "按 worktree 筛选",
+    "worktree で絞り込む"
+  ],
+  "Fuzzy Search": [
+    "模糊搜尋",
+    "模糊搜索",
+    "あいまい検索"
+  ],
+  "Go to Original Message": [
+    "前往原訊息",
+    "前往原消息",
+    "元のメッセージへ移動"
+  ],
+  "Go to Your Answer": [
+    "前往你的回覆",
+    "前往你的回复",
+    "自分の回答へ移動"
+  ],
+  "Happened at {time}, while this computer was not connected.": [
+    "發生於 {time}，當時這台電腦離線。",
+    "发生于 {time}，当时这台电脑离线。",
+    "{time} に起きました。このときコンピューターは未接続でした。"
+  ],
+  "Hide Message": [
+    "收合訊息",
+    "收起消息",
+    "メッセージを折りたたむ"
+  ],
+  "Idle": [
+    "閒置",
+    "空闲",
+    "待機中"
+  ],
+  "In the Chat": [
+    "已納入",
+    "已纳入",
+    "参加中"
+  ],
+  "It Is Not Known Whether It Arrived": [
+    "不確定是否已送達",
+    "不确定是否已送达",
+    "届いたか不明です"
+  ],
+  "It cannot be cancelled, because the other computer may have it.": [
+    "無法取消，另一台電腦可能已經收到。",
+    "无法取消，另一台电脑可能已经收到。",
+    "別のコンピューターに届いている可能性があるため取り消せません。"
+  ],
+  "Its worktree has {count} changes that are not committed.": [
+    "它的 Worktree 有 {count} 項修改還沒提交。",
+    "它的工作树有 {count} 项修改还没提交。",
+    "ワークツリーに未コミットの変更が {count} 件あります。"
+  ],
+  "Jump to This Message": [
+    "跳到這則訊息",
+    "跳到这条消息",
+    "このメッセージへ移動"
+  ],
+  "Last 30 Days": [
+    "最近 30 天",
+    "最近 30 天",
+    "過去 30 日間"
+  ],
+  "Last 7 Days": [
+    "最近 7 天",
+    "最近 7 天",
+    "過去 7 日間"
+  ],
+  "Loading…": [
+    "載入中…",
+    "加载中…",
+    "読み込み中…"
+  ],
+  "Looking for the message…": [
+    "正在尋找訊息…",
+    "正在查找消息…",
+    "メッセージを探しています…"
+  ],
+  "Mark as Pending": [
+    "標為待做",
+    "标为待办",
+    "未完了に戻す"
+  ],
+  "Marked as not needed": [
+    "已標為不用處理",
+    "已标为无需处理",
+    "対応不要にしました"
+  ],
+  "Message not found.": [
+    "找不到這則訊息。",
+    "找不到这条消息。",
+    "このメッセージが見つかりません。"
+  ],
+  "Model change for {title}: {changes} ({outcome}).": [
+    "已調整「{title}」：{changes}（{outcome}）。",
+    "已调整“{title}”：{changes}（{outcome}）。",
+    "「{title}」を変更：{changes}（{outcome}）。"
+  ],
+  "Model: {value}": [
+    "模型：{value}",
+    "模型：{value}",
+    "モデル：{value}"
+  ],
+  "Name: {value}": [
+    "名稱：{value}",
+    "名称：{value}",
+    "名前：{value}"
+  ],
+  "New: {name}": [
+    "新啟動：{name}",
+    "新启动：{name}",
+    "新規：{name}"
+  ],
+  "Next": [
+    "下一題",
+    "下一题",
+    "次へ"
+  ],
+  "No lead Agent is available. Messages are queued until quota recovers.": [
+    "目前沒有可用的組長 Agent。訊息已排隊，等待額度恢復。",
+    "目前没有可用的组长 Agent。消息已排队，等待额度恢复。",
+    "利用可能なリーダーのエージェントがありません。利用枠が回復するまでメッセージを保留します。"
+  ],
+  "No other Agent is open.": [
+    "沒有其他開啟中的 Agent。",
+    "没有其他打开的 Agent。",
+    "ほかに開いているエージェントはありません。"
+  ],
+  "No projects match your search.": [
+    "找不到符合的專案。",
+    "没有匹配的项目。",
+    "一致するプロジェクトがありません。"
+  ],
+  "Not Finished": [
+    "未完成",
+    "未完成",
+    "未完了"
+  ],
+  "Not Needed": [
+    "不用處理",
+    "无需处理",
+    "対応不要"
+  ],
+  "Not Sent": [
+    "未送出",
+    "未发送",
+    "未送信"
+  ],
+  "Not Taken Back": [
+    "收回失敗",
+    "收回失败",
+    "取り消せませんでした"
+  ],
+  "Not answered yet": [
+    "尚未回答",
+    "尚未回答",
+    "未回答"
+  ],
+  "Not in the Chat": [
+    "尚未納入",
+    "尚未纳入",
+    "未参加"
+  ],
+  "Not in the chat yet, added when you send": [
+    "尚未納入，送出時一併納入",
+    "尚未纳入，发送时一并纳入",
+    "未参加・送信時に追加"
+  ],
+  "Not needed. Go on without this decision, or end the work.": [
+    "不用處理。請不必等這個決定，繼續做或結束工作。",
+    "无需处理。请不必等这个决定，继续做或结束工作。",
+    "対応不要です。この決定を待たずに続けるか、作業を終えてください。"
+  ],
+  "Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.": [
+    "尚未送出：手機正在使用這個終端機，裡面有還沒送出的文字。送出那段文字，或手機離開這個終端機後，就會送出這則訊息。",
+    "尚未发送：手机正在使用这个终端，里面有还没发送的文字。发送那段文字，或手机离开这个终端后，就会发送这条消息。",
+    "まだ送信していません：スマートフォンがこのターミナルを使用中で、未送信の文字があります。その文字を送信するか、スマートフォンがターミナルを離れると送信されます。"
+  ],
+  "Not sent yet: no Agent has reported from this Terminal since Alera connected to it, so Alera cannot tell whether it takes a message. It is sent as soon as the Agent reports.": [
+    "尚未送出：Alera 接上這個終端機後，還沒有 agent 回報狀態，無法確認能不能接收訊息。agent 回報後就會送出。",
+    "尚未发送：Alera 连接这个终端后，还没有 agent 回报状态，无法确认能否接收消息。agent 回报后就会发送。",
+    "未送信: Alera がこのターミナルに接続してからエージェントの報告がなく、メッセージを受け取れるか確認できません。報告があり次第送信します。"
+  ],
+  "Not sent yet: the Agent stopped on its own, and Alera cannot confirm that its input is empty. Check its Terminal.": [
+    "尚未送出：Agent 自行停下，但 Alera 無法確認輸入欄是否為空，請查看終端機。",
+    "尚未发送：Agent 自行停下，但 Alera 无法确认输入框是否为空，请查看终端。",
+    "未送信: Agent が自ら停止しましたが、入力欄が空か確認できません。ターミナルを確認してください。"
+  ],
+  "Not sent yet: the Agent was interrupted, and its input may still hold text. The message is sent after the next turn in its Terminal.": [
+    "尚未送出：agent 被中斷，輸入欄可能還留有文字。在它的終端機完成下一輪後就會送出。",
+    "尚未发送：agent 被中断，输入栏可能还留有文字。在它的终端完成下一轮后就会发送。",
+    "未送信: エージェントが中断され、入力欄に文字が残っている可能性があります。ターミナルで次のターンが終わると送信します。"
+  ],
+  "Not sent yet: the worker shows a question or an approval in its Terminal. It is sent after you answered there.": [
+    "尚未送出：工作者的終端機正在顯示提問或核准。你在那裡回答後就會送出。",
+    "尚未发送：工作者的终端正在显示提问或批准。你在那里回答后就会发送。",
+    "未送信: ワーカーのターミナルに質問または承認が表示されています。そこで回答すると送信されます。"
+  ],
+  "Not sent yet: this Terminal is being moved to another worktree or device.": [
+    "尚未送出：這個終端機正在移到另一個 worktree 或裝置。",
+    "尚未发送：这个终端正在移到另一个 worktree 或设备。",
+    "未送信: このターミナルは別の worktree またはデバイスへ移動中です。"
+  ],
+  "Not sent. Someone on the other computer is in charge of this work.": [
+    "沒有送出。另一台電腦上已有人接手這項工作。",
+    "没有发送。另一台电脑上已有人接手这项工作。",
+    "送信していません。別のコンピューターで引き継がれています。"
+  ],
+  "Note: nobody is asked to act": [
+    "備註：不會通知任何人",
+    "备注：不会通知任何人",
+    "メモ：誰にも依頼しません"
+  ],
+  "Nothing changes.": [
+    "不做任何變更。",
+    "不做任何更改。",
+    "何も変わりません。"
+  ],
+  "Nothing was found so far.": [
+    "到目前為止找不到符合的訊息。",
+    "目前还没有找到符合的消息。",
+    "今のところ見つかっていません。"
+  ],
+  "Nothing was found.": [
+    "找不到符合的訊息。",
+    "找不到符合的消息。",
+    "見つかりませんでした。"
+  ],
+  "Nothing was written about this project yet.": [
+    "還沒有關於這個專案的訊息。",
+    "还没有关于这个项目的消息。",
+    "このプロジェクトに関するメッセージはまだありません。"
+  ],
+  "Older messages have not been searched yet.": [
+    "還有更早的訊息尚未搜尋。",
+    "还有更早的消息尚未搜索。",
+    "さらに古いメッセージはまだ検索していません。"
+  ],
+  "Only the other computer can send this again.": [
+    "只有另一台電腦可以重新傳送這則訊息。",
+    "只有另一台电脑可以重新发送这条消息。",
+    "再送信できるのは相手のコンピューターだけです。"
+  ],
+  "Open Chat": [
+    "開啟聊天",
+    "打开聊天",
+    "チャットを開く"
+  ],
+  "Open On {name}": [
+    "在 {name} 上開啟",
+    "在 {name} 上打开",
+    "{name} で開く"
+  ],
+  "Open in a Tab": [
+    "在分頁中開啟",
+    "在标签页中打开",
+    "タブで開く"
+  ],
+  "Other": [
+    "其他",
+    "其他",
+    "その他"
+  ],
+  "Other is chosen, but nothing is written yet": [
+    "已選「其他」，但還沒輸入內容",
+    "已选“其他”，但还没输入内容",
+    "「その他」を選びましたが、まだ入力がありません"
+  ],
+  "Pin Message": [
+    "釘選訊息",
+    "置顶消息",
+    "メッセージをピン留め"
+  ],
+  "Pinned Messages": [
+    "釘選的訊息",
+    "置顶的消息",
+    "ピン留めしたメッセージ"
+  ],
+  "Progress, Not the Result": [
+    "進行中的進度，不是回報",
+    "进行中的进度，不是汇报",
+    "作業中の経過（報告ではありません）"
+  ],
+  "Proposes a Change": [
+    "提出變更，等你核准",
+    "提出更改，等你核准",
+    "変更の提案（承認待ち）"
+  ],
+  "Purpose / Instructions: None.": [
+    "用途／指令：未指定。",
+    "用途／指令：未指定。",
+    "目的／指示：指定なし。"
+  ],
+  "Purpose / Instructions: {value}": [
+    "用途／指令：{value}",
+    "用途／指令：{value}",
+    "目的／指示：{value}"
+  ],
+  "Question {number}": [
+    "第 {number} 題",
+    "第 {number} 题",
+    "質問 {number}"
+  ],
+  "Ready: {title}": [
+    "已就緒：{title}",
+    "已就绪：{title}",
+    "準備完了：{title}"
+  ],
+  "Referenced Message": [
+    "引用的訊息",
+    "引用的消息",
+    "引用されたメッセージ"
+  ],
+  "Related Messages": [
+    "相關訊息",
+    "相关消息",
+    "関連メッセージ"
+  ],
+  "Remove Project from Message": [
+    "移除訊息的專案",
+    "移除消息的项目",
+    "メッセージのプロジェクトを解除"
+  ],
+  "Remove Recipient": [
+    "移除對象",
+    "移除对象",
+    "宛先を削除"
+  ],
+  "Remove from Chat": [
+    "取消納入",
+    "取消纳入",
+    "チャットから外す"
+  ],
+  "Remove {name}": [
+    "移除 {name}",
+    "移除 {name}",
+    "{name} を削除"
+  ],
+  "Reported": [
+    "已回報",
+    "已回报",
+    "報告済み"
+  ],
+  "Search Messages": [
+    "搜尋訊息",
+    "搜索消息",
+    "メッセージを検索"
+  ],
+  "Search Older Messages": [
+    "搜尋更早的訊息",
+    "搜索更早的消息",
+    "さらに古いメッセージを検索"
+  ],
+  "Search projects…": [
+    "搜尋專案…",
+    "搜索项目…",
+    "プロジェクトを検索…"
+  ],
+  "Search results are limited for speed. Refine your query to see older messages.": [
+    "為了維持搜尋速度，結果數量有限。請縮小搜尋範圍以查看更早的訊息。",
+    "为保持搜索速度，结果数量有限。请缩小搜索范围以查看更早的消息。",
+    "検索速度を保つため、結果数を制限しています。条件を絞ると、より古いメッセージを確認できます。"
+  ],
+  "Select Text": [
+    "選取文字",
+    "选择文字",
+    "テキストを選択"
+  ],
+  "Send Answer": [
+    "送出回答",
+    "发送回答",
+    "回答を送信"
+  ],
+  "Send Now": [
+    "立即傳送",
+    "立即发送",
+    "今すぐ送信"
+  ],
+  "Sending…": [
+    "傳送中…",
+    "发送中…",
+    "送信中…"
+  ],
+  "Short: one message when an Agent is done.": [
+    "簡潔：Agent 做完才出現一則訊息。",
+    "简洁：Agent 做完才出现一条消息。",
+    "簡潔: Agent が終わると 1 件だけ表示します。"
+  ],
+  "Show Message": [
+    "顯示訊息",
+    "显示消息",
+    "メッセージを表示"
+  ],
+  "Show More": [
+    "顯示更多",
+    "显示更多",
+    "もっと見る"
+  ],
+  "Show Older": [
+    "顯示更早的訊息",
+    "显示更早的消息",
+    "以前のメッセージを表示"
+  ],
+  "Show Related Messages": [
+    "顯示相關訊息",
+    "显示相关消息",
+    "関連メッセージを表示"
+  ],
+  "Show one project only": [
+    "只顯示一個專案的訊息",
+    "只显示一个项目的消息",
+    "1 つのプロジェクトだけを表示"
+  ],
+  "Start a New Agent": [
+    "啟動新的 agent",
+    "启动新的 agent",
+    "新しいエージェントを起動"
+  ],
+  "Start a New Agent from Your Profile": [
+    "用你的 agent profile 啟動新的 agent",
+    "用你的 agent profile 启动新的 agent",
+    "自分のプロファイルで新しいエージェントを起動"
+  ],
+  "Start a New Agent on {name}": [
+    "在 {name} 上啟動新的 Agent",
+    "在 {name} 上启动新的 Agent",
+    "{name} で新しい Agent を開始"
+  ],
+  "Started Working": [
+    "開始工作",
+    "开始工作",
+    "作業開始"
+  ],
+  "State Unknown": [
+    "狀態不明",
+    "状态不明",
+    "状態不明"
+  ],
+  "Status Hooks are off for this Agent. Turn them on in Settings to add it.": [
+    "這個 Agent 的狀態 Hook 已關閉。請先在設定裡開啟，才能納入。",
+    "这个 Agent 的状态 Hook 已关闭。请先在设置里开启，才能纳入。",
+    "このエージェントの状態 Hook はオフです。追加するには設定でオンにしてください。"
+  ],
+  "Stopped before the Agent read it.": [
+    "已停止，Agent 還沒讀到這則訊息。",
+    "已停止，Agent 还没读到这条消息。",
+    "エージェントが読む前に停止しました。"
+  ],
+  "Summary by the Agent, Not Verified": [
+    "Agent 寫的彙總，未經驗證",
+    "Agent 写的汇总，未经验证",
+    "Agent による要約（未検証）"
+  ],
+  "Tab Closed": [
+    "分頁已關閉",
+    "标签页已关闭",
+    "タブは閉じています"
+  ],
+  "Take Back": [
+    "收回",
+    "收回",
+    "取り消す"
+  ],
+  "Take Over": [
+    "接手",
+    "接手",
+    "引き継ぐ"
+  ],
+  "Taking Back…": [
+    "正在收回…",
+    "正在收回…",
+    "取り消し中…"
+  ],
+  "Tells {name}": [
+    "通知 {name}",
+    "通知 {name}",
+    "{name} に通知"
+  ],
+  "The Agent could not be added. It may be closed.": [
+    "無法納入這個 Agent，它可能已經關閉。",
+    "无法纳入这个 Agent，它可能已经关闭。",
+    "エージェントを追加できませんでした。閉じられている可能性があります。"
+  ],
+  "The Agent could not be taken out. Try again.": [
+    "無法取消納入，請再試一次。",
+    "无法取消纳入，请再试一次。",
+    "エージェントを外せませんでした。もう一度お試しください。"
+  ],
+  "The Agent could not start.": [
+    "Agent 無法啟動。",
+    "Agent 无法启动。",
+    "エージェントを開始できませんでした。"
+  ],
+  "The Agent could not start. The worktree may be in use, or the Agent does not take this model or thinking level.": [
+    "無法啟動 agent，worktree 可能正在使用中，或這個 agent 不支援選擇的模型或思考程度。",
+    "无法启动 agent，worktree 可能正在使用中，或这个 agent 不支持选择的模型或思考程度。",
+    "エージェントを起動できませんでした。worktree が使用中か、選択したモデルまたは思考レベルに対応していない可能性があります。"
+  ],
+  "The Agent could not start. The worktree may be in use.": [
+    "無法啟動 agent，worktree 可能正在使用中。",
+    "无法启动 agent，worktree 可能正在使用中。",
+    "エージェントを起動できませんでした。worktree が使用中の可能性があります。"
+  ],
+  "The Agent is still starting. Try again in a moment.": [
+    "Agent 還在啟動，請稍後再試。",
+    "Agent 还在启动，请稍后再试。",
+    "Agent はまだ起動中です。しばらくしてからもう一度お試しください。"
+  ],
+  "The Agent no longer reports to the chat.": [
+    "這個 Agent 不再回報到聊天室。",
+    "这个 Agent 不再回报到聊天室。",
+    "このエージェントはチャットに報告しなくなりました。"
+  ],
+  "The Agent reports to the chat from now on.": [
+    "這個 Agent 從現在起會回報到聊天室。",
+    "这个 Agent 从现在起会回报到聊天室。",
+    "このエージェントは今後チャットに報告します。"
+  ],
+  "The Agents could not be loaded. Try again.": [
+    "無法載入 Agent 清單，請再試一次。",
+    "无法加载 Agent 列表，请再试一次。",
+    "エージェントを読み込めませんでした。もう一度お試しください。"
+  ],
+  "The Bot waits for your answer in its chat.": [
+    "Bot 正在它的對話中等你回覆。",
+    "Bot 正在它的对话中等你回复。",
+    "Bot はチャットで返答を待っています。"
+  ],
+  "The Bot was removed.": [
+    "Bot 已移除。",
+    "Bot 已移除。",
+    "Bot は削除されました。"
+  ],
+  "The Host is taking long to answer. Still trying…": [
+    "Host 很久沒有回應，仍在重試…",
+    "Host 很久没有响应，仍在重试…",
+    "Host からの応答に時間がかかっています。再試行しています…"
+  ],
+  "The answer could not be sent. The question may be closed.": [
+    "無法送出回答，這個問題可能已結束。",
+    "无法发送回答，这个问题可能已结束。",
+    "回答を送信できませんでした。質問は終了している可能性があります。"
+  ],
+  "The answer was not given. The Agent may ask for something else now.": [
+    "沒有送出回答，Agent 現在可能在詢問別的事。",
+    "没有送出回答，Agent 现在可能在询问别的事。",
+    "回答できませんでした。Agent は別の許可を求めている可能性があります。"
+  ],
+  "The files could not be sent. Try again.": [
+    "無法傳送檔案，請再試一次。",
+    "无法发送文件，请重试。",
+    "ファイルを送信できませんでした。もう一度お試しください。"
+  ],
+  "The group chat could not be loaded. Try again.": [
+    "無法載入群組聊天室，請再試一次。",
+    "无法加载群组聊天室，请重试。",
+    "グループチャットを読み込めませんでした。もう一度お試しください。"
+  ],
+  "The lead could not be set up. Choose an Agent at the bottom right.": [
+    "無法設定組長，請在右下角選擇 Agent。",
+    "无法设置组长，请在右下角选择 Agent。",
+    "リーダーを設定できませんでした。右下で Agent を選んでください。"
+  ],
+  "The lead of {host} takes care of this work now.": [
+    "現在由 {host} 的組長處理這項工作。",
+    "现在由 {host} 的组长处理这项工作。",
+    "この作業は {host} のリードが担当します。"
+  ],
+  "The lead returned to its first choice after quota recovery.": [
+    "額度已恢復，組長已切回第一順位。",
+    "额度已恢复，组长已切回第一顺位。",
+    "利用枠が回復したためリーダーを第一候補に戻しました。"
+  ],
+  "The lead switched because its quota ran out.": [
+    "組長額度已用完，已切換 Agent。",
+    "组长额度已用完，已切换 Agent。",
+    "利用枠を使い切ったためリーダーのエージェントを切り替えました。"
+  ],
+  "The message could not be loaded. Try again.": [
+    "無法載入這則訊息，請再試一次。",
+    "无法加载这条消息，请重试。",
+    "メッセージを読み込めませんでした。もう一度お試しください。"
+  ],
+  "The message could not be pinned. Try again.": [
+    "無法釘選訊息，請再試一次。",
+    "无法置顶消息，请重试。",
+    "メッセージをピン留めできませんでした。もう一度お試しください。"
+  ],
+  "The message could not be sent to the other computer. Try again.": [
+    "訊息無法送到另一台電腦，請再試一次。",
+    "消息无法发送到另一台电脑，请重试。",
+    "別のコンピューターに送れませんでした。もう一度お試しください。"
+  ],
+  "The message could not be sent. The recipient may be gone.": [
+    "無法送出訊息，對方可能已不存在。",
+    "无法发送消息，对方可能已不存在。",
+    "メッセージを送信できませんでした。宛先がなくなった可能性があります。"
+  ],
+  "The message could not be shown. Try again.": [
+    "無法顯示這則訊息，請再試一次。",
+    "无法显示这条消息，请重试。",
+    "メッセージを表示できませんでした。もう一度お試しください。"
+  ],
+  "The message could not be taken back.": [
+    "無法收回這則訊息。",
+    "无法收回这条消息。",
+    "メッセージを取り消せませんでした。"
+  ],
+  "The message could not be unpinned. Try again.": [
+    "無法取消釘選，請再試一次。",
+    "无法取消置顶，请重试。",
+    "ピン留めを解除できませんでした。もう一度お試しください。"
+  ],
+  "The message is already on its way.": [
+    "訊息已在傳送中。",
+    "消息已在发送中。",
+    "メッセージはすでに送信中です。"
+  ],
+  "The other computer could not be asked to stop it. Try again.": [
+    "無法要求另一台電腦停止，請再試一次。",
+    "无法要求另一台电脑停止，请重试。",
+    "相手のコンピューターに停止を要求できませんでした。もう一度お試しください。"
+  ],
+  "The other computer could not start the Agent.": [
+    "另一台電腦無法啟動 Agent。",
+    "另一台电脑无法启动 Agent。",
+    "相手のコンピューターで Agent を起動できませんでした。"
+  ],
+  "The question could not be closed. It may be closed already.": [
+    "無法關閉這個問題，可能已經關閉了。",
+    "无法关闭这个问题，可能已经关闭了。",
+    "質問を閉じられませんでした。すでに閉じられている可能性があります。"
+  ],
+  "The question is no longer open": [
+    "這個問題已經結束。",
+    "这个问题已经结束。",
+    "この質問はすでに終了しています。"
+  ],
+  "The related messages could not be loaded. Try again.": [
+    "無法載入相關訊息，請再試一次。",
+    "无法加载相关消息，请重试。",
+    "関連メッセージを読み込めませんでした。もう一度お試しください。"
+  ],
+  "The search did not work. Try again.": [
+    "搜尋失敗，請再試一次。",
+    "搜索失败，请重试。",
+    "検索できませんでした。もう一度お試しください。"
+  ],
+  "The setting could not be changed. Try again.": [
+    "無法變更設定，請再試一次。",
+    "无法更改设置，请重试。",
+    "設定を変更できませんでした。もう一度お試しください。"
+  ],
+  "The task text cannot be given to this Agent.": [
+    "無法把這段工作內容交給這個 Agent。",
+    "无法把这段工作内容交给这个 Agent。",
+    "この作業内容はこの Agent に渡せません。"
+  ],
+  "The user took this work over on {host}.": [
+    "{host} 的使用者接手了這項工作。",
+    "{host} 的用户接手了这项工作。",
+    "{host} のユーザーがこの作業を引き継ぎました。"
+  ],
+  "The work could not be accepted on the other computer. Try again.": [
+    "無法在另一台電腦驗收，請再試一次。",
+    "无法在另一台电脑验收，请重试。",
+    "別のコンピューターで受け入れできませんでした。もう一度お試しください。"
+  ],
+  "The work could not be sent to the other computer. Try again.": [
+    "無法把工作送到另一台電腦，請再試一次。",
+    "无法把工作发送到另一台电脑，请重试。",
+    "作業を相手のコンピューターに送信できませんでした。もう一度お試しください。"
+  ],
+  "The worker could not be interrupted. Its state may have changed.": [
+    "無法中斷 worker，它的狀態可能已改變。",
+    "无法中断 worker，它的状态可能已改变。",
+    "ワーカーを中断できませんでした。状態が変わった可能性があります。"
+  ],
+  "The worker could not be stopped. Open its Terminal to check it.": [
+    "無法停止 worker，請開啟它的終端機查看。",
+    "无法停止 worker，请打开它的终端查看。",
+    "ワーカーを停止できませんでした。ターミナルを開いて確認してください。"
+  ],
+  "Thinking Level: {value}": [
+    "思考程度：{value}",
+    "思考程度：{value}",
+    "思考レベル：{value}"
+  ],
+  "This Agent cannot be opened again.": [
+    "這個 Agent 無法重新開啟。",
+    "这个 Agent 无法重新打开。",
+    "この Agent は再び開けません。"
+  ],
+  "This Agent has already ended, so nothing was closed.": [
+    "這個 Agent 已經結束，沒有關閉任何東西。",
+    "这个 Agent 已经结束，没有关闭任何东西。",
+    "この Agent はすでに終了しているため、何も閉じませんでした。"
+  ],
+  "This Agent has started other work since it was asked about, so it was not closed.": [
+    "詢問之後這個 Agent 又開始了別的工作，所以沒有關閉。",
+    "询问之后这个 Agent 又开始了别的工作，所以没有关闭。",
+    "確認した後にこの Agent が別の作業を始めたため、閉じませんでした。"
+  ],
+  "This Agent is no longer open.": [
+    "這個 Agent 已經關閉。",
+    "这个 Agent 已经关闭。",
+    "このエージェントはもう開いていません。"
+  ],
+  "This Agent reports no status, so it cannot be added.": [
+    "這個 Agent 不會回報狀態，無法納入。",
+    "这个 Agent 不会回报状态，无法纳入。",
+    "このエージェントは状態を報告しないため、追加できません。"
+  ],
+  "This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.": [
+    "這個 Bot 沒能換到 Alera 的新版工具，會在原本的對話中繼續使用舊版工具。",
+    "这个 Bot 未能换到 Alera 的新版工具，会在原来的对话中继续使用旧版工具。",
+    "この Bot は Alera の新しいツールに切り替えられませんでした。同じ会話で以前のツールを使い続けます。"
+  ],
+  "This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.": [
+    "這個 Bot 在更新時失去了 Alera 工具。閒置時會重新啟動它的程式，並接續原本的對話。",
+    "这个 Bot 在更新时失去了 Alera 工具。空闲时会重新启动它的程序，并继续原来的对话。",
+    "この Bot は更新中に Alera のツールを失いました。待機状態になるとプログラムを再起動し、同じ会話を続けます。"
+  ],
+  "This Computer": [
+    "這台電腦",
+    "这台电脑",
+    "このコンピューター"
+  ],
+  "This Terminal was moved from another worktree. Close its tab instead.": [
+    "這個終端機是從別的 Worktree 移過來的，請改為關閉它的分頁。",
+    "这个终端是从别的工作树移过来的，请改为关闭它的标签页。",
+    "このターミナルは別のワークツリーから移動されています。代わりにタブを閉じてください。"
+  ],
+  "This cannot be done for work on another computer.": [
+    "另一台電腦上的工作不能這樣做。",
+    "另一台电脑上的工作不能这样做。",
+    "別のコンピューターの作業ではこの操作はできません。"
+  ],
+  "This conversation is already open in another tab.": [
+    "這段對話已在另一個分頁開啟。",
+    "这段对话已在另一个标签页打开。",
+    "この会話はすでに別のタブで開かれています。"
+  ],
+  "This message no longer exists. It was deleted or is too old to be kept.": [
+    "這則訊息已不存在，可能已刪除，或因太舊而清除。",
+    "这条消息已不存在，可能已删除，或因太旧而被清除。",
+    "このメッセージはもうありません。削除されたか、古いため消去されました。"
+  ],
+  "This question is closed.": [
+    "這個問題已結束。",
+    "这个问题已结束。",
+    "この質問は終了しました。"
+  ],
+  "This turn ended without an answer.": [
+    "這一輪結束了，但沒有回答。",
+    "这一轮结束了，但没有回答。",
+    "このターンは回答がないまま終了しました。"
+  ],
+  "This work was taken over on {host}, and its Agent has been waiting there for 30 minutes. It was not handed back yet.": [
+    "{host} 接手了這項工作，Agent 已在那裡等了 30 分鐘，還沒有交還。",
+    "{host} 接手了这项工作，Agent 已在那里等了 30 分钟，还没有交还。",
+    "{host} で引き継がれ、Agent が 30 分待っています。まだ返されていません。"
+  ],
+  "This worker has finished. Ask a Bot to start a new one.": [
+    "這個 Agent 的工作已經結束，請讓 Bot 開一個新的。",
+    "这个 Agent 的工作已经结束，请让 Bot 开一个新的。",
+    "この Agent の作業は終了しました。Bot に新しい Agent を開始させてください。"
+  ],
+  "To: {name}": [
+    "傳給：{name}",
+    "发给：{name}",
+    "宛先：{name}"
+  ],
+  "Today": [
+    "今天",
+    "今天",
+    "今日"
+  ],
+  "Try Again": [
+    "重試",
+    "重试",
+    "再試行"
+  ],
+  "Type an Answer": [
+    "自己輸入",
+    "自己输入",
+    "自分で入力"
+  ],
+  "Unpin Message": [
+    "取消釘選訊息",
+    "取消置顶消息",
+    "ピン留めを解除"
+  ],
+  "Unread Messages": [
+    "未讀訊息",
+    "未读消息",
+    "未読メッセージ"
+  ],
+  "Up to 1,000 characters.": [
+    "最多 1,000 個字。",
+    "最多 1,000 个字。",
+    "1,000 文字までです。"
+  ],
+  "View Report": [
+    "查看回報",
+    "查看汇报",
+    "報告を表示"
+  ],
+  "Waiting for: {title}": [
+    "等待中：{title}",
+    "等待中：{title}",
+    "待機中：{title}"
+  ],
+  "Waits until another message to this Agent is typed.": [
+    "等待另一則給這個 agent 的訊息輸入完成。",
+    "等待另一条给这个 agent 的消息输入完成。",
+    "このエージェントへの別のメッセージの入力が終わるまで待機します。"
+  ],
+  "Waits until the change of the worktree is done.": [
+    "等待 worktree 變更完成。",
+    "等待 worktree 变更完成。",
+    "worktree の変更が終わるまで待機します。"
+  ],
+  "Waits until the worker is free.": [
+    "等待 worker 空閒。",
+    "等待 worker 空闲。",
+    "ワーカーが空くまで待機します。"
+  ],
+  "What You Wrote There": [
+    "你在那裡寫的話",
+    "你在那里写的话",
+    "そこであなたが書いた内容"
+  ],
+  "Where the Agent starts": [
+    "Agent 啟動的位置",
+    "Agent 启动的位置",
+    "エージェントを起動する場所"
+  ],
+  "Which Agent starts": [
+    "要啟動的 Agent",
+    "要启动的 Agent",
+    "起動する Agent"
+  ],
+  "Withdrawn by {name}: {reason}": [
+    "{name} 已註銷：{reason}",
+    "{name} 已撤销：{reason}",
+    "{name} が取り下げました：{reason}"
+  ],
+  "Withdrawn: {reason}": [
+    "已註銷：{reason}",
+    "已撤销：{reason}",
+    "取り下げ済み：{reason}"
+  ],
+  "Words in a message": [
+    "訊息中的文字",
+    "消息中的文字",
+    "メッセージ内の言葉"
+  ],
+  "Work from other computers was turned off while 1 dispatched task is still running. Stop it or keep it running?": [
+    "已關閉「允許其他電腦派工」，但仍有 1 項派出的工作在執行。要停止還是保留？",
+    "已关闭“允许其他电脑派工”，但仍有 1 项派出的工作在执行。要停止还是保留？",
+    "他のコンピューターからの作業受付をオフにしましたが、実行中のタスクが 1 件残っています。停止しますか、それとも継続しますか？"
+  ],
+  "Work from other computers was turned off while {count} dispatched tasks are still running. Stop them or keep them running?": [
+    "已關閉「允許其他電腦派工」，但仍有 {count} 項派出的工作在執行。要停止還是保留？",
+    "已关闭“允许其他电脑派工”，但仍有 {count} 项派出的工作在执行。要停止还是保留？",
+    "他のコンピューターからの作業受付をオフにしましたが、実行中のタスクが {count} 件残っています。停止しますか、それとも継続しますか？"
+  ],
+  "Write @ to choose a Bot or a worker. Work they start and finish appears here.": [
+    "輸入 @ 選擇 Bot 或 worker。開始和完成的工作會顯示在這裡。",
+    "输入 @ 选择 Bot 或 worker。开始和完成的工作会显示在这里。",
+    "@ を入力して Bot またはワーカーを選びます。開始や完了した作業がここに表示されます。"
+  ],
+  "Write a message, @ for who, # for a project": [
+    "輸入訊息，@ 選對象，# 選專案",
+    "输入消息，@ 选对象，# 选项目",
+    "メッセージを入力、@ で宛先、# でプロジェクト"
+  ],
+  "Write something or choose a filter.": [
+    "請輸入文字或選擇篩選條件。",
+    "请输入文字或选择筛选条件。",
+    "言葉を入力するか、条件を選んでください。"
+  ],
+  "Write your answer to go on.": [
+    "請先輸入你的答案，才能繼續。",
+    "请先输入你的答案，才能继续。",
+    "続けるには回答を入力してください。"
+  ],
+  "You answered": [
+    "你已回答",
+    "你已回答",
+    "回答しました"
+  ],
+  "Your Own Answer": [
+    "你的答案",
+    "你的答案",
+    "自分の回答"
+  ],
+  "delivered": [
+    "已送達",
+    "已送达",
+    "配信済み"
+  ],
+  "effort {effort}": [
+    "思考程度 {effort}",
+    "思考程度 {effort}",
+    "思考レベル {effort}"
+  ],
+  "failed: {reason}": [
+    "失敗：{reason}",
+    "失败：{reason}",
+    "失敗：{reason}"
+  ],
+  "model {model}": [
+    "模型 {model}",
+    "模型 {model}",
+    "モデル {model}"
+  ],
+  "text": [
+    "文字",
+    "文本",
+    "テキスト"
+  ],
+  "uncertain": [
+    "結果未知",
+    "结果未知",
+    "結果不明"
+  ],
+  "{count} are waiting": [
+    "{count} 個在等待",
+    "{count} 个在等待",
+    "{count} 件が待機中"
+  ],
+  "{count} unread": [
+    "{count} 則未讀",
+    "{count} 条未读",
+    "未読 {count} 件"
+  ],
+  "{host} handed this work back.": [
+    "{host} 已交還這項工作。",
+    "{host} 已交还这项工作。",
+    "{host} がこの作業を返しました。"
+  ],
+  "{name} asks for your permission": [
+    "{name} 需要你的批准",
+    "{name} 需要你的批准",
+    "{name} が許可を求めています"
+  ],
+  "{name} has used all {limit} automatic turns for today. New reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.": [
+    "{name} 今天的 {limit} 次自動通知已用完。Agent 的新回報會等到明天，或等你在群組聊天的設定中調高上限。",
+    "{name} 今天的 {limit} 次自动通知已用完。Agent 的新汇报会等到明天，或等你在群聊设置中调高上限。",
+    "{name} は本日の自動通知 {limit} 回をすべて使いました。Agent の新しい報告は翌日まで、またはグループチャットの設定で上限を上げるまで待ちます。"
+  ],
+  "{name} has used {used} of {limit} automatic turns for today. When they are used up, reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.": [
+    "{name} 今天的自動通知已用 {used} / {limit} 次。用完後，Agent 的回報會等到明天，或等你在群組聊天的設定中調高上限。",
+    "{name} 今天的自动通知已用 {used} / {limit} 次。用完后，Agent 的汇报会等到明天，或等你在群聊设置中调高上限。",
+    "{name} は本日の自動通知を {limit} 回中 {used} 回使いました。使い切ると、Agent の報告は翌日まで、またはグループチャットの設定で上限を上げるまで待ちます。"
+  ],
+  "{name} stays in the project of its work": [
+    "{name} 只處理它原本的專案",
+    "{name} 只处理它原来的项目",
+    "{name} は作業中のプロジェクトから変更できません"
+  ],
+  "{name} was revoked while 1 dispatched task is still running. Stop it or keep it running?": [
+    "已撤銷「{name}」，但仍有 1 項派出的工作在執行。要停止還是保留？",
+    "已撤销“{name}”，但仍有 1 项派出的工作在执行。要停止还是保留？",
+    "「{name}」を取り消しましたが、実行中のタスクが 1 件残っています。停止しますか、それとも継続しますか？"
+  ],
+  "{name} was revoked while {count} dispatched tasks are still running. Stop them or keep them running?": [
+    "已撤銷「{name}」，但仍有 {count} 項派出的工作在執行。要停止還是保留？",
+    "已撤销“{name}”，但仍有 {count} 项派出的工作在执行。要停止还是保留？",
+    "「{name}」を取り消しましたが、実行中のタスクが {count} 件残っています。停止しますか、それとも継続しますか？"
+  ]
+}

@@ -1,0 +1,1127 @@
+{
+  "Accepted": [
+    "已驗收",
+    "已验收",
+    "承認済み"
+  ],
+  "Accepted by the Lead": [
+    "組長已驗收",
+    "组长已验收",
+    "リーダーが承認済み"
+  ],
+  "Add Agent": [
+    "新增 Agent",
+    "新增 Agent",
+    "Agent を追加"
+  ],
+  "Agent Report Format": [
+    "Agent 回報格式",
+    "Agent 回报格式",
+    "Agent の報告形式"
+  ],
+  "Agent for New Chats": [
+    "新對話使用的 Agent",
+    "新对话使用的 Agent",
+    "新しいチャットのエージェント"
+  ],
+  "Alera closed before the run finished.": [
+    "Alera 在執行完成前關閉了。",
+    "Alera 在运行完成前关闭了。",
+    "実行が終わる前に Alera が終了しました。"
+  ],
+  "Alera closed before the worker reported.": [
+    "Worker 回報前 Alera 已關閉。",
+    "Worker 回报前 Alera 已关闭。",
+    "ワーカーの報告前に Alera が終了しました。"
+  ],
+  "Alera closed while the worker started.": [
+    "Worker 啟動時 Alera 已關閉。",
+    "Worker 启动时 Alera 已关闭。",
+    "ワーカーの起動中に Alera が終了しました。"
+  ],
+  "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Check alera.list_agent_quotas before large tasks: skip Agents nearly out and use up weekly quotas before they reset.": [
+    "簡單的問題自己回答，只有很快能完成的事才自己做，較長的工作（包括測試）都交給 Agent。專案先簡短計畫，把每一部分派給合適的 Agent 並檢查結果。已經開啟合適的 Agent 就用它，否則另開，沒有指名時用 Claude。轉達時附上使用者原話，並寫要做什麼、已做的決定、Agent 需要知道的現況。派大工作前先用 alera.list_agent_quotas 看額度，快用完的 Agent 不派，每週額度在重置前盡量用完。",
+    "简单的问题自己回答，只有很快能完成的事才自己做，较长的工作（包括测试）都交给 Agent。项目先简短计划，把每一部分派给合适的 Agent 并检查结果。已经打开合适的 Agent 就用它，否则另开，没有指名时用 Claude。转达时附上用户原话，并写要做什么、已做的决定、Agent 需要知道的现状。派大工作前先用 alera.list_agent_quotas 看额度，快用完的 Agent 不派，每周额度在重置前尽量用完。",
+    "短い質問には自分で答え、自分で行うのはすぐ終わる作業だけにして、テストを含む長い作業は Agent に任せます。プロジェクトは短い計画を立て、各部分を適した Agent に渡して結果を確認します。適した Agent が開いていればそれを使い、なければ新しく開き、指名がなければ Claude を使います。伝えるときはユーザーの言葉をそのまま載せ、やること、決まったこと、Agent に必要な現状を添えます。大きな作業の前に alera.list_agent_quotas で残量を見て、残りが少ない Agent には渡さず、週の残量はリセット前になるべく使い切ります。"
+  ],
+  "Archive Bot": [
+    "封存 Bot",
+    "归档 Bot",
+    "Bot をアーカイブ"
+  ],
+  "Archived": [
+    "已封存",
+    "已归档",
+    "アーカイブ済み"
+  ],
+  "Ask Before Starting Workers": [
+    "派工前先問我",
+    "派工前先问我",
+    "ワーカー開始前に確認"
+  ],
+  "Assignment not found": [
+    "找不到這項工作。",
+    "找不到这项工作。",
+    "この作業が見つかりません。"
+  ],
+  "Automatic Checks": [
+    "自動確認",
+    "自动确认",
+    "自動確認"
+  ],
+  "Automatic switching is off.": [
+    "自動切換已關閉。",
+    "自动切换已关闭。",
+    "自動切り替えはオフです。"
+  ],
+  "Bot Actions": [
+    "Bot 動作",
+    "Bot 操作",
+    "Bot の操作"
+  ],
+  "Bots": [
+    "Bots",
+    "Bots",
+    "Bots"
+  ],
+  "Browse Templates": [
+    "瀏覽範本",
+    "浏览模板",
+    "テンプレートを見る"
+  ],
+  "Bug": [
+    "錯誤",
+    "错误",
+    "バグ"
+  ],
+  "Bug Investigator": [
+    "錯誤調查員",
+    "错误调查员",
+    "不具合調査担当"
+  ],
+  "Change Agent": [
+    "更換 Agent",
+    "更换 Agent",
+    "エージェントを変更"
+  ],
+  "Chart": [
+    "圖表",
+    "图表",
+    "チャート"
+  ],
+  "Chat Actions": [
+    "聊天動作",
+    "对话操作",
+    "チャットの操作"
+  ],
+  "Chat Name": [
+    "對話名稱",
+    "对话名称",
+    "チャット名"
+  ],
+  "Check Again": [
+    "立即重新檢查",
+    "立即重新检查",
+    "今すぐ再確認"
+  ],
+  "Checked again. No Agent is ready yet.": [
+    "已重新檢查，仍沒有可用的 Agent。",
+    "已重新检查，仍没有可用的 Agent。",
+    "再確認しましたが、利用できるエージェントはまだありません。"
+  ],
+  "Checking...": [
+    "檢查中…",
+    "检查中…",
+    "確認中…"
+  ],
+  "Choose From Detected Options": [
+    "從偵測到的選項中選擇",
+    "从检测到的选项中选择",
+    "検出された選択肢から選ぶ"
+  ],
+  "Choose an Agent for the lead.": [
+    "請選擇組長使用的 Agent。",
+    "请选择组长使用的 Agent。",
+    "リーダーの Agent を選んでください。"
+  ],
+  "Code Reviewer": [
+    "程式碼審查員",
+    "代码审查员",
+    "コードレビュアー"
+  ],
+  "Compare the documentation with the current code and suggest updates where they no longer match.": [
+    "比對文件與目前程式碼，並對不一致的地方提出更新建議。",
+    "比对文档与当前代码，并对不一致的地方提出更新建议。",
+    "ドキュメントと現在のコードを比べ、食い違う箇所の更新を提案してください。"
+  ],
+  "Copy Command": [
+    "複製指令",
+    "复制命令",
+    "コマンドをコピー"
+  ],
+  "Could not change the Agent. Wait for its current reply, then try again.": [
+    "無法更換 Agent。請等目前的回覆結束再試。",
+    "无法更换 Agent。请等当前回复结束后再试。",
+    "エージェントを変更できません。現在の返信が終わってからやり直してください。"
+  ],
+  "Could not change the Bot archive state.": [
+    "無法變更 Bot 封存狀態。",
+    "无法更改 Bot 归档状态。",
+    "Bot のアーカイブ状態を変更できませんでした。"
+  ],
+  "Could not delete the Bot. Wait for its current reply, then try again.": [
+    "無法刪除 Bot，請等目前的回覆完成後再試。",
+    "无法删除 Bot，请等当前回复完成后再试。",
+    "Bot を削除できませんでした。現在の返信が終わってから再試行してください。"
+  ],
+  "Could not delete the schedule.": [
+    "無法刪除排程。",
+    "无法删除计划。",
+    "スケジュールを削除できません。"
+  ],
+  "Could not load Bots. Nothing was changed.": [
+    "無法載入 Bot，資料沒有變動。",
+    "无法加载 Bot，数据没有变动。",
+    "Bot を読み込めません。データは変更されていません。"
+  ],
+  "Could not load model choices. This Host may not support model detection; enter values manually.": [
+    "無法載入模型選項。此 Host 可能不支援模型偵測；請手動輸入模型與思考程度。",
+    "无法加载模型选项。此 Host 可能不支持模型检测；请手动输入模型和思考程度。",
+    "モデルの選択肢を読み込めませんでした。この Host はモデル検出に対応していない可能性があります。モデルと思考レベルを手入力してください。"
+  ],
+  "Could not open the chat. Select the Bot to try again.": [
+    "無法開啟對話，請點選 Bot 重試。",
+    "无法打开对话，请点击 Bot 重试。",
+    "チャットを開けませんでした。Bot を選択して再試行してください。"
+  ],
+  "Could not remove the chat. Wait for its current reply, then try again.": [
+    "無法移除對話，請等目前的回覆完成後再試。",
+    "无法移除对话，请等当前回复完成后再试。",
+    "チャットを削除できませんでした。現在の返信が終わってから再試行してください。"
+  ],
+  "Could not rename the chat.": [
+    "無法重新命名對話。",
+    "无法重命名对话。",
+    "チャットの名前を変更できませんでした。"
+  ],
+  "Could not save the Bot.": [
+    "無法儲存 Bot。",
+    "无法保存 Bot。",
+    "Bot を保存できませんでした。"
+  ],
+  "Could not save the schedule. Choose a valid time in the future.": [
+    "無法儲存排程。請選擇未來的有效時間。",
+    "无法保存计划。请选择未来的有效时间。",
+    "スケジュールを保存できません。将来の有効な時刻を選んでください。"
+  ],
+  "Could not save the worktree destination.": [
+    "無法儲存 Worktree 目的地。",
+    "无法保存工作树目标。",
+    "ワークツリーの移動先を保存できませんでした。"
+  ],
+  "Could not start the schedule. It may already be running.": [
+    "無法開始執行，可能已經在執行中。",
+    "无法开始运行，可能已在运行中。",
+    "開始できません。すでに実行中の可能性があります。"
+  ],
+  "Countdown": [
+    "倒數",
+    "倒计时",
+    "カウントダウン"
+  ],
+  "Countdown · {duration}": [
+    "倒數 · {duration}",
+    "倒计时 · {duration}",
+    "カウントダウン · {duration}"
+  ],
+  "Create Bot": [
+    "建立 Bot",
+    "创建 Bot",
+    "Bot を作成"
+  ],
+  "Create a Bot, give it a purpose and chat with it from here. It runs on the paired computer.": [
+    "建立 Bot、交代它的任務，就能在這裡和它對話。它會在配對的電腦上執行。",
+    "创建 Bot、交代它的任务，就能在这里与它对话。它会在配对的电脑上运行。",
+    "Bot を作成して役割を伝えると、ここで会話できます。Bot はペアリングした PC で動作します。"
+  ],
+  "Cron": [
+    "Cron",
+    "Cron",
+    "Cron"
+  ],
+  "Custom": [
+    "自訂",
+    "自定义",
+    "カスタム"
+  ],
+  "Custom Model…": [
+    "自訂模型…",
+    "自定义模型…",
+    "モデルを手入力…"
+  ],
+  "Custom Thinking Level…": [
+    "自訂思考程度…",
+    "自定义思考程度…",
+    "思考レベルを手入力…"
+  ],
+  "Day": [
+    "星期",
+    "星期",
+    "曜日"
+  ],
+  "Default Agent of the Computer": [
+    "電腦的預設 Agent",
+    "电脑的默认 Agent",
+    "PC の既定のエージェント"
+  ],
+  "Default Model": [
+    "預設模型",
+    "默认模型",
+    "既定のモデル"
+  ],
+  "Delete Bot": [
+    "刪除 Bot",
+    "删除 Bot",
+    "Bot を削除"
+  ],
+  "Delete Schedule": [
+    "刪除排程",
+    "删除计划",
+    "スケジュールを削除"
+  ],
+  "Did Not Start": [
+    "未能啟動",
+    "未能启动",
+    "起動失敗"
+  ],
+  "Dispatch Order": [
+    "派工順序",
+    "派工顺序",
+    "ディスパッチ順"
+  ],
+  "Docs Keeper": [
+    "文件管理員",
+    "文档管理员",
+    "ドキュメント担当"
+  ],
+  "Duplicate entries or invalid model/effort values cannot be saved.": [
+    "重複項目或無效的模型／思考程度無法儲存。",
+    "重复项目或无效的模型／思考程度无法保存。",
+    "重複した項目や無効なモデル／思考レベルは保存できません。"
+  ],
+  "Duration": [
+    "時間長度",
+    "时长",
+    "時間"
+  ],
+  "Edit": [
+    "編輯",
+    "编辑",
+    "編集"
+  ],
+  "Edit Bot": [
+    "編輯 Bot",
+    "编辑 Bot",
+    "Bot を編集"
+  ],
+  "Effort (Optional)": [
+    "思考程度（選填）",
+    "思考程度（选填）",
+    "思考レベル（任意）"
+  ],
+  "Enter a countdown between 1 second and 30 days.": [
+    "請輸入 1 秒到 30 天之間的倒數時間。",
+    "请输入 1 秒到 30 天之间的倒计时。",
+    "1 秒から 30 日の間で指定してください。"
+  ],
+  "Every Day": [
+    "每天",
+    "每天",
+    "毎日"
+  ],
+  "Every Hour": [
+    "每小時",
+    "每小时",
+    "毎時"
+  ],
+  "Every Week": [
+    "每週",
+    "每周",
+    "毎週"
+  ],
+  "Every day at {time}": [
+    "每天 {time}",
+    "每天 {time}",
+    "毎日 {time}"
+  ],
+  "Every hour at minute {minute}": [
+    "每小時的第 {minute} 分",
+    "每小时的第 {minute} 分",
+    "毎時 {minute} 分"
+  ],
+  "Find important behavior without tests and add focused ones that follow the style of the project.": [
+    "找出缺少測試的重要行為，並依專案風格補上重點測試。",
+    "找出缺少测试的重要行为，并按项目风格补上重点测试。",
+    "テストのない重要な動作を見つけ、プロジェクトの作法に沿ったテストを追加してください。"
+  ],
+  "Friday": [
+    "星期五",
+    "星期五",
+    "金曜日"
+  ],
+  "Full": [
+    "完整",
+    "完整",
+    "詳細"
+  ],
+  "Gets messages that name nobody": [
+    "接收未指定對象的訊息",
+    "接收未指定对象的消息",
+    "宛先のないメッセージを受け取る"
+  ],
+  "Group Chat Reminder": [
+    "群組對話提醒",
+    "群组对话提醒",
+    "グループチャット通知"
+  ],
+  "Home Chat": [
+    "主對話",
+    "主对话",
+    "ホームチャット"
+  ],
+  "Hours": [
+    "小時",
+    "小时",
+    "時間"
+  ],
+  "How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.": [
+    "組長最多可以讓幾個 Agent 同時工作，只計算它自己新開的。其他每個 Bot 也各自適用這個上限。記憶體不足時，它會先問你再開新的。",
+    "组长最多可以让几个 Agent 同时工作，只计算它自己新开的。其他每个 Bot 也各自适用这个上限。内存不足时，它会先问你再开新的。",
+    "リーダーが同時に作業させられる Agent の数です。自分で起動したものだけを数えます。ほかの各 Bot にも同じ上限が適用されます。メモリが少ないときは、新しく起動する前に確認します。"
+  ],
+  "Idea": [
+    "點子",
+    "点子",
+    "アイデア"
+  ],
+  "In Progress": [
+    "進行中",
+    "进行中",
+    "進行中"
+  ],
+  "Instructions": [
+    "預設指令",
+    "默认指令",
+    "指示"
+  ],
+  "Keep Private": [
+    "不提供",
+    "不提供",
+    "渡さない"
+  ],
+  "Keep Schedule": [
+    "保留排程",
+    "保留计划",
+    "残す"
+  ],
+  "Last run failed": [
+    "上次失敗",
+    "上次失败",
+    "前回は失敗"
+  ],
+  "Last run finished": [
+    "上次已完成",
+    "上次已完成",
+    "前回は完了"
+  ],
+  "Last run was missed because the Host was not running": [
+    "Host 沒有執行，所以錯過上次排程",
+    "Host 没有运行，因此错过上次计划",
+    "Host が動作していなかったため前回は実行されませんでした"
+  ],
+  "Lead": [
+    "組長",
+    "组长",
+    "リーダー"
+  ],
+  "Lead Agent Order": [
+    "組長 Agent 順序",
+    "组长 Agent 顺序",
+    "リーダーのエージェント順序"
+  ],
+  "Lead Settings": [
+    "組長設定",
+    "组长设置",
+    "リーダー設定"
+  ],
+  "Lead: {name}": [
+    "組長：{name}",
+    "组长：{name}",
+    "リーダー：{name}"
+  ],
+  "Loading models…": [
+    "正在載入模型…",
+    "正在加载模型…",
+    "モデルを読み込み中…"
+  ],
+  "Look into the questions I ask, compare options and answer with a short recommendation and its sources.": [
+    "研究我提出的問題、比較選項，並以簡短建議與來源回答。",
+    "研究我提出的问题、比较选项，并以简短建议与来源回答。",
+    "質問を調べて選択肢を比較し、短い提案と出典で答えてください。"
+  ],
+  "Marked as Done": [
+    "已標記完成",
+    "已标记完成",
+    "完了済み"
+  ],
+  "Minute": [
+    "分鐘",
+    "分钟",
+    "分"
+  ],
+  "Minute, hour, day of month, month and day of week.": [
+    "依序為分、時、日、月、星期。",
+    "依次为分、时、日、月、星期。",
+    "分、時、日、月、曜日の順です。"
+  ],
+  "Minutes": [
+    "分鐘",
+    "分钟",
+    "分"
+  ],
+  "Model (Optional)": [
+    "模型（選填）",
+    "模型（选填）",
+    "モデル（任意）"
+  ],
+  "Model: no options reported": [
+    "模型：未提供選項",
+    "模型：未提供选项",
+    "モデル：選択肢の報告なし"
+  ],
+  "Monday": [
+    "星期一",
+    "星期一",
+    "月曜日"
+  ],
+  "Move Down": [
+    "下移",
+    "下移",
+    "下へ移動"
+  ],
+  "Move Up": [
+    "上移",
+    "上移",
+    "上へ移動"
+  ],
+  "Needs You": [
+    "需要你處理",
+    "需要你处理",
+    "要対応"
+  ],
+  "New Bot": [
+    "新增 Bot",
+    "新建 Bot",
+    "Bot を追加"
+  ],
+  "New Chat": [
+    "新對話",
+    "新对话",
+    "新しいチャット"
+  ],
+  "New Progress After Acceptance": [
+    "驗收後新進度",
+    "验收后又有新进度",
+    "承認後の新しい進捗"
+  ],
+  "New Progress, Not Checked Yet": [
+    "有新進度，尚未驗收",
+    "有新进度，尚未验收",
+    "新しい進捗あり・未確認"
+  ],
+  "New Progress, Waiting for the Lead to Check": [
+    "有新進度，等組長檢查",
+    "有新进度，等组长检查",
+    "新しい進捗あり・リーダーの確認待ち"
+  ],
+  "New Schedule": [
+    "新增排程",
+    "新建计划",
+    "新しいスケジュール"
+  ],
+  "Next: {time}": [
+    "下次：{time}",
+    "下次：{time}",
+    "次回: {time}"
+  ],
+  "No Agent is ready to use. Install and sign in to one first.": [
+    "沒有可用的 Agent，請先安裝並登入。",
+    "没有可用的 Agent，请先安装并登录。",
+    "利用できるエージェントがありません。先にインストールしてサインインしてください。"
+  ],
+  "No Bots yet.": [
+    "還沒有 Bot。",
+    "还没有 Bot。",
+    "Bot はまだありません。"
+  ],
+  "No Limit": [
+    "不限制",
+    "不限制",
+    "制限なし"
+  ],
+  "No dispatch order configured. The lead picks an Agent as before.": [
+    "尚未設定派工順序。組長會照原本方式選擇 Agent。",
+    "尚未设置派工顺序。组长会按原本方式选择 Agent。",
+    "ディスパッチ順は未設定です。リーダーは従来どおり Agent を選びます。"
+  ],
+  "No schedules yet. Give this Bot a task to do on its own.": [
+    "還沒有排程。交代一件事讓這個 Bot 定時去做。",
+    "还没有计划。交代一件事让这个 Bot 定时去做。",
+    "スケジュールはまだありません。この Bot に定期的な作業を任せましょう。"
+  ],
+  "Nobody": [
+    "無",
+    "无",
+    "なし"
+  ],
+  "Not Fully Tested": [
+    "尚未完整測試",
+    "尚未完整测试",
+    "検証は一部のみ"
+  ],
+  "Not Signed In": [
+    "尚未登入",
+    "尚未登录",
+    "未ログイン"
+  ],
+  "Not sent yet: the Agent is paused because its quota or rate limit was reached. Waiting until it resets or you continue it in its Terminal.": [
+    "尚未送出：Agent 因額度用完或限流已暫停。等待額度恢復，或由你在它的終端機繼續。",
+    "尚未发送：Agent 因额度用完或限流已暂停。等待额度恢复，或由你在它的终端继续。",
+    "未送信：クォータ超過またはレート制限のため Agent は一時停止中です。リセットまで待つか、ターミナルで続行してください。"
+  ],
+  "Not sent yet: the Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.": [
+    "尚未送出：Agent 停在額度選單。請在它的終端機關閉選單；Alera 不會自動選擇升級或換模型選項。",
+    "尚未发送：Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。",
+    "未送信：Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。"
+  ],
+  "Once": [
+    "一次",
+    "一次",
+    "1 回"
+  ],
+  "Optional. You can also tell it in its first chat.": [
+    "選填，也可以在第一次對話時告訴它。",
+    "选填，也可以在第一次对话时告诉它。",
+    "任意です。最初のチャットで伝えることもできます。"
+  ],
+  "Outline": [
+    "大綱",
+    "大纲",
+    "概要"
+  ],
+  "Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.": [
+    "大綱（預設）會請 Agent 只回報提交編號、重點檔案、測試結果與風險，失敗、改設計或有風險才寫細節。完整會維持現狀，不附加格式說明。",
+    "大纲（默认）会请 Agent 只回报提交编号、重点文件、测试结果与风险，失败、改设计或有风险才写细节。完整会维持现状，不附加格式说明。",
+    "概要（既定）ではコミットID、主要ファイル、テスト結果、リスクのみを求め、失敗・設計変更・リスク時のみ詳細を記載します。詳細では追加指示なしで従来の形式を維持します。"
+  ],
+  "Owl": [
+    "貓頭鷹",
+    "猫头鹰",
+    "フクロウ"
+  ],
+  "Pet": [
+    "寵物",
+    "宠物",
+    "ペット"
+  ],
+  "Picture": [
+    "圖示",
+    "图标",
+    "アイコン"
+  ],
+  "Pin Bot": [
+    "釘選 Bot",
+    "固定 Bot",
+    "Bot をピン留め"
+  ],
+  "Recommended": [
+    "推薦",
+    "推荐",
+    "おすすめ"
+  ],
+  "Reconnecting to the computer…": [
+    "正在重新連線到電腦…",
+    "正在重新连接到电脑…",
+    "PC に再接続しています…"
+  ],
+  "Release Helper": [
+    "發行助手",
+    "发布助手",
+    "リリース担当"
+  ],
+  "Remove Chat": [
+    "移除對話",
+    "移除对话",
+    "チャットを削除"
+  ],
+  "Rename Chat": [
+    "重新命名對話",
+    "重命名对话",
+    "チャットの名前を変更"
+  ],
+  "Repeat": [
+    "重複",
+    "重复",
+    "繰り返し"
+  ],
+  "Reproduce the bug I describe, find its cause and suggest the smallest safe fix before changing anything.": [
+    "重現我描述的錯誤、找出原因，並在修改前先提出最小且安全的修正方式。",
+    "重现我描述的错误、找出原因，并在修改前先提出最小且安全的修复方式。",
+    "説明した不具合を再現して原因を特定し、変更前に最小で安全な修正案を示してください。"
+  ],
+  "Research Assistant": [
+    "研究助理",
+    "研究助理",
+    "調査アシスタント"
+  ],
+  "Restore Bot": [
+    "還原 Bot",
+    "恢复 Bot",
+    "Bot を復元"
+  ],
+  "Restore Default": [
+    "還原預設值",
+    "恢复默认",
+    "既定に戻す"
+  ],
+  "Review the changes I point you to. Look for bugs, missing tests and unclear code, and list what matters most first.": [
+    "審查我指定的變更，找出錯誤、缺少的測試與不清楚的程式碼，並先列出最重要的項目。",
+    "审查我指定的变更，找出错误、缺少的测试与不清楚的代码，并先列出最重要的项目。",
+    "指定した変更をレビューし、不具合、不足しているテスト、分かりにくいコードを重要な順に挙げてください。"
+  ],
+  "Rocket": [
+    "火箭",
+    "火箭",
+    "ロケット"
+  ],
+  "Run Now": [
+    "立即執行",
+    "立即运行",
+    "今すぐ実行"
+  ],
+  "Run in Terminal": [
+    "在終端機執行",
+    "在终端运行",
+    "ターミナルで実行"
+  ],
+  "Running now": [
+    "執行中",
+    "运行中",
+    "実行中"
+  ],
+  "Runs start while Alera or its background Host is running on the computer. All runs of a schedule continue in one chat.": [
+    "電腦上的 Alera 或背景 Host 執行時才會開始。同一個排程的每次執行都會接續同一個聊天。",
+    "电脑上的 Alera 或后台 Host 运行时才会开始。同一个计划的每次运行都会接续同一个聊天。",
+    "PC で Alera またはバックグラウンドの Host が動作している間に開始します。同じスケジュールの実行は 1 つのチャットで続きます。"
+  ],
+  "Saturday": [
+    "星期六",
+    "星期六",
+    "土曜日"
+  ],
+  "Save Bot": [
+    "儲存 Bot",
+    "保存 Bot",
+    "Bot を保存"
+  ],
+  "Save Schedule": [
+    "儲存排程",
+    "保存计划",
+    "スケジュールを保存"
+  ],
+  "Schedule Name": [
+    "排程名稱",
+    "计划名称",
+    "スケジュール名"
+  ],
+  "Schedule On": [
+    "啟用排程",
+    "启用计划",
+    "スケジュールを有効化"
+  ],
+  "Schedules": [
+    "排程",
+    "计划",
+    "スケジュール"
+  ],
+  "Seconds": [
+    "秒",
+    "秒",
+    "秒"
+  ],
+  "Send to Group Chat": [
+    "送到群組對話",
+    "发送到群组对话",
+    "グループチャットに送信"
+  ],
+  "Share": [
+    "提供",
+    "提供",
+    "渡す"
+  ],
+  "Share the Purpose With Its Agent?": [
+    "要將用途提供給 Agent 嗎？",
+    "要将用途提供给 Agent 吗？",
+    "役割をエージェントに渡しますか？"
+  ],
+  "Shield": [
+    "盾牌",
+    "盾牌",
+    "シールド"
+  ],
+  "Show Active Only": [
+    "只顯示使用中的 Bot",
+    "仅显示使用中的 Bot",
+    "使用中のみ表示"
+  ],
+  "Show Archived": [
+    "顯示已封存",
+    "显示已归档",
+    "アーカイブ済みを表示"
+  ],
+  "Some model choices could not be detected. You can enter a custom value.": [
+    "部分模型選項未能偵測到。你可以手動輸入自訂值。",
+    "部分模型选项未能检测到。你可以手动输入自定义值。",
+    "一部のモデル選択肢を検出できませんでした。値を手入力できます。"
+  ],
+  "Starting": [
+    "啟動中",
+    "启动中",
+    "起動中"
+  ],
+  "Summarize what changed since the last release, draft release notes and check that nothing is missing.": [
+    "整理上次發行後的變更、草擬發行說明，並檢查是否有遺漏。",
+    "整理上次发布后的变更、草拟发布说明，并检查是否有遗漏。",
+    "前回のリリース以降の変更をまとめ、リリースノートを下書きし、漏れがないか確認してください。"
+  ],
+  "Sunday": [
+    "星期日",
+    "星期日",
+    "日曜日"
+  ],
+  "Terminal Closed": [
+    "終端機已關閉",
+    "终端已关闭",
+    "ターミナル終了"
+  ],
+  "Test Writer": [
+    "測試撰寫員",
+    "测试编写员",
+    "テスト作成担当"
+  ],
+  "The Agent could not start. No Terminal was left behind.": [
+    "Agent 無法啟動，沒有留下終端機。",
+    "Agent 无法启动，没有留下终端。",
+    "エージェントを起動できませんでした。ターミナルは残っていません。"
+  ],
+  "The Agent of this Bot is not available on this computer. Edit the Bot to choose another.": [
+    "這台電腦無法使用此 Bot 的 Agent，請編輯 Bot 改選其他 Agent。",
+    "此电脑无法使用该 Bot 的 Agent，请编辑 Bot 改选其他 Agent。",
+    "この Bot のエージェントはこのコンピューターで利用できません。Bot を編集して別のものを選んでください。"
+  ],
+  "The Agent stopped before it finished.": [
+    "Agent 在完成前停止了。",
+    "Agent 在完成前停止了。",
+    "エージェントが完了前に停止しました。"
+  ],
+  "The Agent works on this again. Accept it after its next report.": [
+    "Agent 又在處理這件事了，請等它下一次回報後再驗收。",
+    "Agent 又在处理这件事了，请等它下一次回报后再验收。",
+    "エージェントが再び作業中です。次の報告の後に承認してください。"
+  ],
+  "The Agent works on this again. Mark it as done after its next report.": [
+    "Agent 又在處理這件事。請等它下次回報後再標記完成。",
+    "Agent 又在处理这件事。请等它下次回报后再标记完成。",
+    "Agent がこの作業を再開しました。次の報告の後に完了にしてください。"
+  ],
+  "The Bot could not be changed. Try again.": [
+    "無法變更 Bot，請再試一次。",
+    "无法更改 Bot，请重试。",
+    "Bot を変更できませんでした。もう一度お試しください。"
+  ],
+  "The Bot is archived.": [
+    "Bot 已封存。",
+    "Bot 已归档。",
+    "Bot はアーカイブされています。"
+  ],
+  "The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.": [
+    "Bot 會被移除，為它建立的對話會封存。舊版連結進來的對話會保留在 Management Agent。不會刪除任何專案檔案。",
+    "Bot 会被移除，为它创建的对话会归档。旧版关联进来的对话会保留在 Management Agent。不会删除任何项目文件。",
+    "Bot を削除し、この Bot 用に作られたチャットをアーカイブします。以前のバージョンで関連付けたチャットは Management Agent に残ります。プロジェクトのファイルは削除されません。"
+  ],
+  "The Bot or its chat was removed.": [
+    "Bot 或它的聊天已移除。",
+    "Bot 或其聊天已移除。",
+    "Bot またはチャットが削除されました。"
+  ],
+  "The Bot was saved, but its chat is not ready yet. Select the Bot to try again.": [
+    "Bot 已儲存，但對話尚未就緒。請點選 Bot 重試。",
+    "Bot 已保存，但对话尚未就绪。请点击 Bot 重试。",
+    "Bot は保存されましたが、チャットの準備ができていません。Bot を選択して再試行してください。"
+  ],
+  "The Terminal closed while it was sent.": [
+    "送出途中終端機已關閉。",
+    "发送途中终端已关闭。",
+    "送信中にターミナルが閉じました。"
+  ],
+  "The chat is no longer shown under this Bot. It is archived if it was made for this Bot.": [
+    "此對話不再顯示於此 Bot 下。若是為此 Bot 建立的對話，則會封存。",
+    "此对话不再显示在此 Bot 下。若是为此 Bot 创建的对话，则会归档。",
+    "このチャットは Bot に表示されなくなります。この Bot 用に作られたものはアーカイブされます。"
+  ],
+  "The chat stayed busy.": [
+    "聊天一直在忙。",
+    "聊天一直在忙。",
+    "チャットが使用中のままでした。"
+  ],
+  "The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.": [
+    "組長會先在聊天室問你，等你回答再派工。這是給它的指示，不是強制限制。",
+    "组长会先在聊天室问你，等你回答再派工。这是给它的指示，不是强制限制。",
+    "リーダーはグループチャットで確認し、返事を待ちます。これは指示であり、強制的な制限ではありません。"
+  ],
+  "The lead could not be changed. Wait until it has answered, then try again.": [
+    "無法更改組長。請等它回答完再試一次。",
+    "无法更改组长。请等它回答完再试一次。",
+    "リーダーを変更できませんでした。返事が終わってからもう一度お試しください。"
+  ],
+  "The lead gets every message that names nobody. You can still write to others with @.": [
+    "沒有指定對象的訊息都會交給組長。你還是可以用 @ 直接找其他人。",
+    "没有指定对象的消息都会交给组长。你仍然可以用 @ 直接找其他人。",
+    "宛先のないメッセージはすべてリーダーに届きます。@ でほかの相手に直接送ることもできます。"
+  ],
+  "The lead of the group chat always stays.": [
+    "群組聊天的組長會一直保留。",
+    "群组聊天的组长会一直保留。",
+    "グループチャットのリーダーは常に残ります。"
+  ],
+  "The model could not be changed. Wait until the lead has answered, then try again.": [
+    "無法更改模型。請等組長回答完再試一次。",
+    "无法更改模型。请等组长回答完再试一次。",
+    "モデルを変更できませんでした。リーダーの返事が終わってからもう一度お試しください。"
+  ],
+  "The models could not be loaded. Alera tries again by itself.": [
+    "無法取得模型，Alera 會自動再試。",
+    "无法获取模型，Alera 会自动重试。",
+    "モデルを取得できませんでした。Alera が自動で再試行します。"
+  ],
+  "The new Agent reads the earlier conversation before it answers. Its model and mode start from their defaults.": [
+    "新 Agent 會先讀完之前的對話再回覆，模型和模式會從預設值開始。",
+    "新 Agent 会先读完之前的对话再回复，模型和模式会从默认值开始。",
+    "新しいエージェントは以前の会話を読んでから返信します。モデルとモードは既定値から始まります。"
+  ],
+  "The running Alera Host is older than this app. Restart Alera to use Bots.": [
+    "執行中的 Alera Host 版本比 App 舊。請重新啟動 Alera 才能使用 Bot。",
+    "运行中的 Alera Host 版本比 App 旧。请重启 Alera 才能使用 Bot。",
+    "実行中の Alera Host がアプリより古いため、Bot を使うには Alera を再起動してください。"
+  ],
+  "The state of this work has changed, so there is no report to check right now.": [
+    "這項工作的狀態已改變，目前沒有可檢查的回報。",
+    "这项工作的状态已改变，目前没有可检查的回报。",
+    "この作業の状態が変わったため、今は確認する報告がありません。"
+  ],
+  "The user paused this Bot.": [
+    "你已暫停這個 Bot 的派工。",
+    "你已暂停这个 Bot 的派工。",
+    "この Bot の作業割り当ては一時停止中です。"
+  ],
+  "Then sign in. Run this and follow its steps: {command}": [
+    "接著登入。執行這個指令並依畫面操作：{command}",
+    "然后登录。运行这个命令并按提示操作：{command}",
+    "次にサインインします。このコマンドを実行し、画面の案内に従ってください：{command}"
+  ],
+  "There is no lead who could check this. Set up a lead first.": [
+    "目前沒有組長可以檢查，請先設定組長。",
+    "目前没有组长可以检查，请先设置组长。",
+    "確認できるリーダーがいません。先にリーダーを設定してください。"
+  ],
+  "This Agent does not support model selection. Existing values are preserved.": [
+    "此 Agent 不支援模型選擇，已儲存的值會保留。",
+    "此 Agent 不支持模型选择，已保存的值会保留。",
+    "この Agent はモデル選択に対応していません。保存済みの値は保持されます。"
+  ],
+  "This Bot has no chat that can continue.": [
+    "這個 Bot 沒有可以繼續的對話。",
+    "这个 Bot 没有可以继续的对话。",
+    "この Bot には続行できるチャットがありません。"
+  ],
+  "This Bot is paused after several workers failed in a row.": [
+    "連續多個 worker 失敗，這個 Bot 已暫停派工。",
+    "连续多个 worker 失败，这个 Bot 已暂停派工。",
+    "ワーカーが続けて失敗したため、この Bot は一時停止中です。"
+  ],
+  "This Bot reached its limit of automatic turns for today.": [
+    "這個 Bot 今天的自動回合數已達上限。",
+    "这个 Bot 今天的自动回合数已达上限。",
+    "この Bot は本日の自動ターン数の上限に達しました。"
+  ],
+  "This Bot was removed.": [
+    "此 Bot 已移除。",
+    "此 Bot 已移除。",
+    "この Bot は削除されました。"
+  ],
+  "This Bot was saved when its purpose was only a local note. Bots now use it as their instructions.": [
+    "此 Bot 儲存時，用途僅是本機備註。現在 Bot 會把用途當作指示。",
+    "此 Bot 保存时，用途仅是本地备注。现在 Bot 会把用途作为指示。",
+    "この Bot は、役割がローカルメモだった頃に保存されました。現在は Bot への指示として使われます。"
+  ],
+  "This chat has not started yet.": [
+    "這個聊天還沒開始。",
+    "这个对话尚未开始。",
+    "このチャットはまだ始まっていません。"
+  ],
+  "This chat was removed.": [
+    "此對話已移除。",
+    "此对话已移除。",
+    "このチャットは削除されました。"
+  ],
+  "This phone can only read. Allow control in the desktop Management Agent settings to make changes.": [
+    "這支手機只能檢視。若要變更，請在桌面版 Management Agent 設定允許控制。",
+    "此手机只能查看。如需更改，请在桌面版 Management Agent 设置中允许控制。",
+    "このスマートフォンは閲覧のみです。変更するには、デスクトップ版の Management Agent 設定で操作を許可してください。"
+  ],
+  "This work ended without a result that can be accepted.": [
+    "這件工作沒有留下可以驗收的結果就結束了。",
+    "这件工作没有留下可以验收的结果就结束了。",
+    "この作業は承認できる結果がないまま終了しました。"
+  ],
+  "This work ended without a result that can be marked as done.": [
+    "這項工作結束時沒有可標記完成的結果。",
+    "这项工作结束时没有可标记完成的结果。",
+    "この作業は、完了にできる結果がないまま終了しました。"
+  ],
+  "This work was stopped, so there is nothing to accept.": [
+    "這件工作已停止，沒有可以驗收的結果。",
+    "这件工作已停止，没有可以验收的结果。",
+    "この作業は停止されたため、承認する結果がありません。"
+  ],
+  "This work was stopped, so there is nothing to mark as done.": [
+    "這項工作已停止，沒有可標記完成的結果。",
+    "这项工作已停止，没有可标记完成的结果。",
+    "この作業は停止されたため、完了にするものがありません。"
+  ],
+  "Thursday": [
+    "星期四",
+    "星期四",
+    "木曜日"
+  ],
+  "Time zone: {zone}": [
+    "時區：{zone}",
+    "时区：{zone}",
+    "タイムゾーン: {zone}"
+  ],
+  "Timer reminders arrive in the group chat when the lead is free. Simultaneous ones are combined.": [
+    "計時提醒會在組長有空時送進群組對話，同時到期的會合併成一則。",
+    "定时提醒会在组长空闲时发送到群组对话，同时到期的会合并为一条。",
+    "タイマー通知はリーダーが空いたときにグループチャットへ送られ、同時のものは 1 つにまとめられます。"
+  ],
+  "To Check": [
+    "待檢查",
+    "待检查",
+    "確認待ち"
+  ],
+  "Tuesday": [
+    "星期二",
+    "星期二",
+    "火曜日"
+  ],
+  "Unpin Bot": [
+    "取消釘選 Bot",
+    "取消固定 Bot",
+    "Bot のピン留めを解除"
+  ],
+  "Update Alera on the computer to use Bots here.": [
+    "請更新電腦上的 Alera，才能在這裡使用 Bot。",
+    "请更新电脑上的 Alera，才能在此使用 Bot。",
+    "ここで Bot を使うには、PC の Alera を更新してください。"
+  ],
+  "Uses the time zone of the computer that runs Alera.": [
+    "使用執行 Alera 的電腦的時區。",
+    "使用运行 Alera 的电脑的时区。",
+    "Alera を実行する PC のタイムゾーンを使います。"
+  ],
+  "Waiting for Its Turn": [
+    "等候輪到它",
+    "等候轮到它",
+    "順番待ち"
+  ],
+  "Waiting for your answer in the chat": [
+    "正在聊天中等你回覆",
+    "正在聊天中等你回复",
+    "チャットで回答を待っています"
+  ],
+  "Wednesday": [
+    "星期三",
+    "星期三",
+    "水曜日"
+  ],
+  "Weekdays": [
+    "平日",
+    "工作日",
+    "平日"
+  ],
+  "Weekdays at {time}": [
+    "平日 {time}",
+    "工作日 {time}",
+    "平日 {time}"
+  ],
+  "What the Bot Should Do": [
+    "要 Bot 做什麼",
+    "要 Bot 做什么",
+    "Bot に任せること"
+  ],
+  "When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.": [
+    "未指定 Agent 時，Alera 會照這個順序挑第一個可用的 Agent，跳過未安裝、卡在確認畫面或已知額度用完的項目。留空時維持原本做法。",
+    "未指定 Agent 时，Alera 会按这个顺序挑第一个可用的 Agent，跳过未安装、卡在确认画面或已知额度用完的项目。留空时维持原本做法。",
+    "Agent が指定されていない場合、Alera はこの順で最初に使える Agent を選び、未インストール、確認画面で停止中、または割り当て上限が確認済みの項目をスキップします。空のままにすると従来の動作になります。"
+  ],
+  "When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching.": [
+    "額度用完時，依序切換至下一個可用的組長 Agent。留空即可關閉自動切換。",
+    "额度用完时，依次切换至下一个可用的组长 Agent。留空即可关闭自动切换。",
+    "利用枠を使い切ると、次に利用可能なリーダーのエージェントに切り替えます。空欄にすると自動切り替えを無効にします。"
+  ],
+  "Who It Is and What It Does": [
+    "它是誰，負責什麼",
+    "它是谁，负责什么",
+    "役割と担当する仕事"
+  ],
+  "Workers at the Same Time": [
+    "同時工作的 Agent 數量",
+    "同时工作的 Agent 数量",
+    "同時に作業する Agent の数"
+  ],
+  "Your AI Teammate": [
+    "你的 AI 隊友",
+    "你的 AI 队友",
+    "あなたの AI チームメイト"
+  ],
+  "supported": [
+    "支援",
+    "支持",
+    "対応"
+  ],
+  "{agent} is not signed in on the computer. Its models appear here after you sign in.": [
+    "電腦上的 {agent} 尚未登入，登入後這裡會顯示它的模型。",
+    "电脑上的 {agent} 尚未登录，登录后这里会显示它的模型。",
+    "パソコンの {agent} にログインしていません。ログインするとモデルがここに表示されます。"
+  ],
+  "{day} at {time}": [
+    "{day} {time}",
+    "{day} {time}",
+    "{day} {time}"
+  ],
+  "{device} uploaded newer lead settings. Review them in Settings > Configuration Sync.": [
+    "{device} 上傳了較新的組長設定。請到「設定」的「設定同步」檢查。",
+    "{device} 上传了较新的组长设置。请到“设置”的“设置同步”检查。",
+    "{device} が新しいリーダー設定をアップロードしました。「設定」の「設定の同期」で確認してください。"
+  ]
+}

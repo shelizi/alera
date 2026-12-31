@@ -8,9 +8,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('shared catalog matches generated Dart translations and preserves placeholders', () {
-    final canonical = jsonDecode(
-      File('l10n/management_strings.json').readAsStringSync(),
-    );
+    final canonical = <String, dynamic>{};
+    for (final file in Directory(
+      'l10n/management_strings',
+    ).listSync().whereType<File>()) {
+      final entries =
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      for (final entry in entries.entries) {
+        expect(canonical, isNot(contains(entry.key)), reason: file.path);
+        canonical[entry.key] = entry.value;
+      }
+    }
     expect(managementStrings, canonical);
     final placeholder = RegExp(r'\{([a-zA-Z][a-zA-Z0-9]*)\}');
     List<String> names(String text) =>
