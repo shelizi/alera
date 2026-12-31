@@ -1,6 +1,6 @@
 //! How many turns a Bot may take by itself each day, and what the user was
 //! told about it.
-use super::{room_store::prune, store::format_timestamp, RuntimeStore};
+use super::{store::format_timestamp, RuntimeStore};
 use anyhow::{ensure, Result};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -10,7 +10,7 @@ pub const BOT_WAKES_A_DAY: i64 = 200;
 pub(super) const ALLOWED: std::ops::RangeInclusive<i64> = 10..=1000;
 pub(super) const LIMIT_KEY: &str = "bots.wakesADay";
 
-/// Outlives its message, so a pruned chat does not cause a second notice. A
+/// Outlives its message, so a removed message does not cause a second notice. A
 /// new limit is news again.
 pub(super) const BOT_WAKE_NOTICE_TABLE: &str = "CREATE TABLE IF NOT EXISTS botWakeNotices (
     botId TEXT NOT NULL,
@@ -87,7 +87,6 @@ impl RuntimeStore {
             .bind(format_timestamp(now))
             .execute(&mut *tx)
             .await?;
-        prune(&mut tx, None).await?;
         sqlx::query("DELETE FROM botWakeNotices WHERE day<? AND messageId NOT IN (SELECT id FROM roomMessages)")
             .bind(&day)
             .execute(&mut *tx)

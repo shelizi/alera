@@ -180,7 +180,18 @@ impl RuntimeStore {
         assignment: Option<&str>,
         limit: usize,
     ) -> Result<Vec<RoomMessage>> {
-        sqlx::query("SELECT m.* FROM roomMessages m LEFT JOIN roomMessageOrder o ON o.messageId=m.id WHERE m.author='bot' AND m.authorId=?1 AND m.targetKind='assignment' AND (?2 IS NULL OR m.targetId=?2) ORDER BY m.delivery NOT IN ('queued','sending'),CASE WHEN m.delivery IN ('queued','sending') THEN COALESCE(o.place,m.sequence) ELSE -m.sequence END LIMIT ?3")
+        // Few messages wait, so those are found by their state. `+` keeps an
+        // index out that would read all of them.
+        let of = match assignment {
+            Some(_) => "author='bot' AND +authorId=?1 AND targetKind='assignment' AND targetId=?2",
+            None => "author='bot' AND authorId=?1 AND targetKind='assignment' AND ?2 IS NULL",
+        };
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT m.* FROM roomMessages m LEFT JOIN roomMessageOrder o ON o.messageId=m.id WHERE m.sequence IN (
+               SELECT sequence FROM roomMessages WHERE author='bot' AND +authorId=?1 AND +targetKind='assignment' AND (?2 IS NULL OR targetId=?2) AND delivery IN ('queued','sending')
+               UNION SELECT * FROM (SELECT sequence FROM roomMessages WHERE {of} ORDER BY sequence DESC LIMIT ?3))
+             ORDER BY m.delivery NOT IN ('queued','sending'),CASE WHEN m.delivery IN ('queued','sending') THEN COALESCE(o.place,m.sequence) ELSE -m.sequence END LIMIT ?3"
+        )))
             .bind(bot).bind(assignment).bind(limit as i64)
             .fetch_all(self.pool()).await?.iter().map(super::room_store::message).collect()
     }

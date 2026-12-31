@@ -180,7 +180,7 @@ pub(super) async fn replace_of_work(
 impl RuntimeStore {
     /// Everything that waits for an answer of the user, the oldest first.
     pub async fn waiting_room_questions(&self, limit: i64) -> Result<Vec<RoomMessage>> {
-        sqlx::query("SELECT m.* FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE q.closedAt IS NULL ORDER BY m.sequence LIMIT ?")
+        sqlx::query("SELECT m.* FROM roomMessages m WHERE m.id IN (SELECT messageId FROM roomQuestions WHERE closedAt IS NULL) ORDER BY m.sequence LIMIT ?")
             .bind(limit)
             .fetch_all(self.pool())
             .await?
@@ -202,7 +202,7 @@ impl RuntimeStore {
     /// An answer that was taken back before it left does not count. The same
     /// moment tells that this message closed the question.
     pub async fn reopen_room_question(&self, answer: &str) -> Result<()> {
-        sqlx::query("UPDATE roomQuestions SET closedAt=NULL,answers=NULL,own=NULL,answeredBy=NULL WHERE ended IS NULL AND EXISTS(SELECT 1 FROM roomMessages m WHERE m.id=? AND m.delivery='cancelled' AND m.replyTo=roomQuestions.messageId AND m.createdAt=roomQuestions.closedAt)")
+        sqlx::query("UPDATE roomQuestions SET closedAt=NULL,answers=NULL,own=NULL,answeredBy=NULL WHERE ended IS NULL AND (messageId,closedAt)=(SELECT replyTo,createdAt FROM roomMessages WHERE id=? AND delivery='cancelled')")
             .bind(answer)
             .execute(self.pool())
             .await?;
@@ -215,7 +215,7 @@ impl RuntimeStore {
         bot: &str,
         limit: i64,
     ) -> Result<Vec<(RoomMessage, RoomQuestionEnded)>> {
-        let rows = sqlx::query("SELECT m.*,q.ended FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE m.author='bot' AND m.authorId=? AND q.ended IS NOT NULL AND q.toldAt IS NULL AND json_extract(q.ended,'$.how')<>'replaced' ORDER BY q.closedAt DESC LIMIT ?")
+        let rows = sqlx::query("SELECT m.*,q.ended FROM roomQuestions q CROSS JOIN roomMessages m ON m.id=q.messageId WHERE m.author='bot' AND m.authorId=? AND q.ended IS NOT NULL AND q.toldAt IS NULL AND json_extract(q.ended,'$.how')<>'replaced' ORDER BY q.closedAt DESC LIMIT ?")
             .bind(bot)
             .bind(limit)
             .fetch_all(self.pool())

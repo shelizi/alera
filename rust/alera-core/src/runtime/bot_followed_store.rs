@@ -10,7 +10,7 @@ use super::{
     bot_requirement_store::add_requirement,
     bot_wake_store::to_column,
     management_bot_store::bots_in,
-    room_store::{find as find_message, prune, RoomDelivery, RoomMessage},
+    room_store::{find as find_message, RoomDelivery, RoomMessage},
     store::format_timestamp,
     RuntimeStore,
 };
@@ -186,7 +186,6 @@ impl RuntimeStore {
             .bind(to_column(RoomDelivery::Queued)?).bind(format_timestamp(now))
             .execute(&mut *tx).await?;
         add_requirement(&mut tx, &item.id, text, Some(&id), now).await?;
-        prune(&mut tx, item.project()).await?;
         let stored = find_message(&mut tx, &id)
             .await?
             .context("Room message was not stored")?;

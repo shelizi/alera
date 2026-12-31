@@ -1,11 +1,7 @@
 //! A Terminal a Bot shows in the group chat, which an app opens at one press.
 //! The message itself names it, so an app that knows no such button still says
 //! which one was meant.
-use super::{
-    room_question_store::post_in_turn,
-    room_store::{prune, RoomChat},
-    RuntimeStore,
-};
+use super::{room_question_store::post_in_turn, room_store::RoomChat, RuntimeStore};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -44,13 +40,12 @@ impl RuntimeStore {
             .map(|part| part.trim())
             .collect::<Vec<_>>()
             .join(" · ");
-        let (id, project) = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
+        let id = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
         sqlx::query("INSERT INTO roomTerminals(messageId,terminal) VALUES(?,?)")
             .bind(&id)
             .bind(serde_json::to_string(terminal)?)
             .execute(&mut *tx)
             .await?;
-        prune(&mut tx, project.as_deref()).await?;
         tx.commit().await?;
         Ok(id)
     }

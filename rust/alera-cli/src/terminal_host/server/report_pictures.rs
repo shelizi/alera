@@ -16,7 +16,9 @@ use url::Url;
 pub(super) const REPORT_PICTURES_DIR: &str = "report-pictures";
 pub(super) const MAX_REPORT_PICTURE_BYTES: u64 = 5 * 1024 * 1024;
 pub(super) const MAX_REPORT_PICTURES_PER_MESSAGE: usize = 6;
-pub(super) const MAX_REPORT_PICTURES_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
+/// Messages stay for good, and so do their pictures. Beyond this the text of a
+/// report still names them.
+pub(super) const MAX_REPORT_PICTURES_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const COPY_TIMEOUT: Duration = Duration::from_millis(1500);
 const MAX_CANDIDATES_TRIED: usize = 60;
 const PICTURE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];

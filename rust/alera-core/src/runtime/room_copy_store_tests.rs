@@ -107,33 +107,13 @@ async fn a_bot_is_not_told_of_what_it_got_itself() {
 }
 
 #[tokio::test]
-async fn copies_go_and_stay_with_their_message() {
+async fn copies_go_with_their_message() {
     let (_dir, store, copies) = asked_three().await;
-    let (queued, answered) = (RoomDelivery::Queued, RoomDelivery::Answered);
-    let many = || async {
-        sqlx::query("INSERT INTO roomMessages(id,projectId,author,authorName,text,createdAt) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2100) SELECT lower(hex(randomblob(16))),'project','user','You','x','2026-01-01T00:00:00.000Z' FROM n")
-            .execute(store.pool())
-            .await
-            .unwrap();
-    };
-    let note = |n| NewRoomMessage {
-        id: id(n),
-        target: None,
-        ..asked()
-    };
-    for message in [&id(1), &copies[0].id] {
-        let moved = store.move_room_message(message, queued, answered, None);
-        assert!(moved.await.unwrap());
-    }
-    // One Bot did not get it yet.
-    many().await;
-    store.post_room_message(note(2), start()).await.unwrap();
-    assert!(store.room_message(&id(1)).await.unwrap().is_some());
-    assert_eq!(store.room_copies(&[&id(1)]).await.unwrap()[&id(1)].len(), 2);
-
-    let last = store.move_room_message(&copies[1].id, queued, answered, None);
-    assert!(last.await.unwrap());
-    store.post_room_message(note(3), start()).await.unwrap();
+    sqlx::query("DELETE FROM roomMessages WHERE id=?")
+        .bind(id(1))
+        .execute(store.pool())
+        .await
+        .unwrap();
     for message in [&id(1), &copies[0].id, &copies[1].id] {
         assert!(store.room_message(message).await.unwrap().is_none());
     }

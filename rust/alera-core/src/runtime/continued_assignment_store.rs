@@ -120,7 +120,7 @@ impl RuntimeStore {
             // What it read before that belongs to the accepted work, even when
             // nobody knows whether it was answered.
             for statement in [
-                "UPDATE roomMessages SET targetId=?1 WHERE targetKind='assignment' AND targetId=?2 AND delivery IN ('queued','sending','delivered') AND NOT (delivery='delivered' AND id IN (SELECT value FROM json_each(?3)))",
+                "UPDATE roomMessages SET targetId=?1 WHERE targetKind='assignment' AND targetId=?2 AND +delivery IN ('queued','sending','delivered') AND NOT (delivery='delivered' AND id IN (SELECT value FROM json_each(?3)))",
                 "UPDATE botRequirements SET assignmentId=?1,position=position+1 WHERE assignmentId=?2 AND messageId IN (SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=?1 AND id NOT IN (SELECT value FROM json_each(?3)))",
             ] {
                 sqlx::query(statement)

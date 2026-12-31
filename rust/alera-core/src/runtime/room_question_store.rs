@@ -11,8 +11,7 @@ use super::{
         replace_earlier, replace_of_work, RoomAsk, RoomConfirm, RoomQuestionEnded,
     },
     room_store::{
-        find, insert_step, origin_of, post, prune, NewRoomMessage, RoomChat, RoomDelivery,
-        RoomMessage,
+        find, insert_step, origin_of, post, NewRoomMessage, RoomChat, RoomDelivery, RoomMessage,
     },
     store::format_timestamp,
     RuntimeStore,
@@ -308,7 +307,7 @@ pub(super) async fn post_in_turn(
     bot_name: &str,
     text: &str,
     now: DateTime<Utc>,
-) -> Result<(String, Option<String>)> {
+) -> Result<String> {
     let about: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE chatId=? AND delivery IN ('sending','answering') ORDER BY sequence DESC LIMIT 1")
         .bind(&chat.chat_id).fetch_optional(&mut *connection).await?;
     let about = match about {
@@ -326,7 +325,7 @@ pub(super) async fn post_in_turn(
         .bind(&chat.bot_id).bind(bot_name).bind(text)
         .bind(about.as_ref().map(|about| &about.id)).bind(format_timestamp(now))
         .execute(&mut *connection).await?;
-    Ok((id, project))
+    Ok(id)
 }
 
 /// Nobody can answer what was asked in this work any more. False when nothing
@@ -419,12 +418,11 @@ impl RuntimeStore {
         }
         let details = ask.details.as_deref();
         let text = with_details(details, written(items, confirm));
-        let (id, project) = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
+        let id = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
         keep(&mut tx, &id, None, items, confirm).await?;
         keep_details(&mut tx, &id, details).await?;
         let named = ask.replaces.as_deref();
         replace_earlier(&mut tx, &chat.bot_id, &id, named, now).await?;
-        prune(&mut tx, project.as_deref()).await?;
         tx.commit().await?;
         Ok(id)
     }
