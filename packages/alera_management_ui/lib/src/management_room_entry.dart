@@ -100,7 +100,6 @@ class ManagementRoomEntry extends StatelessWidget {
     this.onOpenHandedOver,
     this.current = false,
     this.touch = false,
-    this.phone = false,
     this.tools = const [],
     this.folded = false,
     this.onFold,
@@ -154,9 +153,6 @@ class ManagementRoomEntry extends StatelessWidget {
   /// Whether it was just looked for.
   final bool marked;
   final bool touch;
-
-  /// A paired phone or browser, which cannot do everything.
-  final bool phone;
 
   /// Buttons at the end of the heading.
   final List<Widget> tools;
