@@ -268,6 +268,31 @@ mod tests {
         assert_eq!(recall.step(&prompts, "newest but edited", true), None);
     }
 
+    /// The relay of the Host is tested with the same file.
+    #[test]
+    fn management_bot_chat_prompts_are_those_the_relay_takes() {
+        let known: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/management_requests.json"))
+                .unwrap();
+        let mut built = Prompt {
+            text: "Also this".into(),
+            files: vec![ManagementAttachment {
+                name: "a.png".into(),
+                path: Some("C:/a.png".into()),
+                id: None,
+                image: true,
+            }],
+            project: Some(ChatProject { id: "p".into(), name: "Alera".into() }),
+        }
+        .request();
+        for key in ["managementSessionId", "generation"] {
+            built[key] = known["prompt"][0][key].clone();
+        }
+        assert_eq!(built, known["prompt"][0]);
+        built["meanwhile"] = true.into();
+        assert_eq!(built, known["prompt"][1]);
+    }
+
     #[test]
     fn management_queue_gives_a_working_agent_all_but_commands() {
         let mut queue = PromptQueue::default();

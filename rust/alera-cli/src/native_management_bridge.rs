@@ -527,6 +527,31 @@ mod tests {
         .is_err());
     }
 
+    /// The tests of the GPUI app compare what it builds with the same file.
+    #[test]
+    fn whole_requests_of_the_gpui_app_pass() {
+        let requests: serde_json::Map<String, Value> = serde_json::from_str(include_str!(
+            "../../../desktop_gpui/tests/fixtures/management_requests.json"
+        ))
+        .unwrap();
+        for method in [
+            "saveBotSchedule",
+            "prompt",
+            "saveLeadTodo",
+            "deleteLeadTodo",
+        ] {
+            assert!(requests.contains_key(method), "{method}");
+        }
+        for (method, payloads) in &requests {
+            for payload in payloads.as_array().unwrap() {
+                let mut request = json!({"id":1,"method":method,"payload":payload});
+                assert!(validate(&request).is_ok(), "{method} {payload}");
+                request["payload"]["unexpected"] = json!(true);
+                assert!(validate(&request).is_err(), "{method}");
+            }
+        }
+    }
+
     #[test]
     fn management_native_relay_only_accepts_named_exact_scope() {
         let session = uuid::Uuid::new_v4().to_string();

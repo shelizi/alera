@@ -122,7 +122,8 @@ pub(super) const REQUESTS: &[Request] = &[
         Control,
         &["botId", "id"],
     )
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
     management(
         "mobile.management.dismissRoomQuestion",
         MOBILE_CONFLICT,
@@ -247,8 +248,7 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .of_generation()
     .needs("mobileManagementAgentV1")
-    .on_desktop()
-    .desktop_without(&["meanwhile"]),
+    .on_desktop(),
     management(
         "mobile.management.recallRoomMessage",
         MOBILE_CONFLICT,
@@ -391,8 +391,7 @@ pub(super) const REQUESTS: &[Request] = &[
         ],
     )
     .needs("mobileManagementBotsV1")
-    .on_desktop()
-    .desktop_without(&["deliverToGroupChat", "countdownSeconds"]),
+    .on_desktop(),
     management(
         "mobile.management.saveBots",
         MOBILE_CONFLICT,
@@ -415,7 +414,8 @@ pub(super) const REQUESTS: &[Request] = &[
             "waitForAssignmentId",
         ],
     )
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
     management(
         "mobile.management.saveRoomLead",
         MOBILE_CONFLICT,

@@ -16,6 +16,7 @@ closeRoomWorker	managementAgent.closeRoomWorker	15000	assignmentId,confirmed	-
 createBotSession	managementAgent.createBotSession	15000	botId,managementSessionId,provider,title	managementSessionId
 createSession	managementAgent.createSession	15000	managementSessionId,provider,title,mcpEnabled	managementSessionId
 deleteBotSchedule	managementAgent.deleteBotSchedule	15000	id	-
+deleteLeadTodo	managementAgent.deleteLeadTodo	15000	botId,id	-
 dismissRoomQuestion	managementAgent.dismissRoomQuestion	15000	messageId,questionId,text	-
 ensureRoomLead	managementAgent.ensureRoomLead	15000	name,instructions,recheck	-
 events	managementAgent.events	15000	managementSessionId,generation,afterCursor,limit	managementSessionId,generation
@@ -32,7 +33,7 @@ pinRoomMessage	managementAgent.pinRoomMessage	15000	messageId,pinned	-
 postRoomMessage	managementAgent.postRoomMessage	15000	messageId,projectId,workspaceId,text,replyTo,target,alsoTo,note,attachments,undo	-
 preferences	managementAgent.preferences	15000	-	-
 probeProvider	managementAgent.probeProvider	15000	provider,expectedRevision	-
-prompt	managementAgent.prompt	15000	managementSessionId,generation,text,attachments,projectId	managementSessionId,generation
+prompt	managementAgent.prompt	15000	managementSessionId,generation,text,attachments,projectId,meanwhile	managementSessionId,generation
 providers	managementAgent.providers	15000	-	-
 recallRoomMessage	managementAgent.recallRoomMessage	15000	messageId	-
 remoteProjects	managementAgent.remoteProjects	15000	refresh	-
@@ -51,8 +52,9 @@ roomRelations	managementAgent.roomRelations	15000	messageId	-
 roomReview	managementAgent.roomReview	60000	workspaceId,workspaceInstanceId,assignmentId,messageId	-
 rooms	managementAgent.rooms	15000	have	-
 runBotSchedule	managementAgent.runBotSchedule	15000	id	-
-saveBotSchedule	managementAgent.saveBotSchedule	15000	id,botId,name,prompt,schedule,enabled	-
+saveBotSchedule	managementAgent.saveBotSchedule	15000	id,botId,name,prompt,schedule,enabled,deliverToGroupChat,countdownSeconds	-
 saveBots	managementAgent.saveBots	15000	expectedRevision,bots	-
+saveLeadTodo	managementAgent.saveLeadTodo	15000	botId,id,content,status,order,assignmentId,waitForAssignmentId	-
 saveRoomLead	managementAgent.saveRoomLead	15000	name,instructions,provider,asksFirst,model	-
 searchRoomMessages	managementAgent.searchRoomMessages	15000	text,author,projectId,from,until,beforeSequence,fuzzy,searchSnapshot,searchOffset,limit	-
 sendRoomMessageNow	managementAgent.sendRoomMessageNow	15000	messageId	-
@@ -92,14 +94,12 @@ Prompt	refused	-	-	-
 access	refused	-	-	-
 agentActivity.list	refused	-	-	-
 agentActivity.markRead	refused	-	-	-
-deleteLeadTodo	refused	-	-	-
 leadTodos	refused	-	-	-
 managementAgent.prompt	refused	-	-	-
 managementMcp.toolsCall	refused	-	-	-
 mobile.management.prompt	refused	-	-	-
 prompt 	refused	-	-	-
 roomNotices	refused	-	-	-
-saveLeadTodo	refused	-	-	-
 start	refused	-	-	-
 status	refused	-	-	-
 switchModels	refused	-	-	-

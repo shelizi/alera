@@ -122,7 +122,7 @@ fn what_is_refused_stays_refused_with_any_scope() {
         .filter_map(|line| line.split_once("\trefused\t"))
         .map(|(method, _)| method)
         .collect();
-    assert_eq!(refused.len(), 19);
+    assert_eq!(refused.len(), 17);
     for method in refused {
         for fields in [
             &[][..],

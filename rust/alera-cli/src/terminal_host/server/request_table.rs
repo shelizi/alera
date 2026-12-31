@@ -52,8 +52,6 @@ struct DesktopRow {
     name: Option<&'static str>,
     /// None when a phone sends the same and the row has its fields already.
     fields: Option<&'static [&'static str]>,
-    /// Fields of a phone that are refused here.
-    without: &'static [&'static str],
     names_session: bool,
     wait: DesktopWait,
 }
@@ -86,7 +84,6 @@ pub(crate) struct DesktopRequest {
     /// The name the Host knows it by.
     pub(crate) host_name: String,
     fields: &'static [&'static str],
-    without: &'static [&'static str],
     pub(crate) names_session: bool,
     pub(crate) names_generation: bool,
     pub(crate) wait: Duration,
@@ -94,7 +91,7 @@ pub(crate) struct DesktopRequest {
 
 impl DesktopRequest {
     pub(crate) fn accepts(&self, field: &str) -> bool {
-        self.fields.contains(&field) && !self.without.contains(&field)
+        self.fields.contains(&field)
     }
 }
 
@@ -176,7 +173,6 @@ impl Request {
             desktop: Some(DesktopRow {
                 name: None,
                 fields,
-                without: &[],
                 names_session: false,
                 wait: DesktopWait::Usual,
             }),
@@ -195,16 +191,6 @@ impl Request {
         Self {
             desktop: Some(DesktopRow {
                 name: Some(name),
-                ..self.desktop_row()
-            }),
-            ..self
-        }
-    }
-
-    const fn desktop_without(self, without: &'static [&'static str]) -> Self {
-        Self {
-            desktop: Some(DesktopRow {
-                without,
                 ..self.desktop_row()
             }),
             ..self
@@ -249,7 +235,6 @@ impl Request {
                     None => self.name.to_owned(),
                 },
                 fields: row.fields.or(phone.map(|phone| phone.fields))?,
-                without: row.without,
                 names_session: row.names_session || phone.is_some_and(|phone| phone.names_session),
                 names_generation: phone.is_some_and(|phone| phone.names_generation),
                 wait: row.wait.duration(),
@@ -425,9 +410,6 @@ mod tests {
             assert!(known.contains(&method), "{method} is not in the snapshot");
             assert!(!desktop.names_session || desktop.accepts("managementSessionId"));
             assert!(!desktop.names_generation || desktop.accepts("generation"));
-            for field in desktop.without {
-                assert!(desktop.fields.contains(field), "{method} {field}");
-            }
         }
         assert_eq!(seen.len(), known.len());
     }
@@ -436,29 +418,11 @@ mod tests {
     /// send is named here and not forgotten.
     #[test]
     fn what_a_phone_may_send_and_the_gpui_app_may_not_is_known() {
-        let mut only_phone = Vec::new();
-        for request in all().filter(|request| request.management.is_some()) {
-            let method = request.name.strip_prefix(MANAGEMENT_PREFIX).unwrap();
-            match request.desktop {
-                None => only_phone.push(method.to_owned()),
-                Some(row) => {
-                    only_phone.extend(row.without.iter().map(|field| format!("{method}.{field}")))
-                }
-            }
-        }
-        assert_eq!(
-            only_phone,
-            [
-                "access",
-                "deleteLeadTodo",
-                "leadTodos",
-                "prompt.meanwhile",
-                "roomNotices",
-                "saveBotSchedule.deliverToGroupChat",
-                "saveBotSchedule.countdownSeconds",
-                "saveLeadTodo",
-            ]
-        );
+        let only_phone: Vec<&str> = all()
+            .filter(|request| request.desktop.is_none())
+            .filter_map(|request| request.name.strip_prefix(MANAGEMENT_PREFIX))
+            .collect();
+        assert_eq!(only_phone, ["access", "leadTodos", "roomNotices"]);
     }
 
     #[test]
