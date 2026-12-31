@@ -344,6 +344,7 @@ impl ServerActor {
         };
         let changed = !to_remove.is_empty();
         let _ = tokio::task::spawn_blocking(move || {
+            super::remote_result_files::cleanup_received(&runtime_dir);
             for assignment_id in to_remove {
                 delete_peer_assignment_dir(&runtime_dir, &assignment_id);
             }

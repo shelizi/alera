@@ -158,6 +158,15 @@ pub(super) const REQUESTS: &[Request] = &[
     .needs("mobileManagementAgentV1")
     .on_desktop(),
     management(
+        "mobile.management.fetchRemoteResult",
+        MOBILE,
+        Control,
+        &["assignmentId", "resultId", "start"],
+    )
+    .needs("mobileRemoteResultsV1")
+    .on_desktop()
+    .desktop_waits(Long),
+    management(
         "mobile.management.flushHistory",
         MOBILE,
         Control,
@@ -267,6 +276,15 @@ pub(super) const REQUESTS: &[Request] = &[
     .needs("mobileManagementAgentV1")
     .on_desktop(),
     management(
+        "mobile.management.readRemoteResult",
+        MOBILE,
+        Control,
+        &["assignmentId", "resultId", "offset"],
+    )
+    .needs("mobileRemoteResultsV1")
+    .on_desktop()
+    .desktop_waits(Long),
+    management(
         "mobile.management.recallRoomMessage",
         MOBILE_CONFLICT,
         Control,
@@ -291,6 +309,24 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .needs("mobileRemoteDispatchV1")
     .on_desktop(),
+    management(
+        "mobile.management.remoteResultDiff",
+        MOBILE,
+        Control,
+        &["assignmentId", "resultId"],
+    )
+    .needs("mobileRemoteResultsV1")
+    .on_desktop()
+    .desktop_waits(Long),
+    management(
+        "mobile.management.remoteResults",
+        MOBILE,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileRemoteResultsV1")
+    .on_desktop()
+    .desktop_waits(Long),
     management(
         "mobile.management.resolveBotCreationQuestion",
         MOBILE_CONFLICT,

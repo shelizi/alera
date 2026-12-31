@@ -18,6 +18,15 @@ const mobileRemoteDispatchRequests = {
   'askLeadForPeerWork',
 };
 
+/// What work on another computer changed and named.
+const mobileRemoteResultsCapability = 'mobileRemoteResultsV1';
+const mobileRemoteResultRequests = {
+  'remoteResults',
+  'remoteResultDiff',
+  'fetchRemoteResult',
+  'readRemoteResult',
+};
+
 /// The access answer with what the connected Host can do, for the pages.
 ManagementJson mobileManagementAccessAt(
   ManagementJson access,
@@ -123,6 +132,10 @@ const mobileManagementControls = {
   'takeOverPeerWork',
   'handBackPeerWork',
   'askLeadForPeerWork',
+  'remoteResults',
+  'remoteResultDiff',
+  'fetchRemoteResult',
+  'readRemoteResult',
   'saveRoomLead',
   // It can start the Agent, so reading is not enough.
   'roomAgentModels',

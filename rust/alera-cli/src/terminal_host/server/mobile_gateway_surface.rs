@@ -73,6 +73,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     "mobileManagementBotsV1",
     "mobileManagementRoomsV1",
     "mobileRemoteDispatchV1",
+    "mobileRemoteResultsV1",
     "configurationSyncV1",
     "relayAuthorizationRenewalV1",
     RUNTIME_HOST_CAPABILITY,

@@ -25,6 +25,7 @@ const FEATURES: &[&str] = &[
     "commands",
     "stopAnswer",
     "remoteModelChoice",
+    "remoteResults",
     "changes",
     "search",
     "fuzzySearch",

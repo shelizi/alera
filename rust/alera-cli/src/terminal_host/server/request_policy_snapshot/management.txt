@@ -17,6 +17,7 @@ deleteLeadTodo	botId,id	-	-	Control,Review
 dismissRoomQuestion	messageId,questionId,text	-	-	Control,Review
 ensureRoomLead	name,instructions,recheck	-	-	Control,Review
 events	managementSessionId,generation,afterCursor,limit	session	generation	ReadOnly,Control,Review
+fetchRemoteResult	assignmentId,resultId,start	-	-	Control,Review
 flushHistory	managementSessionId	session	-	Control,Review
 followRoomAgent	workspaceId,tabId	-	-	Control,Review
 forkBotSession	sourceSessionId,managementSessionId,title,generation,cursor	session	-	Control,Review
@@ -27,9 +28,12 @@ permission	managementSessionId,generation,turnId,permissionKey,optionId	session	
 pinRoomMessage	messageId,pinned	-	-	Control,Review
 postRoomMessage	messageId,projectId,workspaceId,text,replyTo,target,alsoTo,note,attachments,undo,confirmed	-	-	Control,Review
 prompt	managementSessionId,generation,text,attachments,meanwhile,projectId	session	generation	Control,Review
+readRemoteResult	assignmentId,resultId,offset	-	-	Control,Review
 recallRoomMessage	messageId	-	-	Control,Review
 remoteAgentModels	runtimeId,profileId	-	-	Control,Review
 remoteProjects	refresh	-	-	Control,Review
+remoteResultDiff	assignmentId,resultId	-	-	Control,Review
+remoteResults	assignmentId	-	-	Control,Review
 resolveBotCreationQuestion	messageId,questionId,approved	-	-	Control,Review
 retryRoomMessage	messageId,confirmed	-	-	Control,Review
 rewindSession	managementSessionId,expectedRevision,generation,cursor	session	generation	Control,Review

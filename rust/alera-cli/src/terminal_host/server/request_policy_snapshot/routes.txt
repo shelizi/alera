@@ -286,6 +286,7 @@ mobile.management.deleteLeadTodo	phone	Core	Conflicts	None	-
 mobile.management.dismissRoomQuestion	phone	Core	Conflicts	None	-
 mobile.management.ensureRoomLead	phone	Core	Conflicts	None	-
 mobile.management.events	phone	Core	Available	None	-
+mobile.management.fetchRemoteResult	phone	Core	Available	None	-
 mobile.management.flushHistory	phone	Core	Available	None	-
 mobile.management.followRoomAgent	phone	Core	Conflicts	None	-
 mobile.management.forkBotSession	phone	Core	Conflicts	None	-
@@ -297,9 +298,12 @@ mobile.management.pinRoomMessage	phone	Core	Conflicts	None	-
 mobile.management.postRoomMessage	phone	Core	Conflicts	None	-
 mobile.management.preferences	local	Core	Available	None	-
 mobile.management.prompt	phone	Core	Conflicts	None	-
+mobile.management.readRemoteResult	phone	Core	Available	None	-
 mobile.management.recallRoomMessage	phone	Core	Conflicts	None	-
 mobile.management.remoteAgentModels	phone	Core	Available	None	-
 mobile.management.remoteProjects	phone	Core	Available	None	-
+mobile.management.remoteResultDiff	phone	Core	Available	None	-
+mobile.management.remoteResults	phone	Core	Available	None	-
 mobile.management.resolveBotCreationQuestion	phone	Core	Conflicts	None	-
 mobile.management.retryRoomMessage	phone	Core	Conflicts	None	-
 mobile.management.rewindSession	phone	Core	Conflicts	None	-
