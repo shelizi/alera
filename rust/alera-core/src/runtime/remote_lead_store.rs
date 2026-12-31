@@ -61,6 +61,15 @@ pub struct RemoteWithdrawal {
     pub body: Value,
 }
 
+/// An order for another computer whose answer is not noted yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteOrder {
+    pub command: String,
+    pub kind: String,
+    pub by_lead: bool,
+    pub version: i64,
+}
+
 /// One that is still to be sent or to be confirmed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoteMessage {
@@ -97,6 +106,10 @@ pub(super) async fn migrate(store: &RuntimeStore) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS remoteQuestions(
             command TEXT NOT NULL, question TEXT NOT NULL, message TEXT NOT NULL UNIQUE,
             PRIMARY KEY(command,question))",
+        // Accept and take back until their answer is noted.
+        "CREATE TABLE IF NOT EXISTS remoteOrders(
+            command TEXT PRIMARY KEY, kind TEXT NOT NULL, byLead INTEGER NOT NULL,
+            version INTEGER NOT NULL)",
         // When it happened there, for what was told here later.
         "CREATE TABLE IF NOT EXISTS roomRemoteTimes(
             message TEXT PRIMARY KEY, at TEXT NOT NULL, whileAway INTEGER NOT NULL)",
@@ -457,6 +470,41 @@ impl RuntimeStore {
         Ok(sqlx::query_scalar("SELECT DISTINCT w.target FROM remoteMessages r JOIN roomMessages m ON m.id=r.id JOIN roomRemoteWork w ON w.command=r.command WHERE r.withdraw=1 OR (r.arrived=0 AND m.delivery IN ('queued','sending'))")
             .fetch_all(self.pool())
             .await?)
+    }
+
+    pub async fn begin_remote_order(&self, order: &RemoteOrder) -> Result<()> {
+        sqlx::query("INSERT OR REPLACE INTO remoteOrders(command,kind,byLead,version) VALUES(?,?,?,?)")
+            .bind(&order.command)
+            .bind(&order.kind)
+            .bind(order.by_lead)
+            .bind(order.version)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn end_remote_order(&self, command: &str) -> Result<()> {
+        sqlx::query("DELETE FROM remoteOrders WHERE command=?")
+            .bind(command)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn remote_orders(&self) -> Result<Vec<RemoteOrder>> {
+        let rows: Vec<(String, String, bool, i64)> =
+            sqlx::query_as("SELECT command,kind,byLead,version FROM remoteOrders")
+                .fetch_all(self.pool())
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(command, kind, by_lead, version)| RemoteOrder {
+                command,
+                kind,
+                by_lead,
+                version,
+            })
+            .collect())
     }
 
     pub async fn is_remote_message(&self, id: &str) -> Result<bool> {

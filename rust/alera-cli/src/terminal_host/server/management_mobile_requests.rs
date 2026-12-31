@@ -32,6 +32,16 @@ fn canonical(value: &Value) -> bool {
         .as_str()
         .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok_and(|u| u.to_string() == s))
 }
+/// A phone names a file by its upload, never by a path of this computer.
+fn refuse_paths(payload: &Value) -> HostResult<()> {
+    let named = payload["attachments"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item.get("path").is_some()));
+    match named {
+        true => Err(denied()),
+        false => Ok(()),
+    }
+}
 fn validate(method: &str, payload: &Value) -> HostResult<()> {
     let (fields, session, live) = mobile_fields(method).ok_or_else(denied)?;
     if payload
@@ -177,6 +187,18 @@ impl ServerActor {
         Ok((method, stored))
     }
 
+    /// A message of a phone that is taken up outside the usual handler.
+    pub(super) async fn admit_phone_message(
+        &self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<()> {
+        let request = "mobile.management.postRoomMessage";
+        self.admit_mobile_management(client_id, request, payload)
+            .await?;
+        refuse_paths(payload)
+    }
+
     pub(super) async fn handle_mobile_management_request(
         &mut self,
         client_id: u64,
@@ -208,12 +230,8 @@ impl ServerActor {
                 "Mobile cannot enable MCP beyond the Host's configured default.",
             ));
         }
-        if matches!(method, "prompt" | "postRoomMessage" | "startRoomWorker")
-            && payload["attachments"]
-                .as_array()
-                .is_some_and(|items| items.iter().any(|item| item.get("path").is_some()))
-        {
-            return Err(denied());
+        if matches!(method, "prompt" | "postRoomMessage" | "startRoomWorker") {
+            refuse_paths(payload)?;
         }
         if method == "actionDecision" {
             // Exact named generation and one-time turn/action receipt are

@@ -904,7 +904,31 @@ async fn files_of_the_work_and_of_a_later_message_name_their_message() {
     Box::pin(actor.handle_mobile_management_request(2, method, &payload))
         .await
         .unwrap();
+    // Over the wire its files are read beside the actor, for a paired phone only.
+    let mut again = payload.clone();
+    again["messageId"] = json!(command());
+    let held = actor.try_start_deferred_request(2, 1, method, &again);
+    assert!(Box::pin(held).await.unwrap());
+    store.revoke_mobile_device("phone").await.unwrap();
+    let held = actor.try_start_deferred_request(2, 2, method, &again);
+    assert!(Box::pin(held).await.is_err());
     let files = store.remote_outgoing_files_named(&[&id]).await.unwrap();
     assert_eq!(files[&id].len(), 1);
     assert_eq!(files[&id][0].command, message);
+}
+
+#[tokio::test]
+async fn an_order_while_another_is_on_its_way_is_refused_and_not_lost() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let held = actor.rooms.remote_checks.begin(&id).unwrap();
+    let refused = phone_accepts(&mut actor, &id, true).await.unwrap();
+    assert!(refused.contains("Try again in a moment"), "{refused}");
+    assert!(actor
+        .runtime_store
+        .remote_orders()
+        .await
+        .unwrap()
+        .is_empty());
+    drop(held);
+    assert_eq!(phone_accepts(&mut actor, &id, true).await, None);
 }

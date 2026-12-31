@@ -834,8 +834,10 @@ pub(super) fn read_outgoing_peer_chunk(
     if offset >= expected_size {
         return Err("invalid_request");
     }
-    let (mut file, size, _) = open_verified_outgoing_file(raw_name, path, strip_root)?;
-    if size != expected_size {
+    let (mut file, size, now) = open_verified_outgoing_file(raw_name, path, strip_root)?;
+    // `path` is where it truly lay when it was hashed. A folder above it that
+    // is a link by now leads somewhere else.
+    if size != expected_size || now != path {
         return Err("file_changed");
     }
     let len = (expected_size - offset).min(OUTGOING_CHUNK_BYTES as u64) as usize;
