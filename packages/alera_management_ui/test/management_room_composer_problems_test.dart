@@ -163,6 +163,17 @@ void main() {
     await name(tester, '@Bot10', 'Bot10');
     expect(chip(ids.first), findsOneWidget);
     expect(chip(ids[9]), findsOneWidget);
+    // What the chat does by itself leaves the reason there.
+    rooms.say('News', more: const {'author': 'bot', 'authorName': 'Bot10'});
+    rooms.changes.add(null);
+    await name(tester, '@Bot20', 'Bot20');
+    await settle(tester);
+    expect(find.text(_tooMany), findsOneWidget);
+    await tester.tap(
+      find.descendant(of: chip(ids.first), matching: find.byType(IconButton)),
+    );
+    await settle(tester);
+    expect(find.text(_tooMany), findsNothing);
     await close(tester);
   });
 

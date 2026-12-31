@@ -160,6 +160,7 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
   }
 
   void _drop(ManagementRoomTarget target) => setState(() {
+    _notice = null;
     _keepRecipients([
       for (final each in _recipients)
         if (each != target) each,

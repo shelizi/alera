@@ -259,13 +259,14 @@ extension _RoomViewOffers on _ManagementRoomViewState {
     final known = joins && _recipients.any((to) => to.id == offer.target.id);
     // Those chosen already stay, and what was typed with them.
     if (joins && !known && _recipients.length >= _maxBots) {
-      _rooms.report('A message can go to at most 10 Bots.');
+      setState(() => _notice = 'A message can go to at most 10 Bots.');
       return;
     }
     if (!joins) {
       _take(offer);
     } else if (!known) {
       setState(() {
+        _notice = null;
         _alsoTo = [..._alsoTo, offer.target];
         _offer();
       });
