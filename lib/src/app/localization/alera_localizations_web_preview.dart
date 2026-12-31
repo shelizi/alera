@@ -16,7 +16,9 @@ const Map<String, String> _traditionalChineseWebPreview = <String, String>{
   'Could not open the preview.': '無法開啟預覽。',
   'This tab names nothing Alera can show. Enter another address.':
       '這個分頁的內容無法在 Alera 顯示，請輸入其他網址。',
-  'This HTML file is not in the workspace any more.': '這個 HTML 檔案已不在工作區內。',
+  'This workspace has no such HTML file.': '這個工作區內沒有這個 HTML 檔案。',
+  'Not opened, because this is no HTML file of this workspace.':
+      '沒有開啟，因為這不是這個工作區內的 HTML 檔案。',
   'Preview Unavailable': '無法預覽',
   'Alera cannot show web pages inside a tab on this system. Open the page in your default browser instead.':
       'Alera 無法在這個系統的分頁內顯示網頁，請改用預設瀏覽器開啟。',
@@ -44,7 +46,9 @@ const Map<String, String> _simplifiedChineseWebPreview = <String, String>{
   'Could not open the preview.': '无法打开预览。',
   'This tab names nothing Alera can show. Enter another address.':
       '此标签页的内容无法在 Alera 中显示，请输入其他网址。',
-  'This HTML file is not in the workspace any more.': '此 HTML 文件已不在工作区内。',
+  'This workspace has no such HTML file.': '此工作区内没有这个 HTML 文件。',
+  'Not opened, because this is no HTML file of this workspace.':
+      '未打开，因为这不是此工作区内的 HTML 文件。',
   'Preview Unavailable': '无法预览',
   'Alera cannot show web pages inside a tab on this system. Open the page in your default browser instead.':
       'Alera 无法在此系统的标签页内显示网页，请改用默认浏览器打开。',
@@ -72,8 +76,9 @@ const Map<String, String> _japaneseWebPreview = <String, String>{
   'Could not open the preview.': 'プレビューを開けませんでした。',
   'This tab names nothing Alera can show. Enter another address.':
       'このタブの内容は Alera で表示できません。別のアドレスを入力してください。',
-  'This HTML file is not in the workspace any more.':
-      'この HTML ファイルはワークスペースにありません。',
+  'This workspace has no such HTML file.': 'このワークスペースにこの HTML ファイルはありません。',
+  'Not opened, because this is no HTML file of this workspace.':
+      'このワークスペースの HTML ファイルではないため、開きませんでした。',
   'Preview Unavailable': 'プレビューできません',
   'Alera cannot show web pages inside a tab on this system. Open the page in your default browser instead.':
       'このシステムでは、Alera のタブ内に Web ページを表示できません。既定のブラウザーで開いてください。',

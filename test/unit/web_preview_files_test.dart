@@ -90,10 +90,11 @@ void main() {
     expect(await page(), isNotNull);
   });
 
-  test('a link does not pass for a picture', () async {
+  test('a link does not pass for a page or a picture', () async {
     Future<void> link(String from, String to) =>
         Link(p.join(workspace, from)).create(p.join(workspace, to));
     try {
+      await link('site/fake.html', 'site/run.bat');
       await link('page.html', 'site/index.html');
       await link('site/data.png', 'secrets.json');
       await link('linked', 'site');
@@ -101,6 +102,7 @@ void main() {
       markTestSkipped('This account may not make links.');
       return;
     }
+    expect(await read('site/fake.html', entry: 'site/fake.html'), isNull);
     expect(await read('site/data.png'), isNull);
     expect(await read('page.html', entry: 'page.html'), isNotNull);
     const linked = 'linked/index.html';

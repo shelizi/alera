@@ -21,7 +21,7 @@ A page is not trusted.
 - It has no way to call Alera or the Host.
 - It runs scripts and may connect to any address. **Be careful with projects you do not trust: a page can send every file it can read to somebody else.** A page at the top of a workspace can read all of it apart from hidden files.
 - Only `http`, `https` and files of the workspace load. Files are not read through `file://` but are handed out one by one after links were followed, so nothing outside the workspace is reachable.
-- A page reads every file in the folder of the previewed HTML file and in the folders below it. From the rest of the workspace it gets only styles, scripts, pictures, fonts, sound and video, so a link to an HTML file outside that folder does not open.
+- A page reads every file in the folder of the previewed HTML file and in the folders below it. From the rest of the workspace it gets only styles, scripts, pictures, fonts, sound and video, so a link to an HTML file outside that folder does not open. A link that ends in `.html` but leads to another kind of file is neither shown nor given to the default browser, which could start it as a program.
 - Hidden files such as `.env` and everything in `.git` are refused, unless the previewed file is in that hidden folder itself.
 - Downloads and requests for the camera, the microphone or the location are refused. A link that asks for a new window opens in the same tab, and only after a click.
 - Cookies and other browsing data are apart from the browser of the user. On Windows they are in `web_preview` in the data folder of Alera, on macOS in the WebKit data of the app.

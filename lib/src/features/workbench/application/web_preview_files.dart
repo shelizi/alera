@@ -13,7 +13,8 @@ class WebPreviewFiles({required final String workspacePath}) {
   ///
   /// The page gets what is in its own folder and below. From the rest of the
   /// workspace it gets only what pages are made of, such as styles and
-  /// pictures.
+  /// pictures. [entry] itself has to be an HTML file also behind a link,
+  /// because the system would start anything else as a program.
   ///
   /// Links are followed before the check, so none can lead out of the
   /// workspace. Hidden files, such as `.env` and `.git`, are refused unless the
@@ -39,7 +40,8 @@ class WebPreviewFiles({required final String workspacePath}) {
           !await FileSystemEntity.isFile(file)) {
         return null;
       }
-      if (isEntry || _isPagePart(file)) return file;
+      if (isEntry) return isWebPreviewFilePath(file) ? file : null;
+      if (_isPagePart(file)) return file;
       final own = await Directory(p.joinAll([root, ...folder]))
           .resolveSymbolicLinks();
       return isPathWithinOrSame(own, file) ? file : null;

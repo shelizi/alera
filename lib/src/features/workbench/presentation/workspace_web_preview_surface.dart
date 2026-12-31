@@ -252,8 +252,11 @@ class _WorkspaceWebPreviewSurfaceState
         case WebPreviewFile(:final path):
           final file = await _files.resolve(entry: path, requested: path);
           if (!mounted) return;
+          if (file == null) {
+            _say('Not opened, because this is no HTML file of this workspace.');
+            return;
+          }
           opened =
-              file != null &&
               (await ref
                       .read(workspaceFolderOpenerProvider)
                       .openWithDefaultApplication(file))
@@ -338,7 +341,7 @@ class _WorkspaceWebPreviewSurfaceState
     if (_missing) {
       return const AleraEmptyState(
         icon: AleraIcons.public,
-        message: 'This HTML file is not in the workspace any more.',
+        message: 'This workspace has no such HTML file.',
       );
     }
     final browser = _browser;

@@ -72,6 +72,8 @@ pub fn is_html_path(path: &str) -> bool {
 ///
 /// The page gets what is in its own folder and below. From the rest of the
 /// workspace it gets only what pages are made of, such as styles and pictures.
+/// `entry` itself has to be an HTML file also behind a link, because the system
+/// would start anything else as a program.
 ///
 /// Links are followed before the check, so none can lead out of the workspace.
 /// Hidden files, such as `.env` and `.git`, are refused unless the previewed
@@ -97,10 +99,13 @@ pub fn web_preview_file(workspace: &Path, entry: &str, requested: &str) -> Optio
         return None;
     }
     let name = real.last()?;
-    let allowed = requested == entry
-        || is_page_part(name)
-        || dunce::canonicalize(root.join(folder.join("/")))
-            .is_ok_and(|own| file.starts_with(own));
+    let allowed = if requested == entry {
+        is_html_path(name)
+    } else {
+        is_page_part(name)
+            || dunce::canonicalize(root.join(folder.join("/")))
+                .is_ok_and(|own| file.starts_with(own))
+    };
     allowed.then_some(file)
 }
 
@@ -250,7 +255,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_link_does_not_pass_for_a_picture() {
+    fn a_link_does_not_pass_for_a_page_or_a_picture() {
         use std::os::unix::fs::symlink;
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path();
@@ -258,10 +263,12 @@ mod tests {
         for file in ["site/run.command", "site/real.html", "data.json"] {
             std::fs::write(root.join(file), "x").unwrap();
         }
+        symlink(root.join("site/run.command"), root.join("site/fake.html")).unwrap();
         symlink(root.join("site/real.html"), root.join("page.html")).unwrap();
         symlink(root.join("data.json"), root.join("site/data.png")).unwrap();
         symlink(root.join("site"), root.join("linked")).unwrap();
         let read = |entry, file| web_preview_file(root, entry, file).is_some();
+        assert!(!read("site/fake.html", "site/fake.html"));
         assert!(!read("site/real.html", "site/data.png"));
         assert!(read("page.html", "page.html"));
         assert!(read("linked/real.html", "linked/real.html"));
