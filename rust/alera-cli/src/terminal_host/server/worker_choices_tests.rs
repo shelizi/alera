@@ -91,6 +91,42 @@ async fn the_lead_hears_why_a_choice_is_refused_before_anything_starts() {
 }
 
 #[tokio::test]
+async fn a_missing_model_is_named_before_a_fixed_command() {
+    let fixture = fixture(false).await;
+    let claude = Offered {
+        complete: false,
+        ..offered(&[("opus", None), ("sonnet", None)])
+    };
+    fixture.actor.rooms.models.remember("claude", claude);
+    let profile = |agent: &str| -> AgentProfile {
+        serde_json::from_value(json!({"id":"fixed","name":"Fixed","agentType":agent,
+            "command":"run","launchMode":"command","createdAt":Utc::now(),"updatedAt":Utc::now()}))
+        .unwrap()
+    };
+    let refused = |agent: &str, model: Option<&str>, effort: Option<&str>| {
+        let choice = WorkerChoice {
+            model: model.map(str::to_owned),
+            effort: effort.map(str::to_owned),
+        };
+        let answer = fixture.actor.check_worker_choice(&profile(agent), &choice);
+        answer.unwrap_err().to_string()
+    };
+    for (agent, model) in [("codex", "huge"), ("claude", "gpt-5")] {
+        let reason = refused(agent, Some(model), None);
+        assert!(reason.contains(&format!("does not offer the model {model}")), "{reason}");
+        assert!(!reason.contains("fixed command"), "{reason}");
+    }
+    // A model that exists leaves the profile as why, one that nobody can check
+    // is named too.
+    let known = refused("claude", Some("opus"), None);
+    assert!(known.contains("fixed command") && !known.contains("opus"), "{known}");
+    let unsure = refused("claude", Some("claude-opus-9"), None);
+    assert!(unsure.contains("claude-opus-9 was not checked"), "{unsure}");
+    assert!(unsure.contains("fixed command"), "{unsure}");
+    assert!(refused("claude", None, Some("high")).contains("fixed command"));
+}
+
+#[tokio::test]
 async fn the_apps_and_the_lead_see_what_each_agent_takes() {
     let mut fixture = fixture(true).await;
     let agents = page(&mut fixture).await["start"]["agents"].clone();
