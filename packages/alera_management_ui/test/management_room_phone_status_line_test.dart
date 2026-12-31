@@ -243,4 +243,44 @@ void main() {
     expect(tester.takeException(), isNull);
     await close(tester);
   });
+
+  // What is left of a phone with its keyboard open, upright and on its side.
+  for (final (width, height) in const [(360.0, 400.0), (640.0, 390.0)]) {
+    testWidgets('the open list shrinks to what is left of $width by $height', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = Size(width, 720)
+        ..devicePixelRatio = 1
+        ..viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _rooms().panel(
+          phone: true,
+          expanded: false,
+          width: width,
+          height: height,
+        ),
+      );
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      for (final kind in const ['all', 'todos', 'review']) {
+        await tester.tap(_item(kind));
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: kind);
+        expect(tester.getSize(_list).height, greaterThan(0), reason: kind);
+        expect(
+          tester.getRect(_item('all')).top,
+          greaterThanOrEqualTo(tester.getRect(_list).bottom - 1),
+          reason: kind,
+        );
+        expect(
+          tester.getRect(find.byKey(const Key('management-room-input'))).bottom,
+          lessThanOrEqualTo(height),
+          reason: kind,
+        );
+      }
+      await close(tester);
+    });
+  }
 }

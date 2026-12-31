@@ -497,112 +497,123 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Lower where the chat has less room left than the list wants.
           if (_open)
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: switch ((answering, typing)) {
-                  (true, true) => 220,
-                  (true, false) => math.min(
-                    360,
-                    MediaQuery.sizeOf(context).height * 0.4,
-                  ),
-                  (false, true) => 88,
-                  // The composer needs its place on a small phone too.
-                  (false, false) =>
-                    widget.touch
-                        ? math.min(200, MediaQuery.sizeOf(context).height * 0.2)
-                        : 200,
-                },
-              ),
-              child: ListView(
-                key: const Key('management-room-working-list'),
-                shrinkWrap: true,
-                padding: EdgeInsets.zero,
-                children: [
-                  // The board is reached from the open list of a phone.
-                  if (compact && (title != null || board != null))
-                    Row(
-                      children: [
-                        Expanded(
-                          child: title == null
-                              ? const SizedBox.shrink()
-                              : _Section(title.$1, title.$2),
-                        ),
-                        ?board,
-                      ],
+            Flexible(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: switch ((answering, typing)) {
+                    (true, true) => 220,
+                    (true, false) => math.min(
+                      360,
+                      MediaQuery.sizeOf(context).height * 0.4,
                     ),
-                  if (waits > 0 && shows(_Part.waiting) && title == null)
-                    _Section('Waiting for You ({count})', {'count': waits}),
-                  for (final question
-                      in shows(_Part.waiting)
-                          ? questions
-                          : const <ManagementRoomWaitingQuestion>[])
-                    ManagementRoomWaitingQuestionRow(
-                      key: ValueKey(
-                        'management-waiting-${question.message.id}',
+                    (false, true) => 88,
+                    // The composer needs its place on a small phone too.
+                    (false, false) =>
+                      widget.touch
+                          ? math.min(
+                              200,
+                              MediaQuery.sizeOf(context).height * 0.2,
+                            )
+                          : 200,
+                  },
+                ),
+                child: ListView(
+                  key: const Key('management-room-working-list'),
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    // The board is reached from the open list of a phone.
+                    if (compact && (title != null || board != null))
+                      Row(
+                        children: [
+                          Expanded(
+                            child: title == null
+                                ? const SizedBox.shrink()
+                                : _Section(title.$1, title.$2),
+                          ),
+                          ?board,
+                        ],
                       ),
-                      question: question,
-                      answering: question.message.id == _answering,
-                      touch: widget.touch,
-                      onAnswer: () => setState(
-                        () => _answering = question.message.id == _answering
-                            ? null
-                            : question.message.id,
-                      ),
-                      onOpen: () => _leave(question.open),
-                    ),
-                  for (final approval
-                      in shows(_Part.waiting)
-                          ? approvals
-                          : const <ManagementRoomWaitingApproval>[])
-                    ManagementRoomWaitingApprovalRow(
-                      key: ValueKey('management-waiting-${approval.bot.id}'),
-                      approval: approval,
-                      touch: widget.touch,
-                    ),
-                  if (shows(_Part.waiting))
-                    for (final one in waiting)
-                      ManagementRoomWorkRow(work: one, touch: widget.touch),
-                  if (shows(_Part.working)) ...[
-                    if (busy.isNotEmpty &&
-                        (waits > 0 || reports.isNotEmpty) &&
-                        !(compact && _only == _Part.working))
-                      const _Section('Working'),
-                    for (final one in busy)
-                      ManagementRoomWorkRow(work: one, touch: widget.touch),
-                  ],
-                  for (final (kind, label, some) in [
-                    (_Part.checking, 'The Lead Is Checking', checking),
-                    (
-                      _Part.unchecked,
-                      'Waiting for the Lead to Check',
-                      unchecked,
-                    ),
-                    (_Part.open, 'Not Checked Yet', open),
-                    (_Part.own, 'Not Marked as Done', own),
-                  ]) ...[
-                    if (some.isNotEmpty && shows(kind)) _Section(label),
-                    for (final report
-                        in shows(kind) ? some : const <ManagementRoomReport>[])
-                      _ReportRow(
+                    if (waits > 0 && shows(_Part.waiting) && title == null)
+                      _Section('Waiting for You ({count})', {'count': waits}),
+                    for (final question
+                        in shows(_Part.waiting)
+                            ? questions
+                            : const <ManagementRoomWaitingQuestion>[])
+                      ManagementRoomWaitingQuestionRow(
                         key: ValueKey(
-                          'management-room-report-${report.item.id}',
+                          'management-waiting-${question.message.id}',
                         ),
-                        report: report,
+                        question: question,
+                        answering: question.message.id == _answering,
                         touch: widget.touch,
-                        askLead: identical(some, open) ? widget.askLead : null,
-                        asking: widget.isAsking?.call(report.item.id) ?? false,
-                        onTap: () => _leave(report.open),
+                        onAnswer: () => setState(
+                          () => _answering = question.message.id == _answering
+                              ? null
+                              : question.message.id,
+                        ),
+                        onOpen: () => _leave(question.open),
                       ),
+                    for (final approval
+                        in shows(_Part.waiting)
+                            ? approvals
+                            : const <ManagementRoomWaitingApproval>[])
+                      ManagementRoomWaitingApprovalRow(
+                        key: ValueKey('management-waiting-${approval.bot.id}'),
+                        approval: approval,
+                        touch: widget.touch,
+                      ),
+                    if (shows(_Part.waiting))
+                      for (final one in waiting)
+                        ManagementRoomWorkRow(work: one, touch: widget.touch),
+                    if (shows(_Part.working)) ...[
+                      if (busy.isNotEmpty &&
+                          (waits > 0 || reports.isNotEmpty) &&
+                          !(compact && _only == _Part.working))
+                        const _Section('Working'),
+                      for (final one in busy)
+                        ManagementRoomWorkRow(work: one, touch: widget.touch),
+                    ],
+                    for (final (kind, label, some) in [
+                      (_Part.checking, 'The Lead Is Checking', checking),
+                      (
+                        _Part.unchecked,
+                        'Waiting for the Lead to Check',
+                        unchecked,
+                      ),
+                      (_Part.open, 'Not Checked Yet', open),
+                      (_Part.own, 'Not Marked as Done', own),
+                    ]) ...[
+                      if (some.isNotEmpty && shows(kind)) _Section(label),
+                      for (final report
+                          in shows(kind)
+                              ? some
+                              : const <ManagementRoomReport>[])
+                        _ReportRow(
+                          key: ValueKey(
+                            'management-room-report-${report.item.id}',
+                          ),
+                          report: report,
+                          touch: widget.touch,
+                          askLead: identical(some, open)
+                              ? widget.askLead
+                              : null,
+                          asking:
+                              widget.isAsking?.call(report.item.id) ?? false,
+                          onTap: () => _leave(report.open),
+                        ),
+                    ],
+                    if (shows(_Part.others))
+                      if (widget.otherAgentsSection case final other?) other,
+                    if (hasTodos && shows(_Part.todos)) ...[
+                      if (!(compact && _only == _Part.todos))
+                        _Section('Lead Todo {done}/{count}', todos),
+                      if (widget.leadTodoRows case final rows?) rows,
+                    ],
                   ],
-                  if (shows(_Part.others))
-                    if (widget.otherAgentsSection case final other?) other,
-                  if (hasTodos && shows(_Part.todos)) ...[
-                    if (!(compact && _only == _Part.todos))
-                      _Section('Lead Todo {done}/{count}', todos),
-                    if (widget.leadTodoRows case final rows?) rows,
-                  ],
-                ],
+                ),
               ),
             ),
           ManagementBusyGround(
