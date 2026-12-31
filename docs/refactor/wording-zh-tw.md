@@ -69,7 +69,6 @@
 | Applies only while Codex is in plan mode, which is entered with Shift+Tab or /plan. Codex has no way to start there. | 僅在 Codex 進入 Plan 模式時套用；可用 Shift+Tab 或 /plan 進入，Codex 無法直接以此模式啟動。 | （未收錄） | （未收錄） | 僅在 Codex 進入 Plan Mode 時套用；可透過 Shift+Tab 或 /plan 進入。Codex 無法直接以此模式啟動。 | 暫不統一，待人工確認 | 待確認 |
 | Apply To Device | 套用到裝置 | 套用至裝置 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Applying... | （未收錄） | 正在套用… | （未收錄） | 正在套用... | 暫不統一，待人工確認 | 待確認 |
-| Approve | 核准 | 核准 | 核准 | 批准 | 建議參考：核准 | 待確認 |
 | Approve Exact Revision | 核准指定版本 | 只核准此版本 | （未收錄） | 核准指定版本 | 建議參考：核准指定版本 | 待確認 |
 | Archive Workspace? | 封存工作區？ | 要封存工作區嗎？ | 封存工作區？ | （未收錄） | 建議參考：封存工作區？ | 待確認 |
 | Ask Management Agent... | 詢問管理代理… | 詢問管理代理… | 詢問管理代理… | 詢問管理 Agent… | 建議參考：詢問管理代理… | 待確認 |
@@ -77,6 +76,7 @@
 | Audited Draft Test | 稽核草稿測試 | 測試草稿並留下稽核紀錄 | （未收錄） | 稽核草稿測試 | 建議參考：稽核草稿測試 | 待確認 |
 | Auto-detect uses public hosts. Select GitHub for GitHub Enterprise Server. | 自動偵測會使用公開 Host；GitHub Enterprise Server 請選擇 GitHub。 | （未收錄） | （未收錄） | 自動偵測只使用公開 Host。GitHub Enterprise Server 請選擇 GitHub。 | 暫不統一，待人工確認 | 待確認 |
 | Automation catalog imported as drafts | 自動化 Catalog 已以草稿匯入 | 已將自動化清單匯入為草稿 | （未收錄） | 自動化 Catalog 已以草稿匯入 | 建議參考：自動化 Catalog 已以草稿匯入 | 待確認 |
+| Back | 返回 | 返回 | 返回 | 上一頁 | 建議參考：返回 | 待確認 |
 | Background Opacity | 背景不透明度 | （未收錄） | （未收錄） | 背景透明度 | 暫不統一，待人工確認 | 待確認 |
 | Base | 基底 (Base) | 基準 | （未收錄） | 基底 (Base) | 建議參考：基底 (Base) | 待確認 |
 | Base URL | Base URL | 基礎網址 | （未收錄） | Base URL | 建議參考：Base URL | 待確認 |
@@ -334,7 +334,7 @@
 | Queue Cap (Maximum 10) | 佇列上限（最多 10） | 佇列容量（最多 10） | （未收錄） | 佇列上限（最多 10） | 建議參考：佇列上限（最多 10） | 待確認 |
 | Queued | 已排入佇列 | 已排入佇列 | 排隊中 | 排隊中 | 暫不統一，待人工確認 | 待確認 |
 | Quota refresh failed | （未收錄） | （未收錄） | 額度重新整理失敗 | 重新整理配額失敗 | 暫不統一，待人工確認 | 待確認 |
-| Quotas | 配額 | 額度 | （未收錄） | 配額 | 建議參考：配額 | 待確認 |
+| Quotas | 配額 | 額度 | 額度 | 配額 | 暫不統一，待人工確認 | 待確認 |
 | Re-read the login shell PATH so tools installed since the runtime started resolve in new terminals. | 重新讀取 Login Shell 的 PATH，讓 Runtime 啟動後新安裝的工具可在新終端機中解析。 | （未收錄） | （未收錄） | 重新讀取 Login Shell 的 PATH，讓 Runtime 啟動後新安裝的工具可在新終端機中找到。 | 暫不統一，待人工確認 | 待確認 |
 | Realtime Model | Realtime 模型 | 即時模型 | （未收錄） | Realtime 模型 | 建議參考：Realtime 模型 | 待確認 |
 | Rebase was aborted because of conflicts. | Rebase 因衝突而中止。 | （未收錄） | （未收錄） | 因發生衝突，已中止 Rebase。 | 暫不統一，待人工確認 | 待確認 |
@@ -343,6 +343,7 @@
 | Refresh Commits | 重新整理 Commits | （未收錄） | 重新整理 Commits | 重新整理 Commit | 建議參考：重新整理 Commits | 待確認 |
 | Refreshing quotas | （未收錄） | （未收錄） | 正在重新整理額度 | 正在重新整理配額 | 暫不統一，待人工確認 | 待確認 |
 | Register the CLI command and install agent instructions. | 註冊 CLI 指令並安裝 Agent 指示。 | （未收錄） | （未收錄） | 註冊 CLI 指令並安裝 Agent 操作指引。 | 暫不統一，待人工確認 | 待確認 |
+| Reload | 重新載入 | （未收錄） | （未收錄） | 重新整理 | 暫不統一，待人工確認 | 待確認 |
 | Remove Queued Message | 移除佇列訊息 | 移除排隊訊息 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Remove Token | 移除 Token | 移除權杖 | （未收錄） | 移除 Token | 建議參考：移除 Token | 待確認 |
 | Removes {commit} "{subject}" from the current branch. This cannot be undone. | 這會從目前分支移除 {commit}「{subject}」，且無法復原。 | （未收錄） | （未收錄） | 會從目前分支移除 {commit}「{subject}」。此操作無法復原。 | 暫不統一，待人工確認 | 待確認 |

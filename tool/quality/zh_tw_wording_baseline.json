@@ -241,15 +241,6 @@
       }
     },
     {
-      "source": "Approve",
-      "translations": {
-        "classic": "核准",
-        "mobile": "核准",
-        "web": "核准",
-        "gpui": "批准"
-      }
-    },
-    {
       "source": "Approve Exact Revision",
       "translations": {
         "classic": "核准指定版本",
@@ -2255,6 +2246,7 @@
       "translations": {
         "classic": "配額",
         "mobile": "額度",
+        "web": "額度",
         "gpui": "配額"
       }
     },
