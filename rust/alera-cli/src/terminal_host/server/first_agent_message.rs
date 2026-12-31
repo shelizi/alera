@@ -657,7 +657,7 @@ fn codex_prompt_with_draft(
 
 fn grok_draft_prompt(screen: &vt100::Screen, cols: u16) -> Option<ComposerBounds> {
     static DRAFT_BOX: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)┌─+(?:\s+─+)*┐ │ > (\S.*?) │ └─+(?:\s+─+)* grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ (?:grok build \d+\.\d+\.\d+|esc to interrupt|esc to cancel|starting session|loading:)$").unwrap()
+        Regex::new(r"(?i)┌─+(?:\s+─+)*┐ │ > +(\S.*?) │ └─+(?:\s+─+)* grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ (?:grok build \d+\.\d+\.\d+|esc to interrupt|esc to cancel|starting session|loading:)$").unwrap()
     });
     let (row, col) = screen.cursor_position();
     let rows = screen.size().0;

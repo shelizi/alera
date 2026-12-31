@@ -41,7 +41,7 @@ async fn the_main_chat_and_its_bot_share_one_name() {
     }
     let before = row(&mut fixture, &home).await["record"]["revision"].clone();
     bots = call(&mut fixture, "bots", json!({})).await.unwrap();
-    bots["bots"][0]["name"] = json!("Scout");
+    bots["bots"][0]["name"] = json!("Scout Updated");
     let save = json!({"expectedRevision":bots["revision"],"bots":bots["bots"]});
     call(&mut fixture, "saveBots", save).await.unwrap();
     let now = row(&mut fixture, &home).await;

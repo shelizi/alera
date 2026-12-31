@@ -1,7 +1,7 @@
 use super::super::bot_quota_recovery::QUOTA_MENU_WORKER;
 use super::super::bot_work_requests_tests::tool;
 use super::super::bot_worker_dispatch_tests::Fixture;
-use super::super::bot_worker_tracking_tests::{hook, working};
+use super::super::bot_worker_tracking_tests::{hook, working, working_on};
 use super::super::room_delivery::{PHONE_WRITES, SELF_STOPPED_UNVERIFIED};
 use super::{post, state};
 use crate::agent_status::AgentHookEvent;
@@ -27,6 +27,24 @@ async fn setup(
     screen: &[u8],
 ) -> (Fixture, Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>>) {
     let mut fixture = working(agent).await;
+    let typed = setup_session(&mut fixture, screen).await;
+    (fixture, typed)
+}
+
+async fn setup_assignment(
+    agent: &str,
+    screen: &[u8],
+    assignment_id: &str,
+) -> (Fixture, Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>>) {
+    let mut fixture = working_on(assignment_id, agent).await;
+    let typed = setup_session(&mut fixture, screen).await;
+    (fixture, typed)
+}
+
+async fn setup_session(
+    fixture: &mut Fixture,
+    screen: &[u8],
+) -> Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>> {
     fixture.actor.rooms.enabled = true;
     fixture
         .actor
@@ -40,12 +58,15 @@ async fn setup(
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     session.buffer = ScrollbackBuffer::new(65536, &[]);
     session.append_output(screen);
-    let typed = session.capture_test_input();
-    (fixture, typed)
+    Box::new(session.capture_test_input())
 }
 
 fn worker_target() -> Value {
     json!({"target":{"kind":"assignment","id":"assignment"}})
+}
+
+fn worker_target_for(assignment_id: &str) -> Value {
+    json!({"target":{"kind":"assignment","id":assignment_id}})
 }
 
 async fn message_problem(fixture: &Fixture, message: &Value) -> Option<String> {
@@ -61,9 +82,14 @@ async fn message_problem(fixture: &Fixture, message: &Value) -> Option<String> {
 }
 
 async fn backdate_assignment(fixture: &Fixture) {
+    backdate_assignment_for(fixture, "assignment").await;
+}
+
+async fn backdate_assignment_for(fixture: &Fixture, assignment_id: &str) {
     sqlx::query(
-        "UPDATE botAssignments SET updatedAt='2020-01-01T00:00:00.000Z' WHERE id='assignment'",
+        "UPDATE botAssignments SET updatedAt='2020-01-01T00:00:00.000Z' WHERE id=?",
     )
+    .bind(assignment_id)
     .execute(fixture.actor.runtime_store.pool())
     .await
     .unwrap();
@@ -93,6 +119,25 @@ async fn assert_sends_once_then_queues(
     expected_text: &str,
     label: &str,
 ) {
+    assert_sends_once_then_queues_for(
+        fixture,
+        typed,
+        first,
+        expected_text,
+        label,
+        "assignment",
+    )
+    .await;
+}
+
+async fn assert_sends_once_then_queues_for(
+    fixture: &mut Fixture,
+    typed: &mut dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>,
+    first: &Value,
+    expected_text: &str,
+    label: &str,
+    assignment_id: &str,
+) {
     let (bytes, enter) = typed().unwrap_or_else(|| panic!("{label}: expected message send"));
     assert!(
         String::from_utf8(bytes).unwrap().contains(expected_text),
@@ -107,7 +152,7 @@ async fn assert_sends_once_then_queues(
     );
 
     finish_first_send(fixture, first).await;
-    let second = post(fixture, "Second message", worker_target())
+    let second = post(fixture, "Second message", worker_target_for(assignment_id))
         .await
         .unwrap();
     assert!(typed().is_none(), "{label}: must send only once");
@@ -514,12 +559,13 @@ async fn stopped_or_interrupted_worker_on_menu_does_not_send() {
 
 #[tokio::test]
 async fn codex_stopped_by_alera_sends_once_after_delay() {
-    let (mut fixture, mut typed) = setup("codex", CODEX_IDLE).await;
+    let assignment_id = "550e8400-e29b-41d4-a716-446655440100";
+    let (mut fixture, mut typed) = setup_assignment("codex", CODEX_IDLE, assignment_id).await;
     hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
     let stopped = tool(
         &mut fixture,
         "alera.stop_assignment",
-        json!({"assignmentId": "assignment"}),
+        json!({"assignmentId": assignment_id}),
     )
     .await
     .unwrap();
@@ -531,7 +577,11 @@ async fn codex_stopped_by_alera_sends_once_after_delay() {
     assert_eq!(presence.interrupted, Some(true));
     assert!(!fixture.actor.agent_presence.is_self_stopped("recipient"));
 
-    let first = post(&mut fixture, "New instruction", worker_target())
+    let first = post(
+        &mut fixture,
+        "New instruction",
+        worker_target_for(assignment_id),
+    )
         .await
         .unwrap();
     assert!(typed().is_none(), "waits during AFTER_INTERRUPT");
@@ -541,14 +591,15 @@ async fn codex_stopped_by_alera_sends_once_after_delay() {
         .unwrap_or_default()
         .contains("was interrupted"));
 
-    backdate_assignment(&fixture).await;
+    backdate_assignment_for(&fixture, assignment_id).await;
     fixture.actor.handle_room_tick(Utc::now()).await;
-    assert_sends_once_then_queues(
+    assert_sends_once_then_queues_for(
         &mut fixture,
         &mut *typed,
         &first,
         "New instruction",
         "codex stopped by alera",
+        assignment_id,
     )
     .await;
 }

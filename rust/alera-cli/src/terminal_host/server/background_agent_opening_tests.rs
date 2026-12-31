@@ -214,7 +214,7 @@ async fn a_worker_stays_reachable_after_alera_started_its_terminal_again() {
 async fn the_host_opens_the_tab_in_the_background_and_sends_the_message_once() {
     use super::super::room_delivery::OPENING_WORKER;
     use alera_core::runtime::{NewRoomMessage, RoomDelivery, RoomTarget, RoomTargetKind};
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = unopened().await;
     let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
     fixture.actor.inbox = inbox;

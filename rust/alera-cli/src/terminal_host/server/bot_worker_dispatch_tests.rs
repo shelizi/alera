@@ -237,7 +237,7 @@ async fn other_management_chats_start_workers_without_a_record() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn an_approved_worker_starts_once_and_is_tracked() {
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(false).await;
     let proposal = fixture.propose().await.unwrap();
     let receipt = fixture.approve(&proposal).await;

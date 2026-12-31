@@ -152,6 +152,10 @@ async fn the_group_chat_follows_its_agents_and_what_work_starts_with() {
 #[tokio::test]
 async fn favorite_branches_an_agent_changed_reach_the_open_apps() {
     let mut fixture = room().await;
+    fixture
+        .actor
+        .management_agent
+        .test_begin_action_turn(&fixture.generation);
     let agent = &fixture.actor.management_agent;
     let lease = agent.search_lease(&fixture.generation, &fixture.token);
     let lease = lease.unwrap();

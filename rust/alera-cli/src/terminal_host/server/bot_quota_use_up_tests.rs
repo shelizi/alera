@@ -138,13 +138,16 @@ async fn another_host_does_not_repeat_a_reminder() {
     ));
     assert_eq!(next.evaluate_quota_use_up(at).await.unwrap(), 0);
     let week_later = Duration::days(7);
+    let next_reset = reset + week_later;
+    let next_reading = next_reset - Duration::hours(24);
+    let next_reminder = next_reset - Duration::hours(11);
     next.agent_quota_cache = Some((
         Instant::now(),
         0,
-        json!({ "snapshots": week(at + week_later, 50.0, reset + week_later) }),
+        json!({ "snapshots": week(next_reading, 50.0, next_reset) }),
     ));
     assert_eq!(
-        next.evaluate_quota_use_up(at + week_later).await.unwrap(),
+        next.evaluate_quota_use_up(next_reminder).await.unwrap(),
         1
     );
 }

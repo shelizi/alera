@@ -456,8 +456,10 @@ async fn account(host: &Host) -> String {
 #[cfg(feature = "isolated-host-conformance")]
 async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
     use alera_core::runtime::{Workspace, WorkspaceKind, WorkspaceStatus, USER_ASSIGNMENTS};
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
-    std::env::set_var("ALERA_TEST_PTY_HARNESS_BOOTSTRAP", "1");
+    let _environment = crate::test_environment::set(&[
+        ("ALERA_TEST_ISOLATED_HOST", "1"),
+        ("ALERA_TEST_PTY_HARNESS_BOOTSTRAP", "1"),
+    ]);
     let store = studio.store.clone();
     let path = studio.dir.path().join("shared");
     std::fs::create_dir_all(&path).unwrap();

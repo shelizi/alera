@@ -467,7 +467,7 @@ async fn accepted_and_ended() -> Fixture {
 #[tokio::test]
 async fn accepted_work_goes_on_after_its_tab_was_closed_or_alera_was_started_again() {
     use crate::terminal_host::server::ServerCommand;
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     for closed in [false, true] {
         let mut fixture = accepted_and_ended().await;
         let store = fixture.actor.runtime_store.clone();
@@ -597,7 +597,7 @@ async fn a_worker_that_cannot_go_on_is_refused_with_the_reason_and_the_next_step
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn the_user_opens_an_accepted_agent_again_and_it_stays_accepted() {
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = accepted_and_ended().await;
     let store = fixture.actor.runtime_store.clone();
     let before = all(&fixture).await.remove(0);

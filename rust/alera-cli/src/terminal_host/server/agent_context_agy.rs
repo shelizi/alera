@@ -196,7 +196,14 @@ fn completed_report_from_source(
 ) -> Option<String> {
     if let Some(expected) = active_source {
         let actual = dunce::canonicalize(path).ok()?;
-        if !same_transcript_stream(&actual, Path::new(expected)) {
+        #[cfg(windows)]
+        let normalized_expected = expected.replace('/', "\\");
+        #[cfg(windows)]
+        let expected_path = Path::new(&normalized_expected);
+        #[cfg(not(windows))]
+        let expected_path = Path::new(expected);
+        let expected = dunce::canonicalize(dunce::simplified(expected_path)).ok()?;
+        if !same_transcript_stream(&actual, &expected) {
             return None;
         }
     }
@@ -567,7 +574,7 @@ mod tests {
                 Some(&legacy_source),
             )
             .as_deref(),
-            Some("Completed report")
+            Some("Completed report"),
         );
         let other_source = format!(r"\\?\{}", other.display());
         assert!(completed_report_from_source(

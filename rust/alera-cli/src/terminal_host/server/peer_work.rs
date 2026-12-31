@@ -754,7 +754,7 @@ mod tests {
     #[cfg(feature = "isolated-host-conformance")]
     async fn exercise_dispatch() {
         use crate::terminal_host::peer_access::scope::profile_risks;
-        std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+        let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
         let mut fixture = super::super::bot_worker_dispatch_tests::Fixture::new(true).await;
         let actor = &mut fixture.actor;
         let store = actor.runtime_store.clone();

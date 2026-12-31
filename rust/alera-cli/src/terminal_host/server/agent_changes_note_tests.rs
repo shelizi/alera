@@ -75,7 +75,7 @@ fn group_lead_open_and_close_actions_are_not_repeated() {
 async fn desktop_user_room_start_is_reported_but_group_lead_start_is_not() {
     use super::super::room_delivery_tests::{call, room};
 
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = room().await;
     fixture.actor.rooms.enabled = true;
     fixture

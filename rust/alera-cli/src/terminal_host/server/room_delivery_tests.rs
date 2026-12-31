@@ -529,7 +529,7 @@ async fn start(fixture: &mut Fixture, message: &str) -> Result<Value, String> {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn a_person_starts_a_worker_that_reports_to_the_room_only() {
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     fixture.actor.rooms.enabled = true;
     let choices = page(&mut fixture).await["start"].clone();

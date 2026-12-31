@@ -903,28 +903,6 @@ mod confirm_audit_tests {
 
     const ORIGIN: &str = "http://127.0.0.1:9";
 
-    struct EnvGuard {
-        key: &'static str,
-        previous: Option<String>,
-    }
-
-    impl EnvGuard {
-        fn set(key: &'static str, value: &str) -> Self {
-            let previous = std::env::var(key).ok();
-            std::env::set_var(key, value);
-            Self { key, previous }
-        }
-    }
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.previous {
-                Some(value) => std::env::set_var(self.key, value),
-                None => std::env::remove_var(self.key),
-            }
-        }
-    }
-
     fn question(expires_at: DateTime<Utc>) -> OutgoingQuestion {
         OutgoingQuestion {
             account_id: "account".into(),
@@ -944,7 +922,7 @@ mod confirm_audit_tests {
         super::super::ServerActor,
         tokio::sync::mpsc::UnboundedReceiver<crate::terminal_host::client::ClientFrame>,
     ) {
-        let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+        let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
         let dir = tempfile::tempdir().unwrap();
         {
             let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();

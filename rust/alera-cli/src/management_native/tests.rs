@@ -491,7 +491,11 @@ fn claude_text_is_not_repeated_and_helpers_stay_silent() {
     let out = program(&mut claude, result(json!([message])));
     let usage = &out.to_client[0]["params"]["update"];
     assert_eq!((&usage["used"], &usage["size"]), (&json!(42), &json!(200)));
-    assert_eq!(out.to_client[1]["result"]["stopReason"], "end_turn");
+    assert_eq!(texts(&out), "One");
+    assert_eq!(
+        out.to_client.last().unwrap()["result"]["stopReason"],
+        "end_turn"
+    );
 }
 
 #[test]

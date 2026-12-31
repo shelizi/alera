@@ -200,7 +200,7 @@ async fn a_bot_gets_every_match_once_in_answers_of_limited_size() {
     fixture.actor.rooms.enabled = true;
     let mut links = Vec::new();
     for n in 0..40 {
-        let text = format!("{}needle {n}{}", "前".repeat(600), "後".repeat(600));
+        let text = format!("{}needle {n}{}", "前".repeat(900), "後".repeat(900));
         let message = post(&mut fixture, &text, json!({"note":true})).await;
         let id = message.unwrap()["id"].clone();
         links.push(json!(format!("alera-message:{}", id.as_str().unwrap())));

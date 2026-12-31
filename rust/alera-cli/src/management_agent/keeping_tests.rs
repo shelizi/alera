@@ -67,16 +67,22 @@ impl Fixture {
     }
 
     async fn of(provider: ManagementProvider) -> Option<Self> {
-        find_installed_program("node", &std::env::var_os("PATH")?)?;
+        let node = find_installed_program("node", &std::env::var_os("PATH")?)?;
         let root = tempfile::tempdir().unwrap();
         let tools = root.path().join("tools");
         std::fs::create_dir(&tools).unwrap();
         std::fs::write(tools.join("adapter.cjs"), ADAPTER).unwrap();
         let name = provider.launch_preset().executable;
         #[cfg(windows)]
-        let (name, script) = (format!("{name}.cmd"), "@node \"%~dp0adapter.cjs\"\r\n");
+        let (name, script) = (
+            format!("{name}.cmd"),
+            format!("@\"{}\" \"%~dp0adapter.cjs\"\r\n", node.display()),
+        );
         #[cfg(not(windows))]
-        let script = "#!/bin/sh\nexec node \"$(dirname \"$0\")/adapter.cjs\"\n";
+        let script = format!(
+            "#!/bin/sh\nexec \"{}\" \"$(dirname \"$0\")/adapter.cjs\"\n",
+            node.display()
+        );
         let executable = tools.join(name);
         std::fs::write(&executable, script).unwrap();
         #[cfg(unix)]

@@ -268,7 +268,11 @@ impl Claude {
             command: said.trim_start().starts_with('/'),
             ..Turn::default()
         };
-        if self.turn.is_some() || self.on_its_own {
+        if self.on_its_own {
+            self.own.heard = true;
+            self.waiting.push_back(turn);
+        } else if let Some(active) = self.turn.as_mut() {
+            active.heard = true;
             self.waiting.push_back(turn);
         } else {
             self.turn = Some(turn);
@@ -739,6 +743,7 @@ impl Claude {
     fn joined(&mut self, out: &mut Outbox, message: &Value) {
         let found = self.waiting.iter().position(|w| *message == w.message);
         if let Some(turn) = found.and_then(|at| self.waiting.remove(at)) {
+            self.echoes = true;
             self.speaking = None;
             out.reply(&turn.request, json!({"stopReason":super::JOINED}));
         }

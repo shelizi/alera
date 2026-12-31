@@ -241,7 +241,7 @@ async fn a_start_waits_until_the_models_are_known() {
 async fn a_choice_counts_for_one_worker_and_stays_with_its_tab() {
     use super::super::agent_title_state::AgentTitleState;
     const NATIVE: &str = "2807512d-f440-4f4d-a575-f5763d2e0bfc";
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = fixture(true).await;
     let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
     fixture.actor.inbox = inbox;

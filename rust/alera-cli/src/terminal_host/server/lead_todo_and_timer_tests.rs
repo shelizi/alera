@@ -319,6 +319,10 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         rooms["room"]["todos"][0]["content"],
         "Wait for build\nCheck build output"
     );
+    fixture
+        .actor
+        .management_agent
+        .test_begin_action_turn(&fixture.generation);
     let listed = tool(&mut fixture, "alera.list_todos", json!({}))
         .await
         .unwrap();

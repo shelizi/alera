@@ -108,6 +108,8 @@ mod workspace_start;
 mod worktree_copy;
 mod worktree_include;
 mod worktree_setup;
+#[cfg(test)]
+mod test_environment;
 mod worktree_setup_script;
 use std::future::Future;
 use std::io::Read;

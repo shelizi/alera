@@ -15,31 +15,6 @@ use serde_json::json;
 use serde_json::Value;
 
 #[cfg(feature = "isolated-host-conformance")]
-struct EnvGuard {
-    key: &'static str,
-    previous: Option<String>,
-}
-
-#[cfg(feature = "isolated-host-conformance")]
-impl EnvGuard {
-    fn set(key: &'static str, value: &str) -> Self {
-        let previous = std::env::var(key).ok();
-        std::env::set_var(key, value);
-        Self { key, previous }
-    }
-}
-
-#[cfg(feature = "isolated-host-conformance")]
-impl Drop for EnvGuard {
-    fn drop(&mut self) {
-        match &self.previous {
-            Some(value) => std::env::set_var(self.key, value),
-            None => std::env::remove_var(self.key),
-        }
-    }
-}
-
-#[cfg(feature = "isolated-host-conformance")]
 fn peer(key: &str) -> PeerIdentity {
     PeerIdentity {
         account_id: "account".into(),
@@ -117,19 +92,17 @@ pub(crate) fn write_fake_agent(
     gate: &str,
 ) -> std::path::PathBuf {
     let script = dir.join("agent.cmd");
-    std::fs::write(&script, "@echo off\r\nsetlocal DisableDelayedExpansion\r\n>>\"%~dp0args.txt\" echo(%*\r\n>>\"%~dp0runs.txt\" echo ran\r\nnode \"%~dp0codex\"\r\n").unwrap();
-    // The CLI entry point is recognized by the real process probe. The fake
-    // Agent uses UTF-8 console input and records raw bytes because libuv
-    // translates Windows key events.
     #[cfg(windows)]
     let python = python_exe();
     #[cfg(not(windows))]
     let python = std::path::PathBuf::from("python3");
-    let launcher = format!(
-        r#"require('child_process').execFileSync({}, [__dirname+'/read.py'], {{stdio:'inherit'}});"#,
-        json!(python)
+    let script_text = format!(
+        "@echo off\r\nsetlocal DisableDelayedExpansion\r\n>>\"%~dp0args.txt\" echo(%*\r\n>>\"%~dp0runs.txt\" echo ran\r\n\"{}\" \"%~dp0read.py\"\r\n",
+        python.display()
     );
-    std::fs::write(dir.join("codex"), launcher).unwrap();
+    std::fs::write(&script, script_text).unwrap();
+    // The fake Agent uses UTF-8 console input and records raw bytes because
+    // libuv translates Windows key events.
     let program = r#"import os, sys, time
 from pathlib import Path
 root=Path(__file__).parent
@@ -181,9 +154,11 @@ while True:
 #[cfg(all(feature = "isolated-host-conformance", windows))]
 async fn exercise_cmd(kind: &str) {
     use std::time::Duration;
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
-    let _prefer_cmd = EnvGuard::set("ALERA_TEST_INTERACTIVE_SHELL", "cmd.exe");
-    let _harness = EnvGuard::set("ALERA_TEST_PTY_HARNESS_BOOTSTRAP", "1");
+    let _environment = crate::test_environment::set(&[
+        ("ALERA_TEST_ISOLATED_HOST", "1"),
+        ("ALERA_TEST_INTERACTIVE_SHELL", "cmd.exe"),
+        ("ALERA_TEST_PTY_HARNESS_BOOTSTRAP", "1"),
+    ]);
     let dir = tempfile::tempdir().unwrap();
     let script = write_fake_agent(dir.path(), if kind == "slow" { 5000 } else { 0 }, kind);
     if kind == "exit" {
@@ -325,7 +300,7 @@ async fn peer_dispatch_rechecks_trust_before_enter() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn peer_dispatch_stdin_script_agent_is_refused_before_it_starts() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     set_profile(actor, "amp", "echo").await;
@@ -350,7 +325,7 @@ async fn peer_dispatch_stdin_script_agent_is_refused_before_it_starts() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn peer_dispatch_rekey_is_command_conflict_and_old_key_stops_nothing() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key-a").await;
@@ -403,7 +378,7 @@ async fn peer_dispatch_rekey_is_command_conflict_and_old_key_stops_nothing() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn peer_dispatch_approved_source_can_stop_after_scope_leaves() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key").await;
@@ -491,7 +466,7 @@ async fn peer_dispatch_approved_source_can_stop_after_scope_leaves() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn closing_access_stops_a_task_the_agent_does_not_have_yet() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     for (choice, state) in [(None, "stopped"), (Some("keep"), "preparing")] {
         let mut fixture = Fixture::new(true).await;
         let actor = &mut fixture.actor;
@@ -533,7 +508,7 @@ async fn closing_access_stops_a_task_the_agent_does_not_have_yet() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn failed_starts_and_a_new_key_do_not_reset_the_daily_limit() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     // This Agent is refused before it starts, and its record is dropped.
@@ -579,7 +554,7 @@ async fn failed_starts_and_a_new_key_do_not_reset_the_daily_limit() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn work_that_started_is_counted_once_and_answers_at_the_limit() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key").await;
@@ -611,7 +586,7 @@ async fn work_that_started_is_counted_once_and_answers_at_the_limit() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn a_task_is_not_given_after_its_permission_is_gone() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     for change in ["none", "project", "profile", "source", "account", "key"] {
         let mut fixture = Fixture::new(true).await;
         let actor = &mut fixture.actor;
@@ -665,7 +640,7 @@ async fn a_task_is_not_given_after_its_permission_is_gone() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn received_files_stay_when_the_database_cannot_name_them() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let fixture = Fixture::new(true).await;
     let actor = &fixture.actor;
     let folder = actor
@@ -716,7 +691,7 @@ fn chunk(command: &str, file: &str, content: &[u8]) -> Value {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn complete_files_wait_for_a_free_place_and_then_start_once() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key").await;
@@ -774,7 +749,7 @@ async fn complete_files_wait_for_a_free_place_and_then_start_once() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn a_refused_start_with_files_ends_and_frees_the_space() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     set_profile(actor, "amp", "echo").await;
@@ -811,7 +786,7 @@ async fn a_refused_start_with_files_ends_and_frees_the_space() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn cancelling_files_of_work_that_just_began_tells_its_version() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key").await;
@@ -843,7 +818,7 @@ async fn cancelling_files_of_work_that_just_began_tells_its_version() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn a_task_of_another_computer_is_never_sent_again_to_the_lead() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key").await;
@@ -878,7 +853,7 @@ async fn a_task_of_another_computer_is_never_sent_again_to_the_lead() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn a_task_with_files_follows_the_same_limits_as_any_other() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key").await;
@@ -938,7 +913,7 @@ async fn a_task_with_files_follows_the_same_limits_as_any_other() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn a_task_that_ends_while_its_file_is_written_neither_starts_nor_keeps_it() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key").await;
@@ -983,7 +958,7 @@ async fn a_task_that_ends_while_its_file_is_written_neither_starts_nor_keeps_it(
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn the_host_goes_on_while_a_file_is_written() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = Fixture::new(true).await;
     let actor = &mut fixture.actor;
     allow(actor, "key").await;
@@ -1017,7 +992,7 @@ async fn the_host_goes_on_while_a_file_is_written() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn closing_access_cancels_tasks_that_wait_for_files_whatever_is_kept() {
-    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     for (revoke, choice) in [
         (true, None),
         (true, Some("keep")),

@@ -301,7 +301,7 @@ fn only_a_launch_that_surely_resumes_is_offered_again() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn a_closed_agent_goes_on_in_its_own_conversation() {
-    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let _environment = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     let mut fixture = led("claude").await;
     let mut tab = resumable_tab("claude");
     tab.id = item(&fixture).await.tab_id.unwrap();
