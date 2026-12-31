@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -46,9 +48,13 @@ Future<MobileProjectBranchFavorites?> branchFavorites(
 ) async {
   ref.keepUnused();
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
-  return client.supportsProjectGitFavorites
-      ? client.loadProjectGitFavorites(projectId)
-      : null;
+  if (!client.supportsProjectGitFavorites || !ref.mounted) return null;
+  // Another app or an Agent can change them while they are shown.
+  final changes = client.events.listen((event) {
+    if (event.name == 'gitFavoritesChanged') ref.invalidateSelf();
+  });
+  ref.onDispose(() => unawaited(changes.cancel()));
+  return client.loadProjectGitFavorites(projectId);
 }
 
 /// The branches a new workspace of a project can start from. Those of a

@@ -428,6 +428,8 @@ They do not call the generic Host dispatcher, impersonate a terminal agent,
 read arbitrary files or execute commands. Existing terminal-backed MCP
 remains unchanged.
 
+`alera.branch_favorites` (`branch_favorites_tool.rs`) shows, adds and removes the favorite branches of a registered project, for every conversation. It uses the one list of the Host that the Git Graph and the branch lists show. It writes only over the list it just read and tries again when the user changed a star meanwhile. A branch to add must exist, and one unknown name changes nothing. Every change sends `gitFavoritesChanged`, which desktop, phone and web follow, while GPUI reads the list every few seconds. Remote branches are kept as `origin/topic`, as the desktop and the phone do; GPUI marks remote branches only under `refs/remotes/`, so it shows no star for them. Nested repositories of a folder project are not covered.
+
 `alera.list_agent_quotas` is read-only and takes no arguments. It lists every
 Agent that can be given work, with each quota period, the remaining share,
 the reset time and when the figure was read. A missing figure says why and

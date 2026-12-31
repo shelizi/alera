@@ -1,5 +1,6 @@
 //! Tools a Bot steers its workers with: what it sent, what is done, what
 //! changed, what was said, and how Alera itself is.
+use crate::management_branch_favorites_mcp::{self as favorites, BranchFavorites};
 use crate::management_handoff_mcp::{self as handoff, HandToLead, HandedOverChat};
 use crate::management_room_mcp::{self as room, RoomLookup};
 use alera_core::{
@@ -116,6 +117,7 @@ pub(crate) enum WorkRequest {
     },
     HandToLead(HandToLead),
     ReadHandedOver(HandedOverChat),
+    BranchFavorites(BranchFavorites),
     RenameWork {
         assignment_id: String,
         title: String,
@@ -169,9 +171,12 @@ pub(crate) enum WorkRequest {
     },
 }
 
-/// These read files, so they are answered away from the server actor.
+/// These read files or a repository, so they are answered away from the server actor.
 pub(crate) fn is_lookup(name: &str) -> bool {
-    matches!(name, CHECK | CHANGES | CLOSE | HEALTH | MODELS | GET_MODEL)
+    matches!(
+        name,
+        CHECK | CHANGES | CLOSE | HEALTH | MODELS | GET_MODEL | favorites::TOOL
+    )
 }
 
 pub(crate) fn catalog() -> Vec<Value> {
@@ -240,6 +245,7 @@ pub(crate) fn catalog() -> Vec<Value> {
             &["workspaceId","tabId","handle","screenId","keys","reason"],false),
     ];
     tools.extend(handoff::catalog());
+    tools.push(favorites::definition());
     tools.extend(crate::management_lead_tools_mcp::catalog());
     tools
 }
@@ -264,6 +270,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         room::READ => &["message"],
         handoff::HAND => handoff::HAND_NAMES,
         handoff::READ => handoff::READ_NAMES,
+        favorites::TOOL => favorites::NAMES,
         CREATE_MERGE_BATCH => &["title", "projectId"],
         LIST_MERGE_BATCHES => &[],
         ADD_MERGE_BRANCH => &[
@@ -426,6 +433,7 @@ impl WorkRequest {
             }
             handoff::HAND => Self::HandToLead(HandToLead::parse(args)?),
             handoff::READ => Self::ReadHandedOver(HandedOverChat::parse(args)?),
+            favorites::TOOL => Self::BranchFavorites(BranchFavorites::parse(args)?),
             RENAME => Self::RenameWork {
                 assignment_id: assignment_id()?,
                 title: exact("title")
@@ -864,6 +872,7 @@ mod tests {
             room::SEARCH,
             room::READ,
             handoff::READ,
+            favorites::TOOL,
             "alera.get_context",
             "alera.read_tab",
             "alera.search_tabs",

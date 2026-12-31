@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/presentation/commit_row.dart';
@@ -23,6 +25,10 @@ class _GraphClient() extends TabsClient {
   var favorites = <String>['topic'];
   final asked = <(MobileGitBranchScope, String?)>[];
   final patches = <String>[];
+  final changes = StreamController<MobileRuntimeEvent>.broadcast();
+
+  @override
+  Stream<MobileRuntimeEvent> get events => changes.stream;
 
   final refs = [
     MobileWorkspaceGitRef(name: 'main', commitId: _id(_head), remote: false),
@@ -238,6 +244,14 @@ void main() {
     expect(client.favorites, ['topic', 'work/branch-7']);
     expect(client.asked, contains((MobileGitBranchScope.favorites, null)));
     expect(find.byTooltip('Remove from Favorites'), findsOneWidget);
+
+    // So does one that an Agent or another app added.
+    client.asked.clear();
+    client.favorites = ['topic', 'work/branch-7', 'work/branch-70'];
+    client.changes.add(const MobileRuntimeEvent('gitFavoritesChanged', {}));
+    await _settle(tester);
+    expect(client.asked, contains((MobileGitBranchScope.favorites, null)));
+    expect(find.byTooltip('Remove from Favorites'), findsNWidgets(2));
     await tester.enterText(find.byType(TextField), '');
     await _settle(tester);
     await _tap(tester, find.text('HEAD'));

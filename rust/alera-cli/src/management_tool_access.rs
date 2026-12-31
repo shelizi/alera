@@ -66,7 +66,8 @@ enum Need {
 /// None for a tool nobody sorted. It is then neither listed nor carried out.
 fn need(tool: &str) -> Option<Need> {
     Some(match tool {
-        "alera.compare_branches"
+        "alera.branch_favorites"
+        | "alera.compare_branches"
         | "alera.create_workspace"
         | "alera.focus_agent"
         | "alera.focus_workspace"
@@ -247,6 +248,7 @@ mod tests {
         let has = |caller, tool: &str| names(&catalog_for(caller)).iter().any(|name| name == tool);
         for caller in Caller::ALL {
             assert!(has(caller, "alera.propose_worker"));
+            assert!(has(caller, "alera.branch_favorites"));
             let leads = caller.leads();
             assert_eq!(has(caller, "alera.assign_bot"), leads);
             assert_eq!(has(caller, "alera.merge_batch_branch"), leads);
