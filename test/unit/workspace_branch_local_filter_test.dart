@@ -1,4 +1,4 @@
-import 'package:alera/src/features/shell/presentation/alera_shell_page.dart';
+import 'package:alera/src/features/shell/presentation/workspace_branch_tree_projection.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
