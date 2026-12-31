@@ -11,7 +11,8 @@ final class const UnsavedEditorsQuitGuard() {
   Future<bool> confirm({
     required Iterable<String> tabIds,
     required bool Function(String tabId) isDirty,
-    required Future<UnsavedEditorsChoice> Function(List<String> dirtyTabIds) ask,
+    required Future<UnsavedEditorsChoice> Function(List<String> dirtyTabIds)
+    ask,
     required Future<void> Function(String tabId) save,
     void Function(Object error)? onSaveFailure,
   }) async {

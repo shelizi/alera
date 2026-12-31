@@ -445,12 +445,12 @@ void main() {
         overrides: [aleraUpdateServiceProvider.overrideWithValue(service)],
       );
       addTearDown(container.dispose);
-      container.read(editorSessionRegistryProvider).exitConfirmation =
-          () async => false;
+      container
+          .read(editorSessionRegistryProvider)
+          .exitConfirmation = () async =>
+          false;
 
-      await container
-          .read(aleraUpdateControllerProvider.notifier)
-          .restartApp();
+      await container.read(aleraUpdateControllerProvider.notifier).restartApp();
 
       expect(service.restartCalls, 0);
     });

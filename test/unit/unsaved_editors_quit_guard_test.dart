@@ -4,38 +4,38 @@ import 'package:alera/src/features/workbench/application/unsaved_editors_quit_gu
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test(
-    'normal quit with no dirty Editor proceeds without prompt',
-    () async {
-      var prompts = 0;
-      final result = await const UnsavedEditorsQuitGuard().confirm(
-        tabIds: const ['editor-a'],
-        isDirty: (_) => false,
-        ask: (_) async {
-          prompts++;
-          return UnsavedEditorsChoice.cancel;
-        },
-        save: (_) async => fail('clean editor should not be saved'),
-      );
-      expect(result, isTrue);
-      expect(prompts, 0);
-    },
-  );
-
-  test('cancelling quit leaves a dirty editor untouched and app alive', () async {
-    var saves = 0;
+  test('normal quit with no dirty Editor proceeds without prompt', () async {
+    var prompts = 0;
     final result = await const UnsavedEditorsQuitGuard().confirm(
       tabIds: const ['editor-a'],
-      isDirty: (_) => true,
-      ask: (ids) async {
-        expect(ids, ['editor-a']);
+      isDirty: (_) => false,
+      ask: (_) async {
+        prompts++;
         return UnsavedEditorsChoice.cancel;
       },
-      save: (_) async => saves++,
+      save: (_) async => fail('clean editor should not be saved'),
     );
-    expect(result, isFalse);
-    expect(saves, 0);
+    expect(result, isTrue);
+    expect(prompts, 0);
   });
+
+  test(
+    'cancelling quit leaves a dirty editor untouched and app alive',
+    () async {
+      var saves = 0;
+      final result = await const UnsavedEditorsQuitGuard().confirm(
+        tabIds: const ['editor-a'],
+        isDirty: (_) => true,
+        ask: (ids) async {
+          expect(ids, ['editor-a']);
+          return UnsavedEditorsChoice.cancel;
+        },
+        save: (_) async => saves++,
+      );
+      expect(result, isFalse);
+      expect(saves, 0);
+    },
+  );
 
   test(
     'saving a dirty editor permits quit only after disk write completes',

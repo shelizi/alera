@@ -72,8 +72,7 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Close Unsaved Editor?': '關閉未儲存的編輯器？',
   'Close Unsaved Editors?': '關閉未儲存的編輯器分頁？',
   "Don't Save": '不儲存',
-  'Restart Alera to finish installing the update.':
-      '重新啟動 Alera 以完成更新安裝。',
+  'Restart Alera to finish installing the update.': '重新啟動 Alera 以完成更新安裝。',
   'Stop Running Agent?': '停止執行中的 Agent？',
   'Stop Running Command?': '停止執行中的指令？',
   'Close Busy Terminals?': '關閉忙碌的終端機？',
