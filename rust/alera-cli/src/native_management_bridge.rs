@@ -134,10 +134,33 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             false,
         ),
         "saveBotSchedule" => (
-            &["id", "botId", "name", "prompt", "schedule", "enabled"],
+            &[
+                "id",
+                "botId",
+                "name",
+                "prompt",
+                "schedule",
+                "enabled",
+                "deliverToGroupChat",
+                "countdownSeconds",
+            ],
             false,
             false,
         ),
+        "saveLeadTodo" => (
+            &[
+                "botId",
+                "id",
+                "content",
+                "status",
+                "order",
+                "assignmentId",
+                "waitForAssignmentId",
+            ],
+            false,
+            false,
+        ),
+        "deleteLeadTodo" => (&["botId", "id"], false, false),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&["have"], false, false),
         "closeRoomWorker" => (&["assignmentId", "confirmed"], false, false),
@@ -303,6 +326,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
                 "text",
                 "attachments",
                 "projectId",
+                "meanwhile",
             ],
             true,
             true,
@@ -881,6 +905,44 @@ mod tests {
             json!({"managementSessionId":"other"})
         ))
         .is_err());
+    }
+
+    /// The tests of the GPUI app compare what it builds with the same file.
+    #[test]
+    fn whole_requests_of_the_gpui_app_pass() {
+        let requests: serde_json::Map<String, Value> = serde_json::from_str(include_str!(
+            "../../../desktop_gpui/tests/fixtures/management_requests.json"
+        ))
+        .unwrap();
+        for method in [
+            "saveBotSchedule",
+            "prompt",
+            "saveLeadTodo",
+            "deleteLeadTodo",
+        ] {
+            assert!(requests.contains_key(method), "{method}");
+        }
+        for (method, payloads) in &requests {
+            for payload in payloads.as_array().unwrap() {
+                let mut request = json!({"id":1,"method":method,"payload":payload});
+                assert!(validate(&request).is_ok(), "{method} {payload}");
+                request["payload"]["unexpected"] = json!(true);
+                assert!(validate(&request).is_err(), "{method}");
+            }
+        }
+    }
+
+    #[test]
+    fn todos_take_the_fields_of_the_phone() {
+        for method in ["saveLeadTodo", "deleteLeadTodo"] {
+            let (fields, session, generation) =
+                crate::terminal_host::mobile_management_fields(method).unwrap();
+            assert!(!session && !generation, "{method}");
+            for field in fields {
+                let request = json!({"id":1,"method":method,"payload":{*field:"a"}});
+                assert!(validate(&request).is_ok(), "{method} {field}");
+            }
+        }
     }
 
     #[test]

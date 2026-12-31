@@ -1,0 +1,45 @@
+{
+  "saveBotSchedule": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "botId": "10000000-0000-4000-8000-000000000002",
+      "name": "Morning",
+      "prompt": "Check CI",
+      "schedule": {"recurring": {"cron": "0 9 * * *", "timezone": "Asia/Taipei"}},
+      "enabled": true,
+      "deliverToGroupChat": false
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "botId": "10000000-0000-4000-8000-000000000002",
+      "name": "Morning",
+      "prompt": "Check CI",
+      "schedule": {"oneTime": {"at": "2026-12-24T02:10:00Z", "timezone": "Asia/Taipei"}},
+      "enabled": true,
+      "deliverToGroupChat": true,
+      "countdownSeconds": 600
+    }
+  ],
+  "prompt": [
+    {
+      "managementSessionId": "10000000-0000-4000-8000-000000000003",
+      "generation": "10000000-0000-4000-8000-000000000004",
+      "text": "Also this",
+      "attachments": [{"path": "C:/a.png"}],
+      "projectId": "p"
+    },
+    {
+      "managementSessionId": "10000000-0000-4000-8000-000000000003",
+      "generation": "10000000-0000-4000-8000-000000000004",
+      "text": "Also this",
+      "attachments": [{"path": "C:/a.png"}],
+      "projectId": "p",
+      "meanwhile": true
+    }
+  ],
+  "saveLeadTodo": [
+    {"id": "10000000-0000-4000-8000-000000000005", "order": 2},
+    {"id": "10000000-0000-4000-8000-000000000005", "status": "completed"}
+  ],
+  "deleteLeadTodo": [{"id": "10000000-0000-4000-8000-000000000005"}]
+}
