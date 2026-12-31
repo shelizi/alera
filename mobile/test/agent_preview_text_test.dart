@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('shows line break markers of a startup command as line breaks', () {
     expect(agentPreviewText('one<LF><LF>two<TAB>three'), 'one\ntwo three');
+    expect(agentPreviewText('one ⏎  ⏎ two'), 'one\ntwo');
   });
 
   test('drops Markdown marks and keeps the words', () {
