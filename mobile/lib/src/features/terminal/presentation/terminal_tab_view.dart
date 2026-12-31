@@ -211,6 +211,17 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         holdDisconnectedBanner: !identical(tabSession.replaySource, liveClient),
         inputMode: inputMode,
         reading: _reading,
+        topInset:
+            !_reading &&
+                watchAgentTerminal(
+                  ref,
+                  hostId: widget.hostId,
+                  workspaceId: widget.workspaceId,
+                  tabId: widget.tabId,
+                  sessionId: tabSession.sessionId,
+                )
+            ? terminalModelInset
+            : 0,
         active: widget.active,
         onEvictWarm: widget.onEvictWarm,
         display: display,
@@ -596,6 +607,7 @@ class const _TerminalSurface({
   final MobileTerminalReplayCache? replayCache,
   required final TerminalInputMode inputMode,
   required final bool reading,
+  required final double topInset,
   required final bool active,
   final VoidCallback? onEvictWarm,
   required final MobileTerminalDisplayPrefs display,
@@ -1785,11 +1797,13 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
                               fontSize: widget.display.fontSize,
                               height: widget.display.lineHeight,
                             ),
-                            padding: EdgeInsets.all(
-                              widget.display.compactPadding
-                                  ? 4
-                                  : AleraTokens.spaceSm,
-                            ),
+                            padding:
+                                EdgeInsets.all(
+                                  widget.display.compactPadding
+                                      ? 4
+                                      : AleraTokens.spaceSm,
+                                ) +
+                                EdgeInsets.only(top: widget.topInset),
                           ),
                         ),
                         Positioned(
