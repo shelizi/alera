@@ -488,7 +488,19 @@ impl NativeManagementPanel {
                 subtitle.map(|line| div().text_xs().text_color(rgb(MUTED)).child(line)),
             );
         }
+        let state = self.t(match todo.tray_status() {
+            "completed" => "Completed",
+            "in_progress" => "In Progress",
+            _ => "Not Started",
+        });
         let sign = div()
+            .id(gpui::SharedString::from(format!(
+                "room-todo-state-{}",
+                todo.id
+            )))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(state.clone()).build(window, cx)
+            })
             .flex()
             .flex_shrink_0()
             .h(px(TODO_LINE))

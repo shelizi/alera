@@ -31,6 +31,7 @@ class ManagementTasksTray extends StatelessWidget {
     this.onItemToggle,
     this.keyPrefix,
     this.showHeader = true,
+    this.touch = false,
   });
   final List<ManagementTask> tasks;
   final bool open;
@@ -44,8 +45,13 @@ class ManagementTasksTray extends StatelessWidget {
   final String? keyPrefix;
   final bool showHeader;
 
+  /// Keeps the rows of a todo list high enough for a finger.
+  final bool touch;
+
   @override
   Widget build(BuildContext context) {
+    // The sign, the title, the arrow and the buttons of a todo share it.
+    final line = touch ? kMinInteractiveDimension : 28.0;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final done = tasks.where((task) => task.status == 'completed').length;
@@ -67,39 +73,74 @@ class ManagementTasksTray extends StatelessWidget {
                       (subtitle?.isNotEmpty ?? false));
               final expanded =
                   canExpand && (itemExpanded?.call(index, task) ?? false);
+              final sign = Icon(
+                switch (task.status) {
+                  'completed' => Icons.check_circle_outline,
+                  'in_progress' => Icons.adjust,
+                  _ => Icons.radio_button_unchecked,
+                },
+                size: 14,
+                color: task.status == 'in_progress'
+                    ? ManagementColors.working
+                    : colors.onSurfaceVariant,
+              );
               final item = Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2, right: 8),
-                    child: Icon(
-                      switch (task.status) {
-                        'completed' => Icons.check_circle_outline,
-                        'in_progress' => Icons.adjust,
-                        _ => Icons.radio_button_unchecked,
-                      },
-                      size: 14,
-                      color: task.status == 'in_progress'
-                          ? ManagementColors.working
-                          : colors.onSurfaceVariant,
+                  if (todoRow)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: SizedBox(
+                        height: line,
+                        child: Center(
+                          widthFactor: 1,
+                          child: Tooltip(
+                            message: managementText(
+                              context,
+                              switch (task.status) {
+                                'completed' => 'Completed',
+                                'in_progress' => 'In Progress',
+                                _ => 'Not Started',
+                              },
+                            ),
+                            child: sign,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, right: 8),
+                      child: sign,
                     ),
-                  ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        ExcludeSemantics(
-                          // The label of the row names it already.
-                          excluding: canExpand,
-                          child: Text(
-                            task.content,
-                            maxLines: todoRow ? 1 : null,
-                            overflow: todoRow ? TextOverflow.ellipsis : null,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: task.status == 'completed'
-                                  ? colors.onSurfaceVariant
-                                  : null,
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: todoRow ? line : 0,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: ExcludeSemantics(
+                              // The label of the row names it already.
+                              excluding: canExpand,
+                              child: Text(
+                                task.content,
+                                maxLines: todoRow ? 1 : null,
+                                overflow: todoRow
+                                    ? TextOverflow.ellipsis
+                                    : null,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: task.status == 'completed'
+                                      ? colors.onSurfaceVariant
+                                      : null,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -134,10 +175,13 @@ class ManagementTasksTray extends StatelessWidget {
                   ),
                   if (canExpand) ...[
                     const SizedBox(width: 10),
-                    Icon(
-                      expanded ? Icons.expand_more : Icons.chevron_right,
-                      size: 14,
-                      color: colors.onSurfaceVariant,
+                    SizedBox(
+                      height: line,
+                      child: Icon(
+                        expanded ? Icons.expand_more : Icons.chevron_right,
+                        size: 14,
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ],
@@ -162,15 +206,7 @@ class ManagementTasksTray extends StatelessWidget {
                               : Key('$keyPrefix-item-$index'),
                           excludeFromSemantics: true,
                           onTap: () => onToggle(index, task),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minHeight: kMinInteractiveDimension,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: item,
-                            ),
-                          ),
+                          child: item,
                         ),
                       ),
                     )
@@ -182,7 +218,13 @@ class ManagementTasksTray extends StatelessWidget {
                   children: [
                     content,
                     if (itemTrailing?.call(index, task) case final trailing?)
-                      trailing,
+                      if (todoRow)
+                        SizedBox(
+                          height: line,
+                          child: Center(widthFactor: 1, child: trailing),
+                        )
+                      else
+                        trailing,
                   ],
                 ),
               );

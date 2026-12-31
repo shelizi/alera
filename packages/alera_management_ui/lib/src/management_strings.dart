@@ -1478,6 +1478,7 @@ const managementStrings = <String, List<String>>{
   'Not Needed': ['不用處理', '无需处理', '対応不要'],
   'Not Sent': ['未送出', '未发送', '未送信'],
   'Not Signed In': ['尚未登入', '尚未登录', '未ログイン'],
+  'Not Started': ['未開始', '未开始', '未着手'],
   'Not Taken Back': ['收回失敗', '收回失败', '取り消せませんでした'],
   'Not answered yet': ['尚未回答', '尚未回答', '未回答'],
   'Not in the Chat': ['尚未納入', '尚未纳入', '未参加'],

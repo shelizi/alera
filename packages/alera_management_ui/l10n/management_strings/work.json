@@ -374,6 +374,11 @@
     "尚未标记完成",
     "未完了"
   ],
+  "Not Started": [
+    "未開始",
+    "未开始",
+    "未着手"
+  ],
   "Nothing was stopped, because it works on something else.": [
     "沒有停止任何動作，因為它正在處理其他事情。",
     "没有停止任何操作，因为它正在处理其他事情。",

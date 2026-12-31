@@ -167,6 +167,36 @@ void main() {
     await close(tester);
   });
 
+  for (final (phone, height) in const [(false, 28.0), (true, 48.0)]) {
+    testWidgets('todo rows line up, ${phone ? 'for a finger' : 'compact'}', (
+      tester,
+    ) async {
+      final rooms = _Todos()..host.memory.selectedRoom = '';
+      await tester.pumpWidget(rooms.panel(phone: phone, expanded: false));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('management-room-working')));
+      await settle(tester);
+
+      final row = find.byKey(const Key('management-room-todos-item-0'));
+      await tester.ensureVisible(row);
+      await settle(tester);
+      expect(tester.getSize(row).height, height);
+      final sign = find.byTooltip('Completed');
+      final button = find.byKey(const Key('management-todo-toggle-todo-1'));
+      double middle(Finder one) => tester.getCenter(one).dy;
+      expect(middle(sign), closeTo(middle(row), 1));
+      expect(middle(button), closeTo(middle(row), 1));
+
+      // Opened details grow downwards only.
+      final top = middle(button) - tester.getTopLeft(row).dy;
+      await tester.tap(row);
+      await settle(tester);
+      expect(middle(button) - tester.getTopLeft(row).dy, closeTo(top, 1));
+      expect(middle(sign) - tester.getTopLeft(row).dy, closeTo(top, 1));
+      await close(tester);
+    });
+  }
+
   testWidgets('desktop working row keeps its animated dots', (tester) async {
     final rooms = _workingTodos();
     await tester.pumpWidget(rooms.panel(expanded: false));

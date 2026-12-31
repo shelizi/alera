@@ -2002,6 +2002,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           open: true,
           onToggle: () {},
           showHeader: false,
+          touch: widget.touch,
           itemDetails: (index, _) => todos[index].details,
           itemExpanded: (index, _) => _expandedTodoId == todos[index].id,
           onItemToggle: (index, _) {
