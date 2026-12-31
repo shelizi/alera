@@ -1,4 +1,4 @@
-import 'package:alera/src/features/workbench/domain/terminal_tab_title.dart';
+import 'package:alera_shared/terminal_tab_title.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
