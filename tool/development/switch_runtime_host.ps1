@@ -18,6 +18,8 @@ param(
     [switch]$Apply,
     # Continue although Host work that is neither a terminal nor a kept Bot would be interrupted.
     [switch]$InterruptOtherWork,
+    # Switch although a batch merge of the lead may be running. It can leave a repository half merged.
+    [switch]$InterruptRunningMerge,
     [string]$RuntimeDir = (Join-Path $env:APPDATA 'dev.leynier\Alera\terminal_host'),
     [string]$BackupRoot = (Join-Path $env:LOCALAPPDATA 'Alera\host-switch-backups'),
     # A runtime.sqlite of a backup whose older group chat messages come back while no Host runs.
@@ -77,6 +79,21 @@ function Get-LiveBot($all) {
         }
     }
 }
+# What stands against ending the Host because of a batch merge, or nothing.
+function Get-MergeBlock {
+    $found = & $python (Join-Path $PSScriptRoot 'find_running_merges.py') (Join-Path $RuntimeDir 'runtime.sqlite') 2>&1
+    if ($LASTEXITCODE -eq 0) { return }
+    if ($LASTEXITCODE -eq 3) {
+        "A branch merge may be running. Wait until it finishes; a lock that stays without a merge was left by a crash. Locks: $($found -join ', ')"
+    }
+    else { "Running branch merges could not be checked: $(($found | Select-Object -Last 3) -join ' ')" }
+}
+function Assert-NoRunningMerge($outcome) {
+    $block = Get-MergeBlock
+    if (-not $block) { return }
+    if ($InterruptRunningMerge) { Write-Warning $block; return }
+    throw "$block Pass -InterruptRunningMerge to switch anyway. $outcome"
+}
 function Test-KeepsBot($file) {
     # Hosts before 1.8.0 do not know these Workers and would start each Bot again.
     [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file)).Contains('__alera-bot-worker')
@@ -118,6 +135,14 @@ $other = @($all | Where-Object {
         $_.ParentProcessId -eq $oldHost.ProcessId -and $_.CreationDate -ge $oldHost.CreationDate -and
         $_.ProcessId -notin $workerIds -and $_.Name -ne 'conhost.exe'
     })
+$mergeBlock = Get-MergeBlock
+if ($mergeBlock) {
+    Write-Warning $mergeBlock
+    if ($Apply -and -not $InterruptRunningMerge) {
+        throw 'Pass -InterruptRunningMerge to switch anyway. Nothing was changed.'
+    }
+}
+else { Write-Host '    no branch merge is running' }
 if ($other | Where-Object CommandLine -Match '__pty-job-bootstrap|__alera-terminal-pty-worker') {
     throw 'A terminal of this Host has no recovery record, so it would be closed. Nothing was changed.'
 }
@@ -164,7 +189,8 @@ Write-Host '    passed'
 
 if (-not $Apply) {
     $keptBots = $keepsBots ? $bots.Count : 0
-    Write-Host "Ready: $($terminals.Count) terminals and $keptBots Bot conversations would be kept. Run again with -Apply to switch."
+    $verdict = $mergeBlock -and -not $InterruptRunningMerge ? 'Not ready while a branch merge may be running' : 'Ready'
+    Write-Host "$($verdict): $($terminals.Count) terminals and $keptBots Bot conversations would be kept. Run again with -Apply to switch."
     Write-Host 'Save open editor files first: Alera windows are closed and reopened.'
     return
 }
@@ -187,6 +213,8 @@ $known = @($terminals.Worker.ProcessId)
 if ($all | Where-Object { $_.ParentProcessId -eq $oldHost.ProcessId -and $_.CommandLine -match '__pty-job-bootstrap|__alera-terminal-pty-worker' -and $_.ProcessId -notin $known }) {
     throw 'A terminal is just starting. Try again in a moment. Nothing was changed.'
 }
+# Before any window is closed, because a merge can have started since the first look.
+Assert-NoRunningMerge 'Nothing was changed.'
 $nativeApps = @()
 if (-not $HostOnly) {
     # An open app would start its own bundled Host as soon as the old one is
@@ -205,6 +233,7 @@ if (-not $HostOnly) {
 }
 # Ending only this process leaves the terminals running. Every graceful stop,
 # restart or update request makes the Host close them first.
+Assert-NoRunningMerge "The Host was not ended; open $app again if its window was closed."
 Stop-Process -Id $oldHost.ProcessId -Force
 if ($bots -and -not $keepsBots) {
     # Two programs must not write to one conversation. These end by themselves,
