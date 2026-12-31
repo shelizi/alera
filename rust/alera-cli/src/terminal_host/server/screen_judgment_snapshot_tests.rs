@@ -1,6 +1,7 @@
-//! What every screen check says about every recorded screen today, so that a
-//! rewrite of the checks can be compared with it. The snapshot records what the
-//! code does, also where that looks wrong.
+//! What every screen check says about every recorded screen today, and about
+//! the screens in `screen_handwritten`, so that a rewrite of the checks can be
+//! compared with it. The snapshot records what the code does, also where that
+//! looks wrong.
 //!
 //! To write it anew, set `ALERA_WRITE_SCREEN_SNAPSHOT=1` and run
 //! `cargo test -p alera-cli screen_judgments`.
@@ -16,15 +17,18 @@ use super::agent_key_screen::{classify_screen, render_terminal_screen};
 use super::agent_work_screen::shows_work;
 use super::first_agent_message::{
     check_idle_prompt, check_idle_prompt_after_agent_error, check_prompt_blockers,
-    check_stopped_worker_screen, incomplete_paint,
+    check_stopped_worker_screen, incomplete_paint, visible_screen_text,
 };
 use super::folder_trust_prompt::folder_trust_prompt;
 use super::quota_screen::{
     classify_quota_text, inspect_terminal_quota, parse_osc_7501_latest, raw_has_quota_menu,
     render_visible_screen, screen_is_safe_to_resume,
 };
-use super::screen_fixtures::{ScreenFixture, DIMS, SCREEN_FIXTURES};
-use super::terminal_model_menu_plan::{composer_has_user_text, screen_block_reason};
+use super::screen_fixtures::{DIMS, SCREEN_FIXTURES};
+use super::screen_handwritten;
+use super::terminal_model_menu_plan::{
+    composer_has_user_text, input_wait_reason, screen_block_reason,
+};
 use super::terminal_model_picker::{menu_is_open, open_picker};
 
 /// `opencode` stands for the Agents without a known idle screen.
@@ -36,21 +40,29 @@ fn samples() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/terminal_host/server/first_message_samples")
 }
 
-fn judge(fixture: &ScreenFixture, out: &mut String) {
-    let raw = fixture.bytes;
+struct Judged<'a> {
+    name: &'a str,
+    agent: &'a str,
+    cli: &'a str,
+    state: &'a str,
+    bytes: &'a [u8],
+}
+
+fn judge(screen: &Judged<'_>, out: &mut String) {
+    let raw = screen.bytes;
     let text = String::from_utf8_lossy(raw);
     let digest = hex::encode(Sha256::digest(raw));
-    writeln!(out, "== {}", fixture.name).unwrap();
+    writeln!(out, "== {}", screen.name).unwrap();
     writeln!(
         out,
         "agent={} cli={} bytes={} sha256={}",
-        fixture.agent,
-        fixture.cli_version.unwrap_or("unknown"),
+        screen.agent,
+        screen.cli,
         raw.len(),
         &digest[..16]
     )
     .unwrap();
-    writeln!(out, "state={}", fixture.state).unwrap();
+    writeln!(out, "state={}", screen.state).unwrap();
 
     let mut line = |name: &str, value: String| writeln!(out, "  {name}: {value}").unwrap();
     line("incomplete_paint", incomplete_paint(&text).to_string());
@@ -60,8 +72,13 @@ fn judge(fixture: &ScreenFixture, out: &mut String) {
     );
     line(
         "composer_has_user_text",
-        composer_has_user_text(raw, DIMS).to_string(),
+        format!("{:?}", composer_has_user_text(raw, DIMS)),
     );
+    let visible = visible_screen_text(&text, DIMS).map(|plain| {
+        let digest = hex::encode(Sha256::digest(plain.as_bytes()));
+        digest[..16].to_owned()
+    });
+    line("visible_screen_text", format!("{visible:?}"));
     line(
         "screen_block_reason",
         format!("{:?}", screen_block_reason(raw, DIMS)),
@@ -138,6 +155,10 @@ fn judge(fixture: &ScreenFixture, out: &mut String) {
             format!("{:?}", check_stopped_worker_screen(agent, &text, DIMS)),
         );
         line(
+            &format!("input_wait_reason[{agent}]"),
+            format!("{:?}", input_wait_reason(agent, raw, DIMS)),
+        );
+        line(
             &format!("shows_work[{agent}]"),
             shows_work(agent, raw, DIMS).to_string(),
         );
@@ -169,7 +190,24 @@ fn differences(expected: &str, actual: &str) -> Vec<String> {
 fn screen_judgments_are_those_of_the_snapshot() {
     let mut actual = String::new();
     for fixture in SCREEN_FIXTURES {
-        judge(fixture, &mut actual);
+        let recorded = Judged {
+            name: fixture.name,
+            agent: fixture.agent,
+            cli: fixture.cli_version.unwrap_or("unknown"),
+            state: fixture.state,
+            bytes: fixture.bytes,
+        };
+        judge(&recorded, &mut actual);
+    }
+    for screen in screen_handwritten::screens() {
+        let written = Judged {
+            name: &screen.name,
+            agent: screen.agent,
+            cli: "none",
+            state: "Written by hand, not a recording",
+            bytes: &screen.bytes,
+        };
+        judge(&written, &mut actual);
     }
     let file = samples().join("screen_judgments.snapshot");
     if std::env::var_os("ALERA_WRITE_SCREEN_SNAPSHOT").is_some() {
