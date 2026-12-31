@@ -217,7 +217,8 @@ impl ServerActor {
         let Err(source) = self.check_peer_task(&assignment).await else {
             return true;
         };
-        let stop = self.stop_peer_work_ids(&[assignment], &source.runtime_id, &source.name);
+        let assignments = [assignment];
+        let stop = self.stop_peer_work_ids(&assignments, &source.runtime_id, &source.name);
         Box::pin(stop).await;
         self.notice_room(None);
         false

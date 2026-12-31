@@ -400,7 +400,7 @@ mod tests {
                 overview: ContextOverview::default(),
                 report_sources: BTreeMap::new(),
                 codex_transcript_path: None,
-                agy_transcript_path: Some(legacy),
+                agy_transcript_path: Some(legacy.clone()),
             },
         );
         let now = chrono::Utc::now();

@@ -1,5 +1,5 @@
+use super::super::server::{AccessDesk, ServerCommand};
 use super::client_budget::{FrameReservation, RELAY_ASSEMBLY_BYTES, RELAY_REQUEST_BYTES};
-use super::server::{AccessDesk, ServerCommand};
 use crate::terminal_host::client::{ClientFrame, ClientHandle};
 use crate::terminal_host::relay_send_window::RelaySendWindow;
 use std::sync::Arc;
@@ -171,7 +171,10 @@ mod tests {
             .expect("the direct request is answered promptly")
             .unwrap();
         match frame {
-            ClientFrame::OrderedControl { frame, .. } => *frame,
+            ClientFrame::OrderedControl { frame, .. } => match *frame {
+                ClientFrame::Json(value) => value,
+                other => panic!("expected a JSON response, got {other:?}"),
+            },
             ClientFrame::Json(value) => value,
             _ => panic!("expected a JSON response"),
         }
@@ -572,13 +575,16 @@ mod tests {
         .unwrap();
         let lifetime = lifetime(chrono::Utc::now().timestamp() + 120);
         let waiting_lifetime = lifetime.clone();
-        let waiting = tokio::spawn(queue_host_request_or_stop(
-            requests,
-            byte_budget,
-            "second".into(),
-            reservation(),
-            &waiting_lifetime,
-        ));
+        let waiting = tokio::spawn(async move {
+            queue_host_request_or_stop(
+                requests,
+                byte_budget,
+                "second".into(),
+                reservation(),
+                &waiting_lifetime,
+            )
+            .await
+        });
         tokio::task::yield_now().await;
         lifetime.stop();
         assert!(tokio::time::timeout(Duration::from_secs(1), waiting)
@@ -603,13 +609,16 @@ mod tests {
         let expires_at = chrono::Utc::now().timestamp() + 5;
         let lifetime = lifetime(expires_at);
         let waiting_lifetime = lifetime.clone();
-        let waiting = tokio::spawn(queue_host_request_or_stop(
-            requests,
-            byte_budget,
-            "second".into(),
-            reservation(),
-            &waiting_lifetime,
-        ));
+        let waiting = tokio::spawn(async move {
+            queue_host_request_or_stop(
+                requests,
+                byte_budget,
+                "second".into(),
+                reservation(),
+                &waiting_lifetime,
+            )
+            .await
+        });
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(5)).await;
         assert!(waiting.await.unwrap().is_err());

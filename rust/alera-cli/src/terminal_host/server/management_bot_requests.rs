@@ -386,7 +386,7 @@ impl ServerActor {
                 .await
             {
                 Ok(saved) => {
-                    self.notice_bots(saved.revision).await;
+                    Box::pin(self.notice_bots(saved.revision)).await;
                     latest = saved;
                 }
                 Err(error) => tracing::warn!(source, "saved Bots were not taken over: {error}"),

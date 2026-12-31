@@ -653,6 +653,7 @@ async fn files_for_another_computer_are_read_beside_the_host() {
         assert_eq!(files.len(), usize::from(sent));
     }
     // Without files it is answered at once.
-    let plain = actor.try_start_deferred_request(1, 8, method, &request(&command()));
+    let request = request(&command());
+    let plain = actor.try_start_deferred_request(1, 8, method, &request);
     assert!(!Box::pin(plain).await.unwrap());
 }

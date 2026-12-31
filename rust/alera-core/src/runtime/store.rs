@@ -2650,7 +2650,7 @@ impl RuntimeStore {
                 "SELECT workspaceId, tagId FROM workspaceTagAssignments \
                  WHERE workspaceId IN ({placeholders}) ORDER BY workspaceId ASC, tagId ASC"
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for id in batch {
                 query = query.bind(id.as_str());
             }
@@ -2669,7 +2669,7 @@ impl RuntimeStore {
                  WHERE assignments.workspaceId IN ({placeholders}) \
                  ORDER BY assignments.workspaceId ASC, tags.name COLLATE NOCASE ASC"
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for id in batch {
                 query = query.bind(id.as_str());
             }
@@ -2694,7 +2694,7 @@ impl RuntimeStore {
                    ON sections.workspaceId = workspaces.id \
                  WHERE workspaces.id IN ({placeholders})"
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for id in batch {
                 query = query.bind(id.as_str());
             }

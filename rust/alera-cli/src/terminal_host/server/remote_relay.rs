@@ -220,7 +220,7 @@ mod tests {
         actor
             .handle_relay_line(42, "{}".into(), accepted, Utc::now().timestamp() - 1)
             .await;
-        processed.unwrap();
+        processed.await.unwrap();
 
         assert!(matches!(
             commands.recv().await,
