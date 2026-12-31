@@ -322,6 +322,11 @@ impl ServerActor {
             } else {
                 Vec::new()
             };
+            let read_before = if normalized.state == AgentPresenceState::Working && !beside {
+                self.messages_read_before(&event).await
+            } else {
+                Vec::new()
+            };
             self.track_bot_worker(
                 WorkerStatus {
                     session: &event.terminal_session_id,
@@ -337,6 +342,7 @@ impl ServerActor {
                     questions: asked_questions(&event),
                     background,
                     waiting,
+                    read_before,
                     failed: event
                         .event_name
                         .as_deref()

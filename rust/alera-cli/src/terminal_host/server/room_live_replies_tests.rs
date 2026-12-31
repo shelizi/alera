@@ -299,3 +299,38 @@ async fn a_report_answers_only_the_messages_that_were_read() {
     worker.hook("Stop", json!({"last_assistant_message":"Updated."})).await;
     assert!(worker.is_answered(&waits).await);
 }
+
+#[tokio::test]
+async fn accepted_work_keeps_what_was_read_before_the_next_turn() {
+    use alera_core::runtime::{BotAssignmentAccepter, BotAssignmentEvent};
+    let mut worker = Worker::new().await;
+    worker.is_asked("Just say OK").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Just say OK"})).await;
+    let unsure = worker.is_sent("Fix the build").await;
+    worker.is_asked("Fix the build").await;
+    worker.says("OK").await;
+    worker.hook("Stop", json!({"last_assistant_message":"OK"})).await;
+    let store = worker.fixture.actor.runtime_store.clone();
+    let accept = BotAssignmentEvent::Accepted {
+        by: BotAssignmentAccepter::User,
+        evidence: "Seen".into(),
+    };
+    store.advance_bot_assignment("assignment", accept, Utc::now()).await.unwrap();
+
+    let next = worker.is_sent("Now the docs").await;
+    worker.is_asked("Now the docs").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Now the docs"})).await;
+    let new = store.newest_continuation("assignment").await.unwrap();
+    assert_ne!(new, "assignment");
+    for (message, work) in [(&unsure, "assignment"), (&next, new.as_str())] {
+        let stored = store.room_message(message).await.unwrap().unwrap();
+        assert_eq!(stored.target.unwrap().id, work);
+        let asked = store.bot_requirements(work).await.unwrap();
+        let asked: Vec<_> = asked.into_iter().filter_map(|asked| asked.message_id).collect();
+        assert_eq!(&asked, std::slice::from_ref(message));
+    }
+    worker.says("Done.").await;
+    worker.hook("Stop", json!({"last_assistant_message":"Done."})).await;
+    assert!(worker.is_answered(&next).await);
+    assert!(!worker.is_answered(&unsure).await);
+}

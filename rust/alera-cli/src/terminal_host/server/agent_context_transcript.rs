@@ -151,6 +151,20 @@ pub(super) async fn unanswered(
     }
 }
 
+/// The IDs of the `sent` messages that were read in a turn that was over at
+/// `end`. None of them when the transcript of the Agent cannot be read.
+pub(super) async fn read_before(
+    store: &RuntimeStore,
+    event: &AgentHookEvent,
+    sent: &[DeliveredMessage],
+    end: DateTime<Utc>,
+) -> Vec<String> {
+    match message_of(super::turn_inputs::read, store, event).await {
+        Some(inputs) => inputs.read_before(sent, end),
+        None => Vec::new(),
+    }
+}
+
 /// What was typed to Claude Code while it worked, which other Agents do not
 /// write down. None when it cannot be known.
 pub(super) async fn prompt_queue(

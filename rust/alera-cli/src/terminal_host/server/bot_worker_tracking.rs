@@ -42,6 +42,8 @@ pub(super) struct WorkerStatus<'a> {
     pub background: Vec<(String, String)>,
     /// The IDs of messages the end of this turn does not answer for certain.
     pub waiting: Vec<String>,
+    /// The IDs of messages to accepted work that were read before this turn.
+    pub read_before: Vec<String>,
     /// The turn ended with an error of the provider. The user did not end it.
     pub failed: bool,
     /// Said by a subagent, while its Agent may be idle.
@@ -89,6 +91,28 @@ impl ServerActor {
                 Vec::new()
             }
         }
+    }
+
+    /// The messages to accepted work in this Terminal that its Agent read before
+    /// the turn which goes on now.
+    pub(super) async fn messages_read_before(&self, event: &AgentHookEvent) -> Vec<String> {
+        let store = &self.runtime_store;
+        let found = async {
+            let item = self.bot_worker(&event.terminal_session_id).await?;
+            let Some(item) = item.filter(|item| item.state == BotAssignmentState::Accepted) else {
+                return Ok(Vec::new());
+            };
+            let sent = store.delivered_assignment_messages(&item.id).await?;
+            let end = store.last_turn_end(&event.tab_id).await?;
+            let Some(end) = end.filter(|_| !sent.is_empty()) else {
+                return Ok(Vec::new());
+            };
+            anyhow::Ok(super::agent_context_transcript::read_before(store, event, &sent, end).await)
+        };
+        found.await.unwrap_or_else(|error| {
+            tracing::warn!("the messages to accepted work were not looked for: {error}");
+            Vec::new()
+        })
     }
 
     async fn follow_bot_worker(&self, status: WorkerStatus<'_>, now: DateTime<Utc>) -> Result<()> {
@@ -264,7 +288,12 @@ impl ServerActor {
             }
             let next = self
                 .runtime_store
-                .continue_accepted_assignment(&item.id, asked, ContinuedTurn::Begun, now)
+                .continue_accepted_assignment(
+                    &item.id,
+                    asked,
+                    ContinuedTurn::Begun(&status.read_before),
+                    now,
+                )
                 .await?;
             if let Some(next) = next {
                 self.remember_work_start(&next).await;

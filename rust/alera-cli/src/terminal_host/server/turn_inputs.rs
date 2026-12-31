@@ -29,6 +29,8 @@ enum Step {
 struct Input {
     text: String,
     at: Option<DateTime<Utc>>,
+    /// When the Agent went on after that.
+    done: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug)]
@@ -53,6 +55,24 @@ impl TurnInputs {
         };
         let open = sent.iter().filter(open);
         open.map(|message| message.id.clone()).collect()
+    }
+
+    /// The IDs of those that were read in a turn that was over at `end`, or that
+    /// are too old to tell.
+    pub(super) fn read_before(&self, sent: &[DeliveredMessage], end: DateTime<Utc>) -> Vec<String> {
+        let unread = self.unread(sent);
+        let before = |message: &&DeliveredMessage| {
+            let written = message.created_at;
+            let read = self.read.iter().any(|input| {
+                input.at >= Some(written)
+                    && input.done.is_some_and(|done| done <= end)
+                    && is_message(&input.text, &message.text)
+            });
+            let unknown = self.since.is_none_or(|since| written < since);
+            written <= end && !unread.contains(&message.id.as_str()) && (read || unknown)
+        };
+        let before = sent.iter().filter(before);
+        before.map(|message| message.id.clone()).collect()
     }
 
     /// Each input is one message, so the same words can be sent twice.
@@ -240,14 +260,25 @@ pub(super) fn read(
         }
         _ => None,
     };
-    let read = steps.into_iter().filter_map(|(at, step)| match step {
-        Step::Told(text) => Some(Input { text, at }),
-        _ => None,
-    });
+    let mut read: Vec<Input> = Vec::new();
+    for (at, step) in steps {
+        if let Step::Told(text) = step {
+            let done = None;
+            read.push(Input { text, at, done });
+            continue;
+        }
+        for input in read
+            .iter_mut()
+            .rev()
+            .take_while(|input| input.done.is_none())
+        {
+            input.done = at;
+        }
+    }
     Ok(Some(TurnInputs {
         waiting,
         together,
-        read: read.collect(),
+        read,
         since,
     }))
 }
@@ -408,6 +439,43 @@ mod tests {
         assert!(left("claude", &waits, START));
         let taken = [waits, vec![queue("dequeue")]].concat();
         assert!(!left("claude", &taken, START));
+    }
+
+    #[test]
+    fn what_was_read_in_an_ended_turn_is_told_apart() {
+        let record = |time: &str, mut record: Value| {
+            record["timestamp"] = json!(format!("2026-12-31T01:{time}Z"));
+            record
+        };
+        let queue = |operation: &str| {
+            json!({"type":"queue-operation","operation":operation,
+            "sessionId":"a","content":"Later"})
+        };
+        let began = [
+            record("55:00", user("Say OK")),
+            record("55:00", user("Do the work")),
+            // Typed before the end of the turn and read after it, which only
+            // its place tells.
+            record("55:01", queue("enqueue")),
+            record("55:02", claude("text")),
+            record("55:04", queue("dequeue")),
+            record("55:01", user("Later")),
+        ];
+        let work = sent("work", "Do the work", START);
+        let later = sent("later", "Later", "2026-12-31T01:55:01Z");
+        let again = sent("again", "Do the work", "2026-12-31T01:55:05Z");
+        let all = [work, later, again];
+        let end = at("2026-12-31T01:55:03Z");
+        assert_eq!(inputs("claude", &began).read_before(&all, end), ["work"]);
+        // Its first answer changes nothing about that.
+        let goes_on = [&began[..], &[record("55:06", claude("text"))]].concat();
+        assert_eq!(inputs("claude", &goes_on).read_before(&all, end), ["work"]);
+        // Still in the queue.
+        let waits = inputs("claude", &began[..4]);
+        assert_eq!(waits.read_before(&all, end), ["work"]);
+        // The rest of the file is too long ago.
+        let cut = inputs("claude", &began[4..]);
+        assert_eq!(cut.read_before(&all[..1], end), ["work"]);
     }
 
     #[test]
