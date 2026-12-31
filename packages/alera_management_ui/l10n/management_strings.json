@@ -5674,11 +5674,6 @@
     "此版本的 Alera 不认识这个状态，请更新后再查看。",
     "この Alera では認識できない状態です。更新すると確認できます。"
   ],
-  "Not stopped: {reason}": [
-    "沒有停止：{reason}",
-    "没有停止：{reason}",
-    "停止していません：{reason}"
-  ],
   "This Work Is on {name}": [
     "這項工作在 {name} 上",
     "这项工作在 {name} 上",
@@ -6074,5 +6069,9 @@
   "The other computer already has another message with this ID.": ["另一台電腦已有內容不同的同一則訊息，請重新寫一則。", "另一台电脑已有内容不同的同一条消息，请重新写一条。", "相手のコンピューターに内容の異なる同じメッセージがあります。新しく書いてください。"],
   "This cannot be done for work on another computer.": ["另一台電腦上的工作不能這樣做。", "另一台电脑上的工作不能这样做。", "別のコンピューターの作業ではこの操作はできません。"],
   "This worker has finished. Ask a Bot to start a new one.": ["這個 Agent 的工作已經結束，請讓 Bot 開一個新的。", "这个 Agent 的工作已经结束，请让 Bot 开一个新的。", "この Agent の作業は終了しました。Bot に新しい Agent を開始させてください。"],
-  "the other computer": ["另一台電腦", "另一台电脑", "相手のコンピューター"]
+  "the other computer": ["另一台電腦", "另一台电脑", "相手のコンピューター"],
+  "The last request did not go through: {reason}": ["上一個要求沒有成功：{reason}", "上一个请求没有成功：{reason}", "直前のリクエストは完了しませんでした：{reason}"],
+  "The other computer is being asked about this work right now. Try again in a moment.": ["正在向另一台電腦確認這項工作，請稍後再試。", "正在向另一台电脑确认这项工作，请稍后再试。", "相手のコンピューターにこの作業を確認中です。しばらくしてからお試しください。"],
+  "Alera closed before it was finished, so it is not certain whether this work will be accepted. Check it and ask again.": ["還沒完成 Alera 就關閉了，不確定這項工作是否會驗收。請查看後再操作一次。", "还没完成 Alera 就关闭了，不确定这项工作是否会验收。请查看后再操作一次。", "完了前に Alera が終了したため、この作業が受け入れられるかは不明です。確認してもう一度依頼してください。"],
+  "Alera closed before it was finished, so it is not certain whether this work will be taken back. Check it and ask again.": ["還沒完成 Alera 就關閉了，不確定這項工作是否會收回。請查看後再操作一次。", "还没完成 Alera 就关闭了，不确定这项工作是否会收回。请查看后再操作一次。", "完了前に Alera が終了したため、この作業が取り戻されるかは不明です。確認してもう一度依頼してください。"]
 }

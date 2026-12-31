@@ -6,6 +6,9 @@ use alera_gpui_desktop::management_remote_work::{
 };
 use gpui_kit::component::menu::DropdownMenu as _;
 
+/// How the Host begins to say that it does not know what became of an order.
+const NOT_CERTAIN: &str = "Alera closed before it was finished";
+
 impl NativeManagementPanel {
     /// Why something was not sent, in the language of the user. What the Host
     /// says about a file holds its name, which is not translated.
@@ -315,7 +318,16 @@ impl NativeManagementPanel {
             lines.push(self.t("Stopping…"));
         }
         if let Some(problem) = remote.stop_problem.as_ref().filter(|_| !remote.stopping) {
-            lines.push(self.tf("Not stopped: {reason}", &[("reason", &self.t(problem))]));
+            // Also an accept or take back that failed, and what nobody can say
+            // after a restart, which is no failure.
+            let reason = self.t(problem);
+            lines.push(match problem.starts_with(NOT_CERTAIN) {
+                true => reason,
+                false => self.tf(
+                    "The last request did not go through: {reason}",
+                    &[("reason", &reason)],
+                ),
+            });
         }
         (!lines.is_empty()).then(|| lines.join(" "))
     }

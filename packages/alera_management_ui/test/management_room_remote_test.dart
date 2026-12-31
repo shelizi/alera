@@ -1056,6 +1056,48 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a busy order says why and can be given again', (tester) async {
+    const busy =
+        'The other computer is being asked about this work right now. Try again in a moment.';
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('reported', {'owner': 'remoteUser', 'canAccept': true}),
+      ]
+      ..event('reported', 'The header is fixed');
+    hosts.rooms.host.answers['acceptAssignment'] = (_) =>
+        throw const _Refused(busy);
+    await hosts.show(tester);
+    await tester.tap(find.text('Accept Work'));
+    await settle(tester);
+    expect(find.text(busy), findsOneWidget);
+    expect(find.text('Accept Work'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('an order nobody confirmed is not called a failed stop', (
+    tester,
+  ) async {
+    const unsure =
+        'Alera closed before it was finished, so it is not certain whether this work will be accepted. Check it and ask again.';
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('reported', {'stopProblem': unsure}),
+      ]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('management-remote-state-job')),
+          )
+          .data,
+      unsure,
+    );
+    await close(tester);
+  });
+
   testWidgets('an older Host offers nothing about who is in charge', (
     tester,
   ) async {

@@ -159,9 +159,16 @@ class ManagementRemoteState extends StatelessWidget {
           ),
         if (remote.stopping) managementText(context, 'Stopping…'),
         if (remote.stopProblem case final problem? when !remote.stopping)
-          managementText(context, 'Not stopped: {reason}', {
-            'reason': managementText(context, problem),
-          }),
+          // Also an accept or take back that failed, and what nobody can say
+          // after a restart, which is no failure.
+          if (problem.startsWith('Alera closed before it was finished'))
+            managementText(context, problem)
+          else
+            managementText(
+              context,
+              'The last request did not go through: {reason}',
+              {'reason': managementText(context, problem)},
+            ),
       ],
     ];
     final hasError = failedFiles.isNotEmpty;
