@@ -678,6 +678,7 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let count = graph_indices.len();
         let loading = self.git_history_loading;
+        let failed = self.git_history_error.is_some() && !loading;
         let more=self.git_graph_more_available();
         let loading_older=self.git_graph_loading_older();
         let footer=more || loading_older;
@@ -770,7 +771,7 @@ impl Workbench {
         } else if full_search {
             Some(tr(locale, "Search results are shown without graph lines"))
         } else {
-            topology_error.map(|error| format!("{}: {error}", tr(locale, "Graph lines are unavailable")))
+            topology_error.as_ref().map(|error| format!("{}: {error}", tr(locale, "Graph lines are unavailable")))
         };
         let title = self.git_history_options.file_path.clone().or_else(|| self.git_history_options.git_diff_root.clone())
             .unwrap_or_else(|| tr(locale, "Commits"));

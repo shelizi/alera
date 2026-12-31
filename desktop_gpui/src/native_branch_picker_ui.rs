@@ -140,6 +140,12 @@ impl BranchPickerViewport {
         entries
     }
 
+    /// For a caller that filters its own rows.
+    pub fn entries_for(&self, rows: Vec<FavoriteBranchRow>) -> Vec<BranchPickerEntry> {
+        let searching = self.last_query.borrow().as_ref().is_some_and(|query| !query.is_empty());
+        grouped_branch_tree(rows, &self.collapsed_folders.borrow(), searching)
+    }
+
     pub fn toggle_folder(&self, key: &str, expected_collapsed: bool) -> bool {
         if !self.is_active() || self.last_query.borrow().as_ref().is_some_and(|query| !query.is_empty()) {
             return false;

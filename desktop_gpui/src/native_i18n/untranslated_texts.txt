@@ -292,3 +292,4 @@
 "Message not found."
 # Asked of the Agent with the message, not shown.
 @editor_assist.rs
+@editor_chat_context.rs

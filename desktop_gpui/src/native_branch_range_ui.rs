@@ -332,7 +332,7 @@ impl Workbench {
             })
         }).collect::<Vec<_>>();
         let matched_count = matched.len();
-        let entries = Rc::new(viewport.entries(matched));
+        let entries = Rc::new(viewport.entries_for(matched));
         let owner = cx.entity().downgrade();
         let tree_owner = owner.clone();
         let select_viewport = viewport.clone();

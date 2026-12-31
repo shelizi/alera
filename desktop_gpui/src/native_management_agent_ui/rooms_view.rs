@@ -545,15 +545,6 @@ impl NativeManagementPanel {
                 )));
             }
         }
-        let mut change = |label: &'static str,
-                          method: &'static str,
-                          payload: Value,
-                          failure: &'static str,
-                          cx: &mut Context<Self>| {
-            buttons.push(button(label).on_click(cx.listener(move |panel, _, _, cx| {
-                panel.change_room(method, payload.clone(), failure, |_, _, _| {}, cx);
-            })));
-        };
         // A task another computer did not take, to choose something else.
         let failed = message.delivery.as_deref() == Some("failed");
         let elsewhere = self.rooms.outgoing.remote_task(&message.id).is_some()
@@ -586,6 +577,15 @@ impl NativeManagementPanel {
             buttons.extend(undo);
             return buttons;
         }
+        let mut change = |label: &'static str,
+                          method: &'static str,
+                          payload: Value,
+                          failure: &'static str,
+                          cx: &mut Context<Self>| {
+            buttons.push(button(label).on_click(cx.listener(move |panel, _, _, cx| {
+                panel.change_room(method, payload.clone(), failure, |_, _, _| {}, cx);
+            })));
+        };
         let own = json!({"messageId":message.id});
         let any = |state| message.is_any(&[state]).then_some(state);
         match any("queued").or(any("failed")) {
