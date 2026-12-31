@@ -854,3 +854,57 @@ async fn a_revoked_phone_cannot_take_work_back() {
     let taken = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
     assert!(taken.is_err());
 }
+
+#[tokio::test]
+async fn sending_again_after_a_takeover_needs_to_be_confirmed() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let method = "mobile.management.retryRoomMessage";
+    for (confirmed, expected) in [
+        (false, "was taken over"),
+        // Past the question, to what stands about the message itself.
+        (true, "no longer in that state"),
+    ] {
+        let mut payload = json!({"messageId":id});
+        if confirmed {
+            payload["confirmed"] = json!(true);
+        }
+        let phone = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+        let refused = phone.unwrap_err().to_string();
+        assert!(refused.contains(expected), "{refused}");
+        let desktop = call(&mut actor, "retryRoomMessage", payload).await;
+        assert!(desktop.unwrap_err().contains(expected));
+    }
+}
+
+#[tokio::test]
+async fn files_of_the_work_and_of_a_later_message_name_their_message() {
+    let (dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let store = actor.runtime_store.clone();
+    store
+        .save_peer_target_features(
+            "account",
+            "1a2b-studio",
+            "key",
+            &[
+                crate::terminal_host::peer_access::PEER_LEAD_WORK_FEATURE.to_owned(),
+                crate::terminal_host::peer_access::PEER_FILES_FEATURE.to_owned(),
+            ],
+        )
+        .await
+        .unwrap();
+    // Uploaded by the phone, so it names an upload and no path.
+    let upload = command();
+    let folder = dir.path().join("none").join("attachments");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(format!("{upload}-notes.txt")), b"text").unwrap();
+    let message = command();
+    let payload = json!({"messageId":message,"projectId":"","text":"See this",
+        "target":{"kind":"assignment","id":id},"attachments":[{"id":upload}],"confirmed":true});
+    let method = "mobile.management.postRoomMessage";
+    Box::pin(actor.handle_mobile_management_request(2, method, &payload))
+        .await
+        .unwrap();
+    let files = store.remote_outgoing_files_named(&[&id]).await.unwrap();
+    assert_eq!(files[&id].len(), 1);
+    assert_eq!(files[&id][0].command, message);
+}

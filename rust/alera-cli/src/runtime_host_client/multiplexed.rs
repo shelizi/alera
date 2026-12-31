@@ -49,6 +49,8 @@ pub(crate) enum MultiplexError {
     },
     HostRejected {
         message: String,
+        /// Says which refusal it is, when the Host named one.
+        code: Option<String>,
         elapsed_ms: u64,
     },
 }
@@ -349,6 +351,7 @@ async fn run_driver(
                                         .unwrap_or_else(|| "Runtime host request failed".to_owned());
                                     let _ = reply.send(Err(MultiplexError::HostRejected {
                                         message,
+                                        code: parsed.error_code,
                                         elapsed_ms,
                                     }));
                                 }

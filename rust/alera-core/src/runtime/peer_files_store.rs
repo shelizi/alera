@@ -987,6 +987,8 @@ impl RuntimeStore {
         rows.iter().map(outgoing_row).collect()
     }
 
+    /// By the work they belong to: those it was given out with, under its own
+    /// ID, then those of its later messages, under theirs.
     pub async fn remote_outgoing_files_named(
         &self,
         commands: &[&str],
@@ -995,9 +997,10 @@ impl RuntimeStore {
             return Ok(std::collections::HashMap::new());
         }
         let rows = sqlx::query(
-            "SELECT * FROM remoteOutgoingFiles
-             WHERE command IN (SELECT value FROM json_each(?))
-             ORDER BY command, slot, fileId",
+            "SELECT f.*, coalesce(r.command, f.command) AS work
+             FROM remoteOutgoingFiles f LEFT JOIN remoteMessages r ON r.id=f.command
+             WHERE coalesce(r.command, f.command) IN (SELECT value FROM json_each(?))
+             ORDER BY work, coalesce(r.sequence, 0), f.slot, f.fileId",
         )
         .bind(serde_json::to_string(commands)?)
         .fetch_all(self.pool())
@@ -1006,7 +1009,8 @@ impl RuntimeStore {
             std::collections::HashMap::new();
         for row in rows {
             let file = outgoing_row(&row)?;
-            grouped.entry(file.command.clone()).or_default().push(file);
+            let work: String = row.try_get("work")?;
+            grouped.entry(work).or_default().push(file);
         }
         Ok(grouped)
     }

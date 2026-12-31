@@ -571,7 +571,8 @@ Classic、手機和網頁共用 `packages/alera_management_ui`，聊天室的部
 - 「MCP 自動核准」關閉時，組長不能派到另一台，也不能對那裡的工作下指令，使用者自己可以。
 - `alera.message_worker`、`get_assignment`、`accept_assignment`、`stop_assignment` 用工作 ID 認出遠端工作，不加 Host 參數。
 - 組長只能轉送群組聊天訊息上已有的附件，不能指定路徑；從另一台收到的訊息不能再轉送。組長同時上限照原本規則計算。
-- 手機的送訊息、驗收和停止可帶 `confirmed`；重送、回答提問和收回（`mobile.management.takeBackRemoteWork`）和電腦版一樣不需要。重送沿用原訊息的 `confirmed`，接手前寫的訊息在接手期間重送，兩邊都會再被拒絕。確認畫面屬於下一批介面，狀態和文字寫在 `docs/peer-access.md` 的 Phones。
+- 送訊息、重送、驗收和停止在對面接手後要帶 `confirmed`，電腦和手機一樣；回答提問、取消和收回不需要。組長寫的訊息由使用者重送時仍算組長的，接手期間對面會拒絕。確認畫面屬於下一批介面，狀態和文字寫在 `docs/peer-access.md` 的 Phones。
+- 手機的後續訊息可以附檔（用上傳 ID，不能填路徑），但 Host 在主迴圈裡讀檔和算雜湊。
 - 帶附件的訊息一旦請對方撤掉，就不能用同一個 ID 重送。
 - 送往另一台的訊息不能收回（undo 或 recall），只能在附件沒傳完時取消。
 

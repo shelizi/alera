@@ -27,7 +27,7 @@ postRoomMessage	messageId,projectId,workspaceId,text,replyTo,target,alsoTo,note,
 prompt	managementSessionId,generation,text,attachments,meanwhile,projectId	session	generation	Control,Review
 recallRoomMessage	messageId	-	-	Control,Review
 resolveBotCreationQuestion	messageId,questionId,approved	-	-	Control,Review
-retryRoomMessage	messageId	-	-	Control,Review
+retryRoomMessage	messageId,confirmed	-	-	Control,Review
 rewindSession	managementSessionId,expectedRevision,generation,cursor	session	generation	Control,Review
 roomAgentModels	profileId	-	-	Control,Review
 roomAgents	-	-	-	ReadOnly,Control,Review

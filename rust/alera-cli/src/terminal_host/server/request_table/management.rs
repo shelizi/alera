@@ -239,7 +239,7 @@ pub(super) const REQUESTS: &[Request] = &[
         "mobile.management.retryRoomMessage",
         MOBILE_CONFLICT,
         Control,
-        &["messageId"],
+        &["messageId", "confirmed"],
     )
     .needs("mobileManagementRoomsV1"),
     management(
