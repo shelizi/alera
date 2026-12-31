@@ -13,10 +13,6 @@ const _exceptions = <String, (int, String)>{
     2,
     'commits and rolls back by hand on one connection',
   ),
-  'rust/alera-core/src/runtime/room_question_store.rs': (
-    3,
-    'still to be moved to begin_write',
-  ),
   'rust/alera-cli/src/agent_quota/codex_reset_store.rs': (
     1,
     'commits and rolls back by hand on one connection',

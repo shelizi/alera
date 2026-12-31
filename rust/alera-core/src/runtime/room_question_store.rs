@@ -404,7 +404,7 @@ impl RuntimeStore {
     ) -> Result<String> {
         let (items, confirm) = (ask.items.as_slice(), ask.confirm.as_ref());
         check_room_ask(ask)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         // What it asks about work of the lead belongs to that work.
         let asked: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE chatId=? AND delivery IN ('sending','answering') ORDER BY sequence DESC LIMIT 1")
             .bind(&chat.chat_id).fetch_optional(&mut *tx).await?;
@@ -437,7 +437,7 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<bool> {
         check_room_questions(items)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let shown: Option<String> = sqlx::query_scalar(
             "SELECT questions FROM roomQuestions WHERE assignmentId=? AND closedAt IS NULL",
         )
@@ -503,7 +503,7 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<(RoomMessage, bool)> {
         let question = new.reply_to.clone().context("Question not found")?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let asked = read(&mut tx, &question)
             .await?
             .context("Question not found")?;
