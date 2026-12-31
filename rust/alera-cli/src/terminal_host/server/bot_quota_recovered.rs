@@ -1,5 +1,5 @@
 //! Tells the lead when an Agent has quota again. A period counts as reset only
-//! after a new reading shows it. `bot_quota_recovery.rs` is about something
+//! after a new reading shows it, which may be before the stated time. `bot_quota_recovery.rs` is about something
 //! else: it lets a worker that stopped at its quota go on.
 use super::bot_quota_thresholds::{format_remaining_percent, format_reset_time};
 use super::bot_wake_message::line;
@@ -19,6 +19,11 @@ use serde_json::{json, Value};
 const HARDLY_USED_ABOVE: f64 = 75.0;
 /// Less than this is rounding of the provider and no reset.
 const RISE: f64 = 2.0;
+/// Rounded by the provider, this is nothing left.
+const USED_UP_BELOW: f64 = 1.0;
+/// Before its reset time, a used up period needs this much more to count as
+/// reset. A window that moves along frees less from one reading to the next.
+const EARLY_RISE: f64 = 25.0;
 /// Two reset times this close are the same reset.
 const SAME_RESET_MS: i64 = 2 * 60_000;
 /// Providers need a moment after the reset until they report it.
@@ -81,6 +86,18 @@ fn after_reading(
     let reached = read_at >= time(known.resets_at);
     let rose = remaining > known.lowest_remaining + RISE;
     let another = resets_at.is_some_and(|at| at > known.resets_at + SAME_RESET_MS);
+    // Somebody used a reset credit, or the provider reset it on its own.
+    let early = !reached
+        && known.lowest_remaining < USED_UP_BELOW
+        && remaining >= known.lowest_remaining + EARLY_RISE;
+    if early {
+        // Without a new time the old one stays, so the next use is followed.
+        let begins = begins.or(Some(QuotaPeriodCycle {
+            lowest_remaining: remaining,
+            ..known
+        }));
+        return (begins, true);
+    }
     if another || (reached && rose) {
         return (begins, reached && rose && is_used(&known));
     }
@@ -292,7 +309,9 @@ impl ServerActor {
                     .map(|known| NewQuotaRecoveryAlert {
                         bot_id: lead,
                         chat_id: chat,
-                        reset_at: known.resets_at,
+                        // An early reset must not take the place of the one at
+                        // the stated time, which is told as well.
+                        reset_at: known.resets_at.min(read_at.timestamp_millis()),
                         body: &body,
                     });
             if store.save_quota_recovery(&key, cycle, alert, now).await? {
@@ -442,6 +461,34 @@ mod tests {
         assert_eq!(
             after_reading(cycle(60, 40.0), Some(ms(70)), 50.0, at(10)),
             (cycle(70, 50.0), false)
+        );
+    }
+
+    #[test]
+    fn a_used_up_period_may_be_reset_early() {
+        let used_up = cycle(60, 0.0);
+        assert_eq!(
+            after_reading(used_up, Some(ms(360)), 100.0, at(20)),
+            (cycle(360, 100.0), true)
+        );
+        // The provider may keep the time or name none.
+        for resets_at in [Some(ms(60)), None] {
+            let (after, told) = after_reading(used_up, resets_at, 100.0, at(20));
+            assert_eq!((after, told), (cycle(60, 100.0), true));
+            assert_eq!(
+                after_reading(after, resets_at, 98.0, at(35)),
+                (cycle(60, 98.0), false)
+            );
+        }
+        // A window that moves along frees a little.
+        assert_eq!(
+            after_reading(used_up, Some(ms(75)), 10.0, at(20)),
+            (cycle(75, 10.0), false)
+        );
+        // It was not used up, so the lead never stopped using it.
+        assert_eq!(
+            after_reading(cycle(60, 5.0), Some(ms(360)), 100.0, at(20)),
+            (cycle(360, 100.0), false)
         );
     }
 

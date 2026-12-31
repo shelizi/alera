@@ -67,6 +67,27 @@ async fn resets_at_the_same_time_make_one_message_and_are_told_once() {
 }
 
 #[tokio::test]
+async fn an_early_reset_is_told_once_and_so_is_the_next_one() {
+    let mut fixture = setup_lead(&["codex"]).await;
+    let start = Utc::now();
+    let at = |minutes| start + Duration::minutes(minutes);
+    let used =
+        |minute, used, resets| json!([read("codex", at(minute), &[("Week", used, at(resets))])]);
+    told(&mut fixture, at(0), used(0, 100.0, 600)).await;
+    // A reset credit was used, and the provider keeps the time.
+    let messages = told(&mut fixture, at(20), used(20, 0.0, 600)).await;
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("codex has quota again"));
+    let again = told(&mut fixture, at(35), used(35, 1.0, 600)).await;
+    assert!(again.is_empty(), "{again:?}");
+
+    told(&mut fixture, at(300), used(300, 100.0, 600)).await;
+    let messages = told(&mut fixture, at(601), used(601, 0.0, 10_000)).await;
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("codex has quota again"));
+}
+
+#[tokio::test]
 async fn an_agent_whose_week_is_used_up_is_told_only_after_the_week() {
     let mut fixture = setup_lead(&["claude"]).await;
     let start = Utc::now();
