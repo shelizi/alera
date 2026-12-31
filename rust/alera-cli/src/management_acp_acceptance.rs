@@ -301,6 +301,7 @@ async fn prompt_evidence(
                     AcpEvent::Joined(_)
                     | AcpEvent::OwnTurn
                     | AcpEvent::WasOwnTurn
+                    | AcpEvent::AboutOwnTurns(_)
                     | AcpEvent::ToolsRenewed(_),
                 )
                 | None => {}

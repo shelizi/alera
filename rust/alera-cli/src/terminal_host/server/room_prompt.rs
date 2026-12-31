@@ -1,6 +1,6 @@
 //! The text a Bot gets from a group chat, and what it answered.
 use super::keep_warm_asking::{is_all_well, CHECK_TITLE};
-use crate::management_agent::own_turns::RESUMED;
+use crate::management_agent::own_turns::{CERTAIN, RESUMED};
 use crate::management_room_mcp::{linked_messages, message_link};
 use alera_core::runtime::{BotAssignment, RoomAuthor, RoomHandoff, RoomMessage};
 use serde_json::Value;
@@ -235,13 +235,21 @@ pub(super) struct TurnReader {
     before: Option<String>,
     early: Vec<EarlyReply>,
     steps: Vec<Step>,
+    /// Those that may be posted although the turn is still unsure.
+    certain: Vec<Step>,
+    /// Until the turn ends, its words may turn out to belong to another one.
+    unsure: bool,
     /// The step that `previous` holds.
     last_step: Option<i64>,
 }
 
 impl TurnReader {
     pub(super) fn take_steps(&mut self) -> Vec<Step> {
-        std::mem::take(&mut self.steps)
+        let mut steps = std::mem::take(&mut self.certain);
+        if !self.unsure {
+            steps.append(&mut self.steps);
+        }
+        steps
     }
 
     /// The Agent goes on after these words. They only answer the turn when it
@@ -262,6 +270,9 @@ impl TurnReader {
 
     /// Replies given before the end of the turn, since the last call.
     pub(super) fn take_early(&mut self) -> Vec<EarlyReply> {
+        if self.unsure {
+            return Vec::new();
+        }
         std::mem::take(&mut self.early)
     }
 
@@ -313,6 +324,7 @@ impl TurnReader {
             .is_some_and(|text| origin == Some("wake") && text.starts_with(CHECK_TITLE));
         *self = Self {
             check,
+            unsure: event["unsure"] == true,
             command: command.map(str::to_owned),
             // What came of a talk in the chat of the Bot itself stays there.
             origin: origin
@@ -322,6 +334,7 @@ impl TurnReader {
             began: event["message"].as_str().map(str::to_owned),
             early: std::mem::take(&mut self.early),
             steps: std::mem::take(&mut self.steps),
+            certain: std::mem::take(&mut self.certain),
             ..Self::default()
         };
     }
@@ -329,6 +342,10 @@ impl TurnReader {
     /// The words since the message was sent came from a turn the program began
     /// by itself. They are no answer, and the message is still to be read.
     fn resume(&mut self, sequence: i64, event: &Value) -> Option<FinishedTurn> {
+        let private = event["beforePrivate"] == true;
+        if self.unsure {
+            self.disown(sequence, private);
+        }
         let earlier = std::mem::take(&mut self.previous);
         let mut text = std::mem::take(&mut self.current);
         let mut step = None;
@@ -339,7 +356,7 @@ impl TurnReader {
         if text.trim().is_empty() {
             return None;
         }
-        let shown = event["private"] != true && !is_all_well(&text);
+        let shown = !private && !is_all_well(&text);
         Some(FinishedTurn {
             // Whoever goes on from there reads this event again.
             until: sequence - 1,
@@ -351,6 +368,31 @@ impl TurnReader {
             step,
             answers: Vec::new(),
         })
+    }
+
+    /// Takes from the message that began the turn what was said so far.
+    fn disown(&mut self, sequence: i64, private: bool) {
+        let began = self.began.clone();
+        if private {
+            self.steps.clear();
+        }
+        for step in &mut self.steps {
+            step.answers = None;
+        }
+        let early = std::mem::take(&mut self.early).into_iter();
+        let (own, early): (Vec<_>, Vec<_>) = early.partition(|reply| {
+            let answered = reply.answers.iter().map(String::as_str);
+            answered.eq(began.as_deref())
+        });
+        self.early = early;
+        let found = own.into_iter().filter(|_| !private);
+        self.steps.extend(found.map(|reply| Step {
+            until: sequence,
+            text: reply.text,
+            answers: None,
+            about: None,
+        }));
+        self.certain.append(&mut self.steps);
     }
 
     /// The Agent goes on with something else after these words.
@@ -391,6 +433,10 @@ impl TurnReader {
                 None
             }
             RESUMED => self.resume(sequence, event),
+            CERTAIN => {
+                self.unsure = false;
+                None
+            }
             "update" => {
                 let update = &event["update"];
                 match update["sessionUpdate"].as_str()? {
@@ -416,6 +462,7 @@ impl TurnReader {
                 }
                 self.early = std::mem::take(&mut turn.early);
                 self.steps = std::mem::take(&mut turn.steps);
+                self.certain = std::mem::take(&mut turn.certain);
                 // Words for the group chat, whoever began the turn.
                 let origin = if turn.joined.is_empty() {
                     turn.origin
@@ -722,7 +769,7 @@ mod tests {
         let (turns, _) = read(vec![
             asked.clone(),
             said("Red."),
-            again(json!({"private":false})),
+            again(json!({"beforePrivate":false})),
             said("Yes."),
             end(),
         ]);
@@ -730,7 +777,7 @@ mod tests {
         let (turns, _) = read(vec![again(json!({})), said("Yes."), end()]);
         assert_eq!(turns, [to_a(2, "Yes.")]);
         for (words, private) in [("ALERA_OK", false), ("Red.", true)] {
-            let split = again(json!({"private":private}));
+            let split = again(json!({"beforePrivate":private}));
             let (turns, _) = read(vec![asked.clone(), said(words), split, said("Yes."), end()]);
             assert_eq!((turns.len(), &turns[0].1), (2, &None));
             assert_eq!(turns[1], to_a(4, "Yes."));
@@ -742,6 +789,53 @@ mod tests {
         assert_eq!(turns, [to_a(4, "Yes.")]);
         assert_eq!((steps.len(), &*steps[0].text), (1, "Red."));
         assert!(steps[0].answers.is_none());
+    }
+
+    #[test]
+    fn words_that_may_belong_to_another_turn_wait_until_that_is_known() {
+        let asked = json!({"kind":"userPrompt","text":"Well?","origin":"room",
+            "message":"a","unsure":true});
+        let split = |private: bool| {
+            let mut event = asked.clone();
+            event["kind"] = json!(RESUMED);
+            event["beforePrivate"] = json!(private);
+            event
+        };
+        let tool = json!({"kind":"update","update":{"sessionUpdate":"tool_call"}});
+        let end = json!({"kind":"promptFinished","stopReason":"end_turn"});
+        let posted = |reader: &mut TurnReader| -> Vec<(String, Option<String>)> {
+            let steps = reader.take_steps().into_iter();
+            steps.map(|step| (step.text, step.answers)).collect()
+        };
+        let begin = || {
+            let mut reader = TurnReader::default();
+            for (at, event) in [&asked, &said("Red."), &tool].into_iter().enumerate() {
+                assert!(reader.read(at as i64, event).is_none());
+                assert!(posted(&mut reader).is_empty());
+            }
+            reader
+        };
+        let to_a = |text: &str| (text.to_owned(), Some("a".to_owned()));
+
+        // It was the answer to the message after all.
+        for known in [json!({"kind":CERTAIN}), end.clone()] {
+            let mut reader = begin();
+            reader.read(3, &known);
+            assert_eq!(posted(&mut reader), [to_a("Red.")]);
+        }
+        // It was not. Only what is not private is shown, and never as an answer.
+        for private in [false, true] {
+            let mut reader = begin();
+            let own = reader.read(3, &split(private)).unwrap();
+            assert_eq!(own.origin.is_none(), private);
+            assert!(own.answers.is_empty());
+            let shown = posted(&mut reader);
+            assert_eq!(shown.len(), usize::from(!private));
+            assert!(shown.iter().all(|(_, answers)| answers.is_none()));
+            reader.read(4, &said("Yes."));
+            let answer = reader.read(5, &end).unwrap();
+            assert_eq!((&*answer.text, answer.answers), ("Yes.", vec!["a".into()]));
+        }
     }
 
     #[test]

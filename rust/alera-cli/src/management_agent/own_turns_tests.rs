@@ -245,3 +245,74 @@ fn a_waiting_message_survives_the_host_and_a_private_talk_stays_private() {
     assert_eq!(s.began.as_ref().unwrap()["kind"], RESUMED);
     assert!(!s.is_postponed("asked"));
 }
+
+#[tokio::test]
+async fn a_stopped_message_is_not_carried_out_after_such_a_turn() {
+    // The stop meets the message before the turn of its own begins, and after.
+    for before in [true, false] {
+        let (agent, generation, mut program) = quiet().await;
+        agent
+            .tell_from_room(&generation, "Delete it".into(), Vec::new(), false, "a")
+            .unwrap();
+        let asked = program.hears().await;
+        let events = until(&agent, &generation, "userPrompt", 1).await;
+        let turn = events[0]["turnId"].as_str().unwrap();
+        if before {
+            agent.cancel(&generation, turn).unwrap();
+            let stop = program.hears().await;
+            assert_eq!(stop["params"]["requestId"], asked["id"]);
+        }
+        program.own("began").await;
+        until(&agent, &generation, "userPrompt", 2).await;
+        if !before {
+            agent.cancel(&generation, turn).unwrap();
+            let stop = program.hears().await;
+            assert_eq!(stop["method"], crate::management_native::WITHDRAW);
+            assert_eq!(stop["params"]["requestId"], asked["id"]);
+        }
+        // What runs meanwhile goes on.
+        assert_eq!(agent.status()["phase"], "running");
+        program.writes("Red.").await;
+        program.own("ended").await;
+        until(&agent, &generation, RESUMED, 1).await;
+        assert_eq!(agent.status()["phase"], "cancelling");
+        let stop = program.hears().await;
+        assert_eq!(stop["method"], "session/cancel");
+        program
+            .answers(&asked, json!({"stopReason":"cancelled"}))
+            .await;
+        let events = until(&agent, &generation, "promptFinished", 2).await;
+        assert_eq!(
+            course(&events)[2..],
+            [
+                ("promptFinished", "end_turn"),
+                (RESUMED, "a"),
+                ("promptFinished", "cancelled"),
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_message_after_a_late_split_can_be_followed_and_stopped() {
+    let mut s = State::new(ManagementProvider::Claude);
+    s.connection = Some(ManagementConnection::Native);
+    s.push(json!({"kind":"userPrompt","turnId":"own","text":"Between us"}));
+    s.phase = Phase::Running;
+    s.turn = Some("asked".into());
+    s.push(
+        json!({"kind":"userPrompt","turnId":"asked","text":"Well?","origin":"room","message":"a"}),
+    );
+    assert!(s.is_unsure());
+    s.was_own_turn();
+    let began = s.began.clone().unwrap();
+    assert_eq!(began["beforePrivate"], true);
+    assert!(began["private"].is_null() && super::is_for_room(&began));
+    // From here on the program says when it reads a message.
+    s.heard_about_own_turns(&json!({"state":"echoes"}));
+    assert!(!s.is_unsure());
+    assert_eq!(s.events.back().unwrap().value["kind"], super::CERTAIN);
+    s.finish_turn();
+    s.push(json!({"kind":"userPrompt","turnId":"next","text":"And?","origin":"room"}));
+    assert!(s.began.unwrap()["unsure"].is_null());
+}

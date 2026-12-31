@@ -32,6 +32,7 @@ const WATCH_WAITING_EVERY: Duration = Duration::from_secs(20);
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
+const WITHDRAWN: &str = "Stopped before the Agent read it.";
 const OWN_TURN: &str = "A command runs on its own, so it is sent when the turn is done.";
 const TURN_OF_ITS_OWN: &str = "Waits until the Bot has finished what it does now.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
@@ -827,8 +828,16 @@ impl ServerActor {
             return Ok(());
         }
         let waits = live.as_ref().is_some_and(waits_for_user);
-        self.explain_room_message(message, if waits { NEEDS_YOU } else { "" })
-            .await
+        let withdrawn = chat.is_some_and(|chat| {
+            self.management_agent
+                .is_withdrawn(&chat.chat_id, &message.id)
+        });
+        let why = match (withdrawn, waits) {
+            (true, _) => WITHDRAWN,
+            (_, true) => NEEDS_YOU,
+            _ => "",
+        };
+        self.explain_room_message(message, why).await
     }
 
     /// Whether no finished turn is left that still has to be posted.

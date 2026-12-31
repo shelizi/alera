@@ -223,7 +223,14 @@ impl ServerActor {
         let worker = item.worker_bot_id.as_deref().unwrap_or_default();
         let chat = self.chat_of_room_bot(worker).await?;
         let mut works = None;
+        let mut unread = Vec::new();
         if let Some(chat) = chat {
+            for (turn, message) in self.management_agent.waiting_messages(&chat) {
+                let about = self.lead_work_of(&message).await.map_err(stored)?;
+                if about.is_some_and(|about| about.id == item.id) {
+                    unread.push((chat.clone(), turn));
+                }
+            }
             let now = self.lead_work_in_turn(&chat).await.map_err(stored)?;
             works = now.filter(|now| now.id == item.id).map(|_| chat);
         }
@@ -232,6 +239,10 @@ impl ServerActor {
             .stop_bot_work(&item.id, Utc::now())
             .await
             .map_err(stored)?;
+        // The Agent has these already, but must not begin with them.
+        for (chat, turn) in unread {
+            self.management_agent.withdraw(&chat, &turn);
+        }
         if let Some(chat) = works {
             self.management_agent.stop_answer(&chat);
         }

@@ -422,6 +422,34 @@ async fn work_can_be_stopped_and_a_broken_turn_is_told() {
 }
 
 #[tokio::test]
+async fn work_that_was_stopped_before_the_bot_read_it_is_not_begun() {
+    let mut team = Team::new().await;
+    team.fixture
+        .actor
+        .management_agent
+        .test_connect_native(&team.helper_generation);
+    let (work, message) = team.give(json!({})).await;
+    // The program went on by itself just before it read that.
+    let agents = &team.fixture.actor.management_agent;
+    agents.test_begin_own_turn(&team.helper_generation);
+    let status = agents.named_status(&team.helper_chat).unwrap();
+    let own = status["turnId"].clone();
+    let stop = json!({"assignmentId":work});
+    call(&mut team.fixture, "stopAssignment", stop)
+        .await
+        .unwrap();
+    assert_eq!(team.work(&work).await.state, State::Stopped);
+    let agents = &team.fixture.actor.management_agent;
+    assert!(agents.is_withdrawn(&team.helper_chat, &message));
+    let status = agents.named_status(&team.helper_chat).unwrap();
+    assert_eq!(status["turnId"], own);
+    assert_eq!(status["phase"], "running");
+    agents.test_finish(&team.helper_generation);
+    let status = agents.named_status(&team.helper_chat).unwrap();
+    assert_eq!(status["phase"], "cancelling");
+}
+
+#[tokio::test]
 async fn an_answer_to_a_question_goes_on_with_the_same_work() {
     let mut team = Team::new().await;
     let (work, message) = team.give(json!({})).await;

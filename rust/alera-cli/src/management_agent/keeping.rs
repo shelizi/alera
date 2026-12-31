@@ -79,6 +79,11 @@ struct SavedState {
     began: Option<Value>,
     words: String,
     tool: Option<String>,
+    /// Missing means that nothing is known, which counts as private.
+    #[serde(default)]
+    background: background_origin::BackgroundOrigin,
+    #[serde(default)]
+    echoes: bool,
     waiting: VecDeque<joining::Waiting>,
     #[serde(default)]
     held: VecDeque<joining::HeldPrompt>,
@@ -127,6 +132,10 @@ impl State {
             began,
             words,
             tool,
+            background,
+            echoes,
+            // The Host that takes over cancels what is being cancelled.
+            stop_now: _,
             waiting,
             held,
             turn_started,
@@ -169,6 +178,8 @@ impl State {
             began: began.clone(),
             words: words.clone(),
             tool: tool.clone(),
+            background: background.clone(),
+            echoes: *echoes,
             waiting: waiting.clone(),
             held: held.clone(),
             turn_started: turn_started.map(|at| clock.moment(at)),
@@ -220,6 +231,8 @@ impl State {
         s.began = saved.began;
         s.words = saved.words;
         s.tool = saved.tool;
+        s.background = saved.background;
+        s.echoes = saved.echoes;
         s.turn_started = saved.turn_started.map(|at| s.clock.instant(at));
         s.last_activity = s.clock.instant(saved.last_activity);
         s.started_at = UNIX_EPOCH + Duration::from_millis(saved.started_at);

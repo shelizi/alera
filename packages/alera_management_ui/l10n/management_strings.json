@@ -3049,6 +3049,11 @@
     "消息已在发送中。",
     "メッセージはすでに送信中です。"
   ],
+  "Stopped before the Agent read it.": [
+    "已停止，Agent 還沒讀到這則訊息。",
+    "已停止，Agent 还没读到这条消息。",
+    "エージェントが読む前に停止しました。"
+  ],
   "The Bot waits for your answer in its chat.": [
     "Bot 正在它的對話中等你回覆。",
     "Bot 正在它的对话中等你回复。",

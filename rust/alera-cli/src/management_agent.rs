@@ -29,6 +29,7 @@ mod bot_live_probe;
 mod about_project;
 mod announcing;
 pub(crate) mod attachments;
+mod background_origin;
 pub(crate) mod handoff;
 mod joining;
 pub(crate) mod keeping;
@@ -151,6 +152,12 @@ struct State {
     /// What it said since the last tool, and the tool it uses.
     words: String,
     tool: Option<String>,
+    /// Whose work comes back when a turn of the program itself begins.
+    background: background_origin::BackgroundOrigin,
+    /// The program says when it reads a message, before it works on it.
+    echoes: bool,
+    /// The turn that begins was stopped while it waited.
+    stop_now: bool,
     waiting: VecDeque<joining::Waiting>,
     held: VecDeque<joining::HeldPrompt>,
     turn_started: Option<tokio::time::Instant>,
@@ -210,6 +217,9 @@ impl State {
             began: None,
             words: String::new(),
             tool: None,
+            background: background_origin::BackgroundOrigin::fresh(),
+            echoes: false,
+            stop_now: false,
             waiting: VecDeque::new(),
             held: VecDeque::new(),
             suggests_until: None,
@@ -237,6 +247,7 @@ impl State {
     }
 
     fn push(&mut self, mut value: Value) {
+        self.mark_unsure(&mut value);
         let mut bytes = serde_json::to_vec(&value).map_or(usize::MAX, |v| v.len());
         if bytes > MAX_EVENT_BYTES {
             value = json!({"kind":"omitted","reason":"eventTooLarge","originalBytes":bytes});
@@ -328,6 +339,8 @@ impl State {
             self.phase = Phase::Ready;
         }
         self.turn = None;
+        self.stop_now = false;
+        self.background.turn_ended();
         self.pending.clear();
         self.tool_reviews.clear();
     }
@@ -1225,7 +1238,18 @@ impl ManagementAgent {
         let run = self.exact(generation)?;
         let mut s = state(&run.shared);
         if s.turn.as_deref() != Some(turn) {
-            return Err(ManagerError::Stale);
+            let Some(at) = s.waiting.iter().position(|waiting| waiting.turn == turn) else {
+                return Err(ManagerError::Stale);
+            };
+            if !s.waiting[at].cancelled {
+                run.commands
+                    .try_send(Command::Cancel {
+                        turn: turn.to_owned(),
+                    })
+                    .map_err(|_| ManagerError::Queue)?;
+                s.waiting[at].cancelled = true;
+            }
+            return Ok(json!({"accepted":true}));
         }
         if s.phase == Phase::Cancelling {
             return Ok(json!({"accepted":true}));
@@ -1740,6 +1764,7 @@ pub(crate) fn history_event(value: &Value) -> Option<Value> {
     match value["kind"].as_str()? {
         "userPrompt"
         | own_turns::RESUMED
+        | own_turns::CERTAIN
         | "promptFinished"
         | "promptRejected"
         | "turnInterrupted"
@@ -1961,6 +1986,14 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         if state(shared).phase == Phase::Stopping {
             return Ok(());
         }
+        // What was stopped while it waited has just begun.
+        if std::mem::take(&mut state(shared).stop_now) {
+            match timeout(WRITE_TIMEOUT,session.cancel()).await.map_err(|_|AcpError::Timeout)? {
+                Ok(()) | Err(AcpError::InvalidState)=>{}
+                Err(error)=>return Err(error),
+            }
+            cancelling_until=Some(tokio::time::Instant::now()+CANCEL_TIMEOUT);
+        }
         keeping::follow(shared, session).await;
         tokio::select! {
             ()=keeping::owes_input(ledger.as_deref())=>{}
@@ -2023,9 +2056,16 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         timeout(WRITE_TIMEOUT,session.join_prompt(&text,extra)).await.map_err(|_|AcpError::Timeout)??;
                     }
                     Command::Cancel{turn}=>{
-                        {
-                            let s=state(shared);
-                            if s.turn.as_deref()!=Some(turn.as_str()) && !s.is_postponed(&turn) {continue}
+                        let waits={
+                            let mut s=state(shared);
+                            let at=s.waiting.iter().position(|waiting|waiting.turn==turn);
+                            if let Some(at)=at {s.waiting[at].cancelled=true;}
+                            if at.is_none() && s.turn.as_deref()!=Some(turn.as_str()) {continue}
+                            at
+                        };
+                        if let Some(at)=waits {
+                            timeout(WRITE_TIMEOUT,session.withdraw(at)).await.map_err(|_|AcpError::Timeout)??;
+                            continue;
                         }
                         timeout(WRITE_TIMEOUT,session.cancel()).await.map_err(|_|AcpError::Timeout)??;
                         state(shared).pending.clear();
@@ -2117,7 +2157,12 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         }
                     }
                     AcpEvent::Joined(at)=>state(shared).joined(at),
-                    AcpEvent::OwnTurn=>state(shared).begin_own_turn(),
+                    AcpEvent::OwnTurn=>{
+                        // What was stopped waits now, and this goes on.
+                        cancelling_until=None;
+                        state(shared).begin_own_turn();
+                    }
+                    AcpEvent::AboutOwnTurns(what)=>state(shared).heard_about_own_turns(&what),
                     AcpEvent::WasOwnTurn=>state(shared).was_own_turn(),
                     AcpEvent::PromptFinished{stop_reason}=>{
                         cancelling_until=None;

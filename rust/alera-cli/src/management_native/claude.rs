@@ -4,7 +4,7 @@ use super::{
     bounded,
     choices::{Choices, Model},
     claude_tools as tools, initialized, parts, Outbox, Part, Translator, OWN_TURN, SIGNED_OUT,
-    TOOLS_FORMER, TOOLS_NEW,
+    TOOLS_FORMER, TOOLS_NEW, WITHDRAW,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -54,6 +54,8 @@ enum Asked {
         value: String,
     },
     Title,
+    /// To take back the message with this identity before it is read.
+    Withdraw(String),
     Nothing,
 }
 
@@ -72,6 +74,12 @@ struct Turn {
     /// A command, which the program may run without saying that it read it.
     #[serde(default)]
     command: bool,
+    /// Stopped while it waited. The program is interrupted once it reads it.
+    #[serde(default)]
+    stop_when_read: bool,
+    /// The program gave it back, so it is never read.
+    #[serde(default)]
+    withdrawn: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -122,6 +130,12 @@ pub(super) struct Claude {
     /// whatever comes earlier belongs to something else.
     #[serde(default)]
     echoes: bool,
+    /// Tasks whose call still waits for them, with that call.
+    #[serde(default)]
+    awaited: BTreeMap<String, String>,
+    /// Calls of this turn that have their result.
+    #[serde(default)]
+    returned: BTreeSet<String>,
 }
 
 impl Claude {
@@ -382,6 +396,18 @@ impl Claude {
                     );
                 }
             }
+            Asked::Withdraw(message) => {
+                if !done || result["cancelled"] != true {
+                    return;
+                }
+                if self.turn.as_ref().is_some_and(|t| t.message == message) {
+                    return self.answer_withdrawn(out);
+                }
+                let mut waiting = self.waiting.iter_mut();
+                if let Some(turn) = waiting.find(|turn| turn.message == message) {
+                    turn.withdrawn = true;
+                }
+            }
             Asked::Nothing => {}
         }
     }
@@ -560,7 +586,8 @@ impl Claude {
     /// Whether nothing the program was told explains that it works now.
     fn works_unasked(&self) -> bool {
         self.turn.as_ref().is_none_or(|turn| {
-            self.echoes && !turn.read && !turn.heard && !turn.command && !turn.cancelled
+            let stopped = turn.cancelled && !turn.stop_when_read;
+            self.echoes && !turn.read && !turn.heard && !turn.command && !stopped
         })
     }
 
@@ -584,10 +611,135 @@ impl Claude {
     fn seen(&mut self, out: &mut Outbox, message: &Value) {
         match self.turn.as_mut().filter(|turn| *message == turn.message) {
             Some(turn) => {
-                self.echoes |= !turn.heard;
+                let sure = !self.echoes && !turn.heard;
                 turn.read = true;
+                if sure {
+                    self.echoes = true;
+                    self.tell(out, json!({"state":"echoes"}));
+                }
+                self.stop_if_unwanted(out);
             }
-            None => self.joined(out, message),
+            None => {
+                let mut waiting = self.waiting.iter();
+                let unwanted = waiting.any(|w| *message == w.message && w.cancelled);
+                self.joined(out, message);
+                if unwanted {
+                    self.interrupt(out);
+                }
+            }
+        }
+    }
+
+    fn tell(&self, out: &mut Outbox, mut what: Value) {
+        if self.opening.is_none() {
+            what["sessionUpdate"] = json!(OWN_TURN);
+            out.update(&self.session, what);
+        }
+    }
+
+    /// Ends what the program works on now.
+    fn interrupt(&mut self, out: &mut Outbox) {
+        let own = self.on_its_own.then_some(&mut self.own);
+        let turn = own.or(self.turn.as_mut());
+        if let Some(turn) = turn.filter(|turn| !turn.cancelled) {
+            turn.cancelled = true;
+            self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
+        }
+    }
+
+    /// Before the program read a message, an interrupt would not reach it.
+    fn stop_if_unwanted(&mut self, out: &mut Outbox) {
+        let turn = self.turn.as_mut().filter(|turn| turn.stop_when_read);
+        if let Some(turn) = turn {
+            turn.stop_when_read = false;
+            self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
+        }
+    }
+
+    /// `target` names the request to stop, or is null for a turn of its own.
+    /// What runs may have changed since the Host decided.
+    fn cancel(&mut self, out: &mut Outbox, target: Option<&Value>) {
+        let runs = target.is_none_or(|target| match &self.turn {
+            _ if self.on_its_own => target.is_null(),
+            turn => turn.as_ref().is_some_and(|turn| turn.request == *target),
+        });
+        if runs {
+            return self.interrupt(out);
+        }
+        let mut waiting = self.waiting.iter_mut();
+        let found = waiting.find(|turn| Some(&turn.request) == target && !turn.cancelled);
+        if let Some(turn) = found {
+            (turn.cancelled, turn.stop_when_read) = (true, true);
+            let message = turn.message.clone();
+            self.withdraw(out, message);
+        }
+    }
+
+    fn withdraw(&mut self, out: &mut Outbox, message: String) {
+        self.ask(
+            out,
+            json!({"subtype":"cancel_async_message","message_uuid":message}),
+            Asked::Withdraw(message),
+        );
+    }
+
+    /// Goes on with the oldest message that the program will still read.
+    fn advance(&mut self, out: &mut Outbox) {
+        self.turn = self.waiting.pop_front();
+        if self.turn.as_ref().is_some_and(|turn| turn.withdrawn) {
+            self.answer_withdrawn(out);
+        }
+    }
+
+    fn answer_withdrawn(&mut self, out: &mut Outbox) {
+        if let Some(turn) = self.turn.take() {
+            self.end(out, &turn.request, Ok("cancelled"));
+        }
+        self.advance(out);
+    }
+
+    /// Follows what the program leaves running, so that the Host knows whose
+    /// work comes back. A task whose call waits for it is part of the turn.
+    fn follow_tasks(&mut self, out: &mut Outbox, message: &Value) {
+        let task = message["task_id"].as_str();
+        match (message["subtype"].as_str(), task) {
+            (Some("task_started"), Some(task)) => {
+                let call = message["tool_use_id"].as_str();
+                let call = call.filter(|call| self.calls.contains_key(*call));
+                match call.filter(|call| !self.returned.contains(*call)) {
+                    Some(call) => {
+                        self.awaited.insert(task.to_owned(), call.to_owned());
+                    }
+                    None => {
+                        let left = json!({"state":"left","task":task,"called":call.is_some()});
+                        self.tell(out, left);
+                    }
+                }
+            }
+            (Some("task_notification"), Some(task)) => {
+                if self.awaited.remove(task).is_none() {
+                    self.tell(out, json!({"state":"back","task":task}));
+                }
+            }
+            (Some("background_tasks_changed"), _) => {
+                if let Some(tasks) = message["tasks"].as_array() {
+                    let tasks: Vec<_> = tasks.iter().map(|task| &task["task_id"]).collect();
+                    self.tell(out, json!({"state":"running","tasks":tasks}));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The calls that `returns` accepts wait for their tasks no longer.
+    fn leave_tasks(&mut self, out: &mut Outbox, returns: impl Fn(&str) -> bool) {
+        type Tasks = BTreeMap<String, String>;
+        let (left, awaited): (Tasks, Tasks) = std::mem::take(&mut self.awaited)
+            .into_iter()
+            .partition(|(_, call)| returns(call));
+        self.awaited = awaited;
+        for task in left.keys() {
+            self.tell(out, json!({"state":"left","task":task,"called":true}));
         }
     }
 
@@ -600,7 +752,7 @@ impl Claude {
         }
     }
 
-    fn returned(&mut self, out: &mut Outbox, message: &Value) {
+    fn results(&mut self, out: &mut Outbox, message: &Value) {
         let blocks = message["message"]["content"].as_array();
         for block in blocks.into_iter().flatten() {
             let Some(call) = block["tool_use_id"]
@@ -614,6 +766,10 @@ impl Claude {
                 &self.session,
                 tools::result(call, block, &message["tool_use_result"]),
             );
+            if let Some(id) = block["tool_use_id"].as_str() {
+                self.returned.insert(id.to_owned());
+                self.leave_tasks(out, |call| call == id);
+            }
         }
     }
 
@@ -623,17 +779,15 @@ impl Claude {
         }
         // Work in the background can start turns of its own.
         if std::mem::take(&mut self.on_its_own) {
-            for message in result["user_message_uuids"]
-                .as_array()
-                .into_iter()
-                .flatten()
-            {
+            // Older versions name only one message.
+            let messages = result["user_message_uuids"].as_array();
+            let one = Some(&result["user_message_uuid"]);
+            for message in messages.into_iter().flatten().chain(one) {
                 self.joined(out, message);
             }
             let own = std::mem::take(&mut self.own);
             self.close(out, own, result);
-            self.turn = self.waiting.pop_front();
-            return;
+            return self.advance(out);
         }
         let ours = self.turn.as_ref().is_some_and(|turn| {
             match result["user_message_uuids"]
@@ -647,6 +801,13 @@ impl Claude {
             }
         });
         if !ours {
+            // The interrupt ended this, and the message is still to be read.
+            let missed = |turn: &&mut Turn| !turn.read && turn.cancelled;
+            if let Some(turn) = self.turn.as_mut().filter(missed) {
+                (turn.spoke, turn.heard, turn.stop_when_read) = (false, false, true);
+                let message = turn.message.clone();
+                self.withdraw(out, message);
+            }
             // The words so far were no answer to a message it did not read.
             let unread = self.turn.as_mut();
             if let Some(turn) = unread.filter(|turn| !turn.read && !turn.cancelled) {
@@ -667,7 +828,7 @@ impl Claude {
         let Some(turn) = self.turn.take() else { return };
         self.close(out, turn, result);
         // The program goes on with what still waits by itself.
-        self.turn = self.waiting.pop_front();
+        self.advance(out);
     }
 
     /// A turn of its own has no request that could be answered.
@@ -684,6 +845,8 @@ impl Claude {
     }
 
     fn close(&mut self, out: &mut Outbox, turn: Turn, result: &Value) {
+        self.leave_tasks(out, |_| true);
+        self.returned.clear();
         self.calls.clear();
         self.questions.clear();
         self.streamed.clear();
@@ -719,6 +882,16 @@ impl Translator for Claude {
         json!(self)
     }
 
+    fn restored(&mut self) {
+        // An earlier Host let a message begin during a turn of its own.
+        if self.on_its_own {
+            if let Some(mut turn) = self.turn.take() {
+                turn.stop_when_read = turn.cancelled;
+                self.waiting.push_front(turn);
+            }
+        }
+    }
+
     fn probe(&mut self) {
         self.probing = true;
     }
@@ -743,14 +916,7 @@ impl Translator for Claude {
                 self.choose(out, id, &text("configId"), text("value"));
             }
             Some("session/prompt") => self.prompt(out, id, params),
-            Some("session/cancel") => {
-                let own = self.on_its_own.then_some(&mut self.own);
-                let turn = own.or(self.turn.as_mut());
-                if let Some(turn) = turn.filter(|turn| !turn.cancelled) {
-                    turn.cancelled = true;
-                    self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
-                }
-            }
+            Some("session/cancel" | WITHDRAW) => self.cancel(out, params.get("requestId")),
             Some(super::SUGGEST) => self.suggests = true,
             Some(super::RENEW_TOOLS) => {
                 self.renewal = Some((id, params["mcpServers"].clone()));
@@ -771,6 +937,7 @@ impl Translator for Claude {
                 self.begin_own(out);
             } else if let Some(turn) = &mut self.turn {
                 turn.heard = true;
+                self.stop_if_unwanted(out);
             }
         }
         match message["type"].as_str() {
@@ -787,7 +954,8 @@ impl Translator for Claude {
             Some("stream_event") if !helper => self.streaming(out, &message),
             Some("assistant") if !helper => self.wrote(out, &message["message"]),
             Some("user") if message["isReplay"] == true => self.seen(out, &message["uuid"]),
-            Some("user") if !helper => self.returned(out, &message),
+            Some("user") if !helper => self.results(out, &message),
+            Some("system") => self.follow_tasks(out, &message),
             Some("result") => {
                 self.finished(out, &message);
                 self.renew(out);

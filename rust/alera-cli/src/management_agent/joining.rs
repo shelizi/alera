@@ -93,6 +93,9 @@ pub(super) struct Waiting {
     pub(super) told: Value,
     #[serde(default)]
     pub(super) alone: bool,
+    /// Stopped before the program read it. It ends as soon as its turn comes.
+    #[serde(default)]
+    pub(super) cancelled: bool,
 }
 
 impl Waiting {
@@ -106,6 +109,7 @@ impl Waiting {
             project: Value::Null,
             told,
             alone,
+            cancelled: false,
         }
     }
 
@@ -223,6 +227,7 @@ impl State {
             if event["joined"] != true {
                 self.began = Some(event.clone());
             }
+            self.background.told(event, self.echoes);
             self.words.clear();
             self.tool = None;
         }
@@ -249,6 +254,9 @@ impl State {
             let mut event = read.event(self.turn.as_deref());
             event["joined"] = json!(true);
             self.push(event);
+            if read.cancelled {
+                self.stop_what_began();
+            }
         }
     }
 
@@ -270,6 +278,17 @@ impl State {
         self.answers = Some(next.message).filter(|message| !message.is_empty());
         self.turn_started = Some(tokio::time::Instant::now());
         self.phase = Phase::Running;
+        if next.cancelled {
+            self.stop_what_began();
+        }
+    }
+
+    fn stop_what_began(&mut self) {
+        if self.phase == Phase::Running {
+            self.phase = Phase::Cancelling;
+            self.stop_now = true;
+            self.actions.invalidate_pending();
+        }
     }
 }
 
@@ -277,7 +296,9 @@ impl ManagementAgent {
     #[cfg(test)]
     pub(crate) fn test_connect_native(&self, generation: &str) {
         let run = self.exact(generation).unwrap();
-        state(&run.shared).connection = Some(ManagementConnection::Native);
+        let mut run = state(&run.shared);
+        run.connection = Some(ManagementConnection::Native);
+        run.echoes = true;
     }
 
     /// The Agent reads the oldest waiting message in its running turn.
@@ -347,6 +368,9 @@ impl ManagementAgent {
     pub(crate) fn live_words(&self, id: &str) -> Option<(String, Option<String>)> {
         self.reads_for_room(id)?;
         let run = state(&self.named.get(id)?.shared);
+        if run.is_unsure() {
+            return Some((String::new(), None));
+        }
         Some((run.words.clone(), run.tool.clone()))
     }
 
@@ -462,6 +486,7 @@ impl ManagementAgent {
             project: project.map_or(Value::Null, |project| project.event()),
             told: Value::Null,
             alone: false,
+            cancelled: false,
         });
         Ok(turn)
     }

@@ -523,3 +523,56 @@ async fn a_chat_without_a_bot_still_asks_the_program() {
         .await;
     agent.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_private_talk_is_still_known_when_its_message_is_no_longer_in_memory() {
+    let root = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(root.path()).await.unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let provider = ManagementProvider::Claude;
+    store
+        .create_management_session(&id, provider, "Test", true)
+        .await
+        .unwrap();
+    let record = store.management_session(&id).await.unwrap().unwrap();
+
+    let mut s = State::new(provider);
+    s.push(json!({"kind":"userPrompt","turnId":"a","text":"Between us"}));
+    s.heard_about_own_turns(&json!({"state":"left","task":"own","called":true}));
+    let word = json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"a"}});
+    for _ in 0..MAX_EVENTS {
+        s.push(json!({"kind":"update","update":word}));
+    }
+    s.push(json!({"kind":"promptFinished","turnId":"a","stopReason":"end_turn"}));
+    s.finish_turn();
+    s.push(json!({"kind":"userPrompt","turnId":"b","text":"Report","origin":"wake"}));
+    s.finish_turn();
+    let mut events = s.events.iter().map(|event| &event.value);
+    assert!(!events.any(|event| event["text"] == "Between us"));
+
+    let saved = json!(s.save());
+    let restore = |saved: Value| {
+        let saved = serde_json::from_value(saved).unwrap();
+        State::restore(saved, &record, Vec::new(), (false, 0), &[])
+    };
+    let private = |mut s: State| {
+        s.phase = Phase::Ready;
+        s.begin_own_turn();
+        s.began.unwrap()["private"] == true
+    };
+    assert!(private(restore(saved.clone())));
+    // A Host from before this was kept says nothing, so nothing is shown.
+    let mut older = saved.clone();
+    older.as_object_mut().unwrap().remove("background");
+    assert!(private(restore(older)));
+
+    // What the group chat asked for is shown, once the private work is back.
+    let mut s = restore(saved);
+    s.heard_about_own_turns(&json!({"state":"back","task":"own"}));
+    s.background.comes_back();
+    s.push(json!({"kind":"userPrompt","turnId":"c","text":"Look","origin":"room"}));
+    s.heard_about_own_turns(&json!({"state":"left","task":"group","called":true}));
+    s.finish_turn();
+    s.heard_about_own_turns(&json!({"state":"back","task":"group"}));
+    assert!(!private(s));
+}
