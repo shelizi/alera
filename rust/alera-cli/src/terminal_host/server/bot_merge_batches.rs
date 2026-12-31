@@ -24,6 +24,9 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+#[path = "bot_merge_batch_link_safety.rs"]
+mod link_safety;
+
 const MAX_BATCHES: usize = 50;
 const MAX_CONFLICTS: usize = 50;
 const MAX_PENDING_PATHS: usize = 5;
@@ -348,6 +351,7 @@ fn merge_checked(
     let head_oid = Oid::from_str(&head_id).map_err(git_problem)?;
     let source_oid = Oid::from_str(&source_id).map_err(git_problem)?;
     let head = repo.find_commit(head_oid).map_err(git_problem)?;
+    let head_tree = head.tree().map_err(git_problem)?;
     let source_commit = repo.find_commit(source_oid).map_err(git_problem)?;
     if source_oid == head_oid
         || repo
@@ -367,6 +371,7 @@ fn merge_checked(
     let (new_head, tree_id) = if fast_forward {
         let tree_id = source_commit.tree_id();
         ensure_special_entries_unchanged(&repo, &head, tree_id)?;
+        link_safety::ensure_checkout_paths_do_not_traverse_links(&repo, &head_tree, tree_id)?;
         (source_oid, tree_id)
     } else {
         let mut options = MergeOptions::new();
@@ -386,6 +391,7 @@ fn merge_checked(
         }
         let tree = merged.write_tree_to(&repo).map_err(git_problem)?;
         ensure_special_entries_unchanged(&repo, &head, tree)?;
+        link_safety::ensure_checkout_paths_do_not_traverse_links(&repo, &head_tree, tree)?;
         let signature = repo
             .signature()
             .map_err(|_| "Configure Git user.name and user.email before merging.".to_owned())?;
@@ -403,6 +409,7 @@ fn merge_checked(
         (commit, tree)
     };
     let new_commit = repo.find_commit(new_head).map_err(git_problem)?;
+    link_safety::ensure_checkout_paths_do_not_traverse_links(&repo, &head_tree, tree_id)?;
     let mut preflight = CheckoutBuilder::new();
     preflight.safe().dry_run().overwrite_ignored(false);
     repo.checkout_tree(new_commit.as_object(), Some(&mut preflight))

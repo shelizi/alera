@@ -1,6 +1,11 @@
 use super::*;
 use git2::{build::CheckoutBuilder, Signature};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::Path,
+};
+#[cfg(windows)]
+use std::path::PathBuf;
 use tempfile::TempDir;
 
 const LINK_TARGET: &str = "child/marker.txt";
@@ -190,6 +195,83 @@ fn create_branch_with_entry(
     .unwrap()
 }
 
+#[cfg(windows)]
+fn create_branch_with_nested_file(
+    repo: &Repository,
+    branch: &str,
+    parent_id: Oid,
+    directory: &str,
+    file: &str,
+) -> Oid {
+    let parent = repo.find_commit(parent_id).unwrap();
+    repo.branch(branch, &parent, true).unwrap();
+    let blob = repo.blob(b"merge write through link\n").unwrap();
+    let mut child = repo.treebuilder(None).unwrap();
+    child.insert(file, blob, 0o100644).unwrap();
+    let child_tree = child.write().unwrap();
+    let parent_tree = parent.tree().unwrap();
+    let mut builder = repo.treebuilder(Some(&parent_tree)).unwrap();
+    builder.insert(directory, child_tree, 0o040000).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    repo.commit(
+        Some(&format!("refs/heads/{branch}")),
+        &signature(),
+        &signature(),
+        "add nested file",
+        &tree,
+        &[&parent],
+    )
+    .unwrap()
+}
+
+#[cfg(windows)]
+fn commit_gitignore(repo: &Repository, text: &str) {
+    let root = repo.workdir().unwrap();
+    fs::write(root.join(".gitignore"), text).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new(".gitignore")).unwrap();
+    index.write().unwrap();
+    let tree_id = index.write_tree().unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    let parent = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.commit(
+        Some("HEAD"),
+        &signature(),
+        &signature(),
+        "ignore junction",
+        &tree,
+        &[&parent],
+    )
+    .unwrap();
+}
+
+#[cfg(windows)]
+struct DirectoryLinkGuard(PathBuf);
+
+#[cfg(windows)]
+impl Drop for DirectoryLinkGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+#[cfg(windows)]
+fn create_junction(link: &Path, target: &Path) -> DirectoryLinkGuard {
+    let output = alera_core::child_process::windowless_command("cmd.exe")
+        .args(["/D", "/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .expect("create junction");
+    assert!(
+        output.status.success(),
+        "junction setup failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    DirectoryLinkGuard(link.to_path_buf())
+}
+
 fn commit_integration_file(repo: &Repository) -> Oid {
     let root = repo.workdir().unwrap();
     fs::write(root.join("integration.txt"), "integration change\n").unwrap();
@@ -342,4 +424,91 @@ fn merge_rejects_changed_special_entries_without_touching_the_worktree() {
         assert_eq!(worktree_snapshot(&repo), worktree_before);
         assert_special_checkout(&repo, child_commit);
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn clean_merge_ignores_junction_and_preserves_its_target() {
+    let (_dir, repo, _) = make_base_repo();
+    commit_gitignore(&repo, "build/\n");
+    let target = tempfile::tempdir().unwrap();
+    fs::write(target.path().join("marker.txt"), "outside content\n").unwrap();
+    let _junction = create_junction(&repo.workdir().unwrap().join("build"), target.path());
+    let head = repo.head().unwrap().peel_to_commit().unwrap().id();
+    let source = create_branch_with_file(&repo, "feature/ordinary", head);
+
+    let result = merge_checked(
+        repo.workdir().unwrap().to_str().unwrap(),
+        "feature/ordinary",
+        "integration",
+        Vec::new(),
+        Vec::new(),
+    )
+    .unwrap();
+
+    assert!(matches!(result, MergeRun::Merged { .. }));
+    assert_eq!(integration_tip(&repo), source);
+    assert_eq!(
+        fs::read_to_string(target.path().join("marker.txt")).unwrap(),
+        "outside content\n"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn clean_checkout_rejects_nonignored_junction_and_preserves_its_target() {
+    let (_dir, repo, _) = make_base_repo();
+    let target = tempfile::tempdir().unwrap();
+    fs::write(target.path().join("marker.txt"), "outside content\n").unwrap();
+    let _junction = create_junction(&repo.workdir().unwrap().join("visible-link"), target.path());
+
+    let error = clean_checkout(&repo).unwrap_err();
+    assert!(
+        error.contains("visible-link"),
+        "missing junction path: {error}"
+    );
+    assert_eq!(
+        fs::read_to_string(target.path().join("marker.txt")).unwrap(),
+        "outside content\n"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn merge_rejects_paths_that_would_write_through_a_junction() {
+    let (_dir, repo, _) = make_base_repo();
+    commit_gitignore(&repo, "build/\n");
+    let target = tempfile::tempdir().unwrap();
+    fs::write(target.path().join("marker.txt"), "outside content\n").unwrap();
+    let _junction = create_junction(&repo.workdir().unwrap().join("build"), target.path());
+    let head = repo.head().unwrap().peel_to_commit().unwrap().id();
+    let source = create_branch_with_nested_file(
+        &repo,
+        "feature/through-link",
+        head,
+        "build",
+        "marker.txt",
+    );
+    let integration_before = integration_tip(&repo);
+
+    let error = merge_checked(
+        repo.workdir().unwrap().to_str().unwrap(),
+        "feature/through-link",
+        "integration",
+        Vec::new(),
+        Vec::new(),
+    )
+    .unwrap_err();
+
+    assert!(
+        error.contains("build/marker.txt"),
+        "missing merge path: {error}"
+    );
+    assert!(error.contains("build"), "missing junction path: {error}");
+    assert_eq!(integration_tip(&repo), integration_before);
+    assert_eq!(repo.find_commit(source).unwrap().id(), source);
+    assert_eq!(
+        fs::read_to_string(target.path().join("marker.txt")).unwrap(),
+        "outside content\n"
+    );
 }
