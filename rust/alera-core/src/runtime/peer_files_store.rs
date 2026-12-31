@@ -832,7 +832,7 @@ impl RuntimeStore {
         let told = problem.and_then(told_problem);
         event
             .change()
-            .problem(told.as_deref())
+            .problem(told)
             .apply(&mut *tx, &message_id)
             .await?;
         tx.commit().await?;
