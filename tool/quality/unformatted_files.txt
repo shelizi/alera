@@ -96,7 +96,6 @@ rust/alera-cli/src/managed_workspace_removal.rs
 rust/alera-cli/src/managed_workspace_tests.rs
 rust/alera-cli/src/management_acp_transport.rs
 rust/alera-cli/src/management_actions.rs
-rust/alera-cli/src/management_agent.rs
 rust/alera-cli/src/management_agent/bot_live_probe.rs
 rust/alera-cli/src/management_agent/joining.rs
 rust/alera-cli/src/management_mcp.rs

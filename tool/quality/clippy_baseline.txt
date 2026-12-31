@@ -22,8 +22,7 @@ alera-cli/src/management_acp_transport.rs clippy::disallowed_methods 2
 alera-cli/src/management_acp_transport.rs dead_code 1
 alera-cli/src/management_actions.rs clippy::large_enum_variant 1
 alera-cli/src/management_actions.rs dead_code 1
-alera-cli/src/management_agent.rs clippy::disallowed_methods 1
-alera-cli/src/management_agent.rs dead_code 1
+alera-cli/src/management_agent/actions.rs dead_code 1
 alera-cli/src/management_native/tests.rs unused_mut 1
 alera-cli/src/mcp.rs dead_code 2
 alera-cli/src/native_rpc_bridge.rs clippy::collapsible_match 1
