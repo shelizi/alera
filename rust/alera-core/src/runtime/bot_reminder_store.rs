@@ -359,7 +359,7 @@ mod tests {
     async fn a_kind_of_a_newer_version_is_passed_over() {
         let (_dir, store) = store().await;
         let now = Utc::now();
-        for key in ["old", "new"] {
+        for key in ["first", "new", "last"] {
             store
                 .enqueue_bot_reminder(
                     BotReminderKind::Todo,
@@ -379,7 +379,15 @@ mod tests {
             .await
             .unwrap();
         let queued = store.queued_bot_reminders().await.unwrap();
-        assert_eq!(queued.len(), 1);
-        assert_eq!(queued[0].title, "old");
+        let titles: Vec<_> = queued.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(titles, ["first", "last"]);
+
+        let (kind, state): (String, String) =
+            sqlx::query_as("SELECT kind,state FROM botReminders WHERE dedupeKey='new'")
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(kind, "somethingNewer");
+        assert_eq!(state, "queued");
     }
 }
