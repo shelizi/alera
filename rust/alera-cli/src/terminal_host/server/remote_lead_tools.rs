@@ -2,19 +2,30 @@
 //! ID of the message that asked for them, so the usual tools find them and no
 //! tool needs to name the computer again.
 use super::bot_worker_dispatch::refusal;
+use super::client_delivery::LocalClientRole;
+use super::remote_files::{prepare_outgoing_manifest, PreparedFiles};
 use super::remote_lead_work::{By, RemotePost};
 use super::remote_room_work::{words, RemoteProjects, StartRemote};
 use super::room_requests::stored;
-use super::ServerActor;
+use super::{ClientKind, ServerActor, ServerCommand};
 use crate::management_mcp::ExtraRequest;
+use crate::management_room_mcp::MESSAGE_LINK;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use crate::terminal_host::peer_access::{scope::Catalog, PEER_LEAD_WORK_FEATURE};
-use alera_core::runtime::{PeerActor, RemoteLead, RemoteRoomWork};
+use crate::terminal_host::peer_access::{
+    scope::Catalog, PEER_FILES_FEATURE, PEER_LEAD_WORK_FEATURE,
+};
+use alera_core::runtime::{PeerActor, RemoteLead, RemoteRoomWork, RoomAttachment};
 use serde_json::{json, Value};
 
 const NOT_LEAD: &str =
     "Only the lead of the group chat can give work to another computer or see what it offers.";
-const REVIEWED: &str = "The user reviews every action, so work on another computer cannot be changed by a Bot. The user can do it from the group chat.";
+const REVIEWED: &str = "A Bot cannot give or change work on another computer while MCP auto approval is off, because an action the user has to review cannot wait for that computer. The user can do it in the group chat, also give the work to that computer.";
+const ONLY_ELSEWHERE: &str = "Files of a chat message can only go with work on another computer. Name their paths in the text for work here.";
+const NO_FILES: &str = "That message of the group chat has no files.";
+const NOT_OF_HERE: &str = "Files that came from another computer cannot be sent on.";
+const GONE: &str = "A file of that message was removed already.";
+const CANNOT_RECEIVE: &str =
+    "That computer cannot receive files yet. Update Alera there, or send without files.";
 const DOES_NOT_APPLY: &str =
     "title, model and effort cannot be chosen for another computer. Leave them out.";
 
@@ -27,7 +38,160 @@ fn view(work: &RemoteRoomWork) -> Value {
         "contactProblem":work.contact_problem})
 }
 
+/// Files of a lead request that were read beside the server actor.
+pub(super) struct LeadFiles {
+    source: String,
+    /// The ID the new message gets, which the file IDs are made from.
+    message_id: String,
+    prepared: HostResult<PreparedFiles>,
+}
+
+pub(crate) struct HeldLeadFiles {
+    pub(super) client_id: u64,
+    pub(super) request_id: i64,
+    pub(super) payload: Value,
+    pub(super) files: HostResult<LeadFiles>,
+}
+
 impl ServerActor {
+    /// The files of one message of the group chat, and nothing else: no tool
+    /// takes a path.
+    async fn chat_files(&self, message: &str) -> HostResult<Vec<RoomAttachment>> {
+        let store = &self.runtime_store;
+        let known = store.room_message(message).await.map_err(stored)?;
+        if known.is_none() {
+            return Err(HostError::state("No such message in the group chat."));
+        }
+        let theirs = store.peer_message_here(message).await.map_err(stored)?;
+        let mut files = store.room_attachments(&[message]).await.map_err(stored)?;
+        let files = files.remove(message).unwrap_or_default();
+        if theirs.is_some() {
+            return Err(HostError::state(NOT_OF_HERE));
+        }
+        if files.is_empty() {
+            return Err(HostError::state(NO_FILES));
+        }
+        if files.iter().any(|file| file.deleted) {
+            return Err(HostError::state(GONE));
+        }
+        Ok(files)
+    }
+
+    /// Reading up to ten files of 25 MB takes a while, so it happens beside the
+    /// server actor and the tool call goes on afterwards.
+    pub(super) async fn hold_lead_files(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<bool> {
+        let tool = payload["tool"].as_str().unwrap_or_default();
+        if request_type != "managementMcp.call"
+            || !matches!(tool, "alera.propose_worker" | "alera.message_worker")
+        {
+            return Ok(false);
+        }
+        let source = payload["arguments"]["attachmentsFromMessageId"].as_str();
+        let Some(source) = source else {
+            return Ok(false);
+        };
+        let cli = self.clients.get(&client_id).is_some_and(|client| {
+            client.kind == ClientKind::Local && client.local_role == LocalClientRole::Cli
+        });
+        let (generation, token) = (&payload["generation"], &payload["capability"]);
+        let allowed = matches!((generation.as_str(), token.as_str()),
+            (Some(generation), Some(token))
+                if cli && self.management_agent.authorize_mcp(generation, token, true));
+        let source = source.strip_prefix(MESSAGE_LINK).unwrap_or(source);
+        // Anything wrong with it is said when the request goes on.
+        let files = match allowed {
+            true => self.chat_files(source).await.ok(),
+            false => None,
+        };
+        let Some(files) = files else {
+            return Ok(false);
+        };
+        let (source, message_id) = (source.to_owned(), uuid::Uuid::new_v4().to_string());
+        let (runtime_dir, payload) = (self.runtime_dir.clone(), payload.clone());
+        self.deferred_request_scheduler().schedule_typed(
+            client_id,
+            request_id,
+            "managementAgent.leadFiles",
+            async move {
+                let prepared =
+                    prepare_outgoing_manifest(runtime_dir, message_id.clone(), files).await;
+                Ok(LeadFiles {
+                    source,
+                    message_id,
+                    prepared,
+                })
+            },
+            move |client_id, request_id, files| {
+                ServerCommand::HeldLeadFiles(HeldLeadFiles {
+                    client_id,
+                    request_id,
+                    payload,
+                    files,
+                })
+            },
+        )?;
+        Ok(true)
+    }
+
+    pub(super) async fn finish_held_lead_files(&mut self, held: HeldLeadFiles) {
+        // Whoever asked has gone.
+        if self.require_auth(held.client_id).is_err() {
+            return;
+        }
+        let result = match held.files {
+            Ok(files) => {
+                self.rooms.lead_files = Some(files);
+                let result = self
+                    .handle_management_mcp_request(
+                        held.client_id,
+                        "managementMcp.call",
+                        &held.payload,
+                    )
+                    .await;
+                self.rooms.lead_files = None;
+                result
+            }
+            Err(error) => Err(error),
+        };
+        self.finish_deferred_request(held.client_id, held.request_id, result);
+    }
+
+    /// The files to send with the new message `source` names, with the ID that
+    /// message has to get.
+    async fn lead_files(
+        &mut self,
+        host: &str,
+        source: Option<&str>,
+    ) -> HostResult<(String, Vec<RoomAttachment>, PreparedFiles)> {
+        let Some(source) = source else {
+            let id = uuid::Uuid::new_v4().to_string();
+            return Ok((id, Vec::new(), Default::default()));
+        };
+        let files = self.chat_files(source).await?;
+        let (_, target, _) = self.remote_target(host).await?;
+        if !target.features.iter().any(|it| it == PEER_FILES_FEATURE) {
+            return Err(HostError::state(CANNOT_RECEIVE));
+        }
+        let held = self.rooms.lead_files.take();
+        let (id, prepared) = match held.filter(|held| held.source == source) {
+            Some(held) => (held.message_id, held.prepared?),
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                let runtime_dir = self.runtime_dir.clone();
+                let prepared =
+                    prepare_outgoing_manifest(runtime_dir, id.clone(), files.clone()).await?;
+                (id, prepared)
+            }
+        };
+        Ok((id, files, prepared))
+    }
+
     async fn is_lead(&self, bot: &str) -> HostResult<bool> {
         let state = self.runtime_store.room_state().await.map_err(stored)?;
         Ok(state.lead_bot_id.as_deref() == Some(bot))
@@ -100,6 +264,7 @@ impl ServerActor {
                 title,
                 text,
                 background,
+                attachments_from,
                 ..
             } => {
                 if title.is_some() || choice.model.is_some() || choice.effort.is_some() {
@@ -109,8 +274,9 @@ impl ServerActor {
                     HostError::state("Give the profileId the other computer offers.")
                 })?;
                 let lead = self.leading(generation, background.clone()).await?;
+                let task = (workspace_id.as_str(), profile, text.as_str());
                 return self
-                    .start_lead_remote_worker(lead, host, workspace_id, profile, text)
+                    .start_lead_remote_worker(lead, host, task, attachments_from.as_deref())
                     .await
                     .map(Some);
             }
@@ -122,7 +288,14 @@ impl ServerActor {
             _ => return Ok(None),
         };
         let Some(work) = self.own_remote_work(generation, id).await? else {
-            return Ok(None);
+            // Never drop files without saying so.
+            return match request {
+                ExtraRequest::MessageWorker {
+                    attachments_from: Some(_),
+                    ..
+                } => Err(HostError::state(ONLY_ELSEWHERE)),
+                _ => Ok(None),
+            };
         };
         let store = self.runtime_store.clone();
         let result = match request {
@@ -147,18 +320,24 @@ impl ServerActor {
             ExtraRequest::MessageWorker {
                 assignment_id,
                 text,
+                attachments_from,
                 ..
             } => {
                 let lead = self.leading(generation, None).await?;
+                let (message_id, files, prepared) = self
+                    .lead_files(&work.runtime_id, attachments_from.as_deref())
+                    .await?;
                 let post = RemotePost {
-                    message_id: uuid::Uuid::new_v4().to_string(),
+                    message_id,
                     work: assignment_id.clone(),
                     text: text.clone(),
                     reply_to: None,
-                    files: Vec::new(),
+                    files,
                     confirmed: false,
                 };
-                let message = self.post_remote_message(By(Some(lead)), post, None).await?;
+                let message = self
+                    .post_remote_message(By(Some(lead)), post, Some(prepared))
+                    .await?;
                 json!({"kind":"messageQueued","messageId":message.id,
                     "assignmentId":work.command,"host":work.host_name,
                     "note":"Queued for the other computer. It is given up if that computer cannot be reached within 10 minutes, and you are told then."})
@@ -187,9 +366,8 @@ impl ServerActor {
         &mut self,
         lead: RemoteLead,
         host: &str,
-        workspace: &str,
-        profile: &str,
-        text: &str,
+        (workspace, profile, text): (&str, &str, &str),
+        attachments_from: Option<&str>,
     ) -> HostResult<Value> {
         let (_, target, _) = self.remote_target(host).await?;
         let catalog = target.catalog.as_ref();
@@ -203,8 +381,9 @@ impl ServerActor {
             .iter()
             .find(|project| project.worktrees.iter().any(|it| it.id == workspace))
             .ok_or_else(|| HostError::state("That computer offers no such worktree."))?;
+        let (message_id, chat_files, prepared) = self.lead_files(host, attachments_from).await?;
         let request = StartRemote {
-            message_id: uuid::Uuid::new_v4().to_string(),
+            message_id,
             runtime_id: host.to_owned(),
             project_id: project.id.clone(),
             workspace_id: workspace.to_owned(),
@@ -212,7 +391,7 @@ impl ServerActor {
             text: text.to_owned(),
             attachments: None,
         };
-        let (mut start, files) = self.check_remote_start(&request).await?;
+        let (mut start, _) = self.check_remote_start(&request).await?;
         if start.body["origin"].is_null() {
             return Err(HostError::state(
                 "That computer takes no work of a lead yet. Update Alera there.",
@@ -225,7 +404,7 @@ impl ServerActor {
         start.new.lead = Some(lead);
         let host_name = start.new.host_name.clone();
         let message = self
-            .store_remote_start((start, files), Default::default())
+            .store_remote_start((start, chat_files), prepared)
             .await
             .map_err(|error| {
                 // The limit and the pause have words of their own.

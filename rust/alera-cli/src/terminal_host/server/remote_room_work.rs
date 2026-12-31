@@ -15,7 +15,7 @@ use crate::terminal_host::peer_access::{
 };
 use alera_core::runtime::{
     BotAssignmentState, NewRemoteRoomWork, PeerActor, PeerOwner, PeerTarget, RemoteRoomWork,
-    RoomAttachment, RoomMessage, RuntimeStore, USER_ASSIGNMENTS,
+    RoomAttachment, RoomDelivery, RoomMessage, RuntimeStore, USER_ASSIGNMENTS,
 };
 use chrono::Utc;
 use serde::Deserialize;
@@ -125,6 +125,26 @@ struct Known {
     names: HashMap<String, String>,
     keys: HashSet<String>,
     checks: HashSet<String>,
+}
+
+/// Its lead does not look by itself. Ignored for work of the user.
+async fn tell_lead_of_failure(store: &RuntimeStore, command: &str) {
+    let told = async {
+        let message = store.room_message(command).await?;
+        let failed = message.filter(|it| it.delivery == Some(RoomDelivery::Failed));
+        if let Some(message) = failed {
+            let problem = message.problem.unwrap_or_default();
+            let key = format!("dispatch:{}", Utc::now().timestamp());
+            let news = format!("It could not be sent with its files: {problem}");
+            store
+                .tell_remote_problem(command, &key, &news, Utc::now())
+                .await?;
+        }
+        anyhow::Ok(())
+    };
+    if let Err(error) = told.await {
+        tracing::warn!("a lead was not told about a task: {error}");
+    }
 }
 
 pub(super) fn words(error: &HostError) -> String {
@@ -727,6 +747,10 @@ impl ServerActor {
                 &inbox,
             )
             .await;
+            tell_lead_of_failure(&store, &id).await;
+            if let Some(inbox) = inbox.upgrade() {
+                let _ = inbox.send(ServerCommand::RemoteWorkChanged);
+            }
         });
     }
 

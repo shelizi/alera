@@ -100,6 +100,8 @@ pub(super) struct RoomCourier {
     /// How the other computers answered when a project was looked for.
     pub(super) remote_hosts: super::remote_room_work::RemoteHosts,
     pub(super) remote_checks: super::remote_room_work::RemoteChecks,
+    /// Set only while the tool call they belong to goes on.
+    pub(super) lead_files: Option<super::remote_lead_tools::LeadFiles>,
     pub(super) peer_writes: super::peer_file_writing::PeerWrites,
     /// The Bots that waited for an approval at the last look.
     pub(super) waiting: Vec<serde_json::Value>,

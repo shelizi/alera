@@ -148,6 +148,8 @@ pub enum ServerCommand {
     /// The models of the Agent that a worker start named are known now.
     ReconnectedAgents(Vec<super::reconnected_agents::Reconnected>),
     HeldWorkerStart(super::worker_choices::HeldStart),
+    /// The files of a lead for another computer were read.
+    HeldLeadFiles(super::remote_lead_tools::HeldLeadFiles),
     /// How much in the worktree of an Agent is not committed, or None when Git
     /// could not tell.
     AgentChangesCounted {

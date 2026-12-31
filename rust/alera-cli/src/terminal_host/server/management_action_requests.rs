@@ -98,7 +98,7 @@ impl ServerActor {
                 self.follow_agent(generation, &workspace_id, &tab_id, &handle, title).await?,
             ExtraRequest::UnfollowAgent { assignment_id } =>
                 self.unfollow_agent(generation, &assignment_id).await?,
-            ExtraRequest::MessageWorker { assignment_id, title, text } =>
+            ExtraRequest::MessageWorker { assignment_id, title, text, .. } =>
                 self.message_worker(generation, &assignment_id, title.as_deref(), &text).await?,
             ExtraRequest::ShowTerminal { workspace_id, tab_id } =>
                 self.show_terminal(generation, &workspace_id, &tab_id).await?,

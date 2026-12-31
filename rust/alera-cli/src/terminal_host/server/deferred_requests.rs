@@ -167,6 +167,12 @@ impl ServerActor {
             }
         }
         if self
+            .hold_lead_files(client_id, request_id, request_type, payload)
+            .await?
+        {
+            return Ok(true);
+        }
+        if self
             .hold_worker_start(client_id, request_id, request_type, payload)
             .await?
         {

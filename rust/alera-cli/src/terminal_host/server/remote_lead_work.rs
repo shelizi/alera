@@ -11,7 +11,7 @@ use super::room_questions::Answer;
 use super::room_requests::stored;
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
-use crate::terminal_host::peer_access::PEER_LEAD_WORK_FEATURE;
+use crate::terminal_host::peer_access::{PEER_FILES_FEATURE, PEER_LEAD_WORK_FEATURE};
 use alera_core::runtime::{
     NewRemoteMessage, NewRoomMessage, PeerActor, PeerOwner, PeerTarget, RemoteLead, RemoteRoomWork,
     RoomAttachment, RoomMessage, RoomTarget, RoomTargetKind,
@@ -130,6 +130,15 @@ impl ServerActor {
             return Err(HostError::state(ENDED));
         }
         check_worker_text(&post.text)?;
+        // Said now, not after the message stands in the chat.
+        if !post.files.is_empty() {
+            let (_, target, _) = self.remote_target(&work.runtime_id).await?;
+            if !target.features.iter().any(|it| it == PEER_FILES_FEATURE) {
+                return Err(HostError::state(
+                    "The other computer cannot receive files yet. Update Alera there.",
+                ));
+            }
+        }
         let (manifest, outgoing) = match prepared {
             Some(prepared) => prepared,
             None if post.files.is_empty() => Default::default(),
