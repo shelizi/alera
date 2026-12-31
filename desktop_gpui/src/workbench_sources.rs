@@ -19,4 +19,6 @@ pub(crate) const WORKBENCH_SOURCE: &str = concat!(
     include_str!("native_git_original_tabs_ui.rs"),
     include_str!("native_explorer_open_ui.rs"),
     include_str!("native_explorer_actions_ui.rs"),
+    include_str!("native_content_search_ui.rs"),
+    include_str!("native_text_references_ui.rs"),
 );
