@@ -91,7 +91,7 @@ class ManagementRemoteState extends StatelessWidget {
           remote.contact != null ||
           remote.checking ||
           _maybeLost(item!) ||
-          _files(item!, null).any((file) => !file.done) ||
+          _files(item, null).any((file) => !file.done) ||
           item.state == ManagementAssignmentState.unknown,
     null => false,
   };

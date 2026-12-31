@@ -1,9 +1,6 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
-
-import 'dart:async';
-
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/quotas/application/agent_quota_controller.dart';
 import 'package:alera_mobile/src/features/quotas/domain/quota_settings.dart';
@@ -67,7 +64,7 @@ class _QuotaListState extends ConsumerState<_QuotaList> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final tickerEnabled = TickerMode.of(context);
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
     if (tickerEnabled == _tickerEnabled &&
         (_relativeTimeTimer != null) == tickerEnabled) {
       return;

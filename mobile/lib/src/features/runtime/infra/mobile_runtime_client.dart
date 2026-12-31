@@ -116,8 +116,8 @@ part 'mobile_runtime_hosted_review.dart';
 part 'mobile_runtime_nested_git.dart';
 
 final class const MobileRuntimeConflictException({
-  required final String code,
-  required final String message,
+  @override required final String code,
+  @override required final String message,
   final Map<String, Object?> details = const <String, Object?>{},
 }) implements ManagementCodedFailure {
   @override
