@@ -886,3 +886,7 @@ impl ServerActor {
         self.notify_terminal_model_changed(&entry.workspace_id, &entry.tab_id, &entry.session_id);
     }
 }
+
+#[cfg(test)]
+#[path = "terminal_model_menu_tests.rs"]
+mod terminal_model_menu_tests;

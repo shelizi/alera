@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! What a paired phone may do to give work to another computer.
 use super::remote_room_work_tests::{actor, command, messages, pair_phone, request};
 use super::{ServerActor, ServerCommand};

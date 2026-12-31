@@ -1,5 +1,5 @@
-use super::bot_wake_queue_tests::{sent, tick, waking};
-use super::idle_dispatch_reminder::{
+use super::super::bot_wake_queue_tests::{sent, tick, waking};
+use super::super::idle_dispatch_reminder::{
     idle_dispatch_text, idle_reminder_due, settled_terminals, signals_are_idle, undispatched_todos,
     IdleSignals, NamedAgent, EVERY,
 };
@@ -258,7 +258,10 @@ fn the_first_reminder_is_immediate_and_the_next_waits_ten_minutes() {
 
 async fn lead_with_agent(
     state: AgentPresenceState,
-) -> (super::bot_worker_dispatch_tests::Fixture, DateTime<Utc>) {
+) -> (
+    super::super::bot_worker_dispatch_tests::Fixture,
+    DateTime<Utc>,
+) {
     let mut fixture = waking().await;
     let start = Utc::now();
     let store = fixture.actor.runtime_store.clone();

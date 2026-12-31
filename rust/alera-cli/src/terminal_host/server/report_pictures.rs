@@ -727,3 +727,7 @@ impl ServerActor {
         .await;
     }
 }
+
+#[cfg(test)]
+#[path = "report_pictures_tests.rs"]
+mod report_pictures_tests;

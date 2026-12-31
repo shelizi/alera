@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::bot_wake_queue_tests::{report, sent, tick, waking};
 use super::bot_work_requests_tests::tool;
 use super::room_delivery_tests::{answer, call, room};

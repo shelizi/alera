@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Host admission guarantees for selecting a live Agent's existing UI Tab.
 use std::collections::HashMap;
 

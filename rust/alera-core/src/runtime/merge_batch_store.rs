@@ -421,3 +421,7 @@ impl RuntimeStore {
             .execute(self.pool()).await?.rows_affected() == 1)
     }
 }
+
+#[cfg(test)]
+#[path = "merge_batch_store_tests.rs"]
+mod merge_batch_store_tests;

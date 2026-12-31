@@ -1,6 +1,6 @@
-use super::bot_wake_queue_tests::{report, sent, tick, waking};
-use super::bot_work_requests_tests::tool;
-use super::room_delivery_tests::{answer, call, page, post, room};
+use super::super::bot_wake_queue_tests::{report, sent, tick, waking};
+use super::super::bot_work_requests_tests::tool;
+use super::super::room_delivery_tests::{answer, call, page, post, room};
 use alera_core::runtime::{BotAssignmentAccepter, BotAssignmentEvent};
 use chrono::{Duration, Utc};
 use serde_json::{json, Value};

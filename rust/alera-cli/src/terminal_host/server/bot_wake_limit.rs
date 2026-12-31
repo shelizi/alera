@@ -80,3 +80,7 @@ impl ServerActor {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "bot_wake_limit_tests.rs"]
+mod bot_wake_limit_tests;

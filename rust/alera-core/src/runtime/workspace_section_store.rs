@@ -186,3 +186,7 @@ async fn assign_section(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "workspace_section_store_tests.rs"]
+mod workspace_section_store_tests;

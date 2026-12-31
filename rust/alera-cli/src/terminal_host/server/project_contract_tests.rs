@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Operation-contract coverage for `project.*` requests: the matrix in
 //! `docs/project-operation-contract.md` names the replay and recovery
 //! guarantees each operation keeps. These tests pin the cells the deferred

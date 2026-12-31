@@ -1,6 +1,6 @@
-use super::bot_dispatch_order::QuotaExhaustedLookup;
-use super::bot_worker_dispatch_tests::Fixture;
-use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, room};
+use super::super::bot_dispatch_order::QuotaExhaustedLookup;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::room_delivery_tests::{add_phone, call, from_phone, let_phone, room};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use crate::terminal_host::session::Session;
 use alera_core::runtime::{AgentProfile, AgentProfileLaunchMode, ManagementMobileAccess};
@@ -396,7 +396,7 @@ async fn room_rpc_saves_broadcasts_and_gates_phone_access() {
 
 #[tokio::test]
 async fn cached_quota_verdict_skips_only_fresh_confirmed_exhaustion() {
-    use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
+    use super::super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
     use std::time::{Duration, Instant};
 
     let mut fixture = Fixture::new(false).await;

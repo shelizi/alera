@@ -1,4 +1,4 @@
-use super::{Project, ProjectKind, RuntimeStore, Workspace, WorkspaceKind, WorkspaceStatus};
+use super::super::{Project, ProjectKind, RuntimeStore, Workspace, WorkspaceKind, WorkspaceStatus};
 use chrono::Utc;
 use serde_json::json;
 use std::fs;

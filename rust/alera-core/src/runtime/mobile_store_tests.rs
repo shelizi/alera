@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use chrono::Utc;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};

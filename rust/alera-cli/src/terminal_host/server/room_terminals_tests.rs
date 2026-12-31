@@ -1,5 +1,5 @@
-use super::bot_work_requests_tests::tool;
-use super::room_delivery_tests::{call, page, post, room};
+use super::super::bot_work_requests_tests::tool;
+use super::super::room_delivery_tests::{call, page, post, room};
 use alera_core::runtime::WorkspaceTabRecord;
 use chrono::Utc;
 use serde_json::json;

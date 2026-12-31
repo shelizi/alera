@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::bot_worker_dispatch_tests::Fixture;
 use alera_core::runtime::{BotAssignmentEvent, NewBotAssignment};
 use chrono::{DateTime, Duration, Utc};

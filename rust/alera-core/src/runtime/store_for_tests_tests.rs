@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use sqlx::Row;
 
 use super::RuntimeStore;

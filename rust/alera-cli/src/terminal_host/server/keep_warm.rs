@@ -584,3 +584,7 @@ impl ServerActor {
         Ok(roots)
     }
 }
+
+#[cfg(test)]
+#[path = "keep_warm_tests.rs"]
+mod keep_warm_tests;

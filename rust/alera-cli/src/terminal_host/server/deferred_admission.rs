@@ -478,3 +478,11 @@ impl AdmissionInner {
 fn queue_wait_ms(queued_at: Instant) -> u64 {
     u64::try_from(queued_at.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
+
+#[cfg(test)]
+#[path = "deferred_admission_load_bench.rs"]
+mod deferred_admission_load_bench;
+
+#[cfg(test)]
+#[path = "deferred_admission_tests_delayed_timers.rs"]
+mod deferred_admission_tests_delayed_timers;

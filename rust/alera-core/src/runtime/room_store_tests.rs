@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::bot_assignment_store_tests::{id, reach, start, store};
 use super::*;
 use BotAssignmentState as State;

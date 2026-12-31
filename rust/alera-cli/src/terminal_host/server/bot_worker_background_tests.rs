@@ -1,6 +1,6 @@
-use super::bot_wake_message::{compose, Update};
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::{hook, working};
+use super::super::bot_wake_message::{compose, Update};
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::{hook, working};
 use crate::agent_status::AgentHookEvent;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState as State,

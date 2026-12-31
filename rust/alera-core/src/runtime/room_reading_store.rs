@@ -150,3 +150,7 @@ impl RuntimeStore {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "room_reading_store_tests.rs"]
+mod room_reading_store_tests;

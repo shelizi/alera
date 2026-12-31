@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Golden wire-contract fixtures shared with the Flutter clients.
 //!
 //! The JSON documents under `test/fixtures/wire/` are the cross-language

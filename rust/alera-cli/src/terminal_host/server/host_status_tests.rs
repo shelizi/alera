@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::actor_test_harness::test_actor;
+use super::super::actor_test_harness::test_actor;
 use crate::terminal_host::control_file::write_control_file;
 
 const CONTROL_FILE: [&str; 55] = [

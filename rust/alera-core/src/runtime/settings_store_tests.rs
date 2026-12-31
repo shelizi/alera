@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 #[tokio::test]
 async fn history_sync_policy_is_visible_to_two_clients_of_same_runtime_store() {
-    use super::{RuntimeAgentHistorySyncMode, RuntimeAgentHistorySyncSettings};
+    use super::super::{RuntimeAgentHistorySyncMode, RuntimeAgentHistorySyncSettings};
     use std::collections::BTreeMap;
 
     let directory = tempfile::tempdir().unwrap();
@@ -60,7 +60,7 @@ async fn history_sync_policy_is_visible_to_two_clients_of_same_runtime_store() {
         RuntimeAgentHistorySyncMode::Separate
     );
 }
-use super::{
+use super::super::{
     RuntimeAiAssistSettings, RuntimeSettings, RuntimeStore, RuntimeTextAction,
     RuntimeTextActionsSettings,
 };

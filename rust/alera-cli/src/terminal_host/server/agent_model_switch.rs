@@ -1195,3 +1195,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "agent_model_switch_tests.rs"]
+mod agent_model_switch_tests;

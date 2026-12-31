@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use chrono::Utc;
 use serde_json::json;
 

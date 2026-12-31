@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};

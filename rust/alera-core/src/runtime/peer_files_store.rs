@@ -1064,3 +1064,7 @@ impl RuntimeStore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "peer_files_store_tests.rs"]
+mod peer_files_store_tests;

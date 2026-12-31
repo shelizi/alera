@@ -296,3 +296,7 @@ pub(super) fn menu_is_open(agent: &str, lines: &[String]) -> bool {
             )
             .is_some()
 }
+
+#[cfg(test)]
+#[path = "terminal_model_picker_tests.rs"]
+mod terminal_model_picker_tests;

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, post, room};
 use alera_core::runtime::ManagementMobileAccess;
 use serde_json::json;

@@ -1,4 +1,4 @@
-use super::{
+use super::super::{
     bot_assignment_models::{BotAssignmentEvent, NewBotAssignment, USER_ASSIGNMENTS},
     peer_files_store::{
         insert_outgoing_files, NewPeerIncomingFile, NewPeerPendingDispatch, NewRemoteOutgoingFile,
@@ -59,13 +59,13 @@ async fn store_with_project(dir: &tempfile::TempDir) -> RuntimeStore {
     let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
     let now = Utc::now();
     store
-        .upsert_project(super::models::Project {
+        .upsert_project(super::super::models::Project {
             id: "project".into(),
             name: "Project".into(),
             repo_path: dir.path().to_string_lossy().into(),
             created_at: now,
             updated_at: now,
-            kind: super::models::ProjectKind::Folder,
+            kind: super::super::models::ProjectKind::Folder,
         })
         .await
         .unwrap();

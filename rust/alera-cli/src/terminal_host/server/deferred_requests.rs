@@ -543,3 +543,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "deferred_requests_tests.rs"]
+mod deferred_requests_tests;

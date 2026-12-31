@@ -513,3 +513,7 @@ impl ServerActor {
         self.schedule_shutdown_if_idle();
     }
 }
+
+#[cfg(test)]
+#[path = "session_termination_tests.rs"]
+mod session_termination_tests;

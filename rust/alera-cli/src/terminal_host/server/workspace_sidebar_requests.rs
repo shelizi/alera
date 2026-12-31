@@ -426,3 +426,7 @@ fn state_error(error: impl std::fmt::Display) -> HostError {
 fn format_error(error: impl std::fmt::Display) -> HostError {
     HostError::format(error.to_string())
 }
+
+#[cfg(test)]
+#[path = "workspace_sidebar_requests_tests.rs"]
+mod workspace_sidebar_requests_tests;

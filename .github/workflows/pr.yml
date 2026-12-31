@@ -71,6 +71,11 @@ jobs:
           python3 -m unittest discover -s tool/quality -p 'test_zh_tw_wording.py'
           python3 tool/quality/zh_tw_wording.py --check
 
+      - name: Module lists
+        run: |
+          python3 -m unittest discover -s tool/quality -p 'test_module_list_guard.py'
+          python3 tool/quality/module_list_guard.py
+
       - name: Setup Flutter workspace
         uses: ./.github/actions/setup-flutter-workspace
         with:

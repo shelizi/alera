@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::actor_test_harness::{local_client, test_actor};
 use super::{ClientHandle, ClientState, ServerActor};
 use alera_core::management_acp::ManagementProvider;

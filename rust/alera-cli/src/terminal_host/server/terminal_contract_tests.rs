@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Operation-contract coverage for the terminal request surface: the matrix in
 //! `docs/terminal-operation-contract.md` names the replay, recovery, and
 //! ownership guarantees each operation keeps. These tests pin the request-level

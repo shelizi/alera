@@ -236,3 +236,7 @@ pub(super) fn announced_setting(lines: &[String], choices: &[Choice]) -> Option<
     let said = said.split(" for this ").next().unwrap_or(said);
     setting_in(said.trim(), choices)
 }
+
+#[cfg(test)]
+#[path = "terminal_model_choices_tests.rs"]
+mod terminal_model_choices_tests;

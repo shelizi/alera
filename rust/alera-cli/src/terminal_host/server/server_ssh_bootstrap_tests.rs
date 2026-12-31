@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::server_test_support::account_push_for_test;
 use super::*;
 

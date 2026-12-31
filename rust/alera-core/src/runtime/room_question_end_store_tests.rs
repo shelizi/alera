@@ -1,6 +1,6 @@
-use super::bot_assignment_store_tests::{id, reach, start};
-use super::room_store_tests::room;
-use super::*;
+use super::super::bot_assignment_store_tests::{id, reach, start};
+use super::super::room_store_tests::room;
+use super::super::*;
 use BotAssignmentState as State;
 
 fn chat(bot: u32) -> RoomChat {
@@ -86,7 +86,7 @@ async fn a_withdrawn_question_stays_and_takes_no_answer() {
     assert!(store.room_message(&id).await.unwrap().is_some());
 
     // Its Bot hears of it once.
-    let bot = super::bot_assignment_store_tests::id(1);
+    let bot = super::super::bot_assignment_store_tests::id(1);
     let told = store.untold_question_ends(&bot, 5).await.unwrap();
     assert_eq!((told.len(), &told[0].1), (1, &ended));
     let ids = [id];

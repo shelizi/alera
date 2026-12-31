@@ -1,6 +1,6 @@
 use sqlx::Row;
 
-use super::{
+use super::super::{
     NewOrchestrationTask, OrchestrationCoordinatorStatus, OrchestrationPolicyStatus, RuntimeStore,
 };
 

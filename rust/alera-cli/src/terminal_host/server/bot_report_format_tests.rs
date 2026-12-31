@@ -1,6 +1,6 @@
-use super::bot_worker_dispatch::{outline_instruction, worker_prompt_with};
-use super::bot_worker_tracking_tests::{hook, working};
-use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, room};
+use super::super::bot_worker_dispatch::{outline_instruction, worker_prompt_with};
+use super::super::bot_worker_tracking_tests::{hook, working};
+use super::super::room_delivery_tests::{add_phone, call, from_phone, let_phone, room};
 use alera_core::runtime::{
     BotQuotaPauseKind, BotReportFormat, ManagementMobileAccess, NewBotQuotaPause, NewRoomMessage,
     RoomAuthor, RoomDelivery, RoomTarget, RoomTargetKind,

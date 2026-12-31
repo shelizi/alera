@@ -274,3 +274,7 @@ impl RuntimeStore {
             .ok_or_else(|| anyhow::anyhow!("coordinator run not found: {run_id}"))
     }
 }
+
+#[cfg(test)]
+#[path = "orchestration_policy_store_tests.rs"]
+mod orchestration_policy_store_tests;

@@ -614,3 +614,7 @@ pub(super) async fn answer_room_question_in(
     let stored = post(tx, &new, delivery, now).await?;
     Ok(stored)
 }
+
+#[cfg(test)]
+#[path = "room_question_store_tests.rs"]
+mod room_question_store_tests;

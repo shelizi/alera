@@ -1,8 +1,8 @@
-use super::bot_work_requests_tests::tool as answered_at_once;
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::working;
-use super::merge_lane::MergeTurn;
-use super::ServerCommand;
+use super::super::bot_work_requests_tests::tool as answered_at_once;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::working;
+use super::super::merge_lane::MergeTurn;
+use super::super::ServerCommand;
 use crate::management_work_mcp::is_merge_work;
 use crate::management_lead_rules as lead_rules;
 use alera_core::runtime::RuntimeStore;

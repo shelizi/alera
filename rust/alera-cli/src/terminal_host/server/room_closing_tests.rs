@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::agent_title_state::AgentTitleState;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};

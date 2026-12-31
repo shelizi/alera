@@ -1,4 +1,4 @@
-use super::*;
+use super::super::*;
 use chrono::{Duration, Utc};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -109,7 +109,7 @@ async fn the_record_is_bounded_by_time_and_per_computer() {
     );
 
     sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2100) INSERT INTO peerAudit(at,runtimeId,name,action,outcome) SELECT ?,'b','b','peer.stop','ok' FROM n")
-        .bind(super::store::format_timestamp(now)).execute(store.pool()).await.unwrap();
+        .bind(super::super::store::format_timestamp(now)).execute(store.pool()).await.unwrap();
     store
         .record_peer_audit(&entry("b", "ok", None), now)
         .await
@@ -182,7 +182,7 @@ async fn a_computer_cannot_push_its_own_work_out_of_the_record() {
 
     // Every refusal names other work, so none repeats another.
     sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2100) INSERT INTO peerAudit(at,runtimeId,name,action,workId,outcome) SELECT ?,'a','A','peer.dispatch','r'||i,'refused' FROM n")
-        .bind(super::store::format_timestamp(next)).execute(store.pool()).await.unwrap();
+        .bind(super::super::store::format_timestamp(next)).execute(store.pool()).await.unwrap();
     let refused = entry("peer.dispatch", "last", "refused");
     store.record_peer_audit(&refused, next).await.unwrap();
     let all = store.peer_audit(5000).await.unwrap();

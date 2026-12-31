@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Two whole Hosts, each with a folder of its own, and the real private
 //! server on this computer. The keyring and real accounts are not touched.
 use super::{

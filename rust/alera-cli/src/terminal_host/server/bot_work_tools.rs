@@ -295,3 +295,7 @@ impl ServerActor {
         Ok(result)
     }
 }
+
+#[cfg(test)]
+#[path = "bot_work_tools_tests.rs"]
+mod bot_work_tools_tests;

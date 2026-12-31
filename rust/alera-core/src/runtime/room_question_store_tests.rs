@@ -1,6 +1,6 @@
-use super::bot_assignment_store_tests::{id, reach, start, store};
-use super::room_store_tests::room;
-use super::*;
+use super::super::bot_assignment_store_tests::{id, reach, start, store};
+use super::super::room_store_tests::room;
+use super::super::*;
 use crate::management_acp::ManagementProvider;
 use BotAssignmentState as State;
 
@@ -126,7 +126,7 @@ async fn a_repeated_answer_is_the_same_message_and_another_one_is_refused() {
     assert_eq!((kept.open, kept.answers), (false, Some(answers.to_vec())));
     assert_eq!(
         kept.answered_by,
-        Some(super::RoomAnsweredBy {
+        Some(super::super::RoomAnsweredBy {
             id: first.id.clone(),
             text: None,
         })
@@ -237,7 +237,7 @@ async fn questions_from_before_own_answers_are_still_read() {
         .execute(store.pool())
         .await
         .unwrap();
-    super::room_store::migrate_rooms(store.pool())
+    super::super::room_store::migrate_rooms(store.pool())
         .await
         .unwrap();
     let id: String = sqlx::query_scalar("SELECT messageId FROM roomQuestions")

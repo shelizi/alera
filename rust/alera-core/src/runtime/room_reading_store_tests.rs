@@ -1,5 +1,5 @@
-use super::bot_assignment_store_tests::{id, start};
-use super::*;
+use super::super::bot_assignment_store_tests::{id, start};
+use super::super::*;
 use chrono::Duration;
 
 /// Many projects with worktrees, some archived, and messages in some of them.

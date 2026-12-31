@@ -372,3 +372,7 @@ impl RuntimeStore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "lead_settings_store_tests.rs"]
+mod lead_settings_store_tests;

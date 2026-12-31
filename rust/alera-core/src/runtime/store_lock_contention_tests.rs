@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::{
     MobileDevice, MobileDevicePermission, MobilePairingOffer, NewOrchestrationTask,
     OrchestrationTask, OrchestrationTaskStatus, Project, ProjectKind, RuntimeStore,

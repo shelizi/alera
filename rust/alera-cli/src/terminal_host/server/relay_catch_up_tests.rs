@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! A Relay client that cannot follow a burst gets it in pieces, as fast as it
 //! proves what it received.
 

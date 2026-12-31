@@ -141,3 +141,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "room_live_replies_tests.rs"]
+mod room_live_replies_tests;

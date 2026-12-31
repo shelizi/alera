@@ -248,3 +248,7 @@ impl ServerActor {
         Ok(reply)
     }
 }
+
+#[cfg(test)]
+#[path = "agent_keys_tests.rs"]
+mod agent_keys_tests;

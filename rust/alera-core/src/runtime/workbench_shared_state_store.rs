@@ -100,3 +100,7 @@ impl RuntimeStore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "workbench_shared_state_store_tests.rs"]
+mod workbench_shared_state_store_tests;

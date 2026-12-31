@@ -119,3 +119,7 @@ impl ServerActor {
             .collect())
     }
 }
+
+#[cfg(test)]
+#[path = "room_citations_tests.rs"]
+mod room_citations_tests;

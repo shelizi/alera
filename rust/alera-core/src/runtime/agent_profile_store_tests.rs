@@ -3,7 +3,9 @@ use serde_json::json;
 use sqlx::sqlite::SqliteConnectOptions;
 use std::collections::HashMap;
 
-use super::{AgentProfile, AgentProfileLaunchMode, RuntimeStore, RUNTIME_DATABASE_FILE_NAME};
+use super::super::{
+    AgentProfile, AgentProfileLaunchMode, RuntimeStore, RUNTIME_DATABASE_FILE_NAME,
+};
 use crate::runtime::WorkspaceTabRecord;
 
 async fn store() -> (tempfile::TempDir, RuntimeStore) {

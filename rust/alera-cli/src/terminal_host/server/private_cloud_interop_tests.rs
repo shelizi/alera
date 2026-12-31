@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Cross-process fixture. Uses the real account RPCs, SQLite RuntimeStore,
 //! relay worker and mobile request dispatcher, with no real PTY or OS keyring.
 use super::{

@@ -91,3 +91,7 @@ impl RuntimeStore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "schema_migrations_tests.rs"]
+mod schema_migrations_tests;

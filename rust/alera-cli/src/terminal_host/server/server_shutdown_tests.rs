@@ -9,8 +9,8 @@ use tracing_subscriber::Layer;
 
 use crate::terminal_host::client::ClientHandle;
 
-use super::actor_test_harness::{local_client, test_actor};
-use super::{DisconnectReason, ServerActor};
+use super::super::actor_test_harness::{local_client, test_actor};
+use super::super::{DisconnectReason, ServerActor};
 
 #[derive(Default)]
 struct CleanupRecordFields {

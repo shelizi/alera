@@ -318,3 +318,7 @@ impl ServerActor {
         self.room_lead().await
     }
 }
+
+#[cfg(test)]
+#[path = "room_lead_tests.rs"]
+mod room_lead_tests;

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;

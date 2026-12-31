@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::actor_test_harness::{local_client, test_actor};
 use super::remote_room_work::RemoteChecks;
 use super::{ClientHandle, ServerActor, ServerCommand};

@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! A `ServerActor` wired up for tests, without a socket or a real PTY.
 //!
 //! Building one takes twenty-odd fields, so every test module that needs an

@@ -1,9 +1,9 @@
-use super::report_pictures::{
+use super::super::report_pictures::{
     copy_report_images, extract_report_images, list_picture_dirs, matches_image_magic,
     open_verified_image, remove_orphan_picture_dirs, CopyLimits, REPORT_PICTURES_DIR,
 };
-use super::room_attachments::hide_message_paths;
-use super::room_delivery_tests::{page, room};
+use super::super::room_attachments::hide_message_paths;
+use super::super::room_delivery_tests::{page, room};
 use alera_core::runtime::{NewRoomMessage, RoomAuthor, RoomChat};
 use chrono::Utc;
 use serde_json::{json, Value};

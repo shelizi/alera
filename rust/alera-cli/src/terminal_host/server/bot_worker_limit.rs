@@ -87,3 +87,7 @@ impl ServerActor {
         )))
     }
 }
+
+#[cfg(test)]
+#[path = "bot_worker_limit_tests.rs"]
+mod bot_worker_limit_tests;

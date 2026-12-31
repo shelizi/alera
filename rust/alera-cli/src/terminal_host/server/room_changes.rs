@@ -130,3 +130,7 @@ impl ServerActor {
         Ok(json!({"diff":diff,"truncated":truncated}))
     }
 }
+
+#[cfg(test)]
+#[path = "room_changes_tests.rs"]
+mod room_changes_tests;

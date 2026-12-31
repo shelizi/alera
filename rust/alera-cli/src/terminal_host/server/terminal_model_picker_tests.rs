@@ -1,8 +1,8 @@
 //! The screens are what the installed programs drew on 2026-12-31, with earlier
 //! messages above the menu.
-use super::agent_key_screen::{classify_screen, render_terminal_screen, ScreenDecision};
-use super::terminal_model_picker::{menu_is_open, open_picker, Page};
-use super::terminal_model_picker_steps::{
+use super::super::agent_key_screen::{classify_screen, render_terminal_screen, ScreenDecision};
+use super::super::terminal_model_picker::{menu_is_open, open_picker, Page};
+use super::super::terminal_model_picker_steps::{
     next_action, PickerAction, PickerProgress, PickerTarget, LEVEL_NOT_OFFERED, LEVEL_UNKNOWN,
     MODES_CHANGE, NOT_FOUND, NOT_FREE, OTHER_MENU,
 };

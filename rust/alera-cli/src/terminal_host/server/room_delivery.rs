@@ -1375,3 +1375,7 @@ impl ServerActor {
             .await
     }
 }
+
+#[cfg(test)]
+#[path = "room_delivery_accepted_tests.rs"]
+mod room_delivery_accepted_tests;

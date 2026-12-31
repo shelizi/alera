@@ -1,6 +1,6 @@
-use super::bot_work_requests_tests::tool;
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::{hook, working};
+use super::super::bot_work_requests_tests::tool;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::{hook, working};
 use crate::management_work_mcp::WorkRequest;
 use alera_core::runtime::{BotAssignment, RoomDelivery};
 use chrono::Utc;
@@ -399,7 +399,7 @@ async fn acceptance_check_returns_one_page_of_git_risk_and_transcript_facts() {
         account_id: "default".into(),
         path: claude_root,
     }];
-    let with_tests = super::acceptance_check_lookup::build_acceptance_check(
+    let with_tests = super::super::acceptance_check_lookup::build_acceptance_check(
         &item,
         Some(workspace),
         Some(NATIVE.into()),

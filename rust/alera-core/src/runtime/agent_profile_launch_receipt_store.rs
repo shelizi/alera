@@ -215,3 +215,7 @@ impl RuntimeStore {
         Ok(AgentProfileLaunchReceiptOutcome::Created)
     }
 }
+
+#[cfg(test)]
+#[path = "agent_profile_launch_receipt_store_tests.rs"]
+mod agent_profile_launch_receipt_store_tests;

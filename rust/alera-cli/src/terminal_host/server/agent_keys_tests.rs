@@ -1,10 +1,10 @@
-use super::agent_key_screen::{
+use super::super::agent_key_screen::{
     classify_screen, encode_keys, is_dismiss_only, redact_secret_text, render_terminal_screen,
     ScreenDecision,
 };
-use super::bot_work_requests_tests::tool;
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::working;
+use super::super::bot_work_requests_tests::tool;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::working;
 use crate::terminal_host::buffer::ScrollbackBuffer;
 use serde_json::json;
 use std::path::PathBuf;
@@ -208,11 +208,11 @@ fn classifier_guards_permissions_trust_paths_billing_and_login() {
             "key tool must classify as DismissOnly: {quota_menu}"
         );
         assert!(
-            super::quota_screen::raw_has_quota_menu(quota_menu, (80, 24)),
+            super::super::quota_screen::raw_has_quota_menu(quota_menu, (80, 24)),
             "quota recovery must recognize quota menu: {quota_menu}"
         );
     }
-    assert!(!super::quota_screen::raw_has_quota_menu(
+    assert!(!super::super::quota_screen::raw_has_quota_menu(
         "Select model\n> Sonnet\n  Opus\nEnter to select, Esc to cancel",
         (80, 24)
     ));

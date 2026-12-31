@@ -1,6 +1,6 @@
-use super::bot_assignment_store_tests::{id, reach, start};
-use super::room_store_tests::room;
-use super::*;
+use super::super::bot_assignment_store_tests::{id, reach, start};
+use super::super::room_store_tests::room;
+use super::super::*;
 use BotAssignmentState as State;
 
 fn said(text: &str) -> RoomAnswer {

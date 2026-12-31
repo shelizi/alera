@@ -297,3 +297,7 @@ fn copilot<'a>(lines: impl Iterator<Item = &'a str> + 'a) -> Option<CacheReading
         input_tokens: count("prompt_tokens"),
     })
 }
+
+#[cfg(test)]
+#[path = "agent_cache_reading_tests.rs"]
+mod agent_cache_reading_tests;

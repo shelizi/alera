@@ -1,5 +1,5 @@
-use super::bot_worker_tracking_tests::working;
-use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, post, room};
+use super::super::bot_worker_tracking_tests::working;
+use super::super::room_delivery_tests::{add_phone, call, from_phone, let_phone, post, room};
 use alera_core::runtime::{
     BotAssignmentAccepter, BotAssignmentEvent, ManagementMobileAccess, NewBotAssignment, NewRoomMessage, Project, ProjectKind, USER_ASSIGNMENTS,
 };
@@ -189,8 +189,8 @@ async fn an_app_that_goes_on_reads_only_what_changed() {
 
 #[tokio::test]
 async fn running_activity_uses_waiting_deadline_without_masking_done_or_missing_status() {
-    use super::bot_worker_dispatch_tests::Fixture;
-    use super::bot_worker_tracking::ASK_AFTER;
+    use super::super::bot_worker_dispatch_tests::Fixture;
+    use super::super::bot_worker_tracking::ASK_AFTER;
     use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
 
     let mut fixture = working("claude").await;

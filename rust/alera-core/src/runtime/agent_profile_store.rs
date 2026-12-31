@@ -486,3 +486,7 @@ fn agent_profile_revision_conflict(
     }
     .into()
 }
+
+#[cfg(test)]
+#[path = "agent_profile_store_tests.rs"]
+mod agent_profile_store_tests;

@@ -3,13 +3,13 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::actor_test_harness::{local_client, test_actor};
-use super::deferred_admission::DeferredAdmission;
+use super::super::actor_test_harness::{local_client, test_actor};
+use super::super::deferred_admission::DeferredAdmission;
 use crate::terminal_host::client::ClientHandle;
 
 #[tokio::test]
 async fn deferred_requests_bound_background_concurrency() {
-    const EXPECTED_LIMIT: usize = super::deferred_admission::DEFERRED_REQUEST_CONCURRENCY;
+    const EXPECTED_LIMIT: usize = super::super::deferred_admission::DEFERRED_REQUEST_CONCURRENCY;
     let dir = tempfile::tempdir().unwrap();
     let actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
     let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
@@ -157,7 +157,8 @@ async fn acknowledged_prompt_image_upload_is_cancelled_on_disconnect() {
     actor.dispose_client(1).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    let store = super::prompt_image_store::PromptImageStore::in_runtime_dir(&actor.runtime_dir);
+    let store =
+        super::super::prompt_image_store::PromptImageStore::in_runtime_dir(&actor.runtime_dir);
     assert_eq!(
         store
             .append_chunk(&upload_id, 0, b"\x89PNG\r\n\x1a\n")
@@ -170,7 +171,7 @@ async fn acknowledged_prompt_image_upload_is_cancelled_on_disconnect() {
         loop {
             if matches!(
                 store.append_chunk(&upload_id, 8, b"x"),
-                Err(super::prompt_image_store::PromptImageStoreError::Missing)
+                Err(super::super::prompt_image_store::PromptImageStoreError::Missing)
             ) {
                 break;
             }
@@ -208,7 +209,7 @@ async fn orphaned_prompt_image_start_is_cancelled_after_disconnect() {
         .expect("prompt image start should report completion")
         .unwrap();
     let upload_id = match &completion {
-        super::ServerCommand::MobilePromptImageFinished {
+        super::super::ServerCommand::MobilePromptImageFinished {
             result: Ok(value), ..
         } => value["uploadId"].as_str().unwrap().to_string(),
         _ => panic!("unexpected prompt image completion"),
@@ -216,12 +217,13 @@ async fn orphaned_prompt_image_start_is_cancelled_after_disconnect() {
 
     actor.dispose_client(1).await;
     actor.handle(completion).await;
-    let store = super::prompt_image_store::PromptImageStore::in_runtime_dir(&actor.runtime_dir);
+    let store =
+        super::super::prompt_image_store::PromptImageStore::in_runtime_dir(&actor.runtime_dir);
     tokio::time::timeout(Duration::from_secs(1), async {
         loop {
             if matches!(
                 store.append_chunk(&upload_id, 0, b"\x89PNG\r\n\x1a\n"),
-                Err(super::prompt_image_store::PromptImageStoreError::Missing)
+                Err(super::super::prompt_image_store::PromptImageStoreError::Missing)
             ) {
                 break;
             }

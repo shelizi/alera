@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::{NewOrchestrationTask, RuntimeStore};
 
 async fn store() -> (tempfile::TempDir, RuntimeStore) {

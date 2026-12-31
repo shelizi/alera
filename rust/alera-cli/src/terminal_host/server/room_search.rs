@@ -213,3 +213,7 @@ impl ServerActor {
         Ok(shown)
     }
 }
+
+#[cfg(test)]
+#[path = "room_search_tests.rs"]
+mod room_search_tests;

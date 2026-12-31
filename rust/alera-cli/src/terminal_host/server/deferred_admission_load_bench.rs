@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::deferred_admission::{DeferredAdmission, DeferredRequestClass};
-use super::deferred_admission_tests::request_type_entry;
+use super::super::deferred_admission::{DeferredAdmission, DeferredRequestClass};
+use super::super::deferred_admission_tests::request_type_entry;
 use crate::terminal_host::host_error::HostError;
 const BENCH_CLASSES: [DeferredRequestClass; 3] = [
     DeferredRequestClass::DispatchCritical,
@@ -444,7 +444,7 @@ async fn delayed_timers_do_not_occupy_slots_load() {
     };
     assert_eq!(
         code,
-        super::deferred_admission::DEFERRED_REQUEST_BACKPRESSURE_CODE
+        super::super::deferred_admission::DEFERRED_REQUEST_BACKPRESSURE_CODE
     );
     assert_eq!(details["active"], ACTIVE_LIMIT);
     assert_eq!(details["capacity"], TOTAL_LIMIT);

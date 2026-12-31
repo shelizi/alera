@@ -363,3 +363,7 @@ impl ServerActor {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "room_undo_tests.rs"]
+mod room_undo_tests;

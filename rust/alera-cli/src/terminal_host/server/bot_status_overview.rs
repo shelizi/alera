@@ -224,3 +224,7 @@ impl ServerActor {
         Ok(response)
     }
 }
+
+#[cfg(test)]
+#[path = "bot_status_overview_tests.rs"]
+mod bot_status_overview_tests;

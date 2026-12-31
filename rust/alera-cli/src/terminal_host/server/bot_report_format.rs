@@ -89,3 +89,7 @@ fn parse_locale_tag(raw: &str) -> Option<&'static str> {
     }
     None
 }
+
+#[cfg(test)]
+#[path = "bot_report_format_tests.rs"]
+mod bot_report_format_tests;

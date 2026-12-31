@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Live verification for the managed-workspace creation fixtures under
 //! `test/fixtures/wire/`. Split from `wire_fixture_tests_requests.rs` to keep
 //! each module under the line budget; the shared helpers live there.

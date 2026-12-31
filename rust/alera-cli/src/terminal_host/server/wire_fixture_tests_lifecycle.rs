@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Live verification for the handshake, lifecycle, and binary-framing fixtures
 //! under `test/fixtures/wire/`.
 //!

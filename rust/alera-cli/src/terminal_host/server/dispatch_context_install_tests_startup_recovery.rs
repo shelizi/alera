@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use alera_core::runtime::{OrchestrationDispatchStatus, OrchestrationTaskStatus};
 
-use super::actor_test_harness::test_actor;
-use super::dispatch_context_install_tests::ready_task;
+use super::super::actor_test_harness::test_actor;
+use super::super::dispatch_context_install_tests::ready_task;
 
 #[tokio::test]
 async fn orphaned_awaiting_acceptance_dispatch_is_recovered_on_startup() {
