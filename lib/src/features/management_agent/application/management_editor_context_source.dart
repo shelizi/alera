@@ -5,6 +5,7 @@ import 'package:alera/src/features/workbench/application/workspace_file_service.
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:code_forge/code_forge.dart' show CodeForgeController;
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:path/path.dart' as p;
@@ -121,11 +122,12 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
     if (tab == null || workspace == null || path == null) return null;
     final view = editors.editorViewFor(tab.id);
     final text = editors.snapshotForMcp(tab.id)?.text;
-    final start = view?.startOffset;
-    final end = view?.endOffset;
-    if (text == null || start == null || end == null || end > text.length) {
-      return null;
-    }
+    final from = view?.startOffset;
+    final to = view?.endOffset;
+    if (text == null || from == null || to == null) return null;
+    // The editor counts code points, everything from here on UTF-16.
+    final start = CodeForgeController.scalarToUtf16Offset(text, from);
+    final end = CodeForgeController.scalarToUtf16Offset(text, to);
     return EditorEditTarget(
       tabId: tab.id,
       workspaceId: workspace.id,

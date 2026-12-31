@@ -82,6 +82,22 @@ void main() {
     host.controller.dispose();
   });
 
+  test('a message that could not be sent is told as lost once', () async {
+    final host = _SlowHost();
+    await pumpEventQueue();
+    var lost = 0;
+    host.controller.onLost = () => lost++;
+    host.controller.post('one', project: 'app');
+    await pumpEventQueue();
+    expect(lost, 0);
+    host.waiting.single.completeError(StateError('gone'));
+    await pumpEventQueue();
+    host.controller.open('');
+    await pumpEventQueue();
+    expect(lost, 1);
+    host.controller.dispose();
+  });
+
   test('a message that arrived without an answer is not shown twice', () async {
     final host = _SlowHost();
     await pumpEventQueue();

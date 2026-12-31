@@ -966,6 +966,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 maxBytes: toWorker ? 4096 - paths : 16 * 1024,
               ) ??
               text;
+    if (editor != null) _rooms.onLost = () => editor.forget('room');
     final sent = _rooms.post(
       composed,
       project: remote?.room ?? _project,

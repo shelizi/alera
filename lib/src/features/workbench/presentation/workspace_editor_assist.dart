@@ -23,12 +23,18 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
     }
   }
 
+  /// The editor's own offset, in code points, of a UTF-16 one.
+  int _editorOffset(String text, int offset) =>
+      code_forge.CodeForgeController.utf16ToScalarOffset(text, offset);
+
   void _showProposal(EditorEditTarget target, String? proposal) {
+    final place = _placeOf(target);
+    final text = place == null ? target.text : _controller.text;
     _rebuildForAssist(
       () => _assist = _EditorAssistOpen(
         tabId: widget.tab.id,
-        start: target.start,
-        end: target.end,
+        start: _editorOffset(text, place?.$1 ?? target.start),
+        end: _editorOffset(text, place?.$2 ?? target.end),
         target: target,
         proposal: proposal,
       ),
@@ -116,8 +122,9 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
   bool _applyProposal(EditorEditTarget target, String proposal) {
     final place = _placeOf(target);
     if (place == null) return false;
+    final text = _controller.text;
     final inserted = managementEditInsertion(
-      _controller.text,
+      text,
       place.$1,
       place.$2,
       proposal,
@@ -125,7 +132,11 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
     _assistDrawn = null;
     _controller.clearGitDiffDecorations();
     // One step to undo, and nothing is saved.
-    _controller.replaceRange(place.$1, place.$2, inserted);
+    _controller.replaceRange(
+      _editorOffset(text, place.$1),
+      _editorOffset(text, place.$2),
+      inserted,
+    );
     return true;
   }
 

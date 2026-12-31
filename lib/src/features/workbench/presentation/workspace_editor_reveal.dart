@@ -14,7 +14,14 @@ extension _WorkspaceEditorReveal on _WorkspaceEditorSurfaceState {
           : last;
       start = _controller.getLineAtOffset(selection.start) + 1;
       end = math.max(ends + 1, start);
-      text = _controller.text.substring(selection.start, selection.end);
+      final all = _controller.text;
+      text = all.substring(
+        code_forge.CodeForgeController.scalarToUtf16Offset(
+          all,
+          selection.start,
+        ),
+        code_forge.CodeForgeController.scalarToUtf16Offset(all, selection.end),
+      );
     }
     // The editor has no query for this. Wrapped and folded lines make it
     // approximate.

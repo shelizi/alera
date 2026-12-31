@@ -53,7 +53,6 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
   final _focus = FocusNode();
   String? _model;
   String? _seenReply;
-  String? _editId;
   int _recall = 0;
 
   @override
@@ -89,9 +88,15 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     if (id == null || widget.runner.discarded.contains(id)) return;
     final target = widget.source.editors.editTargets[id];
     if (target == null || target.tabId != widget.tabId) return;
-    _editId = id;
     widget.onProposal(target, parsed.proposal);
   }
+
+  /// The request that the shown change answers, also when it was opened from
+  /// the chat.
+  String? get _editId => widget.source.editors.editTargets.entries
+      .where((entry) => identical(entry.value, widget.target))
+      .firstOrNull
+      ?.key;
 
   EditorAssistChoice get _choice {
     final settings = widget.settings;
@@ -101,6 +106,7 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
       provider: settings.agentTypeFor(operation)?.key,
       model: model,
       thinking: settings.thinkingForOperation(operation, model),
+      once: _model != null,
     );
   }
 
@@ -134,7 +140,10 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
         forget: widget.source.forget,
       ),
     );
-    setState(_words.clear);
+    setState(() {
+      _words.clear();
+      _model = null;
+    });
   }
 
   void _discard() {
