@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
 import 'package:alera_mobile/src/app/lifecycle/network_path_changes.dart';
@@ -18,6 +17,7 @@ import 'support/direct_runtime_gateway.dart';
 import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
 import 'support/relay_runtime_gateway.dart';
+import 'support/unused_port.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -163,9 +163,7 @@ void main() {
     );
     addTearDown(gateway.dispose);
     final relay = RelayCloudFixture(gateway);
-    final direct = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final port = direct.port;
-    await direct.close(force: true);
+    final port = await unusedLoopbackPort();
     final fixture = await _Fixture.start({
       'runtime-1': 'ws://127.0.0.1:$port',
     }, relay: relay);
