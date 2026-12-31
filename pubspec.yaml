@@ -75,10 +75,11 @@ dependencies:
   multiview_desktop: 2.0.2
   # The browser of the system, WebView2 on Windows and WKWebView on macOS. The
   # umbrella package is left out because it makes WebKitGTK a requirement of
-  # the Linux app.
-  webview_all_windows: 1.5.7
-  webview_all_wkwebview: 1.5.7
-  webview_platform_interface: 1.5.7
+  # the Linux app. Take only versions that are at least 30 days old, so a bad
+  # release is found before it gets here. See docs/web-preview.md.
+  webview_all_windows: 1.5.2
+  webview_all_wkwebview: 1.5.2
+  webview_platform_interface: 1.5.2
 dev_dependencies:
   alchemist: ^0.14.0
   build_runner: ^2.16.0

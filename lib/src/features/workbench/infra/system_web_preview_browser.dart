@@ -29,6 +29,9 @@ bool mayWebPreviewOpen(Uri address, {Uri? files, bool mainFrame = true}) {
 /// WebView2 of Windows and WKWebView of macOS. Both come with the system, and
 /// neither shares cookies or sign-ins with the browser of the user.
 class SystemWebPreviewBrowser implements WebPreviewBrowser {
+  /// Every one that was opened and did not end yet.
+  static final _open = <SystemWebPreviewBrowser>{};
+
   final _page = ValueNotifier(const WebPreviewPage());
   PlatformWebViewController? _controller;
   PlatformWebViewWidget? _view;
@@ -61,6 +64,7 @@ class SystemWebPreviewBrowser implements WebPreviewBrowser {
             : const PlatformWebViewControllerCreationParams(),
       );
       _controller = controller;
+      _open.add(this);
       await _configure(platform, controller, files, onServed);
       if (_closed) return;
       _view = platform.createPlatformWebViewWidget(
@@ -282,12 +286,27 @@ class SystemWebPreviewBrowser implements WebPreviewBrowser {
     final controller = _controller;
     _controller = null;
     _view = null;
+    if (controller == null) return;
+    // Whoever still shows the page takes it out.
+    _page.value = const WebPreviewPage();
     try {
-      await controller?.closeWebViewSession();
+      // The Windows package frees the picture of the page at once, while the
+      // thread that draws may still read it. Let the last frame with it pass.
+      if (Platform.isWindows) await Future.pause(_lastFrame);
+      await controller.closeWebViewSession();
     } catch (_) {
       // What the system could not free ends with Alera.
+    } finally {
+      _open.remove(this);
     }
   }();
+
+  static const _lastFrame = Duration(milliseconds: 250);
+
+  /// Before the window goes away. The Windows package crashes when the engine
+  /// ends while a page is still open.
+  static Future<void> closeAll() =>
+      Future.wait([for (final browser in _open.toList()) browser.close()]);
 
   @override
   Widget build(BuildContext context) =>
