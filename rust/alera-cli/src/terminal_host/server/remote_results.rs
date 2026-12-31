@@ -4,7 +4,9 @@
 use super::peer_access_requests::{peer_failure, SOURCE_CHANGED};
 use super::peer_files::{is_canonical_uuid, is_secret_peer_file};
 use super::remote_files::ask_turn;
-use super::remote_result_files::{local_state, read_here, received_base, Fetches, Place};
+use super::remote_result_files::{
+    is_runnable_name, local_state, read_here, received_base, Fetches, Place,
+};
 use super::remote_result_transfer::start_transfer;
 use super::remote_room_work::OTHER_KEY;
 use super::remote_work::key;
@@ -187,7 +189,7 @@ fn clean_entry(entry: &Value) -> Option<Value> {
         "size":entry["size"].as_u64().unwrap_or(0),
         "added":entry["added"].as_u64().unwrap_or(0),
         "removed":entry["removed"].as_u64().unwrap_or(0),
-        "diff":entry["diff"] == true,"problem":problem}))
+        "diff":entry["diff"] == true,"problem":problem,"runnable":is_runnable_name(&name)}))
 }
 
 #[derive(Clone)]

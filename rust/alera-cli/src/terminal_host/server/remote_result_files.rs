@@ -88,13 +88,81 @@ impl Place {
     }
 }
 
+/// Opening one of these can run it.
+const RUNNABLE: [&str; 44] = [
+    "exe",
+    "com",
+    "msi",
+    "msp",
+    "msix",
+    "appx",
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "scr",
+    "pif",
+    "cpl",
+    "jar",
+    "lnk",
+    "url",
+    "scf",
+    "inf",
+    "reg",
+    "application",
+    "appref-ms",
+    "sh",
+    "bash",
+    "zsh",
+    "command",
+    "app",
+    "desktop",
+    "run",
+    "apk",
+    "dmg",
+    "pkg",
+    "appimage",
+    "py",
+    "pyw",
+    "docm",
+    "xlsm",
+    "pptm",
+];
+
+/// Told so that the apps only show it in its folder.
+pub(super) fn is_runnable_name(name: &str) -> bool {
+    let kind = name.rsplit_once('.').map_or("", |(_, kind)| kind);
+    RUNNABLE.contains(&kind.to_ascii_lowercase().as_str())
+}
+
+/// Also a program or a script under another name.
+fn is_runnable(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if is_runnable_name(&name) {
+        return true;
+    }
+    let mut start = [0; 4];
+    let read = std::fs::File::open(path)
+        .and_then(|mut file| std::io::Read::read(&mut file, &mut start))
+        .unwrap_or(0);
+    let start = &start[..read];
+    start.starts_with(b"MZ") || start.starts_with(b"#!") || start == b"\x7fELF"
+}
+
 /// `path` is told to the apps of this computer only.
 pub(super) fn local_state(place: &Place, fetches: &Fetches, phone: bool) -> Value {
     let running = fetches.entries().get(&place.key()).cloned();
     if let Some((path, size)) = place.finished() {
         let mut told = json!({"state":"ready","receivedBytes":size,"size":size,
             "name":path.file_name().map(|name| name.to_string_lossy().into_owned()),
-            "problem":null});
+            "problem":null,"runnable":is_runnable(&path)});
         if !phone {
             told["path"] = json!(path.to_string_lossy());
         }
@@ -127,15 +195,31 @@ pub(super) fn read_here(place: &Place, offset: u64) -> HostResult<Value> {
         "data":base64::engine::general_purpose::STANDARD.encode(bytes)}))
 }
 
+/// Where the folder truly lies, when it is one and no link.
+fn plain_folder(path: &Path) -> Option<PathBuf> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    let plain = meta.is_dir() && !is_reparse_or_symlink(&meta);
+    plain.then(|| dunce::canonicalize(path).ok())?
+}
+
 /// Folders of files copied here go after seven days, one without a whole file
 /// after a day.
 pub(super) fn cleanup_received(runtime_dir: &Path) {
     let day = Duration::from_secs(60 * 60 * 24);
-    let Ok(computers) = std::fs::read_dir(runtime_dir.join(RECEIVED_DIR_NAME)) else {
+    // Nothing is deleted through a link, which may lead anywhere.
+    let Some(received) = plain_folder(&runtime_dir.join(RECEIVED_DIR_NAME)) else {
+        return;
+    };
+    let Ok(computers) = std::fs::read_dir(&received) else {
         return;
     };
     for computer in computers.flatten() {
-        let base = computer.path();
+        let Some(base) = plain_folder(&computer.path()) else {
+            continue;
+        };
+        if !base.starts_with(&received) {
+            continue;
+        }
         let Ok(works) = std::fs::read_dir(base.join(PEER_FILES_DIR_NAME)) else {
             continue;
         };
@@ -172,3 +256,7 @@ fn newest_file(folder: &Path) -> (SystemTime, bool) {
     }
     (newest, whole)
 }
+
+#[cfg(test)]
+#[path = "remote_result_files_tests.rs"]
+mod tests;

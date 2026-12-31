@@ -107,6 +107,9 @@ fn only_what_is_expected_of_another_computer_is_shown() {
         "problem":"C:/secret","token":"t"});
     let shown = clean_entry(&told).unwrap();
     assert_eq!(shown["name"], "a.txt");
+    assert_eq!(shown["runnable"], false);
+    let program = clean_entry(&json!({"id":id,"name":"Setup.EXE"})).unwrap();
+    assert_eq!(program["runnable"], true);
     assert_eq!(
         (&shown["from"], &shown["problem"]),
         (&json!("named"), &json!("unavailable"))
