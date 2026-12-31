@@ -2,6 +2,7 @@
 //! The Runtime Host remains the sole owner of persisted sidebar order.
 use alera_core::runtime::{SharedWorkbenchSortBy, SharedWorkbenchViewPrefs};
 use serde_json::{json, Value};
+use std::future::Future;
 
 use crate::cli::DesktopSettingsAction;
 use crate::runtime_host_client::RuntimeHostRpcClient;
@@ -25,7 +26,7 @@ pub async fn run(
     match action {
         DesktopSettingsAction::SidebarOrderGet => {
             print_value(
-                &projection_with_activity(client, revision, &prefs).await,
+                &projection_with_activity(revision, &prefs, activity_of(client)).await,
                 json_output,
                 "Shared sidebar order",
             );
@@ -38,7 +39,7 @@ pub async fn run(
             };
             if !changed {
                 print_value(
-                    &projection_with_activity(client, revision, &prefs).await,
+                    &projection_with_activity(revision, &prefs, activity_of(client)).await,
                     json_output,
                     "Shared sidebar order",
                 );
@@ -64,7 +65,7 @@ pub async fn run(
                 return print_error("Host did not confirm saved sidebar sort");
             }
             print_value(
-                &projection_with_activity(client, saved_revision, &saved).await,
+                &projection_with_activity(saved_revision, &saved, activity_of(client)).await,
                 json_output,
                 "Shared sidebar sort saved",
             );
@@ -140,7 +141,7 @@ pub async fn run(
                 return print_error("Host did not confirm saved sidebar order");
             }
             print_value(
-                &projection_with_activity(client, saved_revision, &saved).await,
+                &projection_with_activity(saved_revision, &saved, activity_of(client)).await,
                 json_output,
                 "Shared sidebar order saved",
             );
@@ -169,18 +170,27 @@ fn set_sort_mode(prefs: &mut SharedWorkbenchViewPrefs, kind: &str, mode: &str) -
     Some(changed)
 }
 
-fn read_prefs(value: &Value) -> Option<(SharedWorkbenchViewPrefs, i64)> {
+pub(crate) fn read_prefs(value: &Value) -> Option<(SharedWorkbenchViewPrefs, i64)> {
     let revision = value.get("revision")?.as_i64()?;
     let prefs = serde_json::from_value(value.get("prefs")?.clone()).ok()?;
     Some((prefs, revision))
 }
 
+async fn activity_of(client: &mut RuntimeHostRpcClient) -> Option<Value> {
+    client
+        .request_value("workspaceActivity.list", &json!({}))
+        .await
+        .ok()
+}
+
 /// Read Classic's persisted activity without exposing the rest of its preferences.
 /// Older Hosts can still return sort settings; catalog timestamps are the fallback.
-async fn projection_with_activity(
-    client: &mut RuntimeHostRpcClient,
+/// The CLI and the native bridge answer with this, each over its own connection,
+/// and `activity` is only awaited when a sort needs it.
+pub(crate) async fn projection_with_activity(
     revision: i64,
     prefs: &SharedWorkbenchViewPrefs,
+    activity: impl Future<Output = Option<Value>>,
 ) -> Value {
     let mut value = projection(revision, prefs);
     let needs_activity = [prefs.project_sort, prefs.workspace_sort]
@@ -192,10 +202,7 @@ async fn projection_with_activity(
             )
         });
     if needs_activity {
-        if let Ok(activity) = client
-            .request_value("workspaceActivity.list", &json!({}))
-            .await
-        {
+        if let Some(activity) = activity.await {
             if let Some(entries) = activity.as_object() {
                 // Keep within the Native bridge's 128 KiB response limit.
                 let room = (120 * 1024usize).saturating_sub(value.to_string().len());

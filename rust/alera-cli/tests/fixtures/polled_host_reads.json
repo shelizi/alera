@@ -1,4 +1,33 @@
 {
+  "sidebarOrder": {
+    "record": {
+      "revision": 7,
+      "desktopInitialized": true,
+      "lastWriter": "desktop",
+      "prefs": {
+        "groupBy": "project",
+        "projectSort": "recent",
+        "workspaceSort": "manual",
+        "projectOrder": ["project-1"],
+        "workspaceOrder": ["ws-main", "ws-fix"],
+        "selectedProjectIds": ["project-1"],
+        "workspaceKindFilter": "all"
+      }
+    },
+    "activity": {
+      "ws-main": "2026-12-31T08:00:00Z",
+      "ws-fix": "not a time"
+    },
+    "cli": {
+      "kind": "sidebarOrder",
+      "revision": 7,
+      "projectSort": "recent",
+      "workspaceSort": "manual",
+      "projectOrder": ["project-1"],
+      "workspaceOrder": ["ws-main", "ws-fix"],
+      "workspaceActivity": {"ws-main": "2026-12-31T08:00:00Z"}
+    }
+  },
   "workspaces": {
     "host": [
       {
