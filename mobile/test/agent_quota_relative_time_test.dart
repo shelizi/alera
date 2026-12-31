@@ -1,6 +1,8 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
 import 'package:alera_mobile/src/features/quotas/domain/quota_snapshot.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -57,6 +59,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('zh', 'TW'),
+        supportedLocales: mobileSupportedLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (value) {
             context = value;

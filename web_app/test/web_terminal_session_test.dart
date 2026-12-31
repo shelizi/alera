@@ -41,7 +41,8 @@ class _FakeTerminalClient extends Fake
     int? cols,
     int? rows,
   }) async {
-    expect((cols, rows), (null, null));
+    // Not expect: a later attach runs inside a pump, which it may not.
+    expectSync((cols, rows), (null, null));
     steps.add('attach');
     await gate?.future;
     return MobileTerminalSession(

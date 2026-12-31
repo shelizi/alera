@@ -129,6 +129,10 @@ void main() {
     await tester.pump();
 
     expect(find.text('Updated 30 seconds ago'), findsOneWidget);
+    // The age is read from the wall clock, which a pump alone does not move.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 1)),
+    );
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Updated 31 seconds ago'), findsOneWidget);
 
