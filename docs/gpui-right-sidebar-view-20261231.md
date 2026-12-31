@@ -13,6 +13,8 @@ A redraw of the Workbench has two causes, and they now take two ways:
 
 Some things change without any notification: the width while the window is resized, the Agent Context of the focused tab and the age of a commit. These are `RightSidebarInputs`. The Workbench compares them each time it is drawn and draws the sidebar without the cache in the frame in which one differs. The age of a commit is brought up to date once a minute.
 
+The Agent Context panel belongs to the sidebar: which texts are expanded, which summaries were asked for, and the answer to that. It starts over when another conversation is shown. A change there notifies the sidebar and no longer the Workbench.
+
 The state of Explorer, Search, References, Source Control and Pull Requests stays in the Workbench. Commands, menus, dialogs, drag and drop, detached windows and the UI tools of MCP read and change it there, and a workspace switch resets it together with the rest. The sidebar enters the Workbench to build these panels. Code that runs there must not touch the `RightSidebar` entity, or GPUI panics.
 
 ## What To Expect
@@ -56,5 +58,6 @@ The terminal grid is not split off yet. That is decided when both tables have nu
 - Run the suites `right-sidebar`, `status-bar`, `terminal-perf`, `terminal-latency` and the Explorer and Git suites. `right-sidebar` checks that a redraw for the terminal does not build the sidebar, and that a notification, another panel and another width reach it.
 - In the app, while a terminal prints without a pause: scroll the file tree, select several files with Ctrl and Shift, rename one, drag one into the terminal and into another folder, and open its context menu. Type Chinese with an input method into the Explorer filter, the search field and the commit message. The candidate window has to stay at the cursor.
 - Switch between all six panels, close and open the sidebar, drag its edge, resize and maximize the window, and switch the workspace, the focused Agent tab and the language.
+- In Agent Context, expand a text, generate a summary, and switch to another Agent tab and back: the panel starts over.
 - Stage, commit, compare a branch and load more history. Spinners in the sidebar and in the tabs keep turning.
 - Move a terminal into a window of its own: output and the cursor go on there.

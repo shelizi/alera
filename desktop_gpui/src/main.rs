@@ -1048,10 +1048,6 @@ struct Workbench {
     read_only_view: bool,
     shown_places: ShownPlaces<WorkbenchTabIdentity>,
     model: WorkbenchModel,
-    agent_context_selection: Option<(String, String, String, String)>,
-    agent_context_expanded: HashSet<String>,
-    agent_context_pending: HashSet<String>,
-    agent_context_feedback: Option<String>,
     center_view: CenterView,
     right_sidebar_view: RightSidebarView,
     projects_sidebar_collapsed: bool,
@@ -15614,46 +15610,6 @@ impl Render for Workbench {
         let workspace_root = self.model.root().to_path_buf();
 
         let agent_inventory_current = !self.terminals.session_list_is_stale();
-        // Full identity checks prevent one pane or recycled Host handle from
-        // showing another Agent's private task context.
-        let agent_context_selected = self
-            .mixed_panes
-            .active_in(self.mixed_panes.focused_pane())
-            .and_then(|identity| match identity {
-                WorkbenchTabIdentity::Host(target) => {
-                    self.terminals.sessions.iter().find(|session| {
-                        session.running
-                            && session.agent_type.is_some()
-                            && session.handle == target.handle
-                            && session.workspace_id == target.workspace_id()
-                            && session.tab_id == target.tab_id()
-                    })
-                }
-                _ => None,
-            })
-            .and_then(|session| {
-                session.agent_context.as_ref().map(|context| {
-                    (
-                        (
-                            session.handle.clone(),
-                            session.workspace_id.clone(),
-                            session.tab_id.clone(),
-                            context.conversation_id.clone(),
-                        ),
-                        context.clone(),
-                    )
-                })
-            });
-        let selection = agent_context_selected
-            .as_ref()
-            .map(|(identity, _)| identity.clone());
-        if self.agent_context_selection != selection {
-            self.agent_context_selection = selection;
-            self.agent_context_expanded.clear();
-            self.agent_context_pending.clear();
-            self.agent_context_feedback = None;
-        }
-        let agent_context_overview = agent_context_selected.map(|(_, overview)| overview);
         // Session rows are rendered only under their registered Workspace.
 
         // Display live Host Agents beneath their registered Workspace, as in
@@ -16031,8 +15987,7 @@ impl Render for Workbench {
             self.git_history_open = true;
             self.refresh_git_history(cx);
         }
-        let right_sidebar =
-            self.render_right_sidebar(context_width, context_expanded, agent_context_overview, cx);
+        let right_sidebar = self.render_right_sidebar(context_width, context_expanded, cx);
 
         div()
             .size_full()
@@ -18195,10 +18150,6 @@ fn workbench_state(
         explorer_action_modal_focus: cx.focus_handle(),
         git_repository: native_git_repository_ui::GitRepositorySelection::new(model.root()),
         model,
-        agent_context_selection: None,
-        agent_context_expanded: HashSet::new(),
-        agent_context_pending: HashSet::new(),
-        agent_context_feedback: None,
         center_view: CenterView::Terminal,
         right_sidebar_view: if native_settings.sidebar_layout.context_is_agent_context {
             RightSidebarView::AgentContext

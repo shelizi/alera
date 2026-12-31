@@ -2,17 +2,17 @@
 //! view, and the narrow rail that stands in for it while it is closed. Terminal
 //! output and a blinking cursor reuse what the sidebar painted.
 //!
-//! Its panels show state that commands, menus, dialogs and MCP share, so that
-//! state stays in the Workbench, and every notification of the Workbench also
-//! rebuilds the sidebar. What only changes the terminals, the cursor or a
-//! spinner asks for `Workbench::redraw_outside_panels` instead.
+//! The Agent Context panel belongs to the sidebar. The other panels show state
+//! that commands, menus, dialogs and MCP share, so that state stays in the
+//! Workbench, and every notification of the Workbench also rebuilds the
+//! sidebar. What only changes the terminals, the cursor or a spinner asks for
+//! `Workbench::redraw_outside_panels` instead.
 //!
 //! The sidebar enters the Workbench while it is drawn. Code of the Workbench
 //! that runs there must not touch the `RightSidebar` entity, or GPUI panics.
 
 use super::*;
 use alera_gpui_desktop::native_i18n::UiLocale;
-use alera_gpui_desktop::terminal::AgentContextOverview;
 use gpui::WeakEntity;
 
 mod explorer;
@@ -30,14 +30,15 @@ struct RightSidebarInputs {
     width: f32,
     expanded: bool,
     workspace_generation: u64,
-    agent_context: Option<AgentContextOverview>,
+    agent_context: Option<native_agent_context_ui::SelectedContext>,
     /// The history shows how long ago a commit was made.
     minute: u64,
 }
 
 pub(super) struct RightSidebar {
-    workbench: WeakEntity<Workbench>,
+    pub(super) workbench: WeakEntity<Workbench>,
     inputs: Option<RightSidebarInputs>,
+    pub(super) agent_context: native_agent_context_ui::PanelState,
 }
 
 impl RightSidebar {
@@ -45,7 +46,23 @@ impl RightSidebar {
         Self {
             workbench,
             inputs: None,
+            agent_context: Default::default(),
         }
+    }
+
+    fn follow(&mut self, inputs: Option<RightSidebarInputs>) {
+        let before = self.agent_context_identity().cloned();
+        self.inputs = inputs;
+        if self.agent_context_identity() != before.as_ref() {
+            self.agent_context = Default::default();
+        }
+    }
+
+    pub(super) fn agent_context_identity(
+        &self,
+    ) -> Option<&native_agent_context_ui::ContextIdentity> {
+        let context = self.inputs.as_ref()?.agent_context.as_ref()?;
+        Some(&context.identity)
     }
 }
 
@@ -56,8 +73,17 @@ impl Render for RightSidebar {
             native_render_metrics::timer(native_render_metrics::Cost::RightSidebarRender);
         let inputs = self.inputs.clone();
         let content = inputs.and_then(|inputs| {
+            let agent_context = (inputs.view == RightSidebarView::AgentContext).then(|| {
+                native_agent_context_ui::panel(
+                    inputs.agent_context.as_ref(),
+                    &self.agent_context,
+                    cx,
+                )
+            });
             self.workbench
-                .update(cx, |view, cx| view.build_right_sidebar(&inputs, window, cx))
+                .update(cx, |view, cx| {
+                    view.build_right_sidebar(&inputs, agent_context, window, cx)
+                })
                 .ok()
         });
         div().size_full().children(content)
@@ -84,7 +110,6 @@ impl Workbench {
         &self,
         width: f32,
         expanded: bool,
-        agent_context: Option<AgentContextOverview>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let inputs = Some(RightSidebarInputs {
@@ -93,7 +118,7 @@ impl Workbench {
             width,
             expanded,
             workspace_generation: self.workspace_generation,
-            agent_context,
+            agent_context: self.selected_agent_context(),
             minute: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |time| time.as_secs() / 60),
@@ -102,7 +127,7 @@ impl Workbench {
         // A notification during drawing would come too late for this frame.
         let changed = sidebar.read(cx).inputs != inputs;
         if changed {
-            sidebar.update(cx, |sidebar, _| sidebar.inputs = inputs);
+            sidebar.update(cx, |sidebar, _| sidebar.follow(inputs));
         }
         div()
             .w(px(width))
@@ -125,13 +150,13 @@ impl Workbench {
     fn build_right_sidebar(
         &mut self,
         inputs: &RightSidebarInputs,
+        agent_context: Option<gpui::AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let locale = inputs.locale;
         let context_width = inputs.width;
         let context_expanded = inputs.expanded;
-        let agent_context = inputs.agent_context.as_ref();
         let search_generation = inputs.workspace_generation;
         div()
             .size_full()
@@ -287,14 +312,7 @@ impl Workbench {
                                             // This sidebar is for the selected Agent's
                                             // context only. The global Kanban Dashboard
                                             // is always rendered in the central workspace.
-                                            .child(native_agent_context_ui::panel(
-                                                agent_context,
-                                                &self.agent_context_expanded,
-                                                self.agent_context_selection.as_ref(),
-                                                &self.agent_context_pending,
-                                                self.agent_context_feedback.as_deref(),
-                                                cx,
-                                            )),
+                                            .children(agent_context),
                                     ),
                             )
                         },
