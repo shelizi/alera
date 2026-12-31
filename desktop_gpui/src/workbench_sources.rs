@@ -10,4 +10,6 @@ pub(crate) const WORKBENCH_SOURCE: &str = concat!(
     include_str!("native_terminal_selection_ui.rs"),
     include_str!("native_terminal_keys_ui.rs"),
     include_str!("native_terminal_resize_ui.rs"),
+    include_str!("native_git_graph_history.rs"),
+    include_str!("native_git_compared_files_ui.rs"),
 );
