@@ -8,6 +8,7 @@ mod claude;
 mod codex;
 mod composer;
 mod copilot;
+mod cursor_line;
 mod devin;
 mod grok;
 mod reading;
@@ -15,6 +16,7 @@ mod render;
 
 pub(super) use blockers::{CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES};
 pub(super) use composer::is_rule;
+pub(super) use cursor_line::cursor_line_input;
 pub(super) use reading::{blocker, idle_prompt, stopped_worker};
 pub(super) use render::{incomplete_paint, parse, rows_plain};
 
