@@ -332,6 +332,7 @@ mod server_shutdown;
 mod server_ssh_bootstrap_tests;
 mod server_test_support;
 mod session_termination;
+mod shared_scans;
 mod slow_work;
 mod ssh_bootstrap_jobs;
 mod ssh_bootstrap_plan_requests;

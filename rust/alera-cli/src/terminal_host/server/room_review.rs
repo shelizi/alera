@@ -3,6 +3,7 @@
 //! it only reads, and the worktree in use on a desktop stays the same.
 use super::management_action_requests::action_error;
 use super::room_requests::stored;
+use super::shared_scans::SharedScans;
 use super::worker_choices::MOBILE;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -31,7 +32,21 @@ struct Review {
     message_id: Option<String>,
 }
 
+/// Requests for the same work in the same worktree share a running look.
+pub(super) type ReviewScans = SharedScans<ReviewKey, Looked>;
+
+#[derive(Clone, PartialEq)]
+pub(super) struct ReviewKey {
+    workspace_id: String,
+    workspace_instance_id: String,
+    path: String,
+    source_branch: Option<String>,
+    assignment_id: Option<String>,
+    work: Work,
+}
+
 /// Where the changes of the work are.
+#[derive(Clone, PartialEq)]
 enum Work {
     Unknown,
     Reported(String, Value),
@@ -71,6 +86,9 @@ impl ServerActor {
             Some(workspace) => self.work_to_review(&request, workspace).await?,
             None => Work::Unknown,
         };
+        // Whether this client may look was decided above, for each request.
+        let scans = self.rooms.reviews.clone();
+        let assignment_id = request.assignment_id;
         Ok(async move {
             let Some(workspace) = workspace else {
                 return Ok(json!({"state":"gone"}));
@@ -79,9 +97,17 @@ impl ServerActor {
                 "projectName":project,"workspaceId":workspace.id,
                 "workspaceInstanceId":workspace.instance_id,"workspaceName":workspace.name,
                 "branch":workspace.branch});
+            let key = ReviewKey {
+                workspace_id: workspace.id.clone(),
+                workspace_instance_id: workspace.instance_id.clone(),
+                path: workspace.path.clone(),
+                source_branch: workspace.source_branch.clone(),
+                assignment_id,
+                work: work.clone(),
+            };
             let asked = Instant::now();
-            let looked = tokio::task::spawn_blocking(move || look(&workspace, work, asked)).await;
-            match looked.map_err(|_| HostError::state("The worktree could not be read."))? {
+            let looked = scans.join(key, move || look(&workspace, work, asked)).await;
+            match looked.ok_or_else(|| HostError::state("The worktree could not be read."))? {
                 Ok((place, work)) => {
                     view["branch"] = json!(place.branch);
                     view["head"] = json!(place.head);
@@ -178,7 +204,7 @@ impl ServerActor {
     }
 }
 
-type Looked = Result<(ReviewPlace, Value), &'static str>;
+pub(super) type Looked = Result<(ReviewPlace, Value), &'static str>;
 
 /// The name of what is wrong instead of an error with a path in it.
 fn look(workspace: &Workspace, work: Work, asked: Instant) -> Looked {

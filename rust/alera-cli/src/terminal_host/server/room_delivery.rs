@@ -109,6 +109,7 @@ pub(super) struct RoomCourier {
     /// The Bots that waited for an approval at the last look.
     pub(super) waiting: Vec<serde_json::Value>,
     pub(super) models: super::agent_models::AgentModels,
+    pub(super) reviews: super::room_review::ReviewScans,
     pub(super) fetches: super::remote_result_files::Fetches,
     pub(super) model_switches: super::agent_model_switch::PendingModelSwitches,
     pub(super) model_menus: super::terminal_model_menu::TerminalModelMenus,
