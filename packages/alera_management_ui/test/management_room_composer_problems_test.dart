@@ -359,6 +359,41 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a retry before the Host has told sends everything', (
+    tester,
+  ) async {
+    final rooms = SeveralBots(features: const ['attachments', 'severalBots']);
+    final tried = <ManagementJson>[];
+    rooms.host.answers['postRoomMessage'] = (request) {
+      tried.add(request);
+      throw StateError('gone');
+    };
+    await _open(
+      tester,
+      rooms.panel(
+        pickFiles: () async => [ManagementAttachment.file(r'C:\work\plan.md')],
+      ),
+    );
+    await name(tester, '@Sco', 'Scout');
+    await name(tester, '@Wri', 'Writer');
+    await tester.tap(_attach);
+    await settle(tester);
+    await _write(tester, 'Read it');
+    await send(tester);
+    final read = rooms.host.answers['rooms']!;
+    rooms.host.answers['rooms'] = (request) =>
+        {...read(request) as ManagementJson}..remove('room');
+    rooms.changes.add(null);
+    await settle(tester);
+    await retry(tester);
+    expect(tried, hasLength(2));
+    expect(tried.last['attachments'], tried.first['attachments']);
+    expect(tried.last['alsoTo'], tried.first['alsoTo']);
+    expect(find.text(_retryFiles), findsNothing);
+    expect(find.text(_retryBots), findsNothing);
+    await close(tester);
+  });
+
   for (final (what, more, problem) in [
     (
       'files',

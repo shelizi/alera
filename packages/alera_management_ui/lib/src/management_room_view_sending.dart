@@ -44,7 +44,7 @@ extension _RoomViewSending on _ManagementRoomViewState {
     final toWorker = _target?.bot == false || _starts;
     // A worker gets the paths of the files typed with the message, after
     // "Attached files:", and both have to fit.
-    final paths = toWorker && _takesFiles && _files.items.isNotEmpty
+    final paths = toWorker && _files.items.isNotEmpty
         ? 32 + _files.items.length * 320
         : 0;
     final composed = remote != null
@@ -75,7 +75,8 @@ extension _RoomViewSending on _ManagementRoomViewState {
           ? _choice
           : (model: null, effort: null),
       join: _join,
-      attachments: _takesFiles ? _files.items : const [],
+      // Never fewer than chosen. [_canStart] waits while the Host takes none.
+      attachments: _files.items,
     );
     if (!sent) {
       editor?.forget('room');

@@ -19,6 +19,7 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
   /// something, such as after a change to an older one. Nothing is left out
   /// unasked, so this waits for the user.
   String? get _unsendable {
+    if (!_rooms.featuresKnown) return null;
     if (_files.items.isNotEmpty && !_takesFiles) {
       return 'This Host does not take files now. Remove them to send only the text.';
     }

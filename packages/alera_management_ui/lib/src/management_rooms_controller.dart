@@ -208,6 +208,10 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Whether the Host can do it, such as `attachments`.
   bool offers(String feature) => _state?.features.contains(feature) ?? false;
 
+  /// Whether the Host of [client] has said what it can. Until then [offers] is
+  /// no reason to hold anything back: all of it is sent, and the Host answers.
+  bool get featuresKnown => _state != null && identical(_peopleFrom, _client);
+
   /// The remembered fuzzy-search choice on a Host that supports it.
   bool get fuzzySearch =>
       offers('fuzzySearch') && (_state?.fuzzySearch ?? false);
@@ -1683,6 +1687,7 @@ class ManagementRoomsController extends ChangeNotifier {
     required bool several,
     required bool adds,
   }) {
+    if (!featuresKnown) return null;
     if (files && !offers('attachments')) {
       return 'This Host does not take files now. Write the message again without them.';
     }
