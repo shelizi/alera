@@ -1,6 +1,7 @@
 use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::working;
+use crate::management_lead_rules as lead_rules;
 use alera_core::runtime::RuntimeStore;
 use git2::{BranchType, Repository, Signature};
 use serde_json::json;
@@ -113,6 +114,7 @@ async fn make_batch(fixture: &mut Fixture, title: &str) -> String {
     let created = tool(fixture, "alera.create_merge_batch", json!({"title": title}))
         .await
         .unwrap();
+    assert_eq!(created["next"], lead_rules::BATCH_CREATED);
     created["batch"]["batchId"].as_str().unwrap().to_owned()
 }
 
@@ -163,6 +165,7 @@ async fn merge_gate_blocks_missing_failed_and_stale_checks_and_persists() {
     .await
     .unwrap();
     assert_eq!(added["tip"], tip1);
+    assert_eq!(added["next"], lead_rules::BATCH_BRANCH_ADDED);
 
     // 1) Missing checks -> refused.
     let refused = tool(
@@ -200,6 +203,7 @@ async fn merge_gate_blocks_missing_failed_and_stale_checks_and_persists() {
     .await
     .unwrap();
     assert_eq!(rec["stale"], false);
+    assert_eq!(rec["next"], lead_rules::BATCH_CHECK_RECORDED);
     assert_eq!(rec["actor"], "Fake Verifier");
     assert_eq!(rec["recordedBy"]["name"], "Scout");
     assert_eq!(rec["commitId"], tip1);
@@ -246,6 +250,7 @@ async fn merge_gate_blocks_missing_failed_and_stale_checks_and_persists() {
     .unwrap();
     assert_eq!(refused_failed["merged"], false);
     assert_eq!(refused_failed["failed"], json!(["review"]));
+    assert_eq!(refused_failed["next"], lead_rules::BATCH_REFUSED);
     assert_eq!(branch_tip_id(&repo, "integration"), base);
 
     // 3) New commit invalidates old checks.
@@ -260,6 +265,7 @@ async fn merge_gate_blocks_missing_failed_and_stale_checks_and_persists() {
     .unwrap();
     assert_eq!(summary["total"], 1);
     assert_eq!(summary["mergeable"], 0);
+    assert_eq!(summary["next"], lead_rules::BATCH_MERGE);
     assert!(summary["branches"][0].get("checks").is_none());
     assert_eq!(
         summary["branches"][0]["stale"],
@@ -402,6 +408,7 @@ async fn clean_three_way_merge_succeeds_and_conflict_leaves_repo_unchanged() {
     assert_eq!(conflict["merged"], false);
     assert_eq!(conflict["reason"], "conflict");
     assert_eq!(conflict["restored"], true);
+    assert_eq!(conflict["next"], lead_rules::BATCH_CONFLICT);
     assert_eq!(conflict["conflicts"], json!(["shared.txt"]));
     assert_eq!(branch_tip_id(&repo, "integration"), after_clean);
     assert_eq!(repo.state(), git2::RepositoryState::Clean);

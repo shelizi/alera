@@ -32,6 +32,16 @@ pub(crate) fn long_check(provider: Option<ManagementProvider>) -> String {
 /// For the lead, with a todo that could start now.
 pub(crate) const OPEN_TODO: &str = "Alera does not dispatch this todo. While an idle Agent can start it, Alera reminds you now and every 10 minutes, until you dispatch, finish or delete it or set it to wait: set waitForAssignmentId when it waits for a worker, and status inProgress when it waits for the user.";
 
+/// The next step of a merge batch, one for the answer of each tool.
+pub(crate) const BATCH_CREATED: &str =
+    "Add each branch and the checks it needs with alera.add_merge_batch_branch.";
+pub(crate) const BATCH_BRANCH_ADDED: &str = "Record who verified, reviewed or tested which commit with alera.record_merge_check, one call for each required check. A new commit makes earlier checks outdated.";
+pub(crate) const BATCH_CHECK_RECORDED: &str =
+    "Look at alera.get_merge_batch before merging. It names the checks that are still missing.";
+pub(crate) const BATCH_MERGE: &str = "Merge a mergeable branch with alera.merge_batch_branch, never with git merge or another Git tool. Missing, failed or outdated checks are refused.";
+pub(crate) const BATCH_REFUSED: &str = "Nothing was changed. Have the named checks done for the current commit and record them with alera.record_merge_check. Never merge it with Git instead.";
+pub(crate) const BATCH_CONFLICT: &str = "Never merge it with Git instead.";
+
 /// Whether a check found much to read. What Git could not measure counts too.
 pub(crate) fn reads_a_lot(check: &Value) -> bool {
     let number = |name: &str| check[name].as_u64();

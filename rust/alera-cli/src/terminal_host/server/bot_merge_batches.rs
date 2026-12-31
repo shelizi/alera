@@ -2,6 +2,7 @@
 //! whether the required evidence is fresh enough for a merge.
 use super::room_requests::stored;
 use super::ServerActor;
+use crate::management_lead_rules as lead_rules;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, Workspace, WorkspaceStatus,
@@ -542,7 +543,10 @@ impl ServerActor {
             .create_merge_batch(&bot, &title, project_id.as_deref(), Utc::now())
             .await
             .map_err(stored)?;
-        Ok(json!({"kind":"mergeBatchCreated","batch":batch_json(&batch,Some(0))}))
+        Ok(
+            json!({"kind":"mergeBatchCreated","batch":batch_json(&batch,Some(0)),
+            "next":lead_rules::BATCH_CREATED}),
+        )
     }
 
     pub(super) async fn list_merge_batches(&self, generation: &str) -> HostResult<Value> {
@@ -616,7 +620,8 @@ impl ServerActor {
             .map_err(stored)?;
         Ok(json!({"kind":"mergeBatchBranchAdded","batchId":batch_id,
             "branch":entry.branch,"workspaceId":entry.workspace_id,"assignmentId":entry.assignment_id,
-            "requiredChecks":entry.required_checks,"tip":tip}))
+            "requiredChecks":entry.required_checks,"tip":tip,
+            "next":lead_rules::BATCH_BRANCH_ADDED}))
     }
 
     pub(super) async fn record_merge_batch_check(
@@ -671,7 +676,8 @@ impl ServerActor {
             json!({"kind":"mergeCheckRecorded","batchId":batch_id,"branch":branch,
             "check":check,"passed":passed,"actor":recorded.actor,"commitId":commit,
             "currentTip":tip,"stale":tip != commit,
-            "recordedBy":{"botId":bot,"name":recorded.recorded_by_name}}),
+            "recordedBy":{"botId":bot,"name":recorded.recorded_by_name},
+            "next":lead_rules::BATCH_CHECK_RECORDED}),
         )
     }
 
@@ -729,7 +735,7 @@ impl ServerActor {
         Ok(
             json!({"kind":"mergeBatch","batchId":&batch.id,"title":&batch.title,
             "projectId":&batch.project_id,"total":branches.len(),"mergeable":mergeable,
-            "branches":items}),
+            "branches":items,"next":lead_rules::BATCH_MERGE}),
         )
     }
 
@@ -771,7 +777,7 @@ impl ServerActor {
             MergeRun::Refused { gate, tip } => Ok(json!({"kind":"mergeBatchBranchResult",
                 "merged":false,"reason":"checksNotPassed","batchId":batch_id,"branch":branch,
                 "integrationBranch":integration_branch,"tip":tip,"missing":gate.missing,
-                "stale":gate.stale,"failed":gate.failed})),
+                "stale":gate.stale,"failed":gate.failed,"next":lead_rules::BATCH_REFUSED})),
             MergeRun::Conflict {
                 conflicts,
                 truncated,
@@ -780,7 +786,7 @@ impl ServerActor {
                 "merged":false,"reason":"conflict","batchId":batch_id,"branch":branch,
                 "integrationBranch":integration_branch,"tip":tip,"conflicts":conflicts,
                 "truncated":truncated,"restored":true,
-                "message":"The merge stopped before changing the worktree or branch; resolve the conflict outside this batch and run the required checks again."})),
+                "message":"The merge stopped before changing the worktree or branch; resolve the conflict outside this batch and run the required checks again.","next":lead_rules::BATCH_CONFLICT})),
             MergeRun::Merged {
                 result_commit,
                 source_tip,
