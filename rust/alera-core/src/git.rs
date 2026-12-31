@@ -75,7 +75,9 @@ pub use recent_work::{recent_work, uncommitted_count, GitChangedFile, GitRecentC
 pub use repository_metadata::{current_branch, is_worktree_clean, repository_remote_url};
 pub use review_base::{review_place, ReviewBase, ReviewPlace};
 pub use tag_operations::{create_tag, delete_tag};
-pub use work_snapshot::{work_since, work_snapshot, WorkChanges, WorkFile, WorkSnapshot};
+pub use work_snapshot::{
+    work_since, work_since_with_cost, work_snapshot, WorkChanges, WorkCost, WorkFile, WorkSnapshot,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitWorktreeEntry {

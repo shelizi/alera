@@ -6,6 +6,7 @@ use git2::{DiffOptions, ErrorCode, ObjectType, Oid, Patch, Repository, StatusOpt
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 pub const MAX_WORK_FILES: usize = 50;
 pub const MAX_WORK_DIFF_BYTES: usize = 64 * 1024;
@@ -96,14 +97,41 @@ fn content_id(repo: &Repository, path: &str) -> String {
     Oid::hash_file(ObjectType::Blob, &file).map_or_else(|_| String::new(), |id| id.to_string())
 }
 
+/// Where the time of a comparison went. Only numbers, so it can be logged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkCost {
+    /// To find which files differ.
+    pub scan: Duration,
+    /// To read them.
+    pub compare: Duration,
+    pub differing: usize,
+    /// Files that were open at the start and are read to see whether they
+    /// changed again.
+    pub hashed: usize,
+}
+
 /// What differs from `before`. A file that was already open then counts only
 /// when its content changed again.
 pub fn work_since(path: &str, before: &WorkSnapshot) -> Result<WorkChanges, GitError> {
-    let repo = open_repo(path)?;
-    changes(&repo, before).map_err(GitError::from_git2)
+    work_since_with_cost(path, before).map(|(found, _)| found)
 }
 
-fn changes(repo: &Repository, before: &WorkSnapshot) -> Result<WorkChanges, git2::Error> {
+pub fn work_since_with_cost(
+    path: &str,
+    before: &WorkSnapshot,
+) -> Result<(WorkChanges, WorkCost), GitError> {
+    let repo = open_repo(path)?;
+    let mut cost = WorkCost::default();
+    let found = changes(&repo, before, &mut cost).map_err(GitError::from_git2)?;
+    Ok((found, cost))
+}
+
+fn changes(
+    repo: &Repository,
+    before: &WorkSnapshot,
+    cost: &mut WorkCost,
+) -> Result<WorkChanges, git2::Error> {
+    let started = Instant::now();
     let tree = match &before.head {
         Some(id) => Some(repo.find_commit(Oid::from_str(id)?)?.tree()?),
         None => None,
@@ -116,6 +144,8 @@ fn changes(repo: &Repository, before: &WorkSnapshot) -> Result<WorkChanges, git2
         .ignore_submodules(true)
         .max_size(MAX_READ_BYTES as i64);
     let diff = repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut options))?;
+    cost.scan = started.elapsed();
+    cost.differing = diff.deltas().len();
     let mut found = WorkChanges::default();
     for (index, delta) in diff.deltas().enumerate() {
         let file = delta.new_file().path_bytes();
@@ -130,12 +160,11 @@ fn changes(repo: &Repository, before: &WorkSnapshot) -> Result<WorkChanges, git2
         {
             continue;
         }
-        if before
-            .open
-            .get(&path)
-            .is_some_and(|content| *content == content_id(repo, &path))
-        {
-            continue;
+        if let Some(content) = before.open.get(&path) {
+            cost.hashed += 1;
+            if *content == content_id(repo, &path) {
+                continue;
+            }
         }
         if found.files.len() == MAX_WORK_FILES {
             found.more += 1;
@@ -157,6 +186,7 @@ fn changes(repo: &Repository, before: &WorkSnapshot) -> Result<WorkChanges, git2
         }
         found.files.push(file);
     }
+    cost.compare = started.elapsed().saturating_sub(cost.scan);
     Ok(found)
 }
 
@@ -236,7 +266,9 @@ mod tests {
         write("new.txt", "a\nb\n");
         write("noise.log", "x\n");
         std::fs::remove_file(dir.path().join("gone.txt")).unwrap();
-        let found = work_since(path, &before).unwrap();
+        let (found, cost) = work_since_with_cost(path, &before).unwrap();
+        // The three that were open at the start are read again.
+        assert_eq!((cost.differing, cost.hashed), (6, 3));
         assert_eq!(
             names(&found),
             [
