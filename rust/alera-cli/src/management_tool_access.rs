@@ -82,6 +82,7 @@ enum Need {
 fn need(tool: &str) -> Option<Need> {
     Some(match tool {
         "alera.branch_favorites"
+        | "alera.card_format"
         | "alera.compare_branches"
         | "alera.create_workspace"
         | "alera.focus_agent"

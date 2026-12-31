@@ -101,6 +101,7 @@ pub(crate) fn catalog() -> Value {
             "annotations":{"readOnlyHint":true,"destructiveHint":false}})
     }).collect::<Vec<_>>();
     tools.extend(extra_catalog());
+    tools.push(crate::management_card_format::tool());
     tools.extend(crate::management_work_mcp::catalog());
     tools.retain(|tool| !shared_tool(tool["name"].as_str().unwrap_or_default()));
     for mut tool in crate::mcp::tool_definitions() {
@@ -1097,6 +1098,12 @@ pub(crate) async fn dispatch(
                 };
                 return Some(json!({"jsonrpc":"2.0","id":id,"result":result}));
             }
+            if name == crate::management_card_format::NAME {
+                return Some(match crate::management_card_format::answer(&args) {
+                    Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+                    Err(error) => rpc_error(id, -32602, error),
+                });
+            }
             let validation = match InventoryKind::from_name(name) {
                 Some(kind) => InventoryQuery::parse(kind, &args).map(|_| ()),
                 None => ExtraRequest::parse(name, &args).map(|_| ()),
@@ -1414,7 +1421,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 83);
+        assert_eq!(tools.len(), 84);
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({})).is_ok());
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({"token": "x"})).is_err());
         for tool in tools {
