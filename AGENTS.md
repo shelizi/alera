@@ -144,7 +144,6 @@ When planning is needed, use a spec-driven development flow. Do not jump straigh
 
 ## Naming
 
-- `rust/alera-cli/src/terminal_host/server.rs` and `rust/alera-core/src/runtime/mod.rs` hold module lists only, merged with `merge=union` and checked by `python tool/quality/module_list_guard.py`. Declare a test module in the file it tests (`#[cfg(test)] #[path = "foo_tests.rs"] mod foo_tests;`). A test module that several others share, or that has no single subject, stays in the list and starts with `#![cfg(test)]`. State and behavior go to `server/actor.rs`, re-exports to the `exports.rs` beside the list.
 - Do not create vague modules named `helpers`, `utils`, `common`, `misc`, or similar dumping grounds.
 - Name files and types after the domain concept they model, such as `workspace_folder_opener.dart` or `update_archive.dart`.
 - If a file name starts feeling generic, split responsibilities before adding more code.
