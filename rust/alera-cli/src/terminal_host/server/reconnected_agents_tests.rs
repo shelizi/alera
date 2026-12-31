@@ -312,9 +312,9 @@ async fn stopped_work_gets_nothing_typed_into_a_plain_shell() {
     assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Queued));
 }
 
-/// Nothing is known to interrupt, so the prompt on the screen decides.
+/// A screen that looks idle cannot replace a report from the Agent.
 #[tokio::test]
-async fn send_now_reaches_an_agent_whose_status_is_unknown() {
+async fn send_now_refuses_an_agent_whose_status_is_unknown() {
     let mut fixture = finished("codex", "Stop", "Done").await;
     take_over(&mut fixture, Some("codex"));
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
@@ -328,12 +328,16 @@ async fn send_now_reaches_an_agent_whose_status_is_unknown() {
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     session.append_output(include_bytes!("first_message_samples/codex-3.ansi"));
     let now = json!({"messageId":message["id"]});
-    super::super::room_delivery_tests::call(&mut fixture, "sendRoomMessageNow", now)
-        .await
-        .unwrap();
-    let (text, _) = typed().unwrap();
-    let text = String::from_utf8(text).unwrap();
-    assert!(text.contains("Go on") && !text.contains('\x03'));
+    let refused = super::super::room_delivery_tests::call(
+        &mut fixture,
+        "sendRoomMessageNow",
+        now,
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.contains("no Agent has reported"), "{refused}");
+    assert!(typed().is_none());
+    assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Queued));
 }
 
 const WORKS: &str = "\x1b[2J\x1b[H\u{273d} Compacting conversation\u{2026} (4s)\r\n\r\n\u{276f}\r\n\r\n  auto mode on (shift+tab to cycle) \u{b7} esc to interrupt";

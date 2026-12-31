@@ -1,7 +1,8 @@
 //! Remote projects, worktree choices and dispatch for the group chat.
 use super::{rooms_recipient::room_project_trigger, *};
 use alera_gpui_desktop::management_remote_work::{
-    RemoteHost, RemoteProject, RemoteRoomStart, remote_project_matches, split_remote_room_id,
+    remote_attachment_problem, remote_project_matches, split_remote_room_id, RemoteHost,
+    RemoteProject, RemoteRoomStart,
 };
 use std::time::Duration;
 
@@ -307,9 +308,6 @@ impl NativeManagementPanel {
 
     pub(super) fn remote_start_problem(&self) -> Option<String> {
         let selected = self.rooms.remote.selected.as_ref()?;
-        if !self.rooms.files.ready.is_empty() {
-            return Some(self.t("Files cannot be sent to another computer yet."));
-        }
         let Some(host) = self.rooms.remote.host(&selected.runtime_id) else {
             return Some(self.t("The other computer is not connected."));
         };
@@ -319,6 +317,11 @@ impl NativeManagementPanel {
         let Some(project) = host.project(&selected.project_id) else {
             return Some(self.t("It offers no project to this computer."));
         };
+        if let Some(problem) =
+            remote_attachment_problem(host.supports_attachments, !self.rooms.files.is_empty())
+        {
+            return Some(self.t(problem));
+        }
         if selected
             .workspace_id
             .as_ref()

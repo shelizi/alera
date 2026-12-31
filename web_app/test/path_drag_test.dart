@@ -10,8 +10,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xterm2/xterm.dart';
 
 class _Client extends Fake implements MobileRuntimeClient {
+  _Client({this.attachDelay = Duration.zero});
+
+  final Duration attachDelay;
   final written = StringBuffer();
 
   @override
@@ -25,21 +29,24 @@ class _Client extends Fake implements MobileRuntimeClient {
     String tabId, {
     int? cols,
     int? rows,
-  }) async => MobileTerminalSession(
-    tab: .new(
-      id: tabId,
-      workspaceId: 'workspace',
-      kind: 'terminal',
-      title: 'Terminal',
-      payload: const {},
-    ),
-    attachment: const .new(
-      sessionId: 'session',
-      created: false,
-      running: true,
-      snapshot: [],
-    ),
-  );
+  }) async {
+    if (attachDelay > Duration.zero) await Future<void>.delayed(attachDelay);
+    return MobileTerminalSession(
+      tab: .new(
+        id: tabId,
+        workspaceId: 'workspace',
+        kind: 'terminal',
+        title: 'Terminal',
+        payload: const {},
+      ),
+      attachment: const .new(
+        sessionId: 'session',
+        created: false,
+        running: true,
+        snapshot: [],
+      ),
+    );
+  }
 
   @override
   Future<void> writeTerminal(
@@ -73,6 +80,63 @@ void main() {
     expect(pathForTerminal("my dir/it's.txt"), r"'my dir/it'\''s.txt' ");
     expect(pathForTerminal('a\nb'), 'ab ');
     expect(pathForTerminal('\n'), '');
+  });
+
+  testWidgets('an Agent that attaches keeps its first line below the pill', (
+    tester,
+  ) async {
+    Future<double> topOf(List<AgentPresenceSummary> agents) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            terminalTransferProvider.overrideWithValue(_Transfer()),
+            hostCatalogProvider.overrideWith(
+              (_, _) async => HostCatalog(
+                projects: const [],
+                workspaces: const [],
+                agents: agents,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TerminalPane(
+                client: _Client(attachDelay: const Duration(milliseconds: 50)),
+                runtimeId: 'host',
+                workspaceId: 'workspace',
+                tabId: 'tab',
+                focused: false,
+                visible: true,
+                onFocus: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      // The list of Agents arrives first, then the session.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      return tester
+          .widget<TerminalView>(find.byType(TerminalView))
+          .padding!
+          .top;
+    }
+
+    expect(await topOf(const []), 8);
+    expect(
+      await topOf(const [
+        AgentPresenceSummary(
+          terminalSessionId: 'session',
+          workspaceId: 'workspace',
+          tabId: 'tab',
+          agentType: 'claude',
+          state: 'done',
+        ),
+      ]),
+      40,
+    );
   });
 
   testWidgets('a path dropped on a terminal is typed there', (tester) async {

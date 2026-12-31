@@ -41,6 +41,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/agent_turn_read_
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache_provider.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/desktop_web_preview_notice.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_warm_slot.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_new_tab_sheet.dart';
@@ -1197,7 +1198,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
 
   bool _canOpenTab(WorkspaceTabSummary tab) {
     if (tab.workspaceId != widget.workspace.id) return false;
-    if (tab.isTerminal) return true;
+    if (tab.isTerminal || tab.kind == 'webPreview') return true;
     final client = ref.read(workspaceClientProvider(widget.hostId)).value;
     if (tab.kind == 'editor' && _editorDrafts.containsKey(_editorKey(tab))) {
       return true;
@@ -1800,6 +1801,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                   },
                                 ),
                               final WorkspaceTabSummary tab
+                                  when tab.kind == 'webPreview' =>
+                                DesktopWebPreviewNotice(
+                                  key: ValueKey((scope, tab.id)),
+                                  title: tab.title,
+                                ),
+                              final WorkspaceTabSummary tab
                                   when tab.kind == 'markdownViewer' =>
                                 _desktopMarkdownTab(tab),
                               final WorkspaceTabSummary tab
@@ -1861,7 +1868,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                           AsyncError(:final error) => Center(
                             child: Padding(
                               padding: AleraTokens.contentPadding,
-                              child: Text(error.toString(), textAlign: .center),
+                              child: MobileText(
+                                error.toString(),
+                                textAlign: .center,
+                              ),
                             ),
                           ),
                           _ when cachedTabs != null && client != null =>

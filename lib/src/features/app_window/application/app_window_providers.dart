@@ -6,6 +6,7 @@ import 'package:alera/src/features/app_window/infra/lifecycle_app_foreground.dar
 import 'package:alera/src/features/app_window/infra/platform_app_window_close_strategy.dart';
 import 'package:alera/src/features/app_window/infra/screen_retriever_app_window_display_provider.dart';
 import 'package:alera/src/features/app_window/infra/window_manager_app_window_controller.dart';
+import 'package:alera/src/features/workbench/infra/system_web_preview_browser.dart';
 import 'package:alera/src/shared/infra/storage/storage_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -41,6 +42,7 @@ AppWindowLifecycleCoordinator appWindowLifecycleCoordinator(Ref ref) {
     window: ref.watch(appWindowControllerProvider),
     closeStrategy: PlatformAppWindowCloseStrategy(
       beforeLinuxExit: ref.watch(appWindowBeforeLinuxExitProvider),
+      beforeDestroy: SystemWebPreviewBrowser.closeAll,
     ),
   );
   ref.onDispose(() {

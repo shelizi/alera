@@ -328,6 +328,17 @@ const mobileStrings = <String, List<String>>{
   'Local Approval Granted': ['已授予本機核准', '已授予本地批准', 'ローカル承認済み'],
   'Save Policy': ['儲存政策', '保存策略', 'ポリシーを保存'],
   'App Language': ['介面語言', '界面语言', '表示言語'],
+  'Could not reach the host': ['無法連線到主機', '无法连接到主机', 'ホストに接続できません'],
+  'Lost the connection to the host': [
+    '與主機的連線中斷',
+    '与主机的连接中断',
+    'ホストとの接続が切れました',
+  ],
+  'A newer connection replaced this relay connection.': [
+    '這條中繼連線已被較新的連線取代。',
+    '这条中继连接已被较新的连接取代。',
+    'この中継接続は新しい接続に置き換えられました。',
+  ],
   'Follow System': ['跟隨系統', '跟随系统', 'システムに従う'],
   'Could not save language. Try again.': [
     '無法儲存語言設定，請再試一次。',
@@ -2557,6 +2568,12 @@ const mobileStrings = <String, List<String>>{
   'Markdown': ['Markdown', 'Markdown', 'Markdown'],
   'Git Diff': ['Git 差異', 'Git 差异', 'Git 差分'],
   'Git History': ['Git 歷程', 'Git 历史', 'Git 履歴'],
+  'Web Preview': ['網頁預覽', '网页预览', 'Web プレビュー'],
+  'View this preview on your computer.': [
+    '請在電腦上查看這個預覽。',
+    '请在电脑上查看此预览。',
+    'このプレビューはパソコンで表示してください。',
+  ],
   'PDF': ['PDF', 'PDF', 'PDF'],
   'Browser': ['瀏覽器', '浏览器', 'ブラウザー'],
   'Wait for the file save to finish.': [
@@ -9364,4 +9381,22 @@ const mobileStrings = <String, List<String>>{
     '没有符合所选 Agent 类型的项目',
     '選択した Agent の種類に一致する項目はありません',
   ],
+  'Could not search the connected Host. Reconnect or try again.': [
+    '無法搜尋已連線的 Host。請重新連線或再試一次。',
+    '无法搜索已连接的 Host。请重新连接或再试一次。',
+    '接続中の Host を検索できません。再接続するか、もう一度お試しください。',
+  ],
+  'Could not verify the selected native session or authorization.': [
+    '無法確認所選的工作階段或授權。',
+    '无法确认所选的会话或授权。',
+    '選択したセッションまたは認可を確認できませんでした。',
+  ],
+  'Matched: {field}': [
+    '相符欄位：{field}',
+    '匹配字段：{field}',
+    '一致した項目：{field}',
+  ],
+  'Title': ['標題', '标题', 'タイトル'],
+  'Progress': ['進度', '进度', '進捗'],
+  'Milestone': ['里程碑', '里程碑', 'マイルストーン'],
 };

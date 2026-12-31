@@ -130,12 +130,19 @@ mod bot_lead_work;
 mod bot_merge_batches;
 #[cfg(test)]
 mod bot_merge_batches_tests;
+mod bot_quota_history;
+mod bot_quota_recovered;
+#[cfg(test)]
+mod bot_quota_recovered_tests;
 mod bot_quota_recovery;
 #[cfg(test)]
 mod bot_quota_recovery_tests;
 mod bot_quota_thresholds;
 #[cfg(test)]
 mod bot_quota_thresholds_tests;
+mod bot_quota_use_up;
+#[cfg(test)]
+mod bot_quota_use_up_tests;
 mod bot_reminder_message;
 mod bot_report_format;
 #[cfg(test)]
@@ -160,6 +167,7 @@ mod bot_work_requests_tests;
 mod bot_work_tools;
 #[cfg(test)]
 mod bot_work_tools_tests;
+mod bot_work_usage;
 mod bot_worker_background;
 #[cfg(test)]
 mod bot_worker_background_tests;
@@ -609,8 +617,8 @@ struct ServerActor {
     managed_workspace_jobs: usize,
     mutation_queue: runtime_mutation_queue::RuntimeMutationQueue,
     agent_quota_cache: Option<(Instant, u64, Value)>,
-    /// Bounded recent readings per quota period used to estimate remaining
-    /// time. This never leaves the Host.
+    /// The stored readings per quota period, as far as estimates use them.
+    /// They never leave the Host.
     agent_quota_pace: crate::agent_quota::QuotaPaceHistory,
     configuration_transfers: configuration_transfers::ConfigurationTransfers,
     account_push: account_push_state::AccountPushState,
@@ -1041,6 +1049,9 @@ impl ServerActor {
                     result,
                 },
             ),
+            ServerCommand::WorkUseRead(read) => {
+                self.finish_work_usage(*read, chrono::Utc::now()).await
+            }
             ServerCommand::AgentQuotaClaudeTuiFinished {
                 client_id,
                 request_id,

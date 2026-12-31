@@ -111,11 +111,24 @@ void main() {
       '已關閉「允許其他電腦派工」，但仍有 3 項派出的工作在執行。要停止還是保留？',
     );
     expect(
+      managementCloseQuestion(ctx, 'Create Bot "Helper"?'),
+      '要建立 Bot「Helper」嗎？',
+    );
+    expect(
       managementAsksToClose(
         'Laptop A was revoked while 2 dispatched tasks are still running. Stop them or keep them running?',
       ),
       isTrue,
     );
+    for (final (words, shown) in [
+      ('Create Bot "A "B""?\nAgent: codex', '要建立 Bot「A "B"」嗎？\nAgent: codex'),
+      ('Bot "Helper" was created.', '已建立 Bot「Helper」。'),
+      ('Bot creation for "Helper" was cancelled.', '已取消建立 Bot「Helper」。'),
+      ('My Bot "Helper" was created.', 'My Bot "Helper" was created.'),
+    ]) {
+      expect(managementHostWords(ctx, words), shown);
+    }
+    expect(managementAsksToClose('Create Bot "Helper"?'), isFalse);
     expect(managementHostWords(ctx, 'Plain message.'), 'Plain message.');
   });
 }

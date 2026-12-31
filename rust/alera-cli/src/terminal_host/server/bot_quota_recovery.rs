@@ -4,7 +4,7 @@
 //! the reset time arrives and the Terminal is safe for input.
 use super::quota_screen::{
     classify_quota_text, inspect_terminal_quota, parse_osc_7501_latest, raw_has_quota_menu,
-    screen_is_safe_to_resume, Osc7501Status, QuotaScreenReading,
+    report_is_quota_stop, screen_is_safe_to_resume, Osc7501Status, QuotaScreenReading,
 };
 use super::ServerActor;
 use crate::agent_quota::{agent_quota_verdict, QuotaVerdict};
@@ -246,6 +246,56 @@ impl ServerActor {
         let Some(reading) = self.quota_reading_for_worker(item, extra_text, now).await else {
             return Ok(false);
         };
+        self.record_quota_pause(item, reading, now).await
+    }
+
+    /// A cleanly finished turn pauses for quota only when its whole report is
+    /// the short quota error itself. A substantial report — or leftover
+    /// screen wording — that merely mentions the limits must not stop the
+    /// work, so the screen is not inspected here at all.
+    pub(super) async fn detect_report_quota_pause(
+        &self,
+        item: &BotAssignment,
+        report: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let Some(report) = report.filter(|text| report_is_quota_stop(text)) else {
+            return Ok(false);
+        };
+        let Some(kind) = classify_quota_text(report) else {
+            return Ok(false);
+        };
+        let reset = super::quota_screen::parse_reset_time(report, now);
+        let menu_open = item
+            .session_id
+            .as_deref()
+            .is_some_and(|session_id| self.session_has_quota_menu(session_id));
+        self.record_quota_pause(
+            item,
+            QuotaScreenReading {
+                kind,
+                reason: report
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(320)
+                    .collect::<String>()
+                    .trim()
+                    .to_owned(),
+                resets_at: reset.as_ref().map(|(dt, _)| *dt),
+                reset_text: reset.map(|(_, raw)| raw),
+                menu_open,
+            },
+            now,
+        )
+        .await
+    }
+
+    async fn record_quota_pause(
+        &self,
+        item: &BotAssignment,
+        reading: QuotaScreenReading,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
         let store = &self.runtime_store;
         let (pause, is_new) = store
             .record_bot_quota_pause(

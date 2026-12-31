@@ -188,7 +188,7 @@ fn mirror_accounts_with_snapshots(
         if targets.peek().is_none() || !real_directory(&source.history_root) {
             continue;
         }
-        let Ok(source_root) = fs::canonicalize(&source.history_root) else {
+        let Ok(source_root) = dunce::canonicalize(&source.history_root) else {
             continue;
         };
         let targets: Vec<_> = targets
@@ -196,7 +196,7 @@ fn mirror_accounts_with_snapshots(
                 if !real_directory(&target.history_root) {
                     return false;
                 }
-                fs::canonicalize(&target.history_root).is_ok_and(|root| {
+                dunce::canonicalize(&target.history_root).is_ok_and(|root| {
                     // No recursive copying between overlapping roots.
                     !source_root.starts_with(&root) && !root.starts_with(&source_root)
                 })

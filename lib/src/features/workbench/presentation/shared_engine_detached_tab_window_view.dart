@@ -423,6 +423,11 @@ final class _DetachedTabIcon extends StatelessWidget {
         size: 12,
         color: color,
       ),
+      WorkspaceTabKind.webPreview => Icon(
+        AleraIcons.public,
+        size: 12,
+        color: color,
+      ),
       WorkspaceTabKind.gitHistory => Icon(
         AleraIcons.gitGraph,
         size: 12,

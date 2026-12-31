@@ -249,7 +249,13 @@ impl NativeManagementPanel {
         let (busy, reports) = (self.room_busy(), self.room_reports());
         let waiting = self.waiting_count();
         let other = self.other_running_agents();
-        if busy.is_empty() && reports.is_empty() && waiting == 0 && other.is_empty() {
+        let todos = self.room_todo_section(cx);
+        if busy.is_empty()
+            && reports.is_empty()
+            && waiting == 0
+            && other.is_empty()
+            && todos.is_none()
+        {
             return None;
         }
         // What waits for the user, who asks the lead, or ends it without one.
@@ -273,47 +279,64 @@ impl NativeManagementPanel {
             ("Not Marked as Done", "{count} Not Marked as Done", own, AGENT_DONE),
         ];
         let open = self.rooms.working_open;
-        let list = open.then(|| {
+        let todo_label = todos.as_ref().map(|(label, _)| label.clone());
+        let list = if open {
             // Of the waiting ones, a card has to fit.
             let height = self.list_height(if waiting > 0 { MOST_LIST } else { 200. });
             let asks = self.waiting_section(cx);
             let rows = busy.iter().enumerate();
             let rows = rows.map(|(index, one)| self.working_row(waiting + index, one, cx));
             let mixed = !busy.is_empty() && (waiting > 0 || !reports.is_empty());
-            div()
-                .id("management-room-working-list")
-                .max_h(height)
-                .overflow_y_scroll()
-                .track_scroll(&self.rooms.waiting_scroll)
-                .children(asks)
-                .children(mixed.then(|| self.list_heading(&self.t("Working"))))
-                .children(rows.collect::<Vec<_>>())
-                .children(finished.iter().filter(|(_, _, some, _)| !some.is_empty()).map(|(label, _, some, _)| {
-                    let rows = some.iter().map(|one| self.report_row(one, cx));
-                    div().child(self.list_heading(&self.t(label))).children(rows.collect::<Vec<_>>())
-                }).collect::<Vec<_>>())
-                .children((!other.is_empty()).then(|| {
-                    let problem = self.rooms.agents.problem.map(|problem| {
+            let lead_todos =
+                todos.map(|(label, rows)| div().child(self.list_heading(&label)).child(rows));
+            Some(
+                div()
+                    .id("management-room-working-list")
+                    .max_h(height)
+                    .overflow_y_scroll()
+                    .track_scroll(&self.rooms.waiting_scroll)
+                    .children(asks)
+                    .children(mixed.then(|| self.list_heading(&self.t("Working"))))
+                    .children(rows.collect::<Vec<_>>())
+                    .children(
+                        finished
+                            .iter()
+                            .filter(|(_, _, some, _)| !some.is_empty())
+                            .map(|(label, _, some, _)| {
+                                let rows = some.iter().map(|one| self.report_row(one, cx));
+                                div()
+                                    .child(self.list_heading(&self.t(label)))
+                                    .children(rows.collect::<Vec<_>>())
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                    .children((!other.is_empty()).then(|| {
+                        let problem = self.rooms.agents.problem.map(|problem| {
+                            div()
+                                .px(px(6.))
+                                .py_1()
+                                .text_xs()
+                                .text_color(rgb(AGENT_BLOCKED))
+                                .child(self.t(problem))
+                        });
+                        let rows = other.iter().map(|agent| {
+                            div().px(px(6.)).text_xs().child(self.room_agent_row(
+                                agent,
+                                "room-other-agent",
+                                cx,
+                            ))
+                        });
                         div()
-                            .px(px(6.))
-                            .py_1()
-                            .text_xs()
-                            .text_color(rgb(AGENT_BLOCKED))
-                            .child(self.t(problem))
-                    });
-                    let rows = other.iter().map(|agent| {
-                        div()
-                            .px(px(6.))
-                            .text_xs()
-                            .child(self.room_agent_row(agent, "room-other-agent", cx))
-                    });
-                    div()
-                        .id("management-room-other-agents")
-                        .child(self.list_heading(&self.t("Other Running Agents")))
-                        .children(problem)
-                        .children(rows.collect::<Vec<_>>())
-                }))
-        });
+                            .id("management-room-other-agents")
+                            .child(self.list_heading(&self.t("Other Running Agents")))
+                            .children(problem)
+                            .children(rows.collect::<Vec<_>>())
+                    }))
+                    .children(lead_todos),
+            )
+        } else {
+            None
+        };
         let (mut text, mut marks) = (String::new(), Vec::new());
         let ended = finished.iter().filter(|(_, _, some, _)| !some.is_empty());
         let ended = ended.map(|(_, words, some, color)| {
@@ -333,6 +356,7 @@ impl NativeManagementPanel {
             text = self.t("Other Running Agents");
             marks.push((0..text.len(), tinted(MUTED)));
         }
+        let has_summary = !text.is_empty();
         let only = busy.first().filter(|_| busy.len() == 1);
         let time = only.and_then(|one| elapsed(one.since.as_deref()));
         let chevron = if open {
@@ -364,6 +388,12 @@ impl NativeManagementPanel {
                     .truncate()
                     .child(gpui::StyledText::new(text).with_highlights(marks)),
             )
+            .children(todo_label.map(|label| {
+                div()
+                    .flex_shrink_0()
+                    .when(has_summary, |progress| progress.child(" · "))
+                    .child(label)
+            }))
             .children((!idle).then(|| self.motion.sign(Motion::Dots)))
             .children(time.map(|time| div().flex_shrink_0().child(time)))
             .children(open.then(|| {

@@ -81,6 +81,16 @@ extension WorkspaceTabPathMoves on WorkspaceTabService {
         }
       }
     }
+    for (final tab in tabs) {
+      final moved = _webPreviewAfterMove(
+        tab,
+        oldPath: oldPath,
+        newPath: newPath,
+      );
+      if (moved == null) continue;
+      await _repository.upsertWorkspaceTab(moved);
+      trackUpdated(moved);
+    }
     for (final originalTab in tabs) {
       final rootWasRetargeted = updatedById.containsKey(originalTab.id);
       final tab = updatedById[originalTab.id] ?? originalTab;
@@ -185,7 +195,9 @@ extension WorkspaceTabPathMoves on WorkspaceTabService {
     WorkspaceTabKind.markdownViewer ||
     WorkspaceTabKind.pdf ||
     WorkspaceTabKind.gitDiff => true,
-    WorkspaceTabKind.terminal || WorkspaceTabKind.gitHistory => false,
+    WorkspaceTabKind.terminal ||
+    WorkspaceTabKind.gitHistory ||
+    WorkspaceTabKind.webPreview => false,
   };
 
   bool _isRetargetableFileBackedTab(WorkspaceTabRecord tab) {
@@ -225,8 +237,9 @@ extension WorkspaceTabPathMoves on WorkspaceTabService {
           ? WorkspaceTabKind.pdf
           : WorkspaceTabKind.editor,
     WorkspaceTabKind.terminal => null,
-    // Unreachable: gitHistory is not file-backed, so the caller skips it.
+    // Unreachable: these are not file-backed, so the caller skips them.
     WorkspaceTabKind.gitHistory => WorkspaceTabKind.gitHistory,
+    WorkspaceTabKind.webPreview => WorkspaceTabKind.webPreview,
   };
 
   String? _replacePathPrefix({

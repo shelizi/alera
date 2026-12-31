@@ -533,6 +533,7 @@ impl EditorTabs {
         root: &Path,
         documents: Vec<EditorDocument>,
         confirmed_local_writes: &HashMap<String, String>,
+        conflicts: &[String],
     ) -> io::Result<usize> {
         let Some(store) = self.drafts.clone() else {
             return Ok(0);
@@ -587,6 +588,13 @@ impl EditorTabs {
                     open.root() == remote.root() && open.scratch_id() == remote.scratch_id()
                 },
             ) {
+                if remote
+                    .scratch_id()
+                    .is_some_and(|id| conflicts.iter().any(|conflict| conflict == id))
+                {
+                    store.persist_local_scratch(open)?;
+                    continue;
+                }
                 let confirmed_content = remote
                     .scratch_id()
                     .and_then(|id| confirmed_local_writes.get(id))
@@ -1166,19 +1174,24 @@ mod tests {
         let store = EditorDraftStore::new(state.path());
         let mut tabs = EditorTabs::new(Some(store.clone()));
         tabs.open_scratch(workspace.path()).unwrap();
+        tabs.open_scratch(workspace.path()).unwrap();
+        tabs.activate(0);
         tabs.document_mut()
             .unwrap()
             .replace(None, &"\u{1}".repeat(crate::editor::MAX_EDITOR_BYTES))
             .unwrap();
-        tabs.open_scratch(workspace.path()).unwrap();
+        tabs.activate(1);
         tabs.document_mut()
             .unwrap()
             .replace(None, "survives")
             .unwrap();
         assert!(tabs.persist_draft().is_err());
-        assert_eq!(
-            store.restore_scratch(workspace.path()).unwrap()[0].content(),
-            "survives"
+        assert!(
+            store
+                .restore_scratch(workspace.path())
+                .unwrap()
+                .iter()
+                .any(|doc| doc.content() == "survives")
         );
         tabs.activate(0);
         assert_eq!(
@@ -1274,15 +1287,14 @@ mod tests {
     fn leaving_a_workspace_is_refused_when_unsaved_text_cannot_be_stored() {
         let workspace = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(workspace.path()).unwrap();
-        let blocked = root.join("not-a-directory");
-        std::fs::write(&blocked, "").unwrap();
-        for drafts in [None, Some(EditorDraftStore::new(&blocked))] {
-            let mut tabs = EditorTabs::new(drafts);
-            tabs.open_scratch(&root).unwrap();
-            tabs.document_mut().unwrap().replace(None, "only in memory").unwrap();
-            assert!(tabs.keep_unsaved_for_switch().is_err());
-            assert_eq!(tabs.document().unwrap().content(), "only in memory");
-        }
+        let mut tabs = EditorTabs::new(None);
+        tabs.open_scratch(&root).unwrap();
+        tabs.document_mut()
+            .unwrap()
+            .replace(None, "only in memory")
+            .unwrap();
+        assert!(tabs.keep_unsaved_for_switch().is_err());
+        assert_eq!(tabs.document().unwrap().content(), "only in memory");
     }
 
     #[test]

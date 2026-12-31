@@ -7,7 +7,7 @@ use alera_core::agent_order::AgentOrderEntry;
 use alera_gpui_desktop::management_rooms::RoomLead;
 use gpui_kit::component::switch::Switch;
 
-pub(super) const DEFAULT_INSTRUCTIONS: &str = "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Before a large task, check alera.list_agent_quotas and skip an Agent that is nearly out.";
+pub(super) const DEFAULT_INSTRUCTIONS: &str = "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Check alera.list_agent_quotas before large tasks: skip Agents nearly out and use up weekly quotas before they reset.";
 /// Tried from beginning to end with the group chat.
 pub(super) const RECOMMENDED: [&str; 2] = ["claude", "codex"];
 const MAX_INSTRUCTIONS: usize = 500;

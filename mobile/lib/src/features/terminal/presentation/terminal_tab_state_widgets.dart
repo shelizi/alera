@@ -247,7 +247,7 @@ class const _SessionError({
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: AleraTokens.spaceSm),
-            Text(
+            MobileText(
               error.toString(),
               textAlign: .center,
               style: Theme.of(context).textTheme.bodyMedium,

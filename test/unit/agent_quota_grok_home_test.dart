@@ -3,6 +3,7 @@ import 'package:alera/src/features/agent_quota/infra/runtime_proxy_client.dart';
 import 'package:alera/src/features/remote_hosts/domain/ssh_target.dart';
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
+import 'package:alera/src/shared/infra/process/process_runner.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -57,6 +58,9 @@ class _RecordingRuntimeHostClient implements RuntimeHostClient {
 }
 
 class _RecordingRuntimeProxyClient implements RuntimeProxyClient {
+  @override
+  ProcessRunner get processRunner => throw UnimplementedError('not used');
+
   Map<String, Object?> payload = const <String, Object?>{};
 
   @override

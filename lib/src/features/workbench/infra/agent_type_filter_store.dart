@@ -1,14 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 /// Persists the shared Agent type filter selection in app support storage.
 class FileAgentTypeFilterStore implements AgentTypeFilterStore {
-  FileAgentTypeFilterStore({Future<Directory> Function()? directory})
-    : _directory = directory ?? getApplicationSupportDirectory;
+  FileAgentTypeFilterStore({Future<Directory> Function()? supportDirectory})
+    : _directory = supportDirectory ?? aleraApplicationSupportDirectory;
 
   static const String fileName = 'agent-type-filter.json';
 

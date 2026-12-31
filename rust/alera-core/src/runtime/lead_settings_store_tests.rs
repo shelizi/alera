@@ -210,7 +210,7 @@ fn every_default_text_counts_as_a_default() {
     }
     let texts: Vec<String> =
         serde_json::from_str(include_str!("lead_default_instructions.json")).unwrap();
-    assert_eq!(texts.len(), 20);
+    assert_eq!(texts.len(), 24);
     for text in &texts {
         assert!(is_default_lead_instructions(&format!("{text}\n")));
         assert!(!is_default_lead_instructions(&format!("{text} And more.")));

@@ -443,15 +443,12 @@ fn try_update_file_only_children(
                     removed_ids.contains(&current.projection.nodes[index].id.as_str())
                 })
             })
-            .and_then(|node_indices| {
-                sparse_removal_plan(
-                    &current.projection.entry_bindings,
-                    &removed_ids,
-                    &new_bindings,
-                    |binding| &binding.node_id,
-                )
-                .map(|binding_indices| (node_indices, binding_indices))
-            })
+            .zip(sparse_removal_plan(
+                &current.projection.entry_bindings,
+                &removed_ids,
+                &new_bindings,
+                |binding| &binding.node_id,
+            ))
         } else {
             None
         };

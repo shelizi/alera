@@ -114,7 +114,7 @@ impl NativeManagementPanel {
             let problem = message.problem.as_ref();
             let problem = problem.map(|problem| {
                 let color = rgb(trouble.unwrap_or(MUTED));
-                div().min_w_0().text_xs().text_color(color).child(self.t(problem))
+                div().min_w_0().text_xs().text_color(color).child(self.problem_text(problem))
             });
             let actions = self.room_actions(message, false, cx);
             entry = entry.child(

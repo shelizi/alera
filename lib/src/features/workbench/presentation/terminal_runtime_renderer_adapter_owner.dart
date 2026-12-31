@@ -103,6 +103,8 @@ final class TerminalRuntimeRendererAdapterOwner {
     required MouseCursor mouseCursor,
     required void Function(TapUpDetails details, xterm.CellOffset offset)?
     onTapUp,
+    void Function(TapUpDetails details, xterm.CellOffset offset)?
+    onSecondaryTapUp,
     required Future<void> Function() onPaste,
     required Future<void> Function(String text)? onCopy,
   }) {
@@ -116,6 +118,7 @@ final class TerminalRuntimeRendererAdapterOwner {
       focusNode: focusNode,
       autofocus: autofocus,
       onTapUp: onTapUp,
+      onSecondaryTapUp: onSecondaryTapUp,
       onKeyEvent: onKeyEvent,
       mouseCursor: mouseCursor,
       theme: resolveTheme(settings),

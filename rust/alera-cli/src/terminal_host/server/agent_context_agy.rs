@@ -594,6 +594,49 @@ mod tests {
         .is_none());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn verified_hook_source_treats_verbatim_and_plain_paths_as_same_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("first-account");
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let file = fixture(&root, NATIVE, &[user(), final_reply("Completed report")]);
+        let roots = [root];
+        let plain_workspace = dunce::canonicalize(&workspace).unwrap();
+        let plain_file = dunce::canonicalize(&file).unwrap();
+        let verbatim_of = |path: &Path| {
+            if path.to_string_lossy().starts_with(r"\\?\") {
+                path.to_path_buf()
+            } else {
+                PathBuf::from(format!(r"\\?\{}", path.display()))
+            }
+        };
+        let verbatim_workspace = verbatim_of(&plain_workspace);
+        let verbatim_file = verbatim_of(&plain_file);
+
+        let payload_verbatim = json!({
+            "workspacePaths": [verbatim_workspace],
+        });
+        assert_eq!(
+            verified_hook_source(&roots, NATIVE, &file, &plain_workspace, &payload_verbatim),
+            Some(plain_file.clone())
+        );
+        let payload_plain = json!({
+            "workspacePaths": [plain_workspace],
+        });
+        assert_eq!(
+            verified_hook_source(
+                &roots,
+                NATIVE,
+                &verbatim_file,
+                &verbatim_workspace,
+                &payload_plain
+            ),
+            Some(plain_file)
+        );
+    }
+
     #[test]
     fn agy_native_stop_does_not_promote_tools_or_previous_turn() {
         let dir = tempfile::tempdir().unwrap();

@@ -18,11 +18,7 @@ pub(super) fn new_identity() -> String {
 }
 
 fn valid_identity(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 256
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    crate::editor::valid_scratch_identity(id)
 }
 
 pub(super) fn invalid(message: &str) -> io::Error {
@@ -361,8 +357,11 @@ mod tests {
         let workspace = tempfile::tempdir().unwrap();
         let state = tempfile::tempdir().unwrap();
         let store = EditorDraftStore::new(state.path());
+        let mut tabs = crate::editor_tabs::EditorTabs::new(Some(store.clone()));
+        tabs.open_scratch(workspace.path()).unwrap();
+        tabs.document_mut().unwrap().replace(None, "keep in memory").unwrap();
         let mut documents = Vec::new();
-        for _ in 0..MAX_SCRATCH_DRAFTS {
+        for _ in 1..MAX_SCRATCH_DRAFTS {
             let doc = EditorDocument::scratch(workspace.path()).unwrap();
             store.persist(&doc).unwrap();
             documents.push(doc);
@@ -375,11 +374,33 @@ mod tests {
             store.restore_scratch(workspace.path()).unwrap().len(),
             MAX_SCRATCH_DRAFTS
         );
-        let mut tabs = crate::editor_tabs::EditorTabs::new(Some(store.clone()));
-        tabs.open_scratch(workspace.path()).unwrap();
-        assert!(tabs.restore_scratch_drafts(workspace.path()).is_err());
-        assert_eq!(tabs.tab_labels().len(), 1);
         store.remove(&documents[0]).unwrap();
         store.persist(&extra).unwrap();
+        let overflow = store
+            .scratch_path(&extra)
+            .unwrap()
+            .with_file_name("overflow.json");
+        fs::write(overflow, b"{}").unwrap();
+        assert!(tabs.restore_scratch_drafts(workspace.path()).is_err());
+        assert_eq!(tabs.tab_labels().len(), 1);
+        assert_eq!(tabs.document().unwrap().content(), "keep in memory");
+    }
+
+    #[test]
+    fn workspace_switch_refuses_when_scratch_draft_cannot_be_persisted() {
+        let workspace = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let store = EditorDraftStore::new(state.path());
+        let mut tabs = crate::editor_tabs::EditorTabs::new(Some(store.clone()));
+        tabs.open_scratch(workspace.path()).unwrap();
+        tabs.document_mut()
+            .unwrap()
+            .replace(None, "still in memory")
+            .unwrap();
+        let blocked = store.scratch_path(tabs.document().unwrap()).unwrap();
+        fs::remove_file(&blocked).unwrap();
+        fs::create_dir(&blocked).unwrap();
+        assert!(tabs.keep_unsaved_for_switch().is_err());
+        assert_eq!(tabs.document().unwrap().content(), "still in memory");
     }
 }

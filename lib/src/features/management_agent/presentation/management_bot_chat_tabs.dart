@@ -12,6 +12,7 @@ import 'package:alera/src/features/workbench/application/global_agent_dashboard_
 import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
+import 'package:alera/src/features/management_agent/presentation/management_desktop_web_links.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -212,16 +213,18 @@ class ManagementBotChatPage extends ConsumerWidget {
     final id = state.chat;
     if (id == ManagementBotTab.roomId) {
       final client = ManagementAgentClient(host.runtimeRequest);
-      return ManagementAgentPanel(
-        key: ValueKey((host, id, state.roomRequest)),
-        client: client,
-        memory: tabs.pageMemory,
-        page: true,
-        openPlace: _openPlace(ref),
-        onClose: tabs.showWorkspace,
-        onChoose: (chat, title) => _choose(tabs, chat, title),
-        composerBuilder: managementComposerDropTarget,
-        platform: managementDesktopChatPlatform(ref, client),
+      return ManagementDesktopWebLinks(
+        child: ManagementAgentPanel(
+          key: ValueKey((host, id, state.roomRequest)),
+          client: client,
+          memory: tabs.pageMemory,
+          page: true,
+          openPlace: _openPlace(ref),
+          onClose: tabs.showWorkspace,
+          onChoose: (chat, title) => _choose(tabs, chat, title),
+          composerBuilder: managementComposerDropTarget,
+          platform: managementDesktopChatPlatform(ref, client),
+        ),
       );
     }
     return _BotChat(
@@ -314,24 +317,26 @@ class _BotChatState extends ConsumerState<_BotChat> {
   @override
   Widget build(BuildContext context) {
     final request = widget.navigationRequest;
-    return ManagementAgentPanel(
-      client: widget.client,
-      memory: widget.tabs.memory,
-      onClose: widget.tabs.showWorkspace,
-      onlySessionId: widget.id,
-      page: true,
-      openPlace: _openPlace(ref),
-      onChoose: (chat, title) => _choose(widget.tabs, chat, title),
-      composerBuilder: managementComposerDropTarget,
-      platform: managementDesktopChatPlatform(
-        ref,
-        widget.client,
-        openChat: (chat, title) => widget.tabs.open(chat, label: title),
-        identity: _identity,
+    return ManagementDesktopWebLinks(
+      child: ManagementAgentPanel(
+        client: widget.client,
+        memory: widget.tabs.memory,
+        onClose: widget.tabs.showWorkspace,
+        onlySessionId: widget.id,
+        page: true,
+        openPlace: _openPlace(ref),
+        onChoose: (chat, title) => _choose(widget.tabs, chat, title),
+        composerBuilder: managementComposerDropTarget,
+        platform: managementDesktopChatPlatform(
+          ref,
+          widget.client,
+          openChat: (chat, title) => widget.tabs.open(chat, label: title),
+          identity: _identity,
+        ),
+        navigationTarget: request == null
+            ? null
+            : (request: request, id: widget.id),
       ),
-      navigationTarget: request == null
-          ? null
-          : (request: request, id: widget.id),
     );
   }
 }

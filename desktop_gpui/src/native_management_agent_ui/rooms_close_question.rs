@@ -44,6 +44,35 @@ static MODEL_CHANGE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid pattern")
 });
 
+/// What the Host asks before it creates a Bot, and what it writes afterwards.
+/// Only the first line, because the purpose follows the question.
+static BOT_CREATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"^(?:Create Bot "(.+)"\?|Bot "(.+)" was created\."#,
+        r#"|Bot creation for "(.+)" was cancelled\.)$"#,
+    ))
+    .expect("valid pattern")
+});
+
+fn bot_creation_notice(locale: UiLocale, text: &str) -> Option<String> {
+    let first = text.lines().next()?;
+    let matched = BOT_CREATION.captures(first)?;
+    let told = |at| matched.get(at).map(|name| name.as_str());
+    let shown = if let Some(name) = told(1) {
+        management_template(locale, "Create Bot \"{name}\"?", &[("name", name)])
+    } else if let Some(name) = told(2) {
+        management_template(locale, "Bot \"{name}\" was created.", &[("name", name)])
+    } else {
+        let name = told(3)?;
+        management_template(
+            locale,
+            "Bot creation for \"{name}\" was cancelled.",
+            &[("name", name)],
+        )
+    };
+    Some(shown + &text[first.len()..])
+}
+
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
 pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
@@ -53,6 +82,8 @@ pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
         "The lead switched because its quota ran out."
             | "The lead returned to its first choice after quota recovery."
             | "No lead Agent is available. Messages are queued until quota recovers."
+            | "The other computer could not start the Agent."
+            | "The task text cannot be given to this Agent."
             | "This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones."
             | "This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation."
     ) {
@@ -102,6 +133,9 @@ fn model_change_notice(locale: UiLocale, text: &str) -> Option<String> {
 
 /// Anything else stays as it is.
 pub(super) fn close_question(locale: UiLocale, text: &str) -> String {
+    if let Some(creation) = bot_creation_notice(locale, text) {
+        return creation;
+    }
     if let Some(peer) = PEER_STOP.captures(text) {
         let single = peer.get(3).is_some_and(|count| count.as_str() == "1");
         let count = peer.get(4).map_or("1", |count| count.as_str());
@@ -176,8 +210,26 @@ mod tests {
             "這一輪結束了，但沒有回答。"
         );
         assert_eq!(said("The turn ended."), "The turn ended.");
+        assert_eq!(
+            said("Create Bot \"A \"B\"\"?\nAgent: codex"),
+            "要建立 Bot「A \"B\"」嗎？\nAgent: codex"
+        );
+        assert_eq!(
+            said("Bot \"Helper\" was created."),
+            "已建立 Bot「Helper」。"
+        );
+        assert_eq!(
+            said("Bot creation for \"Helper\" was cancelled."),
+            "已取消建立 Bot「Helper」。"
+        );
+        assert_eq!(
+            said("My Bot \"Helper\" was created."),
+            "My Bot \"Helper\" was created."
+        );
+        assert!(!asks_to_close("Create Bot \"Helper\"?"));
         assert_eq!(told("Close Codex?"), "要關閉 Codex 嗎？");
         assert_eq!(told("Close the door? Or not."), "Close the door? Or not.");
+        assert_eq!(told("Create Bot \"Helper\"?"), "要建立 Bot「Helper」嗎？");
         assert!(!asks_to_close("Which database?"));
         assert_eq!(
             said("Model change for Helper task: model claude-opus, effort high (confirmed)."),

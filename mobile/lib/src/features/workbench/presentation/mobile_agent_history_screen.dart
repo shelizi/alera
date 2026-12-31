@@ -336,7 +336,7 @@ class _MobileAgentHistoryScreenState
                       ),
                     ],
                     if (_busy) const LinearProgressIndicator(),
-                    if (_error != null) Text(_error!),
+                    if (_error != null) MobileText(_error!),
                     if (_result != null && result == null)
                       const MobileText(
                         'Host connection changed. Search again.',
@@ -364,7 +364,7 @@ class _MobileAgentHistoryScreenState
                 child: Center(
                   child: Padding(
                     padding: AleraTokens.contentPadding,
-                    child: Text(
+                    child: MobileText(
                       result == null
                           ? 'Search across all registered workspaces, or narrow by workspace and provider.'
                           : 'No matching sessions',
@@ -390,7 +390,18 @@ class _MobileAgentHistoryScreenState
                         hit.source.provider,
                         hit.source.accountLabel,
                         if (hit.matchField != null)
-                          'Matched: ${hit.matchField}',
+                          mobileText(context, 'Matched: {field}', {
+                            'field': mobileText(
+                              context,
+                              switch (hit.matchField) {
+                                'title' => 'Title',
+                                'goal' => 'Goal',
+                                'progress' => 'Progress',
+                                'milestone' => 'Milestone',
+                                _ => 'History',
+                              },
+                            ),
+                          }),
                         hit.goal,
                       ].where((part) => part.isNotEmpty).join(' · '),
                       maxLines: 4,
@@ -688,7 +699,7 @@ class _MobileHistoryPreviewScreenState
                       '${widget.hit.source.provider} · ${widget.hit.source.accountLabel} · ${mobileText(context, 'Read only')}',
                     ),
                     if (_loading) const LinearProgressIndicator(),
-                    if (_error != null) Text(_error!),
+                    if (_error != null) MobileText(_error!),
                     if (!connected && !_loading && _error == null)
                       const MobileText(
                         'Host connection changed. Reload messages.',

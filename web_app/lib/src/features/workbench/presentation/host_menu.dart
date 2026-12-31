@@ -3,6 +3,7 @@ import 'package:alera_web/src/app/anchored_card.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/hosts/domain/host_labels.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,16 +37,20 @@ class _HostMenuState extends ConsumerState<HostMenu> {
     final host = widget.host;
     final connection = ref.watch(hostConnectionProvider(host.id));
     final connected = connection.hasValue && !connection.hasError;
+    final hosts = ref.watch(onlineHostsProvider).value ?? [host];
+    final labels = hostLabels([
+      for (final one in {host, ...hosts}) (id: one.id, name: one.name),
+    ]);
+    final name = labels[host.id]!;
     final status = context.tr(
       connection.isLoading
           ? 'Connecting to {host}'
           : connected
           ? 'Connected to {host}'
           : 'Disconnected from {host}',
-      {'host': host.name},
+      {'host': name},
     );
     final steady = connected && !connection.isLoading;
-    final hosts = ref.watch(onlineHostsProvider).value ?? [host];
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: widget.maxWidth),
       child: AnchoredCard(
@@ -68,7 +73,7 @@ class _HostMenuState extends ConsumerState<HostMenu> {
                   for (final other in hosts)
                     _HostMenuRow(
                       key: ValueKey('host-menu-item-${other.id}'),
-                      label: other.name,
+                      label: labels[other.id]!,
                       checked: other.id == host.id,
                       onTap: () => _pick(() => widget.onSelected(other)),
                     ),
@@ -102,7 +107,7 @@ class _HostMenuState extends ConsumerState<HostMenu> {
                     AleraStatusDot(active: connected),
                     Flexible(
                       child: Text(
-                        steady ? host.name : status,
+                        steady ? name : status,
                         overflow: .ellipsis,
                         style: Theme.of(context).textTheme.labelSmall
                             ?.copyWith(color: AleraTokens.foregroundMuted),

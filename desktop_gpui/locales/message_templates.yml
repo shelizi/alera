@@ -1,5 +1,20 @@
 _version: 2
+"Force-quits {name}. Anything running in that terminal is lost.":
+  en: "Force-quits {name}. Anything running in that terminal is lost."
+  zh-TW: "強制關閉 {name}。該終端機中執行的工作都會中斷。"
+  zh-CN: "强制关闭 {name}。该终端中运行的任务都会中断。"
+  ja: "{name} を強制終了します。ターミナルで実行中の処理は失われます。"
+"Resource session close refused: {error}":
+  en: "Resource session close refused: {error}"
+  zh-TW: "資源管理員拒絕關閉工作階段：{error}"
+  zh-CN: "资源管理器拒绝关闭会话：{error}"
+  ja: "リソースマネージャーでセッションを閉じられませんでした：{error}"
 # editor_ui.rs
+"Scratch tab refresh failed; local text is preserved: {error}":
+  en: "Scratch tab refresh failed; local text is preserved: {error}"
+  zh-TW: "草稿分頁更新失敗，已保留本機文字：{error}"
+  zh-CN: "草稿标签页更新失败，已保留本地文本：{error}"
+  ja: "スクラッチタブを更新できませんでした。ローカルのテキストは保持されています：{error}"
 "Local recovery save failed: {error}":
   en: "Local recovery save failed: {error}"
   zh-TW: "無法儲存本機復原資料：{error}"
@@ -246,11 +261,11 @@ _version: 2
   zh-TW: "無法復原草稿：{error}。本機復原檔案已保留。"
   zh-CN: "无法恢复草稿：{error}。本地恢复文件已保留。"
   ja: "下書きを復元できません：{error}。ローカルの復元ファイルは残しました。"
-"Scratch conflict on {tabs}. Local text is kept; the Host version remains available.":
-  en: "Scratch conflict on {tabs}. Local text is kept; the Host version remains available."
-  zh-TW: "草稿「{tabs}」發生衝突。本機文字已保留；Host 版本仍可使用。"
-  zh-CN: "草稿“{tabs}”发生冲突。本地文本已保留；Host 版本仍可用。"
-  ja: "下書き「{tabs}」で競合が発生しました。ローカルのテキストは保持され、Host 版は引き続き利用できます。"
+"Scratch conflict in {tabs}. Your local text is in the affected tabs and their recovery drafts; the Host version is on the Host.":
+  en: "Scratch conflict in {tabs}. Your local text is in the affected tabs and their recovery drafts; the Host version is on the Host."
+  zh-TW: "草稿「{tabs}」發生衝突。本機文字保留在這些分頁與其復原草稿中；Host 版本保留在 Host。"
+  zh-CN: "草稿“{tabs}”发生冲突。本地文本保留在这些标签页及其恢复草稿中；Host 版本保留在 Host。"
+  ja: "下書き「{tabs}」で競合が発生しました。ローカルのテキストは該当タブと復元用の下書きに残り、Host 版は Host に残ります。"
 "{0}; opening Save As for first untitled file":
   en: "{0}; opening Save As for first untitled file"
   zh-TW: "{0}；正在為第一個未命名檔案開啟另存新檔"
@@ -929,11 +944,16 @@ _version: 2
   zh-TW: "無法釘選 Agent：{detail}"
   zh-CN: "无法固定 Agent：{detail}"
   ja: "Agent をピン留めできません：{detail}"
-"{0} preview-only matches{1}":
-  en: "{0} preview-only matches{1}"
-  zh-TW: "{0} 筆僅供預覽的相符結果{1}"
-  zh-CN: "{0} 笔仅供预览的匹配结果{1}"
-  ja: "プレビューのみの一致 {0} 件{1}"
+"{0} preview-only matches":
+  en: "{0} preview-only matches"
+  zh-TW: "{0} 筆僅供預覽的相符結果"
+  zh-CN: "{0} 条仅供预览的匹配结果"
+  ja: "一致 {0} 件（プレビューのみ）"
+"{0} preview-only matches · scan capped, may be incomplete":
+  en: "{0} preview-only matches · scan capped, may be incomplete"
+  zh-TW: "{0} 筆僅供預覽的相符結果 · 掃描已達上限，結果可能不完整"
+  zh-CN: "{0} 条仅供预览的匹配结果 · 扫描已达上限，结果可能不完整"
+  ja: "一致 {0} 件（プレビューのみ） · スキャンの上限に達したため、結果が不完全な可能性があります"
 "Project {0} / Worktree {1}":
   en: "Project {0} / Worktree {1}"
   zh-TW: "專案 {0} / Worktree {1}"
@@ -1006,11 +1026,11 @@ _version: 2
   zh-TW: "{0} 筆結果"
   zh-CN: "{0} 笔结果"
   ja: "{0} 件の結果"
-"Matched: {0} · preview only":
-  en: "Matched: {0} · preview only"
-  zh-TW: "相符：{0} · 僅供預覽"
-  zh-CN: "匹配：{0} · 仅供预览"
-  ja: "一致：{0} · プレビューのみ"
+"Matched: {kind} · preview only":
+  en: "Matched: {kind} · preview only"
+  zh-TW: "相符：{kind} · 僅供預覽"
+  zh-CN: "匹配：{kind} · 仅供预览"
+  ja: "一致：{kind} · プレビューのみ"
 # native_global_agents_ui/inspector_view.rs
 "Progress timeline ({0})":
   en: "Progress timeline ({0})"
@@ -1996,11 +2016,11 @@ _version: 2
   zh-TW: "已刪除 Worktree {name} 與它的本機分支"
   zh-CN: "已删除 Worktree {name} 与它的本地分支"
   ja: "Worktree {name} とローカルブランチを削除しました"
-"This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted.":
-  en: "This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted."
-  zh-TW: "這會關閉「{name}」的終端機與 Agent，並永久刪除它的資料夾，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。"
-  zh-CN: "这会关闭“{name}”的终端与 Agent，并永久删除它的文件夹，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。"
-  ja: "「{name}」のターミナルと Agent を閉じ、Git が無視するファイルも含めてフォルダーを完全に削除します。未コミットまたは未追跡のファイルがある場合は削除されません。"
+"This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted. Unsaved editor changes may be lost.":
+  en: "This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted. Unsaved editor changes may be lost."
+  zh-TW: "這會關閉「{name}」的終端機與 Agent，並永久刪除它的資料夾，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。未儲存的編輯內容可能會遺失。"
+  zh-CN: "这会关闭“{name}”的终端与 Agent，并永久删除它的文件夹，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。未保存的编辑内容可能会丢失。"
+  ja: "「{name}」のターミナルと Agent を閉じ、Git が無視するファイルも含めてフォルダーを完全に削除します。未コミットまたは未追跡のファイルがある場合は削除されません。未保存の編集内容が失われる可能性があります。"
 "The worktree folder is removed, but branch \"{branch}\" could not be deleted. Remove the worktree again: {error}":
   en: "The worktree folder is removed, but branch \"{branch}\" could not be deleted. Remove the worktree again: {error}"
   zh-TW: "Worktree 資料夾已移除，但無法刪除分支「{branch}」。請再移除一次 Worktree：{error}"

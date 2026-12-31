@@ -21,9 +21,37 @@ fn history_filter_badge(
     (count, label)
 }
 
+/// The Host names the matching part of a session by a fixed code.
+fn history_match_label(field: &str) -> &'static str {
+    match field {
+        "title" => "Title",
+        "goal" => "Goal",
+        "progress" => "Progress",
+        "milestone" => "Milestone",
+        _ => "History",
+    }
+}
+
 #[cfg(test)]
 mod compact_history_filter_tests {
-    use super::history_filter_badge;
+    use super::{history_filter_badge, history_match_label};
+    use crate::native_i18n::{tr_message, UiLocale};
+
+    #[test]
+    fn matches_are_translated_with_the_part_they_were_found_in() {
+        let locale = UiLocale::TraditionalChinese;
+        for (field, shown) in [("title", "標題"), ("progress", "進度"), ("milestone", "里程碑")] {
+            assert_eq!(
+                tr_message(locale, &format!("Matched: {} · preview only", history_match_label(field))),
+                format!("相符：{shown} · 僅供預覽"),
+            );
+        }
+        assert_eq!(
+            tr_message(locale, "3 preview-only matches · scan capped, may be incomplete"),
+            "3 筆僅供預覽的相符結果 · 掃描已達上限，結果可能不完整",
+        );
+        assert_eq!(tr_message(locale, "3 preview-only matches"), "3 筆僅供預覽的相符結果");
+    }
 
     #[test]
     fn empty_and_whitespace_fields_do_not_count_as_filters() {
@@ -90,7 +118,7 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
         let next = choice.map(str::to_owned);
         chips = chips.child(
             native_components::choice_button(
-                ("global-history-provider-chip", index), label, selected, !busy,
+                ("global-history-provider-chip", index), tr(locale, label), selected, !busy,
             )
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if view.global_agent_history_busy || view.global_agent_history_provider == next
@@ -315,7 +343,7 @@ fn render_history_result_card(
             div()
                 .text_xs()
                 .text_color(rgb(MUTED))
-                .child(tr_message(locale, &format!("Matched: {} · preview only", hit.match_field))),
+                .child(tr_message(locale, &format!("Matched: {} · preview only", history_match_label(&hit.match_field)))),
         )
         .child(
             div()

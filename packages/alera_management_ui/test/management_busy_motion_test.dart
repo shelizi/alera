@@ -1,4 +1,5 @@
 import 'package:alera_management_ui/src/management_busy_motion.dart';
+import 'package:alera_management_ui/src/management_room_working.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,6 +24,23 @@ Widget _busy({bool enabled = true, bool still = false}) => MediaQuery(
 );
 
 void main() {
+  testWidgets('touch hides busy dots without changing desktop marks', (
+    tester,
+  ) async {
+    for (final (touch, expected) in [
+      (true, findsNothing),
+      (false, findsOneWidget),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ManagementBusyMark(touch: touch)),
+        ),
+      );
+      expect(find.byType(ManagementBusyDots), expected);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('work moves with few frames, and only while it is seen', (
     tester,
   ) async {

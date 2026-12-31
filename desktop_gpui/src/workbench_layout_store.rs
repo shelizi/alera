@@ -62,11 +62,7 @@ pub fn scratch_identity_from_layout_key(key: &str) -> Option<&str> {
 }
 
 fn valid_scratch_layout_identity(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= MAX_SAVED_HOST_ID_BYTES
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    crate::editor::valid_scratch_identity(id)
 }
 
 /// Editor key for an open file outside the project. Older versions look for

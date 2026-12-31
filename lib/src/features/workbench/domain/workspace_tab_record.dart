@@ -1,4 +1,5 @@
 import 'package:dart_mappable/dart_mappable.dart';
+import 'package:alera/src/features/workbench/domain/web_preview_target.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 
 part 'workspace_tab_record.mapper.dart';
@@ -10,7 +11,8 @@ enum WorkspaceTabKind(this.key) {
   markdownViewer('markdownViewer'),
   pdf('pdf'),
   gitDiff('gitDiff'),
-  gitHistory('gitHistory');
+  gitHistory('gitHistory'),
+  webPreview('webPreview');
 
   final String key;
 
@@ -234,6 +236,11 @@ class WorkspaceTabRecord({
   /// Preview tabs stay replaceable until they are kept open.
   bool get isPreview => payload[workspaceTabPreviewPayloadKey] == true;
 
+  /// Null for every other kind, and for a preview whose content is not allowed.
+  WebPreviewTarget? get webPreviewTarget => kind == WorkspaceTabKind.webPreview
+      ? WebPreviewTarget.fromPayload(payload)
+      : null;
+
   bool get isPinned => payload[workspaceTabPinnedPayloadKey] == true;
 
   String? get markdownFragment =>
@@ -248,7 +255,9 @@ class WorkspaceTabRecord({
       WorkspaceTabKind.markdownViewer ||
       WorkspaceTabKind.pdf ||
       WorkspaceTabKind.gitDiff => true,
-      WorkspaceTabKind.terminal || WorkspaceTabKind.gitHistory => false,
+      WorkspaceTabKind.terminal ||
+      WorkspaceTabKind.gitHistory ||
+      WorkspaceTabKind.webPreview => false,
     };
   }
 

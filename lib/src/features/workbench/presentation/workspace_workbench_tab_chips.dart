@@ -645,6 +645,11 @@ class const _WorkspaceTabLeadingIcon({
         size: 12,
         color: color,
       ),
+      WorkspaceTabKind.webPreview => Icon(
+        AleraIcons.public,
+        size: 12,
+        color: color,
+      ),
       WorkspaceTabKind.gitHistory => Icon(
         AleraIcons.gitGraph,
         size: 12,
@@ -665,7 +670,8 @@ double _tabTitleMaxWidth(WorkspaceTabKind kind) {
     WorkspaceTabKind.markdownViewer ||
     WorkspaceTabKind.pdf ||
     WorkspaceTabKind.gitDiff ||
-    WorkspaceTabKind.gitHistory => 180,
+    WorkspaceTabKind.gitHistory ||
+    WorkspaceTabKind.webPreview => 180,
     WorkspaceTabKind.terminal => 92,
   };
 }

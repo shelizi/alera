@@ -273,6 +273,7 @@ WorkspaceTabRecord _tab(
   bool mermanPreview = false,
   bool preview = false,
   bool pinned = false,
+  bool untitled = false,
 }) {
   final payload = <String, Object?>{
     workspaceTabFilePathPayloadKey: ?filePath,
@@ -281,6 +282,7 @@ WorkspaceTabRecord _tab(
       workspaceTabFileRolePayloadKey: workspaceTabFileRoleMermanPreview,
     if (preview) workspaceTabPreviewPayloadKey: true,
     if (pinned) workspaceTabPinnedPayloadKey: true,
+    if (untitled) workspaceTabUntitledPayloadKey: true,
   };
   return WorkspaceTabRecord(
     id: id,

@@ -33,6 +33,7 @@ import 'package:alera/src/features/workbench/application/workspace_file_preview_
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/workspace_references_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_text_encoding.dart';
+import 'package:alera/src/features/workbench/domain/web_preview_target.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
@@ -358,7 +359,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
             .catchError((Object error) {
               if (mounted) {
                 _showToast(
-                  'Scratch conflict recovery failed: $error',
+                  context.trTemplate(
+                    'Scratch conflict recovery failed: {error}',
+                    {'error': '$error'},
+                  ),
                   tone: .error,
                 );
               }
@@ -418,7 +422,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     } catch (error) {
       if (mounted && widget.tab.id == tabId) {
         _showToast(
-          'Scratch conflict could not be resolved: $error',
+          context.trTemplate(
+            'Scratch conflict could not be resolved: {error}',
+            {'error': '$error'},
+          ),
           tone: .error,
         );
       }
@@ -739,7 +746,20 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     if (isWorkspaceMarkdownFilePath(filePath)) {
       return () => widget.onOpenMarkdownViewerTab(filePath);
     }
+    if (WebPreviewTarget.file(filePath) case final target?) {
+      return () => unawaited(_openWebPreview(target));
+    }
     return null;
+  }
+
+  Future<void> _openWebPreview(WebPreviewTarget target) async {
+    try {
+      await ref
+          .read(workbenchControllerProvider.notifier)
+          .openWebPreviewTab(workspace: widget.workspace, target: target);
+    } catch (_) {
+      if (mounted) _showToast('Could not open the preview.', tone: .error);
+    }
   }
 
   Future<void> _openWithDefaultApplication(String filePath) async {
@@ -984,10 +1004,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     final tabId = widget.tab.id;
     _draftWriteTimer = Timer(const Duration(seconds: 2), () {
       unawaited(
-        _writeScratchDraft(tabId, _controller.text).catchError(
-          (Object error) =>
-              _showToast('Draft autosave failed: $error', tone: .error),
-        ),
+        _writeScratchDraft(
+          tabId,
+          _controller.text,
+        ).catchError(_showDraftWriteError),
       );
     });
   }
@@ -997,9 +1017,18 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _draftWriteTimer?.cancel();
     _draftWriteTimer = null;
     unawaited(
-      _writeScratchDraft(tabId, _controller.text).catchError((Object error) {
-        if (mounted) _showToast('Draft autosave failed: $error', tone: .error);
-      }),
+      _writeScratchDraft(
+        tabId,
+        _controller.text,
+      ).catchError(_showDraftWriteError),
+    );
+  }
+
+  void _showDraftWriteError(Object error) {
+    if (!mounted) return;
+    _showToast(
+      context.trTemplate('Draft autosave failed: {error}', {'error': '$error'}),
+      tone: .error,
     );
   }
 

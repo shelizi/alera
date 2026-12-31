@@ -134,6 +134,7 @@ class ManagementRoomSentLine extends StatelessWidget {
                             waits: busy.waits,
                             since: busy.since,
                             brief: true,
+                            touch: touch,
                           )
                         else
                           Flexible(flex: 2, child: busy)

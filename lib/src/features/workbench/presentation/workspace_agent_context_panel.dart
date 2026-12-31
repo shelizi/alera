@@ -1,3 +1,4 @@
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
@@ -74,11 +75,13 @@ class const WorkspaceAgentContextPanel({
     if (tab == null ||
         tab.kind != WorkspaceTabKind.terminal ||
         (report == null && provider == null)) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(20),
+          padding: const EdgeInsets.all(20),
           child: Text(
-            '選取一個 Agent Tab，即可查看整體目標與工作時間線。',
+            context.tr(
+              'Select an Agent tab to see its overall objective and timeline.',
+            ),
             textAlign: TextAlign.center,
           ),
         ),
@@ -171,7 +174,9 @@ class const WorkspaceAgentContextPanel({
                 },
               );
               if (result is! Map || result['queued'] != true) {
-                throw StateError('Host did not accept the summary request');
+                throw const _SummaryProblem(
+                  'The Host did not accept the summary request.',
+                );
               }
               final requestId = result['requestId'];
               // Poll only after an explicit action. Completion means the
@@ -186,7 +191,9 @@ class const WorkspaceAgentContextPanel({
                 );
                 if (!stillSelected()) return;
                 if (status is! Map || status['summaryJobs'] is! List) {
-                  throw StateError('Host 未提供摘要狀態，請確認 Runtime Host 已更新。');
+                  throw const _SummaryProblem(
+                    'The Host did not report the summary status. Check that the Runtime Host is up to date.',
+                  );
                 }
                 final results = status['summaryResults'];
                 if (requestId is String && results is List) {
@@ -195,8 +202,9 @@ class const WorkspaceAgentContextPanel({
                       continue;
                     }
                     if (outcome['status'] != 'succeeded') {
-                      throw StateError(
-                        outcome['message']?.toString() ?? '摘要生成失敗',
+                      throw _SummaryProblem(
+                        outcome['message']?.toString() ??
+                            'The summary could not be generated.',
                       );
                     }
                     ref.invalidate(agentContextRecoveryProvider(identity));
@@ -224,14 +232,23 @@ class const WorkspaceAgentContextPanel({
                 ref.invalidate(agentContextRecoveryProvider(identity));
                 await ref.read(agentContextRecoveryProvider(identity).future);
                 if (after.isNotEmpty && after != before) return;
-                throw StateError(
-                  '未取得新的摘要或完成狀態。請確認 AI Assist 模型、登入及 Runtime Host 版本，再重試。',
+                throw const _SummaryProblem(
+                  'No new summary or result arrived. Check the AI Assist model, its sign-in and the Runtime Host version, then try again.',
                 );
               }
-              throw StateError('摘要尚未完成，請稍後重新讀取工作回報。');
+              throw const _SummaryProblem(
+                'The summary is not finished yet. Reload the work reports later.',
+              );
             },
     );
   }
+}
+
+/// Why no summary arrived: a sentence of this panel, translated where it is
+/// drawn, or the words of the Host.
+class const _SummaryProblem(final String message) implements Exception {
+  @override
+  String toString() => message;
 }
 
 /// Actual right-hand panel body. Kept separate from selection/transport so
@@ -332,13 +349,13 @@ class AgentContextReportView extends StatelessWidget {
             const Icon(AleraIcons.ai, size: 16, color: AleraTokens.accent),
             const SizedBox(width: 8),
             Text(
-              'Agent Context',
+              context.tr('Agent Context'),
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const Spacer(),
             if (refresh != null)
               IconButton(
-                tooltip: '重新讀取工作回報',
+                tooltip: context.tr('Reload Work Reports'),
                 icon: const Icon(Icons.refresh, size: 16),
                 onPressed: loading ? null : refresh,
               ),
@@ -346,29 +363,43 @@ class AgentContextReportView extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          '工作回報優先顯示 AI 摘要；尚無摘要時顯示原始回覆。回報不代表已完成驗證。',
+          context.tr(
+            'Work reports show the AI summary first, or the original reply when there is none. A report does not mean that the work was verified.',
+          ),
           style: textStyle?.copyWith(color: AleraTokens.foregroundMuted),
         ),
         const SizedBox(height: 18),
         _ContextSection(
-          title: '整體作業目標',
-          content: goal.isNotEmpty ? goal : '尚未取得任務目標。請先在 Agent 輸入工作需求。',
+          title: context.tr('Overall Objective'),
+          content: goal.isNotEmpty
+              ? goal
+              : context.tr(
+                  'No objective yet. Tell the Agent what to work on first.',
+                ),
           expandable: goal.isNotEmpty,
-          expansionLabel: '目標',
+          part: _ContextPart.objective,
         ),
         if (overall.isNotEmpty ||
             (summarize != null && reports.isNotEmpty)) ...[
           const SizedBox(height: 14),
           _ContextSection(
-            title: '整體進度摘要',
-            content: overall.isNotEmpty ? overall : '尚未建立整體進度摘要。可整理已保留的工作回報。',
+            title: context.tr('Overall Progress Summary'),
+            content: overall.isNotEmpty
+                ? overall
+                : context.tr(
+                    'No overall progress summary yet. You can create one from the retained work reports.',
+                  ),
             expandable: overall.isNotEmpty,
-            expansionLabel: '總摘要',
+            part: _ContextPart.overall,
             action: summarize == null || reports.isEmpty
                 ? null
                 : _SummaryAction(
                     key: const ValueKey('overall-summary-action'),
-                    label: overall.isEmpty ? '生成總摘要' : '重做總摘要',
+                    label: context.tr(
+                      overall.isEmpty
+                          ? 'Generate Overall Summary'
+                          : 'Regenerate Overall Summary',
+                    ),
                     onGenerate: () => summarize!(null),
                   ),
           ),
@@ -376,17 +407,17 @@ class AgentContextReportView extends StatelessWidget {
         const SizedBox(height: 14),
         _ContextSection(
           title: summary.isNotEmpty
-              ? '最新工作回報（AI 摘要）'
+              ? context.tr('Latest Work Report (AI Summary)')
               : hasRawReport
-              ? '最新工作回報（原始回覆）'
-              : '最新工作回報',
+              ? context.tr('Latest Work Report (Original Reply)')
+              : context.tr('Latest Work Report'),
           content: displayedReport.isNotEmpty
               ? displayedReport
               : loading
-              ? '正在讀取工作回報…'
-              : '尚未取得工作回報。',
+              ? context.tr('Loading work reports…')
+              : context.tr('No work report yet.'),
           expandable: displayedReport.isNotEmpty,
-          isSummary: summary.isNotEmpty,
+          part: summary.isNotEmpty ? _ContextPart.summary : _ContextPart.reply,
           action: summarize == null || latestReport == null
               ? null
               : _SummaryAction(
@@ -394,7 +425,9 @@ class AgentContextReportView extends StatelessWidget {
                     'latest-summary-action',
                     latestReport.reportAt,
                   )),
-                  label: summary.isEmpty ? '生成摘要' : '重做摘要',
+                  label: context.tr(
+                    summary.isEmpty ? 'Generate Summary' : 'Regenerate Summary',
+                  ),
                   onGenerate: () => summarize!(latestReport.reportAt),
                 ),
         ),
@@ -404,16 +437,21 @@ class AgentContextReportView extends StatelessWidget {
             )) ...[
           const SizedBox(height: 8),
           Text(
-            '手動生成使用設定 → AI Assist → Agent Work Reports 的模型及 Instructions（自訂摘要指示），不必開啟自動摘要。可啟用 Auto-Summarize Agent Work Reports 自動整理後續回報。',
+            context.tr(
+              'Manual summaries use the model and custom instructions of Settings → AI Assist → Agent Work Reports and work without automatic summaries. Turn on Auto-Summarize Agent Work Reports to summarize later reports automatically.',
+            ),
             style: textStyle?.copyWith(color: AleraTokens.foregroundMuted),
           ),
         ],
         const SizedBox(height: 18),
-        Text('進度時間線（最新在前）', style: Theme.of(context).textTheme.titleSmall),
+        Text(
+          context.tr('Timeline (Newest First)'),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
         const SizedBox(height: 8),
         if (timeline.isEmpty)
           Text(
-            '尚無進度紀錄。',
+            context.tr('No progress recorded yet.'),
             style: textStyle?.copyWith(color: AleraTokens.foregroundMuted),
           ),
         for (final event in timeline)
@@ -429,11 +467,13 @@ class AgentContextReportView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        event.kind == 'report'
-                            ? (event.summary.isNotEmpty
-                                  ? 'Agent 工作回報（AI 摘要）'
-                                  : 'Agent 工作回報（原始回覆）')
-                            : _eventLabel(event.kind),
+                        context.tr(
+                          event.kind == 'report'
+                              ? (event.summary.isNotEmpty
+                                    ? 'Agent Report (AI Summary)'
+                                    : 'Agent Report (Original Reply)')
+                              : event.label,
+                        ),
                         style: textStyle?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       if (event.kind == 'report' && summarize != null)
@@ -442,7 +482,11 @@ class AgentContextReportView extends StatelessWidget {
                             'history-summary-action',
                             event.reportAt,
                           )),
-                          label: event.summary.isEmpty ? '生成摘要' : '重做摘要',
+                          label: context.tr(
+                            event.summary.isEmpty
+                                ? 'Generate Summary'
+                                : 'Regenerate Summary',
+                          ),
                           onGenerate: () => summarize!(event.reportAt),
                         ),
                       const SizedBox(height: 3),
@@ -457,7 +501,9 @@ class AgentContextReportView extends StatelessWidget {
                           content: event.summary.isNotEmpty
                               ? event.summary
                               : event.text,
-                          isSummary: event.summary.isNotEmpty,
+                          part: event.summary.isNotEmpty
+                              ? _ContextPart.summary
+                              : _ContextPart.reply,
                         )
                       else
                         Text(
@@ -482,12 +528,20 @@ class AgentContextReportView extends StatelessWidget {
   }
 }
 
+/// What a section holds. The whole label is one text, because the word order
+/// differs between languages.
+enum _ContextPart(final String expand, final String collapse) {
+  objective('Expand Objective', 'Collapse Objective'),
+  overall('Expand Overall Summary', 'Collapse Overall Summary'),
+  summary('Expand Summary', 'Collapse Summary'),
+  reply('Expand Reply', 'Collapse Reply'),
+}
+
 class const _ContextSection({
   required final String title,
   required final String content,
   final bool expandable = false,
-  final bool isSummary = true,
-  final String? expansionLabel,
+  final _ContextPart part = _ContextPart.summary,
   final Widget? action,
 }) extends StatelessWidget {
   @override
@@ -519,10 +573,9 @@ class const _ContextSection({
           const SizedBox(height: 7),
           if (expandable)
             _ExpandableContextSummary(
-              key: ValueKey((content, isSummary)),
+              key: ValueKey((content, part)),
               content: content,
-              isSummary: isSummary,
-              expansionLabel: expansionLabel,
+              part: part,
             )
           else
             Text(content, style: Theme.of(context).textTheme.bodySmall),
@@ -546,10 +599,17 @@ class _SummaryAction extends StatefulWidget {
 
 class _SummaryActionState extends State<_SummaryAction> {
   bool _busy = false;
-  String? _failure;
+  Object? _failure;
+
+  String _reason(Object error) =>
+      error is _SummaryProblem ? context.tr(error.message) : '$error';
+
   @override
   Widget build(BuildContext context) => Tooltip(
-    message: _failure ?? widget.label,
+    message: switch (_failure) {
+      final failure? => _reason(failure),
+      null => widget.label,
+    },
     child: TextButton.icon(
       style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -566,14 +626,23 @@ class _SummaryActionState extends State<_SummaryAction> {
               try {
                 await widget.onGenerate();
                 if (mounted) {
-                  ScaffoldMessenger.maybeOf(context)
-                      ?.showSnackBar(const SnackBar(content: Text('摘要已更新')));
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(content: Text(context.tr('Summary updated'))),
+                  );
                 }
               } catch (error) {
                 if (mounted) {
-                  setState(() => _failure = error.toString());
-                  ScaffoldMessenger.maybeOf(context)
-                      ?.showSnackBar(SnackBar(content: Text('無法生成摘要：$error')));
+                  setState(() => _failure = error);
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        context.trTemplate(
+                          'Could not generate the summary: {error}',
+                          {'error': _reason(error)},
+                        ),
+                      ),
+                    ),
+                  );
                 }
               } finally {
                 if (mounted) setState(() => _busy = false);
@@ -588,9 +657,9 @@ class _SummaryActionState extends State<_SummaryAction> {
           : const Icon(Icons.refresh, size: 14),
       label: Text(
         _busy
-            ? '摘要中…'
+            ? context.tr('Summarizing…')
             : _failure != null
-            ? '摘要失敗，重試'
+            ? context.tr('Summary Failed, Retry')
             : widget.label,
       ),
     ),
@@ -609,12 +678,10 @@ class _ExpandableContextSummary extends StatefulWidget {
   const _ExpandableContextSummary({
     super.key,
     required this.content,
-    this.isSummary = true,
-    this.expansionLabel,
+    this.part = _ContextPart.summary,
   });
   final String content;
-  final bool isSummary;
-  final String? expansionLabel;
+  final _ContextPart part;
   @override
   State<_ExpandableContextSummary> createState() =>
       _ExpandableContextSummaryState();
@@ -662,7 +729,9 @@ class _ExpandableContextSummaryState extends State<_ExpandableContextSummary> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${_expanded ? '收合' : '展開'}${widget.expansionLabel ?? (widget.isSummary ? '摘要' : '回覆')}',
+                      context.tr(
+                        _expanded ? widget.part.collapse : widget.part.expand,
+                      ),
                     ),
                     const SizedBox(width: 2),
                     Icon(
@@ -678,13 +747,6 @@ class _ExpandableContextSummaryState extends State<_ExpandableContextSummary> {
     );
   }
 }
-
-String _eventLabel(String kind) => switch (kind) {
-  'goal' => '任務目標',
-  'instruction' => '補充指示',
-  'report' => 'Agent 工作回報',
-  _ => '進度更新',
-};
 
 String _dateLabel(DateTime value) {
   final date = value.toLocal();

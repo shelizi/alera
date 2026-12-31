@@ -174,6 +174,42 @@ Future<void> _pumpControl(WidgetTester tester, _FakeMobileClient client) async {
 }
 
 void main() {
+  testWidgets('the pill fits into the room kept above an Agent Terminal', (
+    tester,
+  ) async {
+    final client = _FakeMobileClient(menuResponse: _claudeMenu());
+    addTearDown(client.eventStream.close);
+    await _pumpControl(tester, client);
+    final pill = tester.getSize(find.byKey(const Key('terminal-model-chip')));
+    expect(pill.height + 4, lessThanOrEqualTo(terminalModelInset));
+
+    final shown = <String, bool>{};
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          agentPresenceControllerProvider('host-1')
+              .overrideWith(_FixedPresence.new),
+        ],
+        child: Consumer(
+          builder: (_, ref, _) {
+            for (final session in ['sess-1', 'other']) {
+              shown[session] = watchAgentTerminal(
+                ref,
+                hostId: 'host-1',
+                workspaceId: 'ws-1',
+                tabId: 'tab-1',
+                sessionId: session,
+              );
+            }
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(shown, {'sess-1': true, 'other': false});
+  });
+
   testWidgets(
     'mobile model menu displays label, sends switch payload, disables Devin, and avoids narrow overflow',
     (tester) async {

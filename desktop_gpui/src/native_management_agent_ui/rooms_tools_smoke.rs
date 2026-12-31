@@ -147,6 +147,33 @@ fn working_step(
                 panel.room_working(cx).is_none(),
                 "the line stays without work",
             );
+            let todo =
+                json!({"id":"todo-1","order":0,"content":"Review the result","status":"pending"});
+            take(
+                panel,
+                json!({"workers":[],"features":["todos"],"todos":[todo.clone()]}),
+                sample_page("accepted"),
+                cx,
+            );
+            check(
+                panel.room_working(cx).is_some(),
+                "todos alone keep the room row",
+            );
+            panel.rooms.working_open = true;
+            check(
+                panel.room_todo_section(cx).is_some(),
+                "opening the row includes the todo actions",
+            );
+            take(
+                panel,
+                json!({"workers":[worker("a", "working")],"features":["todos"],"todos":[todo]}),
+                sample_page("running"),
+                cx,
+            );
+            check(
+                panel.room_working(cx).is_some(),
+                "working and todos share the room row",
+            );
         }),
     }
     window.draw(cx).clear(cx);
@@ -648,6 +675,10 @@ fn search_step(
         }
         window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-f").unwrap(), cx);
     }
+    if step == 9 {
+        // Escape synchronously re-enters the panel, so dispatch outside its update borrow.
+        window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
+    }
     page.update(cx, |panel, cx| match step {
         0 => {
             let pin = |id: &str, text: &str| {
@@ -659,6 +690,8 @@ fn search_step(
             let room = json!({"workers":[one],"showsRelations":true,"features":["search","pins"],
                 "pins":[pin("m2", "Release on Friday"),pin("m9", "Ask before the release")]});
             show_room(panel, room, cx);
+            panel.rooms.focus = true;
+            panel.focus_room(window, cx);
             let message = |panel: &NativeManagementPanel, at: usize| {
                 panel.pinned(&panel.rooms.page.messages[at])
             };
@@ -799,6 +832,29 @@ fn search_step(
                 "a link to an old message does nothing",
             );
         }
+        7 => {
+            let old = panel.rooms.page.messages.first().unwrap().clone();
+            panel.open_room_search(window, cx);
+            panel.open_room_search_result(&old, window, cx);
+            check(
+                panel.room_panel() == rooms_board::RoomPanel::Messages,
+                "a search result stays covered",
+            );
+        }
+        8 => {
+            let focused = panel
+                .room_draft()
+                .is_some_and(|draft| draft.read(cx).focus_handle(cx).is_focused(window));
+            check(focused, "a search result does not return focus to the composer");
+            panel.open_room_search(window, cx);
+        }
+        9 => {}
+        10 => {
+            let focused = panel
+                .room_draft()
+                .is_some_and(|draft| draft.read(cx).focus_handle(cx).is_focused(window));
+            check(focused, "Escape does not return focus to the composer");
+        }
         _ => {}
     });
     page.update(cx, |_, cx| cx.notify());
@@ -809,7 +865,7 @@ fn search_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_search_hidden_window() {
-    run_steps("room-search", 7, view("ready"), transcript(), search_step);
+    run_steps("room-search", 11, view("ready"), transcript(), search_step);
 }
 
 fn projects_step(

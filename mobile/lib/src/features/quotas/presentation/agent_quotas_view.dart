@@ -583,7 +583,7 @@ class const _QuotaError({
         child: Column(
           mainAxisSize: .min,
           children: <Widget>[
-            Text(error.toString(), textAlign: .center),
+            MobileText(error.toString(), textAlign: .center),
             const SizedBox(height: AleraTokens.spaceLg),
             FilledButton(
               onPressed: ref

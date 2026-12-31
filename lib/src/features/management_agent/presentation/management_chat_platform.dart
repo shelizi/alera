@@ -66,7 +66,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   agentIcon: managementAgentIcon,
   canonicalAgentId: canonicalAgentKey,
   agentDisplayName: (key) => agentDescriptorForKey(key)?.displayName ?? key,
-  agentTypeFilter: ref.read(agentTypeFilterProvider),
+  agentTypeFilter: ref.read(agentTypeFilterProvider).controller,
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
   sessionChanges: managementSessionChanges(ref.read(runtimeHostClientProvider)),
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
