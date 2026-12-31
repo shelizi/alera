@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,6 +76,36 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await settle(tester);
     expect(rooms.posted.single['text'], 'on its way');
+    await close(tester);
+  });
+
+  testWidgets('a file that could not be uploaded is tried again', (
+    tester,
+  ) async {
+    final rooms = _rooms();
+    var uploads = 0;
+    rooms.host.answers['uploadAttachment'] = (request) {
+      if (++uploads == 1) throw ManagementUnanswered(_thrown.first);
+      return {'name': request['name']};
+    };
+    rooms.host.memory.roomOutgoing.add(
+      ManagementRoomOutgoing(
+        id: 'with-file',
+        text: 'look',
+        projectId: 'app',
+        target: (bot: true, id: bot, name: 'Scout'),
+        attachments: [
+          ManagementAttachment(name: 'a.txt', bytes: Uint8List.fromList([1])),
+        ],
+        sentAt: DateTime(2027),
+      )..waiting = true,
+    );
+    await _show(tester, rooms, connected: false);
+    await _show(tester, rooms);
+    expect(find.text('Retry'), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(rooms.posted.single['messageId'], 'with-file');
     await close(tester);
   });
 

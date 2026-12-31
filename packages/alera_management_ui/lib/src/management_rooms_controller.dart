@@ -991,10 +991,12 @@ class ManagementRoomsController extends ChangeNotifier {
           final last = page.messages.lastOrNull?.sequence ?? 0;
           final newer = _messages.where((message) => message.sequence > last);
           _messages = [...older, ...?between, ...page.messages, ...newer];
+          final waited = _outgoing.length;
           _outgoing.removeWhere(
             (outgoing) =>
                 page.messages.any((message) => message.id == outgoing.id),
           );
+          final arrived = _outgoing.length < waited;
           if (older.isEmpty) _hasMore = page.hasMore;
           _workers = {
             ..._workers,
@@ -1006,7 +1008,7 @@ class ManagementRoomsController extends ChangeNotifier {
           if (_error == _notLoaded) _error = null;
           _forgetSentNow();
           _loaded = true;
-          _keepWaiting();
+          if (arrived) _keepWaiting();
         } on TimeoutException {
           _slowMessages++;
           _tryAgainLater();
@@ -1540,11 +1542,12 @@ class ManagementRoomsController extends ChangeNotifier {
     final startIn = outgoing.startIn;
     try {
       await _upload(outgoing);
-    } catch (_) {
-      if (_offline && outgoing.isPlain) {
+    } catch (error) {
+      if (outgoing.isPlain && _noAnswer(error)) {
         outgoing
           ..waiting = true
           ..unconfirmed = false;
+        _sendLater();
         return _notify();
       }
       outgoing.problem = 'The files could not be sent. Try again.';
