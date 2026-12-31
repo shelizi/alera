@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'management_waiting.dart';
 import 'management_editor_context.dart';
 import 'management_places.dart';
 import 'management_reminder.dart';
@@ -961,6 +964,10 @@ class _Conversations {
   List<ManagementAttachment> roomAttachments = const [];
   final roomChoices = <String, ManagementRoomChoices>{};
   final roomOutgoing = <ManagementRoomOutgoing>[];
+  ManagementPlaceStore? waitingStore;
+  String owner = '';
+  Future<void> waitingReady = Future.value();
+  Future<void> saving = Future.value();
   String? wantedMessage;
 }
 
@@ -1026,6 +1033,47 @@ class ManagementSessionMemory {
 
   /// Sent in the group chat and not confirmed. It outlives the view.
   List<ManagementRoomOutgoing> get roomOutgoing => _conversations.roomOutgoing;
+
+  /// Keeps [roomOutgoing] over a restart. What [owner] did not write is not
+  /// brought back, so nobody gets the messages of another account or pairing.
+  void keepWaitingIn(ManagementPlaceStore store, {required String owner}) {
+    final kept = _conversations;
+    kept.waitingStore = store;
+    kept.owner = owner;
+    kept.waitingReady = () async {
+      try {
+        final restored = managementDecodeWaiting(owner, await store.load());
+        final known = {for (final message in kept.roomOutgoing) message.id};
+        kept.roomOutgoing.insertAll(0, [
+          for (final message in restored)
+            if (!known.contains(message.id)) message,
+        ]);
+      } on Object {
+        // Nothing waits then.
+      }
+    }();
+  }
+
+  /// Until then messages of an earlier start may still turn up.
+  Future<void> get waitingReady => _conversations.waitingReady;
+
+  Future<void> saveWaiting() {
+    final kept = _conversations;
+    final store = kept.waitingStore;
+    if (store == null) return Future.value();
+    // One after the other, and never before what was kept is read.
+    return kept.saving = kept.saving.then((_) async {
+      await kept.waitingReady;
+      try {
+        await store.save(
+          managementEncodeWaiting(kept.owner, kept.roomOutgoing),
+        );
+      } on Object {
+        // It stays in memory and goes out unless the app is closed.
+      }
+    });
+  }
+
   List<ManagementJson> get sessionSummaries => _conversations.summaries;
   set sessionSummaries(List<ManagementJson> value) =>
       _conversations.summaries = value;
@@ -1139,6 +1187,9 @@ class ManagementSessionMemory {
     _queues.clear();
     _readingBack.clear();
     _conversations.roomChoices.clear();
+    // Whoever lost access must not have anything sent in their name later.
+    _conversations.roomOutgoing.clear();
+    unawaited(saveWaiting());
     selectedId = null;
     sessionSummaries = const [];
     includeArchived = false;

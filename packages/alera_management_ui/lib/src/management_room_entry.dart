@@ -302,6 +302,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   // Nothing in the card may build from its own constraints: a card of the user
   // is as wide as its words, which only intrinsic sizes can tell.
+  /// Not handed to the Host yet, so it can still be changed here.
+  bool get _waits => message.outbound.state == 'waiting';
+
   Widget _entry(BuildContext context, double width) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -329,7 +332,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
-      ('Change and Send Again', actions.again),
+      (_waits ? 'Edit' : 'Change and Send Again', actions.again),
       ('Discard', actions.discard),
     ].where((button) => button.$2 != null);
     // The label turns into a sign of life while someone works on it.
@@ -354,6 +357,9 @@ class ManagementRoomEntry extends StatelessWidget {
         : sent != null && !_isAsked
         ? 'State Unknown'
         : switch (message.outbound.state) {
+            'waiting' => 'Waiting for Connection',
+            'unconfirmed' => 'Checking Once the Connection Is Back',
+            'notAllowed' => 'Not Sent, No Permission',
             'arrivalUnknown' => 'It Is Not Known Whether It Arrived',
             'askingPeer' => 'Asking the Other Computer…',
             _ => _deliveryLabel(message.delivery),
@@ -825,6 +831,7 @@ class ManagementRoomEntry extends StatelessWidget {
                     onPressed:
                         // Only what stays on this computer works offline.
                         offline &&
+                                !_waits &&
                                 action != actions.openChat &&
                                 action != actions.discard ||
                             label == 'Taking Back…' ||

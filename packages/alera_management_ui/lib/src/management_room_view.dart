@@ -487,7 +487,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   void _enter() {
     _shown = _rooms.project;
-    _rooms.keepOutgoing(widget.memory.roomOutgoing);
+    _rooms.keepOutgoing(
+      widget.memory.roomOutgoing,
+      kept: widget.memory.saveWaiting,
+      ready: widget.memory.waitingReady,
+    );
     // It may have missed something while nobody looked.
     if (_rooms.loaded) _rooms.refresh();
     final text = widget.memory.roomDraft;
@@ -1048,10 +1052,44 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _focus.requestFocus();
   }
 
+  /// Starting or adding an Agent is not queued: it needs the Host now.
+  bool get _needsHost => _starts || _remote != null || _join != null;
+
+  /// Offline it can still be sent, and then waits.
+  bool get _sends =>
+      _mayWrite && (widget.canControl || widget.offline && !_needsHost);
+
+  /// Puts a waiting message back into the composer.
+  void _editWaiting(String id) {
+    final taken = _rooms.takeWaiting(id);
+    if (taken == null) return;
+    final written = _draft.words.text;
+    final words = taken.text;
+    _draft.words = TextEditingValue(
+      text: written.isEmpty ? words : '$written\n\n$words',
+      selection: TextSelection.collapsed(
+        offset: (written.isEmpty ? 0 : written.length + 2) + words.length,
+      ),
+    );
+    if (taken.attachments.isNotEmpty) _files.add(taken.attachments);
+    setState(() {
+      _clearRecipient();
+      _target = taken.target;
+      _alsoTo = taken.alsoTo;
+      _replyTo = switch (taken.replyTo) {
+        final replied? => _rooms.message(replied),
+        null => null,
+      };
+      _about = taken.projectId.isEmpty ? null : taken.projectId;
+    });
+    _tagRecipient();
+    _focus.requestFocus();
+  }
+
   /// The message shows at once, so the composer is free for the next one.
   void _send() {
     final text = _draft.words.text.trim();
-    if (_empty || !widget.canControl || !_canStart) return;
+    if (_empty || !_sends || !_canStart) return;
     final remote = _remote;
     final agent = remote?.profile(_remoteHost);
     final suggested = _rooms.lead?.suggestion;
@@ -1660,18 +1698,19 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               told?.activity != ManagementWorkerActivity.waiting
           ? () => unawaited(_rooms.sendNow(message))
           : null,
-      cancel:
-          control &&
-              !held &&
-              (message.isAny(const {ManagementRoomDelivery.queued}) ||
-                  // Its files are still on their way.
-                  further &&
-                      message.isAny(const {ManagementRoomDelivery.sending}) &&
-                      (there?.remote?.files.any(
-                            (file) =>
-                                file.active && file.messageId == message.id,
-                          ) ??
-                          false))
+      cancel: control && message.outbound.state == 'waiting'
+          ? () => _rooms.discard(message)
+          : control &&
+                !held &&
+                (message.isAny(const {ManagementRoomDelivery.queued}) ||
+                    // Its files are still on their way.
+                    further &&
+                        message.isAny(const {ManagementRoomDelivery.sending}) &&
+                        (there?.remote?.files.any(
+                              (file) =>
+                                  file.active && file.messageId == message.id,
+                            ) ??
+                            false))
           ? () => unawaited(_rooms.cancel(message))
           : null,
       retry:
@@ -1682,21 +1721,23 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                   _rooms.isReachable(target?.id))
           ? () => unawaited(_rooms.retry(message))
           : null,
-      again:
-          control &&
-              !further &&
-              message.from == null &&
-              _mine(message) &&
-              message.delivery == ManagementRoomDelivery.failed &&
-              _rooms.peers.isNotEmpty &&
-              (_rooms.remoteTask(message.id) != null ||
-                  _rooms.worker(message.id)?.remote != null)
+      again: control && message.outbound.state == 'waiting'
+          ? () => _editWaiting(message.id)
+          : control &&
+                !further &&
+                message.from == null &&
+                _mine(message) &&
+                message.delivery == ManagementRoomDelivery.failed &&
+                _rooms.peers.isNotEmpty &&
+                (_rooms.remoteTask(message.id) != null ||
+                    _rooms.worker(message.id)?.remote != null)
           ? () => unawaited(_sendElsewhereAgain(message))
           : null,
-      discard:
-          control &&
-              outgoing &&
-              message.delivery == ManagementRoomDelivery.failed
+      discard: message.outbound.state == 'notAllowed' && outgoing
+          ? () => _rooms.discard(message)
+          : control &&
+                outgoing &&
+                message.delivery == ManagementRoomDelivery.failed
           ? () => _rooms.discard(message)
           : null,
       openChat: stuck && chat != null && widget.onOpenChat != null
@@ -2807,7 +2848,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       ),
                     ),
                   ),
-                if (widget.offline) const ManagementOfflineSendNote(),
+                if (widget.offline && _mayWrite)
+                  ManagementOfflineSendNote(
+                    text: _needsHost
+                        ? 'Offline. Starting an Agent waits for the connection.'
+                        : 'Offline. It is sent once the connection is back.',
+                  ),
                 LayoutBuilder(
                   builder: (context, size) => _footer(context, size.maxWidth),
                 ),
@@ -3127,8 +3173,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         key: const Key('management-room-send'),
         stops: stop != null,
         touch: widget.touch,
-        onPressed:
-            stop ?? (_empty || !_canStart || !widget.canControl ? null : _send),
+        onPressed: stop ?? (_empty || !_canStart || !_sends ? null : _send),
       ),
     );
     if (!twoLines) {

@@ -568,6 +568,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               _single || widget.roomElsewhere ? null : _memory.selectedRoom,
             )
             ..addListener(_roomsChanged);
+      _rooms!
+        ..keepOutgoing(
+          _memory.roomOutgoing,
+          kept: _memory.saveWaiting,
+          ready: _memory.waitingReady,
+        )
+        ..hold(offline: !widget.connected, forbidden: !_mayWrite);
     }
     _draft
       ..addListener(_rememberDraft)
@@ -765,6 +772,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       ..memory = widget.memory;
     _settingsController.client = widget.client;
     _rooms?.client = widget.client;
+    _rooms?.hold(offline: !widget.connected, forbidden: !_mayWrite);
     _attend();
     if (widget.groupRequest != oldWidget.groupRequest &&
         (!_inRoom || _showSessions)) {
@@ -2314,7 +2322,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     request: widget.groupRequest,
     canControl: _canControl,
     mayWrite: _mayWrite,
-    offline: _mayWrite && !widget.connected,
+    offline: !widget.connected,
     canDecide: !_mobile,
     // A phone needs full control and a Host that says it takes these.
     otherComputers:

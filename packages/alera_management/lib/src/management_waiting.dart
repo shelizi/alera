@@ -1,0 +1,192 @@
+import 'dart:convert';
+
+import 'management_room.dart';
+import 'management_session_cache.dart';
+
+/// What the Host takes in one message for a Bot and for a worker.
+const managementBotMessageBytes = 16 * 1024;
+const _workerMessageBytes = 4096;
+const _messageFiles = 10;
+
+/// The Host gets the paths of the files of a worker after the words.
+const _pathBytes = 320;
+
+String _group(ManagementRoomOutgoing message) => jsonEncode([
+  message.projectId,
+  message.workspaceId,
+  message.target?.bot,
+  message.target?.id,
+  [for (final also in message.alsoTo) also.id],
+  message.replyTo,
+]);
+
+bool _fits(ManagementRoomOutgoing first, String text, int files) {
+  if (files > _messageFiles) return false;
+  final worker = first.target?.bot == false;
+  final most = worker
+      ? _workerMessageBytes - (files == 0 ? 0 : 32 + files * _pathBytes)
+      : managementBotMessageBytes;
+  return utf8.encode(text).length <= most;
+}
+
+/// [waiting] with what may go out together made into one message, in the order
+/// in which it was written. Only neighbours for the same readers, project and
+/// answered message are joined, so nothing overtakes anything. A joined one
+/// gets an ID of its own from [newId]; one that stays alone keeps its ID.
+List<ManagementRoomOutgoing> managementMergeWaiting(
+  List<ManagementRoomOutgoing> waiting,
+  String Function() newId,
+) {
+  final merged = <ManagementRoomOutgoing>[];
+  var together = <ManagementRoomOutgoing>[];
+  void close() {
+    if (together.isEmpty) return;
+    final first = together.first;
+    merged.add(
+      together.length == 1
+          ? first
+          : (ManagementRoomOutgoing(
+              id: newId(),
+              text: together.map((message) => message.text).join('\n\n'),
+              projectId: first.projectId,
+              workspaceId: first.workspaceId,
+              target: first.target,
+              alsoTo: first.alsoTo,
+              replyTo: first.replyTo,
+              quote: first.quote,
+              choice: together.last.choice,
+              attachments: [
+                for (final message in together) ...message.attachments,
+              ],
+              sentAt: together.last.sentAt,
+            )..waiting = true),
+    );
+    together = [];
+  }
+
+  for (final message in waiting) {
+    if (together.isNotEmpty &&
+        (_group(together.first) != _group(message) ||
+            !_fits(
+              together.first,
+              [...together, message].map((each) => each.text).join('\n\n'),
+              [
+                ...together,
+                message,
+              ].fold(0, (files, each) => files + each.attachments.length),
+            ))) {
+      close();
+    }
+    together.add(message);
+  }
+  close();
+  return merged;
+}
+
+ManagementJson _target(ManagementRoomTarget target) => {
+  'bot': target.bot,
+  'id': target.id,
+  'name': target.name,
+};
+
+ManagementRoomTarget? _readTarget(Object? json) => switch (json) {
+  {'bot': final bool bot, 'id': final String id, 'name': final String name} => (
+    bot: bot,
+    id: id,
+    name: name,
+  ),
+  _ => null,
+};
+
+/// What is kept over a restart of the app. Messages that start an Agent or join
+/// one are not: those need the Host at the time they are asked for.
+String managementEncodeWaiting(
+  String owner,
+  List<ManagementRoomOutgoing> messages,
+) => jsonEncode({
+  'owner': owner,
+  'messages': [
+    for (final message in messages)
+      if (message.isPlain)
+        {
+          'id': message.id,
+          'text': message.text,
+          'projectId': message.projectId,
+          'workspaceId': ?message.workspaceId,
+          if (message.target case final target?) 'target': _target(target),
+          'alsoTo': [for (final also in message.alsoTo) _target(also)],
+          'replyTo': ?message.replyTo,
+          if (message.quote case final quote?)
+            'quote': {'author': quote.author, 'text': quote.text},
+          'files': [
+            for (final file in message.attachments)
+              {
+                'name': file.name,
+                'id': ?file.id,
+                'path': ?file.path,
+                'image': file.image,
+                if (!file.ready)
+                  if (file.bytes case final bytes?)
+                    'bytes': base64Encode(bytes),
+              },
+          ],
+          'sentAt': message.sentAt.toIso8601String(),
+          'waiting': message.waiting,
+          'unconfirmed': message.unconfirmed,
+          'problem': ?message.problem,
+        },
+  ],
+});
+
+/// Nothing when it belongs to someone else or cannot be read.
+List<ManagementRoomOutgoing> managementDecodeWaiting(
+  String owner,
+  String? saved,
+) {
+  if (saved == null) return const [];
+  try {
+    final json = managementJson(jsonDecode(saved));
+    if (json['owner'] != owner) return const [];
+    return [
+      for (final item in managementItems(json['messages']))
+        ManagementRoomOutgoing(
+            id: item['id'] as String,
+            text: item['text'] as String,
+            projectId: item['projectId'] as String,
+            workspaceId: item['workspaceId'] as String?,
+            target: _readTarget(item['target']),
+            alsoTo: [
+              for (final also in managementItems(item['alsoTo']))
+                ?_readTarget(also),
+            ],
+            replyTo: item['replyTo'] as String?,
+            quote: switch (item['quote']) {
+              {'author': final String author, 'text': final String text} => (
+                author: author,
+                text: text,
+              ),
+              _ => null,
+            },
+            attachments: [
+              for (final file in managementItems(item['files']))
+                ManagementAttachment(
+                  name: file['name'] as String,
+                  id: file['id'] as String?,
+                  path: file['path'] as String?,
+                  image: file['image'] == true,
+                  bytes: switch (file['bytes']) {
+                    final String bytes => base64Decode(bytes),
+                    _ => null,
+                  },
+                ),
+            ],
+            sentAt: DateTime.parse(item['sentAt'] as String),
+          )
+          ..waiting = item['waiting'] == true
+          ..unconfirmed = item['unconfirmed'] == true
+          ..problem = item['problem'] as String?,
+    ];
+  } on Object {
+    return const [];
+  }
+}

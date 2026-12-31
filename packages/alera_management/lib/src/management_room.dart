@@ -779,6 +779,31 @@ class ManagementRoomOutgoing {
   /// Why it could not be sent, or null while it is on its way.
   String? problem;
 
+  /// Written while the Host was unreachable and never handed to it.
+  bool waiting = false;
+
+  /// Handed to the Host, which did not answer. Sent again with the same ID,
+  /// which the Host stores only once, and never joined with another.
+  bool unconfirmed = false;
+
+  /// The user may no longer write there, so it does not leave.
+  bool forbidden = false;
+
+  /// Whether it is only words and files for someone who is there.
+  bool get isPlain => startIn == null && remote == null && join == null;
+
+  /// How it is shown while it is held back, or null.
+  String? get _held => forbidden && (waiting || unconfirmed)
+      ? 'notAllowed'
+      : waiting
+      ? 'waiting'
+      : unconfirmed && problem == null && offline
+      ? 'unconfirmed'
+      : null;
+
+  /// Whether the Host cannot be asked at the moment.
+  bool offline = false;
+
   /// Above every number the Host gives.
   static const sequence = 1 << 52;
 
@@ -807,6 +832,14 @@ class ManagementRoomOutgoing {
     problem: problem,
     createdAt: sentAt,
     attachments: attachments,
+    hostOutbound: switch (_held) {
+      final state? => ManagementRoomOutbound(
+        state: state,
+        canTakeBack: false,
+        canRetry: false,
+      ),
+      null => null,
+    },
   );
 }
 

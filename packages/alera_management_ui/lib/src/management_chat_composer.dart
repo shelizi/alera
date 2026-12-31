@@ -392,14 +392,18 @@ Widget buildManagementPrimaryAction({
 
 /// Beside a Send button that waits for the Host.
 class ManagementOfflineSendNote extends StatelessWidget {
-  const ManagementOfflineSendNote({super.key});
+  const ManagementOfflineSendNote({
+    super.key,
+    this.text = 'Offline. You can send after reconnecting.',
+  });
+  final String text;
 
   @override
   Widget build(BuildContext context) => Padding(
     key: const Key('management-offline-send-note'),
     padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
     child: ManagementText(
-      'Offline. You can send after reconnecting.',
+      text,
       style: Theme.of(context).textTheme.bodySmall
           ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),

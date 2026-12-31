@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'management_panel_test.dart' as chat;
@@ -44,17 +43,13 @@ void main() {
       expect(focus.hasFocus, isTrue);
       expect(find.text('Hello there'), findsOneWidget);
       expect(find.byKey(_note), findsOneWidget);
-      expect(_button(tester, find.byKey(_send)).onPressed, isNull);
+      expect(_button(tester, find.byKey(_send)).onPressed, isNotNull);
       expect(
         tester
             .widget<IconButton>(find.byKey(const Key('management-room-attach')))
             .onPressed,
         isNull,
       );
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await settle(tester);
-      expect(rooms.posted, isEmpty);
-      expect(controller.text, '@Scout fix the build');
       // Typing goes on.
       await tester.enterText(input, '@Scout fix the build today');
       await settle(tester);

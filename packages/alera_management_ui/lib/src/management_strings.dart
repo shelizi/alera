@@ -808,6 +808,23 @@ const managementStrings = <String, List<String>>{
   'Disabled': ['停用', '禁用', '無効'],
   'Discard': ['捨棄', '放弃', '破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
+  'Offline. It is sent once the connection is back.': [
+    '離線，送出後會在恢復連線時自動送出',
+    '离线，发送后会在恢复连接时自动发出',
+    'オフラインです。再接続すると自動で送信します',
+  ],
+  'Offline. Starting an Agent waits for the connection.': [
+    '離線，開新 Agent 要等恢復連線',
+    '离线，启动新 Agent 要等恢复连接',
+    'オフラインです。Agent の開始は再接続後に行えます',
+  ],
+  'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
+  'Checking Once the Connection Is Back': [
+    '恢復連線後核對是否送達',
+    '恢复连接后核对是否送达',
+    '再接続後に到着を確認します',
+  ],
+  'Not Sent, No Permission': ['沒有權限，未送出', '没有权限，未发送', '権限がないため未送信'],
   'Offline. You can send after reconnecting.': [
     '離線，恢復連線後可以送出',
     '离线，恢复连接后可以发送',
