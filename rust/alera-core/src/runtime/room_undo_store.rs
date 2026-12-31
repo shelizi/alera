@@ -1,5 +1,6 @@
 //! Messages the user takes back: before they leave, while the Host still holds
 //! them, or afterwards, by asking whoever got them to ignore them.
+use super::room_delivery_states::RoomDeliveryEvent;
 use super::{
     bot_wake_store::{from_column, to_column},
     room_store::{message, RoomDelivery, RoomMessage},
@@ -129,10 +130,8 @@ impl RuntimeStore {
 
     /// The Bot works on the message again: it says what became of it.
     pub async fn wait_for_room_answer(&self, id: &str) -> Result<()> {
-        sqlx::query("UPDATE roomMessages SET delivery='answering',problem=NULL WHERE id=?")
-            .bind(id)
-            .execute(self.pool())
-            .await?;
+        let change = RoomDeliveryEvent::IgnoreSettled.change().problem(None);
+        change.apply(self.pool(), id).await?;
         Ok(())
     }
 
