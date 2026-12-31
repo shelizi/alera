@@ -6,4 +6,8 @@ pub(crate) const WORKBENCH_SOURCE: &str = concat!(
     include_str!("native_workbench_view.rs"),
     include_str!("native_workbench_state.rs"),
     include_str!("native_mcp_requests_ui.rs"),
+    include_str!("native_terminal_pointer_ui.rs"),
+    include_str!("native_terminal_selection_ui.rs"),
+    include_str!("native_terminal_keys_ui.rs"),
+    include_str!("native_terminal_resize_ui.rs"),
 );
