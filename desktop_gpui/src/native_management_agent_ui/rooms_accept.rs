@@ -1,6 +1,6 @@
 //! Finished work. A button that stands out asks the lead to check it while
 //! nobody does. Without a lead the user ends work of the user with it.
-use super::{chat_list::at_end, *};
+use super::{rooms_peer, chat_list::at_end, *};
 use alera_gpui_desktop::{
     management_bot_work::{Assignment, MARKED_DONE},
     management_room_accepted::AcceptedOnCards,
@@ -60,11 +60,7 @@ fn finish_request(item: &Assignment) -> (&'static str, Value, &'static str) {
     if item.lead_check.is_some() {
         return ("askLeadToCheck", json!({"assignmentId":id}), NOT_ASKED);
     }
-    let mut done = json!({"assignmentId":id,"evidence":MARKED_DONE});
-    // The user was asked before this is reached.
-    if item.remote.as_ref().is_some_and(|remote| remote.taken_over) {
-        done["confirmed"] = json!(true);
-    }
+    let done = json!({"assignmentId":id,"evidence":MARKED_DONE});
     ("acceptAssignment", done, NOT_ACCEPTED)
 }
 
@@ -96,27 +92,40 @@ impl NativeManagementPanel {
         let id = gpui::SharedString::from(format!("room-Done-{}", message.id));
         let worker = item.clone();
         main_button(id, label, glyph, AGENT_DONE, !sent, cx)
-            .on_click(
-                cx.listener(move |panel, _, window, cx| panel.accept_from(&worker, window, cx)),
-            )
+            .on_click(cx.listener(move |panel, _, _, cx| panel.accept_in_room(&worker, cx)))
     }
 
     /// Does not wait for other requests of the room, or a press would be lost.
     pub(super) fn accept_in_room(&mut self, item: &Assignment, cx: &mut Context<Self>) {
+        self.finish_in_room(item, false, cx);
+    }
+
+    /// `confirmed` only after the Host refused and the user agreed.
+    fn finish_in_room(&mut self, item: &Assignment, confirmed: bool, cx: &mut Context<Self>) {
         let worker = item.id.clone();
         if !self.rooms.accepting.insert(worker.clone()) {
             return;
         }
         self.rooms.not_accepted.remove(&worker);
         let relay = self.relay.clone();
-        let (method, payload, failure) = finish_request(item);
+        let (method, mut payload, failure) = finish_request(item);
+        if confirmed {
+            payload["confirmed"] = json!(true);
+        }
+        let item = item.clone();
         cx.spawn(async move |owner, cx| {
             let done = cx
                 .background_spawn(async move { relay.request(method, payload) })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.accepting.remove(&worker);
-                if let Err(error) = &done {
+                let taken = done.as_ref().err().and_then(rooms_peer::taken_over);
+                if let Some(computer) = taken.filter(|_| !confirmed) {
+                    let then: rooms_peer::Then = std::rc::Rc::new(move |panel, cx| {
+                        panel.finish_in_room(&item, true, cx);
+                    });
+                    panel.ask_again(computer, rooms_peer::PeerOrder::Accept, then, cx);
+                } else if let Err(error) = &done {
                     let reason = host_reason(error).unwrap_or(failure).to_owned();
                     panel.rooms.not_accepted.insert(worker, reason);
                 }

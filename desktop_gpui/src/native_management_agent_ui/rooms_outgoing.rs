@@ -1,6 +1,10 @@
 //! What the user sent in the group chat and the Host has not confirmed yet. It
 //! shows at once, so nothing has to wait for the Host.
-use super::{rooms::NOT_SENT, *};
+use super::{
+    rooms::NOT_SENT,
+    rooms_peer::{self, PeerOrder, Then},
+    *,
+};
 use alera_gpui_desktop::{
     management_room_agents::{read_room_agents, RoomAgent},
     management_rooms::{RoomDraft, RoomMessage, RoomPage},
@@ -11,6 +15,7 @@ use std::{
     rc::Rc,
 };
 
+const NOT_IN_CHARGE: &str = "Not sent. Someone on the other computer is in charge of this work.";
 const NOT_JOINED: &str = "The Agent could not be added. It may be closed.";
 const NOT_STARTED: &str = "The Agent could not start. The worktree may be in use.";
 const NOT_STARTED_SO: &str = "The Agent could not start. The worktree may be in use, or the Agent does not take this model or thinking level.";
@@ -19,7 +24,9 @@ const MAX_HELD: usize = 20;
 
 /// The ID that messages to the Agent need.
 fn joined(relay: &ManagementRelay, agent: &RoomAgent) -> Option<String> {
-    let answer = relay.request("followRoomAgent", agent.follow_request()).ok()?;
+    let answer = relay
+        .request("followRoomAgent", agent.follow_request())
+        .ok()?;
     let agents = read_room_agents(&answer)?.into_iter();
     let mut agents = agents.filter(|one| one.tab_id == agent.tab_id);
     agents.next()?.assignment_id
@@ -48,7 +55,6 @@ pub(super) struct RoomOutgoing {
     line: Rc<RefCell<Line>>,
     /// Messages the user sends although the other computer took the work over.
     confirmed: Rc<RefCell<HashSet<String>>>,
-    confirms_next: bool,
 }
 
 impl RoomOutgoing {
@@ -75,10 +81,6 @@ impl RoomOutgoing {
 }
 
 impl RoomOutgoing {
-    pub fn confirm_next(&mut self) {
-        self.confirms_next = true;
-    }
-
     pub fn confirm(&mut self, id: &str) {
         self.confirmed.borrow_mut().insert(id.to_owned());
     }
@@ -93,9 +95,6 @@ impl RoomOutgoing {
 
 impl NativeManagementPanel {
     pub(super) fn send_outgoing(&mut self, draft: RoomDraft, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.rooms.outgoing.confirms_next) {
-            self.rooms.outgoing.confirm(&draft.id);
-        }
         self.rooms.outgoing.messages.push(Outgoing {
             draft: draft.clone(),
             sent_at: chrono::Utc::now().to_rfc3339(),
@@ -158,7 +157,7 @@ impl NativeManagementPanel {
                 .background_spawn(async move {
                     // Adding it again changes nothing, so a retry may do both.
                     if let Some(agent) = telling.join.take() {
-                        let id = joined(&relay, &agent).ok_or(NOT_JOINED)?;
+                        let id = joined(&relay, &agent).ok_or((NOT_JOINED.to_owned(), None))?;
                         if let Some(target) = &mut telling.target {
                             target.id = id;
                         }
@@ -176,13 +175,17 @@ impl NativeManagementPanel {
                     }
                     let sent = relay.request(telling.method(), request);
                     sent.map_err(|error| {
-                        if remote {
+                        if let Some(computer) = rooms_peer::taken_over(&error) {
+                            return (NOT_IN_CHARGE.to_owned(), Some(computer));
+                        }
+                        let problem = if remote {
                             alera_gpui_desktop::management_runtime_bridge::host_reason(&error)
                                 .map(str::to_owned)
                                 .unwrap_or_else(|| failed.to_owned())
                         } else {
                             failed.to_owned()
-                        }
+                        };
+                        (problem, None)
                     })
                 })
                 .await;
@@ -194,16 +197,26 @@ impl NativeManagementPanel {
     fn outgoing_answered(
         &mut self,
         draft: &RoomDraft,
-        answer: Result<Value, String>,
+        answer: Result<Value, (String, Option<String>)>,
         cx: &mut Context<Self>,
     ) {
         let rooms = &mut self.rooms;
         let answer = match answer {
             Ok(answer) => answer,
-            Err(problem) => {
+            Err((problem, taken)) => {
                 let sent = rooms.outgoing.messages.iter_mut();
                 for sent in sent.filter(|sent| sent.draft.id == draft.id) {
                     sent.problem = Some(problem.clone());
+                }
+                // Not asked twice, should the confirmation not have helped.
+                let asked = rooms.outgoing.confirmed.borrow().contains(&draft.id);
+                if let Some(computer) = taken.filter(|_| !asked) {
+                    let id = draft.id.clone();
+                    let then: Then = Rc::new(move |panel, cx| {
+                        panel.rooms.outgoing.confirm(&id);
+                        panel.retry_outgoing(&id, cx);
+                    });
+                    self.ask_again(computer, PeerOrder::Send, then, cx);
                 }
                 return self.show_outgoing(cx);
             }

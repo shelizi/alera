@@ -625,18 +625,15 @@ class ManagementRoomEntry extends StatelessWidget {
           if (current && worker != null)
             Padding(
               padding: const EdgeInsets.only(left: 20, top: 4),
-              child: ManagementPeerOwnerLine(worker!, phone: phone),
+              child: ManagementPeerOwnerLine(worker!),
             ),
           // Its files on their way, on the message they were added to.
-          if (_further &&
-              !current &&
-              message.files.isNotEmpty &&
-              (message.delivery == ManagementRoomDelivery.queued ||
-                  message.delivery == ManagementRoomDelivery.sending))
-            if (told case final told? when ManagementRemoteState.of(told))
+          if (_further)
+            if (told case final told?
+                when ManagementRemoteState.ofMessage(told, message.id))
               Padding(
                 padding: const EdgeInsets.only(left: 20, top: 4),
-                child: ManagementRemoteState(told),
+                child: ManagementRemoteState(told, messageId: message.id),
               ),
           if (message.whileAway)
             if (message.remoteAt?.toLocal() case final at?)

@@ -2,9 +2,8 @@
 //! about it. The Host that does the work decides; this only asks first.
 use super::{rooms_view::NOT_STOPPED, *};
 use alera_gpui_desktop::{
-    management_bot_work::Assignment,
-    management_remote_work::PeerOwner,
-    management_rooms::{RoomMessage, RoomTarget},
+    management_bot_work::Assignment, management_remote_work::PeerOwner,
+    management_rooms::RoomMessage, management_runtime_bridge::host_code,
 };
 use gpui_kit::component::{button::Button, WindowExt as _};
 use std::rc::Rc;
@@ -14,7 +13,54 @@ const NOT_TAKEN_OVER: &str = "The work could not be taken over. Try again.";
 const NOT_HANDED_BACK: &str = "The work could not be handed back. Try again.";
 const NOT_ASKED: &str = "The lead could not be asked. Try again.";
 
-type Then = Rc<dyn Fn(&mut NativeManagementPanel, &mut Context<NativeManagementPanel>)>;
+/// A lead's message stays the lead's on the other computer, so a confirmation
+/// would not help.
+pub(super) const LEAD_WROTE_IT: &str = "The lead wrote this message, and someone on the other computer is in charge now. Write it again yourself.";
+
+pub(super) type Then = Rc<dyn Fn(&mut NativeManagementPanel, &mut Context<NativeManagementPanel>)>;
+
+/// The order the Host refused because someone over there is in charge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PeerOrder {
+    Send,
+    Retry,
+    Accept,
+    Stop,
+}
+
+impl PeerOrder {
+    /// What going on does, and what the button that agrees says.
+    fn words(self) -> (&'static str, &'static str) {
+        const GETS_IT: &str = "Its Agent gets your message. {computer} stays in charge.";
+        match self {
+            Self::Send => (GETS_IT, "Send Anyway"),
+            Self::Retry => (GETS_IT, "Retry Anyway"),
+            Self::Accept => ("The work is accepted and ends there.", "Accept Anyway"),
+            Self::Stop => ("The Agent working on it there is stopped.", "Stop Anyway"),
+        }
+    }
+}
+
+/// Waits for the next frame, which has a window to ask in.
+pub(super) struct PeerQuestion {
+    computer: String,
+    order: PeerOrder,
+    /// Sends the order again, with the confirmation.
+    then: Then,
+}
+
+/// The computer that has taken the work over, when that is why the Host
+/// refused. Empty when its sentence does not name it.
+pub(super) fn taken_over(error: &std::io::Error) -> Option<String> {
+    if host_code(error) != Some("taken_over") {
+        return None;
+    }
+    let named = host_reason(error).and_then(|said| {
+        said.strip_prefix("This work was taken over on ")?
+            .strip_suffix(". Confirm to go on anyway.")
+    });
+    Some(named.unwrap_or_default().to_owned())
+}
 
 /// A further message of work on another computer, not the one that asked for
 /// the work, which has the ID of the work.
@@ -115,80 +161,46 @@ impl NativeManagementPanel {
         });
     }
 
-    /// The question before an order to work someone over there is in charge of.
-    fn ask_taken_over(
-        &self,
-        computer: &str,
-        consequence: &str,
-        ok: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+    pub(super) fn ask_again(
+        &mut self,
+        computer: String,
+        order: PeerOrder,
         then: Then,
-    ) {
-        let values = [("computer", computer)];
-        let text = format!(
-            "{} {}",
-            self.tf("This work was taken over on {computer}. Go on anyway?", &values),
-            self.tf(consequence, &values),
-        );
-        let title = self.t("Taken Over On Another Computer");
-        self.ask_peer(title, text, ok, window, cx, then);
-    }
-
-    /// The computer a further message to `target` has to be confirmed for.
-    fn taken_over_by(&self, message_id: &str, target: Option<&RoomTarget>) -> Option<String> {
-        let target = target.filter(|target| !target.bot)?;
-        let item = self.rooms.page_with(message_id).workers.get(&target.id)?;
-        let remote = item.remote.as_ref().filter(|remote| remote.taken_over)?;
-        Some(remote.host_name.clone())
-    }
-
-    pub(super) fn send_from(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let target = self.rooms.target.clone();
-        let Some(computer) = self.taken_over_by("", target.as_ref()) else {
-            return self.send_room_message(cx);
-        };
-        let then: Then = Rc::new(|panel, cx| {
-            panel.rooms.outgoing.confirm_next();
-            panel.send_room_message(cx);
-        });
-        let consequence = "Its Agent gets your message. {computer} stays in charge.";
-        self.ask_taken_over(&computer, consequence, "Send Anyway", window, cx, then);
-    }
-
-    /// Sends a message again that the Host does not have yet.
-    pub(super) fn retry_from(
-        &mut self,
-        message: &RoomMessage,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let id = message.id.clone();
-        let Some(computer) = self.taken_over_by(&message.id, message.target.as_ref()) else {
-            return self.retry_outgoing(&id, cx);
-        };
-        let then: Then = Rc::new(move |panel, cx| {
-            panel.rooms.outgoing.confirm(&id);
-            panel.retry_outgoing(&id, cx);
+        self.rooms.peer_question = Some(PeerQuestion {
+            computer,
+            order,
+            then,
         });
-        let consequence = "Its Agent gets your message. {computer} stays in charge.";
-        self.ask_taken_over(&computer, consequence, "Send Anyway", window, cx, then);
+        cx.notify();
     }
 
-    pub(super) fn accept_from(
-        &mut self,
-        item: &Assignment,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let taken = item.remote.as_ref().filter(|remote| remote.taken_over);
-        let Some(computer) = taken.map(|remote| remote.host_name.clone()) else {
-            return self.accept_in_room(item, cx);
+    pub(super) fn show_peer_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(question) = self.rooms.peer_question.take() else {
+            return;
         };
-        let item = item.clone();
-        let then: Then = Rc::new(move |panel, cx| panel.accept_in_room(&item, cx));
-        let consequence = "The work is accepted and ends there.";
-        self.ask_taken_over(&computer, consequence, "Accept Anyway", window, cx, then);
+        let owner = cx.entity().downgrade();
+        window.defer(cx, move |window, cx| {
+            let _ = owner.update(cx, |panel, cx| {
+                let computer = match question.computer.is_empty() {
+                    true => panel.t("the other computer"),
+                    false => question.computer,
+                };
+                let values = [("computer", computer.as_str())];
+                let (consequence, ok) = question.order.words();
+                let text = format!(
+                    "{} {}",
+                    panel.tf(
+                        "This work was taken over on {computer}. Go on anyway?",
+                        &values
+                    ),
+                    panel.tf(consequence, &values),
+                );
+                let title = panel.t("Taken Over On Another Computer");
+                panel.ask_peer(title, text, ok, window, cx, question.then);
+            });
+        });
     }
 
     /// Work on another computer is asked about before it is stopped.
@@ -198,25 +210,16 @@ impl NativeManagementPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let remote = item.remote.as_ref();
-        let remote = remote.map(|remote| (remote.host_name.clone(), remote.taken_over));
-        let mut payload = json!({"assignmentId":item.id});
-        let Some((computer, taken)) = remote else {
-            return self.change_room("stopAssignment", payload, NOT_STOPPED, |_, _, _| {}, cx);
-        };
-        if taken {
-            payload["confirmed"] = json!(true);
-        }
+        let payload = json!({"assignmentId":item.id});
         let then: Then = Rc::new(move |panel, cx| {
             let payload = payload.clone();
             panel.change_room("stopAssignment", payload, NOT_STOPPED, |_, _, _| {}, cx);
         });
-        let consequence = "The Agent working on it there is stopped.";
-        if taken {
-            return self.ask_taken_over(&computer, consequence, "Stop Anyway", window, cx, then);
-        }
-        let title = self.tf("Stop Work on {name}?", &[("name", &computer)]);
-        let text = self.t(consequence);
+        let Some(remote) = &item.remote else {
+            return then(self, cx);
+        };
+        let title = self.tf("Stop Work on {name}?", &[("name", &remote.host_name)]);
+        let text = self.t("The Agent working on it there is stopped.");
         self.ask_peer(title, text, "Stop", window, cx, then);
     }
 
@@ -266,8 +269,7 @@ impl NativeManagementPanel {
         if control.can_hand_back {
             let then = self.order_work("handBackPeerWork", &id, NOT_HANDED_BACK);
             buttons.push(
-                button("Hand Back")
-                    .on_click(cx.listener(move |panel, _, _, cx| then(panel, cx))),
+                button("Hand Back").on_click(cx.listener(move |panel, _, _, cx| then(panel, cx))),
             );
         }
         let open = control.can_take_over || control.can_hand_back;
@@ -292,5 +294,46 @@ impl NativeManagementPanel {
         Rc::new(move |panel, cx| {
             panel.change_room(method, payload.clone(), failure, |_, _, _| {}, cx);
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alera_gpui_desktop::{
+        management_bot_work::AssignmentState, management_remote_work::RemoteWork,
+        management_runtime_bridge::HostReason,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn a_takeover_is_known_by_its_code_and_not_by_its_sentence() {
+        let refused = |sentence: &str, code: Option<&str>| {
+            std::io::Error::other(HostReason(sentence.to_owned(), code.map(str::to_owned)))
+        };
+        let named = "This work was taken over on Studio. Confirm to go on anyway.";
+        let error = refused(named, Some("taken_over"));
+        assert_eq!(taken_over(&error).as_deref(), Some("Studio"));
+        let other = refused("Alera refused the request.", Some("taken_over"));
+        assert_eq!(taken_over(&other).as_deref(), Some(""));
+        assert_eq!(taken_over(&refused(named, None)), None);
+        assert_eq!(taken_over(&std::io::Error::other("lost")), None);
+    }
+
+    #[test]
+    fn an_older_host_says_nothing_of_who_is_in_charge() {
+        let item = |remote: Value| Assignment {
+            id: "job".into(),
+            state: AssignmentState::Running,
+            remote: RemoteWork::read(&remote),
+            ..Default::default()
+        };
+        let older = item(json!({"runtimeId":"r","hostName":"Studio"}));
+        assert!(owner_words(&older).is_none());
+        let taken = item(json!({"runtimeId":"r","hostName":"Studio","owner":"hostUser"}));
+        assert_eq!(
+            owner_words(&taken),
+            Some(("Taken over on {name} by its user.", "Studio"))
+        );
     }
 }

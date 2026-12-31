@@ -1,5 +1,6 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
+    rooms_peer,
     center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::{show_row, RoomRelations, RoomSeek}, chat_list::{adjacent, at_end, keep_place}, chat_reader::ChatReader, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, rooms_view::NOT_INTERRUPTED, *,
@@ -125,6 +126,7 @@ pub(super) struct NativeRooms {
     /// Who was closed last, and how many files it left uncommitted. None when
     /// Git could not tell.
     pub(super) left_behind: Option<(String, Option<u64>)>,
+    pub(super) peer_question: Option<rooms_peer::PeerQuestion>,
     /// The request on screen, and since when.
     pub(super) asked: Option<(String, Instant)>,
     notices: RoomNotices,
@@ -229,6 +231,7 @@ impl Default for NativeRooms {
             diffs: Default::default(),
             closing: None,
             left_behind: None,
+            peer_question: None,
             asked: None,
             notices: RoomNotices::default(),
             marked: None,
@@ -1041,6 +1044,23 @@ impl NativeManagementPanel {
                 .as_str()
                 .and_then(|id| self.rooms.page.message(id))
                 .is_some_and(|message| message.project_id.starts_with("peer:"));
+        // What to send again if someone over there is in charge and the user
+        // agrees. A lead's message is refused then too.
+        let order = match method {
+            "stopAssignment" => Some(rooms_peer::PeerOrder::Stop),
+            "retryRoomMessage" => Some(rooms_peer::PeerOrder::Retry),
+            _ => None,
+        };
+        let lead_wrote = method == "retryRoomMessage"
+            && payload["messageId"]
+                .as_str()
+                .and_then(|id| self.rooms.page.message(id))
+                .is_some_and(|message| message.author != RoomAuthor::User);
+        let again = order.filter(|_| payload["confirmed"] != true).map(|order| {
+            let mut payload = payload.clone();
+            payload["confirmed"] = json!(true);
+            (order, payload)
+        });
         let relay = self.relay.clone();
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let relay = chat_waiting_smoke::HostOfTest::of(relay, method, &payload);
@@ -1048,6 +1068,7 @@ impl NativeManagementPanel {
             let done = cx
                 .background_spawn(async move { relay.request(method, payload) })
                 .await;
+            let taken = done.as_ref().err().and_then(rooms_peer::taken_over);
             let reason = done.as_ref().err().and_then(host_reason).map(str::to_owned);
             let done = done.ok();
             let _ = owner.update(cx, |panel, cx| {
@@ -1074,6 +1095,20 @@ impl NativeManagementPanel {
                 panel.rooms.source.version = None;
                 panel.rooms.looked = None;
                 complete(panel, done, cx);
+                match (taken, again) {
+                    (Some(_), _) if lead_wrote => {
+                        panel.rooms.reason = Some((failure, rooms_peer::LEAD_WROTE_IT.to_owned()));
+                    }
+                    (Some(computer), Some((order, payload))) => {
+                        panel.rooms.error = None;
+                        let then: rooms_peer::Then = std::rc::Rc::new(move |panel, cx| {
+                            let payload = payload.clone();
+                            panel.change_room(method, payload, failure, |_, _, _| {}, cx);
+                        });
+                        panel.ask_again(computer, order, then, cx);
+                    }
+                    _ => {}
+                }
                 panel.load_peek(cx);
                 cx.notify();
                 panel.refresh_rooms(cx);

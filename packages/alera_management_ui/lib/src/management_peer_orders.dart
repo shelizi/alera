@@ -32,8 +32,7 @@ Future<bool> confirmManagementPeerOrder(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 8,
               children: [
-                for (final line in lines)
-                  ManagementText(line, values: values),
+                for (final line in lines) ManagementText(line, values: values),
               ],
             ),
           ),
@@ -69,6 +68,10 @@ Future<bool> confirmManagementTakenOver(
     ManagementPeerOrder.send => (
       'Its Agent gets your message. {computer} stays in charge.',
       'Send Anyway',
+    ),
+    ManagementPeerOrder.retry => (
+      'Its Agent gets your message. {computer} stays in charge.',
+      'Retry Anyway',
     ),
     ManagementPeerOrder.accept => (
       'The work is accepted and ends there.',
@@ -152,10 +155,7 @@ bool _ended(ManagementAssignmentState state) => switch (state) {
   final values = {'name': item.from ?? ''};
   if (accepted) {
     return switch (control.acceptedBy) {
-      ManagementPeerOwner.hostUser => (
-        'Accepted on this computer.',
-        values,
-      ),
+      ManagementPeerOwner.hostUser => ('Accepted on this computer.', values),
       ManagementPeerOwner.hostLead => (
         'Accepted by the lead on this computer.',
         values,
@@ -185,29 +185,17 @@ bool _ended(ManagementAssignmentState state) => switch (state) {
 
 /// One line on the newest card of work between two computers.
 class ManagementPeerOwnerLine extends StatelessWidget {
-  const ManagementPeerOwnerLine(this.item, {super.key, this.phone = false});
+  const ManagementPeerOwnerLine(this.item, {super.key});
   final ManagementAssignment item;
-
-  /// A paired phone, which only stops what a lead gave out.
-  final bool phone;
 
   @override
   Widget build(BuildContext context) {
     final words = managementPeerOwnerWords(item);
-    final leadOnly =
-        phone && item.remote?.leadBotId != null && !_ended(item.state);
-    if (words == null && !leadOnly) return const SizedBox.shrink();
+    if (words == null) return const SizedBox.shrink();
+    final (text, values) = words;
     final theme = Theme.of(context);
     return Text(
-      [
-        if (words case (final text, final values)?)
-          managementText(context, text, values),
-        if (leadOnly)
-          managementText(
-            context,
-            'A lead gave this work out, so a phone can only stop it.',
-          ),
-      ].join(' '),
+      managementText(context, text, values),
       key: ValueKey('management-peer-owner-${item.id}'),
       style: theme.textTheme.bodySmall?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,

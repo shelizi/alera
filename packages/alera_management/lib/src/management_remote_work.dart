@@ -11,6 +11,7 @@ class ManagementRemoteFile {
     this.sentBytes = 0,
     this.state = 'pending',
     this.problem,
+    this.messageId = '',
   });
 
   static ManagementRemoteFile? fromJson(Object? json) => switch (json) {
@@ -25,6 +26,7 @@ class ManagementRemoteFile {
             0,
         state: json['state'] as String? ?? 'pending',
         problem: json['problem'] as String?,
+        messageId: json['messageId'] as String? ?? '',
       ),
     _ => null,
   };
@@ -35,6 +37,9 @@ class ManagementRemoteFile {
   final int sentBytes;
   final String state;
   final String? problem;
+
+  /// The message it goes with. Empty from an older Host.
+  final String messageId;
 
   bool get done => state == 'sent' || state == 'ready';
   bool get active =>

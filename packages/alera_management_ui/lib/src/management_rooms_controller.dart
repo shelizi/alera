@@ -13,12 +13,14 @@ import 'management_room_changes_card.dart';
 import 'management_suggestions.dart';
 
 /// What the user orders from work on another computer.
-enum ManagementPeerOrder { send, accept, stop }
+enum ManagementPeerOrder { send, retry, accept, stop }
 
 /// Asks the user whether an order goes out although someone on [computer] is in
 /// charge of the work.
-typedef ManagementTakenOverQuestion =
-    Future<bool> Function(ManagementPeerOrder order, String computer);
+typedef ManagementTakenOverQuestion = Future<bool> Function(
+  ManagementPeerOrder order,
+  String computer,
+);
 
 /// What a lead starts with, in the language of the user.
 typedef ManagementLeadDefaults = ({String name, String instructions});
@@ -39,6 +41,11 @@ typedef _KeptRoom = ({
 
 /// A look for an Agent that the user asked for.
 enum ManagementLeadLook { checking, nothing }
+
+/// A lead's message stays the lead's on the other computer, so a confirmation
+/// would not help.
+const _leadWroteIt =
+    'The lead wrote this message, and someone on the other computer is in charge now. Write it again yourself.';
 
 class _NotConfirmed implements Exception {
   const _NotConfirmed();
@@ -1329,7 +1336,8 @@ class ManagementRoomsController extends ChangeNotifier {
     }
     // A further message for work on another computer.
     final elsewhere = switch (outgoing.target) {
-      (bot: false, :final id, name: _) => worker(id)?.remote != null ? id : null,
+      (bot: false, :final id, name: _) =>
+        worker(id)?.remote != null ? id : null,
       _ => null,
     };
     try {
@@ -1397,8 +1405,7 @@ class ManagementRoomsController extends ChangeNotifier {
           'Not sent. Someone on the other computer is in charge of this work.';
     } catch (error) {
       outgoing.problem = elsewhere != null
-          ? managementHostReason(error) ??
-                'The message could not be sent to the other computer. Try again.'
+          ? managementHostReason(error) ?? 'The message could not be sent to the other computer. Try again.'
           : outgoing.remote != null
           ? managementHostReason(error) ??
                 'The work could not be sent to the other computer. Try again.'
@@ -1498,6 +1505,7 @@ class ManagementRoomsController extends ChangeNotifier {
     'The Bot preview could not be resolved. Check the settings and try again.',
     reasons: true,
   );
+
   /// Set by the view. Without it nothing is confirmed.
   ManagementTakenOverQuestion? confirmTakenOver;
 
@@ -1552,10 +1560,7 @@ class ManagementRoomsController extends ChangeNotifier {
     'The lead could not be asked. Try again.',
   );
 
-  Future<bool> _peerOrder(
-    Future<void> Function() send,
-    String failure,
-  ) async {
+  Future<bool> _peerOrder(Future<void> Function() send, String failure) async {
     final done = await _act(send, failure, reasons: true);
     if (!_disposed && _project != null) await _loadMessages();
     return done;
@@ -1567,12 +1572,35 @@ class ManagementRoomsController extends ChangeNotifier {
       if (outgoing.problem != null) _send(outgoing);
       return true;
     }
-    return _act(
-      () => client.retryRoomMessage(message.id),
+    final further = isFurtherRemoteMessage(message);
+    final work = further ? message.target!.id : message.id;
+    var leadWroteIt = false;
+    final sent = await _act(
+      () async {
+        if (message.author == ManagementRoomAuthor.user) {
+          await _confirmed(
+            work,
+            ManagementPeerOrder.retry,
+            (confirmed) =>
+                client.retryRoomMessage(message.id, confirmed: confirmed),
+          );
+          return;
+        }
+        try {
+          await client.retryRoomMessage(message.id);
+        } on ManagementCodedFailure catch (error) {
+          leadWroteIt = error.code == 'taken_over';
+          rethrow;
+        }
+      },
       'The message could not be sent. The recipient may be gone.',
-      reasons:
-          worker(message.id)?.remote != null || isFurtherRemoteMessage(message),
+      reasons: further || worker(message.id)?.remote != null,
     );
+    if (leadWroteIt) {
+      _error = _leadWroteIt;
+      _notify();
+    }
+    return sent;
   }
 
   final _accepting = <String>{};
@@ -1589,9 +1617,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// phone cannot end work at an older Host.
   bool canFinish(ManagementAssignment item, {required bool decides}) =>
       switch (item.remote) {
-        // A phone does not accept work a lead gave out.
-        final remote? =>
-          remote.canAccept && (!client.isRemote || remote.leadBotId == null),
+        final remote? => remote.canAccept,
         null =>
           item.waitsForUser &&
               (item.leadCheck != null || decides || offers('accept')),

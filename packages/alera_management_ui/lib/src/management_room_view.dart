@@ -275,19 +275,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         touch: widget.touch,
       );
 
-  /// Whether a Stop can be offered for work on another computer. A phone does
-  /// not stop what a lead gave out and someone over there is in charge of.
-  bool _stops(ManagementAssignment item) =>
-      !(_rooms.client.isRemote &&
-          item.remote?.leadBotId != null &&
-          item.remote!.takenOver);
-
-  /// Work on another computer is asked about first. Taken over work is asked
-  /// about once the Host has said so.
+  /// Work on another computer is asked about first, and again when the Host
+  /// says that it was taken over.
   Future<void> _stopWork(ManagementAssignment item) async {
     final remote = item.remote;
     if (remote != null &&
-        !remote.takenOver &&
         !await confirmManagementPeerOrder(
           context,
           title: 'Stop Work on {name}?',
@@ -1328,7 +1320,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           (item.workerBotId != null || item.remote?.stopping == false) &&
               item.state.active &&
               widget.canControl &&
-              _stops(item) &&
               (widget.canDecide || _rooms.offers('stopWork'))
           ? () => unawaited(_stopWork(item))
           : null,
@@ -1498,7 +1489,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ? _rooms.worker(message.assignmentId ?? message.target?.id)
         : null;
     final further = _rooms.isFurtherRemoteMessage(message);
-    final leadOnly = phone && (there?.remote?.leadBotId != null);
     // The buttons of the newest card of work between two computers.
     final between = control && newest ? worker : null;
     final peer = between?.peerControl;
@@ -1530,7 +1520,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ? null
         : !remote
         ? _replyTarget(message)
-        : there?.remote != null && _rooms.isReachable(there!.id) && !leadOnly
+        : there?.remote != null && _rooms.isReachable(there!.id)
         ? (bot: false, id: there.id, name: there.profileName)
         : null;
     final held = message.held;
@@ -1568,8 +1558,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                   // Its files are still on their way.
                   further &&
                       message.isAny(const {ManagementRoomDelivery.sending}) &&
-                      (there?.remote?.hasPendingFiles ?? false) &&
-                      message.files.isNotEmpty)
+                      (there?.remote?.files.any(
+                            (file) =>
+                                file.active && file.messageId == message.id,
+                          ) ??
+                          false))
           ? () => unawaited(_rooms.cancel(message))
           : null,
       retry:
@@ -1579,11 +1572,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       message.isAny(const {
                         ManagementRoomDelivery.uncertain,
                       })) &&
-              !(further && leadOnly) &&
               // Work of another computer that never began is sent again there.
               (message.from == null || target != null) &&
-              // Only the computer itself may send work to another one.
-              (!remote || further || !phone) &&
               (outgoing ||
                   target?.bot != false ||
                   _rooms.isReachable(target?.id))
@@ -1613,7 +1603,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           control &&
               newest &&
               worker?.remote?.stopping != true &&
-              (worker == null || _stops(worker)) &&
               (widget.canDecide || _rooms.offers('stopWork')) &&
               ((state?.active ?? false) ||
                   (worker?.remote?.hasPendingFiles ?? false))
@@ -1623,7 +1612,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ? _checkOf(newest ? worker : _sentTo(message))
           : null,
       showProject: () => _rooms.open(message.projectId),
-      reclaim: !phone && (between?.remote?.canTakeBack ?? false)
+      reclaim: between?.remote?.canTakeBack ?? false
           ? () => unawaited(_takeBack(between!))
           : null,
       takeOver: !phone && (peer?.canTakeOver ?? false)

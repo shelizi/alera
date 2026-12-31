@@ -1,7 +1,9 @@
 //! Host labels, location details and choices for remote group-chat work.
 use super::{rooms_recipient, *};
 use alera_gpui_desktop::management_bot_work::Assignment;
-use alera_gpui_desktop::management_remote_work::{remote_file_problem, split_remote_room_id};
+use alera_gpui_desktop::management_remote_work::{
+    remote_file_problem, split_remote_room_id, RemoteFile,
+};
 use gpui_kit::component::menu::DropdownMenu as _;
 
 impl NativeManagementPanel {
@@ -304,26 +306,8 @@ impl NativeManagementPanel {
         if remote.checking && remote.arrived {
             lines.push(self.t("Asking the Other Computer…"));
         }
-        let total_files = remote.files.len();
-        let done_files = remote.files.iter().filter(|file| file.done()).count();
-        if let Some(file) = remote.files.iter().find(|file| file.active()) {
-            if remote.contact.is_none() {
-                let index = done_files.saturating_add(1).min(total_files).to_string();
-                let total = total_files.to_string();
-                let percent = file.progress_percent().to_string();
-                lines.push(self.tf(
-                    "Sending attachment {index}/{total} ({percent}%)",
-                    &[("index", &index), ("total", &total), ("percent", &percent)],
-                ));
-            }
-        }
-        for file in remote.files.iter().filter(|file| file.state == "failed") {
-            let line = match file.problem.as_deref() {
-                Some(problem) => self.problem_text(problem),
-                None => self.tf("{name} could not be sent.", &[("name", &file.name)]),
-            };
-            lines.push(line);
-        }
+        let own = remote.files.iter().filter(|file| file.of_work(&item.id));
+        lines.extend(self.remote_file_lines(&own.collect::<Vec<_>>(), remote.contact.is_none()));
         if item.state == AssignmentState::Unknown {
             lines.push(self.t("This Alera does not know this state. Update it to see more."));
         }
@@ -334,5 +318,45 @@ impl NativeManagementPanel {
             lines.push(self.tf("Not stopped: {reason}", &[("reason", &self.t(problem))]));
         }
         (!lines.is_empty()).then(|| lines.join(" "))
+    }
+
+    /// The files of a further message, which show below it.
+    pub(super) fn remote_message_note(
+        &self,
+        item: &Assignment,
+        message_id: &str,
+    ) -> Option<String> {
+        let remote = item.remote.as_ref()?;
+        let own = remote
+            .files
+            .iter()
+            .filter(|file| file.message_id == message_id);
+        let lines = self.remote_file_lines(&own.collect::<Vec<_>>(), remote.contact.is_none());
+        (!lines.is_empty()).then(|| lines.join(" "))
+    }
+
+    fn remote_file_lines(&self, files: &[&RemoteFile], reachable: bool) -> Vec<String> {
+        let mut lines = Vec::new();
+        let total_files = files.len();
+        let done_files = files.iter().filter(|file| file.done()).count();
+        if let Some(file) = files.iter().find(|file| file.active()) {
+            if reachable {
+                let index = done_files.saturating_add(1).min(total_files).to_string();
+                let total = total_files.to_string();
+                let percent = file.progress_percent().to_string();
+                lines.push(self.tf(
+                    "Sending attachment {index}/{total} ({percent}%)",
+                    &[("index", &index), ("total", &total), ("percent", &percent)],
+                ));
+            }
+        }
+        for file in files.iter().filter(|file| file.state == "failed") {
+            let line = match file.problem.as_deref() {
+                Some(problem) => self.problem_text(problem),
+                None => self.tf("{name} could not be sent.", &[("name", &file.name)]),
+            };
+            lines.push(line);
+        }
+        lines
     }
 }

@@ -282,12 +282,10 @@ impl NativeManagementPanel {
             if message.delivery.as_deref() == Some("uncertain") {
                 delivery = Some("It Is Not Known Whether It Arrived");
             }
-            // Its files on their way, on the message they were added to.
+            // Its files, below the message they were added to.
             let work = message.target.as_ref();
             let work = work.and_then(|target| page.workers.get(&target.id));
-            let moving = matches!(message.delivery.as_deref(), Some("queued" | "sending"))
-                && !message.attachments.is_empty();
-            let note = work.filter(|_| moving).and_then(|work| self.remote_status_note(work));
+            let note = work.and_then(|work| self.remote_message_note(work, &message.id));
             entry = entry.children(note.map(|note| {
                 muted().pl(px(20.)).text_color(rgb(AGENT_BLOCKED)).child(note)
             }));

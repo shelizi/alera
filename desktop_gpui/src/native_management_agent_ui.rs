@@ -111,8 +111,8 @@ mod rooms_drops;
 mod rooms_entry;
 mod rooms_file_links;
 mod rooms_folded;
-mod rooms_kept;
 mod rooms_handoff;
+mod rooms_kept;
 mod rooms_kinds;
 mod rooms_lead;
 mod rooms_lead_help;
@@ -124,9 +124,9 @@ mod rooms_own_answer;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_own_answer_smoke;
 mod rooms_peek;
-mod rooms_peer;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_peek_smoke;
+mod rooms_peer;
 mod rooms_pins;
 mod rooms_projects;
 mod rooms_question_view;

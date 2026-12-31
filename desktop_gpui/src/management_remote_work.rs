@@ -100,6 +100,8 @@ pub struct RemoteFile {
     pub sent_bytes: u64,
     pub state: String,
     pub problem: Option<String>,
+    /// The message it goes with. Empty from an older Host.
+    pub message_id: String,
 }
 
 impl RemoteFile {
@@ -114,7 +116,13 @@ impl RemoteFile {
                 .unwrap_or(0),
             state: text(value, "state").unwrap_or_else(|| "pending".into()),
             problem: text(value, "problem"),
+            message_id: text(value, "messageId").unwrap_or_default(),
         })
+    }
+
+    /// Whether the file was given out with this work, not with a later message.
+    pub fn of_work(&self, assignment: &str) -> bool {
+        self.message_id.is_empty() || self.message_id == assignment
     }
 
     pub fn done(&self) -> bool {
@@ -355,6 +363,18 @@ mod tests {
     }
 
     #[test]
+    fn files_of_a_later_message_do_not_count_for_the_work() {
+        let work = RemoteWork::read(&json!({"runtimeId":"r","hostName":"Studio","files":[
+            {"messageId":"job","fileId":"a","name":"a.png"},
+            {"messageId":"more","fileId":"b","name":"b.png"},
+            {"fileId":"c","name":"c.png"}]}))
+        .unwrap();
+        let own = work.files.iter().filter(|file| file.of_work("job"));
+        assert!(own.map(|file| file.file_id.as_str()).eq(["a", "c"]));
+        assert_eq!(work.files[1].message_id, "more");
+    }
+
+    #[test]
     fn remote_room_ids_keep_projects_separate_between_computers() {
         let project = RemoteProject {
             id: "app".into(),
@@ -405,8 +425,7 @@ mod tests {
         assert_eq!(host.project("app").unwrap().worktrees[0].id, "main");
         assert_eq!(host.profiles[0].agent_type, "codex");
         assert!(RemoteWork::read(&json!({"runtimeId":"studio"})).is_none());
-        let older = RemoteWork::read(&json!({"runtimeId":"studio","hostName":"Studio"}))
-            .unwrap();
+        let older = RemoteWork::read(&json!({"runtimeId":"studio","hostName":"Studio"})).unwrap();
         assert!(older.arrived && !older.checking && !older.can_check);
         let work = RemoteWork::read(&json!({
             "runtimeId":"studio","hostName":"Studio","contact":"offline",

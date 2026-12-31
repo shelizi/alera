@@ -129,13 +129,19 @@ A phone names files by the ID of their upload, never by a path. The Host reads a
 
 A message a lead wrote can be sent again by the user, but it is still the lead's there, so it is refused while someone else is in charge. Write it anew then.
 
-The confirmation on the phone is not built yet. What it needs:
+#### The Screens
 
-- Taking back is offered for work whose `inCharge` is `hostUser` or `hostLead`, as on the desktop. A Host that does not have the request yet refuses it, and the screen shows that.
-- The confirmation opens only after the Host refused one of the four requests with the code `taken_over`. Nothing is sent with `confirmed` before that, which also keeps an older Host, which refuses the unknown field, out of it. `inCharge` of the work (`hostUser` or `hostLead`) may label the card beforehand.
+The desktop apps, phones and the web client ask in the same way. GPUI, the shared screens of the desktop, phone and web client, and what they are tested with are written but have not been compiled or run.
+
+- The confirmation opens only after the Host refused `postRoomMessage`, `retryRoomMessage`, `acceptAssignment` or `stopAssignment` with the code `taken_over`. Nothing is sent with `confirmed` before that, which also keeps an older Host, which refuses the unknown field, out of it.
 - Title: `Taken Over On Another Computer`.
-- Text: `This work was taken over on {computer}. Go on anyway?`
+- Text: `This work was taken over on {computer}. Go on anyway?` and what going on does.
 - Buttons: `Cancel`, and by request `Send Anyway`, `Retry Anyway`, `Accept Anyway` or `Stop Anyway`. Confirming sends the same request again with `confirmed: true` and the same `messageId`. Cancel sends nothing and keeps the written text.
+- No confirmation is offered for sending a lead's message again, because it would be refused too. The app says to write it anew.
+- Stopping work on another computer is asked about before the first request as well.
+- **Take Back** is offered with `canTakeBack`, also on phones. **Take Over**, **Hand Back** and **Ask the Lead to Join** are only on the computer that does the work.
+- The files of the work (`messageId` equal to the assignment ID, or none from an older Host) show on its card, and those of a later message below that message.
+
 - When someone on the other computer is in charge, `postRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` of the user fail with the error code `taken_over`. The GPUI bridge passes the code of a refusal as `errorCode` beside `reason`; an app that does not know the field ignores it. Ask the user, then send again with `confirmed: true`.
 - `remote` of an assignment also has `owner`, `ownerSince`, `takenOver`, `leadBotId`, `background`, `acceptedBy`, `canAccept` and `canTakeBack`. `owner` is null for work that takes no further orders. `canBeTold` is true while it does.
 - A message that tells what happened on the other computer has `remoteAt`, its time there, and `whileAway`, true when this computer heard of it only later.

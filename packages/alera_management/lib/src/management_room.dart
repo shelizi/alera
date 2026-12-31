@@ -1472,8 +1472,11 @@ extension ManagementRoomRequests on ManagementAgentClient {
     'approved': approved,
   });
 
-  Future<void> retryRoomMessage(String id) =>
-      request('retryRoomMessage', {'messageId': id});
+  /// [confirmed] goes out only after the Host refused without it.
+  Future<void> retryRoomMessage(String id, {bool confirmed = false}) => request(
+    'retryRoomMessage',
+    {'messageId': id, if (confirmed) 'confirmed': true},
+  );
   Future<void> setRoomUndo({required bool enabled}) =>
       request('setRoomUndo', {'enabled': enabled});
 

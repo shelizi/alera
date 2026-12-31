@@ -91,6 +91,11 @@ class _Hosts {
       posted.add(request);
       return const <String, Object?>{};
     };
+    answers['retryRoomMessage'] = (request) {
+      retries.add(request);
+      _refuseTaken(request);
+      return const <String, Object?>{};
+    };
     for (final method in const [
       'takeBackRemoteWork',
       'takeOverPeerWork',
@@ -124,6 +129,7 @@ class _Hosts {
   final checked = <ManagementJson>[];
   final accepted = <ManagementJson>[];
   final posted = <ManagementJson>[];
+  final retries = <ManagementJson>[];
   final ordered = <(String, ManagementJson)>[];
 
   /// Someone on the other computer is in charge.
@@ -689,9 +695,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a phone stops the work but does not send it again', (
-    tester,
-  ) async {
+  testWidgets('a phone stops the work and sends it again', (tester) async {
     final hosts = _Hosts(phone: true);
     hosts
       ..work = [hosts.job('running')]
@@ -703,7 +707,7 @@ void main() {
       ..event('running', '');
     await hosts.show(tester, touch: true);
     expect(find.text('Fix the footer'), findsOneWidget);
-    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Stop'), findsWidgets);
     await close(tester);
   });
@@ -863,7 +867,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a phone does not accept or take back what a lead gave out', (
+  testWidgets('a phone accepts and takes back what a lead gave out', (
     tester,
   ) async {
     final hosts = _Hosts(phone: true);
@@ -878,9 +882,95 @@ void main() {
       ]
       ..event('reported', 'The header is fixed');
     await hosts.show(tester, touch: true);
-    expect(find.text('Accept Work'), findsNothing);
-    expect(find.text('Take Back'), findsNothing);
-    expect(find.textContaining('a phone can only stop it'), findsOneWidget);
+    expect(find.text('Accept Work'), findsOneWidget);
+    expect(find.text('Take Back'), findsOneWidget);
+    expect(find.text('Take Over'), findsNothing);
+    await close(tester);
+  });
+
+  for (final author in const ['user', 'bot']) {
+    testWidgets('sending a $author message again over there', (tester) async {
+      final hosts = _Hosts(phone: true)..taken = true;
+      hosts
+        ..work = [
+          {
+            ...hosts.job('running', {'owner': 'hostUser', 'takenOver': true}),
+            'canBeTold': true,
+          },
+        ]
+        ..rooms.say(
+          'Also the footer',
+          id: 'more',
+          project: _website,
+          more: {
+            'author': author,
+            'authorName': author == 'user' ? 'You' : 'Scout',
+            'delivery': 'failed',
+            'target': {'kind': 'assignment', 'id': 'job', 'name': 'Claude'},
+          },
+        );
+      await hosts.show(tester, touch: true);
+      await tester.tap(find.text('Retry'));
+      await settle(tester);
+      if (author == 'bot') {
+        // A confirmation would be refused too, so none is offered.
+        expect(find.text('Retry Anyway'), findsNothing);
+        expect(find.textContaining('The lead wrote this message'), findsOne);
+        expect(hosts.retries, hasLength(1));
+      } else {
+        expect(hosts.retries.single.containsKey('confirmed'), isFalse);
+        await tester.tap(find.text('Retry Anyway'));
+        await settle(tester);
+        expect(hosts.retries.last['confirmed'], true);
+      }
+      await close(tester);
+    });
+  }
+
+  testWidgets('files of a later message stay with that message', (
+    tester,
+  ) async {
+    final hosts = _Hosts();
+    Map<String, Object?> file(String message, String id) => {
+      'messageId': message,
+      'fileId': id,
+      'name': '$id.png',
+      'size': 10,
+      'sentBytes': 0,
+      'state': 'failed',
+      'problem': null,
+    };
+    hosts
+      ..work = [
+        hosts.job('running', {
+          'files': [file('job', 'first'), file('more', 'second')],
+        }),
+      ]
+      ..rooms.say(
+        'Also this picture',
+        id: 'more',
+        project: _website,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'failed',
+          'target': {'kind': 'assignment', 'id': 'job', 'name': 'Claude'},
+        },
+      )
+      ..event('running', '');
+    await hosts.show(tester);
+    Finder state(String id) =>
+        find.byKey(ValueKey('management-remote-state-$id'));
+    expect(tester.widget<Text>(state('job')).data, contains('first.png'));
+    expect(
+      tester.widget<Text>(state('job')).data,
+      isNot(contains('second.png')),
+    );
+    expect(tester.widget<Text>(state('more')).data, contains('second.png'));
+    expect(
+      tester.widget<Text>(state('more')).data,
+      isNot(contains('first.png')),
+    );
     await close(tester);
   });
 
@@ -895,7 +985,10 @@ void main() {
     for (final label in const ['Accept Work', 'Take Back', 'Reply']) {
       expect(find.text(label), findsNothing);
     }
-    expect(find.byKey(const ValueKey('management-peer-owner-job')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('management-peer-owner-job')),
+      findsNothing,
+    );
     await close(tester);
   });
 

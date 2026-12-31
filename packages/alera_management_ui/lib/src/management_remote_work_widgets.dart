@@ -49,10 +49,28 @@ class ManagementHostLabel extends StatelessWidget {
 }
 
 /// What is not known about work on another computer, or keeps it from being
-/// stopped. Empty while everything is as its state says.
+/// stopped. Empty while everything is as its state says. With [messageId] it
+/// is only about the files of that further message.
 class ManagementRemoteState extends StatelessWidget {
-  const ManagementRemoteState(this.item, {super.key});
+  const ManagementRemoteState(this.item, {super.key, this.messageId});
   final ManagementAssignment item;
+  final String? messageId;
+
+  /// The files the work was given out with have its ID, and those an older
+  /// Host names none for.
+  static List<ManagementRemoteFile> _files(
+    ManagementAssignment item,
+    String? messageId,
+  ) => [
+    for (final file in item.remote?.files ?? const <ManagementRemoteFile>[])
+      if (messageId == null
+          ? file.messageId.isEmpty || file.messageId == item.id
+          : file.messageId == messageId)
+        file,
+  ];
+
+  static bool ofMessage(ManagementAssignment item, String messageId) =>
+      _files(item, messageId).any((file) => !file.done);
 
   static bool of(ManagementAssignment? item) => switch (item?.remote) {
     final remote? =>
@@ -61,7 +79,7 @@ class ManagementRemoteState extends StatelessWidget {
           remote.contact != null ||
           remote.checking ||
           _maybeLost(item!) ||
-          remote.files.any((file) => !file.done) ||
+          _files(item!, null).any((file) => !file.done) ||
           item.state == ManagementAssignmentState.unknown,
     null => false,
   };
@@ -90,30 +108,32 @@ class ManagementRemoteState extends StatelessWidget {
               ),
             ),
           ].join(' ');
-    final files = remote.files;
+    final files = _files(item, messageId);
     final totalFiles = files.length;
     final doneFiles = files.where((file) => file.done).length;
     final activeFile = files.where((file) => file.active).firstOrNull;
     final failedFiles = files.where((file) => file.state == 'failed').toList();
     final lines = [
-      if (_maybeLost(item))
-        managementText(context, 'It is not known whether it arrived.'),
-      if (remote.contact case final problem?) ...[
-        if (time != null && remote.arrived)
-          managementText(context, 'This is how it stood at {time}.', {
-            'time': time,
-          }),
-        managementText(context, problem),
+      if (messageId == null) ...[
+        if (_maybeLost(item))
+          managementText(context, 'It is not known whether it arrived.'),
+        if (remote.contact case final problem?) ...[
+          if (time != null && remote.arrived)
+            managementText(context, 'This is how it stood at {time}.', {
+              'time': time,
+            }),
+          managementText(context, problem),
+        ],
+        if (_maybeLost(item) &&
+            (remote.canCheck || remote.checking || remote.contact == null))
+          managementText(
+            context,
+            'Alera keeps asking. It can be sent again once {name} says that it never got it.',
+            {'name': remote.hostName},
+          ),
+        if (remote.checking && remote.arrived)
+          managementText(context, 'Asking the Other Computer…'),
       ],
-      if (_maybeLost(item) &&
-          (remote.canCheck || remote.checking || remote.contact == null))
-        managementText(
-          context,
-          'Alera keeps asking. It can be sent again once {name} says that it never got it.',
-          {'name': remote.hostName},
-        ),
-      if (remote.checking && remote.arrived)
-        managementText(context, 'Asking the Other Computer…'),
       if (activeFile != null && remote.contact == null)
         managementText(
           context,
@@ -131,16 +151,18 @@ class ManagementRemoteState extends StatelessWidget {
           managementText(context, '{name} could not be sent.', {
             'name': file.name,
           }),
-      if (item.state == ManagementAssignmentState.unknown)
-        managementText(
-          context,
-          'This Alera does not know this state. Update it to see more.',
-        ),
-      if (remote.stopping) managementText(context, 'Stopping…'),
-      if (remote.stopProblem case final problem? when !remote.stopping)
-        managementText(context, 'Not stopped: {reason}', {
-          'reason': managementText(context, problem),
-        }),
+      if (messageId == null) ...[
+        if (item.state == ManagementAssignmentState.unknown)
+          managementText(
+            context,
+            'This Alera does not know this state. Update it to see more.',
+          ),
+        if (remote.stopping) managementText(context, 'Stopping…'),
+        if (remote.stopProblem case final problem? when !remote.stopping)
+          managementText(context, 'Not stopped: {reason}', {
+            'reason': managementText(context, problem),
+          }),
+      ],
     ];
     final hasError = failedFiles.isNotEmpty;
     return Column(
@@ -151,7 +173,7 @@ class ManagementRemoteState extends StatelessWidget {
         if (lines.isNotEmpty)
           Text(
             lines.join(' '),
-            key: ValueKey('management-remote-state-${item.id}'),
+            key: ValueKey('management-remote-state-${messageId ?? item.id}'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: hasError ? colors.error : ManagementColors.waiting,
             ),

@@ -550,10 +550,10 @@ impl NativeManagementPanel {
         };
         if !message.confirmed() {
             if message.delivery.as_deref() == Some("failed") {
-                let (again, gone) = (message.clone(), message.id.clone());
-                buttons.push(button("Retry").on_click(cx.listener(
-                    move |panel, _, window, cx| panel.retry_from(&again, window, cx),
-                )));
+                let (again, gone) = (message.id.clone(), message.id.clone());
+                buttons.push(button("Retry").on_click(
+                    cx.listener(move |panel, _, _, cx| panel.retry_outgoing(&again, cx)),
+                ));
                 buttons.push(button("Discard").on_click(
                     cx.listener(move |panel, _, _, cx| panel.discard_outgoing(&gone, cx)),
                 ));
@@ -603,14 +603,14 @@ impl NativeManagementPanel {
             let work = message.target.as_ref();
             let work = work.and_then(|target| page.workers.get(&target.id));
             let remote = work.and_then(|work| work.remote.as_ref());
-            let pending = remote.is_some_and(|remote| remote.files.iter().any(|file| file.active()));
+            let pending = remote.is_some_and(|remote| {
+                let mut files = remote.files.iter();
+                files.any(|file| file.message_id == message.id && file.active())
+            });
             let own = json!({"messageId":message.id});
             if message.delivery.as_deref() == Some("uncertain") {
                 change("Retry", "retryRoomMessage", own, NOT_SENT, cx);
-            } else if message.delivery.as_deref() == Some("sending")
-                && pending
-                && !message.attachments.is_empty()
-            {
+            } else if message.delivery.as_deref() == Some("sending") && pending {
                 change("Cancel", "cancelRoomMessage", own, ON_ITS_WAY, cx);
             }
         }
@@ -682,7 +682,7 @@ impl NativeManagementPanel {
                         return;
                     }
                     if !panel.accept_room_completion(None, window, cx) {
-                        panel.send_from(window, cx);
+                        panel.send_room_message(cx);
                     }
                     cx.stop_propagation();
                 }),
@@ -796,10 +796,10 @@ impl NativeManagementPanel {
                             stops,
                             enabled,
                         )
-                        .on_click(cx.listener(move |panel, _, window, cx| {
+                        .on_click(cx.listener(move |panel, _, _, cx| {
                             match &stop {
                                 Some(lead) => panel.stop_room_answer(lead, cx),
-                                None => panel.send_from(window, cx),
+                                None => panel.send_room_message(cx),
                             }
                         })),
                     ),
