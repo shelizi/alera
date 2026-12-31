@@ -1,5 +1,6 @@
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_management_ui/src/management_diagram_fences.dart';
+import 'package:alera_management_ui/src/management_diagrams.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,6 +102,79 @@ void main() {
       find.textContaining('flowchart', findRichText: true),
       findsOneWidget,
     );
+  });
+
+  test('what may pass is asked again, a few times and not at once', () async {
+    var now = DateTime(2027);
+    var asked = 0;
+    var answer = <String, Object?>{'reason': 'timeout'};
+    final store = ManagementDiagramStore((source) async {
+      asked++;
+      return answer;
+    }, now: () => now);
+    Future<void> draw() async => store.draw('a');
+
+    await draw();
+    await draw();
+    expect(asked, 1);
+    expect(store.dueIn('a'), const Duration(seconds: 30));
+    for (var i = 0; i < 2; i++) {
+      now = now.add(const Duration(seconds: 30));
+      await draw();
+    }
+    expect(asked, 3);
+    expect(store.dueIn('a'), isNull);
+    now = now.add(const Duration(seconds: 30));
+    await draw();
+    expect(asked, 3);
+    now = now.add(const Duration(minutes: 10));
+    answer = {'reason': 'invalid'};
+    await draw();
+    now = now.add(const Duration(days: 1));
+    await draw();
+    expect(asked, 4);
+    expect(store.known('a'), isNotNull);
+  });
+
+  test('a Host that does not draw is not asked', () async {
+    final store = ManagementDiagramStore(
+      (source) async => fail('asked'),
+      supported: () => false,
+    );
+    final result = await store.draw('a') as ManagementDiagramFailure;
+    expect(result.mayPass, isTrue);
+  });
+
+  testWidgets('a picture is drawn again when the Host is back', (tester) async {
+    var there = false;
+    final store = ManagementDiagramStore((source) async {
+      if (!there) throw StateError('offline');
+      return {'svg': _svg, 'width': 20, 'height': 10};
+    });
+    await _show(tester, _block, store);
+    expect(find.byType(SvgPicture), findsNothing);
+    there = true;
+    store.retry();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SvgPicture), findsOneWidget);
+  });
+
+  testWidgets('a drawing that was missed is tried again by itself', (
+    tester,
+  ) async {
+    var asked = 0;
+    var now = DateTime(2027);
+    final store = ManagementDiagramStore((source) async {
+      return ++asked == 1
+          ? {'reason': 'timeout'}
+          : {'svg': _svg, 'width': 20, 'height': 10};
+    }, now: () => now);
+    await _show(tester, _block, store);
+    now = now.add(const Duration(seconds: 30));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump();
+    expect(find.byType(SvgPicture), findsOneWidget);
   });
 
   test('an open fence is the end of a message that grows', () {

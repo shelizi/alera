@@ -62,6 +62,17 @@ void main() {
     }
   });
 
+  test('diagrams are asked only of a Host that draws them', () {
+    bool draws(Set<String> capabilities) =>
+        mobileManagementAccessAt(
+          _access('readOnly'),
+          capabilities,
+        )['diagrams'] ==
+        true;
+    expect(draws({mobileDiagramsCapability}), isTrue);
+    expect(draws(const {}), isFalse);
+  });
+
   test('an answer that contradicts itself is refused', () {
     expect(verifiedMobileManagementAccess(_access('control')), isNotEmpty);
     for (final wrong in [

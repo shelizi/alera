@@ -2,28 +2,26 @@
 //! draws it, the same as the Host draws it for the other apps.
 use super::{center_tabs::BotChatEvent, *};
 use crate::native_chat_file_ui::ChatFileLink;
-use alera_core::chat_diagram::{self, Failure};
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use alera_core::chat_diagram::{self, Failure, RETRY_AFTER};
+use alera_gpui_desktop::chat_diagram_cache::Diagrams;
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::time::Instant;
 
 /// Pending and drawn blocks are this high, so nothing moves when one arrives.
 const HEIGHT: f32 = 240.;
-const MAX_KNOWN: usize = 64;
 
 #[derive(Clone)]
-enum Drawn {
-    Pending,
-    Ready {
-        image: Arc<gpui::Image>,
-        width: f32,
-        height: f32,
-    },
-    Failed(Failure),
+struct Picture {
+    image: Arc<gpui::Image>,
+    width: f32,
+    height: f32,
 }
 
-fn known() -> MutexGuard<'static, HashMap<String, Drawn>> {
-    static KNOWN: LazyLock<Mutex<HashMap<String, Drawn>>> = LazyLock::new(Default::default);
-    KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
+thread_local! {
+    /// Of the thread that draws the windows, which all panels share.
+    static KNOWN: RefCell<Diagrams<Picture, gpui::WeakEntity<NativeManagementPanel>>> =
+        RefCell::default();
 }
 
 /// What stands where the source of a block would be.
@@ -49,7 +47,7 @@ pub(super) fn diagram_part(
             .px_2()
     };
     match drawing(source, cx) {
-        Drawn::Pending => DiagramPart {
+        None => DiagramPart {
             element: frame()
                 .text_xs()
                 .text_color(rgb(MUTED))
@@ -57,11 +55,11 @@ pub(super) fn diagram_part(
                 .into_any_element(),
             replaces_source: true,
         },
-        Drawn::Ready {
+        Some(Ok(Picture {
             image,
             width,
             height,
-        } => {
+        })) => {
             let scale = (HEIGHT / height).min(1.);
             let link = ChatFileLink {
                 name: management_tr(locale, "Diagram"),
@@ -92,7 +90,7 @@ pub(super) fn diagram_part(
                 replaces_source: true,
             }
         }
-        Drawn::Failed(reason) => {
+        Some(Err(reason)) => {
             let words = match reason {
                 Failure::TooLarge => "This diagram is too large to draw.",
                 Failure::Invalid | Failure::Timeout | Failure::Failed => {
@@ -113,50 +111,54 @@ pub(super) fn diagram_part(
     }
 }
 
-/// What is known about the diagram, beginning to draw it the first time.
-fn drawing(source: &str, cx: &mut Context<NativeManagementPanel>) -> Drawn {
-    {
-        let mut known = known();
-        if let Some(drawn) = known.get(source) {
-            return drawn.clone();
-        }
-        if known.len() >= MAX_KNOWN {
-            known.clear();
-        }
-        known.insert(source.to_owned(), Drawn::Pending);
+/// What is known about the diagram, beginning to draw it when that is due.
+fn drawing(
+    source: &str,
+    cx: &mut Context<NativeManagementPanel>,
+) -> Option<Result<Picture, Failure>> {
+    let panel = cx.entity().downgrade();
+    let look = KNOWN.with_borrow_mut(|known| known.look(source, panel, Instant::now()));
+    if look.draw {
+        begin(source.to_owned(), cx);
     }
-    let source = source.to_owned();
+    look.result
+}
+
+fn begin(source: String, cx: &mut Context<NativeManagementPanel>) {
     let asked = source.clone();
     let (send, receive) = async_channel::bounded(1);
     // Waiting for the child would hold one of the threads of the app.
     std::thread::spawn(move || {
         let _ = send.send_blocking(draw(&asked));
     });
-    cx.spawn(async move |owner, cx| {
-        let drawn = receive
-            .recv()
-            .await
-            .unwrap_or(Drawn::Failed(Failure::Failed));
-        known().insert(source, drawn);
-        let _ = owner.update(cx, |_, cx| cx.notify());
+    cx.spawn(async move |_, cx| {
+        let result = receive.recv().await.unwrap_or(Err(Failure::Failed));
+        let (waiting, again) =
+            KNOWN.with_borrow_mut(|known| known.finish(&source, result, Instant::now()));
+        for panel in &waiting {
+            let _ = panel.update(cx, |_, cx| cx.notify());
+        }
+        if again {
+            // A panel that still shows it looks again, which starts the try.
+            cx.background_executor().timer(RETRY_AFTER).await;
+            for panel in &waiting {
+                let _ = panel.update(cx, |_, cx| cx.notify());
+            }
+        }
     })
     .detach();
-    Drawn::Pending
 }
 
-fn draw(source: &str) -> Drawn {
-    let drawn = alera_gpui_desktop::runtime_bridge::cli_executable()
-        .map_err(|_| Failure::Failed)
-        .and_then(|alera| chat_diagram::draw(&alera, source, "dark"));
-    match drawn {
-        Ok(drawing) => Drawn::Ready {
-            image: Arc::new(gpui::Image::from_bytes(
-                gpui::ImageFormat::Svg,
-                drawing.svg.clone().into_bytes(),
-            )),
-            width: drawing.width.max(1.),
-            height: drawing.height.max(1.),
-        },
-        Err(reason) => Drawn::Failed(reason),
-    }
+fn draw(source: &str) -> Result<Picture, Failure> {
+    let alera =
+        alera_gpui_desktop::runtime_bridge::cli_executable().map_err(|_| Failure::Failed)?;
+    let drawing = chat_diagram::draw(&alera, source, "dark")?;
+    Ok(Picture {
+        image: Arc::new(gpui::Image::from_bytes(
+            gpui::ImageFormat::Svg,
+            drawing.svg.clone().into_bytes(),
+        )),
+        width: drawing.width.max(1.),
+        height: drawing.height.max(1.),
+    })
 }

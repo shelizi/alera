@@ -10,8 +10,10 @@ use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+mod retry;
+pub use retry::{Retries, RETRY_AFTER};
 #[cfg(feature = "chat-diagram")]
 mod render;
 #[cfg(feature = "chat-diagram")]
@@ -46,6 +48,14 @@ pub enum Failure {
     Failed,
 }
 
+impl Failure {
+    /// Whether the same source may still be drawn later: a busy computer or a
+    /// missing program says nothing about the diagram.
+    pub fn may_pass(self) -> bool {
+        matches!(self, Self::Timeout | Self::Failed)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct Order {
     source: String,
@@ -58,6 +68,7 @@ pub type Outcome = Result<Arc<Drawing>, Failure>;
 struct Cache {
     drawn: HashMap<(String, String), Outcome>,
     bytes: usize,
+    put_off: HashMap<(String, String), (Failure, Retries)>,
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
@@ -88,32 +99,52 @@ impl Drop for Slot {
 }
 
 /// Draws with the `alera` program at `program`. Blocks, so callers keep it off
-/// their main thread. Failures are remembered too, so nothing is retried.
+/// their main thread. A source the engine refuses is remembered; after a
+/// timeout or a child that did not answer it is tried again, but not at once.
 pub fn draw(program: &Path, source: &str, theme: &str) -> Outcome {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(Failure::TooLarge);
     }
     let key = (source.to_owned(), theme.to_owned());
-    if let Some(known) = lock(&CACHE).drawn.get(&key) {
-        return known.clone();
+    if let Some(known) = recalled(&key, Instant::now()) {
+        return known;
     }
     let _slot = Slot::take();
-    if let Some(known) = lock(&CACHE).drawn.get(&key) {
-        return known.clone();
+    if let Some(known) = recalled(&key, Instant::now()) {
+        return known;
     }
     let outcome = ask_child(program, source, theme);
-    // A child that could not start says nothing about the diagram.
-    if outcome != Err(Failure::Failed) {
-        remember(key, outcome.clone());
-    }
+    remember(key, outcome.clone(), Instant::now());
     outcome
 }
 
-fn remember(key: (String, String), outcome: Outcome) {
-    let size = outcome.as_ref().map_or(0, |drawing| drawing.svg.len()) + key.0.len();
+/// The answer to give without asking a child.
+fn recalled(key: &(String, String), now: Instant) -> Option<Outcome> {
+    let cache = lock(&CACHE);
+    if let Some(known) = cache.drawn.get(key) {
+        return Some(known.clone());
+    }
+    let (failure, retries) = cache.put_off.get(key)?;
+    (!retries.due(now)).then_some(Err(*failure))
+}
+
+fn remember(key: (String, String), outcome: Outcome, now: Instant) {
     let mut cache = lock(&CACHE);
+    if let Some(failure) = outcome.as_ref().err().copied().filter(|one| one.may_pass()) {
+        if cache.put_off.len() >= MAX_CACHED {
+            cache.put_off.clear();
+        }
+        let before = cache.put_off.get(&key).map(|(_, retries)| *retries);
+        cache
+            .put_off
+            .insert(key, (failure, Retries::after(before, now)));
+        return;
+    }
+    cache.put_off.remove(&key);
+    let size = outcome.as_ref().map_or(0, |drawing| drawing.svg.len()) + key.0.len();
     if cache.drawn.len() >= MAX_CACHED || cache.bytes + size > MAX_CACHED_BYTES {
-        *cache = Cache::default();
+        cache.drawn.clear();
+        cache.bytes = 0;
     }
     cache.bytes += size;
     cache.drawn.insert(key, outcome);
@@ -174,8 +205,9 @@ fn read_answer(answer: &[u8]) -> Outcome {
     }
     match serde_json::from_slice::<Result<Drawing, Failure>>(answer) {
         Ok(drawn) => drawn.map(Arc::new),
-        // Nothing or half an answer: the engine crashed or ran out of memory.
-        Err(_) => Err(Failure::Invalid),
+        // Nothing or half an answer: the child crashed or ran out of memory,
+        // which may not happen again.
+        Err(_) => Err(Failure::Failed),
     }
 }
 
@@ -253,11 +285,29 @@ mod tests {
             read_answer(br#"{"Err":"tooLarge"}"#),
             Err(Failure::TooLarge)
         );
-        assert_eq!(read_answer(b""), Err(Failure::Invalid));
+        assert_eq!(read_answer(b""), Err(Failure::Failed));
         assert_eq!(
             read_answer(&vec![b' '; MAX_ANSWER_BYTES + 1]),
             Err(Failure::TooLarge)
         );
+    }
+
+    #[test]
+    fn only_what_the_source_causes_is_kept_for_good() {
+        let start = Instant::now();
+        let later = start + RETRY_AFTER;
+        let key = |name: &str| (name.to_owned(), "test".to_owned());
+        remember(key("refused"), Err(Failure::Invalid), start);
+        assert_eq!(
+            recalled(&key("refused"), later),
+            Some(Err(Failure::Invalid))
+        );
+        for failure in [Failure::Timeout, Failure::Failed] {
+            let name = format!("{failure:?}");
+            remember(key(&name), Err(failure), start);
+            assert_eq!(recalled(&key(&name), start), Some(Err(failure)));
+            assert_eq!(recalled(&key(&name), later), None);
+        }
     }
 
     #[test]

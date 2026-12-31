@@ -32,28 +32,55 @@ class ManagementDiagramBody extends StatefulWidget {
 
 class _ManagementDiagramBodyState extends State<ManagementDiagramBody> {
   ManagementDiagramResult? _result;
+  Timer? _again;
 
   @override
   void initState() {
     super.initState();
+    widget.store.addListener(_heard);
     _draw();
   }
 
   @override
   void didUpdateWidget(covariant ManagementDiagramBody old) {
     super.didUpdateWidget(old);
-    if (old.source != widget.source || old.store != widget.store) _draw();
+    if (old.store != widget.store) {
+      old.store.removeListener(_heard);
+      widget.store.addListener(_heard);
+    }
+    if (old.source != widget.source || old.store != widget.store) {
+      _result = null;
+      _draw();
+    }
   }
 
+  @override
+  void dispose() {
+    _again?.cancel();
+    widget.store.removeListener(_heard);
+    super.dispose();
+  }
+
+  void _heard() {
+    if (_result case ManagementDiagramFailure(mayPass: true)) _draw();
+  }
+
+  /// Keeps what is shown until there is something new, so a try that runs does
+  /// not move the chat.
   void _draw() {
+    _again?.cancel();
     final source = widget.source;
-    _result = widget.store.known(source);
-    if (_result != null) return;
+    if (widget.store.known(source) case final known?) {
+      setState(() => _result = known);
+      return;
+    }
     unawaited(
       widget.store.draw(source).then((result) {
-        if (mounted && widget.source == source) {
-          setState(() => _result = result);
-        }
+        if (!mounted || widget.source != source) return;
+        setState(() => _result = result);
+        final wait = widget.store.dueIn(source);
+        _again?.cancel();
+        if (wait != null) _again = Timer(wait, _draw);
       }),
     );
   }

@@ -167,6 +167,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       'source': source,
       'theme': 'dark',
     }, const Duration(seconds: 30)),
+    supported: () => !_mobile || widget.mobileAccess?['diagrams'] == true,
   );
   late final _files = ManagementFileAccess(
     platform: () => widget.platform,
@@ -206,6 +207,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (_pickerOpen) _pickerChanges.value++;
   }
 
+  /// A read failed since the last one that worked.
+  bool _lostHost = false;
   bool _finding = false;
   final _find = TextEditingController();
   final _findFocus = FocusNode();
@@ -425,6 +428,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _settingsController.client = widget.client;
     _rooms?.client = widget.client;
     _attend();
+    if ((widget.connected && !oldWidget.connected) ||
+        widget.mobileAccess?['diagrams'] !=
+            oldWidget.mobileAccess?['diagrams']) {
+      // Not while the tree is built: the pictures that listen rebuild.
+      scheduleMicrotask(_diagrams.retry);
+    }
     if (widget.groupRequest != oldWidget.groupRequest &&
         (!_inRoom || _showSessions)) {
       _openRoom(_rooms?.project ?? '');

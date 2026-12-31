@@ -198,8 +198,13 @@ extension _PanelRefresh on _ManagementAgentPanelState {
       // Without a frame nothing else notices that the place was reached.
       if (!changed && !news) _seePlace();
       _forceFollow = false;
+      if (_lostHost) {
+        _lostHost = false;
+        _diagrams.retry();
+      }
       _sendNextQueued(id);
     } catch (_) {
+      _lostHost = true;
       if (mounted && _canRead && !_busy && requestEpoch == _selectionEpoch) {
         _historyCaughtUp = false;
         setState(() {
