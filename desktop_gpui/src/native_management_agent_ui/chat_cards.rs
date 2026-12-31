@@ -24,7 +24,7 @@ pub(super) fn card_part(
 ) -> Option<gpui::AnyElement> {
     let (title, content) = match chat_card::read(source) {
         Block::Code => return None,
-        Block::Card { title, body } => (title, content(&body, key)),
+        Block::Card { title, body } => (title, content(locale, &body, key)),
         Block::Fallback { title, text } => (title, fallback(locale, text, source, key, cx)),
     };
     Some(
@@ -66,7 +66,7 @@ fn words(key: String, text: impl Into<gpui::SharedString>) -> impl IntoElement {
     selectable(key, text, std::iter::empty())
 }
 
-fn content(body: &Body, key: &str) -> gpui::AnyElement {
+fn content(locale: UiLocale, body: &Body, key: &str) -> gpui::AnyElement {
     match body {
         Body::Table { columns, rows } => {
             let mut lines = vec![columns.clone()];
@@ -98,6 +98,8 @@ fn content(body: &Body, key: &str) -> gpui::AnyElement {
                         .flex()
                         .gap_2()
                         .child(div().flex_1().min_w_0().child(marked(
+                            locale,
+                            format!("{key}-state-{i}"),
                             item.state,
                             words(format!("{key}-item-{i}"), item.label.clone()),
                         )))
@@ -123,6 +125,8 @@ fn content(body: &Body, key: &str) -> gpui::AnyElement {
                     .flex()
                     .flex_col()
                     .child(marked(
+                        locale,
+                        format!("{key}-state-{i}"),
                         item.state,
                         muted().child(words(format!("{key}-item-{i}"), item.label.clone())),
                     ))
@@ -152,6 +156,8 @@ fn content(body: &Body, key: &str) -> gpui::AnyElement {
                         .flex_col()
                         .text_xs()
                         .child(marked(
+                            locale,
+                            format!("{key}-state-{i}"),
                             item.state,
                             words(format!("{key}-item-{i}"), item.label.clone()),
                         ))
@@ -214,11 +220,11 @@ fn table(
 }
 
 /// A small dot in the color of the state before `words`.
-fn marked(state: State, words: impl IntoElement) -> gpui::AnyElement {
+fn marked(locale: UiLocale, id: String, state: State, words: impl IntoElement) -> gpui::AnyElement {
     let color = match state {
-        State::Ok => Some(0x22c55e),
-        State::Warn => Some(0xf59e0b),
-        State::Error => Some(0xf87171),
+        State::Ok => Some((0x22c55e, "OK")),
+        State::Warn => Some((0xf59e0b, "Warning")),
+        State::Error => Some((0xf87171, "Error")),
         State::None => None,
     };
     div()
@@ -226,8 +232,11 @@ fn marked(state: State, words: impl IntoElement) -> gpui::AnyElement {
         .items_center()
         .gap_1()
         .min_w_0()
-        .children(color.map(|color| {
+        .children(color.map(|(color, name)| {
             div()
+                .id(gpui::SharedString::from(id))
+                .role(gpui::Role::Image)
+                .aria_label(management_tr(locale, name))
                 .flex_shrink_0()
                 .size(px(7.))
                 .rounded_full()
@@ -271,11 +280,23 @@ fn fallback(
                 )),
         )
         .when(open, |content| {
-            content.child(
-                div()
-                    .font_family("JetBrains Mono")
-                    .child(words(format!("{key}-raw"), source.to_owned())),
-            )
+            let copy = source.to_owned();
+            content
+                .child(
+                    muted()
+                        .id(gpui::SharedString::from(format!("{key}-copy")))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                        }))
+                        .child(management_tr(locale, "Copy source")),
+                )
+                .child(
+                    div()
+                        .font_family("JetBrains Mono")
+                        .child(words(format!("{key}-raw"), source.to_owned())),
+                )
         })
         .into_any_element()
 }
