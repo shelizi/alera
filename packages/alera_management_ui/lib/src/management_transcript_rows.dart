@@ -162,7 +162,7 @@ List<ManagementTranscriptRow> managementTranscriptRows(
       silent.add(i);
       said = true;
     } else if (message.kind != 'thought' &&
-        (message.tool == null || message.tool!.files.isNotEmpty) ||
+            (message.tool == null || message.tool!.files.isNotEmpty) ||
         isWorker(i)) {
       plain = false;
     }

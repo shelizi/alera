@@ -73,8 +73,7 @@ class _ManagementTranscriptLineState extends State<ManagementTranscriptLine> {
       overflow: TextOverflow.ellipsis,
       style: managementBody(context).copyWith(
         fontWeight: widget.strong ? FontWeight.w600 : null,
-        color:
-            widget.strong || widget.pulsing || _near && widget.onTap != null
+        color: widget.strong || widget.pulsing || _near && widget.onTap != null
             ? colors.onSurface
             : muted,
         fontFeatures: const [FontFeature.tabularFigures()],
