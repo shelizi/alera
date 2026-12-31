@@ -1,6 +1,7 @@
 //! Detects quota exhaustion, rate limiting, upgrade/model menus, and OSC 7501
 //! errors from recent Terminal output. Pure logic shared by first-message
 //! checks, room delivery guards, and quota recovery.
+use super::agent_screen::parse;
 use alera_core::runtime::BotQuotaPauseKind;
 use chrono::{
     DateTime, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
@@ -30,15 +31,9 @@ pub(super) struct QuotaScreenReading {
 
 /// Renders raw PTY bytes through `vt100` into non-empty visible lines and a
 /// normalized lowercase single-line summary.
-pub(super) fn render_visible_screen(
-    raw: &str,
-    (cols, rows): (u16, u16),
-) -> Option<(Vec<String>, String)> {
-    if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
-        return None;
-    }
-    let mut terminal = vt100::Parser::new(rows, cols, 0);
-    terminal.process(raw.as_bytes());
+pub(super) fn render_visible_screen(raw: &str, dims: (u16, u16)) -> Option<(Vec<String>, String)> {
+    let cols = dims.0;
+    let terminal = parse(raw.as_bytes(), dims)?;
     let screen = terminal.screen();
     let lines: Vec<String> = screen
         .rows(0, cols)
