@@ -112,6 +112,8 @@ class SystemWebPreviewBrowser implements WebPreviewBrowser {
       }
     });
     await controller.setOnProcessFailed((failure) {
+      // The system renews its helpers itself, and a slow page may go on.
+      if (failure.recovery == WebViewProcessRecovery.none) return;
       _update(
         (page) => page.copyWith(
           loading: false,
