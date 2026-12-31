@@ -1,0 +1,59 @@
+[
+  {
+    "name": "unchanged file",
+    "captured": "a\nb\n}\nc\nd\ne\nf\ng\n}\nh\n",
+    "start": 4,
+    "end": 5,
+    "current": "a\nb\n}\nc\nd\ne\nf\ng\n}\nh\n",
+    "place": [
+      4,
+      5
+    ]
+  },
+  {
+    "name": "lines added above",
+    "captured": "a\nb\n}\nc\nd\ne\nf\ng\n}\nh\n",
+    "start": 4,
+    "end": 5,
+    "current": "new\na\nb\n}\nc\nd\ne\nf\ng\n}\nh\n",
+    "place": [
+      8,
+      9
+    ]
+  },
+  {
+    "name": "the same short text elsewhere is not taken",
+    "captured": "a\nb\n}\nc\nd\ne\nf\ng\n}\nh\n",
+    "start": 4,
+    "end": 5,
+    "current": "a\nb\nc\nd\ne\nf\ng\n}\nh\n",
+    "place": null
+  },
+  {
+    "name": "the surroundings appear twice",
+    "captured": "x\ny\nz\n",
+    "start": 2,
+    "end": 3,
+    "current": "x\ny\nz\nq\nx\ny\nz\n",
+    "place": null
+  },
+  {
+    "name": "insertion into an unchanged file",
+    "captured": "a\nb\n}\nc\nd\ne\nf\ng\n}\nh\n",
+    "start": 2,
+    "end": 2,
+    "current": "a\nb\n}\nc\nd\ne\nf\ng\n}\nh\n",
+    "place": [
+      2,
+      2
+    ]
+  },
+  {
+    "name": "insertion after any change",
+    "captured": "a\nb\n}\nc\nd\ne\nf\ng\n}\nh\n",
+    "start": 2,
+    "end": 2,
+    "current": "a\nb\n}\nc\nd\ne\nf\ng\n}\nh\nz\n",
+    "place": null
+  }
+]

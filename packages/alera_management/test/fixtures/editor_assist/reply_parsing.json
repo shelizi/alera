@@ -1,0 +1,54 @@
+[
+  {
+    "name": "one block",
+    "reply": "Done.\n````alera-edit:ab12\nlet a = 1;\n````",
+    "editId": "ab12",
+    "proposal": "let a = 1;",
+    "answer": "Done."
+  },
+  {
+    "name": "the last block wins",
+    "reply": "````alera-edit:a\nx\n````\n````alera-edit:b\ny\n````",
+    "editId": "b",
+    "proposal": "y",
+    "answer": "````alera-edit:a\nx\n````"
+  },
+  {
+    "name": "a shorter fence inside belongs to the content",
+    "reply": "````alera-edit:a\n```\ncode\n```\n````",
+    "editId": "a",
+    "proposal": "```\ncode\n```",
+    "answer": ""
+  },
+  {
+    "name": "an empty block deletes",
+    "reply": "````alera-edit:a\n````",
+    "editId": "a",
+    "proposal": "",
+    "answer": ""
+  },
+  {
+    "name": "three backticks are not enough",
+    "reply": "```alera-edit:a\nx\n```",
+    "editId": null,
+    "proposal": null
+  },
+  {
+    "name": "a fence left open makes the whole reply an answer",
+    "reply": "````alera-edit:a\nx\n````\ny\n````",
+    "editId": null,
+    "proposal": null
+  },
+  {
+    "name": "never closed",
+    "reply": "````alera-edit:a\nx",
+    "editId": null,
+    "proposal": null
+  },
+  {
+    "name": "inside another code block it is content",
+    "reply": "`````\n````alera-edit:a\nx\n````\n`````",
+    "editId": null,
+    "proposal": null
+  }
+]

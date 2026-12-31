@@ -12,17 +12,51 @@ The whole message is cut to what the Host takes: 4096 bytes for a running Agent 
 
 In the classic app the visible lines are estimated from the scroll position. GPUI reads the editor again at the moment of sending and keeps the earlier label while an input method composes.
 
-## Editor Assistant And Ctrl+I (Classic Only So Far, Not Built Or Tested)
+## Editor Assistant And Ctrl+I: Rules Shared By Both Apps
 
-The editor assistant is an ordinary management conversation with the same permissions, tools and approvals as any other. No Host change tells it apart: its ID is a UUID v5 (URL namespace) of `alera:editor-assistant:<workspaceId>:<n>`, the first one that is not archived. Archiving it starts an empty one. Choosing another Agent archives it and starts the next.
+Classic and GPUI follow these rules exactly. The test data in `packages/alera_management/test/fixtures/editor_assist/` belongs to them and both apps' tests read the same files.
 
-`Mod+I` (Ask AI, rebindable, never in a terminal) and the editor context menu open a box at the upper right of the editor. Requests run one at a time, further ones are listed and can be cancelled, and closing the box does not stop them. Closing the tab or leaving the workspace does. Open in Chat shows the conversation.
+### Conversation
 
-A change is an agreement in the prompt, not a permission limit: the Agent is asked to answer with a fenced block tagged `alera-edit:<id>` and not to edit that file itself. The editor shows the removed and added lines. Enter accepts, Escape discards, typing again asks again. Accepting applies only when the original text is still where it was, or occurs exactly once elsewhere (an insertion requires an unchanged file), as one undo step and without saving. A file in large-file mode can only be asked about. An answer to a message sent from the chat shows Review Change while the file's tab is open. If the Agent writes the file anyway, the editor's handling of external changes applies, which never replaces unsaved text.
+The editor assistant is an ordinary management conversation with the same permissions, tools and approvals as any other. Its ID is the UUID v5 (URL namespace) of `alera:editor-assistant:<workspaceId>:<n>` for the first `n` from 0 that is not archived (`conversation_ids.json`). It is titled `Editor Assistant - <workspace name>` in the app's language and created with the chosen Agent and the MCP default of the management preferences. When another Agent is chosen for it, `managementAgent.switchAgent` changes it and keeps the history. Only Agents that `managementAgent.providers` reports as available can be chosen; otherwise the default management Agent is used. Clear and Start Over archives the conversation, so that the next request uses the next `n`.
 
-The model and thinking level come from the Editor Assistant row of AI Assist, which inherits the global Agent. The box can use another model for one request.
+### Request
 
-Not done: the GPUI prompt box, shortcut, context menu entry, difference view and Review Change (GPUI only has the setting and the chat context); the difference is a list in the box, not drawn inside the text; the box does not follow the cursor.
+The message is the user's words followed by the editor context block. Its `ask` field asks for a change as a fenced block of at least four backticks, longer than any line of backticks in the replacement, tagged `alera-edit:<editId>`, and asks not to edit that file directly. The instructions of the Editor Assistant row of AI Assist are appended to `ask`. `editId` is new for every request. The app keeps for it: tab ID, relative path, workspace ID, start and end offset, and the full text at that moment. A request that waits keeps what was taken when it was made.
+
+One request runs at a time per workspace, others wait in order and can be cancelled. Cancel is checked again after every await and stops only the turn the prompt box started. A turn started in the chat is waited for, never cancelled. The answer is the assistant text after the user message that holds the request's `editId`, or of the turn the request started. Closing the box does not stop requests. Closing the tab or leaving the workspace cancels them, whether the box is open or not.
+
+### Reading A Change (`reply_parsing.json`)
+
+Lines are scanned as CommonMark fences with backticks: a line that starts with three or more backticks opens a block, and only a line of at least as many backticks and nothing else closes it. A change is a closed top level block whose opening line is four or more backticks followed by `alera-edit:<id>`. The last one counts; its content is the lines between, joined by line breaks. When any fence is left open at the end of the reply, the whole reply is only an answer.
+
+### Checking And Placing (`placement.json`, `replacement.json`)
+
+A change is shown and applied only while the tab in front has the captured tab ID and path. Otherwise nothing is shown in the editor and the box says to open that file.
+
+If the text equals the captured text, the captured offsets are used. Otherwise an insertion is refused, and a replacement needs the anchor, which is the captured text from the start of the third line above the selection to the end of the third line below it, to occur exactly once; the selection keeps its offset inside it. The selected text alone is never searched for.
+
+The inserted text is the proposal with line breaks of the file (`\r\n` if it has any). A replaced selection that ends with a line break gets one if the proposal is not empty. An insertion at the start of a non empty line gets one too. Accept is one undo step and never saves. Files in large file mode can only be asked about. When a change cannot be applied, the box says why and offers Copy.
+
+### Unsaved Text Sent Once (`sent_once_keys.json`)
+
+The full unsaved text is replaced by `contentState: unchanged` only when the same text of the same tab was already sent under the same key. A Bot conversation and the editor assistant use `<sessionId>:<generation>`, so a restarted Agent gets the text again. The group chat uses `room:<recipient>` and only for a single known recipient that is already running. Otherwise the text is always sent. A message that starts with `/` forgets the key (`/compact`, `/clear`). A message that fails to send, is taken back, removed from the queue or cleared with the queue forgets it too. The context note tells the Agent to use `alera.read_tab` if it no longer has the earlier text.
+
+### Shortcut
+
+The action is `editorAssist`, default `Mod+I`, in the editor group, rebindable. It opens the box only while the file editor itself has focus, never while an input method composes, and a terminal never consumes it under either shortcut policy. The editor context menu has Ask AI.
+
+### Settings
+
+Agent: the Editor Assistant row of AI Assist, otherwise the global AI Assist Agent, if it is an available management Agent, otherwise the default management Agent. Model: the row's model, otherwise the saved model of that Agent. Thinking level: the row's, otherwise the one saved for the model. A model or level the conversation does not offer is not set, and the box says which model is used instead. The box can choose another model for one request.
+
+### Screen
+
+The box sits next to the selection or cursor: below its last line, or above its first line when there is no room below, never over the selection, inside the editor's view. It follows scrolling and stays at the edge when the selection is out of view. It takes the focus. Enter sends, Shift+Enter breaks a line, Up recalls earlier requests, Escape closes a shown change first and then the box. Enter in the empty box accepts a shown change.
+
+A change is shown in the code where it belongs: the lines that would go are marked as removed, the new lines are shown after them marked as added, and the document is not changed before Accept.
+
+States and their texts (English source strings of `management_strings.json`): empty (`Ask about this file or describe a change`), queued (`Waiting for the Current Request`, `Cancel`), running (progress, `Cancel`), approval (`The Agent asks for approval. Answer it in the chat.`), answer, change (`Accept`, `Discard`), not applicable (`The file changed where this belongs, so it was not applied.`, `This file is too large to apply a change to.`, `Open the file this change belongs to.`, `Copy`), model not offered (`The model {model} is not offered here, so {actual} is used.`), errors (`Choose a management Agent.`, `Management Agent did not become ready`, `Too many archived editor assistant conversations.`). Actions: `Ask AI`, `Model for This Time`, `Open in Chat` (opens the conversation at the request's message), `Clear and Start Over`, `Close`, and under a reply in the chat `Review Change`, which brings the file to the front before showing the change.
 
 ## Integration Steps
 
