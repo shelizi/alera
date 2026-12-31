@@ -699,32 +699,24 @@ impl Claude {
     }
 
     /// Follows what the program leaves running, so that the Host knows whose
-    /// work comes back. A task whose call waits for it is part of the turn.
+    /// work comes back. A task whose call waits for it is part of the turn, and
+    /// one that nothing here called belongs to another task.
     fn follow_tasks(&mut self, out: &mut Outbox, message: &Value) {
         let task = message["task_id"].as_str();
         match (message["subtype"].as_str(), task) {
             (Some("task_started"), Some(task)) => {
                 let call = message["tool_use_id"].as_str();
                 let call = call.filter(|call| self.calls.contains_key(*call));
-                match call.filter(|call| !self.returned.contains(*call)) {
-                    Some(call) => {
-                        self.awaited.insert(task.to_owned(), call.to_owned());
-                    }
-                    None => {
-                        let left = json!({"state":"left","task":task,"called":call.is_some()});
-                        self.tell(out, left);
-                    }
+                let Some(call) = call else { return };
+                if self.returned.contains(call) {
+                    self.tell(out, json!({"state":"left","task":task}));
+                } else {
+                    self.awaited.insert(task.to_owned(), call.to_owned());
                 }
             }
             (Some("task_notification"), Some(task)) => {
                 if self.awaited.remove(task).is_none() {
                     self.tell(out, json!({"state":"back","task":task}));
-                }
-            }
-            (Some("background_tasks_changed"), _) => {
-                if let Some(tasks) = message["tasks"].as_array() {
-                    let tasks: Vec<_> = tasks.iter().map(|task| &task["task_id"]).collect();
-                    self.tell(out, json!({"state":"running","tasks":tasks}));
                 }
             }
             _ => {}
@@ -739,7 +731,7 @@ impl Claude {
             .partition(|(_, call)| returns(call));
         self.awaited = awaited;
         for task in left.keys() {
-            self.tell(out, json!({"state":"left","task":task,"called":true}));
+            self.tell(out, json!({"state":"left","task":task}));
         }
     }
 

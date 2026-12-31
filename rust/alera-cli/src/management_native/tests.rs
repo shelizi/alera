@@ -977,13 +977,9 @@ fn claude_tells_what_it_leaves_running_and_what_comes_back() {
     assert_eq!(own_turn(&out), ["left"]);
     let left = &out.to_client.last().unwrap()["params"]["update"];
     assert_eq!(left["task"], "fork");
-    assert_eq!(left["called"], true);
-    let running = json!({"type":"system","subtype":"background_tasks_changed",
-        "tasks":[{"task_id":"fork"}]});
-    let out = program(&mut claude, running);
-    let update = &out.to_client[0]["params"]["update"];
-    assert_eq!(update["state"], "running");
-    assert_eq!(update["tasks"], json!(["fork"]));
+    // What a subagent starts is not its own.
+    let out = program(&mut claude, task("task_started", "nested", "x"));
+    assert!(out.to_client.is_empty());
     let done = json!({"type":"result","subtype":"success","user_message_uuids":[first]});
     program(&mut claude, done);
     let out = program(&mut claude, task("task_notification", "fork", "d"));

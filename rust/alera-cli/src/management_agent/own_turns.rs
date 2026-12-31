@@ -53,8 +53,7 @@ impl State {
 
     pub(super) fn heard_about_own_turns(&mut self, what: &Value) {
         if what["state"] != "echoes" {
-            let unsure = self.is_unsure();
-            return self.background.heard(what, unsure);
+            return self.background.heard(what);
         }
         let tell = self.is_unsure();
         self.echoes = true;

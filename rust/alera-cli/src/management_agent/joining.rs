@@ -227,7 +227,7 @@ impl State {
             if event["joined"] != true {
                 self.began = Some(event.clone());
             }
-            self.background.told(event, self.echoes);
+            self.background.told(event);
             self.words.clear();
             self.tool = None;
         }

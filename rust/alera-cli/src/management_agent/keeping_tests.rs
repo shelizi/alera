@@ -538,7 +538,7 @@ async fn a_private_talk_is_still_known_when_its_message_is_no_longer_in_memory()
 
     let mut s = State::new(provider);
     s.push(json!({"kind":"userPrompt","turnId":"a","text":"Between us"}));
-    s.heard_about_own_turns(&json!({"state":"left","task":"own","called":true}));
+    s.heard_about_own_turns(&json!({"state":"left","task":"own"}));
     let word = json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"a"}});
     for _ in 0..MAX_EVENTS {
         s.push(json!({"kind":"update","update":word}));
@@ -555,24 +555,22 @@ async fn a_private_talk_is_still_known_when_its_message_is_no_longer_in_memory()
         let saved = serde_json::from_value(saved).unwrap();
         State::restore(saved, &record, Vec::new(), (false, 0), &[])
     };
-    let private = |mut s: State| {
+    let private = |mut s: State, task: &str| {
         s.phase = Phase::Ready;
+        s.heard_about_own_turns(&json!({"state":"back","task":task}));
         s.begin_own_turn();
         s.began.unwrap()["private"] == true
     };
-    assert!(private(restore(saved.clone())));
-    // A Host from before this was kept says nothing, so nothing is shown.
+    assert!(private(restore(saved.clone()), "own"));
+    // What a Host from before this did not know is posted.
     let mut older = saved.clone();
     older.as_object_mut().unwrap().remove("background");
-    assert!(private(restore(older)));
+    assert!(!private(restore(older), "own"));
 
-    // What the group chat asked for is shown, once the private work is back.
+    // Private work that still runs keeps nothing of the group chat back.
     let mut s = restore(saved);
-    s.heard_about_own_turns(&json!({"state":"back","task":"own"}));
-    s.background.comes_back();
     s.push(json!({"kind":"userPrompt","turnId":"c","text":"Look","origin":"room"}));
-    s.heard_about_own_turns(&json!({"state":"left","task":"group","called":true}));
+    s.heard_about_own_turns(&json!({"state":"left","task":"group"}));
     s.finish_turn();
-    s.heard_about_own_turns(&json!({"state":"back","task":"group"}));
-    assert!(!private(s));
+    assert!(!private(s, "group"));
 }

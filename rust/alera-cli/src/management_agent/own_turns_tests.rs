@@ -225,10 +225,12 @@ fn a_waiting_message_survives_the_host_and_a_private_talk_stays_private() {
     s.phase = Phase::Running;
     s.turn = Some("asked".into());
     s.push(json!({"kind":"userPrompt","turnId":"before","text":"Look"}));
+    s.heard_about_own_turns(&json!({"state":"left","task":"t"}));
     s.push(
         json!({"kind":"userPrompt","turnId":"asked","text":"Well?","origin":"room","message":"a"}),
     );
     s.answers = Some("a".into());
+    s.heard_about_own_turns(&json!({"state":"back","task":"t"}));
     s.begin_own_turn();
     // The subagent was started before the message that waits now.
     assert_eq!(s.reads.as_ref().unwrap()["private"], true);
@@ -298,12 +300,14 @@ fn a_message_after_a_late_split_can_be_followed_and_stopped() {
     let mut s = State::new(ManagementProvider::Claude);
     s.connection = Some(ManagementConnection::Native);
     s.push(json!({"kind":"userPrompt","turnId":"own","text":"Between us"}));
+    s.heard_about_own_turns(&json!({"state":"left","task":"t"}));
     s.phase = Phase::Running;
     s.turn = Some("asked".into());
     s.push(
         json!({"kind":"userPrompt","turnId":"asked","text":"Well?","origin":"room","message":"a"}),
     );
     assert!(s.is_unsure());
+    s.heard_about_own_turns(&json!({"state":"back","task":"t"}));
     s.was_own_turn();
     let began = s.began.clone().unwrap();
     assert_eq!(began["beforePrivate"], true);

@@ -79,7 +79,6 @@ struct SavedState {
     began: Option<Value>,
     words: String,
     tool: Option<String>,
-    /// Missing means that nothing is known, which counts as private.
     #[serde(default)]
     background: background_origin::BackgroundOrigin,
     #[serde(default)]
