@@ -1,6 +1,9 @@
 use super::*;
 use git2::Signature;
 
+#[path = "../../rust/test_support/git_stage_discard_contract.rs"]
+mod shared_stage_discard_contract;
+
 fn repo_fixture() -> (tempfile::TempDir, GitActions) {
     let dir = tempfile::tempdir().unwrap();
     let repo = Repository::init(dir.path()).unwrap();
@@ -3187,4 +3190,61 @@ fn binary_merge_conflicts_are_never_offered_as_text_file_choices() {
     );
     assert_eq!(fs::read(dir.path().join("a.txt")).unwrap(), b"binary\0file");
     assert!(actions.repo.statuses(None).unwrap().is_empty());
+}
+
+#[test]
+fn shared_stage_unstage_contract_preserves_worktree_and_ignored_files() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_stage_unstage_batch_contract(|root, relative_paths, stage| {
+        let actions = GitActions::open(root).unwrap();
+        let paths = relative_paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+        if stage {
+            actions.stage_files(&paths).unwrap();
+        } else {
+            actions.unstage_files(&paths).unwrap();
+        }
+    });
+}
+
+#[test]
+fn shared_single_file_stage_unstage_contract_preserves_worktree_and_ignored_files() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_stage_unstage_single_contract(|root, relative_path, stage| {
+        let actions = GitActions::open(root).unwrap();
+        let path = PathBuf::from(relative_path);
+        if stage {
+            actions.stage_file(&path).unwrap();
+        } else {
+            actions.unstage_file(&path).unwrap();
+        }
+    });
+}
+
+#[test]
+fn shared_unborn_stage_unstage_contract_preserves_new_files() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_unborn_stage_unstage_contract(|root, relative_path, stage| {
+        let actions = GitActions::open(root).unwrap();
+        let path = PathBuf::from(relative_path);
+        if stage {
+            actions.stage_file(&path).unwrap();
+        } else {
+            actions.unstage_file(&path).unwrap();
+        }
+    });
+}
+
+#[test]
+fn shared_tracked_discard_contract_restores_index_bytes_only() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_tracked_discard_contract(|root, relative_path| {
+        let actions = GitActions::open(root).unwrap();
+        actions
+            .discard_unstaged_tracked(&[PathBuf::from(relative_path)])
+            .unwrap();
+    });
 }
