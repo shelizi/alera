@@ -1,1 +1,2 @@
 *.ansi binary
+screen_judgments.snapshot text eol=lf

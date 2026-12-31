@@ -318,6 +318,8 @@ mod runtime_mutation_queue;
 mod runtime_mutation_requests;
 mod runtime_mutations;
 mod secret_content;
+mod screen_fixtures;
+mod screen_judgment_snapshot_tests;
 mod server_command;
 mod server_lifecycle_tests;
 mod server_mobile_gateway_tests;
