@@ -4,10 +4,73 @@ use super::*;
 use crate::native_chat_file_spot_ui::ChatFileSpot;
 use crate::native_chat_file_ui::ChatFileLink;
 use alera_gpui_desktop::{
-    editor_chat_context::{with_editor_context, EditorChatContext},
+    editor_chat_context::{split_editor_context, with_editor_context, EditorChatContext},
     workbench_panes::WorkbenchTabIdentity,
 };
 use std::path::PathBuf;
+
+/// What the panel knows about the editor in front.
+#[derive(Default)]
+pub(super) struct EditorBeside {
+    context: Option<EditorChatContext>,
+    /// The editor, its tab and its mount, to read it again when sending.
+    live: Option<(gpui::WeakEntity<NativeEditor>, u64, u64)>,
+    /// Tabs left out, or whose secret text is taken along, until the next
+    /// message or until another tab is in front.
+    left_out: Option<String>,
+    secret_tab: Option<String>,
+    dropped: bool,
+    /// A hash of the unsaved text each conversation already has, per tab.
+    sent: std::collections::HashMap<(String, String), u64>,
+}
+
+impl EditorBeside {
+    fn front(&mut self, context: Option<EditorChatContext>) {
+        let tab = context.as_ref().map(|one| one.tab_id.clone());
+        if self.left_out != tab {
+            self.left_out = None;
+        }
+        if self.secret_tab != tab {
+            self.secret_tab = None;
+        }
+        self.context = context;
+    }
+
+    fn secret_allowed(&self) -> bool {
+        let tab = self.context.as_ref().map(|one| &one.tab_id);
+        tab.is_some() && self.secret_tab.as_ref() == tab
+    }
+
+    fn attached(&self) -> Option<&EditorChatContext> {
+        let context = self.context.as_ref()?;
+        (self.left_out.as_ref() != Some(&context.tab_id)).then_some(context)
+    }
+
+    /// Reads the editor again. Scrolling alone does not repaint, so lines and
+    /// selection are taken at the moment they are used.
+    fn refresh(&mut self, cx: &gpui::App) {
+        let Some((editor, instance, epoch)) = self.live.clone() else {
+            return;
+        };
+        let secret = self.secret_allowed();
+        let Some(mut context) = self.context.take() else {
+            return;
+        };
+        let Some(editor) = editor.upgrade() else {
+            return;
+        };
+        let editor = editor.read(cx);
+        match editor.chat_view(cx) {
+            // Composing: the document is behind, so what was there stays.
+            _ if editor.chat_input_pending(cx) => self.context = Some(context),
+            Some((shown, mounted, view)) if shown == instance && mounted == epoch => {
+                context.set_view(&view, secret);
+                self.context = Some(context);
+            }
+            _ => {}
+        }
+    }
+}
 
 impl Workbench {
     /// The panel only repaints when what the editor shows has changed.
@@ -15,70 +78,121 @@ impl Workbench {
         let Some(panel) = self.management_panel.clone() else {
             return;
         };
-        let context = self.editor_chat_context(cx);
-        panel.update(cx, |panel, cx| panel.set_editor_context(context, cx));
+        let secret = panel.read(cx).editor_beside.secret_tab.clone();
+        let (context, live) = match self.editor_chat_context(secret.as_deref(), cx) {
+            Front::Composing => return,
+            Front::Nothing => (None, None),
+            Front::File(context, live) => (Some(context), Some(live)),
+        };
+        panel.update(cx, |panel, cx| {
+            panel.editor_beside.live = live;
+            if panel.editor_beside.context != context {
+                panel.editor_beside.front(context);
+                cx.notify();
+            }
+        });
     }
 
-    /// None unless the focused pane shows a file of the open worktree.
-    fn editor_chat_context(&self, cx: &gpui::App) -> Option<EditorChatContext> {
+    /// Nothing unless the focused pane shows a file of the open worktree.
+    fn editor_chat_context(&self, secret: Option<&str>, cx: &gpui::App) -> Front {
         let pane = self.mixed_panes.focused_pane();
         let Some(WorkbenchTabIdentity::Editor { instance, .. }) = self.mixed_panes.active_in(pane)
         else {
-            return None;
+            return Front::Nothing;
         };
         let instance = *instance;
         if self.is_private_editor(instance, cx) {
-            return None;
+            return Front::Nothing;
         }
-        let owner = self.editor_for_pane(pane)?;
-        let (shown, view) = owner.read(cx).chat_view(cx)?;
-        let root = self.model.root();
-        let relative = view.path.strip_prefix(root).ok()?;
-        if shown != instance {
-            return None;
-        }
-        let catalog = self.runtime_catalog.as_ref()?;
-        let workspace = catalog.workspaces.iter().find(|one| one.path == root)?;
-        let project = catalog.projects.iter().find(|one| one.id == workspace.project_id);
-        let mut context = EditorChatContext {
-            tab_id: alera_core::mcp_editor::native_content_id(
-                &self.mcp_ui_window_id,
-                alera_core::mcp_editor::NativeContentKind::Editor,
-                instance,
-            )?,
-            path: relative.to_string_lossy().replace('\\', "/"),
-            absolute_path: view.path.to_string_lossy().into_owned(),
-            project_id: workspace.project_id.clone(),
-            project_name: project.map(|one| one.name.clone()).unwrap_or_default(),
-            workspace_id: workspace.id.clone(),
-            workspace_name: workspace.name.clone(),
-            ..Default::default()
+        let Some(owner) = self.editor_for_pane(pane) else {
+            return Front::Nothing;
         };
-        context.set_view(&view);
-        Some(context)
+        if owner.read(cx).chat_input_pending(cx) {
+            return Front::Composing;
+        }
+        let file = || {
+            let (shown, epoch, view) = owner.read(cx).chat_view(cx)?;
+            let root = self.model.root();
+            let relative = view.path.strip_prefix(root).ok()?;
+            if shown != instance {
+                return None;
+            }
+            let catalog = self.runtime_catalog.as_ref()?;
+            let workspace = catalog.workspaces.iter().find(|one| one.path == root)?;
+            let project = catalog.projects.iter().find(|one| one.id == workspace.project_id);
+            let mut context = EditorChatContext {
+                tab_id: alera_core::mcp_editor::native_content_id(
+                    &self.mcp_ui_window_id,
+                    alera_core::mcp_editor::NativeContentKind::Editor,
+                    instance,
+                )?,
+                path: relative.to_string_lossy().replace('\\', "/"),
+                absolute_path: view.path.to_string_lossy().into_owned(),
+                project_id: workspace.project_id.clone(),
+                project_name: project.map(|one| one.name.clone()).unwrap_or_default(),
+                workspace_id: workspace.id.clone(),
+                workspace_name: workspace.name.clone(),
+                ..Default::default()
+            };
+            context.set_view(&view, secret == Some(context.tab_id.as_str()));
+            Some((context, epoch))
+        };
+        match file() {
+            Some((context, epoch)) => Front::File(context, (owner.downgrade(), instance, epoch)),
+            None => Front::Nothing,
+        }
     }
 }
 
+enum Front {
+    File(EditorChatContext, (gpui::WeakEntity<NativeEditor>, u64, u64)),
+    /// An input method is composing, so what was shown before stays.
+    Composing,
+    Nothing,
+}
+
 impl NativeManagementPanel {
-    pub(super) fn set_editor_context(&mut self, context: Option<EditorChatContext>, cx: &mut Context<Self>) {
-        if self.editor_context != context {
-            self.editor_context = context;
-            cx.notify();
+    /// `words` with what the editor shows now, which is then fixed in the
+    /// message and counts as sent to `conversation`.
+    pub(super) fn with_shown_editor(
+        &mut self,
+        words: &str,
+        conversation: &str,
+        max_bytes: usize,
+        cx: &mut Context<Self>,
+    ) -> String {
+        let beside = &mut self.editor_beside;
+        beside.refresh(cx);
+        let Some(mut context) = beside.attached().cloned() else {
+            return words.to_owned();
+        };
+        let key = (conversation.to_owned(), context.tab_id.clone());
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            context.content.hash(&mut hasher);
+            hasher.finish()
+        };
+        if context.content_state == "full" && beside.sent.get(&key) == Some(&hash) {
+            context.content.clear();
+            context.content_state = "unchanged".into();
         }
-    }
-
-    fn attached_editor_context(&self) -> Option<&EditorChatContext> {
-        let context = self.editor_context.as_ref()?;
-        (self.editor_left_out.as_ref() != Some(&context.key())).then_some(context)
-    }
-
-    /// `words` with what the editor shows, which is then fixed in the message.
-    pub(super) fn with_shown_editor(&mut self, words: &str, max_bytes: usize) -> String {
-        let text = with_editor_context(words, self.attached_editor_context(), max_bytes);
-        if text != words {
-            self.editor_left_out = None;
+        let text = with_editor_context(words, Some(&context), max_bytes);
+        let went = split_editor_context(&text).1;
+        if went.as_ref().is_some_and(|one| one.content_state == "full") {
+            beside.sent.insert(key, hash);
         }
+        beside.dropped = went.is_none() && !words.starts_with('/');
+        beside.left_out = None;
+        beside.secret_tab = None;
+        beside.refresh(cx);
+        cx.notify();
         text
+    }
+
+    /// `conversation` may not have received what was sent to it.
+    pub(super) fn forget_sent_editor(&mut self, conversation: &str) {
+        self.editor_beside.sent.retain(|(one, _), _| one != conversation);
     }
 
     fn editor_context_label(&self, context: &EditorChatContext) -> String {
@@ -97,7 +211,7 @@ impl NativeManagementPanel {
         if context.unsaved_changes {
             label = format!("{label} · {}", self.t("Unsaved"));
         }
-        if context.secret_file {
+        if context.selection_start_line.is_some() && context.selection.is_empty() {
             label = format!("{label} · {}", self.t("Selection not attached"));
         }
         label
@@ -105,8 +219,10 @@ impl NativeManagementPanel {
 
     /// Takes no room while there is nothing to say.
     pub(super) fn editor_context_bar(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let context = self.attached_editor_context()?;
-        let key = context.key();
+        let context = self.editor_beside.attached()?;
+        let tab = context.tab_id.clone();
+        let secret = (context.secret_file && !self.editor_beside.secret_allowed())
+            .then(|| context.tab_id.clone());
         let remove = icon_button(
             "management-editor-context-remove",
             UiIcon::Close,
@@ -116,7 +232,7 @@ impl NativeManagementPanel {
         .w(px(22.))
         .h(px(22.))
         .on_click(cx.listener(move |panel, _, _, cx| {
-            panel.editor_left_out = Some(key.clone());
+            panel.editor_beside.left_out = Some(tab.clone());
             cx.notify();
         }));
         Some(
@@ -126,7 +242,29 @@ impl NativeManagementPanel {
                 .gap_1()
                 .px_1()
                 .child(self.editor_context_card("management-editor-context", context, cx))
-                .child(remove),
+                .children(secret.map(|tab| {
+                    div()
+                        .id("management-editor-context-secret")
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .cursor_pointer()
+                        .hover(|style| style.text_color(rgb(TEXT)))
+                        .child(self.t("Attach Anyway"))
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.editor_beside.secret_tab = Some(tab.clone());
+                            panel.editor_beside.refresh(cx);
+                            cx.notify();
+                        }))
+                }))
+                .child(remove)
+                .when(self.editor_beside.dropped, |bar| {
+                    bar.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(self.t("The last message was too long to take this")),
+                    )
+                }),
         )
     }
 

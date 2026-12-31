@@ -139,7 +139,7 @@ impl NativeManagementPanel {
             return;
         }
         let words = draft.read(cx).query().to_owned();
-        let text = self.with_shown_editor(&words, 65536);
+        let text = self.with_shown_editor(&words, &id, 65536, cx);
         draft.update(cx, |input, cx| input.set_query("", cx));
         let chat = &mut self.local.get_mut(&id).unwrap().chat;
         chat.recall = PromptRecall::default();
@@ -383,6 +383,7 @@ impl NativeManagementPanel {
 
     /// Never overwrites something written in the meantime.
     fn return_prompt(&mut self, id: &str, prompt: Prompt, cx: &mut Context<Self>) {
+        self.forget_sent_editor(id);
         let Some(local) = self.local.get_mut(id) else {
             return;
         };

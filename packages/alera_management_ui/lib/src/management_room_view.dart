@@ -948,12 +948,21 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final suggested = _rooms.lead?.suggestion;
     // What the editor shows stays on this computer for work done elsewhere.
     final editor = ManagementEditorContextScope.of(context);
-    final composed = managementWithEditorContext(
-      text,
-      remote == null ? editor?.attached : null,
-      // The most that the Host takes for a worker and for a Bot.
-      maxBytes: _target?.bot == false || _starts ? 4096 : 16 * 1024,
-    );
+    final toWorker = _target?.bot == false || _starts;
+    // A worker gets the paths of the files typed with the message, after
+    // "Attached files:", and both have to fit.
+    final paths = toWorker && _takesFiles && _files.items.isNotEmpty
+        ? 32 + _files.items.length * 320
+        : 0;
+    final composed = remote != null
+        ? text
+        : editor?.compose(
+                text,
+                conversation: 'room',
+                // The most that the Host takes for a worker and for a Bot.
+                maxBytes: toWorker ? 4096 - paths : 16 * 1024,
+              ) ??
+              text;
     final sent = _rooms.post(
       composed,
       project: remote?.room ?? _project,
@@ -968,8 +977,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       join: _join,
       attachments: _takesFiles ? _files.items : const [],
     );
-    if (!sent) return;
-    if (composed != text) editor?.sent();
+    if (!sent) {
+      editor?.forget('room');
+      return;
+    }
     if (_rooms.lastSent case final id?) _sentHere.add(id);
     _files.clear();
     _dropped = null;

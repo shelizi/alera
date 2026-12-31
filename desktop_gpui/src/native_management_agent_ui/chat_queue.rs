@@ -201,6 +201,10 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn take_queued(&mut self, index: usize, edit: bool, cx: &mut Context<Self>) {
+        // What never leaves was not received either.
+        if let Some(id) = self.selected.clone() {
+            self.forget_sent_editor(&id);
+        }
         let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
             return;
         };

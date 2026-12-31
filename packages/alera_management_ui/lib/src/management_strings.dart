@@ -1257,6 +1257,8 @@ const managementStrings = <String, List<String>>{
   'Selected Text': ['選取文字', '选中文字', '選択テキスト'],
   'Instruction': ['指令', '指令', '指示'],
   'Proposed Change': ['建議修改', '建议修改', '提案された変更'],
+  'Attach Anyway': ['仍要附上', '仍要附加', 'それでも添付'],
+  'The last message was too long to take this': ['上一則訊息太長，沒有帶上', '上一条消息太长，没有带上', '前のメッセージが長すぎて添付できませんでした'],
   'Leave Out This Time': ['這次不帶', '本次不带', '今回は含めない'],
   'Searching…': ['搜尋中…', '搜索中…', '検索中…'],
   'No matches': ['沒有符合的結果', '没有匹配的结果', '一致なし'],

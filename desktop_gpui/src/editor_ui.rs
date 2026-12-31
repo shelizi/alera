@@ -927,16 +927,15 @@ impl NativeEditor {
 
     /// The file in front, for the chat at the lower right. None for scratch
     /// text and while input is still on its way into the document.
-    pub fn chat_view(&self, cx: &App) -> Option<(u64, alera_gpui_desktop::editor_chat_context::EditorView<'_>)> {
+    /// The second number changes when the tab is mounted anew.
+    pub fn chat_view(&self, cx: &App) -> Option<(u64, u64, alera_gpui_desktop::editor_chat_context::EditorView<'_>)> {
         let instance = self.active_tab_instance()?;
-        if self.kit_has_pending_input(cx) {
-            return None;
-        }
         let path = self.tabs.file_path_for_instance(instance)?.to_path_buf();
         let document = self.tabs.document()?;
         let visible = self.kit_editor.as_ref().and_then(|kit| kit.state.read(cx).visible_row_range());
         Some((
             instance,
+            self.input_mount_epoch,
             alera_gpui_desktop::editor_chat_context::EditorView {
                 path,
                 content: document.content(),
@@ -945,6 +944,11 @@ impl NativeEditor {
                 dirty: document.is_dirty(),
             },
         ))
+    }
+
+    /// While an input method composes, the document is behind what is shown.
+    pub fn chat_input_pending(&self, cx: &App) -> bool {
+        self.kit_has_pending_input(cx)
     }
 
     pub fn status_text(&self) -> &str {

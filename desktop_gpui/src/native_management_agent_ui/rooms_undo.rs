@@ -87,6 +87,7 @@ impl NativeManagementPanel {
                 (id, start.unwrap_or_default().to_owned(), project)
             });
         }
+        self.forget_sent_editor("room");
         let files = made.map_or(message.attachments, |made| made.attachments);
         self.rooms.files.ready.splice(0..0, files);
         let text = match since.trim().is_empty() {

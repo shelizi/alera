@@ -1079,10 +1079,16 @@ impl NativeManagementPanel {
         // What the editor shows stays on this computer for work done elsewhere.
         let text = match self.remote_start() {
             Some(_) => text,
-            // The most that the Host takes for a worker and for a Bot.
+            // The most that the Host takes for a worker and for a Bot. A
+            // worker also gets the paths of the files, and both have to fit.
             None => {
-                let to_new = to_worker || self.rooms.starts;
-                self.with_shown_editor(&text, if to_new { 4096 } else { 16 * 1024 })
+                let files = self.rooms.files.ready.len();
+                let max = match to_worker || self.rooms.starts {
+                    true if files > 0 => 4096usize.saturating_sub(32 + files * 320),
+                    true => 4096,
+                    false => 16 * 1024,
+                };
+                self.with_shown_editor(&text, "room", max, cx)
             }
         };
         let message = RoomDraft {

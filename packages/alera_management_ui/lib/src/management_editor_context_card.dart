@@ -9,11 +9,21 @@ abstract interface class ManagementEditorContextSource implements Listenable {
   /// left it out.
   ManagementEditorContext? get attached;
 
-  /// Leaves [attached] out until the user looks at something else.
+  /// The last message had no room for what was attached.
+  bool get droppedLast;
+
+  /// Leaves [attached] out of the next message, unless another tab comes first.
   void dismiss();
 
-  /// [attached] left with a message.
-  void sent();
+  /// Takes the text of a file that looks like a secret into the next message.
+  void attachSecret();
+
+  /// [words] with what the next message carries, which counts as sent to
+  /// [conversation].
+  String compose(String words, {required String conversation, int maxBytes});
+
+  /// [conversation] may not have received what was sent to it.
+  void forget(String conversation);
 
   /// What a chat could not send, to be attached again.
   void keep(ManagementEditorContext context);
@@ -72,6 +82,10 @@ class ManagementEditorContextBar extends StatelessWidget {
             key: const Key('management-editor-context'),
             attached,
             onRemove: source.dismiss,
+            onAttachSecret: attached.secret && attached.selection.isEmpty
+                ? source.attachSecret
+                : null,
+            dropped: source.droppedLast,
           ),
         ),
         null => const SizedBox.shrink(),
@@ -82,7 +96,16 @@ class ManagementEditorContextBar extends StatelessWidget {
 
 /// One attached file, with its lines. It unfolds to what was taken along.
 class ManagementEditorContextCard extends StatefulWidget {
-  const ManagementEditorContextCard(this.attached, {super.key, this.onRemove});
+  const ManagementEditorContextCard(
+    this.attached, {
+    super.key,
+    this.onRemove,
+    this.onAttachSecret,
+    this.dropped = false,
+  });
+
+  final VoidCallback? onAttachSecret;
+  final bool dropped;
 
   final ManagementEditorContext attached;
   final VoidCallback? onRemove;
@@ -109,7 +132,10 @@ class _ManagementEditorContextCardState
     return [
       label,
       if (attached.unsaved) managementText(context, 'Unsaved'),
-      if (attached.secret) managementText(context, 'Selection not attached'),
+      if (start != null && attached.selection.isEmpty)
+        managementText(context, 'Selection not attached'),
+      if (widget.dropped)
+        managementText(context, 'The last message was too long to take this'),
     ].join(' · ');
   }
 
@@ -183,6 +209,11 @@ class _ManagementEditorContextCardState
                   iconSize: 14,
                   visualDensity: VisualDensity.compact,
                   icon: Icon(_unfolded ? Icons.expand_less : Icons.expand_more),
+                ),
+              if (widget.onAttachSecret case final attach?)
+                TextButton(
+                  onPressed: attach,
+                  child: Text(managementText(context, 'Attach Anyway')),
                 ),
               if (widget.onRemove case final remove?)
                 IconButton(

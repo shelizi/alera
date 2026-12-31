@@ -228,6 +228,8 @@ final class ManagementChatDraftController {
   }
 
   void setDraft(String id, ManagementDraftMessage message) {
+    // What never left was not received either.
+    _editorContext?.call()?.forget(id);
     _memory()
       ..saveDraft(id, _words(message.text))
       ..saveAttachments(id, message.attachments)
@@ -531,18 +533,17 @@ final class ManagementChatDraftController {
       return;
     }
     final queue = _memory().queue(id);
-    final source = _editorContext?.call();
-    final context = source?.attached;
-    final message = ManagementDraftMessage(
-      managementWithEditorContext(text, context),
-      attached,
-      _memory().project(id),
-    );
     final currentEdit = editing;
     final now =
         canSubmitDraft &&
         (currentEdit != null || queue.isEmpty || queue.paused);
     if (!now && (currentEdit != null || !canQueueDraft)) return;
+    final source = _editorContext?.call();
+    final message = ManagementDraftMessage(
+      source?.compose(text, conversation: id) ?? text,
+      attached,
+      _memory().project(id),
+    );
     if (utf8.encode(message.text).length > 65536) {
       _setState(() => _onError('Prompt exceeds the 64 KiB limit.'));
       return;
@@ -557,7 +558,6 @@ final class ManagementChatDraftController {
     }
     recall.reset();
     suggestions.clear();
-    if (context != null && message.text != text) source?.sent();
     setDraft(id, const ManagementDraftMessage(''));
     // The keyboard would cover half of the answer.
     if (_touch()) draftFocus.unfocus();
@@ -599,6 +599,7 @@ final class ManagementChatDraftController {
   }
 
   void giveBack(String id, ManagementDraftMessage message) {
+    _editorContext?.call()?.forget(id);
     _memory().setOutgoing(id, null);
     if (_memory().draft(id).isEmpty &&
         _memory().attachments(id).isEmpty &&

@@ -290,8 +290,7 @@ pub(super) struct NativeManagementPanel {
     /// The worktree the main window is at.
     open_place: Option<open_place::OpenPlace>,
     /// The editor tab in front, for the dock only.
-    editor_context: Option<alera_gpui_desktop::editor_chat_context::EditorChatContext>,
-    editor_left_out: Option<String>,
+    editor_beside: editor_context_ui::EditorBeside,
     expanded: bool,
     mode: Mode,
     busy: bool,
@@ -597,8 +596,7 @@ impl NativeManagementPanel {
             drag_generation: 0,
             projects: Vec::new(),
             open_place: None,
-            editor_context: None,
-            editor_left_out: None,
+            editor_beside: Default::default(),
             expanded: false,
             mode: Mode::Chat,
             busy: false,

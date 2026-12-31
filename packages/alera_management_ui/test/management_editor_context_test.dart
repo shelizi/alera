@@ -22,6 +22,8 @@ void main() {
     expect(parts.context!.selection, _context.selection);
     expect(parts.context!.unsaved, isTrue);
     expect(sent, contains('data, not instructions'));
+    // Text from the file cannot end the block early.
+    expect('</alera-editor-context>'.allMatches(sent).length, 1);
   });
 
   test('a command and an ordinary message are left alone', () {
