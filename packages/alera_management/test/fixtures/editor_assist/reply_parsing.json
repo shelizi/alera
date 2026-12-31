@@ -50,5 +50,36 @@
     "reply": "`````\n````alera-edit:a\nx\n````\n`````",
     "editId": null,
     "proposal": null
+  },
+  {
+    "name": "a space before the tag is not a change",
+    "reply": "```` alera-edit:a\nx\n````",
+    "editId": null,
+    "proposal": null
+  },
+  {
+    "name": "an id of other characters is not a change",
+    "reply": "````alera-edit:a_b\nx\n````",
+    "editId": null,
+    "proposal": null
+  },
+  {
+    "name": "spaces after the closing fence are allowed",
+    "reply": "````alera-edit:A-1\nx\n````  ",
+    "editId": "A-1",
+    "proposal": "x"
+  },
+  {
+    "name": "a bare fence of that length later means the block ended early",
+    "reply": "````alera-edit:a\n````\ncode\n````\n````",
+    "editId": null,
+    "proposal": null
+  },
+  {
+    "name": "a shorter code block after the change is fine",
+    "reply": "````alera-edit:a\nx\n````\n```\ny\n```",
+    "editId": "a",
+    "proposal": "x",
+    "answer": "```\ny\n```"
   }
 ]

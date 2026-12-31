@@ -16,6 +16,8 @@ In the classic app the visible lines are estimated from the scroll position. GPU
 
 Classic and GPUI follow these rules exactly. The test data in `packages/alera_management/test/fixtures/editor_assist/` belongs to them and both apps' tests read the same files.
 
+All offsets in these rules and files are UTF-16 code units. Each app converts at the boundary of its editor: the Classic editor counts Unicode scalar values and GPUI counts bytes.
+
 ### Conversation
 
 The editor assistant is an ordinary management conversation with the same permissions, tools and approvals as any other. Its ID is the UUID v5 (URL namespace) of `alera:editor-assistant:<workspaceId>:<n>` for the first `n` from 0 that is not archived (`conversation_ids.json`). It is titled `Editor Assistant - <workspace name>` in the app's language and created with the chosen Agent and the MCP default of the management preferences. When another Agent is chosen for it, `managementAgent.switchAgent` changes it and keeps the history. Only Agents that `managementAgent.providers` reports as available can be chosen; otherwise the default management Agent is used. Clear and Start Over archives the conversation, so that the next request uses the next `n`.
@@ -28,15 +30,15 @@ One request runs at a time per workspace, others wait in order and can be cancel
 
 ### Reading A Change (`reply_parsing.json`)
 
-Lines are scanned as CommonMark fences with backticks: a line that starts with three or more backticks opens a block, and only a line of at least as many backticks and nothing else closes it. A change is a closed top level block whose opening line is four or more backticks followed by `alera-edit:<id>`. The last one counts; its content is the lines between, joined by line breaks. When any fence is left open at the end of the reply, the whole reply is only an answer.
+Lines are scanned as CommonMark fences with backticks: a line that starts with three or more backticks opens a block, and only a line of at least as many backticks and nothing else closes it. A change is a closed top level block whose opening line is four or more backticks followed directly by `alera-edit:<id>`, with no space between them. The id is made of ASCII letters, digits and `-`. Spaces after the closing fence are allowed. The last change counts; its content is the lines between, joined by line breaks. When any fence is left open at the end of the reply, or a fence without a tag and at least as long as that of the change opens a block after it, the whole reply is only an answer: the content probably held that fence and ended the block early.
 
 ### Checking And Placing (`placement.json`, `replacement.json`)
 
 A change is shown and applied only while the tab in front has the captured tab ID and path. Otherwise nothing is shown in the editor and the box says to open that file.
 
-If the text equals the captured text, the captured offsets are used. Otherwise an insertion is refused, and a replacement needs the anchor, which is the captured text from the start of the third line above the selection to the end of the third line below it, to occur exactly once; the selection keeps its offset inside it. The selected text alone is never searched for.
+If the text equals the captured text, the captured offsets are used. Otherwise an insertion is refused, and a replacement needs the anchor, which is the captured text from the start of the third line above the selection to the end of the third line below it, to occur exactly once from the start of a line to the end of a line; the selection keeps its offset inside it. The three lines below are counted from the line that holds the end offset, also when the selection ends at the start of that line. The selected text alone is never searched for.
 
-The inserted text is the proposal with line breaks of the file (`\r\n` if it has any). A replaced selection that ends with a line break gets one if the proposal is not empty. An insertion at the start of a non empty line gets one too. Accept is one undo step and never saves. Files in large file mode can only be asked about. When a change cannot be applied, the box says why and offers Copy.
+The inserted text is the proposal with line breaks of the file (`\r\n` if it has any). The removed and added lines are those of `lines.json`: the lines the range touches, before and after, without those that stay the same at the start and the end; `line` is the first removed line, or the one before which the new ones appear, counted from 0. A replaced selection that ends with a line break gets one if the proposal is not empty. An insertion at the start of a non empty line gets one too. Accept is one undo step and never saves. Files in large file mode can only be asked about. When a change cannot be applied, the box says why and offers Copy.
 
 ### Unsaved Text Sent Once (`sent_once_keys.json`)
 
@@ -48,7 +50,7 @@ The action is `editorAssist`, default `Mod+I`, in the editor group, rebindable. 
 
 ### Settings
 
-Agent: the Editor Assistant row of AI Assist, otherwise the global AI Assist Agent, if it is an available management Agent, otherwise the default management Agent. Model: the row's model, otherwise the saved model of that Agent. Thinking level: the row's, otherwise the one saved for the model. A model or level the conversation does not offer is not set, and for a model the box says which one is used instead. The box can choose another model for one request.
+Agent: the Editor Assistant row of AI Assist, otherwise the global AI Assist Agent, if it is an available management Agent, otherwise the default management Agent. Model: the row's model, otherwise the saved model of that Agent. Thinking level: the row's, otherwise the one saved for the model. A model or level the conversation does not offer is not set, and for a model the box says which one is used instead. The box can choose another model for one request: the choice is cleared as soon as that request is made, and the conversation gets its earlier model back when its turn has ended.
 
 ### Screen
 
