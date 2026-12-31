@@ -303,7 +303,7 @@ mod tests {
             "../../lib/src/features/workbench/presentation/workspace_workbench_tab_chips.dart"
         );
         assert!(classic.contains("dimension: 6"));
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let chip = source
             .split_once("fn render_mixed_tab_chip(")
             .unwrap()
@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn agent_brand_icons_reach_all_split_tabs_and_sidebar_rows() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let chip = source
             .split_once("fn render_mixed_tab_chip(")
             .unwrap()
@@ -378,7 +378,7 @@ mod tests {
         assert!(renderer.contains("fn agent_run_indicator("));
         assert!(renderer.contains("Spinner::new().with_size(px(size))"));
         assert!(renderer.contains("state.run_indicator_color()"));
-        let main = include_str!("main.rs");
+        let main = crate::workbench_sources::WORKBENCH_SOURCE;
         let tab = main
             .split_once("fn render_mixed_tab_chip(")
             .unwrap()
@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn agent_status_summary_and_host_row_share_live_only_state_colors() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let projects = include_str!("native_projects_sidebar_render.rs");
         // Agent rows must render from the *current* Host
         // inventory, not from the last stale Terminal output or local profile.
@@ -465,7 +465,7 @@ mod tests {
             "../../lib/src/features/workbench/presentation/workspace_workbench_tab_strip.dart"
         );
         assert!(classic.contains("const SizedBox(width: AleraTokens.space16)"));
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         for id in [
             "mixed-primary-pinned-tabs-scroll",
             "mixed-tabs-scroll",
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn git_original_and_explorer_preview_tabs_share_classic_chip_padding() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let shell = include_str!("native_components.rs");
         let chrome = shell.split_once("fn tab_chip_shell(").unwrap().1
             .split_once("fn action_button(").unwrap().0;
@@ -510,7 +510,7 @@ mod tests {
         assert_eq!(TAB_CHIP_HORIZONTAL_PADDING, 6.0);
         assert_eq!(TAB_CLOSE_ICON_SIZE, 12.0);
         assert_eq!(TAB_CLOSE_TARGET_SIZE, 16.0);
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let chip = source
             .split_once("fn render_mixed_tab_chip(")
             .unwrap()
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn secondary_tab_blank_space_creates_an_editor_in_both_split_directions() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         // Both side-by-side and stacked secondary panes need the Classic
         // double-click-to-create target, scoped to the secondary pane.
         assert_eq!(source.matches(r#".id("mixed-tabs-empty-area")"#).count(), 1);
@@ -605,7 +605,7 @@ mod tests {
         assert!(menu.contains("terminal_create_flow.is_active()"));
         assert!(menu.contains("Pending Host requests"));
         assert!(menu.contains("cancel_host_terminal_confirmation(cx)"));
-        let workbench = include_str!("main.rs");
+        let workbench = crate::workbench_sources::WORKBENCH_SOURCE;
         assert_eq!(
             workbench
                 .matches(".dropdown_menu(Self::kit_new_tab_menu(")
@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn git_filter_refreshes_visible_rows_and_project_worktree_options_use_modals() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         // Typing into the real Source Control input must re-render the parent,
         // not merely update the field's own placeholder/text entity.
         assert!(source.contains("cx.observe(&git_filter_input"));
@@ -679,7 +679,7 @@ mod tests {
     }
     #[test]
     fn source_control_parity_keeps_commit_editor_without_redundant_git_and_agent_buttons() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let sidebar = concat!(
             include_str!("native_right_sidebar.rs"),
             include_str!("native_right_sidebar/git.rs"),
@@ -889,7 +889,7 @@ mod tests {
         assert!(git.contains("let sidebar_history = (self.right_sidebar_visible && git_active)"));
         assert!(git.contains(".children(sidebar_history)"));
         assert!(include_str!("native_git_history_sidebar.rs").contains(".id(\"git-graph-panel\")"));
-        assert!(!include_str!("main.rs").contains(".id(\"git-graph-controls\")"));
+        assert!(!crate::workbench_sources::WORKBENCH_SOURCE.contains(".id(\"git-graph-controls\")"));
     }
 
     #[test]
@@ -906,7 +906,7 @@ mod tests {
     fn sidebars_keep_width_when_center_contains_long_content() {
         // Without shrink=0, a long terminal line or tab label can squeeze
         // the right sidebar down to a sliver and place the remainder offscreen.
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         for id in [
             "native-right-sidebar-scroll",
             "right-sidebar-rail",
@@ -939,7 +939,7 @@ mod tests {
 
     #[test]
     fn settings_placeholder_refresh_cannot_reset_active_category_scroll() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let observer = source
             .split_once("cx.observe(&settings_menu_search")
             .expect("Settings search observer")
@@ -962,7 +962,7 @@ mod tests {
         // A Classic Terminal theme may be light or dark. The shell and
         // every split gutter must inherit the active Terminal palette, not
         // accidentally fall back to the fixed dark Workbench canvas.
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         assert!(source.contains("terminal::terminal_theme_from_shared("));
         assert!(source.contains("terminal_theme_bg = terminal_theme.background"));
         let pane = source
@@ -1005,7 +1005,7 @@ mod tests {
 
     #[test]
     fn inner_terminal_header_keeps_its_reserved_height_and_truncates_long_titles() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let focus = include_str!("native_workbench_terminal_render.rs")
             .split_once(r#".id("terminal-secondary-focus")"#)
             .unwrap()
@@ -1049,7 +1049,7 @@ mod tests {
 
     #[test]
     fn inner_terminal_split_preserves_vt_ansi_styling_in_secondary_pane() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let secondary_source = source
             .split_once("let terminal_secondary_output =")
             .unwrap()
@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     fn terminal_preview_keeps_three_transcript_surfaces_and_exact_pointer_identity() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         for surface in ["primary-transcript", "inner-split-transcript", "mixed-secondary-transcript"] {
             let renderer = if surface == "inner-split-transcript" {
                 include_str!("native_workbench_terminal_render.rs")
@@ -1146,7 +1146,7 @@ mod tests {
 
     #[test]
     fn split_pane_headers_and_terminal_seams_match_split_direction() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         for id in ["mixed-workbench-tab-strip", "mixed-secondary-toolbar"] {
             let needle = format!(r#".id("{id}")"#);
             let mut found = 0;
@@ -1279,7 +1279,7 @@ mod tests {
                 assert!(rows < 20, "half-height Terminal must have fewer rows");
             }
         }
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         assert!(source.contains("let (primary_terminal_width, primary_terminal_height) = primary_inner_terminal_render_size("));
         let anchor = source
             .split_once("let primary_ime_anchor =")
@@ -1311,7 +1311,7 @@ mod tests {
     #[test]
     fn terminal_panes_use_full_viewport_without_original_conversation_panel() {
         // Source fixtures must work for both LF and Windows CRLF checkouts.
-        let source = include_str!("main.rs").replace("\r\n", "\n");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE.replace("\r\n", "\n");
         assert!(!source.contains("native-original-conversation-"));
         assert!(!source.contains("inline_original"));
         assert!(source.contains("primary_width,\n            primary_height,"));
@@ -1351,7 +1351,7 @@ mod tests {
 
     #[test]
     fn reverse_pane_order_keeps_header_and_content_in_the_same_physical_pane() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let chrome = source
             .split_once("let primary_chrome =")
             .unwrap()
@@ -1387,7 +1387,7 @@ mod tests {
             inner_secondary_terminal_render_height(f32::INFINITY, false),
             0.0
         );
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let terminal_render = include_str!("native_workbench_terminal_render.rs");
         assert!(terminal_render.contains(".h(px(TERMINAL_INNER_SPLIT_HEADER_HEIGHT))"));
         let secondary = terminal_render.split_once(r#".id("terminal-secondary-focus")"#).unwrap().1;
@@ -1415,7 +1415,7 @@ mod tests {
 
     #[test]
     fn resource_manager_entry_and_panel_match_classic_structure() {
-        let main = include_str!("main.rs");
+        let main = crate::workbench_sources::WORKBENCH_SOURCE;
         let bar = include_str!("native_status_bar.rs");
         let branch_pos = bar
             .find(".children(branch)")

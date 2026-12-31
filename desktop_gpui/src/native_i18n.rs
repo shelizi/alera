@@ -634,7 +634,7 @@ mod tests {
     fn native_editor_toolbar_has_real_localized_labels_and_tooltips() {
         // Classic localizes the Editor shell. GPUI's toolbar must use the
         // same active language for every button and its status caption.
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let editor_toolbar = source
             .split_once(".h(px(EDITOR_TOOLBAR_HEIGHT))")
             .unwrap()
@@ -1119,7 +1119,7 @@ mod tests {
                 }
             }
         }
-        let main = include_str!("main.rs");
+        let main = crate::workbench_sources::WORKBENCH_SOURCE;
         assert!(main.contains("tab_close_button((close_id, index), tr(locale, \"Close tab\"))"));
         let explorer = include_str!("native_right_sidebar/explorer.rs")
             .split_whitespace()

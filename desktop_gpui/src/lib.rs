@@ -195,3 +195,5 @@ pub mod worktree_review;
 
 #[cfg(test)]
 mod editor_safety;
+#[cfg(test)]
+mod workbench_sources;
