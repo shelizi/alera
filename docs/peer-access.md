@@ -193,6 +193,8 @@ For the apps (`managementAgent.` for the desktop, `mobile.management.` for phone
 
 `room.features` has `remoteResults`, and an entry of `remoteProjects` has `supportsResults`. A copy lies under `peer-results/` in the runtime folder, counts against 1 GB for each computer and is removed after seven days. A transfer goes on over new connections from where it stopped and is checked against the SHA-256 of the file. After a restart of the Host it goes on when it is asked for again.
 
+In the apps the newest card of such work has **Files Changed** among its buttons, only for a client that may control and a Host with `remoteResults`. It opens the list, over the whole screen where that is narrower than 600. A long folder loses its middle. A file is fetched with **Get File**; the computer of the chat then offers **Open** and **Show in Folder**, and only the latter for a `runnable` one. A phone or browser reads the copy with `readRemoteResult` and shows pictures and text, and previews nothing that is `runnable`. A failure says why, with **Retry**, or **Refresh** when the list is out of date.
+
 The lead uses `alera.get_assignment_changes` for work its Bot gave out: without `resultId` for the list, with it for the difference, and with `file` to copy the file here, which needs MCP auto approval.
 
 ## Test With Two Hosts

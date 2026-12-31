@@ -24,6 +24,11 @@
     "尚未验证代理轮次。",
     "エージェントのターンは未確認です。"
   ],
+  "Alera on {name} cannot send files back yet. Update it there, then try again.": [
+    "{name} 的 Alera 還不能傳回檔案。請在那台更新後重試。",
+    "{name} 的 Alera 还不能传回文件。请在那台更新后重试。",
+    "{name} の Alera はまだファイルを返せません。そちらで更新してから再試行してください。"
+  ],
   "Alera reported about workers": [
     "Alera 回報了 worker 的進度",
     "Alera 回报了 worker 的进度",
@@ -224,6 +229,16 @@
     "文件",
     "ファイル"
   ],
+  "Files Changed": [
+    "變更的檔案",
+    "变更的文件",
+    "変更されたファイル"
+  ],
+  "Files of more than 25 MB are not sent.": [
+    "超過 25 MB 的檔案不會傳送。",
+    "超过 25 MB 的文件不会发送。",
+    "25 MB を超えるファイルは送信されません。"
+  ],
   "Files with uncommitted changes in its worktree: {count}. They stay as they are.": [
     "它的 Worktree 有 {count} 個檔案的修改還沒提交，會保持原樣。",
     "它的工作树有 {count} 个文件的修改还没提交，会保持原样。",
@@ -248,6 +263,21 @@
     "來自 {name}",
     "来自 {name}",
     "{name} から"
+  ],
+  "Get File": [
+    "取回",
+    "取回",
+    "取得"
+  ],
+  "Get the file from the other computer first.": [
+    "請先從另一台電腦取回檔案。",
+    "请先从另一台电脑取回文件。",
+    "先にもう一方のコンピューターからファイルを取得してください。"
+  ],
+  "Getting File ({percent}%)": [
+    "正在取回（{percent}%）",
+    "正在取回（{percent}%）",
+    "取得中（{percent}%）"
   ],
   "Git Graph": [
     "Git Graph",
@@ -444,6 +474,11 @@
     "已置顶",
     "ピン留め済み"
   ],
+  "Preview": [
+    "預覽",
+    "预览",
+    "プレビュー"
+  ],
   "Previous Match": [
     "上一個結果",
     "上一个结果",
@@ -458,6 +493,16 @@
     "回執超過顯示上限。",
     "回执超过显示上限。",
     "レシートが表示上限を超えています。"
+  ],
+  "Received": [
+    "已取回",
+    "已取回",
+    "取得済み"
+  ],
+  "Received files from that computer already use 1 GB here.": [
+    "來自那台電腦的檔案在這裡已占用 1 GB。",
+    "来自那台电脑的文件在这里已占用 1 GB。",
+    "そのコンピューターから受け取ったファイルが、ここで 1 GB に達しています。"
   ],
   "Refresh": [
     "重新整理",
@@ -674,6 +719,11 @@
     "无法加载差异。",
     "差分を読み込めませんでした。"
   ],
+  "The file changed on the other computer. Refresh the list.": [
+    "另一台電腦上的檔案已變更。請重新整理清單。",
+    "另一台电脑上的文件已更改。请刷新列表。",
+    "もう一方のコンピューターでファイルが変更されました。一覧を更新してください。"
+  ],
   "The file changed where this belongs, so it was not applied.": [
     "要套用的位置已經變動，所以沒有套用。",
     "要应用的位置已经变动，所以没有应用。",
@@ -688,6 +738,26 @@
     "無法開啟這個檔案。",
     "无法打开这个文件。",
     "ファイルを開けませんでした。"
+  ],
+  "The file could not be stored here.": [
+    "無法在這裡儲存檔案。",
+    "无法在这里保存文件。",
+    "ここにファイルを保存できませんでした。"
+  ],
+  "The file does not exist on the other computer any more.": [
+    "另一台電腦上已經沒有這個檔案。",
+    "另一台电脑上已经没有这个文件。",
+    "もう一方のコンピューターにこのファイルはもうありません。"
+  ],
+  "The file is empty.": [
+    "檔案是空的。",
+    "文件是空的。",
+    "ファイルは空です。"
+  ],
+  "The file is not inside the folder of this work.": [
+    "這個檔案不在這項工作的資料夾內。",
+    "这个文件不在这项工作的文件夹内。",
+    "このファイルはこの作業のフォルダー内にありません。"
   ],
   "The models could not be loaded. Try again.": [
     "無法載入模型，請再試一次。",
@@ -739,6 +809,11 @@
     "工作树已不存在。",
     "ワークツリーはもう存在しません。"
   ],
+  "There are no files to show for this work yet.": [
+    "這項工作目前沒有可顯示的檔案。",
+    "这项工作目前没有可显示的文件。",
+    "この作業で表示できるファイルはまだありません。"
+  ],
   "There are no uncommitted changes.": [
     "沒有未提交的變更。",
     "没有未提交的更改。",
@@ -774,6 +849,11 @@
     "这个分支没有 {base} 没有的提交，内容没有差异。",
     "このブランチには {base} にないコミットはありません。"
   ],
+  "This file can run as a program, so it is not opened here. It can be found on the computer of this chat.": [
+    "這個檔案可以當程式執行，因此不在這裡開啟。可以在這個聊天所在的電腦上找到它。",
+    "这个文件可以作为程序运行，因此不在这里打开。可以在这个聊天所在的电脑上找到它。",
+    "このファイルはプログラムとして実行できるため、ここでは開きません。このチャットのコンピューターで確認できます。"
+  ],
   "This file cannot be shown here.": [
     "無法在這裡顯示這個檔案。",
     "无法在这里显示这个文件。",
@@ -793,6 +873,16 @@
     "這個資料夾不在 Git 裡，沒有變更可以比較。",
     "这个文件夹不在 Git 里，没有更改可以比较。",
     "このフォルダーは Git 管理外のため、比較する変更がありません。"
+  ],
+  "This may hold a secret, so it is neither shown nor sent.": [
+    "這個檔案可能含有機密，因此不顯示也不傳送。",
+    "这个文件可能含有机密，因此不显示也不发送。",
+    "機密情報を含む可能性があるため、表示も送信もしません。"
+  ],
+  "This may include changes of other Agents or of the user.": [
+    "可能包含其他 Agent 或使用者的修改。",
+    "可能包含其他 Agent 或用户的修改。",
+    "他の Agent やユーザーによる変更が含まれる場合があります。"
   ],
   "This repository has no commits yet.": [
     "這個儲存庫還沒有任何 Commit。",
@@ -1003,6 +1093,11 @@
     "還有 {count} 個檔案沒有列出。",
     "还有 {count} 个文件未列出。",
     "ほかに {count} 個のファイルがあります。"
+  ],
+  "{name} is not connected. Try again when it is.": [
+    "{name} 未連線。連上後再試一次。",
+    "{name} 未连接。连接后再试一次。",
+    "{name} は接続されていません。接続されてから再試行してください。"
   ],
   "{name} was closed. Files with uncommitted changes in its worktree: {count}. They stay as they are.": [
     "已關閉 {name}。worktree 有 {count} 個檔案尚未提交，內容都保持原樣。",

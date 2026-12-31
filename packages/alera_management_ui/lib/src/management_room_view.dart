@@ -48,6 +48,7 @@ import 'management_rooms_controller.dart';
 import 'management_project_tag.dart';
 import 'management_remote_draft.dart';
 import 'management_remote_hosts.dart';
+import 'management_remote_results_dialog.dart';
 import 'management_remote_work_widgets.dart';
 import 'management_review_buttons.dart';
 import 'management_send_button.dart';
