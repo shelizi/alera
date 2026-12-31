@@ -76,7 +76,7 @@ impl RuntimeStore {
         bot: &str,
         answered: &[String],
     ) -> Result<Option<Vec<String>>> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if !works_of(&mut tx, answered).await?.is_empty() {
             return Ok(None);
         }

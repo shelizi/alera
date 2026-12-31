@@ -170,7 +170,7 @@ impl RuntimeStore {
             }
         };
         let mut changed = Vec::new();
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         for (tab, at) in turns {
             let result = sqlx::query(statement)
                 .bind(tab)

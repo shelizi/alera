@@ -204,7 +204,7 @@ impl RuntimeStore {
         assignment: &str,
         ids: &[String],
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let mut places = Vec::new();
         for (at, id) in ids.iter().enumerate() {
             if ids[..at].contains(id) {

@@ -46,7 +46,7 @@ impl RuntimeStore {
     }
 
     pub async fn configuration_seed(&self, settings: Value) -> Result<Value> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if read_json(&mut tx, "configuration.portable.seeded.v1").await? == Some(json!(true)) {
             let snapshot = snapshot_in(&mut tx).await?;
             tx.commit().await?;
@@ -94,7 +94,7 @@ impl RuntimeStore {
         settings: Value,
         supported_keyboard_ids: Option<&[String]>,
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let mut document = snapshot_in(&mut tx).await?;
         if let Some(sections) = settings.as_object() {
             for (section, fields) in sections {
@@ -142,7 +142,7 @@ impl RuntimeStore {
         pending: &Value,
     ) -> Result<()> {
         validate_document(document)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         check_account(&mut tx, account_id).await?;
         let before = snapshot_in(&mut tx).await?;
         let state = read_json(&mut tx, &state_key(account_id))
@@ -194,7 +194,7 @@ impl RuntimeStore {
         operation_id: &str,
         revision: &Value,
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         check_account(&mut tx, account_id).await?;
         let state = read_json(&mut tx, &state_key(account_id))
             .await?

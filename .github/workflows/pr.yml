@@ -96,6 +96,11 @@ jobs:
           dart tool/quality/runtime_architecture_guard_test.dart
           dart tool/quality/runtime_architecture_guard.dart
 
+      - name: Write transaction guard
+        run: |
+          dart tool/quality/write_transaction_guard_test.dart
+          dart tool/quality/write_transaction_guard.dart
+
       - name: Runtime Host version
         run: dart tool/quality/runtime_host_version_guard.dart
 

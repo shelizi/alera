@@ -64,7 +64,7 @@ impl RuntimeStore {
         terminal: FollowedTerminal,
         now: DateTime<Utc>,
     ) -> Result<BotAssignment> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let by_user = new.bot_id == USER_ASSIGNMENTS;
         let bots = bots_in(&mut tx).await?;
         if !by_user
@@ -141,7 +141,7 @@ impl RuntimeStore {
     /// The Agent itself goes on. What was posted about it stays.
     /// `bot` is None for the user, who may end what any Bot follows.
     pub async fn unfollow_agent(&self, bot: Option<&str>, id: &str) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         // What was accepted before goes too, or the next turn would be told.
         let gone: Vec<String> = sqlx::query_scalar("WITH RECURSIVE earlier(id) AS (SELECT id FROM botAssignments WHERE id=?1 AND profileId=?3 AND (?2 IS NULL OR botId=?2) UNION SELECT previousId FROM assignmentContinuations JOIN earlier ON assignmentId=earlier.id) SELECT id FROM earlier")
             .bind(id)
@@ -179,7 +179,7 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
         let id = uuid::Uuid::new_v4().to_string();
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,NULLIF(?,''),NULLIF(?,''),'bot',?,?,?,?,'assignment',?,?,?,?)")
             .bind(&id).bind(&item.project_id).bind(&item.workspace_id).bind(&item.bot_id)
             .bind(bot_name).bind(text).bind(about).bind(&item.id).bind(&item.profile_name)

@@ -304,7 +304,7 @@ impl RuntimeStore {
             }
             accepted.push((key.clone(), branches));
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let mut catalog = catalog_in(&mut tx).await?;
         let mut changed = false;
         for (key, branches) in accepted {
@@ -342,7 +342,7 @@ impl RuntimeStore {
                 .is_some_and(|p| p.kind == ProjectKind::GitRepository || relative_root.is_some()),
             "Git favorites project is missing or lacks a nested Git root"
         );
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         // Project might be removed concurrently; constrain the mutation in
         // the same transaction, not only through the initial lookup.
         let exists: Option<i32> = sqlx::query_scalar(
@@ -467,7 +467,7 @@ impl RuntimeStore {
     pub async fn git_favorites_seed_native(&self, root: &str, legacy: &[String]) -> Result<Value> {
         let key = self.git_favorites_scope_for_workspace(root).await?;
         validate_branches(legacy)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let mut catalog = catalog_in(&mut tx).await?;
         let changed = !catalog.scopes.contains_key(&key);
         if changed {

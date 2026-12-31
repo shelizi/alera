@@ -96,7 +96,7 @@ impl RuntimeStore {
         if status != "applying" {
             bail!("Only a claimed approval can be recorded");
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let current: Option<String> = sqlx::query_scalar(
             "SELECT lastGeneration FROM managementSessions WHERE id=? AND archived=0",
         )
@@ -145,7 +145,7 @@ impl RuntimeStore {
         receipt: &Value,
     ) -> Result<()> {
         let (id, turn, status, raw) = identity(session, generation, receipt)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row=sqlx::query("SELECT status,receiptJson,turnId FROM managementActionReceipts WHERE actionId=? AND sessionId=? AND generation=?")
             .bind(id).bind(session).bind(generation).fetch_optional(&mut *tx).await?.context("No durable management claim")?;
         let previous: String = row.try_get("status")?;
@@ -253,7 +253,7 @@ impl RuntimeStore {
         {
             bail!("Invalid task observation payload");
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let raw:String=sqlx::query_scalar("SELECT receiptJson FROM managementActionReceipts WHERE actionId=? AND generation=? AND status='delivered'")
             .bind(action_id).bind(generation).fetch_optional(&mut *tx).await?.context("No delivered management action")?;
         let mut receipt: Value = serde_json::from_str(&raw)?;

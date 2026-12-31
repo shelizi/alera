@@ -137,7 +137,7 @@ impl RuntimeStore {
         new: NewBotQuotaPause,
         now: DateTime<Utc>,
     ) -> Result<(BotQuotaPause, bool)> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let existing = sqlx::query("SELECT * FROM botQuotaPauses WHERE assignmentId=?")
             .bind(&new.assignment_id)
             .fetch_optional(&mut *tx)

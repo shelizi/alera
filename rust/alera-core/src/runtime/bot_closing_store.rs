@@ -116,7 +116,7 @@ impl RuntimeStore {
         instance: u64,
         now: DateTime<Utc>,
     ) -> Result<BotAssignment> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let changed = sqlx::query("UPDATE botAssignments SET sessionId=?,sessionInstance=?,state='stopped',conversationId=NULL,waitingSince=NULL,updatedAt=?,endedAt=? WHERE id=?")
             .bind(session)
             .bind(instance as i64)
@@ -145,7 +145,7 @@ impl RuntimeStore {
         session: &str,
         instance: u64,
     ) -> Result<BotAssignment> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let changed = sqlx::query("UPDATE botAssignments SET sessionId=?,sessionInstance=?,conversationId=NULL WHERE id=? AND state='accepted'")
             .bind(session)
             .bind(instance as i64)

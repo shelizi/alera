@@ -33,7 +33,7 @@ impl RuntimeStore {
         terminal: &RoomTerminal,
         now: DateTime<Utc>,
     ) -> Result<String> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let text = [&terminal.title, &terminal.workspace_name]
             .into_iter()
             .filter(|part| !part.trim().is_empty())

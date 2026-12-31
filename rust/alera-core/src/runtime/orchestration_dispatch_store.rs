@@ -255,7 +255,7 @@ impl RuntimeStore {
             WorkerDoneAuthority::Completed => return Ok(WorkerDoneOutcome::AlreadyCompleted),
             WorkerDoneAuthority::Active { .. } => {}
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let failure_count =
             match worker_done_authority(&mut *tx, task_id, dispatch_id, handle).await? {
                 WorkerDoneAuthority::Rejected => return Ok(WorkerDoneOutcome::Ignored),
@@ -655,7 +655,7 @@ impl RuntimeStore {
         error: &str,
         threshold_iso: Option<&str>,
     ) -> Result<Option<OrchestrationDispatchContext>> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISPATCH_COLUMNS} FROM orchestrationDispatchContexts WHERE id = ?"
         )))
@@ -795,7 +795,7 @@ impl RuntimeStore {
         // Activity persistence can run off the actor. Recheck the lease
         // under a write reservation, so a refreshed/finished dispatch
         // cannot be marked stalled from an obsolete read snapshot.
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISPATCH_COLUMNS} FROM orchestrationDispatchContexts \
              INDEXED BY orchestrationDispatchActivityDeadlineIdx \
@@ -911,7 +911,7 @@ impl RuntimeStore {
             return Ok(0);
         }
 
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let mut repaired = 0;
         for id in ids {
             // A gate can resolve or a worker can finish before the write

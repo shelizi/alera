@@ -87,6 +87,11 @@ pub struct SshTargetBootstrapStateUpdate<'a> {
     pub last_error: Option<&'a str>,
 }
 
+/// [`RuntimeStore::begin_write`] for a migration, which only has the pool.
+pub(super) async fn begin_write_on(pool: &SqlitePool) -> Result<Transaction<'static, Sqlite>> {
+    Ok(pool.begin_with("BEGIN IMMEDIATE").await?)
+}
+
 impl RuntimeStore {
     /// Never let a generic Store deletion erase a transferred Terminal or its
     /// original Host-observed exit, including malformed/null JSON markers.
@@ -206,7 +211,7 @@ impl RuntimeStore {
     /// write lock only at the first write, where SQLite refuses at once instead
     /// of waiting when another connection writes.
     pub(super) async fn begin_write(&self) -> Result<Transaction<'static, Sqlite>> {
-        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
+        begin_write_on(&self.pool).await
     }
 
     pub fn pool(&self) -> &SqlitePool {
@@ -1478,7 +1483,7 @@ impl RuntimeStore {
             !title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control),
             "workspace_scratch_invalid_title"
         );
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         ensure!(
             sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?)")
                 .bind(workspace_id)
@@ -1554,7 +1559,7 @@ impl RuntimeStore {
             expected_revision < i64::MAX as u64,
             "workspace_scratch_invalid_revision"
         );
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let tab =
             sqlx::query("SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?")
                 .bind(tab_id)
@@ -1619,7 +1624,7 @@ impl RuntimeStore {
                 && valid_scratch_tab_id(tab_id),
             "workspace_scratch_invalid_identity"
         );
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row =
             sqlx::query("SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?")
                 .bind(tab_id)
@@ -1673,7 +1678,7 @@ impl RuntimeStore {
                 && !title.chars().any(char::is_control),
             "workspace_scratch_invalid_title"
         );
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
              FROM workspaceTabs WHERE id = ?",
@@ -1902,7 +1907,7 @@ impl RuntimeStore {
             !workspace_id.is_empty() && !tab_id.is_empty(),
             "workspace_tab_pin_invalid_identity"
         );
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
              FROM workspaceTabs WHERE id = ?",
@@ -1997,7 +2002,7 @@ impl RuntimeStore {
                 && !expected_terminal_session_id.is_empty(),
             "Invalid Tab identity"
         );
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson FROM workspaceTabs WHERE id = ?",
         ).bind(tab_id).fetch_optional(&mut *tx).await?

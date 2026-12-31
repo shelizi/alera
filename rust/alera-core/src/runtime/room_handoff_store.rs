@@ -58,7 +58,7 @@ impl RuntimeStore {
         workspace_id: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<Option<HandedOver>> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let known: Option<String> =
             sqlx::query_scalar("SELECT messageId FROM roomHandoffs WHERE sessionId=? AND turnId=?")
                 .bind(&handoff.management_session_id)

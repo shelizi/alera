@@ -32,7 +32,7 @@ impl RuntimeStore {
         chat: &str,
         now: DateTime<Utc>,
     ) -> Result<(BotAssignment, bool)> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let item = find(&mut tx, id).await?.context("Assignment not found")?;
         if item.state != BotAssignmentState::Reported {
             bail!("Only reported work can be checked.");

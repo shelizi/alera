@@ -106,7 +106,7 @@ impl RuntimeStore {
         {
             return Ok(None);
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let existing: Option<(String, Option<i64>, i64)> = sqlx::query_as(
             "SELECT resetKey, lowestAlertedThreshold, cycle FROM quotaThresholdState WHERE agent=? AND accountKey=? AND periodLabel=?",
         )
@@ -207,7 +207,7 @@ impl RuntimeStore {
         ids: &[String],
         now: DateTime<Utc>,
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let at = format_timestamp(now);
         for id in ids {
             let changed = sqlx::query(
@@ -236,7 +236,7 @@ impl RuntimeStore {
         } else {
             BotWakeState::Queued
         })?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         for id in ids {
             if delivered {
                 sqlx::query(
@@ -268,7 +268,7 @@ impl RuntimeStore {
     }
 
     pub async fn block_quota_threshold_alerts(&self, ids: &[String], reason: &str) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         for id in ids {
             sqlx::query(
                 "UPDATE quotaThresholdAlerts SET blockedReason=? WHERE id=? AND state='queued'",

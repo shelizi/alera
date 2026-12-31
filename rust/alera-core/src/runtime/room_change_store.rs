@@ -122,7 +122,7 @@ impl RuntimeStore {
         if found.files.is_empty() {
             return Ok(false);
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let report: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE assignmentId=? AND event='reported' AND turnSequence=?")
             .bind(assignment).bind(turn).fetch_optional(&mut *tx).await?;
         let Some(report) = report else {

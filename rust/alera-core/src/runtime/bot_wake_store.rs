@@ -281,7 +281,7 @@ impl RuntimeStore {
         batch: &str,
         now: DateTime<Utc>,
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         for id in ids {
             let changed = sqlx::query("UPDATE botWakes SET state='sending',batchId=?,sentAt=?,blockedReason=NULL WHERE id=? AND state='queued'")
                 .bind(batch)
@@ -340,7 +340,7 @@ impl RuntimeStore {
         progress: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let (count, open, last): (i64, i64, Option<String>) = sqlx::query_as("SELECT COUNT(*),COALESCE(SUM(state IN ('queued','sending')),0),MAX(createdAt) FROM botWakes WHERE assignmentId=? AND cause='stalled'")
             .bind(&assignment.id)
             .fetch_one(&mut *tx)
@@ -364,7 +364,7 @@ impl RuntimeStore {
         running: &[&BotAssignment],
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         for item in running {
             let told: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause='shared'",
@@ -431,7 +431,7 @@ impl RuntimeStore {
             turn_sequence: pause_epoch.max(1),
             ..assignment.clone()
         };
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         enqueue(&mut tx, &numbered, cause, now).await?;
         tx.commit().await?;
         Ok(())

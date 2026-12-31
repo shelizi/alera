@@ -25,7 +25,7 @@ use super::{
     room_shown_store::SHOWN_WORKTREE_TABLE,
     room_terminal_store::ROOM_TERMINAL_TABLE,
     room_undo_store::{hold, ROOM_UNDO_SECONDS, ROOM_UNDO_TABLES},
-    store::{format_timestamp, parse_timestamp},
+    store::{begin_write_on, format_timestamp, parse_timestamp},
     work_place_store::WORK_PLACE_TABLE,
     RuntimeStore,
 };
@@ -85,7 +85,7 @@ const JOIN_ROOMS: &[&str] = &[
 
 /// Runs after the tables exist and before their indexes are made.
 async fn join_rooms(pool: &SqlitePool) -> Result<()> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = begin_write_on(pool).await?;
     let apart: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('roomMessages') WHERE name='projectId' AND \"notnull\"=1")
         .fetch_one(&mut *tx).await?;
     if apart > 0 {
@@ -135,7 +135,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     }
     join_rooms(pool).await?;
     // Refers to the messages, so it is made when they have their final table.
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = begin_write_on(pool).await?;
     sqlx::query(ROOM_QUESTION_TABLE).execute(&mut *tx).await?;
     for column in ROOM_QUESTION_COLUMNS {
         let known: i64 = sqlx::query_scalar(
@@ -930,7 +930,7 @@ impl RuntimeStore {
         held: bool,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let delivery = new.target.as_ref().map(|_| RoomDelivery::Queued);
         let (stored, added) = post(&mut tx, &new, delivery, now).await?;
         if added && held {
@@ -1005,7 +1005,7 @@ impl RuntimeStore {
         problem: &str,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let changed =
             sqlx::query("UPDATE roomMessages SET delivery=?,problem=? WHERE id=? AND delivery=?")
                 .bind(to_column(to)?)
@@ -1050,7 +1050,7 @@ impl RuntimeStore {
         sending_reason: &str,
         now: DateTime<Utc>,
     ) -> Result<usize> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let rows = sqlx::query(
             "SELECT m.* FROM roomMessages m LEFT JOIN roomMessageOrder o ON o.messageId=m.id \
              WHERE m.targetKind='assignment' AND m.targetId=? AND m.delivery IN ('queued','sending') \
@@ -1153,7 +1153,7 @@ impl RuntimeStore {
         question: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if find(&mut tx, id).await?.is_some() {
             return Ok(false);
         }
@@ -1208,7 +1208,7 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<Option<String>> {
         let text = shorten(text);
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let ended = match &item.tab_id {
             Some(tab) => turn_end(&mut tx, tab).await?,
             None => None,
@@ -1245,7 +1245,7 @@ impl RuntimeStore {
         text: &str,
         now: DateTime<Utc>,
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query("INSERT INTO roomMessages(id,author,authorId,authorName,text,createdAt) VALUES(?,'bot',?,?,?,?)")
             .bind(uuid::Uuid::new_v4().to_string()).bind(bot).bind(name).bind(text)
             .bind(format_timestamp(now)).execute(&mut *tx).await?;
@@ -1266,7 +1266,7 @@ impl RuntimeStore {
         text: &str,
         now: DateTime<Utc>,
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,assignmentId,createdAt) VALUES(?,NULLIF(?,''),NULLIF(?,''),'bot',?,?,?,?,?)")
             .bind(uuid::Uuid::new_v4().to_string())
             .bind(project_id.unwrap_or_default())
@@ -1299,7 +1299,7 @@ impl RuntimeStore {
 
     /// Replaces a chat that can no longer continue.
     pub async fn set_room_chat(&self, bot: &str, chat: &str) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query("DELETE FROM roomChats WHERE botId=? AND projectId IS NULL")
             .bind(bot)
             .execute(&mut *tx)
@@ -1352,7 +1352,7 @@ impl RuntimeStore {
         questions: &[String],
         options: RoomAnswerPostOptions<'_>,
     ) -> Result<Option<Vec<String>>> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let moved = sqlx::query(
             "UPDATE roomChats SET postedSequence=? WHERE chatId=? AND postedSequence=?",
         )
@@ -1458,7 +1458,7 @@ impl RuntimeStore {
         questions: &[String],
         now: DateTime<Utc>,
     ) -> Result<Option<Vec<String>>> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let Some(last) = settle_answered(&mut tx, questions, RoomDelivery::Answered).await? else {
             return Ok(None);
         };

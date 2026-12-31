@@ -379,7 +379,7 @@ impl RuntimeStore {
         use crate::native_remote_dictation_contract::RemoteDictationConfig;
         edit.expected.validate_native().map_err(anyhow::Error::msg)?;
         edit.next.validate_native().map_err(anyhow::Error::msg)?;
-        let mut tx=self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx=self.begin_write().await?;
         let mut doc=parse_document(read_raw(&mut tx,PORTABLE_KEY).await?,true)?;
         let current=RemoteDictationConfig::from_classic(&doc["desktop"]["settings"]["aiDictation"])
             .map_err(anyhow::Error::msg)?;
@@ -515,7 +515,7 @@ impl RuntimeStore {
             }
             validate(path, value)?;
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let raw: Option<String> =
             sqlx::query_scalar("SELECT value FROM runtimeMetadata WHERE key = ?")
                 .bind(LOCAL_KEY)
@@ -571,7 +571,7 @@ impl RuntimeStore {
             validate(&change.path, &change.expected_value)?;
             validate(&change.path, &change.value)?;
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let mut local = parse_document(read_raw(&mut tx, LOCAL_KEY).await?, false)?;
         let mut portable = parse_document(read_raw(&mut tx, PORTABLE_KEY).await?, true)?;
         let mut local_changed = false;
@@ -662,7 +662,7 @@ impl RuntimeStore {
         if let Some(id) = profile_id {
             validate("agents.defaultAgentProfileId", &json!(id))?;
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let completed = read_raw(&mut tx, NATIVE_PROFILE_MIGRATION_KEY).await?;
         if completed.is_none() {
             let host_selected = read_raw(&mut tx, "settings.agents.defaultAgentProfileId").await?;

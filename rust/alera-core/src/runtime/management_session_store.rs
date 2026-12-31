@@ -136,7 +136,7 @@ impl RuntimeStore {
             bail!("Invalid management session identity");
         }
         let name = title(name)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if let Some(row) = sqlx::query("SELECT * FROM managementSessions WHERE id=?")
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -171,7 +171,7 @@ impl RuntimeStore {
         archived: bool,
     ) -> Result<ManagementSessionRecord> {
         let name = title(name)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let result = sqlx::query("UPDATE managementSessions SET title=?,pinned=?,archived=?,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND revision=?")
             .bind(name).bind(pinned).bind(archived).bind(id).bind(revision).execute(&mut *tx).await?;
         if result.rows_affected() != 1 {
@@ -190,7 +190,7 @@ impl RuntimeStore {
         revision: i64,
         provider: ManagementProvider,
     ) -> Result<ManagementSessionRecord> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let result = sqlx::query("UPDATE managementSessions SET provider=?,nativeSessionId=NULL,loadSession=0,launchAttempted=0,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND revision=? AND archived=0")
             .bind(provider_text(provider)).bind(id).bind(revision).execute(&mut *tx).await?;
         if result.rows_affected() != 1 {
@@ -243,7 +243,7 @@ impl RuntimeStore {
         if !valid_uuid(generation) {
             bail!("Invalid management generation");
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let record = find(&mut tx, id).await?;
         if record.archived
             || record.last_generation.as_deref() == Some(generation)
@@ -322,7 +322,7 @@ impl RuntimeStore {
             }
             encoded.push((event.cursor, raw));
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let record = find(&mut tx, id).await?;
         if record.last_generation.as_deref() != Some(generation) {
             bail!("Stale management history generation");

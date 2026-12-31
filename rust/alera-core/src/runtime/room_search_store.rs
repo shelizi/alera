@@ -138,7 +138,7 @@ impl RuntimeStore {
                 .await?;
             return Ok(());
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let known: Option<bool> = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM roomPins p WHERE p.messageId=m.id) FROM roomMessages m WHERE m.id=?")
             .bind(id).fetch_optional(&mut *tx).await?;
         match known {
