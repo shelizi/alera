@@ -16,7 +16,10 @@ use alera_gpui_desktop::{
         RoomTarget,
     },
 };
-use std::{collections::BTreeSet, rc::Rc};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    rc::Rc,
+};
 
 const SHOWN_INTERVAL: Duration = Duration::from_millis(1200);
 const LIST_INTERVAL: Duration = Duration::from_secs(4);
@@ -126,7 +129,11 @@ pub(super) struct NativeRooms {
     /// Who was closed last, and how many files it left uncommitted. None when
     /// Git could not tell.
     pub(super) left_behind: Option<(String, Option<u64>)>,
-    pub(super) peer_question: Option<rooms_peer::PeerQuestion>,
+    /// Refusals the user is still to be asked about, in the order they came.
+    pub(super) peer_questions: VecDeque<rooms_peer::PeerQuestion>,
+    /// Orders the user confirmed while another request was on its way.
+    waiting_orders: VecDeque<(&'static str, Value, &'static str)>,
+    pub(super) taking_back: std::collections::HashSet<String>,
     /// The request on screen, and since when.
     pub(super) asked: Option<(String, Instant)>,
     notices: RoomNotices,
@@ -231,7 +238,9 @@ impl Default for NativeRooms {
             diffs: Default::default(),
             closing: None,
             left_behind: None,
-            peer_question: None,
+            peer_questions: VecDeque::new(),
+            waiting_orders: VecDeque::new(),
+            taking_back: Default::default(),
             asked: None,
             notices: RoomNotices::default(),
             marked: None,
@@ -1061,6 +1070,9 @@ impl NativeManagementPanel {
             payload["confirmed"] = json!(true);
             (order, payload)
         });
+        let took_back = (method == "takeBackRemoteWork")
+            .then(|| payload["assignmentId"].as_str().map(str::to_owned))
+            .flatten();
         let relay = self.relay.clone();
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let relay = chat_waiting_smoke::HostOfTest::of(relay, method, &payload);
@@ -1073,6 +1085,9 @@ impl NativeManagementPanel {
             let done = done.ok();
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.busy = false;
+                if let Some(id) = &took_back {
+                    panel.rooms.taking_back.remove(id);
+                }
                 panel.rooms.error = done.is_none().then_some(failure);
                 panel.rooms.reason = reason
                     .filter(|_| {
@@ -1103,12 +1118,13 @@ impl NativeManagementPanel {
                         panel.rooms.error = None;
                         let then: rooms_peer::Then = std::rc::Rc::new(move |panel, cx| {
                             let payload = payload.clone();
-                            panel.change_room(method, payload, failure, |_, _, _| {}, cx);
+                            panel.change_room_in_turn(method, payload, failure, cx);
                         });
-                        panel.ask_again(computer, order, then, cx);
+                        panel.ask_again(computer, order, then, None, cx);
                     }
                     _ => {}
                 }
+                panel.run_waiting_order(cx);
                 panel.load_peek(cx);
                 cx.notify();
                 panel.refresh_rooms(cx);
@@ -1116,6 +1132,44 @@ impl NativeManagementPanel {
         })
         .detach();
         cx.notify();
+    }
+
+    /// An order the user confirmed. It waits for the request before it instead
+    /// of being dropped.
+    pub(super) fn change_room_in_turn(
+        &mut self,
+        method: &'static str,
+        payload: Value,
+        failure: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        if method == "takeBackRemoteWork" {
+            let id = payload["assignmentId"].as_str().unwrap_or_default();
+            if !self.rooms.taking_back.insert(id.to_owned()) {
+                return;
+            }
+        }
+        if self.rooms.busy {
+            self.rooms
+                .waiting_orders
+                .push_back((method, payload, failure));
+            cx.notify();
+        } else {
+            self.change_room(method, payload, failure, |_, _, _| {}, cx);
+        }
+    }
+
+    fn run_waiting_order(&mut self, cx: &mut Context<Self>) {
+        if self.rooms.busy {
+            return;
+        }
+        let Some((method, payload, failure)) = self.rooms.waiting_orders.pop_front() else {
+            return;
+        };
+        // Why the one before failed stays until this one is answered.
+        let shown = (self.rooms.error, self.rooms.reason.clone());
+        self.change_room(method, payload, failure, |_, _, _| {}, cx);
+        (self.rooms.error, self.rooms.reason) = shown;
     }
 
     pub(super) fn send_room_message(&mut self, cx: &mut Context<Self>) {

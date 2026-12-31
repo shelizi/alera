@@ -165,6 +165,10 @@ class ManagementRoomsController extends ChangeNotifier {
   List<ManagementRoomOutgoing> _outgoing = [];
   Future<void> _line = Future.value();
 
+  /// Further messages of work on another computer wait only for each other:
+  /// one of them may wait for the user to answer.
+  final _workLines = <String, Future<void>>{};
+
   /// False for a Host without a group chat.
   bool get supported => _supported;
 
@@ -1287,8 +1291,17 @@ class ManagementRoomsController extends ChangeNotifier {
     outgoing.problem = null;
     _error = null;
     _notify();
+    final target = outgoing.target;
+    final elsewhere =
+        target != null && !target.bot && worker(target.id)?.remote != null
+        ? target.id
+        : null;
     if (outgoing.startIn != null || outgoing.remote != null) {
       unawaited(_deliver(outgoing));
+    } else if (elsewhere != null) {
+      _workLines[elsewhere] = (_workLines[elsewhere] ?? Future.value()).then(
+        (_) => _deliver(outgoing),
+      );
     } else {
       _line = _line.then((_) => _deliver(outgoing));
     }
@@ -1543,10 +1556,24 @@ class ManagementRoomsController extends ChangeNotifier {
         target.id != message.id;
   }
 
-  Future<bool> takeBackRemote(ManagementAssignment item) => _peerOrder(
-    () => client.takeBackRemoteWork(item.id),
-    'The work could not be taken back. Try again.',
-  );
+  final _takingBack = <String>{};
+
+  bool isTakingBack(String worker) => _takingBack.contains(worker);
+
+  Future<bool> takeBackRemote(ManagementAssignment item) async {
+    if (!_takingBack.add(item.id)) return false;
+    _notify();
+    try {
+      return await _peerOrder(
+        () => client.takeBackRemoteWork(item.id),
+        'The work could not be taken back. Try again.',
+      );
+    } finally {
+      _takingBack.remove(item.id);
+      _notify();
+    }
+  }
+
   Future<bool> takeOverPeer(ManagementAssignment item) => _peerOrder(
     () => client.takeOverPeerWork(item.id),
     'The work could not be taken over. Try again.',

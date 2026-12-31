@@ -47,6 +47,8 @@ pub(super) struct PeerQuestion {
     order: PeerOrder,
     /// Sends the order again, with the confirmation.
     then: Then,
+    /// What goes on when the user does not agree.
+    otherwise: Option<Then>,
 }
 
 /// The computer that has taken the work over, when that is why the Host
@@ -142,11 +144,13 @@ impl NativeManagementPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
         then: Then,
+        otherwise: Option<Then>,
     ) {
         let owner = cx.entity().downgrade();
         let (ok, cancel) = (self.t(ok), self.t("Cancel"));
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let (owner, then) = (owner.clone(), then.clone());
+            let (cancelled, otherwise) = (owner.clone(), otherwise.clone());
             dialog
                 .title(title.clone())
                 .width(px(420.))
@@ -158,6 +162,12 @@ impl NativeManagementPanel {
                     let _ = owner.update(cx, |panel, cx| then(panel, cx));
                     true
                 })
+                .on_cancel(move |_, _, cx| {
+                    if let Some(otherwise) = &otherwise {
+                        let _ = cancelled.update(cx, |panel, cx| otherwise(panel, cx));
+                    }
+                    true
+                })
         });
     }
 
@@ -166,41 +176,44 @@ impl NativeManagementPanel {
         computer: String,
         order: PeerOrder,
         then: Then,
+        otherwise: Option<Then>,
         cx: &mut Context<Self>,
     ) {
-        self.rooms.peer_question = Some(PeerQuestion {
+        self.rooms.peer_questions.push_back(PeerQuestion {
             computer,
             order,
             then,
+            otherwise,
         });
         cx.notify();
     }
 
+    /// Dialogs stack, so the first refusal is opened last and answered first.
     pub(super) fn show_peer_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(question) = self.rooms.peer_question.take() else {
-            return;
-        };
-        let owner = cx.entity().downgrade();
-        window.defer(cx, move |window, cx| {
-            let _ = owner.update(cx, |panel, cx| {
-                let computer = match question.computer.is_empty() {
-                    true => panel.t("the other computer"),
-                    false => question.computer,
-                };
-                let values = [("computer", computer.as_str())];
-                let (consequence, ok) = question.order.words();
-                let text = format!(
-                    "{} {}",
-                    panel.tf(
-                        "This work was taken over on {computer}. Go on anyway?",
-                        &values
-                    ),
-                    panel.tf(consequence, &values),
-                );
-                let title = panel.t("Taken Over On Another Computer");
-                panel.ask_peer(title, text, ok, window, cx, question.then);
+        for question in self.rooms.peer_questions.drain(..).rev() {
+            let owner = cx.entity().downgrade();
+            window.defer(cx, move |window, cx| {
+                let _ = owner.update(cx, |panel, cx| {
+                    let computer = match question.computer.is_empty() {
+                        true => panel.t("the other computer"),
+                        false => question.computer,
+                    };
+                    let values = [("computer", computer.as_str())];
+                    let (consequence, ok) = question.order.words();
+                    let text = format!(
+                        "{} {}",
+                        panel.tf(
+                            "This work was taken over on {computer}. Go on anyway?",
+                            &values
+                        ),
+                        panel.tf(consequence, &values),
+                    );
+                    let title = panel.t("Taken Over On Another Computer");
+                    let (then, otherwise) = (question.then, question.otherwise);
+                    panel.ask_peer(title, text, ok, window, cx, then, otherwise);
+                });
             });
-        });
+        }
     }
 
     /// Work on another computer is asked about before it is stopped.
@@ -213,14 +226,14 @@ impl NativeManagementPanel {
         let payload = json!({"assignmentId":item.id});
         let then: Then = Rc::new(move |panel, cx| {
             let payload = payload.clone();
-            panel.change_room("stopAssignment", payload, NOT_STOPPED, |_, _, _| {}, cx);
+            panel.change_room_in_turn("stopAssignment", payload, NOT_STOPPED, cx);
         });
         let Some(remote) = &item.remote else {
             return then(self, cx);
         };
         let title = self.tf("Stop Work on {name}?", &[("name", &remote.host_name)]);
         let text = self.t("The Agent working on it there is stopped.");
-        self.ask_peer(title, text, "Stop", window, cx, then);
+        self.ask_peer(title, text, "Stop", window, cx, then, None);
     }
 
     /// The buttons of the newest card of work between two computers. A Host
@@ -235,18 +248,25 @@ impl NativeManagementPanel {
         let id = item.id.clone();
         if let Some(remote) = item.remote.as_ref().filter(|remote| remote.can_take_back) {
             let (id, computer) = (id.clone(), remote.host_name.clone());
-            buttons.push(button("Take Back").on_click(cx.listener(
-                move |panel, _, window, cx| {
-                    let values = [("name", computer.as_str())];
-                    let title = panel.tf("Take Back From {name}?", &values);
-                    let text = panel.tf(
-                        "{name} is no longer in charge. Whoever gave the work out is in charge again.",
-                        &values,
-                    );
-                    let then = panel.order_work("takeBackRemoteWork", &id, NOT_TAKEN_BACK);
-                    panel.ask_peer(title, text, "Take Back", window, cx, then);
-                },
-            )));
+            let taking = self.rooms.taking_back.contains(&item.id);
+            let label = if taking {
+                "Taking Back…"
+            } else {
+                "Take Back"
+            };
+            let free = enabled && !taking && !remote.checking;
+            let id_of_button = gpui::SharedString::from(format!("room-peer-back-{}", item.id));
+            let back = localized_action(self.locale, id_of_button, label, free).xsmall();
+            buttons.push(back.on_click(cx.listener(move |panel, _, window, cx| {
+                let values = [("name", computer.as_str())];
+                let title = panel.tf("Take Back From {name}?", &values);
+                let text = panel.tf(
+                    "{name} is no longer in charge. Whoever gave the work out is in charge again.",
+                    &values,
+                );
+                let then = panel.order_work("takeBackRemoteWork", &id, NOT_TAKEN_BACK);
+                panel.ask_peer(title, text, "Take Back", window, cx, then, None);
+            })));
         }
         let Some(control) = &item.peer_control else {
             return buttons;
@@ -262,7 +282,7 @@ impl NativeManagementPanel {
                         &[("name", &from)],
                     );
                     let then = panel.order_work("takeOverPeerWork", &id, NOT_TAKEN_OVER);
-                    panel.ask_peer(title, text, "Take Over", window, cx, then);
+                    panel.ask_peer(title, text, "Take Over", window, cx, then, None);
                 },
             )));
         }
@@ -282,7 +302,7 @@ impl NativeManagementPanel {
                         &[("name", &from)],
                     );
                     let then = panel.order_work("askLeadForPeerWork", &id, NOT_ASKED);
-                    panel.ask_peer(title, text, "Ask to Join", window, cx, then);
+                    panel.ask_peer(title, text, "Ask to Join", window, cx, then, None);
                 },
             )));
         }
@@ -292,7 +312,7 @@ impl NativeManagementPanel {
     fn order_work(&self, method: &'static str, id: &str, failure: &'static str) -> Then {
         let payload = json!({"assignmentId":id});
         Rc::new(move |panel, cx| {
-            panel.change_room(method, payload.clone(), failure, |_, _, _| {}, cx);
+            panel.change_room_in_turn(method, payload.clone(), failure, cx);
         })
     }
 }

@@ -92,6 +92,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.lastReport = false,
     this.accepted,
     this.accepting = false,
+    this.takingBack = false,
     this.notAccepted,
     this.marked = false,
     this.localFiles = false,
@@ -128,6 +129,7 @@ class ManagementRoomEntry extends StatelessWidget {
   /// All that was said when it was accepted, if no other message shows it.
   final String? accepted;
   final bool accepting;
+  final bool takingBack;
 
   /// Why the result could not be accepted.
   final String? notAccepted;
@@ -248,6 +250,9 @@ class ManagementRoomEntry extends StatelessWidget {
   /// It is about a project of another computer.
   bool get _remote => managementIsRemoteProject(message.projectId);
 
+  /// The other computer is being asked about this work, which the card says.
+  bool get _asking => worker?.remote?.checking ?? false;
+
   /// It was written for work that already runs on another computer.
   bool get _further => switch (message.target) {
     final target? => _remote && !target.bot && target.id != message.id,
@@ -296,7 +301,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Stop', actions.stop),
       ('Undo', actions.undo),
       ('Take Back', actions.takeBack),
-      ('Take Back', actions.reclaim),
+      (takingBack ? 'Taking Back…' : 'Take Back', actions.reclaim),
       ('Take Over', actions.takeOver),
       ('Hand Back', actions.handBack),
       ('Ask the Lead to Join', actions.askLead),
@@ -711,7 +716,7 @@ class ManagementRoomEntry extends StatelessWidget {
                     icon: Icons.check,
                     color: ManagementColors.done,
                     touch: touch,
-                    onPressed: accepting ? null : accept,
+                    onPressed: accepting || _asking ? null : accept,
                   )
                 else if (actions.accept case final accept?)
                   (worker?.leadCheck == null
@@ -752,7 +757,11 @@ class ManagementRoomEntry extends StatelessWidget {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       textStyle: theme.textTheme.labelMedium,
                     ),
-                    onPressed: action,
+                    onPressed:
+                        label == 'Taking Back…' ||
+                            _asking && action == actions.reclaim
+                        ? null
+                        : action,
                     child: ManagementText(
                       label,
                       values: {'name': worker?.remote?.hostName ?? ''},

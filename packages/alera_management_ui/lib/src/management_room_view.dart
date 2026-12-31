@@ -2064,6 +2064,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           sent: _sentTo(message),
           lastReport: look.report,
           accepted: look.accepted,
+          takingBack: _rooms.isTakingBack(message.assignmentId ?? ''),
           accepting:
               look.report && _rooms.isAccepting(message.assignmentId ?? ''),
           notAccepted: look.report

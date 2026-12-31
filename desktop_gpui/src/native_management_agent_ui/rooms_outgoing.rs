@@ -11,7 +11,7 @@ use alera_gpui_desktop::{
 };
 use std::{
     cell::RefCell,
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     rc::Rc,
 };
 
@@ -42,6 +42,28 @@ struct Outgoing {
 struct Line {
     waiting: VecDeque<RoomDraft>,
     moving: bool,
+    /// Its first message waits for the user to answer a question.
+    paused: bool,
+}
+
+impl Line {
+    /// The message the line waits for goes first again and lets it move on.
+    fn add(&mut self, draft: RoomDraft, again: bool) {
+        if again && self.paused {
+            self.paused = false;
+            self.waiting.push_front(draft);
+        } else {
+            self.waiting.push_back(draft);
+        }
+    }
+
+    fn next(&mut self) -> Option<RoomDraft> {
+        if self.paused {
+            None
+        } else {
+            self.waiting.pop_front()
+        }
+    }
 }
 
 #[derive(Default)]
@@ -53,6 +75,8 @@ pub(super) struct RoomOutgoing {
     undone: HashSet<String>,
     /// Not part of the panel, so what waits is still sent when that closes.
     line: Rc<RefCell<Line>>,
+    /// Further messages of work on another computer, in a line of each work.
+    works: HashMap<String, Rc<RefCell<Line>>>,
     /// Messages the user sends although the other computer took the work over.
     confirmed: Rc<RefCell<HashSet<String>>>,
 }
@@ -100,7 +124,7 @@ impl NativeManagementPanel {
             sent_at: chrono::Utc::now().to_rfc3339(),
             problem: None,
         });
-        self.deliver_outgoing(draft, cx);
+        self.deliver_outgoing(draft, false, cx);
     }
 
     /// The same message again, so the Host stores it once.
@@ -111,7 +135,7 @@ impl NativeManagementPanel {
         };
         sent.problem = None;
         let draft = sent.draft.clone();
-        self.deliver_outgoing(draft, cx);
+        self.deliver_outgoing(draft, true, cx);
     }
 
     pub(super) fn discard_outgoing(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -130,22 +154,34 @@ impl NativeManagementPanel {
 
     /// One after the other, so the Host stores them in this order. A start
     /// takes long and holds up nothing.
-    fn deliver_outgoing(&mut self, draft: RoomDraft, cx: &mut Context<Self>) {
+    fn deliver_outgoing(&mut self, draft: RoomDraft, again: bool, cx: &mut Context<Self>) {
         self.rooms.error = None;
         self.show_outgoing(cx);
+        let work = draft.target.as_ref().filter(|target| !target.bot);
+        let work = work.filter(|_| draft.project_id.starts_with("peer:"));
         let line = if draft.start_in.is_some() || draft.remote.is_some() {
             Rc::default()
+        } else if let Some(work) = work {
+            let works = &mut self.rooms.outgoing.works;
+            works.entry(work.id.clone()).or_default().clone()
         } else {
             self.rooms.outgoing.line.clone()
         };
-        line.borrow_mut().waiting.push_back(draft);
-        if std::mem::replace(&mut line.borrow_mut().moving, true) {
-            return;
+        line.borrow_mut().add(draft, again);
+        self.run_line(line, cx);
+    }
+
+    fn run_line(&mut self, line: Rc<RefCell<Line>>, cx: &mut Context<Self>) {
+        {
+            let mut line = line.borrow_mut();
+            if line.paused || std::mem::replace(&mut line.moving, true) {
+                return;
+            }
         }
         let relay = self.relay.clone();
         let confirmed = self.rooms.outgoing.confirmed.clone();
         cx.spawn(async move |owner, cx| loop {
-            let next = line.borrow_mut().waiting.pop_front();
+            let next = line.borrow_mut().next();
             let Some(draft) = next else {
                 line.borrow_mut().moving = false;
                 return;
@@ -189,15 +225,23 @@ impl NativeManagementPanel {
                     })
                 })
                 .await;
-            let _ = owner.update(cx, |panel, cx| panel.outgoing_answered(&draft, answer, cx));
+            let _ = owner.update(cx, |panel, cx| {
+                panel.outgoing_answered(&draft, answer, &line, cx)
+            });
         })
         .detach();
+    }
+
+    fn resume_line(&mut self, line: &Rc<RefCell<Line>>, cx: &mut Context<Self>) {
+        line.borrow_mut().paused = false;
+        self.run_line(line.clone(), cx);
     }
 
     fn outgoing_answered(
         &mut self,
         draft: &RoomDraft,
         answer: Result<Value, (String, Option<String>)>,
+        line: &Rc<RefCell<Line>>,
         cx: &mut Context<Self>,
     ) {
         let rooms = &mut self.rooms;
@@ -211,12 +255,17 @@ impl NativeManagementPanel {
                 // Not asked twice, should the confirmation not have helped.
                 let asked = rooms.outgoing.confirmed.borrow().contains(&draft.id);
                 if let Some(computer) = taken.filter(|_| !asked) {
-                    let id = draft.id.clone();
+                    // Later messages of this work wait, so they keep their order.
+                    line.borrow_mut().paused = true;
+                    let (id, held) = (draft.id.clone(), line.clone());
                     let then: Then = Rc::new(move |panel, cx| {
                         panel.rooms.outgoing.confirm(&id);
                         panel.retry_outgoing(&id, cx);
+                        panel.resume_line(&held, cx);
                     });
-                    self.ask_again(computer, PeerOrder::Send, then, cx);
+                    let held = line.clone();
+                    let otherwise: Then = Rc::new(move |panel, cx| panel.resume_line(&held, cx));
+                    self.ask_again(computer, PeerOrder::Send, then, Some(otherwise), cx);
                 }
                 return self.show_outgoing(cx);
             }
@@ -244,5 +293,39 @@ impl NativeManagementPanel {
         self.show_page(page);
         self.look_again(cx);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_that_asks_holds_the_later_messages_in_order() {
+        let draft = |id: &str| RoomDraft {
+            id: id.into(),
+            project_id: "peer:studio:app".into(),
+            workspace_id: None,
+            text: id.into(),
+            reply_to: None,
+            target: None,
+            also_to: Vec::new(),
+            start_in: None,
+            remote: None,
+            choice: Default::default(),
+            join: None,
+            attachments: Vec::new(),
+            undo: false,
+        };
+        let id = |line: &mut Line| line.next().map(|draft| draft.id);
+        let mut line = Line::default();
+        line.add(draft("first"), false);
+        assert_eq!(id(&mut line).as_deref(), Some("first"));
+        line.paused = true;
+        line.add(draft("second"), false);
+        assert_eq!(id(&mut line), None);
+        line.add(draft("first"), true);
+        assert_eq!(id(&mut line).as_deref(), Some("first"));
+        assert_eq!(id(&mut line).as_deref(), Some("second"));
     }
 }

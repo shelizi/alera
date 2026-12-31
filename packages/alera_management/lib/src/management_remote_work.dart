@@ -151,7 +151,7 @@ class ManagementRemoteWork {
   /// Someone on the other computer is in charge.
   final bool takenOver;
 
-  /// Set when a lead gave the work out. A phone only stops such work.
+  /// Set when a lead gave the work out.
   final String? leadBotId;
   final ManagementPeerOwner? acceptedBy;
   final bool canAccept;

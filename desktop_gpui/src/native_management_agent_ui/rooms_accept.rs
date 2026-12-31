@@ -91,7 +91,9 @@ impl NativeManagementPanel {
         let label = self.t(label);
         let id = gpui::SharedString::from(format!("room-Done-{}", message.id));
         let worker = item.clone();
-        main_button(id, label, glyph, AGENT_DONE, !sent, cx)
+        // Not while the other computer is being asked about this work.
+        let free = !sent && !item.remote.as_ref().is_some_and(|remote| remote.checking);
+        main_button(id, label, glyph, AGENT_DONE, free, cx)
             .on_click(cx.listener(move |panel, _, _, cx| panel.accept_in_room(&worker, cx)))
     }
 
@@ -124,7 +126,7 @@ impl NativeManagementPanel {
                     let then: rooms_peer::Then = std::rc::Rc::new(move |panel, cx| {
                         panel.finish_in_room(&item, true, cx);
                     });
-                    panel.ask_again(computer, rooms_peer::PeerOrder::Accept, then, cx);
+                    panel.ask_again(computer, rooms_peer::PeerOrder::Accept, then, None, cx);
                 } else if let Err(error) = &done {
                     let reason = host_reason(error).unwrap_or(failure).to_owned();
                     panel.rooms.not_accepted.insert(worker, reason);

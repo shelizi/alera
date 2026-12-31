@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_management_ui/src/management_remote_draft.dart';
@@ -87,7 +89,8 @@ class _Hosts {
       return const <String, Object?>{};
     };
     answers['postRoomMessage'] = (request) {
-      _refuseTaken(request);
+      // Only work on the other computer was taken over.
+      if (request['projectId'] == _website) _refuseTaken(request);
       posted.add(request);
       return const <String, Object?>{};
     };
@@ -102,8 +105,9 @@ class _Hosts {
       'handBackPeerWork',
       'askLeadForPeerWork',
     ]) {
-      answers[method] = (request) {
+      answers[method] = (request) async {
         ordered.add((method, request));
+        await answering?.future;
         return const <String, Object?>{};
       };
     }
@@ -131,6 +135,9 @@ class _Hosts {
   final posted = <ManagementJson>[];
   final retries = <ManagementJson>[];
   final ordered = <(String, ManagementJson)>[];
+
+  /// Holds back the answer to an order.
+  Completer<void>? answering;
 
   /// Someone on the other computer is in charge.
   bool taken = false;
@@ -257,6 +264,20 @@ class _Hosts {
 class _TakenOver implements ManagementCodedFailure {
   @override
   String get code => 'taken_over';
+
+  @override
+  String get message =>
+      'This work was taken over on Studio. Confirm to go on anyway.';
+}
+
+class _Refused implements ManagementCodedFailure {
+  const _Refused(this.message);
+
+  @override
+  String get code => 'refused';
+
+  @override
+  final String message;
 }
 
 final _problem = find.byKey(const Key('management-remote-problem'));
@@ -971,6 +992,67 @@ void main() {
       tester.widget<Text>(state('more')).data,
       isNot(contains('first.png')),
     );
+    await close(tester);
+  });
+
+  test('a refusal with a code is read, but not that of a takeover', () {
+    expect(
+      managementHostReason(const _Refused('This work has ended.')),
+      'This work has ended.',
+    );
+    expect(managementHostReason(_TakenOver()), isNull);
+  });
+
+  testWidgets('an open question holds back only messages of that work', (
+    tester,
+  ) async {
+    final hosts = _Hosts()..taken = true;
+    hosts.work = [
+      {
+        ...hosts.job('running', {'owner': 'hostUser', 'takenOver': true}),
+        'canBeTold': true,
+      },
+    ];
+    final asked = Completer<bool>();
+    await tester.pumpWidget(const SizedBox());
+    final rooms = hosts.controller;
+    addTearDown(rooms.dispose);
+    await settle(tester);
+    rooms.confirmTakenOver = (_, _) => asked.future;
+    const there = (bot: false, id: 'job', name: 'Claude');
+    rooms.send('First', project: _website, target: there);
+    rooms.send('Second', project: _website, target: there);
+    rooms.send('Elsewhere', project: 'app');
+    await settle(tester);
+    expect([for (final post in hosts.posted) post['text']], ['Elsewhere']);
+    hosts.taken = false;
+    asked.complete(true);
+    await settle(tester);
+    expect(
+      [for (final post in hosts.posted) post['text']],
+      ['Elsewhere', 'First', 'Second'],
+    );
+  });
+
+  testWidgets('taking back shows until the Host has answered', (tester) async {
+    final hosts = _Hosts()..answering = Completer<void>();
+    hosts
+      ..work = [
+        hosts.job('running', {'owner': 'hostUser', 'canTakeBack': true}),
+      ]
+      ..event('running', '');
+    await hosts.show(tester);
+    await tester.tap(find.text('Take Back'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-peer-confirm')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Taking Back…'), findsOneWidget);
+    await tester.tap(find.text('Taking Back…'), warnIfMissed: false);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(hosts.ordered, hasLength(1));
+    hosts.answering!.complete();
+    await settle(tester);
+    expect(find.text('Taking Back…'), findsNothing);
     await close(tester);
   });
 

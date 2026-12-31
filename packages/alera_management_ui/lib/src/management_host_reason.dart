@@ -1,10 +1,19 @@
+import 'package:alera_management/alera_management.dart';
+
 import 'management_file_problem.dart';
 
 /// Why the Host refused a request, or null when nobody should read it: errors
 /// of the connection, of files and of the database say nothing to the user.
 String? managementHostReason(Object error) {
-  if (error is! StateError) return null;
-  final text = error.message.trim();
+  final said = switch (error) {
+    // The user is asked about this one, which says it already.
+    ManagementCodedFailure(code: 'taken_over') => null,
+    ManagementCodedFailure(:final message) => message,
+    StateError(:final message) => message,
+    _ => null,
+  };
+  if (said == null) return null;
+  final text = said.trim();
   // It begins with the name of a file, which may be in any script.
   if (managementFileProblem(text) case (_, final name)?) {
     return name.contains(RegExp(r'[/\\]')) ? null : text;

@@ -18,6 +18,9 @@ typedef ManagementRpc = Future<Object?> Function(
 /// app's connection implement it.
 abstract interface class ManagementCodedFailure implements Exception {
   String get code;
+
+  /// What the Host said.
+  String get message;
 }
 
 /// Thin, explicitly addressed RPC adapter. It never infers a management
