@@ -95,7 +95,7 @@ async fn ask(
 impl ServerActor {
     /// Always answers once the computer is known. `problem` says why nothing
     /// can be chosen, and then the work can still start as the profile says.
-    async fn models_elsewhere(
+    pub(super) async fn models_elsewhere(
         &self,
         runtime_id: &str,
         profile_id: &str,

@@ -369,6 +369,8 @@ mod remote_lead_files;
 mod remote_lead_orders;
 mod remote_lead_tools;
 mod remote_lead_work;
+#[cfg(test)]
+mod remote_model_choice_tests;
 mod remote_relay;
 mod remote_room_work;
 #[cfg(test)]

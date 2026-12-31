@@ -171,6 +171,9 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(refusal(&error)))?;
         if created.is_some() {
+            if peer.is_some() {
+                self.note_peer_choice(&id, &profile, &choice).await;
+            }
             let target = WorkerTarget {
                 workspace,
                 provider: profile.agent_type,
@@ -325,14 +328,17 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(refusal(&error)))?;
         if created.is_some() {
+            // Checked when the task came, before its files.
+            let body = serde_json::from_str(&pending.body).unwrap_or_default();
+            let choice = WorkerChoice::of(&body)?;
+            self.note_peer_choice(&id, &profile, &choice).await;
             let target = WorkerTarget {
                 workspace,
                 provider: profile.agent_type,
                 profile_id: profile.id,
                 profile_revision: profile.revision,
                 profile_name: profile.name,
-                // Checked when the task came, before its files.
-                choice: WorkerChoice::of(&serde_json::from_str(&pending.body).unwrap_or_default())?,
+                choice,
             };
             let report_format = store.bot_report_format().await.unwrap_or_default();
             let report_language = self.current_report_language().await;

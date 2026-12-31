@@ -24,6 +24,7 @@ fn view(work: &RemoteRoomWork) -> Value {
         "agent":work.profile_name,"hostId":work.runtime_id,"host":work.host_name,
         "projectName":work.project_name,"workspaceName":work.workspace_name,
         "model":work.model,"effort":work.effort,
+        "modelNote":work.model_note.as_deref().map(super::remote_agent_models::refusal_words),
         "onAnotherComputer":true,"inCharge":work.owner,"createdAt":work.created_at,
         "updatedAt":work.changed_at,"lastError":work.stop_problem,
         "contactProblem":work.contact_problem})

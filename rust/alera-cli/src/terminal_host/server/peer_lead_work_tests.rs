@@ -329,3 +329,23 @@ async fn a_model_this_computer_does_not_have_starts_nothing() {
     assert!(known.is_none());
     drain(actor).await;
 }
+
+#[tokio::test]
+async fn an_unchecked_model_is_told_with_the_events_of_the_work() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, Some("user")).await;
+    let id = assignment(actor, &command).await;
+    let store = actor.runtime_store.clone();
+    store.note_peer_model(&id, "Not checked.").await.unwrap();
+    let page = store.peer_events(&id, 0).await.unwrap();
+    let events = page["events"].as_array().unwrap();
+    let note = events
+        .iter()
+        .find(|event| event["kind"] == "model")
+        .unwrap();
+    assert_eq!(note["detail"]["note"], "Not checked.");
+    drain(actor).await;
+}

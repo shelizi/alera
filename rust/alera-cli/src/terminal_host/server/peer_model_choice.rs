@@ -8,6 +8,7 @@ use super::worker_choices::{kind, launch_choices};
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::WorkerChoice;
 use crate::terminal_host::peer_access::{PeerIdentity, Standing};
+use alera_core::runtime::AgentProfile;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::future::Future;
@@ -84,7 +85,7 @@ impl ServerActor {
         &self,
         peer: &PeerIdentity,
         profile_id: &str,
-    ) -> Result<alera_core::runtime::AgentProfile, &'static str> {
+    ) -> Result<AgentProfile, &'static str> {
         self.peer_account_matches(peer).await?;
         let access = &self.account_push.peer_access;
         let Standing::Allowed(source) = access.standing(peer).await else {
@@ -142,6 +143,27 @@ impl ServerActor {
             });
         });
         None
+    }
+
+    /// Tells the computer that gave out this work when the model it named
+    /// starts without anyone having checked that the Agent has it. Never why,
+    /// which can name a path or an account.
+    pub(super) async fn note_peer_choice(
+        &self,
+        assignment: &str,
+        profile: &AgentProfile,
+        choice: &WorkerChoice,
+    ) {
+        let Some(model) = &choice.model else {
+            return;
+        };
+        if !matches!(self.check_worker_choice(profile, choice), Ok(Some(_))) {
+            return;
+        }
+        let note = format!("The computer that does the work could not check whether its Agent has the model {model}. Look at its Terminal.");
+        if let Err(error) = self.runtime_store.note_peer_model(assignment, &note).await {
+            tracing::warn!("an unchecked model was not noted: {error}");
+        }
     }
 
     /// Why this computer does not start it with what was chosen, with what it

@@ -317,6 +317,8 @@ fn show(
     // What the other computer was asked for, which it takes or refuses.
     remote["model"] = json!(work.model);
     remote["effort"] = json!(work.effort);
+    let note = work.model_note.as_deref();
+    remote["modelNote"] = json!(note.map(super::remote_agent_models::refusal_words));
     json!({"id":work.command,"botId":USER_ASSIGNMENTS,"chatId":"",
         "title":format!("{host} / {}", work.title),"workerBotId":null,
         "state":work.state,"projectId":work.project,"workspaceId":"",
