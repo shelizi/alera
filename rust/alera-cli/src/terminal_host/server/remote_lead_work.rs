@@ -113,6 +113,28 @@ impl ServerActor {
         })
     }
 
+    /// The user sends a failed message to another computer once more. It asks
+    /// what writing it did.
+    pub(super) async fn check_retry_in_charge(
+        &self,
+        message: &str,
+        confirmed: bool,
+    ) -> HostResult<()> {
+        let store = &self.runtime_store;
+        let mut work = store.remote_room_work(message).await.map_err(stored)?;
+        if work.is_none() && store.is_remote_message(message).await.map_err(stored)? {
+            let written = store.room_message(message).await.map_err(stored)?;
+            if let Some(target) = written.and_then(|message| message.target) {
+                work = store.remote_room_work(&target.id).await.map_err(stored)?;
+            }
+        }
+        // An older computer says nothing of who is in charge.
+        match work.filter(|work| work.owner.is_some()) {
+            Some(work) => check_in_charge(&work, PeerActor::User, confirmed),
+            None => Ok(()),
+        }
+    }
+
     pub(super) async fn post_remote_message(
         &mut self,
         by: By,

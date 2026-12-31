@@ -339,6 +339,7 @@ mobile.management.stop	phone	Core	Available	None	-
 mobile.management.stopAssignment	phone	Core	Conflicts	None	-
 mobile.management.stopRoomAnswer	phone	Core	Available	None	-
 mobile.management.switchAgent	phone	Core	Conflicts	None	-
+mobile.management.takeBackRemoteWork	phone	Core	Conflicts	None	-
 mobile.management.toolDetail	phone	Core	Available	None	-
 mobile.management.unfollowRoomAgent	phone	Core	Conflicts	None	-
 mobile.management.updateSession	phone	Core	Conflicts	None	-

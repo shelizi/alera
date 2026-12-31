@@ -96,6 +96,7 @@ const mobileManagementControls = {
   'acceptAssignment',
   'askLeadToCheck',
   'stopAssignment',
+  'takeBackRemoteWork',
   'saveRoomLead',
   // It can start the Agent, so reading is not enough.
   'roomAgentModels',

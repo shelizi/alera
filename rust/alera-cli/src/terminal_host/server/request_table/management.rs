@@ -11,7 +11,7 @@ pub(super) const REQUESTS: &[Request] = &[
         "mobile.management.acceptAssignment",
         MOBILE_CONFLICT,
         Control,
-        &["assignmentId", "evidence"],
+        &["assignmentId", "evidence", "confirmed"],
     )
     .needs("mobileManagementRoomsV1"),
     management("mobile.management.access", MOBILE, Always, &[]).needs("mobileManagementAgentV1"),
@@ -202,6 +202,7 @@ pub(super) const REQUESTS: &[Request] = &[
             "note",
             "attachments",
             "undo",
+            "confirmed",
         ],
     )
     .needs("mobileManagementRoomsV1"),
@@ -238,7 +239,7 @@ pub(super) const REQUESTS: &[Request] = &[
         "mobile.management.retryRoomMessage",
         MOBILE_CONFLICT,
         Control,
-        &["messageId"],
+        &["messageId", "confirmed"],
     )
     .needs("mobileManagementRoomsV1"),
     management(
@@ -546,7 +547,7 @@ pub(super) const REQUESTS: &[Request] = &[
         "mobile.management.stopAssignment",
         MOBILE_CONFLICT,
         Control,
-        &["assignmentId"],
+        &["assignmentId", "confirmed"],
     )
     .needs("mobileManagementRoomsV1"),
     management(
@@ -564,6 +565,13 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .of_session()
     .needs("mobileManagementAgentV1"),
+    management(
+        "mobile.management.takeBackRemoteWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileManagementRoomsV1"),
     management(
         "mobile.management.toolDetail",
         MOBILE,

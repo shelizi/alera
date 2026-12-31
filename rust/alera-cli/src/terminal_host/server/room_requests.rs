@@ -151,6 +151,10 @@ struct Post {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OfMessage {
     message_id: String,
+    /// Only a retry asks: go on although someone on the other computer is in
+    /// charge.
+    #[serde(default)]
+    confirmed: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -391,6 +395,8 @@ impl ServerActor {
             }
             "managementAgent.retryRoomMessage" => {
                 let request: OfMessage = parse(payload)?;
+                self.check_retry_in_charge(&request.message_id, request.confirmed)
+                    .await?;
                 if self.is_remote_work(&request.message_id).await? {
                     let message = self.retry_remote_work(&request.message_id).await?;
                     return self.show_message(&message).await;

@@ -84,6 +84,7 @@ The Host links a task to the group chat (`room_remote_store.rs`, `server/remote_
 - Work belongs to the account, the runtime ID and the public key it was sent to. Pairing again with the same key goes on with it. Work of another key is never followed, stopped or sent again, even when the runtime ID is the same, and `contact` says to look at the other computer. Signing out removes the key of a computer, so it has another one afterwards.
 - `managementAgent.stopAssignment` stops it. Opening its Terminal is refused here and belongs to the computer it runs on. What else can be done from here is under [Further Orders](#further-orders).
 - Messages and assignments of remote work have the project ID `peer:<runtimeId>:<projectId>`, which `roomMessages`, `roomBoard` and `searchRoomMessages` take as a filter. The assignment has `remote`: `runtimeId`, `hostName`, `projectName`, `title`, `contact`, `stopping`, `stopProblem`, `arrived` (it was confirmed at least once), `checking` and `canCheck`. An app offers **Check Again** only with `canCheck`. `contact` says why nobody knows how it stands, and then `updatedAt` is the time of the last known state. `title` beside `remote` begins with the name of the computer for apps that do not know the rest.
+- `remote.files` lists `messageId`, `fileId`, `name`, `size`, `sentBytes`, `state` and `problem`. `messageId` is the message the file goes with. The files the work was given out with have the ID of the assignment, which is also the ID of the message that asked for it. Files of later messages follow with their own ID.
 - On the computer that does the work, messages and assignments have `from`, the name of the computer that asked.
 
 `contact`, `problem` and `stopProblem` are English sentences for the user, which the apps translate. A state an app does not know is shown as it came, without buttons.
@@ -106,8 +107,36 @@ The asking Host stores a message before it leaves and sends the messages of a co
 
 ### For The Apps
 
-- `managementAgent.postRoomMessage`, `answerRoomQuestion`, `cancelRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` take work on another computer like work here. `managementAgent.takeBackRemoteWork` with `assignmentId` takes it back (desktop only). A message to another computer cannot be recalled.
-- When someone on the other computer is in charge, `postRoomMessage`, `acceptAssignment` and `stopAssignment` of the user fail with the error code `taken_over`. Ask the user, then send again with `confirmed: true`.
+- `managementAgent.postRoomMessage`, `answerRoomQuestion`, `cancelRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` take work on another computer like work here. `managementAgent.takeBackRemoteWork` with `assignmentId` takes it back. A message to another computer cannot be recalled.
+
+#### Phones
+
+A paired phone with full control, while the desktop allows phones to do more than read, does with work on another computer what the desktop user can do in the group chat of this computer, whether the user or a lead for the user gave it out:
+
+| What | Request (`mobile.management.`) | `confirmed` after a takeover |
+|---|---|---|
+| Send a further message, also with files | `postRoomMessage` | yes |
+| Send a failed one again | `retryRoomMessage` | yes |
+| Answer a question | `answerRoomQuestion` | not asked |
+| Cancel a message whose files are still on their way | `cancelRoomMessage` | not asked |
+| Accept | `acceptAssignment` | yes |
+| Stop | `stopAssignment` | yes |
+| Take back | `takeBackRemoteWork` | not asked |
+
+A phone cannot dispatch to another computer or check on work there. Taking over, handing back and asking that lead to join happen on the computer that does the work, and the requests of a phone for them concern only work done by the Host the phone is paired with. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`.
+
+A phone names files by the ID of their upload, never by a path. The Host reads and hashes them inside the server actor, while the desktop app's files are read beside it.
+
+A message a lead wrote can be sent again by the user, but it is still the lead's there, so it is refused while someone else is in charge. Write it anew then.
+
+The confirmation on the phone is not built yet. What it needs:
+
+- Taking back is offered for work whose `inCharge` is `hostUser` or `hostLead`, as on the desktop. A Host that does not have the request yet refuses it, and the screen shows that.
+- The confirmation opens only after the Host refused one of the four requests with the code `taken_over`. Nothing is sent with `confirmed` before that, which also keeps an older Host, which refuses the unknown field, out of it. `inCharge` of the work (`hostUser` or `hostLead`) may label the card beforehand.
+- Title: `Taken Over On Another Computer`.
+- Text: `This work was taken over on {computer}. Go on anyway?`
+- Buttons: `Cancel`, and by request `Send Anyway`, `Retry Anyway`, `Accept Anyway` or `Stop Anyway`. Confirming sends the same request again with `confirmed: true` and the same `messageId`. Cancel sends nothing and keeps the written text.
+- When someone on the other computer is in charge, `postRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` of the user fail with the error code `taken_over`. The GPUI bridge passes the code of a refusal as `errorCode` beside `reason`; an app that does not know the field ignores it. Ask the user, then send again with `confirmed: true`.
 - `remote` of an assignment also has `owner`, `ownerSince`, `takenOver`, `leadBotId`, `background`, `acceptedBy`, `canAccept` and `canTakeBack`. `owner` is null for work that takes no further orders. `canBeTold` is true while it does.
 - A message that tells what happened on the other computer has `remoteAt`, its time there, and `whileAway`, true when this computer heard of it only later.
 - On the computer that does the work, an assignment has `peerControl`: `owner`, `since`, `background`, `acceptedBy`, `canTakeOver` and `canHandBack`, for `managementAgent.takeOverPeerWork`, `handBackPeerWork` and `askLeadForPeerWork`.

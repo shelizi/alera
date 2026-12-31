@@ -280,6 +280,7 @@ fn show(
         .iter()
         .map(|file| {
             json!({
+                "messageId": file.command,
                 "fileId": file.file_id,
                 "name": file.name,
                 "size": file.expected_size,
