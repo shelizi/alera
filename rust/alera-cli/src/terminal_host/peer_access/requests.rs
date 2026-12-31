@@ -2,7 +2,7 @@
 //! here to terminals, files, settings or any other request of the Host.
 use super::{
     shown_name, PeerAccess, PeerIdentity, Standing, PEER_FILES_FEATURE, PEER_LEAD_WORK_FEATURE,
-    PEER_MODEL_CHOICE_FEATURE, PEER_PROTOCOL_VERSION,
+    PEER_MODEL_CHOICE_FEATURE, PEER_PROTOCOL_VERSION, PEER_RESULTS_FEATURE,
 };
 use alera_core::runtime::PeerAuditEntry;
 use serde::{de::DeserializeOwned, Deserialize};
@@ -97,6 +97,9 @@ impl PeerAccess {
                 | "peer.accept"
                 | "peer.control"
                 | "peer.models"
+                | "peer.results"
+                | "peer.diff"
+                | "peer.fetch"
         );
         // Reading the names again and again says nothing about what was done,
         // and intermediate chunk writes audit once the file completes or fails.
@@ -104,8 +107,19 @@ impl PeerAccess {
         let declined = result
             .as_ref()
             .is_ok_and(|reply| reply["modelRefused"].is_string());
-        let quiet = ["peer.catalog", "peer.events", "peer.file", "peer.models"];
-        if result.is_err() || !quiet.contains(&kind.as_str()) {
+        let quiet = [
+            "peer.catalog",
+            "peer.events",
+            "peer.file",
+            "peer.models",
+            "peer.results",
+            "peer.diff",
+            "peer.fetch",
+        ];
+        // A file that leaves this computer is noted once, with its first part.
+        let leaving =
+            kind == "peer.fetch" && result.as_ref().is_ok_and(|reply| reply["offset"] == 0);
+        if result.is_err() || leaving || !quiet.contains(&kind.as_str()) {
             self.audit(PeerAuditEntry {
                 runtime_id: peer.runtime_id.clone(),
                 name,
@@ -176,6 +190,7 @@ impl PeerAccess {
                         PEER_FILES_FEATURE,
                         PEER_LEAD_WORK_FEATURE,
                         PEER_MODEL_CHOICE_FEATURE,
+                        PEER_RESULTS_FEATURE,
                     ],
                 }))
             }
@@ -202,7 +217,8 @@ impl PeerAccess {
             }
             (
                 "peer.dispatch" | "peer.events" | "peer.stop" | "peer.file" | "peer.message"
-                | "peer.answer" | "peer.accept" | "peer.control" | "peer.models",
+                | "peer.answer" | "peer.accept" | "peer.control" | "peer.models" | "peer.results"
+                | "peer.diff" | "peer.fetch",
                 Standing::Allowed(_),
             ) => {
                 let (reply, rx) = tokio::sync::oneshot::channel();
@@ -219,7 +235,8 @@ impl PeerAccess {
             }
             (
                 "peer.dispatch" | "peer.events" | "peer.stop" | "peer.file" | "peer.message"
-                | "peer.answer" | "peer.accept" | "peer.control" | "peer.models",
+                | "peer.answer" | "peer.accept" | "peer.control" | "peer.models" | "peer.results"
+                | "peer.diff" | "peer.fetch",
                 _,
             ) => Err("not_approved"),
             ("peer.catalog", _) => Err("not_approved"),

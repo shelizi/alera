@@ -140,6 +140,31 @@ impl ServerActor {
                 },
             );
         }
+        let remote = match &request {
+            WorkRequest::Changes { assignment_id } => Some((assignment_id, None)),
+            WorkRequest::RemoteResult {
+                assignment_id,
+                result_id,
+                file,
+            } => Some((assignment_id, Some((result_id.as_str(), *file)))),
+            _ => None,
+        };
+        if let Some((assignment, result)) = remote {
+            if let Some(task) = self.lead_results(generation, assignment, result).await? {
+                return self.deferred_request_scheduler().schedule_typed(
+                    client_id,
+                    request_id,
+                    "managementMcp.lookup",
+                    task,
+                    move |client_id, request_id, result| ServerCommand::ManagementLookupFinished {
+                        client_id,
+                        request_id,
+                        lease,
+                        result,
+                    },
+                );
+            }
+        }
         let task = self.management_lookup(generation, request).await?;
         self.deferred_request_scheduler().schedule_typed(
             client_id,

@@ -184,7 +184,7 @@ async fn a_computer_gets_the_chosen_names_after_the_approval_and_nothing_else() 
     assert_eq!(
         reply["payload"],
         json!({"version":1,"state":"new",
-            "features":["peerFilesV1","peerLeadWorkV1","peerModelChoiceV1"]})
+            "features":["peerFilesV1","peerLeadWorkV1","peerModelChoiceV1","peerResultsV1"]})
     );
     let reply = ask(&access, &laptop, "peer.catalog", json!({})).await;
     assert_eq!(code_of(&reply), "not_approved");

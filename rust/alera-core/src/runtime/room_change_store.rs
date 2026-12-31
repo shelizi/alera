@@ -21,6 +21,10 @@ pub(super) const ROOM_CHANGE_TABLES: &[&str] = &[
         shared INTEGER NOT NULL DEFAULT 0,
         takenAt TEXT NOT NULL
     );",
+    "CREATE TABLE IF NOT EXISTS workSecretPrints (
+        assignmentId TEXT PRIMARY KEY REFERENCES botAssignments(id) ON DELETE CASCADE,
+        prints TEXT NOT NULL
+    );",
     "CREATE TABLE IF NOT EXISTS roomChanges (
         messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
         changes TEXT NOT NULL
@@ -181,6 +185,38 @@ impl RuntimeStore {
         rows.into_iter()
             .map(|(id, changes)| Ok((id, serde_json::from_str(&changes)?)))
             .collect()
+    }
+
+    /// Digests of what the secret files of a worktree held when a work began.
+    pub async fn set_secret_prints(&self, assignment: &str, prints: &str) -> Result<()> {
+        // The work may be gone, which is no error.
+        sqlx::query("INSERT INTO workSecretPrints(assignmentId,prints) SELECT id,? FROM botAssignments WHERE id=? ON CONFLICT(assignmentId) DO UPDATE SET prints=excluded.prints")
+            .bind(prints)
+            .bind(assignment)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn secret_prints(&self, assignment: &str) -> Result<Option<String>> {
+        let found = sqlx::query_scalar("SELECT prints FROM workSecretPrints WHERE assignmentId=?")
+            .bind(assignment)
+            .fetch_optional(self.pool())
+            .await?;
+        Ok(found)
+    }
+
+    /// ID and words of the reports of a piece of work, newest first.
+    pub async fn work_reports(
+        &self,
+        assignment: &str,
+        limit: i64,
+    ) -> Result<Vec<(String, String)>> {
+        Ok(sqlx::query_as("SELECT id,text FROM roomMessages WHERE assignmentId=? AND event='reported' ORDER BY sequence DESC LIMIT ?")
+            .bind(assignment)
+            .bind(limit)
+            .fetch_all(self.pool())
+            .await?)
     }
 
     /// Only a path of the stored list can be read, never a file.

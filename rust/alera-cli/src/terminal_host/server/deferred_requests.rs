@@ -206,6 +206,13 @@ impl ServerActor {
             self.start_deferred_request(client_id, request_id, request_type, models)?;
             return Ok(true);
         }
+        if super::remote_results::is_result_request(request_type) {
+            let task = self
+                .remote_result_request(client_id, request_type, payload)
+                .await?;
+            self.start_deferred_request(client_id, request_id, request_type, task)?;
+            return Ok(true);
+        }
         if matches!(
             request_type,
             "managementAgent.roomReview" | "mobile.management.roomReview"
