@@ -102,3 +102,53 @@ fn what_another_turn_has_read_does_not_make_the_next_one_private() {
     talk.says(back("group"));
     assert!(!talk.0.comes_back());
 }
+
+/// A task that nothing in the turn called.
+fn goes_on(task: &str) -> Value {
+    json!({"state":"left","task":task,"called":false})
+}
+
+#[test]
+fn private_work_that_waited_for_another_agent_is_still_private() {
+    let mut talk = Talk(BackgroundOrigin::fresh());
+    talk.turn(true, "parent");
+    talk.says(goes_on("child"));
+    // It waits for its own agent, which counts as an end.
+    talk.says(back("parent"));
+    talk.says(back("child"));
+    talk.turn(false, "");
+    talk.turn(false, "");
+    talk.says(goes_on("parent"));
+    talk.says(back("parent"));
+    assert!(talk.0.comes_back());
+}
+
+#[test]
+fn a_conversation_that_goes_on_shows_only_what_the_group_chat_began() {
+    let mut talk = Talk(BackgroundOrigin::of_program(true));
+    talk.turn(false, "");
+    assert!(talk.0.comes_back());
+    // The program took up work from before by itself.
+    talk.says(goes_on("earlier"));
+    talk.says(back("earlier"));
+    assert!(talk.0.comes_back());
+    talk.turn(false, "fork");
+    talk.says(back("fork"));
+    assert!(!talk.0.comes_back());
+
+    let mut new = BackgroundOrigin::of_program(false);
+    assert!(!new.comes_back());
+}
+
+#[test]
+fn work_that_runs_is_not_forgotten_for_work_that_ended() {
+    let mut talk = Talk(BackgroundOrigin::fresh());
+    talk.turn(true, "server");
+    for at in 0..MAX_TASKS {
+        let task = format!("group {at}");
+        talk.turn(false, &task);
+        talk.0.heard(&back(&task), false);
+    }
+    assert!(talk.0.tasks.len() <= MAX_TASKS);
+    assert!(talk.0.comes_back());
+}

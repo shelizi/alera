@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The oldest are forgotten first, which makes them private.
+/// Those that ended are forgotten first. One that is not known is private.
 const MAX_TASKS: usize = 256;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -41,6 +41,16 @@ impl BackgroundOrigin {
         }
     }
 
+    /// A conversation that goes on may bring back work of an earlier program,
+    /// and nobody knows whose that was.
+    pub(super) fn of_program(resumes: bool) -> Self {
+        if resumes {
+            Self::default()
+        } else {
+            Self::fresh()
+        }
+    }
+
     /// The Agent was told this, at the beginning of a turn or within one.
     /// `at_once` when it says so before it goes on.
     pub(super) fn told(&mut self, event: &Value, at_once: bool) {
@@ -73,8 +83,10 @@ impl BackgroundOrigin {
                     known.runs = true;
                     return;
                 }
+                private |= what["called"] != true && !self.only_group;
                 if self.tasks.len() == MAX_TASKS {
-                    self.tasks.remove(0);
+                    let over = self.tasks.iter().position(|task| !task.runs);
+                    self.tasks.remove(over.unwrap_or(0));
                 }
                 self.tasks.push(Task {
                     id: id.to_owned(),
@@ -83,9 +95,14 @@ impl BackgroundOrigin {
                 });
             }
             Some("back") => {
-                let mut tasks = self.tasks.iter();
-                let known = tasks.position(|task| what["task"] == task.id.as_str());
-                let private = known.is_none_or(|at| self.tasks.remove(at).private);
+                let mut tasks = self.tasks.iter_mut();
+                let known = tasks.find(|task| what["task"] == task.id.as_str());
+                let private = known.is_none_or(|task| {
+                    // It stays known: a subagent that waits for another one
+                    // says this too, and starts again under the same name.
+                    task.runs = false;
+                    task.private
+                });
                 self.ended.push(Ended { private, turns: 0 });
             }
             // Its end is told as well, but one that was killed only leaves here.

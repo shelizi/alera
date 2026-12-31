@@ -1007,6 +1007,8 @@ impl ManagementAgent {
             return Err(ManagerError::Input);
         }
         let mut initial = State::new(options.provider);
+        initial.background =
+            background_origin::BackgroundOrigin::of_program(options.resume.is_some());
         initial.management_session_id = options.persistence.as_ref().map(|p| p.id.clone());
         initial.on_change = options.on_session_changed;
         initial.tools.caller = options.tool_caller;
