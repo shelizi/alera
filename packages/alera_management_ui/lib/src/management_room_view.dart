@@ -1691,6 +1691,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               problem,
               style: TextStyle(color: theme.colorScheme.error),
             ),
+          )
+        else if (_rooms.stillTrying)
+          Padding(
+            key: const Key('management-room-still-trying'),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: ManagementText(
+              'The Host is taking long to answer. Still trying…',
+              style: theme.textTheme.bodySmall,
+            ),
           ),
         if (widget.canControl)
           // Without a key, a line that appears above would take its place and

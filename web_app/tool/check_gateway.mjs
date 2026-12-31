@@ -136,6 +136,15 @@ async function pages(port, options) {
   // Windows reads the type from its registry, where it has the older name.
   expect('script type', /^(text|application)\/javascript/.test(script.headers['content-type']), true);
   expect('script compression', script.headers['content-encoding'], 'gzip');
+  // The wasm build's entrypoint is a module and its payload a wasm binary;
+  // both reject anything but their exact types under nosniff. The fixtures
+  // are larger than Caddy's 512-byte compression threshold.
+  const moduleScript = await call(port, '/main.dart.mjs', { ...options, headers: { ...options?.headers, 'accept-encoding': 'gzip' } });
+  expect('module script type', moduleScript.headers['content-type'], 'text/javascript; charset=utf-8');
+  expect('module script compression', moduleScript.headers['content-encoding'], 'gzip');
+  const appWasm = await call(port, '/main.dart.wasm', { ...options, headers: { ...options?.headers, 'accept-encoding': 'gzip' } });
+  expect('app wasm type', appWasm.headers['content-type'], 'application/wasm');
+  expect('app wasm compression', appWasm.headers['content-encoding'], 'gzip');
   expect('wasm type', (await call(port, '/canvaskit/canvaskit.wasm', options)).headers['content-type'], 'application/wasm');
   for (const path of ['/.last_build_id', '/canvaskit/', '/../secret.txt', '/..%2fsecret.txt', '/%2e%2e/secret.txt', '/..%5csecret.txt']) {
     const reply = await call(port, path, options);
@@ -156,6 +165,8 @@ try {
   mkdirSync(join(web, 'canvaskit'), { recursive: true });
   writeFileSync(join(web, 'index.html'), 'page');
   writeFileSync(join(web, 'main.dart.js'), '// script\n'.repeat(500));
+  writeFileSync(join(web, 'main.dart.mjs'), '// module\n'.repeat(500));
+  writeFileSync(join(web, 'main.dart.wasm'), 'wasm-binary\n'.repeat(100));
   writeFileSync(join(web, 'canvaskit/canvaskit.wasm'), 'wasm');
   writeFileSync(join(web, '.last_build_id'), 'secret');
   await gateway('Caddyfile', stubPort, [], {}, async ({ http }) => {

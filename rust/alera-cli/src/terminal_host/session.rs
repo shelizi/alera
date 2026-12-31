@@ -169,6 +169,9 @@ pub(crate) struct SessionAgentIdentity {
     pub(crate) unheard: bool,
     /// Whether it was already looked for what that Agent does.
     pub(crate) examined: bool,
+    /// Set while the only sign of that Agent is a screen that showed it at
+    /// work. It is the time of that status, which every report replaces.
+    pub(crate) seen_working: Option<chrono::DateTime<chrono::Utc>>,
     /// The Agent the Host relaunched into its saved conversation here.
     pub(crate) resumed: Option<&'static str>,
     /// The Host looks, or looked, for the folder trust question of this launch.

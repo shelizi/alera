@@ -11,7 +11,7 @@ use super::{
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
     bot_worker_limit_store::worker_limit,
     management_bot_store::bots_in,
-    room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
+    room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage, Unanswered},
     store::{format_timestamp, parse_timestamp},
     work_usage_store::follow_turn,
     RuntimeStore,
@@ -373,6 +373,16 @@ pub(super) async fn advance(
     event: BotAssignmentEvent,
     now: DateTime<Utc>,
 ) -> Result<(BotAssignment, bool)> {
+    advance_leaving(connection, id, event, Unanswered::Messages(&[]), now).await
+}
+
+async fn advance_leaving(
+    connection: &mut SqliteConnection,
+    id: &str,
+    event: BotAssignmentEvent,
+    unanswered: Unanswered<'_>,
+    now: DateTime<Utc>,
+) -> Result<(BotAssignment, bool)> {
     let mut item = find(connection, id)
         .await?
         .context("Assignment not found")?;
@@ -474,7 +484,7 @@ pub(super) async fn advance(
     {
         enqueue_interrupted(connection, &item, now).await?;
     }
-    post_assignment_event(connection, &item, before, now).await?;
+    post_assignment_event(connection, &item, before, unanswered, now).await?;
     // Stored times keep milliseconds, so return what a later read shows.
     let stored = find(connection, id)
         .await?
@@ -558,8 +568,21 @@ impl RuntimeStore {
         event: BotAssignmentEvent,
         now: DateTime<Utc>,
     ) -> Result<(BotAssignment, bool)> {
+        let answered = Unanswered::Messages(&[]);
+        self.advance_leaving_unanswered(id, event, answered, now)
+            .await
+    }
+
+    /// The same for a report that does not answer all its Agent was sent.
+    pub async fn advance_leaving_unanswered(
+        &self,
+        id: &str,
+        event: BotAssignmentEvent,
+        unanswered: Unanswered<'_>,
+        now: DateTime<Utc>,
+    ) -> Result<(BotAssignment, bool)> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let advanced = advance(&mut tx, id, event, now).await?;
+        let advanced = advance_leaving(&mut tx, id, event, unanswered, now).await?;
         tx.commit().await?;
         Ok(advanced)
     }

@@ -340,7 +340,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
                   ),
                 ),
                 if (row.at > 0)
-                  Text(ageLabel(row.at, DateTime.now()), style: muted),
+                  Tr(ageLabel(row.at, DateTime.now()), style: muted),
               ],
             ),
           ),

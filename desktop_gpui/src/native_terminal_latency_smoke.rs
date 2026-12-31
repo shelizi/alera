@@ -7,7 +7,7 @@ struct EchoRun {
     busy: bool,
     samples: Vec<f64>,
     seen: Option<Instant>,
-    watcher: Option<gpui::Subscription>,
+    watchers: Vec<gpui::Subscription>,
 }
 
 thread_local! {
@@ -59,13 +59,19 @@ fn advance_terminal_latency(step: usize, fixture: &Fixture, host: &mut FavoriteH
                 view.start_terminal_polling(window.window_handle(), cx);
                 cx.notify();
             });
-            // Every drawn output passes a notification of the Workbench first.
-            let watcher = cx.observe(entity, |view, cx| ECHO.with_borrow_mut(|run| {
+            // Every drawn output passes a notification of one of the two first.
+            let look = |view: &Workbench| ECHO.with_borrow_mut(|run| {
                 if run.seen.is_some() { return; }
                 let Some((_, text)) = &run.typed else { return };
-                if latency_screen(view.read(cx)).contains(text.as_str()) { run.seen = Some(Instant::now()); }
-            }));
-            ECHO.with_borrow_mut(|run| run.watcher = Some(watcher));
+                if latency_screen(view).contains(text.as_str()) { run.seen = Some(Instant::now()); }
+            });
+            let redraw = entity.read(cx).terminal_redraw.clone();
+            let workbench = entity.downgrade();
+            let watchers = vec![
+                cx.observe(entity, move |view, cx| look(view.read(cx))),
+                cx.observe(&redraw, move |_, cx| if let Some(view) = workbench.upgrade() { look(view.read(cx)) }),
+            ];
+            ECHO.with_borrow_mut(|run| run.watchers = watchers);
         }
         1 => if !latency_screen(entity.read(cx)).contains('>') { return Ok(false); },
         2 => {

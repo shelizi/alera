@@ -90,6 +90,7 @@ mod agent_title_state;
 #[cfg(test)]
 mod agent_title_tests;
 mod agent_waiting_prompts;
+mod agent_work_screen;
 mod agy_background_input;
 mod ai_assist_command_execution;
 mod ai_assist_failure_detail;
@@ -498,6 +499,7 @@ mod terminal_spawn_startup_delivery;
 mod terminal_startup_commands;
 mod terminal_startup_reconciliation;
 mod terminal_tab_transfer;
+mod turn_inputs;
 mod vibe_title_interrupt;
 #[cfg(test)]
 mod wire_fixture_tests;
@@ -850,7 +852,7 @@ impl ServerActor {
                 self.send_or_hold_agent_message(client_id, request_id, payload, until)
                     .await;
             }
-            ServerCommand::ReconnectedAgents(found) => self.restore_idle_agents(found).await,
+            ServerCommand::ReconnectedAgents(found) => self.restore_reconnected_agents(found).await,
             ServerCommand::HeldWorkerStart(held) => self.finish_held_worker_start(held).await,
             ServerCommand::AgentChangesCounted {
                 client_id,

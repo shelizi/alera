@@ -11,6 +11,7 @@ import 'package:alera_web/src/features/workbench/domain/source_control.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_agents.dart';
+import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_menus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +93,11 @@ void main() {
       for (final value in SidebarAgentState.values) value.label,
       for (final value in MobileAgentFeedGroup.values) value.label,
       for (final value in MobileGitDiffArea.values) value.label,
+      MobileAppLanguage.system.nativeName,
+      '${const HostUnreachableException()}',
+      '${const RuntimeConnectionLost()}',
+      '${const RuntimeConnectionReplaced()}',
+      ageLabel(DateTime.now().microsecondsSinceEpoch, DateTime.now()),
       for (final noun in ['project', 'tag']) ...[
         'Add $noun…',
         'No ${noun}s match "{query}"',

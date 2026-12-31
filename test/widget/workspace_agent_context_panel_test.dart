@@ -46,12 +46,12 @@ void main() {
         tester,
         AgentContextReportView(sessionId: 'terminal', live: live),
       );
-      expect(find.text('最新工作回報（原始回覆）'), findsOneWidget);
+      expect(find.text('Latest Work Report (Original Reply)'), findsOneWidget);
       expect(
         find.text('Native raw report without AI summary'),
         findsNWidgets(2),
       );
-      expect(find.text('Agent 工作回報（原始回覆）'), findsOneWidget);
+      expect(find.text('Agent Report (Original Reply)'), findsOneWidget);
       expect(
         find.textContaining('Auto-Summarize Agent Work Reports'),
         findsOneWidget,
@@ -72,7 +72,7 @@ void main() {
           recovery: saved,
         ),
       );
-      expect(find.text('最新工作回報（原始回覆）'), findsOneWidget);
+      expect(find.text('Latest Work Report (Original Reply)'), findsOneWidget);
       expect(
         find.text('Native raw report without AI summary'),
         findsNWidgets(2),
@@ -105,7 +105,7 @@ void main() {
           recovery: recovered,
         ),
       );
-      expect(find.text('最新工作回報（原始回覆）'), findsOneWidget);
+      expect(find.text('Latest Work Report (Original Reply)'), findsOneWidget);
       expect(find.text('Earlier native response'), findsNWidgets(2));
       expect(find.text('DO NOT SHOW TOOL CONTENT'), findsNothing);
       await pump(
@@ -116,7 +116,7 @@ void main() {
           recovery: recovered,
         ),
       );
-      expect(find.text('最新工作回報（原始回覆）'), findsOneWidget);
+      expect(find.text('Latest Work Report (Original Reply)'), findsOneWidget);
       expect(
         find.text('Native raw report without AI summary'),
         findsNWidgets(2),
@@ -130,7 +130,7 @@ void main() {
       tester,
       const AgentContextReportView(sessionId: 'terminal', live: null),
     );
-    expect(find.textContaining('尚未取得工作回報'), findsOneWidget);
+    expect(find.textContaining('No work report yet'), findsOneWidget);
   });
   testWidgets(
     'selected Agent Tab reads exact saved report and refreshes after SessionEnd',
@@ -351,7 +351,7 @@ void main() {
           },
         ),
       );
-      expect(find.text('整體進度摘要'), findsOneWidget);
+      expect(find.text('Overall Progress Summary'), findsOneWidget);
       expect(find.text('Cumulative work'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('overall-summary-action')));
       await tester.pumpAndSettle();
@@ -390,20 +390,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('最新工作回報（原始回覆）'), findsOneWidget);
-    expect(find.text('展開摘要'), findsNothing);
-    expect(find.text('展開回覆'), findsOneWidget);
+    expect(find.text('Latest Work Report (Original Reply)'), findsOneWidget);
+    expect(find.text('Expand Summary'), findsNothing);
+    expect(find.text('Expand Reply'), findsOneWidget);
     expect(
       tester.getBottomLeft(find.text(reply)).dy,
-      lessThanOrEqualTo(tester.getTopLeft(find.text('展開回覆')).dy),
+      lessThanOrEqualTo(tester.getTopLeft(find.text('Expand Reply')).dy),
     );
-    await tester.tap(find.text('展開回覆'));
+    await tester.tap(find.text('Expand Reply'));
     await tester.pumpAndSettle();
     expect(
       find.byWidgetPredicate((w) => w is SelectableText && w.data == reply),
       findsOneWidget,
     );
-    await tester.ensureVisible(find.text('收合回覆'));
+    await tester.ensureVisible(find.text('Collapse Reply'));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -413,11 +413,11 @@ void main() {
             ),
           )
           .dy,
-      lessThanOrEqualTo(tester.getTopLeft(find.text('收合回覆')).dy),
+      lessThanOrEqualTo(tester.getTopLeft(find.text('Collapse Reply')).dy),
     );
-    await tester.tap(find.text('收合回覆'));
+    await tester.tap(find.text('Collapse Reply'));
     await tester.pumpAndSettle();
-    expect(find.text('展開回覆'), findsOneWidget);
+    expect(find.text('Expand Reply'), findsOneWidget);
   });
   testWidgets('long objective and cumulative summary expand independently', (
     tester,
@@ -446,32 +446,34 @@ void main() {
     final fullOverall = find.byWidgetPredicate(
       (w) => w is SelectableText && w.data == overall,
     );
-    expect(find.text('展開目標'), findsOneWidget);
-    expect(find.text('展開總摘要'), findsOneWidget);
+    expect(find.text('Expand Objective'), findsOneWidget);
+    expect(find.text('Expand Overall Summary'), findsOneWidget);
     expect(
       tester.getBottomLeft(find.text(goal)).dy,
-      lessThanOrEqualTo(tester.getTopLeft(find.text('展開目標')).dy),
+      lessThanOrEqualTo(tester.getTopLeft(find.text('Expand Objective')).dy),
     );
     expect(
       tester.getBottomLeft(find.text(overall)).dy,
-      lessThanOrEqualTo(tester.getTopLeft(find.text('展開總摘要')).dy),
+      lessThanOrEqualTo(
+        tester.getTopLeft(find.text('Expand Overall Summary')).dy,
+      ),
     );
-    await tester.tap(find.text('展開目標'));
+    await tester.tap(find.text('Expand Objective'));
     await tester.pumpAndSettle();
     expect(fullGoal, findsOneWidget);
-    await tester.ensureVisible(find.text('收合目標'));
+    await tester.ensureVisible(find.text('Collapse Objective'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('收合目標'));
+    await tester.tap(find.text('Collapse Objective'));
     await tester.pumpAndSettle();
     expect(fullGoal, findsNothing);
-    await tester.ensureVisible(find.text('展開總摘要'));
+    await tester.ensureVisible(find.text('Expand Overall Summary'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('展開總摘要'));
+    await tester.tap(find.text('Expand Overall Summary'));
     await tester.pumpAndSettle();
     expect(fullOverall, findsOneWidget);
-    await tester.ensureVisible(find.text('收合總摘要'));
+    await tester.ensureVisible(find.text('Collapse Overall Summary'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('收合總摘要'));
+    await tester.tap(find.text('Collapse Overall Summary'));
     await tester.pumpAndSettle();
     expect(fullOverall, findsNothing);
   });
@@ -489,7 +491,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('overall-summary-action')));
     await tester.pumpAndSettle();
-    expect(find.text('摘要失敗，重試'), findsOneWidget);
+    expect(find.text('Summary Failed, Retry'), findsOneWidget);
     expect(find.textContaining('Summary model is unavailable'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -529,25 +531,25 @@ void main() {
       );
       await show('terminal');
       expect(find.text('RAW PRIVATE REPLY'), findsNothing);
-      expect(find.text('最新工作回報（AI 摘要）'), findsOneWidget);
+      expect(find.text('Latest Work Report (AI Summary)'), findsOneWidget);
       expect(
         find.textContaining('Auto-Summarize Agent Work Reports'),
         findsNothing,
       );
-      expect(find.text('展開摘要'), findsOneWidget);
+      expect(find.text('Expand Summary'), findsOneWidget);
       expect(fullSummary, findsNothing);
-      await tester.tap(find.text('展開摘要'));
+      await tester.tap(find.text('Expand Summary'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('收合摘要'));
+      await tester.ensureVisible(find.text('Collapse Summary'));
       await tester.pumpAndSettle();
       expect(fullSummary, findsOneWidget);
-      await tester.tap(find.text('收合摘要'));
+      await tester.tap(find.text('Collapse Summary'));
       await tester.pumpAndSettle();
       expect(fullSummary, findsNothing);
-      await tester.tap(find.text('展開摘要'));
+      await tester.tap(find.text('Expand Summary'));
       await tester.pumpAndSettle();
       await show('other-terminal');
-      expect(find.text('展開摘要'), findsOneWidget);
+      expect(find.text('Expand Summary'), findsOneWidget);
       expect(fullSummary, findsNothing);
     },
   );

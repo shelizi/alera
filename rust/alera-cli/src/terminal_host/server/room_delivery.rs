@@ -348,6 +348,16 @@ impl ServerActor {
         Ok(item.filter(|item| self.can_reach(item)))
     }
 
+    /// The worker while something is on its way to it. Work that is accepted in
+    /// that moment cannot be told more, but its Terminal is still there.
+    pub(super) async fn room_worker_on_the_way(
+        &self,
+        assignment: &str,
+    ) -> Result<Option<BotAssignment>> {
+        let item = self.runtime_store.bot_assignment(assignment).await?;
+        Ok(item.filter(|item| self.can_reach(item) || self.runs_in_its_terminal(item)))
+    }
+
     fn is_in_turn(&self, chat: &str) -> bool {
         self.management_agent
             .named_status(chat)

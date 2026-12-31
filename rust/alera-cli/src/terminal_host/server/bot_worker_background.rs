@@ -3,7 +3,7 @@
 //! itself. When it does not in time, its last words become the report.
 use super::bot_worker_tracking::WorkerStatus;
 use super::ServerActor;
-use alera_core::runtime::{BackgroundTask, BotAssignment, BotAssignmentEvent};
+use alera_core::runtime::{BackgroundTask, BotAssignment, BotAssignmentEvent, Unanswered};
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 
@@ -82,7 +82,11 @@ impl ServerActor {
                 let event = BotAssignmentEvent::Reported {
                     report: item.report.clone(),
                 };
-                let (told, new) = store.advance_bot_assignment(&item.id, event, now).await?;
+                // What the turn answered was noted at its end. The rest came
+                // later, or was left open then.
+                let (told, new) = store
+                    .advance_leaving_unanswered(&item.id, event, Unanswered::All, now)
+                    .await?;
                 if new {
                     self.show_work_changes(&told).await;
                     self.notice_bot_work(&item.bot_id);

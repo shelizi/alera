@@ -1,11 +1,13 @@
 //! Follows the workers of Bots through the status their Agents already report.
 //! A failure here is only logged: it must never affect Agent status, titles or
 //! notifications.
+use super::quota_screen::report_is_quota_stop;
 use super::{ServerActor, ServerCommand};
 use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentEvent, BotAssignmentState, ContinuedTurn, HeldTurn, RoomQuestion,
+    Unanswered,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -39,8 +41,10 @@ pub(super) struct WorkerStatus<'a> {
     pub questions: Option<Vec<RoomQuestion>>,
     /// The ID and the kind of what still runs at the end of the turn.
     pub background: Vec<(String, String)>,
-    /// Messages it got but has not read yet.
+    /// The IDs of messages the end of this turn does not answer for certain.
     pub waiting: Vec<String>,
+    /// The IDs of messages to accepted work that were read before this turn.
+    pub read_before: Vec<String>,
     /// The turn ended with an error of the provider. The user did not end it.
     pub failed: bool,
     /// Said by a subagent, while its Agent may be idle.
@@ -67,6 +71,49 @@ impl ServerActor {
         self.runtime_store
             .bot_assignment_of_session(session, instance)
             .await
+    }
+
+    /// The messages to the worker in this Terminal that the turn which ends
+    /// here did not answer for certain.
+    pub(super) async fn unanswered_messages(&self, event: &AgentHookEvent) -> Vec<String> {
+        let store = &self.runtime_store;
+        let sent = async {
+            match self.bot_worker(&event.terminal_session_id).await? {
+                Some(item) => store.delivered_assignment_messages(&item.id).await,
+                None => Ok(Vec::new()),
+            }
+        };
+        match sent.await {
+            // Most turns end without a message, and then no file is read.
+            Ok(sent) if sent.is_empty() => Vec::new(),
+            Ok(sent) => super::agent_context_transcript::unanswered(store, event, &sent).await,
+            Err(error) => {
+                tracing::warn!("the messages to a worker were not looked for: {error}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// The messages to accepted work in this Terminal that its Agent read before
+    /// the turn which goes on now.
+    pub(super) async fn messages_read_before(&self, event: &AgentHookEvent) -> Vec<String> {
+        let store = &self.runtime_store;
+        let found = async {
+            let item = self.bot_worker(&event.terminal_session_id).await?;
+            let Some(item) = item.filter(|item| item.state == BotAssignmentState::Accepted) else {
+                return Ok(Vec::new());
+            };
+            let sent = store.delivered_assignment_messages(&item.id).await?;
+            let end = store.last_turn_end(&event.tab_id).await?;
+            let Some(end) = end.filter(|_| !sent.is_empty()) else {
+                return Ok(Vec::new());
+            };
+            anyhow::Ok(super::agent_context_transcript::read_before(store, event, &sent, end).await)
+        };
+        found.await.unwrap_or_else(|error| {
+            tracing::warn!("the messages to accepted work were not looked for: {error}");
+            Vec::new()
+        })
     }
 
     async fn follow_bot_worker(&self, status: WorkerStatus<'_>, now: DateTime<Utc>) -> Result<()> {
@@ -123,19 +170,23 @@ impl ServerActor {
         }
         if status.state == AgentPresenceState::Done && under_way {
             let menu_open = self.session_has_quota_menu(status.session);
-            // A turn the user did not interrupt and that did not fail pauses
-            // through the full screen check; a clean finish pauses only when
-            // its whole report is the short quota error itself, so a real
-            // report that mentions the wording is still saved as a report.
-            let paused = if status.interrupted && !status.failed && !menu_open {
-                false
-            } else if !status.interrupted && !status.failed && !menu_open {
-                self.detect_report_quota_pause(&item, status.report.as_deref(), now)
-                    .await?
+            let clean = !status.interrupted && !status.failed && !menu_open;
+            let report = status
+                .report
+                .as_deref()
+                .filter(|text| !text.trim().is_empty());
+            // What the user interrupted is no quota stop. A clean end with a
+            // report is one only when the report is that error itself. Some
+            // Agents report nothing then, and only the screen tells.
+            let may_pause = if clean {
+                report.is_none_or(report_is_quota_stop)
             } else {
-                self.detect_and_record_quota_pause(&item, status.report.as_deref(), now)
-                    .await?
+                status.failed || menu_open
             };
+            let paused = may_pause
+                && self
+                    .detect_and_record_quota_pause(&item, report, now)
+                    .await?;
             if paused {
                 return Ok(());
             }
@@ -175,7 +226,10 @@ impl ServerActor {
             }
             AgentPresenceState::Done => return Ok(()),
         };
-        let (now_at, new) = store.advance_bot_assignment(&item.id, event, now).await?;
+        let unanswered = Unanswered::Messages(&status.waiting);
+        let (now_at, new) = store
+            .advance_leaving_unanswered(&item.id, event, unanswered, now)
+            .await?;
         self.notice_bot_work(&item.bot_id);
         match (item.state, now_at.state) {
             (_, State::Reported) if new => {
@@ -249,7 +303,12 @@ impl ServerActor {
             }
             let next = self
                 .runtime_store
-                .continue_accepted_assignment(&item.id, asked, ContinuedTurn::Begun, now)
+                .continue_accepted_assignment(
+                    &item.id,
+                    asked,
+                    ContinuedTurn::Begun(&status.read_before),
+                    now,
+                )
                 .await?;
             if let Some(next) = next {
                 self.remember_work_start(&next).await;

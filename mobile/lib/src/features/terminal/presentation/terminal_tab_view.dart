@@ -113,6 +113,15 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
   bool _paletteOpen = false;
   bool _reading = false;
 
+  /// The session for which the Host has no model menu.
+  String? _sessionWithoutModels;
+
+  void _modelsAvailable(String session, {required bool available}) {
+    final without = available ? null : session;
+    if (!mounted || _sessionWithoutModels == without) return;
+    setState(() => _sessionWithoutModels = without);
+  }
+
   void _toggleReading() {
     if (!mounted) return;
     if (!_reading &&
@@ -213,6 +222,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         reading: _reading,
         topInset:
             !_reading &&
+                _sessionWithoutModels != tabSession.sessionId &&
                 watchAgentTerminal(
                   ref,
                   hostId: widget.hostId,
@@ -352,6 +362,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
                     workspaceId: widget.workspaceId,
                     tabId: widget.tabId,
                     sessionId: session.requireValue.sessionId,
+                    onAvailable: _modelsAvailable,
                   ),
                 ),
               Positioned.fill(child: LayoutBuilder(builder: rail)),

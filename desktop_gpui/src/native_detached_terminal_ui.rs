@@ -550,6 +550,9 @@ impl DetachedTerminalView {
         let focus = cx.focus_handle();
         if let Some(parent) = owner.upgrade() {
             cx.observe(&parent, |_, _, cx| cx.notify()).detach();
+            // Terminal output only redraws the Workbench.
+            let redraw = parent.read(cx).terminal_redraw.clone();
+            cx.observe(&redraw, |_, _, cx| cx.notify()).detach();
             let child = window.window_handle();
             cx.observe_release(&parent, move |_, _, cx| {
                 cx.defer(move |cx| {

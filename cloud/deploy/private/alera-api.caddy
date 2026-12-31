@@ -54,6 +54,13 @@
 			# File names are not versioned, so a browser must revalidate.
 			Cache-Control no-cache
 		}
+		# Module scripts and wasm binaries are rejected under nosniff unless
+		# their types are exact, so do not rely on the image's mime table.
+		# file_server keeps a Content-Type that is already set.
+		@jsModule path *.mjs
+		header @jsModule Content-Type "text/javascript; charset=utf-8"
+		@wasmFile path *.wasm
+		header @wasmFile Content-Type "application/wasm"
 		encode zstd gzip
 		file_server {
 			root /srv/alera-web

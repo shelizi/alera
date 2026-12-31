@@ -37,6 +37,15 @@ const Map<String, String> _traditionalChineseTabMenu = <String, String>{
   'Save this file before moving it to a new window.': '將此檔案移至新視窗前，請先儲存。',
   'Could not open item with the default application.': '無法以預設應用程式開啟項目。',
   'Could not reveal item in file manager.': '無法在檔案管理員中顯示項目。',
+  'New File': '新增檔案',
+  'Both the local and Host versions are saved. Choose which version to use in this tab.':
+      '本機版本和 Host 版本都已保存。請選擇這個分頁要使用哪一個。',
+  'Local scratch version synchronized': '已同步本機草稿版本',
+  'Scratch conflict recovery failed: {error}': '無法復原草稿衝突：{error}',
+  'Scratch conflict could not be resolved: {error}': '無法解決草稿衝突：{error}',
+  'Draft autosave failed: {error}': '草稿自動儲存失敗：{error}',
+  'No Git diff for this file': '這個檔案沒有 Git 差異',
+  'Could not open Git diff': '無法開啟 Git 差異',
 };
 
 const Map<String, String> _simplifiedChineseTabMenu = <String, String>{
@@ -73,6 +82,15 @@ const Map<String, String> _simplifiedChineseTabMenu = <String, String>{
   'Save this file before moving it to a new window.': '将此文件移至新窗口前，请先保存。',
   'Could not open item with the default application.': '无法使用默认应用打开项目。',
   'Could not reveal item in file manager.': '无法在文件管理器中显示项目。',
+  'New File': '新建文件',
+  'Both the local and Host versions are saved. Choose which version to use in this tab.':
+      '本地版本和 Host 版本都已保存。请选择此标签页要使用哪一个。',
+  'Local scratch version synchronized': '已同步本地草稿版本',
+  'Scratch conflict recovery failed: {error}': '无法恢复草稿冲突：{error}',
+  'Scratch conflict could not be resolved: {error}': '无法解决草稿冲突：{error}',
+  'Draft autosave failed: {error}': '草稿自动保存失败：{error}',
+  'No Git diff for this file': '此文件没有 Git 差异',
+  'Could not open Git diff': '无法打开 Git 差异',
 };
 
 const Map<String, String> _japaneseTabMenu = <String, String>{
@@ -110,4 +128,14 @@ const Map<String, String> _japaneseTabMenu = <String, String>{
       '新しいウィンドウに移動する前にファイルを保存してください。',
   'Could not open item with the default application.': '既定のアプリで項目を開けませんでした。',
   'Could not reveal item in file manager.': 'ファイルマネージャーで項目を表示できませんでした。',
+  'New File': '新規ファイル',
+  'Both the local and Host versions are saved. Choose which version to use in this tab.':
+      'ローカル版と Host 版はどちらも保存されています。このタブで使う方を選んでください。',
+  'Local scratch version synchronized': 'ローカルの下書きを同期しました',
+  'Scratch conflict recovery failed: {error}': '下書きの競合を復旧できませんでした：{error}',
+  'Scratch conflict could not be resolved: {error}':
+      '下書きの競合を解決できませんでした：{error}',
+  'Draft autosave failed: {error}': '下書きの自動保存に失敗しました：{error}',
+  'No Git diff for this file': 'このファイルに Git の差分はありません',
+  'Could not open Git diff': 'Git の差分を開けませんでした',
 };

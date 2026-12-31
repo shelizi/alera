@@ -21,6 +21,9 @@ impl Workbench {
 
     /// One batch at a time: two overlapping moves could race for one name.
     fn begin_explorer_batch(&mut self, cx: &mut Context<Self>) -> Option<(u64, u64)> {
+        if self.refuse_without_project(cx) {
+            return None;
+        }
         if self.explorer_drop_busy {
             self.model.set_info_status(tr(self.settings_menu_locale, "Another file operation is still running"));
             cx.notify();
@@ -263,6 +266,9 @@ impl Workbench {
     pub(super) fn begin_explorer_action(
         &mut self, action: ExplorerAction, window: &mut Window, cx: &mut Context<Self>,
     ) {
+        if self.refuse_without_project(cx) {
+            return;
+        }
         let locale = self.settings_menu_locale;
         let needs_item = matches!(action, ExplorerAction::Rename | ExplorerAction::Duplicate | ExplorerAction::Delete);
         if needs_item && self.explorer_selection.is_none() {
@@ -327,6 +333,9 @@ impl Workbench {
 
     /// New File, New Folder and Rename, submitted from the name dialog.
     pub(super) fn apply_explorer_action(&mut self, cx: &mut Context<Self>) {
+        if self.refuse_without_project(cx) {
+            return;
+        }
         let Some(action) = self.explorer_action else { return };
         let name = self.explorer_action_input.as_ref()
             .map(|input| input.read(cx).query().trim().to_owned())

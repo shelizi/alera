@@ -10,7 +10,7 @@ use super::{
     bot_assignment_store::{excerpt, find, insert},
     bot_wake_store::{enqueue, to_column, BotWakeCause},
     continued_title::continued_title,
-    room_store::{post_assignment_event, post_progress},
+    room_store::{post_assignment_event, post_progress, Unanswered},
     store::format_timestamp,
     work_usage_store::begin_turn,
     RuntimeStore,
@@ -28,8 +28,9 @@ pub(super) const ASSIGNMENT_CONTINUATION_TABLE: &str =
 /// How far the first turn after an acceptance is when it is recorded.
 #[derive(Clone, Copy, Debug)]
 pub enum ContinuedTurn<'a> {
-    /// It has just begun. That is shown and told to nobody.
-    Begun,
+    /// It has just begun. That is shown and told to nobody. The messages with
+    /// these IDs were read in a turn before it.
+    Begun(&'a [String]),
     /// It ended while its work still goes on, so it is only a step.
     Held(Option<&'a str>, HeldTurn<'a>),
     /// It ended and nobody saw it begin.
@@ -84,7 +85,7 @@ impl RuntimeStore {
         };
         insert(&mut tx, &new, now).await?;
         let (report, held, ended) = match turn {
-            ContinuedTurn::Begun => (None, None, false),
+            ContinuedTurn::Begun(_) => (None, None, false),
             ContinuedTurn::Held(report, held) => (report, Some(held), false),
             ContinuedTurn::Ended(report) => (report, None, true),
         };
@@ -113,13 +114,21 @@ impl RuntimeStore {
         ] {
             sqlx::query(statement).bind(&id).bind(previous).execute(&mut *tx).await?;
         }
-        if matches!(turn, ContinuedTurn::Begun) {
+        if let ContinuedTurn::Begun(read_before) = turn {
+            let read_before = serde_json::to_string(read_before)?;
             // What its Agent was sent just before is answered by this turn.
+            // What it read before that belongs to the accepted work, even when
+            // nobody knows whether it was answered.
             for statement in [
-                "UPDATE roomMessages SET targetId=?1 WHERE targetKind='assignment' AND targetId=?2 AND delivery IN ('queued','sending','delivered')",
-                "UPDATE botRequirements SET assignmentId=?1,position=position+1 WHERE assignmentId=?2 AND messageId IN (SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=?1)",
+                "UPDATE roomMessages SET targetId=?1 WHERE targetKind='assignment' AND targetId=?2 AND delivery IN ('queued','sending','delivered') AND NOT (delivery='delivered' AND id IN (SELECT value FROM json_each(?3)))",
+                "UPDATE botRequirements SET assignmentId=?1,position=position+1 WHERE assignmentId=?2 AND messageId IN (SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=?1 AND id NOT IN (SELECT value FROM json_each(?3)))",
             ] {
-                sqlx::query(statement).bind(&id).bind(previous).execute(&mut *tx).await?;
+                sqlx::query(statement)
+                    .bind(&id)
+                    .bind(previous)
+                    .bind(&read_before)
+                    .execute(&mut *tx)
+                    .await?;
             }
             // The task is one of these messages, and counts once.
             sqlx::query("DELETE FROM botRequirements WHERE assignmentId=?1 AND messageId IS NULL AND EXISTS(SELECT 1 FROM botRequirements sent WHERE sent.assignmentId=?1 AND sent.messageId IS NOT NULL AND trim(sent.text)=trim(botRequirements.text))")
@@ -136,7 +145,9 @@ impl RuntimeStore {
             if item.bot_id != USER_ASSIGNMENTS {
                 enqueue(&mut tx, &item, BotWakeCause::Reported, now).await?;
             }
-            post_assignment_event(&mut tx, &item, BotAssignmentState::Running, now).await?;
+            // What was sent names the work before, so nothing is answered here.
+            let running = BotAssignmentState::Running;
+            post_assignment_event(&mut tx, &item, running, Unanswered::All, now).await?;
         }
         tx.commit().await?;
         Ok(Some(item))

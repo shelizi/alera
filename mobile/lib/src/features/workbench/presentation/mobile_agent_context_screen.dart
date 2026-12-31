@@ -357,13 +357,7 @@ class _MobileAgentContextScreenState
                           key: ValueKey(
                             'milestone-${event.kind}-${event.at}-$index',
                           ),
-                          title: MobileText(
-                            event.kind == 'report'
-                                ? 'Report'
-                                : event.kind == 'goal'
-                                ? 'Goal'
-                                : 'Instruction',
-                          ),
+                          title: MobileText(event.label),
                           subtitle: Text(
                             event.summary ?? event.text,
                             maxLines: 2,

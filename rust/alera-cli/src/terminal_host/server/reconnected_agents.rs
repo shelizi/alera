@@ -4,7 +4,9 @@
 //!
 //! Nothing is assumed. The process of the Agent has to run below the shell, and
 //! either its own transcript ends with a finished turn, or the last Host saw no
-//! turn begin after the finished one. Everything else stays unknown.
+//! turn begin after the finished one. An Agent works when its screen shows it,
+//! whatever the transcript says: it can think or shorten its conversation for
+//! minutes without a Hook. Everything else stays unknown.
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -15,6 +17,7 @@ use serde_json::{json, Value};
 
 use super::agent_hook_settings::AgentHookSettingsQuery;
 use super::agent_title_state::AgentTitleState;
+use super::agent_work_screen::{can_be_recognized, shows_work, SCREEN_BYTES};
 use super::requests::terminal_session_id_from_tab;
 use super::{ServerActor, ServerCommand};
 use crate::agent_history_sync::search_roots;
@@ -24,6 +27,8 @@ use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPr
 use crate::terminal_host::session::Session;
 
 const TAIL: u64 = 1024 * 1024;
+/// The Hook that ends a turn tells more than the transcript, so it goes first.
+const HOOK_COMES_WITHIN: chrono::Duration = chrono::Duration::seconds(30);
 
 /// How the last turn of a conversation stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,18 +38,34 @@ enum Turn {
     Interrupted,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// Nobody looked yet.
+    First,
+    /// Nothing was found, but its screen can show later that it works.
+    Unknown,
+    /// Its screen showed that it works, and no Hook came since.
+    Working,
+}
+
 struct Candidate {
     session: String,
     instance: u64,
     tab: String,
     agent: &'static str,
+    why: Why,
+    screen: Vec<u8>,
+    dims: (u16, u16),
 }
 
-/// An Agent that waits at its prompt.
+/// An Agent that waits at its prompt, or that works.
 pub(super) struct Reconnected {
     session: String,
     instance: u64,
     agent: &'static str,
+    state: AgentPresenceState,
+    /// It takes the place of what its screen showed before.
+    again: bool,
     conversation: String,
     native: String,
     interrupted: bool,
@@ -141,18 +162,35 @@ fn claude_transcript(native: &str, roots: &[ProviderHistoryRoot]) -> Option<Path
         .map(|(_, file)| file)
 }
 
-async fn find_idle(
+async fn find_agents(
     store: &RuntimeStore,
     candidates: Vec<Candidate>,
 ) -> anyhow::Result<Vec<Reconnected>> {
+    // Most looks end here, without reading a file.
+    let candidates = tokio::task::spawn_blocking(move || {
+        let look = |candidate: Candidate| {
+            let works = shows_work(candidate.agent, &candidate.screen, candidate.dims);
+            let news = match candidate.why {
+                Why::First => true,
+                Why::Unknown => works,
+                Why::Working => !works,
+            };
+            news.then_some((candidate, works))
+        };
+        candidates.into_iter().filter_map(look).collect::<Vec<_>>()
+    })
+    .await?;
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
     let settings = AgentHookSettingsQuery::new(store)
         .load()
         .await
         .map_err(|error| anyhow::anyhow!(error.to_string()))?;
     let roots = search_roots(&store.agent_quota_settings().await?).await;
     let finished = store.agent_activity().await?;
-    let mut idle = Vec::new();
-    for candidate in candidates {
+    let mut agents = Vec::new();
+    for (candidate, works) in candidates {
         let agent = candidate.agent;
         let Some(tab) = store.find_workspace_tab(&candidate.tab).await? else {
             continue;
@@ -164,7 +202,7 @@ async fn find_idle(
                 && session == candidate.session
                 && settings.is_enabled(agent)
         });
-        let Some((state, native)) = state.and_then(|state| {
+        let Some((titles, native)) = state.and_then(|state| {
             let native = state.native_id.clone()?;
             Some((state, native))
         }) else {
@@ -175,7 +213,7 @@ async fn find_idle(
             .find(|turn| turn.tab_id == tab.id && turn.session_id == session)
             .filter(|turn| turn.agent_type == agent);
         let (id, roots) = (native.clone(), roots.clone());
-        let codex = state.codex_transcript_path.clone().map(PathBuf::from);
+        let codex = titles.codex_transcript_path.clone().map(PathBuf::from);
         let said = tokio::task::spawn_blocking(move || {
             let file = match agent {
                 "claude" => claude_transcript(&id, &roots),
@@ -195,59 +233,93 @@ async fn find_idle(
                 };
                 (how, None)
             });
-        let Some((turn, at)) = said.or(recorded).filter(|(turn, _)| *turn != Turn::Open) else {
+        let again = candidate.why == Why::Working;
+        let ended = |(turn, at): &(Turn, Option<DateTime<Utc>>)| {
+            // Codex hides its status while it writes its answer.
+            let settled = !again || at.is_some_and(|at| Utc::now() - at > HOOK_COMES_WITHIN);
+            *turn != Turn::Open && settled
+        };
+        let found = said.or(recorded);
+        let (state, interrupted, since) = if works {
+            let open = found.filter(|(turn, _)| *turn == Turn::Open);
+            let since = open.and_then(|(_, at)| at);
+            (AgentPresenceState::Working, false, since)
+        } else if let Some((turn, at)) = found.filter(ended) {
+            let at_end = known.and_then(|turn| DateTime::from_timestamp_micros(turn.finished_at));
+            let interrupted = turn == Turn::Interrupted;
+            (AgentPresenceState::Done, interrupted, at_end.max(at))
+        } else {
             continue;
         };
-        let at_end = known.and_then(|turn| DateTime::from_timestamp_micros(turn.finished_at));
-        let words = state.report_sources.values().next_back().cloned();
-        idle.push(Reconnected {
+        let words = titles.report_sources.values().next_back().cloned();
+        agents.push(Reconnected {
             session: candidate.session,
             instance: candidate.instance,
             agent,
-            conversation: state.conversation_id,
+            state,
+            again,
+            conversation: titles.conversation_id,
             native,
-            interrupted: turn == Turn::Interrupted,
-            since: at_end.max(at).unwrap_or_else(Utc::now),
+            interrupted,
+            since: since.unwrap_or_else(Utc::now),
             words: words.or_else(|| known.map(|turn| turn.preview.clone())),
-            context: state.context_overview.unwrap_or_default(),
+            context: titles.context_overview.unwrap_or_default(),
         });
     }
-    Ok(idle)
+    Ok(agents)
 }
 
 impl ServerActor {
-    /// Called after a look at the processes below the shells. Each Terminal is
-    /// examined once, as soon as an Agent is seen in it.
+    /// Called after a look at the processes below the shells. The transcript of
+    /// each Agent is examined once, as soon as the Agent is seen. After that its
+    /// screen can still show that it works, until its first Hook.
     pub(super) async fn look_at_reconnected_agents(&mut self) {
         let mut candidates = Vec::new();
         for (id, session) in &mut self.sessions {
-            let seen = &session.agent_identity;
-            if !seen.unheard || seen.examined || !session.running() {
+            if !session.agent_identity.unheard || !session.running() {
                 continue;
             }
-            if self.agent_presence.get(id).is_some() {
-                session.agent_identity.examined = true;
-                continue;
-            }
+            let why = match self.agent_presence.get(id) {
+                Some(seen) if session.agent_identity.seen_working == Some(seen.updated_at) => {
+                    Why::Working
+                }
+                Some(_) => {
+                    session.agent_identity.examined = true;
+                    session.agent_identity.seen_working = None;
+                    continue;
+                }
+                None if session.agent_identity.examined => Why::Unknown,
+                None => Why::First,
+            };
             let Some(agent) = session.agent_identity.detected else {
                 continue;
             };
             session.agent_identity.examined = true;
+            let recognized = can_be_recognized(agent);
+            if why != Why::First && !recognized {
+                continue;
+            }
             candidates.push(Candidate {
                 session: id.clone(),
                 instance: session.instance_id(),
                 tab: session.tab_id.clone(),
                 agent,
+                why,
+                screen: match recognized {
+                    true => session.exact_tail_bytes(SCREEN_BYTES),
+                    false => Vec::new(),
+                },
+                dims: session.current_dims,
             });
         }
         if candidates.is_empty() {
             return;
         }
-        // Transcripts are looked for beside the Host, which goes on meanwhile.
+        // Screens and transcripts are read beside the Host, which goes on.
         let (store, inbox) = (self.runtime_store.clone(), self.inbox.clone());
         tokio::spawn(async move {
-            match find_idle(&store, candidates).await {
-                Ok(idle) => drop(inbox.send(ServerCommand::ReconnectedAgents(idle))),
+            match find_agents(&store, candidates).await {
+                Ok(found) => drop(inbox.send(ServerCommand::ReconnectedAgents(found))),
                 Err(error) => {
                     tracing::warn!(%error, "What reconnected Agents do could not be found out")
                 }
@@ -264,11 +336,11 @@ impl ServerActor {
             && self.agent_presence.get(session).is_none()
     }
 
-    /// No turn ended, so nobody hears of one.
-    pub(super) async fn restore_idle_agents(&mut self, idle: Vec<Reconnected>) {
+    /// No turn began or ended, so nobody hears of one.
+    pub(super) async fn restore_reconnected_agents(&mut self, agents: Vec<Reconnected>) {
         let mut changes = Vec::new();
         let mut ready = Vec::new();
-        for found in idle {
+        for found in agents {
             let handle = found.session.as_str();
             // It may have reported or ended meanwhile.
             let Some(session) = self.sessions.get(handle).filter(|session| {
@@ -278,7 +350,12 @@ impl ServerActor {
             }) else {
                 continue;
             };
-            if self.agent_presence.get(handle).is_some() {
+            let shown = session.agent_identity.seen_working;
+            let unchanged = match self.agent_presence.get(handle) {
+                Some(seen) => found.again && shown == Some(seen.updated_at),
+                None => !found.again,
+            };
+            if !unchanged {
                 continue;
             }
             let tab = self.runtime_store.find_workspace_tab(&session.tab_id).await;
@@ -295,7 +372,7 @@ impl ServerActor {
             }
             let presence = AgentPresence {
                 agent_type: found.agent.to_owned(),
-                state: AgentPresenceState::Done,
+                state: found.state,
                 state_started_at: found.since,
                 updated_at: Utc::now(),
                 prompt: String::new(),
@@ -322,10 +399,16 @@ impl ServerActor {
             }));
             tracing::info!(
                 agent = found.agent,
-                "an idle Agent of the last Host is reachable again"
+                state = found.state.as_str(),
+                "an Agent of the last Host is reachable again"
             );
+            let works = found.state == AgentPresenceState::Working;
+            let shown = works.then_some(presence.updated_at);
             self.agent_presence.update_full(handle, presence);
-            if !found.interrupted {
+            if let Some(session) = self.sessions.get_mut(handle) {
+                session.agent_identity.seen_working = shown;
+            }
+            if !works && !found.interrupted {
                 ready.push(handle.to_owned());
             }
         }

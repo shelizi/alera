@@ -1,7 +1,14 @@
+import 'dart:async';
+
+/// A [TimeoutException], so that code shared with the phone and web apps, such
+/// as the group chat, sees that the Host was only slow.
 final class const TerminalHostRequestTimeoutException(
   final String requestType,
-  final Duration duration,
-) implements Exception {
+  @override final Duration duration,
+) implements TimeoutException {
+  @override
+  String get message => toString();
+
   @override
   String toString() {
     return 'Terminal host request "$requestType" timed out after '

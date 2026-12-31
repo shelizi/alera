@@ -1720,6 +1720,11 @@ const managementStrings = <String, List<String>>{
     '无法加载群组聊天室，请重试。',
     'グループチャットを読み込めませんでした。もう一度お試しください。',
   ],
+  'The Host is taking long to answer. Still trying…': [
+    'Host 很久沒有回應，仍在重試…',
+    'Host 很久没有响应，仍在重试…',
+    'Host からの応答に時間がかかっています。再試行しています…',
+  ],
   'Choose a project first. The Host is older than this app.': [
     '請先選擇專案。Host 的版本比這個 App 舊。',
     '请先选择项目。Host 的版本比这个应用旧。',
@@ -3032,6 +3037,21 @@ const managementStrings = <String, List<String>>{
   'Model: {value}': ['模型：{value}', '模型：{value}', 'モデル：{value}'],
   'Thinking Level: {value}': ['思考程度：{value}', '思考程度：{value}', '思考レベル：{value}'],
   'Avatar: {value}': ['頭像：{value}', '头像：{value}', 'アバター：{value}'],
+  'Create Bot "{name}"?': [
+    '要建立 Bot「{name}」嗎？',
+    '要创建 Bot“{name}”吗？',
+    'Bot「{name}」を作成しますか？',
+  ],
+  'Bot "{name}" was created.': [
+    '已建立 Bot「{name}」。',
+    '已创建 Bot“{name}”。',
+    'Bot「{name}」を作成しました。',
+  ],
+  'Bot creation for "{name}" was cancelled.': [
+    '已取消建立 Bot「{name}」。',
+    '已取消创建 Bot“{name}”。',
+    'Bot「{name}」の作成を取り消しました。',
+  ],
   'Bot Created.': ['Bot 已建立。', 'Bot 已创建。', 'Bot を作成しました。'],
   'Bot Creation Cancelled.': ['已取消建立 Bot。', '已取消创建 Bot。', 'Bot の作成をキャンセルしました。'],
   'A user with room control must confirm this Bot setup.': [
@@ -3534,21 +3554,6 @@ const managementStrings = <String, List<String>>{
   'Bot': ['機器人', '机器人', 'ボット'],
   'Bug': ['錯誤', '错误', 'バグ'],
   'Chart': ['圖表', '图表', 'チャート'],
-  'Create Bot "{name}"?': [
-    '要建立 Bot「{name}」嗎？',
-    '要创建 Bot「{name}」吗？',
-    'Bot「{name}」を作成しますか？',
-  ],
-  'Bot "{name}" was created.': [
-    '已建立 Bot「{name}」。',
-    '已创建 Bot「{name}」。',
-    'Bot「{name}」を作成しました。',
-  ],
-  'Bot creation for "{name}" was cancelled.': [
-    '已取消建立 Bot「{name}」。',
-    '已取消创建 Bot「{name}」。',
-    'Bot「{name}」の作成をキャンセルしました。',
-  ],
   'Docs': ['文件', '文档', 'ドキュメント'],
   'Idea': ['點子', '点子', 'アイデア'],
   'Owl': ['貓頭鷹', '猫头鹰', 'フクロウ'],

@@ -169,7 +169,7 @@ impl StoreLock {
         let dir=checked_directory(root,&["models","ai-dictation"],true)?;
         let path=dir.join(format!(".{}.transfer.lock",model.id));
         checked_file_len(&path)?;
-        let key=fs::canonicalize(&dir)?.join(format!(".{}.transfer.lock",model.id));
+        let key=dunce::canonicalize(&dir)?.join(format!(".{}.transfer.lock",model.id));
         if !PROCESS_LOCKS.lock().map_err(|_|io::Error::other("Whisper lock registry unavailable"))?.insert(key.clone()){
             return Err(io::Error::new(io::ErrorKind::WouldBlock,"Whisper model is in use"));
         }
@@ -219,7 +219,7 @@ impl StoreLock {
         let selected=crate::whisper_models::model(selected).ok_or_else(invalid)?;
         if selected.id==model.id{return Err(io::Error::new(io::ErrorKind::PermissionDenied,"Selected Whisper model cannot be removed"));}
         let dir=checked_directory(root,&["models","ai-dictation"],false)?;
-        if self.model_id!=model.id||self.key!=fs::canonicalize(dir)?.join(format!(".{}.transfer.lock",model.id)){return Err(invalid());}
+        if self.model_id!=model.id||self.key!=dunce::canonicalize(dir)?.join(format!(".{}.transfer.lock",model.id)){return Err(invalid());}
         let path=model.path(root,false)?;
         let mut files=vec![path.clone()];
         for suffix in [".sha256",".part",".resume.json",".resume.json.tmp",".sha256.tmp"]{files.push(suffixed(&path,suffix));}

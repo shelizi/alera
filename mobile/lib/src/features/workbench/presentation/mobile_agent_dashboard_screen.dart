@@ -1349,7 +1349,10 @@ class _MobileAgentDashboardScreenState
                   child: snapshot.hasError
                       ? AleraEmptyState(
                           title: mobileText(context, 'Dashboard unavailable'),
-                          message: snapshot.error.toString(),
+                          message: mobileText(
+                            context,
+                            snapshot.error.toString(),
+                          ),
                           icon: AleraIcons.cloudOff,
                           action: FilledButton(
                             onPressed: refresh,
@@ -1779,7 +1782,7 @@ class const _AgentDashboardTile({
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${event.kind} · ${event.at}',
+                              '${mobileText(context, event.label)} · ${event.at}',
                               style: theme.textTheme.labelSmall?.copyWith(
                                 color: AleraTokens.foregroundMuted,
                               ),

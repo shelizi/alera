@@ -286,8 +286,9 @@ pub use room_remote_store::{
 pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
 pub use room_shown_store::ShownWorktree;
 pub use room_store::{
-    NewRoomMessage, RoomAnswer, RoomAnswerPostOptions, RoomAuthor, RoomChat, RoomDelivery,
-    RoomMessage, RoomPage, RoomSummary, RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
+    DeliveredMessage, NewRoomMessage, RoomAnswer, RoomAnswerPostOptions, RoomAuthor, RoomChat,
+    RoomDelivery, RoomMessage, RoomPage, RoomSummary, RoomTarget, RoomTargetKind, Unanswered,
+    MAX_ROOM_TEXT_BYTES,
 };
 pub use room_terminal_store::RoomTerminal;
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};

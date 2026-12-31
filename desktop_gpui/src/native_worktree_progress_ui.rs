@@ -3,6 +3,7 @@
 use super::*;
 use alera_gpui_desktop::worktree_progress::{BranchRemoval, RemovalOutcome, WorktreeOperation, WorktreeProgress, WorktreeStep};
 use crate::native_spinner::Spinner;
+use crate::native_workspace_leaving_ui::Leaving;
 use crate::native_worktree_removal_dialog_ui::RemovalTarget;
 use gpui_kit::component::Sizable;
 
@@ -160,6 +161,14 @@ impl Workbench {
                 return;
             }
         };
+        // Again, as the question may have been open for a while.
+        if self.model.root().starts_with(&resolved) {
+            if let Some(reason) = self.removal_leave_refusal(cx) {
+                self.model.set_info_status(reason);
+                cx.notify();
+                return;
+            }
+        }
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.model.set_status("Classic Host unavailable; Worktree removal refused");
             cx.notify();
@@ -252,15 +261,18 @@ impl Workbench {
                     break;
                 }
             }
-            let _ = view.update(cx, |view, cx| {
+            let shown = view.update(cx, |view, _| {
                 view.worktree_progress.remove(&target);
-                if let Some(fallback) = active_worktree_removal_fallback(
-                    view.model.root(),
-                    &resolved,
-                    &fallback_root,
-                ) {
-                    view.switch_workspace(fallback, cx);
+                let shown = view.model.root().to_path_buf();
+                active_worktree_removal_fallback(&shown, &resolved, &fallback_root)
+                    .map(|fallback| (shown, fallback))
+            });
+            if let Ok(Some((shown, fallback))) = shown {
+                if Self::leave_after_removal(&view, &shown, &fallback, cx).await == Leaving::Failed {
+                    return;
                 }
+            }
+            let _ = view.update(cx, |view, cx| {
                 let locale = view.settings_menu_locale;
                 let name = target.file_name().unwrap_or_default().to_string_lossy();
                 view.model.set_success_status(

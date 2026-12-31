@@ -986,9 +986,11 @@ mod tests {
                 );
             }
         }
-        let workbench = include_str!("main.rs");
-        assert!(workbench.contains("PopupMenuItem::new(tr(locale, if ignored"));
-        assert!(workbench.contains("PopupMenuItem::new(tr(locale, if hidden"));
+        let menu = include_str!("native_right_sidebar/explorer.rs")
+            .split_whitespace()
+            .collect::<String>();
+        assert!(menu.contains("PopupMenuItem::new(tr(locale,ifignored"));
+        assert!(menu.contains("PopupMenuItem::new(tr(locale,ifhidden"));
         // The file module localizes every error and dialog it shows.
         let files = include_str!("native_explorer_files_ui.rs");
         let shown = files
@@ -1091,8 +1093,11 @@ mod tests {
         }
         let main = include_str!("main.rs");
         assert!(main.contains("tab_close_button((close_id, index), tr(locale, \"Close tab\"))"));
-        assert!(main.contains(".child(tr(self.settings_menu_locale, if index_loading"));
-        assert!(main.contains("\"No matching files or folders\""));
+        let explorer = include_str!("native_right_sidebar/explorer.rs")
+            .split_whitespace()
+            .collect::<String>();
+        assert!(explorer.contains(".child(tr(self.settings_menu_locale,ifindex_loading"));
+        assert!(explorer.contains("\"Nomatchingfilesorfolders\""));
         assert!(main.contains(".child(tr(self.settings_menu_locale, \"No tab selected\"))"));
         assert!(!main.contains("No Host terminal selected."));
         assert!(!main.contains(".child(terminal_status)"));

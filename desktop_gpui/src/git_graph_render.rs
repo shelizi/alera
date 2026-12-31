@@ -1049,7 +1049,9 @@ mod tests {
         assert!(sidebar.contains("v_virtual_list("));
         assert!(center.contains("projection.viewport(range)"));
         assert!(include_str!("native_git_history_sidebar.rs").contains("render_sidebar_git_history("));
+        let panel=include_str!("native_right_sidebar/git.rs");
         assert!(!main.contains("git_commit_rows.into_iter()"));
+        assert!(!panel.contains("git_commit_rows.into_iter()"));
         assert!(!main.contains("Sidebar preview: first 512 commits"));
         assert!(center.contains("prepared_git_graph_for_filter"));
         let graph=PreparedGitGraph::new(&fixture(MAX_HISTORY_PAGE),Visibility::ShowAll,false);
