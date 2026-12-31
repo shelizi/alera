@@ -196,6 +196,65 @@ void main() {
     await disposePanel(tester);
   });
 
+  // The editor box sends into this chat while another tab is in front of it.
+  for (final up in [false, true]) {
+    testWidgets(
+      up
+          ? 'an editor request leaves a reader further up alone'
+          : 'an editor request is followed to its answer',
+      (tester) async {
+        final f = chat();
+        Widget tab(int index) => MaterialApp(
+          home: IndexedStack(
+            index: index,
+            children: [
+              panel(f, policy: access),
+              const SizedBox.expand(),
+            ],
+          ),
+        );
+        await tester.pumpWidget(tab(0));
+        await rest(tester);
+        if (up) {
+          await tester.drag(
+            find.byType(ManagementChatScrollView).first,
+            const Offset(0, 900),
+          );
+          await rest(tester);
+        }
+        final before = up ? read(tester) : null;
+        await tester.pumpWidget(tab(1));
+        await settle(tester);
+        f.toolEvents.add({
+          'kind': 'userPrompt',
+          'text': 'Change it, tagged alera-edit:1a2b3c4d',
+        });
+        f.toolEvents.add({
+          'kind': 'update',
+          'update': {
+            'sessionUpdate': 'agent_message_chunk',
+            'content': {
+              'type': 'text',
+              'text': '${'Step\n\n' * 30}Entry 90 done',
+            },
+          },
+        });
+        await rest(tester);
+        await tester.pumpWidget(tab(0));
+        await rest(tester);
+        if (before case (final id, final at)?) {
+          expect(tester.getTopLeft(entry(id).first).dy, closeTo(at, 1));
+          expect(newMessages, findsOneWidget);
+        } else {
+          final end = find.textContaining('Entry 90 done', findRichText: true);
+          expect(end.hitTestable(), findsOneWidget);
+          expect(newMessages, findsNothing);
+        }
+        await disposePanel(tester);
+      },
+    );
+  }
+
   testWidgets('a lost connection does not lead to the end', (tester) async {
     final f = chat();
     await open(tester, f);

@@ -124,7 +124,10 @@ impl NativeManagementPanel {
         let grown = at.is_some_and(|at| self.messages[at].text.len() > length);
         let seen = &mut local.chat.seen;
         let ended = ended && seen.reader.is_rested();
-        if next.is_none() && !grown {
+        // The person asked from the editor and comes here for the answer.
+        let from_editor = self.messages.iter().rev().find(|message| message.kind == "You")
+            .is_some_and(|message| message.text.contains("alera-edit:"));
+        if (next.is_none() && !grown) || (ended && from_editor) {
             if ended {
                 seen.reader.follow(&local.history_list);
             }
