@@ -1753,6 +1753,19 @@ fn management_mcp_servers(
                 name: crate::management_mcp::TOOLS_ENV.into(),
                 value: newer_tools::current(s.tools.caller).into(),
             },
+            acp::McpEnvironment {
+                name: crate::management_mcp_guide::CALLER_ENV.into(),
+                value: s.tools.caller.wire().into(),
+            },
+            acp::McpEnvironment {
+                name: crate::management_mcp_guide::LOADS_FIRST_ENV.into(),
+                value: if provider == ManagementProvider::Claude {
+                    "1"
+                } else {
+                    "0"
+                }
+                .into(),
+            },
         ],
     }])
 }

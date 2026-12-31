@@ -1019,6 +1019,8 @@ pub(crate) fn forget_terminal(command: &mut Command) {
         "ALERA_MANAGEMENT_MCP_GENERATION",
         crate::management_mcp::COMPAT_ENV,
         crate::management_mcp::TOOLS_ENV,
+        crate::management_mcp_guide::CALLER_ENV,
+        crate::management_mcp_guide::LOADS_FIRST_ENV,
         "ALERA_RUNTIME_DIR",
     ] {
         command.env_remove(key);

@@ -38,7 +38,7 @@ async fn serve(runtime: &RuntimeDirArgs) -> i32 {
 
 pub(crate) async fn serve_scoped(
     runtime: &RuntimeDirArgs,
-    management: Option<(&crate::management_mcp::Auth, bool)>,
+    management: Option<(&crate::management_mcp::Auth, crate::management_mcp::Program)>,
 ) -> i32 {
     let stdin = io::stdin();
     let mut input = BufReader::new(stdin);
@@ -49,8 +49,8 @@ pub(crate) async fn serve_scoped(
     loop {
         let response = match read_mcp_line(&mut input).await {
             Ok(Some(McpLine::Data(line))) => {
-                if let Some((auth, compat)) = management {
-                    crate::management_mcp::dispatch(&line, runtime, auth, &mut client, compat).await
+                if let Some((auth, program)) = management {
+                    crate::management_mcp::dispatch(&line, runtime, auth, &mut client, program).await
                 } else {
                     dispatch(&line, runtime, &mut client).await
                 }
