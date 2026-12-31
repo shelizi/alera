@@ -132,7 +132,7 @@ void main() {
     final rooms = Board();
     await _enter(tester, rooms, width: 390, phone: true);
     expect(find.text('Collapse'), findsNothing);
-    await tester.tap(_line);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await animate(tester);
     expect(find.text('Collapse').hitTestable(), findsOneWidget);
     expect(tester.getSize(_line).height, greaterThanOrEqualTo(40));
@@ -161,7 +161,7 @@ void main() {
     );
     await _enter(tester, rooms);
     expect(find.textContaining('1 Waiting for You'), findsOneWidget);
-    await tester.tap(_line);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     // Who waits comes first.
     expect(
@@ -196,7 +196,7 @@ void main() {
     ) async {
       final rooms = Board(closes: {'closed': true, 'changes': changes});
       await _enter(tester, rooms);
-      await tester.tap(_line);
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
       await tester.tap(_in(_list, 'Close').last);
       await animate(tester);
@@ -222,7 +222,7 @@ void main() {
   testWidgets('each work names its project and worktree', (tester) async {
     final rooms = Board();
     await _enter(tester, rooms);
-    await tester.tap(_line);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     Rect of(String text) => tester.getRect(_in(_list, text).first);
     expect(
@@ -238,7 +238,7 @@ void main() {
   testWidgets('a narrow list has the place below the title', (tester) async {
     final rooms = Board();
     await _enter(tester, rooms, width: 390, phone: true);
-    await tester.tap(_line);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     final title = tester.getRect(_in(_list, 'Agent asks · Task asks'));
     final place = tester.getRect(_in(_list, 'APP / main').first);
@@ -253,7 +253,7 @@ void main() {
       closes: {'closed': false, 'working': false, 'changes': 0},
     );
     await _enter(tester, rooms);
-    await tester.tap(_line);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     await tester.tap(_in(_list, 'Close').last);
     await animate(tester);
@@ -365,7 +365,7 @@ void main() {
     await _enter(tester, Board(features: []));
     expect(_open, findsNothing);
     expect(find.byKey(const Key('management-room-panel-board')), findsNothing);
-    await tester.tap(_line);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     expect(_in(_list, 'Close'), findsNothing);
     await close(tester);

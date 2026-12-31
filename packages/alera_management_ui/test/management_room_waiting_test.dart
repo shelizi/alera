@@ -202,7 +202,7 @@ void main() {
       await open(tester, phone: phone);
       // Nobody works, and the number shows while the list is closed.
       expect(find.text('1 Waiting for You · Scout · Push main?'), findsOne);
-      await tester.tap(find.byKey(line));
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
       expect(inList(find.text('Waiting for You (1)')), findsOne);
       expect(inList(find.byKey(agree)), findsNothing);
@@ -232,7 +232,7 @@ void main() {
       rooms.publish();
       await open(tester, phone: phone);
       expect(find.byKey(agree), findsNothing);
-      await tester.tap(find.byKey(line));
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
       await tester.tap(find.text('Scout · Push main?').last);
       await tester.pumpAndSettle(
@@ -280,7 +280,7 @@ void main() {
       (tester) async {
         rooms.askBot();
         await open(tester, phone: phone);
-        await tester.tap(find.byKey(line));
+        await tester.tap(find.byKey(const Key('management-room-working-all')));
         await settle(tester);
         await tester.tap(find.text('Scout · Create Bot "Helper"?').last);
         await settle(tester);
@@ -306,7 +306,7 @@ void main() {
   testWidgets('a Bot preview shows the frozen Agent defaults', (tester) async {
     rooms.askBot(defaults: true);
     await open(tester);
-    await tester.tap(find.byKey(line));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     await tester.tap(find.text('Scout · Create Bot "Helper"?').last);
     await settle(tester);
@@ -320,7 +320,7 @@ void main() {
   testWidgets('a Bot question and avatar use the app language', (tester) async {
     rooms.askBot(avatar: 'owl');
     await open(tester, locale: const Locale('zh', 'TW'));
-    await tester.tap(find.byKey(line));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     await tester.tap(find.text('Scout · 要建立 Bot「Helper」嗎？').last);
     await settle(tester);
@@ -334,7 +334,7 @@ void main() {
   testWidgets('a read-only phone cannot confirm a Bot preview', (tester) async {
     rooms.askBot();
     await open(tester, phone: true, readOnly: true);
-    await tester.tap(find.byKey(line));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     await tester.tap(find.text('Scout · Create Bot "Helper"?').last);
     await settle(tester);
@@ -367,7 +367,7 @@ void main() {
   ) async {
     rooms.ask('ask');
     await open(tester);
-    await tester.tap(find.byKey(line));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     await tester.tap(find.byKey(answer));
     await settle(tester);
@@ -417,7 +417,7 @@ void main() {
     rooms.ask('ask');
     await open(tester);
     expect(find.text('2 Waiting for You'), findsOne);
-    await tester.tap(find.byKey(line));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     expect(find.text('Scout · Asks for Approval'), findsOne);
     expect(find.text('Run tests'), findsOne);
@@ -427,7 +427,7 @@ void main() {
   testWidgets('a phone that only reads sees what waits', (tester) async {
     rooms.ask('ask');
     await open(tester, phone: true, readOnly: true);
-    await tester.tap(find.byKey(line));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     expect(find.byKey(row), findsOne);
     expect(find.byKey(answer), findsNothing);

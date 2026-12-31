@@ -1,7 +1,8 @@
 //! What waits for the user, first in the list of everyone who works in the
 //! group chat. A question can be answered there with its own card.
 use super::{
-    rooms_close_question::host_words, rooms_view::first_line, rooms_working::RoomPlace, *,
+    rooms_close_question::host_words, rooms_view::first_line, rooms_working::{RoomPlace, WorkPart},
+    *,
 };
 use alera_gpui_desktop::{
     management_room_waiting::{can_be_dismissed, RoomWaitingBot},
@@ -61,7 +62,8 @@ impl NativeManagementPanel {
     /// The question whose card shows in the list right now.
     pub(super) fn listed_card(&self) -> Option<&str> {
         let open = self.rooms.waiting_open.as_deref();
-        open.filter(|_| self.rooms.working_open)
+        let listed = matches!(self.rooms.working_part, None | Some(WorkPart::Waiting));
+        open.filter(|_| self.rooms.working_open && listed)
     }
 
     /// Its card in the chat has the field for an own answer again, or no

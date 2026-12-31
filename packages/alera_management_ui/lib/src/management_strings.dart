@@ -928,6 +928,7 @@ const managementStrings = <String, List<String>>{
     '正確な指示（一度だけ送信）：',
   ],
   'Expand': ['展開', '展开', '拡大'],
+  'Expand All': ['展開全部', '展开全部', 'すべて展開'],
   'Expand panel': ['放大面板', '放大面板', 'パネルを拡大'],
   'Failed': ['失敗', '失败', '失敗'],
   'Failed after {duration}': [
@@ -1478,6 +1479,7 @@ const managementStrings = <String, List<String>>{
   'Not Needed': ['不用處理', '无需处理', '対応不要'],
   'Not Sent': ['未送出', '未发送', '未送信'],
   'Not Signed In': ['尚未登入', '尚未登录', '未ログイン'],
+  'Not Started': ['未開始', '未开始', '未着手'],
   'Not Taken Back': ['收回失敗', '收回失败', '取り消せませんでした'],
   'Not answered yet': ['尚未回答', '尚未回答', '未回答'],
   'Not in the Chat': ['尚未納入', '尚未纳入', '未参加'],
@@ -2105,6 +2107,7 @@ const managementStrings = <String, List<String>>{
   'Show Message': ['顯示訊息', '显示消息', 'メッセージを表示'],
   'Show More': ['顯示更多', '显示更多', 'もっと見る'],
   'Show Older': ['顯示更早的訊息', '显示更早的消息', '以前のメッセージを表示'],
+  'Show Only This Kind': ['只顯示這一類', '只显示这一类', 'この種類だけを表示'],
   'Show Preview': ['顯示預覽', '显示预览', 'プレビューを表示'],
   'Show Related Messages': ['顯示相關訊息', '显示相关消息', '関連メッセージを表示'],
   'Show Source': ['顯示原始碼', '显示源代码', 'ソースを表示'],

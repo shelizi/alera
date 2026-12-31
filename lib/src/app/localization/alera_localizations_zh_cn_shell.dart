@@ -342,7 +342,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'File saved': '文件已保存',
   'Ask AI': '询问 AI',
   'Ask about the file or describe a change next to the cursor.':
-      '在光标旁询问这个文件或描述要做的修改。',
+      '在光标旁询问这个文件，或描述要做的修改。',
   'Editor Assistant': '编辑助手',
   'Go to Definition': '跳转到定义',
   'Find References': '查找引用',
