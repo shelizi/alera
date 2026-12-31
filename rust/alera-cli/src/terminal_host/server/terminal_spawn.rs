@@ -19,23 +19,24 @@ use super::agent_hook_settings::AgentHookSettingsQuery;
 use super::agent_resume_settings::{apply_resume_settings, CodexResumeSettings};
 use super::ai_assist_open_code::{adapt_managed_tui, OpenCodeGeneration};
 use super::local_native_terminal_checkpoint::{
-    bare_local_hook_launch, executable_name, pin_native_grok_environment,
-    grok_terminal_route_for_tab, prepare_exact_local_hook_resume, saved_local_hook_resume,
+    bare_local_hook_launch, executable_name, grok_terminal_route_for_tab,
+    pin_native_grok_environment, prepare_exact_local_hook_resume, saved_local_hook_resume,
     ExactLocalNativeLaunch,
 };
 use super::pi_resume_checkpoint::{bare_pi_launch, prepare_exact_pi_resume};
 use super::pty_event_forwarder::forward_pty_event;
 use super::terminal_launch_defaults::default_terminal_launch;
+use super::terminal_session_requests::{
+    terminal_session_snapshot_matches, TerminalSessionSnapshot,
+};
 use super::terminal_startup_commands::{
     agent_profile_id, auto_close_setup_command, auto_closes_on_success,
     configure_new_native_session, configure_provider_resume, delivers_initial_command_once,
     delivers_initial_prompt_once, initial_command, initial_delivery_mechanism as mechanism,
     initial_managed_agent_launch, initial_prompt, pending_agent_type, provider_resume_id,
-    resume_bare_agent_command_with_settings, saved_pi_resume_id, seed_native_session, tab_agent_type, terminal_session_id,
-    user_agent_recovery_allowed, uses_exact_local_terminal_recovery, validate_codex_resume_checkpoint,
-};
-use super::terminal_session_requests::{
-    terminal_session_snapshot_matches, TerminalSessionSnapshot,
+    resume_bare_agent_command_with_settings, saved_pi_resume_id, seed_native_session,
+    tab_agent_type, terminal_session_id, user_agent_recovery_allowed,
+    uses_exact_local_terminal_recovery, validate_codex_resume_checkpoint,
 };
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
@@ -62,10 +63,14 @@ impl<'a> TerminalStartupTabPersistence<'a> {
         use super::agent_title_state::AgentTitleState;
 
         let Some(mut next) = self.tabs.find(&tab.id).await? else {
-            return Err(HostError::state("Agent tab disappeared before its startup command"));
+            return Err(HostError::state(
+                "Agent tab disappeared before its startup command",
+            ));
         };
         if next.workspace_id != tab.workspace_id || tab_agent_type(&next) != Some(agent) {
-            return Err(HostError::state("Agent tab changed before its startup command"));
+            return Err(HostError::state(
+                "Agent tab changed before its startup command",
+            ));
         }
         let mut state = AgentTitleState::read(&next).unwrap_or_else(|| AgentTitleState::new(false));
         state.local_native_terminal_launch_started = Some(agent.to_owned());
@@ -137,7 +142,10 @@ impl<'a> TerminalSpawnPersistence<'a> {
             .map_err(|error| HostError::state(error.to_string()))
     }
 
-    pub(super) async fn list_tabs(&self, workspace_id: &str) -> HostResult<Vec<WorkspaceTabRecord>> {
+    pub(super) async fn list_tabs(
+        &self,
+        workspace_id: &str,
+    ) -> HostResult<Vec<WorkspaceTabRecord>> {
         self.tabs.list(workspace_id).await
     }
 
@@ -172,7 +180,8 @@ impl ServerActor {
             || super::terminal_tab_transfer::has_transfer_recovery_evidence(&tab)
             || self.sessions.values().any(|session| {
                 (session.id == session_id || session.tab_id == tab_id)
-                    && (session.workspace_id != workspace_id || session.tab_id != tab_id
+                    && (session.workspace_id != workspace_id
+                        || session.tab_id != tab_id
                         || session.id != session_id
                         || !session.moved_workspace_fence.is_empty())
             })
@@ -181,13 +190,15 @@ impl ServerActor {
         }
         #[cfg(any(windows, unix))]
         if crate::terminal_host::session::pty_worker::has_recoverable_worker(
-            &self.runtime_dir, session_id, tab_id,
+            &self.runtime_dir,
+            session_id,
+            tab_id,
         ) {
             return false;
         }
-        self.mutation_queue.permits_workspace_execution(
-            &self.runtime_store, workspace_id, Some(cwd),
-        ).await
+        self.mutation_queue
+            .permits_workspace_execution(&self.runtime_store, workspace_id, Some(cwd))
+            .await
     }
 
     pub(super) async fn upsert_workspace_tab_and_spawn(
@@ -250,7 +261,9 @@ impl ServerActor {
     #[cfg(any(windows, unix))]
     pub(super) fn worker_outlives_host(&self, session_id: &str, tab_id: &str) -> bool {
         crate::terminal_host::session::pty_worker::has_recoverable_worker(
-            &self.runtime_dir, session_id, tab_id,
+            &self.runtime_dir,
+            session_id,
+            tab_id,
         )
     }
 
@@ -277,7 +290,14 @@ impl ServerActor {
             // The original PTY can outlive its Host. Restore only that Worker,
             // for every kind of tab: a startup command typed now would land in
             // the live TUI and be submitted as a prompt.
-            match self.recover_only_existing_worker_for_observation(&session_id, &tab.workspace_id, &tab.id).await {
+            match self
+                .recover_only_existing_worker_for_observation(
+                    &session_id,
+                    &tab.workspace_id,
+                    &tab.id,
+                )
+                .await
+            {
                 Ok(()) => return Ok(None),
                 Err(error) if self.worker_outlives_host(&session_id, &tab.id) => return Err(error),
                 // It exited while being reached, so a normal launch is safe.
@@ -371,7 +391,10 @@ impl ServerActor {
                     let standard = if let Some(launch) = managed_launch.as_ref() {
                         executable_name(&launch.executable, provider)
                     } else {
-                        initial_command(tab)?.as_deref().and_then(|command| bare_local_hook_launch(command, provider)).is_some()
+                        initial_command(tab)?
+                            .as_deref()
+                            .and_then(|command| bare_local_hook_launch(command, provider))
+                            .is_some()
                     };
                     standard.then_some(provider)
                 }
@@ -399,12 +422,18 @@ impl ServerActor {
         // recover permissions from history or block the actor on file IO.
         let restore_settings = user_agent_recovery_allowed(tab);
         let resume_settings = if restore_settings {
-            match (provider_resume_id(tab), super::agent_title_state::AgentTitleState::read(tab)) {
+            match (
+                provider_resume_id(tab),
+                super::agent_title_state::AgentTitleState::read(tab),
+            ) {
                 (Some(("codex", id)), Some(state)) => match state.codex_transcript_path {
                     Some(path) => {
                         let cwd = launch_directory.clone();
-                        tokio::task::spawn_blocking(move || CodexResumeSettings::read(&id, &path, &cwd))
-                            .await.unwrap_or_default()
+                        tokio::task::spawn_blocking(move || {
+                            CodexResumeSettings::read(&id, &path, &cwd)
+                        })
+                        .await
+                        .unwrap_or_default()
                     }
                     None => CodexResumeSettings::default(),
                 },
@@ -422,17 +451,40 @@ impl ServerActor {
         if track_local_startup == Some("grok") {
             let launch_tab = tab.clone();
             let environment = default_launch.launch.environment.clone();
-            if let Some(route) = tokio::task::spawn_blocking(move || grok_terminal_route_for_tab(&launch_tab, &environment))
-                .await.ok().flatten()
+            if let Some(route) = tokio::task::spawn_blocking(move || {
+                grok_terminal_route_for_tab(&launch_tab, &environment)
+            })
+            .await
+            .ok()
+            .flatten()
             {
                 let was_managed = managed_launch.is_some();
-                let mut launch = managed_launch.take().or_else(|| {
-                    initial_command(tab).ok().flatten().as_deref().and_then(|command| bare_local_hook_launch(command, "grok"))
-                }).expect("a verified Grok route includes a launch");
-                launch.executable = route.launcher.to_str().ok_or_else(|| HostError::state("Verified Grok executable path is unavailable"))?.to_owned();
-                let home = route.home.to_str().ok_or_else(|| HostError::state("Verified Grok profile path is unavailable"))?;
+                let mut launch = managed_launch
+                    .take()
+                    .or_else(|| {
+                        initial_command(tab)
+                            .ok()
+                            .flatten()
+                            .as_deref()
+                            .and_then(|command| bare_local_hook_launch(command, "grok"))
+                    })
+                    .expect("a verified Grok route includes a launch");
+                launch.executable = route
+                    .launcher
+                    .to_str()
+                    .ok_or_else(|| {
+                        HostError::state("Verified Grok executable path is unavailable")
+                    })?
+                    .to_owned();
+                let home = route
+                    .home
+                    .to_str()
+                    .ok_or_else(|| HostError::state("Verified Grok profile path is unavailable"))?;
                 let launch = pin_native_grok_environment(
-                    launch, home, route.portable, &mut default_launch.launch.environment,
+                    launch,
+                    home,
+                    route.portable,
+                    &mut default_launch.launch.environment,
                 )?;
                 if was_managed {
                     managed_launch = Some(launch);
@@ -460,21 +512,37 @@ impl ServerActor {
             let environment = default_launch.launch.environment.clone();
             let saved_tab = tab.clone();
             let local_hook_resume = local_hook_resume.map(str::to_owned);
-            let ExactLocalNativeLaunch { launch, grok_home, grok_portable } = tokio::task::spawn_blocking(move || {
+            let ExactLocalNativeLaunch {
+                launch,
+                grok_home,
+                grok_portable,
+            } = tokio::task::spawn_blocking(move || {
                 if let Some(native_id) = pi_resume_id {
-                    prepare_exact_pi_resume(launch, &native_id, &cwd, &environment)
-                        .map(|launch| ExactLocalNativeLaunch { launch, grok_home: None, grok_portable: false })
+                    prepare_exact_pi_resume(launch, &native_id, &cwd, &environment).map(|launch| {
+                        ExactLocalNativeLaunch {
+                            launch,
+                            grok_home: None,
+                            grok_portable: false,
+                        }
+                    })
                 } else if let Some(agent) = local_hook_resume {
                     prepare_exact_local_hook_resume(&saved_tab, &agent, launch, &cwd, &environment)
                 } else {
                     Err(HostError::state("Saved Agent session is unavailable"))
                 }
-            }).await.map_err(|_| HostError::state("Saved Agent session lookup failed"))??;
+            })
+            .await
+            .map_err(|_| HostError::state("Saved Agent session lookup failed"))??;
             if let Some(home) = grok_home.as_ref() {
                 verified_grok_home = Some(std::path::PathBuf::from(home));
             }
             let launch = if let Some(home) = grok_home {
-                pin_native_grok_environment(launch, &home, grok_portable, &mut default_launch.launch.environment)?
+                pin_native_grok_environment(
+                    launch,
+                    &home,
+                    grok_portable,
+                    &mut default_launch.launch.environment,
+                )?
             } else {
                 launch
             };
@@ -488,9 +556,14 @@ impl ServerActor {
             // Historical bootstrap data must not become an automatic new
             // message on the restored native conversation, even through an
             // older TerminalAfterReady profile's pending field.
-            if tab.payload.get("pendingAgentPrompt").is_some_and(|value| !value.is_null()) {
+            if tab
+                .payload
+                .get("pendingAgentPrompt")
+                .is_some_and(|value| !value.is_null())
+            {
                 TerminalStartupTabPersistence::new(&self.runtime_store)
-                    .consume_fields(tab, &["pendingAgentPrompt"]).await?
+                    .consume_fields(tab, &["pendingAgentPrompt"])
+                    .await?
             } else {
                 None
             }
@@ -504,7 +577,12 @@ impl ServerActor {
             .await;
         let opencode_generation = match managed_launch.as_mut() {
             Some(launch) => {
-                adapt_managed_tui(tab_agent_type(tab), launch, &default_launch.launch.environment).await
+                adapt_managed_tui(
+                    tab_agent_type(tab),
+                    launch,
+                    &default_launch.launch.environment,
+                )
+                .await
             }
             None => None,
         };
@@ -512,7 +590,8 @@ impl ServerActor {
             // A missing Hook on the original *attempt* is not permission to
             // treat a later reopening as a new conversation.
             TerminalStartupTabPersistence::new(&self.runtime_store)
-                .mark_local_native_startup(tab, agent).await?;
+                .mark_local_native_startup(tab, agent)
+                .await?;
         }
         // amp reads its opening text from a launch script, not from a later paste.
         // Refuse before the PTY exists, and do not fall back to the command line.
@@ -675,7 +754,9 @@ impl ServerActor {
                     resumes = true;
                     prompt_arguments = None;
                 }
-                let command = resumed.or(bare_grok_bootstrap).unwrap_or_else(|| isolate_codex_command(command));
+                let command = resumed
+                    .or(bare_grok_bootstrap)
+                    .unwrap_or_else(|| isolate_codex_command(command));
                 let command = prompt_arguments
                     .map(|(mechanism, prompt)| {
                         command_with_initial_prompt_for(
@@ -707,7 +788,8 @@ impl ServerActor {
             (_, command) => command,
         };
         if let Some(command) = command {
-            let peer_task = if tab.payload.get("peerDispatch").and_then(Value::as_bool) == Some(true)
+            let peer_task = if tab.payload.get("peerDispatch").and_then(Value::as_bool)
+                == Some(true)
                 && !resumes
             {
                 initial_prompt(tab)
@@ -832,9 +914,10 @@ impl ServerActor {
         // and orchestration launches. Runtime mutations perform filesystem
         // cleanup concurrently with the actor. Permit only independently
         // verified registered owners outside the deletion's checkout scope.
-        if !self.permits_scoped_terminal_launch(
-            &workspace_id, &tab_id, &session_id, &working_directory,
-        ).await {
+        if !self
+            .permits_scoped_terminal_launch(&workspace_id, &tab_id, &session_id, &working_directory)
+            .await
+        {
             return Err(HostError::state(
                 "A runtime mutation is in progress. Wait for it to finish and retry.",
             ));
@@ -972,10 +1055,9 @@ impl ServerActor {
         // Never accept a route hint from an inherited or client environment.
         launch.environment.remove("ALERA_OPENCODE_HOOK_AGENT");
         if canonical_opencode2 {
-            launch.environment.insert(
-                "ALERA_OPENCODE_HOOK_AGENT".into(),
-                "opencode".into(),
-            );
+            launch
+                .environment
+                .insert("ALERA_OPENCODE_HOOK_AGENT".into(), "opencode".into());
         }
         // Strip any inherited token before considering an app-owned Agent
         // profile. A nested shell may inherit its parent's environment, but
@@ -1011,7 +1093,9 @@ impl ServerActor {
             &initial_scrollback,
             initial_output_stream_bytes,
             &self.history,
-            move |instance_id,event| forward_pty_event(&inbox, &reader_session_id, instance_id,event),
+            move |instance_id, event| {
+                forward_pty_event(&inbox, &reader_session_id, instance_id, event)
+            },
         ))
         .await;
         let mut session = match session {
@@ -1145,8 +1229,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        TerminalSpawnPersistence, TerminalStartupTabPersistence, apply_host_owned_tab_identity,
-        directory_exists_in_background, same_spawn_on_create_target,
+        apply_host_owned_tab_identity, directory_exists_in_background, same_spawn_on_create_target,
+        TerminalSpawnPersistence, TerminalStartupTabPersistence,
     };
     use crate::terminal_host::protocol::TerminalHostLaunch;
 

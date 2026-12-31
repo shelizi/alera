@@ -935,7 +935,10 @@ impl Session {
         let (cols, rows) = self.current_dims;
         let mut skip = count;
         let mut suffix = [&[][..]; 3];
-        for (slot, slice) in suffix.iter_mut().zip([mode_prefix.as_slice(), first, second]) {
+        for (slot, slice) in suffix
+            .iter_mut()
+            .zip([mode_prefix.as_slice(), first, second])
+        {
             if skip >= slice.len() {
                 skip -= slice.len();
             } else {

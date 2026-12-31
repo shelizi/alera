@@ -76,7 +76,9 @@ impl NativeProblem {
             Self::Broken(program) => ("broken", program, None),
         };
         let command = match self {
-            Self::Missing(_) | Self::Broken(_) => Some(format!("npm install -g {}", program.package)),
+            Self::Missing(_) | Self::Broken(_) => {
+                Some(format!("npm install -g {}", program.package))
+            }
             Self::Outdated(..) => Some(format!("{} update", program.executable)),
             Self::Unanswered(_) => None,
         };
@@ -100,11 +102,9 @@ impl fmt::Display for NativeProblem {
                 dotted(*found),
                 dotted(program.minimum)
             ),
-            Self::Unanswered(program) => write!(
-                f,
-                "{} did not say its version in time.",
-                program.executable
-            ),
+            Self::Unanswered(program) => {
+                write!(f, "{} did not say its version in time.", program.executable)
+            }
             Self::Broken(program) => write!(f, "{} does not start.", program.executable),
         }
     }
@@ -286,7 +286,10 @@ mod tests {
             .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         let system_paths = [
             system.join("System32"),
-            system.join("System32").join("WindowsPowerShell").join("v1.0"),
+            system
+                .join("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0"),
         ];
         std::env::join_paths(system_paths).unwrap()
     }
@@ -314,7 +317,10 @@ mod tests {
             file
         };
         let put_program = |folder: &Path, name: &str| match cfg!(windows) {
-            true => put(folder.join(format!("{name}.cmd")), "@call alera-test-node\r\n"),
+            true => put(
+                folder.join(format!("{name}.cmd")),
+                "@call alera-test-node\r\n",
+            ),
             false => put(folder.join(name), "#!/usr/bin/env alera-test-node\n"),
         };
         let put_node = |folder: &Path| match cfg!(windows) {
@@ -325,7 +331,9 @@ mod tests {
             version_of(file, PROGRAM.minimum, Patience::Start, path)
         };
         let short = path();
-        let all = [node.clone()].into_iter().chain(std::env::split_paths(&short));
+        let all = [node.clone()]
+            .into_iter()
+            .chain(std::env::split_paths(&short));
         let all = std::env::join_paths(all).unwrap();
         let program = put_program(&own, "codex");
         assert_eq!(ask(&program, &short), Told::Nonsense, "PATH={short:?}");
@@ -387,8 +395,8 @@ mod tests {
 
     #[test]
     fn checking_again_does_not_repeat_the_last_failure() {
-        use alera_core::management_acp::ManagementProvider;
         use crate::management_native::{installed_program, NativeProblem};
+        use alera_core::management_acp::ManagementProvider;
         let folder = tempfile::tempdir().unwrap();
         let wanted = ManagementProvider::Claude.native_program().unwrap();
         let system = match cfg!(windows) {
@@ -441,11 +449,20 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join("codex.cmd");
         std::fs::write(&program, "").unwrap();
-        let again = Answer::Asking { again: Some(Told::Nonsense), since: Instant::now() };
+        let again = Answer::Asking {
+            again: Some(Told::Nonsense),
+            since: Instant::now(),
+        };
         let stamp = stamp_of(&program).unwrap();
-        KNOWN.lock().unwrap().insert(program.clone(), (stamp, again));
+        KNOWN
+            .lock()
+            .unwrap()
+            .insert(program.clone(), (stamp, again));
         let path = std::env::var_os("PATH").unwrap();
-        assert_eq!(version_of(&program, PROGRAM.minimum, Patience::Look, &path), Told::Nonsense);
+        assert_eq!(
+            version_of(&program, PROGRAM.minimum, Patience::Look, &path),
+            Told::Nonsense
+        );
     }
 
     #[cfg(windows)]

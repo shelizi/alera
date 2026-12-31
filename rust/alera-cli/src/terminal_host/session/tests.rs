@@ -162,12 +162,10 @@ fn conpty_startup_cursor_query_survives_full_input_queue() {
     assert!(error.is_none());
     let (data, error) = session.filter_initial_conpty_cursor_query(b"6n suffix".to_vec());
     assert_eq!(data, b"\x1b[6n suffix");
-    assert!(
-        error
-            .unwrap()
-            .wire_message()
-            .contains("terminal input queue is full")
-    );
+    assert!(error
+        .unwrap()
+        .wire_message()
+        .contains("terminal input queue is full"));
     for _ in 0..INPUT_QUEUE_CAPACITY {
         let (completion, bytes, _) = receipts().unwrap();
         assert!(matches!(
@@ -290,11 +288,21 @@ fn mobile_history_pages_attachment_only_encodes_latest_page() {
     let history = b"older output\r\n".repeat(50000);
     session.append_output(&history);
     let full = session.attachment_payload(false, 1024 * 1024);
-    let paged = session.mobile_paged_attachment_payload(7, 1024 * 1024).unwrap();
+    let paged = session
+        .mobile_paged_attachment_payload(7, 1024 * 1024)
+        .unwrap();
     assert!(paged.get("snapshotBase64").is_none());
     assert_eq!(paged["snapshotMode"], "pagedRawV1");
-    for key in ["sessionId", "created", "running", "driver", "delta",
-        "outputCursor", "snapshotCols", "snapshotRows"] {
+    for key in [
+        "sessionId",
+        "created",
+        "running",
+        "driver",
+        "delta",
+        "outputCursor",
+        "snapshotCols",
+        "snapshotRows",
+    ] {
         assert_eq!(paged[key], full[key]);
     }
     let page = &paged["historyPage"];
@@ -302,7 +310,9 @@ fn mobile_history_pages_attachment_only_encodes_latest_page() {
     let latest = decode_bytes(page.get("dataBase64")).unwrap();
     assert_eq!(latest.len(), 65536);
     assert_eq!(latest, history[history.len() - 65536..]);
-    assert!(session.mobile_paged_attachment_payload(8, 1024 * 1024).is_err());
+    assert!(session
+        .mobile_paged_attachment_payload(8, 1024 * 1024)
+        .is_err());
 }
 
 #[test]
@@ -331,7 +341,9 @@ fn mobile_history_pages_reconstruct_exact_frozen_tail() {
         let mut page_req = req.clone();
         page_req["window"] = window.clone();
         page_req["beforeCursor"] = json!(cursor);
-        let page = session.mobile_history_page(7, 1024 * 1024, &page_req).unwrap();
+        let page = session
+            .mobile_history_page(7, 1024 * 1024, &page_req)
+            .unwrap();
         assert_eq!(page["window"], window);
         assert_eq!(page["endCursor"], cursor);
         cursor = page["startCursor"].as_u64().unwrap();
@@ -353,9 +365,12 @@ fn mobile_history_pages_reject_wrong_scope_and_expired_window() {
     });
     assert!(session.mobile_history_page(8, 256, &req).is_err());
     for (key, value) in [
-        ("tabId", json!("other")), ("workspaceId", json!("other")),
-        ("sessionId", json!("other")), ("limitBytes", json!(0)),
-        ("limitBytes", json!(131073)), ("beforeCursor", json!(1)),
+        ("tabId", json!("other")),
+        ("workspaceId", json!("other")),
+        ("sessionId", json!("other")),
+        ("limitBytes", json!(0)),
+        ("limitBytes", json!(131073)),
+        ("beforeCursor", json!(1)),
     ] {
         let mut invalid = req.clone();
         invalid[key] = value;
@@ -368,7 +383,9 @@ fn mobile_history_pages_reject_wrong_scope_and_expired_window() {
     assert!(session.mobile_history_page(7, 256, &earlier).is_ok());
     let mut other_instance = earlier.clone();
     other_instance["window"]["instanceId"] = json!(session.instance_id() + 1);
-    assert!(session.mobile_history_page(7, 256, &other_instance).is_err());
+    assert!(session
+        .mobile_history_page(7, 256, &other_instance)
+        .is_err());
     session.current_dims = (81, 24);
     assert!(session.mobile_history_page(7, 256, &earlier).is_err());
     session.current_dims = (80, 24);
@@ -407,7 +424,9 @@ fn mobile_line_checkpoint_pages_are_exact_and_survive_live_resize() {
     let mut session = test_session();
     session.set_max_bytes(1024 * 1024);
     session.attach(7);
-    let history = (0..10000).map(|i| format!("\x1b[31mrow-{i:05} {}\x1b[0m\r\n", "x".repeat(45))).collect::<String>();
+    let history = (0..10000)
+        .map(|i| format!("\x1b[31mrow-{i:05} {}\x1b[0m\r\n", "x".repeat(45)))
+        .collect::<String>();
     session.append_output(history.as_bytes());
     let attachment = session.mobile_line_checkpoint(1024 * 1024).unwrap();
     let newest = decode_bytes(attachment.get("snapshotBase64")).unwrap();
@@ -423,15 +442,22 @@ fn mobile_line_checkpoint_pages_are_exact_and_survive_live_resize() {
             "sessionId": "session-1", "workspaceId": "workspace-1", "tabId": "tab-1",
             "window": window, "beforeCursor": cursor
         });
-        assert!(session.mobile_line_history_page(8, 1024 * 1024, &payload).is_err());
+        assert!(session
+            .mobile_line_history_page(8, 1024 * 1024, &payload)
+            .is_err());
         assert!(session.mobile_line_history_page(7, 128, &payload).is_err());
-        let page = session.mobile_line_history_page(7, 1024 * 1024, &payload).unwrap();
+        let page = session
+            .mobile_line_history_page(7, 1024 * 1024, &payload)
+            .unwrap();
         assert_eq!(page["endCursor"], cursor);
         assert!(page["rowCount"].as_u64().unwrap() <= 500);
         cursor = page["startCursor"].as_u64().unwrap();
         pages.push(decode_bytes(page.get("dataBase64")).unwrap());
     }
-    assert_eq!(pages.into_iter().rev().flatten().collect::<Vec<u8>>(), history.as_bytes());
+    assert_eq!(
+        pages.into_iter().rev().flatten().collect::<Vec<u8>>(),
+        history.as_bytes()
+    );
     session.append_output(b"\x1b[?1049h");
     assert!(session.mobile_line_checkpoint(1024 * 1024).is_none());
 }
@@ -455,7 +481,10 @@ fn mobile_large_snapshot_prefix_requires_opt_in_and_exact_digest() {
     proof["largeSnapshotV1"] = json!(true);
     let extended = session.attachment_payload_with_snapshot_prefix(10 * 1024 * 1024, Some(&proof));
     assert_eq!(extended["snapshotReusedBytes"], old.len());
-    assert_eq!(decode_bytes(extended.get("snapshotBase64")).unwrap(), suffix);
+    assert_eq!(
+        decode_bytes(extended.get("snapshotBase64")).unwrap(),
+        suffix
+    );
     proof["sha256"] = json!("0".repeat(64));
     let invalid = session.attachment_payload_with_snapshot_prefix(10 * 1024 * 1024, Some(&proof));
     assert!(invalid.get("snapshotReusedBytes").is_none());
@@ -1083,7 +1112,8 @@ fn truncated_snapshot_restores_evicted_alt_screen_and_sgr_mouse_modes() {
     session.set_max_bytes(256);
     session.append_output(b"\x1b[?1049h\x1b[?1003;1006h\x1b[?2004h");
     // Un-truncated snapshot still contains the startup modes verbatim.
-    let initial = decode_bytes(session.attachment_payload(false, 256).get("snapshotBase64")).unwrap();
+    let initial =
+        decode_bytes(session.attachment_payload(false, 256).get("snapshotBase64")).unwrap();
     assert_eq!(initial, b"\x1b[?1049h\x1b[?1003;1006h\x1b[?2004h");
 
     // Push enough in-place TUI redraws to evict the startup sequence from the ring.
@@ -1128,8 +1158,12 @@ fn truncated_snapshot_restores_evicted_alt_screen_and_sgr_mouse_modes() {
 
     // Without further ring eviction, snapshot prefix proof matches and sends only the suffix.
     session.set_max_bytes(4096);
-    let stable =
-        decode_bytes(session.attachment_payload(false, 4096).get("snapshotBase64")).unwrap();
+    let stable = decode_bytes(
+        session
+            .attachment_payload(false, 4096)
+            .get("snapshotBase64"),
+    )
+    .unwrap();
     assert!(stable.starts_with(expected_prefix));
     let mut stable_hasher = sha2::Sha256::new();
     stable_hasher.update(&stable);
@@ -1146,10 +1180,7 @@ fn truncated_snapshot_restores_evicted_alt_screen_and_sgr_mouse_modes() {
         delta.get("snapshotReusedBytes").and_then(Value::as_u64),
         Some(stable.len() as u64)
     );
-    assert_eq!(
-        decode_bytes(delta.get("snapshotBase64")).unwrap(),
-        b"TAIL"
-    );
+    assert_eq!(decode_bytes(delta.get("snapshotBase64")).unwrap(), b"TAIL");
 
     // After the TUI exits and those exit sequences are evicted, no mode prefix is emitted.
     session.set_max_bytes(128);

@@ -138,7 +138,13 @@ fn valid_peer_access_settings(value: &Value) -> bool {
     let Some(obj) = value.as_object() else {
         return false;
     };
-    const KEYS: [&str; 5] = ["enabled", "projectIds", "profiles", "maxConcurrent", "dailyLimit"];
+    const KEYS: [&str; 5] = [
+        "enabled",
+        "projectIds",
+        "profiles",
+        "maxConcurrent",
+        "dailyLimit",
+    ];
     if obj.len() != KEYS.len() || obj.keys().any(|key| !KEYS.contains(&key.as_str())) {
         return false;
     }
@@ -155,9 +161,9 @@ fn valid_peer_access_settings(value: &Value) -> bool {
         profiles.len() <= 256
             && profiles.iter().all(|(id, risks)| {
                 valid_id(&Value::String(id.clone()), 256)
-                    && risks
-                        .as_array()
-                        .is_some_and(|items| items.len() <= 64 && items.iter().all(valid_peer_risk_marker))
+                    && risks.as_array().is_some_and(|items| {
+                        items.len() <= 64 && items.iter().all(valid_peer_risk_marker)
+                    })
             })
     }) {
         return false;
@@ -438,9 +444,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
             }
         }
         "tab.scratch.read" | "tab.scratch.remove" => {
-            if !valid_id(&payload["workspaceId"], 256)
-                || !valid_scratch_tab_id(&payload["tabId"])
-            {
+            if !valid_id(&payload["workspaceId"], 256) || !valid_scratch_tab_id(&payload["tabId"]) {
                 return Err(anyhow!("Invalid scratch target"));
             }
         }
@@ -485,13 +489,15 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
             if !valid_id(&payload["sessionId"], 128) {
                 return Err(anyhow!("Invalid sessionId"));
             }
-            if fields.get("cursor").is_some_and(|v| !v.is_null() && v.as_u64().is_none()) {
+            if fields
+                .get("cursor")
+                .is_some_and(|v| !v.is_null() && v.as_u64().is_none())
+            {
                 return Err(anyhow!("Invalid cursor"));
             }
-            if fields
-                .get("maxBytes")
-                .is_some_and(|v| !v.is_null() && !v.as_u64().is_some_and(|n| (1..=512 * 1024).contains(&n)))
-            {
+            if fields.get("maxBytes").is_some_and(|v| {
+                !v.is_null() && !v.as_u64().is_some_and(|n| (1..=512 * 1024).contains(&n))
+            }) {
                 return Err(anyhow!("Invalid maxBytes"));
             }
         }
@@ -504,7 +510,9 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid terminal write payload"));
             }
             if fields.get("deferredEnter").is_some_and(|v| !v.is_boolean())
-                || fields.get("bracketedPaste").is_some_and(|v| !v.is_boolean())
+                || fields
+                    .get("bracketedPaste")
+                    .is_some_and(|v| !v.is_boolean())
             {
                 return Err(anyhow!("Invalid terminal write flags"));
             }
@@ -523,8 +531,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
             let Some(path) = payload["path"].as_str() else {
                 return Err(anyhow!("Missing desktop setting path"));
             };
-            let (Some(expected), Some(next)) =
-                (fields.get("expectedValue"), fields.get("value"))
+            let (Some(expected), Some(next)) = (fields.get("expectedValue"), fields.get("value"))
             else {
                 return Err(anyhow!("Missing desktop setting values"));
             };
@@ -542,29 +549,26 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid resource snapshot payload"));
             }
             if let Some(created) = fields.get("appCreationFiletime") {
-                if !created
-                    .as_str()
-                    .is_some_and(|s| !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_digit()))
-                {
+                if !created.as_str().is_some_and(|s| {
+                    !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_digit())
+                }) {
                     return Err(anyhow!("Invalid app creation timestamp"));
                 }
             }
         }
         "gitFavorites.forWorkspace" => {
-            if !payload["rootPath"]
-                .as_str()
-                .is_some_and(|s| !s.is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control))
-            {
+            if !payload["rootPath"].as_str().is_some_and(|s| {
+                !s.is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control)
+            }) {
                 return Err(anyhow!("Invalid rootPath"));
             }
         }
         "gitFavorites.forDirectory" => {
-            if !payload["rootPath"]
+            if !payload["rootPath"].as_str().is_some_and(|s| {
+                !s.is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control)
+            }) || !payload["directory"]
                 .as_str()
-                .is_some_and(|s| !s.is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control))
-                || !payload["directory"]
-                    .as_str()
-                    .is_some_and(|s| s.len() <= 4096 && !s.chars().any(char::is_control))
+                .is_some_and(|s| s.len() <= 4096 && !s.chars().any(char::is_control))
             {
                 return Err(anyhow!("Invalid directory favorites payload"));
             }
@@ -592,8 +596,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
             }
         }
         "workspace.rename" => {
-            if !valid_id(&payload["workspaceId"], 128)
-                || !valid_display_name(&payload["name"], 256)
+            if !valid_id(&payload["workspaceId"], 128) || !valid_display_name(&payload["name"], 256)
             {
                 return Err(anyhow!("Invalid workspace rename payload"));
             }
@@ -604,8 +607,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
             }
         }
         "workspaceSection.create" => {
-            if !valid_id(&payload["workspaceId"], 128)
-                || !valid_display_name(&payload["name"], 256)
+            if !valid_id(&payload["workspaceId"], 128) || !valid_display_name(&payload["name"], 256)
             {
                 return Err(anyhow!("Invalid workspace section create payload"));
             }
@@ -693,7 +695,8 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
             let code_ok = payload["code"]
                 .as_str()
                 .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit()));
-            if !valid_id(&payload["requestId"], 128) || !code_ok || !payload["agreed"].is_boolean() {
+            if !valid_id(&payload["requestId"], 128) || !code_ok || !payload["agreed"].is_boolean()
+            {
                 return Err(anyhow!("Invalid peer access answer payload"));
             }
         }
@@ -951,7 +954,11 @@ async fn run_with_session(
         let (id, method, payload) = match validate_envelope(&request) {
             Ok(parsed) => parsed,
             Err(_) => {
-                if let Some(id) = request.get("id").and_then(Value::as_u64).filter(|n| *n > previous) {
+                if let Some(id) = request
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .filter(|n| *n > previous)
+                {
                     previous = id;
                     let _ = send(
                         &output,
@@ -1012,7 +1019,10 @@ async fn run_with_session(
                         "The Runtime Host is running but did not answer in time"
                     } else if error_kind == "timeout" {
                         "Runtime host request timed out"
-                    } else if matches!(error_kind, "not_running" | "disconnected" | "heartbeat_exhausted") {
+                    } else if matches!(
+                        error_kind,
+                        "not_running" | "disconnected" | "heartbeat_exhausted"
+                    ) {
                         "Runtime host unavailable"
                     } else if error_kind == "response_too_large" {
                         "Runtime host response exceeded size limit"
@@ -1067,10 +1077,18 @@ mod tests {
     #[test]
     fn allowlist_accepts_only_scoped_rpc_methods() {
         assert!(validate_envelope(&json!({"id":1,"method":"status.get","payload":{}})).is_ok());
-        assert!(validate_envelope(&json!({"id":34,"method":"mobile.status.get","payload":{}})).is_ok());
-        assert!(validate_envelope(&json!({"id":35,"method":"mobile.status.get","payload":{"includeNetworkStatus":false}})).is_ok());
+        assert!(
+            validate_envelope(&json!({"id":34,"method":"mobile.status.get","payload":{}})).is_ok()
+        );
+        assert!(validate_envelope(
+            &json!({"id":35,"method":"mobile.status.get","payload":{"includeNetworkStatus":false}})
+        )
+        .is_ok());
         assert!(validate_envelope(&json!({"id":36,"method":"mobile.status.get","payload":{"includeNetworkStatus":"false"}})).is_err());
-        assert!(validate_envelope(&json!({"id":37,"method":"tab.list","payload":{"workspaceId":"ws-1"}})).is_ok());
+        assert!(validate_envelope(
+            &json!({"id":37,"method":"tab.list","payload":{"workspaceId":"ws-1"}})
+        )
+        .is_ok());
         let tab = json!({
             "id":"tab-1",
             "workspaceId":"ws-1",
@@ -1081,27 +1099,75 @@ mod tests {
             "payload":{"url":"https://example.test/report"}
         });
         assert!(validate_envelope(&json!({"id":38,"method":"tab.upsert","payload":tab})).is_ok());
-        assert!(validate_envelope(&json!({"id":39,"method":"tab.remove","payload":{"id":"tab-1"}})).is_ok());
-        assert!(validate_envelope(&json!({"id":40,"method":"tab.remove","payload":{"id":"../bad"}})).is_err());
-        assert!(validate_envelope(&json!({"id":2,"method":"orchestration.terminals","payload":{"workspace":"ws-1"}})).is_ok());
-        assert!(validate_envelope(&json!({"id":3,"method":"terminal.read","payload":{"sessionId":"s-1","maxBytes":4096}})).is_ok());
-        assert!(validate_envelope(&json!({"id":4,"method":"resize","payload":{"sessionId":"s-1","cols":80,"rows":24}})).is_ok());
-        assert!(validate_envelope(&json!({"id":5,"method":"runtimeSettings.agentHooksGet","payload":{}})).is_ok());
-        assert!(validate_envelope(&json!({"id":6,"method":"runtimeSettings.quotaConfigGet","payload":{}})).is_ok());
+        assert!(validate_envelope(
+            &json!({"id":39,"method":"tab.remove","payload":{"id":"tab-1"}})
+        )
+        .is_ok());
+        assert!(validate_envelope(
+            &json!({"id":40,"method":"tab.remove","payload":{"id":"../bad"}})
+        )
+        .is_err());
+        assert!(validate_envelope(
+            &json!({"id":2,"method":"orchestration.terminals","payload":{"workspace":"ws-1"}})
+        )
+        .is_ok());
+        assert!(validate_envelope(
+            &json!({"id":3,"method":"terminal.read","payload":{"sessionId":"s-1","maxBytes":4096}})
+        )
+        .is_ok());
+        assert!(validate_envelope(
+            &json!({"id":4,"method":"resize","payload":{"sessionId":"s-1","cols":80,"rows":24}})
+        )
+        .is_ok());
+        assert!(validate_envelope(
+            &json!({"id":5,"method":"runtimeSettings.agentHooksGet","payload":{}})
+        )
+        .is_ok());
+        assert!(validate_envelope(
+            &json!({"id":6,"method":"runtimeSettings.quotaConfigGet","payload":{}})
+        )
+        .is_ok());
         assert!(validate_envelope(&json!({"id":7,"method":"project.list","payload":{}})).is_ok());
-        assert!(validate_envelope(&json!({"id":8,"method":"workspace.listAll","payload":{}})).is_ok());
-        assert!(validate_envelope(&json!({"id":9,"method":"workspaceTag.list","payload":{}})).is_ok());
-        assert!(validate_envelope(&json!({"id":10,"method":"workspaceSection.list","payload":{}})).is_ok());
-        assert!(validate_envelope(&json!({"id":15,"method":"workspace.setPinned","payload":{"id":"ws-1","isPinned":true}})).is_ok());
+        assert!(
+            validate_envelope(&json!({"id":8,"method":"workspace.listAll","payload":{}})).is_ok()
+        );
+        assert!(
+            validate_envelope(&json!({"id":9,"method":"workspaceTag.list","payload":{}})).is_ok()
+        );
+        assert!(
+            validate_envelope(&json!({"id":10,"method":"workspaceSection.list","payload":{}}))
+                .is_ok()
+        );
+        assert!(validate_envelope(
+            &json!({"id":15,"method":"workspace.setPinned","payload":{"id":"ws-1","isPinned":true}})
+        )
+        .is_ok());
         assert!(validate_envelope(&json!({"id":16,"method":"workspace.setArchived","payload":{"id":"ws-1","archived":false}})).is_ok());
-        assert!(validate_envelope(&json!({"id":17,"method":"workspaceTag.create","payload":{"name":"urgent"}})).is_ok());
-        assert!(validate_envelope(&json!({"id":18,"method":"projectConfig.effective","payload":{"projectId":"p-1"}})).is_ok());
+        assert!(validate_envelope(
+            &json!({"id":17,"method":"workspaceTag.create","payload":{"name":"urgent"}})
+        )
+        .is_ok());
+        assert!(validate_envelope(
+            &json!({"id":18,"method":"projectConfig.effective","payload":{"projectId":"p-1"}})
+        )
+        .is_ok());
         assert!(validate_envelope(&json!({"id":19,"method":"workspaceRelation.link","payload":{"parentWorkspaceId":"a","childWorkspaceId":"a"}})).is_err());
 
-        assert!(validate_envelope(&json!({"id":11,"method":"host.shutdown","payload":{}})).is_err());
-        assert!(validate_envelope(&json!({"id":12,"method":"status.get","payload":{"extra":true}})).is_err());
-        assert!(validate_envelope(&json!({"id":13,"method":"resize","payload":{"sessionId":"s-1","cols":10,"rows":24}})).is_err());
-        assert!(validate_envelope(&json!({"id":14,"method":"resources.snapshot","payload":{"appPid":0,"intervalMs":2000}})).is_err());
+        assert!(
+            validate_envelope(&json!({"id":11,"method":"host.shutdown","payload":{}})).is_err()
+        );
+        assert!(validate_envelope(
+            &json!({"id":12,"method":"status.get","payload":{"extra":true}})
+        )
+        .is_err());
+        assert!(validate_envelope(
+            &json!({"id":13,"method":"resize","payload":{"sessionId":"s-1","cols":10,"rows":24}})
+        )
+        .is_err());
+        assert!(validate_envelope(
+            &json!({"id":14,"method":"resources.snapshot","payload":{"appPid":0,"intervalMs":2000}})
+        )
+        .is_err());
 
         let valid_settings = json!({
             "enabled": true,
@@ -1110,17 +1176,30 @@ mod tests {
             "maxConcurrent": 2,
             "dailyLimit": 20
         });
-        assert!(validate_envelope(&json!({"id":20,"method":"peerAccess.status","payload":{}})).is_ok());
-        assert!(validate_envelope(&json!({"id":21,"method":"peerAccess.audit","payload":{}})).is_ok());
+        assert!(
+            validate_envelope(&json!({"id":20,"method":"peerAccess.status","payload":{}})).is_ok()
+        );
+        assert!(
+            validate_envelope(&json!({"id":21,"method":"peerAccess.audit","payload":{}})).is_ok()
+        );
         assert!(validate_envelope(&json!({"id":22,"method":"peerAccess.update","payload":{"expected":valid_settings,"settings":valid_settings,"activeWork":"stop"}})).is_ok());
         assert!(validate_envelope(&json!({"id":23,"method":"peerAccess.answer","payload":{"requestId":"req-1","code":"123456","agreed":true}})).is_ok());
         assert!(validate_envelope(&json!({"id":24,"method":"peerAccess.limitSource","payload":{"runtimeId":"rt-1","projectIds":["proj-1"],"profileIds":null}})).is_ok());
         assert!(validate_envelope(&json!({"id":25,"method":"peerAccess.revoke","payload":{"runtimeId":"rt-1","activeWork":"keep"}})).is_ok());
-        assert!(validate_envelope(&json!({"id":26,"method":"peerAccess.forgetSource","payload":{"runtimeId":"rt-1"}})).is_ok());
+        assert!(validate_envelope(
+            &json!({"id":26,"method":"peerAccess.forgetSource","payload":{"runtimeId":"rt-1"}})
+        )
+        .is_ok());
 
         // Reject wildcard methods, extra fields, out-of-range limits, bad codes, and bad activeWork.
-        assert!(validate_envelope(&json!({"id":27,"method":"peerHosts.dispatch","payload":{}})).is_err());
-        assert!(validate_envelope(&json!({"id":28,"method":"peerAccess.status","payload":{"extra":true}})).is_err());
+        assert!(
+            validate_envelope(&json!({"id":27,"method":"peerHosts.dispatch","payload":{}}))
+                .is_err()
+        );
+        assert!(validate_envelope(
+            &json!({"id":28,"method":"peerAccess.status","payload":{"extra":true}})
+        )
+        .is_err());
         assert!(validate_envelope(&json!({"id":29,"method":"peerAccess.answer","payload":{"requestId":"req-1","code":"12ab56","agreed":true}})).is_err());
         assert!(validate_envelope(&json!({"id":30,"method":"peerAccess.revoke","payload":{"runtimeId":"rt-1","activeWork":"drop"}})).is_err());
         assert!(validate_envelope(&json!({"id":31,"method":"peerAccess.limitSource","payload":{"runtimeId":"rt-1","projectIds":["proj-1"]}})).is_err());
@@ -1158,7 +1237,10 @@ mod tests {
             json!({"action":"remove","kind":"mobile","id":"../web","value":""}),
             json!({"action":"remove","kind":"mobile","id":"web-1","value":"","all":true}),
         ] {
-            assert!(!accepts("account.devices.change", payload.clone()), "{payload}");
+            assert!(
+                !accepts("account.devices.change", payload.clone()),
+                "{payload}"
+            );
         }
         for method in ["account.signOut", "account.delete", "account.signIn.local"] {
             assert!(!accepts(method, json!({})), "{method}");
@@ -1214,7 +1296,10 @@ mod tests {
                 json!({"workspaceId":"ws-1","tabId":"scratch-1","expectedTitle":"Notes","title":"Plan"}),
             ),
         ] {
-            assert!(validate_envelope(&request(method, payload)).is_ok(), "{method}");
+            assert!(
+                validate_envelope(&request(method, payload)).is_ok(),
+                "{method}"
+            );
         }
         assert!(validate_envelope(&json!({"id":41,"method":"tab.scratch.ensure","payload":{"workspaceId":"ws-1","tabId":"../scratch","title":"Notes"}})).is_err());
         assert!(validate_envelope(&json!({"id":42,"method":"tab.scratch.write","payload":{"workspaceId":"ws-1","tabId":"scratch-1","expectedRevision":0,"content":"bad\0text"}})).is_err());
@@ -1241,10 +1326,16 @@ mod tests {
             "terminalModel.switch",
             with(json!({"model":"claude-opus-5[1m]","effort":"high"}))
         ));
-        assert!(accepts("terminalModel.switch", with(json!({"effort":"high"}))));
+        assert!(accepts(
+            "terminalModel.switch",
+            with(json!({"effort":"high"}))
+        ));
         assert!(!accepts("terminalModel.get", with(json!({"model":"opus"}))));
         assert!(!accepts("terminalModel.get", json!({"sessionId":"s-1"})));
-        assert!(!accepts("terminalModel.switch", with(json!({"model":"a\nb"}))));
+        assert!(!accepts(
+            "terminalModel.switch",
+            with(json!({"model":"a\nb"}))
+        ));
         assert!(!accepts("terminalModel.switch", with(json!({"text":"rm"}))));
     }
 
@@ -1383,8 +1474,12 @@ mod tests {
             validate_envelope(&json!({"id":1,"method":"agentQuota.snapshot","payload":payload}))
                 .is_ok()
         };
-        assert!(accepts(json!({"forceRefresh":false,"provider":null,"accountId":null})));
-        assert!(accepts(json!({"forceRefresh":true,"provider":"claude","accountId":"work"})));
+        assert!(accepts(
+            json!({"forceRefresh":false,"provider":null,"accountId":null})
+        ));
+        assert!(accepts(
+            json!({"forceRefresh":true,"provider":"claude","accountId":"work"})
+        ));
         for payload in [
             json!({}),
             json!({"forceRefresh":"yes"}),
@@ -1395,8 +1490,14 @@ mod tests {
         ] {
             assert!(!accepts(payload.clone()), "{payload}");
         }
-        assert_eq!(translate_method("agentQuota.snapshot"), "agentQuota.snapshot");
-        assert_eq!(request_timeout("agentQuota.snapshot"), Duration::from_secs(60));
+        assert_eq!(
+            translate_method("agentQuota.snapshot"),
+            "agentQuota.snapshot"
+        );
+        assert_eq!(
+            request_timeout("agentQuota.snapshot"),
+            Duration::from_secs(60)
+        );
         assert_eq!(request_timeout("workspace.listAll"), REQUEST_TIMEOUT);
     }
 
@@ -1493,17 +1594,29 @@ mod tests {
                         match (mode, kind) {
                             (_, "hello") => {
                                 let reply = json!({"id": id, "ok": true, "payload": {}});
-                                let _ = w.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
+                                let _ = w
+                                    .lock()
+                                    .await
+                                    .write_all(format!("{reply}\n").as_bytes())
+                                    .await;
                             }
                             ("single_timeout_recovers", "orchestration.terminals") => {
                                 let w = w.clone();
                                 tokio::spawn(async move {
                                     tokio::time::sleep(Duration::from_millis(120)).await;
-                                    let reply = json!({"id": id, "ok": true, "payload": {"items": []}});
-                                    let _ = w.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
+                                    let reply =
+                                        json!({"id": id, "ok": true, "payload": {"items": []}});
+                                    let _ = w
+                                        .lock()
+                                        .await
+                                        .write_all(format!("{reply}\n").as_bytes())
+                                        .await;
                                 });
                             }
-                            ("sidebar_order", "workbenchViewPrefs.get" | "workspaceActivity.list") => {
+                            (
+                                "sidebar_order",
+                                "workbenchViewPrefs.get" | "workspaceActivity.list",
+                            ) => {
                                 let data: Value = serde_json::from_str(include_str!(
                                     "../tests/fixtures/polled_host_reads.json"
                                 ))
@@ -1514,11 +1627,20 @@ mod tests {
                                     "activity"
                                 };
                                 let reply = json!({"id": id, "ok": true, "payload": data["sidebarOrder"][part]});
-                                let _ = w.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
+                                let _ = w
+                                    .lock()
+                                    .await
+                                    .write_all(format!("{reply}\n").as_bytes())
+                                    .await;
                             }
                             ("single_timeout_recovers", "status.get") => {
-                                let reply = json!({"id": id, "ok": true, "payload": {"activeSessions": 2}});
-                                let _ = w.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
+                                let reply =
+                                    json!({"id": id, "ok": true, "payload": {"activeSessions": 2}});
+                                let _ = w
+                                    .lock()
+                                    .await
+                                    .write_all(format!("{reply}\n").as_bytes())
+                                    .await;
                             }
                             ("heartbeat_disconnect", "status.get") => {
                                 status_probes += 1;
@@ -1528,13 +1650,23 @@ mod tests {
                                 let w = w.clone();
                                 tokio::spawn(async move {
                                     tokio::time::sleep(Duration::from_millis(180)).await;
-                                    let reply = json!({"id": id, "ok": true, "payload": {"which": "slow"}});
-                                    let _ = w.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
+                                    let reply =
+                                        json!({"id": id, "ok": true, "payload": {"which": "slow"}});
+                                    let _ = w
+                                        .lock()
+                                        .await
+                                        .write_all(format!("{reply}\n").as_bytes())
+                                        .await;
                                 });
                             }
                             ("multiplex", "fast") => {
-                                let reply = json!({"id": id, "ok": true, "payload": {"which": "fast"}});
-                                let _ = w.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
+                                let reply =
+                                    json!({"id": id, "ok": true, "payload": {"which": "fast"}});
+                                let _ = w
+                                    .lock()
+                                    .await
+                                    .write_all(format!("{reply}\n").as_bytes())
+                                    .await;
                             }
                             _ => {}
                         }
@@ -1560,7 +1692,11 @@ mod tests {
             event_tx,
         );
         let timeout_err = session
-            .request("orchestration.terminals", json!({}), Duration::from_millis(35))
+            .request(
+                "orchestration.terminals",
+                json!({}),
+                Duration::from_millis(35),
+            )
             .await
             .unwrap_err();
         assert_eq!(timeout_err.error_kind(), "timeout");
@@ -1571,7 +1707,10 @@ mod tests {
             .unwrap();
         assert_eq!(status["activeSessions"], 2);
         assert_eq!(accepts.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert!(matches!(event_rx.try_recv(), Ok(ConnectionEvent::Connected)));
+        assert!(matches!(
+            event_rx.try_recv(),
+            Ok(ConnectionEvent::Connected)
+        ));
         assert!(event_rx.try_recv().is_err());
     }
 
@@ -1598,7 +1737,9 @@ mod tests {
         let mut disconnected_reason = None;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         while tokio::time::Instant::now() < deadline {
-            if let Ok(event) = tokio::time::timeout(Duration::from_millis(100), event_rx.recv()).await {
+            if let Ok(event) =
+                tokio::time::timeout(Duration::from_millis(100), event_rx.recv()).await
+            {
                 if let Some(ConnectionEvent::Disconnected { reason, .. }) = event {
                     disconnected_reason = Some(reason);
                     break;

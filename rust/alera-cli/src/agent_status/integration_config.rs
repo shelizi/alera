@@ -195,7 +195,10 @@ fn install_grok_into(script: &Path, home: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(dunce::canonicalize(home)? == home, "Grok hook home changed");
     let directory = home.join("hooks");
     std::fs::create_dir_all(&directory)?;
-    anyhow::ensure!(dunce::canonicalize(&directory)? == directory, "Grok hooks directory changed");
+    anyhow::ensure!(
+        dunce::canonicalize(&directory)? == directory,
+        "Grok hooks directory changed"
+    );
     match std::fs::symlink_metadata(&path) {
         Ok(meta) => anyhow::ensure!(
             meta.is_file() && meta.len() <= 256 * 1024 && dunce::canonicalize(&path)? == path,
@@ -207,10 +210,15 @@ fn install_grok_into(script: &Path, home: &Path) -> anyhow::Result<()> {
     let previous = read_grok_hook_file(&path)?;
     let mut root = match previous.as_deref() {
         None => Map::new(),
-        Some(data) => serde_json::from_slice::<Value>(data)?.as_object().cloned()
+        Some(data) => serde_json::from_slice::<Value>(data)?
+            .as_object()
+            .cloned()
             .ok_or_else(|| anyhow::anyhow!("Grok hook configuration is not an object"))?,
     };
-    anyhow::ensure!(root.get("hooks").is_none_or(Value::is_object), "Grok hooks object is malformed");
+    anyhow::ensure!(
+        root.get("hooks").is_none_or(Value::is_object),
+        "Grok hooks object is malformed"
+    );
     let hooks = object_field(&mut root, "hooks");
     let events = [
         ("SessionStart", None),
@@ -227,9 +235,15 @@ fn install_grok_into(script: &Path, home: &Path) -> anyhow::Result<()> {
         ("SessionEnd", None),
     ];
     for (event, matcher) in events {
-        anyhow::ensure!(hooks.get(event).is_none_or(Value::is_array), "Grok hook event is malformed");
+        anyhow::ensure!(
+            hooks.get(event).is_none_or(Value::is_array),
+            "Grok hook event is malformed"
+        );
         let mut existing = clean_managed_definitions(hooks.remove(event));
-        existing.push(managed_hook_definition(matcher, &managed_command(script, "grok", event)));
+        existing.push(managed_hook_definition(
+            matcher,
+            &managed_command(script, "grok", event),
+        ));
         hooks.insert(event.to_string(), Value::Array(existing));
     }
     use std::io::Write;
@@ -237,14 +251,22 @@ fn install_grok_into(script: &Path, home: &Path) -> anyhow::Result<()> {
     if previous.as_deref() == Some(output.as_bytes()) {
         return Ok(());
     }
-    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Grok hook directory is missing"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Grok hook directory is missing"))?;
     std::fs::create_dir_all(parent)?;
-    anyhow::ensure!(dunce::canonicalize(parent)? == parent, "Grok hook directory changed");
+    anyhow::ensure!(
+        dunce::canonicalize(parent)? == parent,
+        "Grok hook directory changed"
+    );
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     temporary.write_all(output.as_bytes())?;
     temporary.flush()?;
     if previous.is_some() {
-        anyhow::ensure!(read_grok_hook_file(&path)? == previous, "Grok hook file changed during update");
+        anyhow::ensure!(
+            read_grok_hook_file(&path)? == previous,
+            "Grok hook file changed during update"
+        );
         temporary.persist(&path)?;
     } else {
         temporary.persist_noclobber(&path)?;
@@ -257,8 +279,13 @@ fn read_grok_hook_file(path: &Path) -> anyhow::Result<Option<Vec<u8>>> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_file() && meta.len() <= 256 * 1024 => {
             let mut bytes = Vec::new();
-            std::fs::File::open(path)?.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
-            anyhow::ensure!(bytes.len() <= 256 * 1024, "Grok hook file exceeds size limit");
+            std::fs::File::open(path)?
+                .take(256 * 1024 + 1)
+                .read_to_end(&mut bytes)?;
+            anyhow::ensure!(
+                bytes.len() <= 256 * 1024,
+                "Grok hook file exceeds size limit"
+            );
             Ok(Some(bytes))
         }
         Ok(_) => anyhow::bail!("Grok hook file is not a bounded regular file"),
@@ -836,7 +863,8 @@ pub(super) fn link_if_present(source: &Path, target: &Path) {
 }
 
 pub(super) fn home_dir() -> anyhow::Result<PathBuf> {
-    crate::user_home::home_dir().ok_or_else(|| anyhow::anyhow!("Could not resolve the user home directory."))
+    crate::user_home::home_dir()
+        .ok_or_else(|| anyhow::anyhow!("Could not resolve the user home directory."))
 }
 
 fn devin_user_config_path() -> anyhow::Result<PathBuf> {
