@@ -510,7 +510,9 @@ async fn the_lead_is_asked_apart_from_its_wakes_and_is_silent_when_all_is_well()
     let asked = prompts(&warm.fixture);
     assert_eq!(asked.len(), 1);
     assert!(asked[0]["text"].as_str().unwrap().starts_with(CHECK_TITLE));
-    assert_eq!(warm.checks().await, 1);
+    // Counted on the day of the look, which may be later than the real one.
+    let day = super::super::bot_wake_queue::today(warm.at(50));
+    assert_eq!(store.keep_warm_checks(day).await.unwrap(), 1);
     let midnight = super::super::bot_wake_queue::today(Utc::now());
     assert_eq!(
         store.bot_wake_batches_since(&bot, midnight).await.unwrap(),
