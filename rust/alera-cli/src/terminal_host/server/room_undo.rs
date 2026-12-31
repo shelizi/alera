@@ -197,7 +197,7 @@ impl ServerActor {
                     self.recall_from_worker(&message, &target.id).await?;
                 }
                 (RoomTargetKind::Assignment, _) => {
-                    if self.live_room_worker(&target.id).await?.is_none() {
+                    if self.room_worker_on_the_way(&target.id).await?.is_none() {
                         self.move_recall(&message, Sending, Uncertain).await?;
                     }
                 }
