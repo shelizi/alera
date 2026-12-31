@@ -269,8 +269,8 @@ impl ServerActor {
             request_type,
             "managementAgent.renderDiagram" | "mobile.management.renderDiagram"
         ) {
-            let drawn = self.chat_diagram(client_id, request_type, payload).await?;
-            self.start_deferred_request(client_id, request_id, request_type, drawn)?;
+            self.start_chat_diagram(client_id, request_id, request_type, payload)
+                .await?;
             return Ok(true);
         }
         if request_type=="terminal.attach"
