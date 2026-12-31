@@ -284,6 +284,7 @@ mod room_closing;
 mod room_closing_tests;
 mod room_commands;
 mod room_delivery;
+mod room_delivery_states_tests;
 mod room_delivery_tests;
 mod room_file_links;
 mod room_fuzzy_search;
