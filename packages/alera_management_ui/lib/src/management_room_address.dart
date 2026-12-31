@@ -3,6 +3,7 @@ import 'package:alera_management/alera_management.dart';
 import 'management_editor_context_card.dart';
 import 'management_remote_draft.dart';
 import 'management_remote_hosts.dart';
+import 'management_room_offers.dart';
 import 'management_rooms_controller.dart';
 
 /// Who the message being written is for and what it is about, without the
@@ -65,6 +66,66 @@ class ManagementRoomAddress {
     if (reply == null) return;
     replyTo = reply;
     target = lead;
+  }
+
+  /// How many Bots one message can have, as the Host counts them.
+  static const maxBots = 10;
+
+  /// Whether [offer] joins the Bots named before instead of taking their
+  /// place. [named] is whether they count as named.
+  bool joins(
+    ManagementRoomOffer offer,
+    ManagementRoomsController rooms, {
+    required bool named,
+  }) =>
+      rooms.offers('severalBots') &&
+      !offer.project &&
+      !offer.starts &&
+      offer.join == null &&
+      offer.target.bot &&
+      !starts &&
+      join == null &&
+      target?.bot == true &&
+      named;
+
+  /// Makes [offer] the recipient, or what the message is about. A new Agent
+  /// gets a worktree where only one can be meant.
+  void take(ManagementRoomOffer offer, ManagementRoomsController rooms) {
+    if (offer.remote case final elsewhere?) {
+      clearRecipient();
+      about = null;
+      dropped = null;
+      remote = elsewhere;
+      return;
+    }
+    if (offer.project) {
+      if (remote != null) choice = (model: null, effort: null);
+      remote = null;
+      about = offer.target.id;
+      dropped = null;
+    } else {
+      clearRecipient();
+      target = offer.target;
+      starts = offer.starts;
+      join = offer.join;
+      if (!starts && !offer.target.bot) about = null;
+    }
+    final chosen = startWorktree(rooms)?.projectId;
+    if (starts && (chosen == null || chosen != about)) {
+      final project = about ?? rooms.project;
+      final free = [
+        for (final worktree in rooms.startWorktrees)
+          if (!worktree.busy &&
+              (project == '' || worktree.projectId == project))
+            worktree.id,
+      ];
+      // More than one is a decision, unless it was made before.
+      startIn = about != null && free.contains(dropped)
+          ? dropped
+          : free.contains(rooms.worktree)
+          ? rooms.worktree
+          : free.singleOrNull;
+    }
   }
 
   /// Takes out whoever [rooms] does not have. Null when everyone is still

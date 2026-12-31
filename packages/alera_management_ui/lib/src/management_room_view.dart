@@ -35,6 +35,7 @@ import 'management_room_entry.dart';
 import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
 import 'management_room_messages.dart';
+import 'management_room_offers.dart';
 import 'management_room_peek.dart';
 import 'management_room_pins.dart';
 import 'management_room_place.dart';
@@ -101,11 +102,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   bool _looksForAgents = false;
   String? _expandedTodoId;
 
-  /// The other computers were asked for the name being written now.
-  bool _asked = false;
-  List<_Offer> _offered = const [];
-  int _selected = 0;
-  bool _dismissed = false;
+  final _offers = ManagementRoomOffers();
 
   /// Suggested before the last message was sent, so it is out of date.
   String? _oldSuggestion;
@@ -275,10 +272,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final choice = _choiceOf(place);
     if (choice == null) return;
     if (choice.target case final target?) {
-      _take(_Offer(target: target));
+      _take(ManagementRoomOffer(target: target));
     } else if (choice.project case final project?) {
       final target = (bot: false, id: project.projectId, name: project.name);
-      _take(_Offer(target: target, project: true));
+      _take(ManagementRoomOffer(target: target, project: true));
       _to.dropped = place.workspaceId;
       if (choice.startIn case final worktree?) {
         setState(() {
@@ -342,7 +339,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (_draft.takeLost()) _tagDeleted();
     // Whoever comes back to the draft writes to the lead again.
     widget.memory.roomDraft = _draft.untagged;
-    _dismissed = false;
+    _offers.reopen();
     setState(_offer);
   }
 

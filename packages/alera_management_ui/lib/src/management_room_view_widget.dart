@@ -1,28 +1,5 @@
 part of 'management_room_view.dart';
 
-/// Someone to write to, or a project to write about. A new Agent has the ID of
-/// its profile, and one that is not in the chat yet that of its tab.
-class _Offer {
-  const _Offer({
-    required this.target,
-    this.starts = false,
-    this.project = false,
-    this.join,
-    this.remote,
-    this.closed,
-  });
-  final ManagementRoomTarget target;
-  final bool starts;
-  final bool project;
-  final ManagementRoomAgent? join;
-
-  /// What it makes of a task for another computer.
-  final ManagementRemoteDraft? remote;
-
-  /// Why it cannot be chosen now.
-  final String? closed;
-}
-
 /// What takes the place of the messages.
 enum _Panel { board, search, agents, relations }
 

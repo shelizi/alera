@@ -5,117 +5,26 @@ part of 'management_room_view.dart';
 
 extension _RoomViewOffers on _ManagementRoomViewState {
   void _offer() {
-    final remote = _to.remote;
     final target = _to.target ?? _rooms.leadTarget;
     _commands.update(
       _rooms,
       _draft.words,
       // What a command means depends on the one that gets it.
-      !_to.starts && remote == null && _to.alsoTo.isEmpty && target?.bot == true
+      !_to.starts &&
+              _to.remote == null &&
+              _to.alsoTo.isEmpty &&
+              target?.bot == true
           ? target!.id
           : null,
     );
-    final place = _draft.atTag ? null : managementCompletion(_draft.value);
-    final project = _draft.atTag ? null : _projectBeingWritten;
-    if (project == null) {
-      _asked = false;
-    } else if (!_asked && _rooms.peers.isNotEmpty) {
-      _asked = true;
-      _rooms.lookForRemoteProjects();
-    }
-    final before = _offered.elementAtOrNull(_selected)?.target.id;
-    final toWorker = !_to.starts && _to.target?.bot == false;
-    if (project != null && !_dismissed && !toWorker) {
-      // A worker stays in the project of its work.
-      final query = project.query.toLowerCase();
-      _offered = [
-        for (final room in _rooms.rooms)
-          if (room.name.toLowerCase().contains(query))
-            _Offer(
-              target: (bot: false, id: room.projectId, name: room.name),
-              project: true,
-            ),
-        ..._remoteProjects(project.query),
-      ];
-    } else if (!_dismissed &&
-        place != null &&
-        !place.command &&
-        remote != null) {
-      final query = place.query.toLowerCase();
-      _offered = [
-        for (final agent
-            in _rooms.remoteHost(remote.runtimeId)?.profiles ??
-                const <ManagementRemoteProfile>[])
-          if (agent.name.toLowerCase().contains(query))
-            _Offer(
-              target: (bot: false, id: agent.id, name: agent.name),
-              starts: true,
-              remote: remote.choose(profileId: agent.id),
-            ),
-      ];
-    } else if (_dismissed || place == null || place.command) {
-      _offered = const [];
-    } else {
-      _lookForAgents();
-      final query = place.query.toLowerCase();
-      _offered = [
-        for (final offer in <_Offer>[
-          for (final target in _rooms.targets) _Offer(target: target),
-          ..._joining(query),
-          for (final agent in _rooms.agents)
-            _Offer(
-              target: (bot: false, id: agent.id, name: agent.name),
-              starts: true,
-            ),
-        ])
-          if (offer.target.name.toLowerCase().contains(query) ||
-              _detail(offer).toLowerCase().contains(query))
-            offer,
-      ];
-    }
-    final kept = _offered.indexWhere((offer) => offer.target.id == before);
-    final open = _offered.indexWhere((offer) => offer.closed == null);
-    _selected = kept >= 0 && _offered[kept].closed == null
-        ? kept
-        : open < 0
-        ? 0
-        : open;
+    _offers.update(
+      _rooms,
+      _draft,
+      _to,
+      detail: _detail,
+      lookForAgents: _lookForAgents,
+    );
   }
-
-  ({String query, int start})? get _projectBeingWritten =>
-      managementHostProjectCompletion(_draft.value, [
-        for (final peer in _rooms.peers) peer.name,
-      ]);
-
-  /// The projects of the other computers, each below its computer. One that
-  /// cannot take work shows what it offered last, but not to be chosen.
-  Iterable<_Offer> _remoteProjects(String query) => [
-    for (final host in _rooms.remoteHosts) ...[
-      if (host.projects.isEmpty &&
-          managementMatchesRemote(query, host.name, ''))
-        _Offer(
-          target: (bot: false, id: host.room(''), name: host.name),
-          project: true,
-          closed:
-              host.problem ??
-              (host.looking
-                  ? 'Checking...'
-                  : 'It offers no project to this computer.'),
-        ),
-      for (final project in host.projects)
-        if (managementMatchesRemote(query, host.name, project.name))
-          _Offer(
-            target: (
-              bot: false,
-              id: host.room(project.id),
-              name: managementRemotePlace(host.name, project.name),
-            ),
-            project: true,
-            remote: ManagementRemoteDraft.of(host, project),
-            closed: host.problem,
-          ),
-    ],
-  ];
 
   /// Kept up to date from the first time somebody is named.
   void _lookForAgents() {
@@ -129,22 +38,7 @@ extension _RoomViewOffers on _ManagementRoomViewState {
     _looksForAgents = false;
   }
 
-  /// Agents nobody added yet. The list stays short until a name is written.
-  Iterable<_Offer> _joining(String query) {
-    if (!_rooms.offers('followAgents')) return const [];
-    final found = [
-      for (final agent
-          in _rooms.openAgents.items ?? const <ManagementRoomAgent>[])
-        if (agent.canJoin)
-          _Offer(
-            target: (bot: false, id: agent.tabId, name: agent.name),
-            join: agent,
-          ),
-    ];
-    return query.isEmpty ? found.take(3) : found;
-  }
-
-  String _detail(_Offer offer) {
+  String _detail(ManagementRoomOffer offer) {
     if (offer.join case final agent?) {
       return [
         managementText(context, 'Not in the chat yet, added when you send'),
@@ -193,72 +87,28 @@ extension _RoomViewOffers on _ManagementRoomViewState {
     worktree,
   ].where((part) => part.isNotEmpty).join(' / ');
 
-  /// How many Bots one message can have, as the Host counts them.
-  static const _maxBots = 10;
+  /// Whether the choice joins the Bots named before. On a phone only a name in
+  /// the text counts as named.
+  bool _joins(ManagementRoomOffer offer) =>
+      _to.joins(offer, _rooms, named: !widget.touch || _draft.tag != null);
 
-  /// Whether the choice joins the Bots named before instead of taking their
-  /// place. On a phone only a name in the text counts as named.
-  bool _joins(_Offer offer) =>
-      _rooms.offers('severalBots') &&
-      !offer.project &&
-      !offer.starts &&
-      offer.join == null &&
-      offer.target.bot &&
-      !_to.starts &&
-      _to.join == null &&
-      _to.target?.bot == true &&
-      (!widget.touch || _draft.tag != null);
-
-  void _take(_Offer offer) => setState(() {
+  void _take(ManagementRoomOffer offer) => setState(() {
     _notice = null;
-    if (offer.remote case final remote?) {
-      _clearRecipient();
-      _to.about = null;
-      _to.dropped = null;
-      _to.remote = remote;
-      _offer();
-      return;
-    }
-    if (offer.project) {
-      if (_to.remote != null) _to.choice = (model: null, effort: null);
-      _to.remote = null;
-      _to.about = offer.target.id;
-      _to.dropped = null;
-    } else {
-      _clearRecipient();
-      _to.target = offer.target;
-      _to.starts = offer.starts;
-      _to.join = offer.join;
-      if (!_to.starts && !_to.target!.bot) _to.about = null;
-    }
-    final chosen = _startWorktree?.projectId;
-    if (_to.starts && (chosen == null || chosen != _to.about)) {
-      final project = _to.about ?? _rooms.project;
-      final free = [
-        for (final worktree in _rooms.startWorktrees)
-          if (!worktree.busy &&
-              (project == '' || worktree.projectId == project))
-            worktree.id,
-      ];
-      // More than one is a decision, unless it was made before.
-      _to.startIn = _to.about != null && free.contains(_to.dropped)
-          ? _to.dropped
-          : free.contains(_rooms.worktree)
-          ? _rooms.worktree
-          : free.singleOrNull;
-    }
+    _to.take(offer, _rooms);
     _offer();
   });
 
-  void _choose(_Offer offer) {
+  void _choose(ManagementRoomOffer offer) {
     if (offer.closed != null) return;
     final start = offer.project
-        ? _projectBeingWritten?.start
+        ? ManagementRoomOffers.projectBeingWritten(_rooms, _draft.value)?.start
         : managementCompletion(_draft.value)?.start;
     final joins = _joins(offer);
     final known = joins && _recipients.any((to) => to.id == offer.target.id);
     // Those chosen already stay, and what was typed with them.
-    if (joins && !known && _recipients.length >= _maxBots) {
+    if (joins &&
+        !known &&
+        _recipients.length >= ManagementRoomAddress.maxBots) {
       setState(() => _notice = 'A message can go to at most 10 Bots.');
       return;
     }

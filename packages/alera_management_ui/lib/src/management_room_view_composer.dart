@@ -36,31 +36,22 @@ extension _RoomViewComposer on _ManagementRoomViewState {
           return KeyEventResult.handled;
       }
     }
-    if (_offered.isNotEmpty) {
+    if (_offers.offered.isNotEmpty) {
       final step = switch (key) {
         LogicalKeyboardKey.arrowUp => -1,
         LogicalKeyboardKey.arrowDown => 1,
         _ => 0,
       };
       if (step != 0) {
-        setState(() {
-          // Over those that cannot be chosen, unless there are only such.
-          for (var tries = 0; tries < _offered.length; tries++) {
-            _selected = (_selected + step) % _offered.length;
-            if (_offered[_selected].closed == null) break;
-          }
-        });
+        setState(() => _offers.move(step));
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.tab) {
-        _choose(_offered[_selected]);
+        _choose(_offers.offered[_offers.selected]);
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.escape) {
-        setState(() {
-          _dismissed = true;
-          _offered = const [];
-        });
+        setState(_offers.dismiss);
         return KeyEventResult.handled;
       }
     }
@@ -191,28 +182,28 @@ extension _RoomViewComposer on _ManagementRoomViewState {
                 onChosen: _command,
               ),
             )
-          else if (_offered.isNotEmpty)
+          else if (_offers.offered.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: ManagementSuggestionList(
                 items: [
-                  for (final offer in _offered)
+                  for (final offer in _offers.offered)
                     (
                       insert: offer.target.id,
                       title: offer.target.name,
                       detail: _detail(offer),
                     ),
                 ],
-                selected: _selected,
+                selected: _offers.selected,
                 touch: widget.touch,
                 // A computer, its project and why not, in full.
                 stacked: widget.touch && _rooms.peers.isNotEmpty,
                 unavailable: {
-                  for (final (index, offer) in _offered.indexed)
+                  for (final (index, offer) in _offers.offered.indexed)
                     if (offer.closed != null) index,
                 },
                 onChosen: (item) => _choose(
-                  _offered.firstWhere(
+                  _offers.offered.firstWhere(
                     (offer) => offer.target.id == item.insert,
                   ),
                 ),
