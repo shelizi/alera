@@ -38,6 +38,9 @@ class ManagementRoomWorking extends StatefulWidget {
     this.isAsking,
     this.otherAgentsSection,
     this.hasOtherAgents = false,
+    this.leadTodoCount = 0,
+    this.leadTodoDone = 0,
+    this.leadTodoRows,
   });
 
   /// Asks the lead to check a report. Null for whoever may only read.
@@ -54,6 +57,11 @@ class ManagementRoomWorking extends StatefulWidget {
   /// affecting the working count.
   final Widget? otherAgentsSection;
   final bool hasOtherAgents;
+
+  /// The lead's ordered todo list, included at the end of this room tray.
+  final int leadTodoCount;
+  final int leadTodoDone;
+  final Widget? leadTodoRows;
 
   /// Shows all work. Null while it is shown, and for an older Host.
   final VoidCallback? openBoard;
@@ -130,6 +138,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
     final busy = [...widget.busy.where((one) => !one.waits)];
     final waits = questions.length + approvals.length + waiting.length;
     final working = busy.length;
+    final hasTodos = widget.leadTodoCount > 0;
     final only = working == 1 && waits == 0 ? busy.single : null;
     // One thing alone says what it is about.
     final about = waits != 1 || working > 0
@@ -280,6 +289,13 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                       ),
                   ],
                   if (widget.otherAgentsSection case final other?) other,
+                  if (hasTodos) ...[
+                    _Section('Lead Todo {done}/{count}', {
+                      'done': widget.leadTodoDone,
+                      'count': widget.leadTodoCount,
+                    }),
+                    if (widget.leadTodoRows case final rows?) rows,
+                  ],
                 ],
               ),
             ),
@@ -337,10 +353,26 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                                 style: small?.copyWith(color: muted),
                               ),
                             ),
-                            if (working > 0) ...[
+                            if (working > 0 && !widget.touch) ...[
                               const SizedBox(width: 6),
                               const ManagementBusyDots(
                                 color: ManagementColors.working,
+                              ),
+                            ],
+                            if (hasTodos) ...[
+                              if (words.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Text('·', style: small?.copyWith(color: muted)),
+                                const SizedBox(width: 6),
+                              ],
+                              ManagementText(
+                                'Lead Todo {done}/{count}',
+                                values: {
+                                  'done': widget.leadTodoDone,
+                                  'count': widget.leadTodoCount,
+                                },
+                                maxLines: 1,
+                                style: small?.copyWith(color: muted),
                               ),
                             ],
                             if (since != null) ...[
@@ -608,7 +640,7 @@ class ManagementRoomLiveEntry extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const ManagementBusyMark(),
+                ManagementBusyMark(touch: touch),
               ],
             ),
           ),
@@ -640,12 +672,14 @@ class ManagementBusyMark extends StatelessWidget {
     this.waits = false,
     this.since,
     this.brief = false,
+    this.touch = false,
   });
   final bool waits;
   final DateTime? since;
 
   /// Only the sign and the time, for a narrow line.
   final bool brief;
+  final bool touch;
 
   @override
   Widget build(BuildContext context) {
@@ -681,7 +715,7 @@ class ManagementBusyMark extends StatelessWidget {
                   ?.copyWith(color: color),
             ),
           ),
-          if (!waits) ...[
+          if (!waits && !touch) ...[
             const SizedBox(width: 6),
             ManagementBusyDots(color: color),
           ],

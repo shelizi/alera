@@ -164,7 +164,7 @@ impl NativeManagementPanel {
         Some(tray)
     }
 
-    pub(super) fn room_todo_tray(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+    pub(super) fn room_todo_section(&self, cx: &mut Context<Self>) -> Option<(String, gpui::Div)> {
         let todos = &self.rooms.state.as_ref()?.todos;
         if todos.is_empty() {
             return None;
@@ -175,45 +175,38 @@ impl NativeManagementPanel {
             .filter(|task| task.status == "completed")
             .count();
         let tasks = Tasks { items, done };
-        let open = self.rooms.todos_open;
         let label = chat_template(
             self.locale,
             "Lead Todo {progress}",
             "progress",
             &format!("{}/{}", tasks.done, tasks.items.len()),
         );
-        let header = self.tasks_tray_header(
-            "management-room-todos",
-            label,
-            tasks.current().map(|task| task.text.clone()),
-            open,
-            cx.listener(|panel, _, _, cx| {
-                panel.rooms.todos_open = !panel.rooms.todos_open;
-                cx.notify();
-            }),
-        );
-        let mut inner = div().flex().flex_col().child(header);
-        if open {
-            let busy = self.rooms.busy;
-            let count = todos.len();
-            let rows = todos.iter().enumerate().map(|(index, todo)| {
-                let subtitle = (todo.status != "completed")
-                    .then(|| todo.wait_title.as_deref().or(todo.wait_for_assignment_id.as_deref()))
-                    .flatten()
-                    .map(|title| {
-                        let key = if todo.is_waiting() {
-                            "Waiting for: {title}"
-                        } else {
-                            "Ready: {title}"
-                        };
-                        self.tf(key, &[("title", title)])
-                    });
-                let id_up = todo.id.clone();
-                let id_down = todo.id.clone();
-                let id_toggle = todo.id.clone();
-                let id_delete = todo.id.clone();
-                let is_done = todo.status == "completed";
-                let controls = div()
+        let busy = self.rooms.busy;
+        let can_control = self.room_can("todos");
+        let count = todos.len();
+        let rows = todos.iter().enumerate().map(|(index, todo)| {
+            let subtitle = (todo.status != "completed")
+                .then(|| {
+                    todo.wait_title
+                        .as_deref()
+                        .or(todo.wait_for_assignment_id.as_deref())
+                })
+                .flatten()
+                .map(|title| {
+                    let key = if todo.is_waiting() {
+                        "Waiting for: {title}"
+                    } else {
+                        "Ready: {title}"
+                    };
+                    self.tf(key, &[("title", title)])
+                });
+            let id_up = todo.id.clone();
+            let id_down = todo.id.clone();
+            let id_toggle = todo.id.clone();
+            let id_delete = todo.id.clone();
+            let is_done = todo.status == "completed";
+            let controls = can_control.then(|| {
+                div()
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -270,48 +263,37 @@ impl NativeManagementPanel {
                             panel.delete_room_todo(id_delete.clone(), cx);
                         })),
                     )
-                    .into_any_element();
-                let expanded = self.rooms.expanded_todo.as_deref() == Some(todo.id.as_str());
-                let can_expand = !todo.details.trim().is_empty() || subtitle.is_some();
-                let disclosure_label = self.tf(
-                    if expanded {
-                        "Hide details for {title}"
-                    } else {
-                        "Show details for {title}"
-                    },
-                    &[("title", todo.title.as_str())],
-                );
-                let id_details = todo.id.clone();
-                let toggle_details = cx.listener(move |panel, _, _, cx| {
-                    panel.rooms.toggle_todo_details(id_details.clone());
-                    cx.notify();
-                });
-                self.room_todo_tray_row(
-                    todo,
-                    subtitle,
-                    Some(controls),
-                    RoomTodoDisclosure {
-                        expanded,
-                        can_expand,
-                        label: disclosure_label,
-                    },
-                    toggle_details,
-                )
+                    .into_any_element()
             });
-            inner = inner.child(
-                div()
-                    .id("management-room-todo-list")
-                    .max_h(px(180.))
-                    .overflow_y_scroll()
-                    .px_3()
-                    .pb_2()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(rows.collect::<Vec<_>>()),
+            let expanded = self.rooms.expanded_todo.as_deref() == Some(todo.id.as_str());
+            let can_expand = !todo.details.trim().is_empty() || subtitle.is_some();
+            let disclosure_label = self.tf(
+                if expanded {
+                    "Hide details for {title}"
+                } else {
+                    "Show details for {title}"
+                },
+                &[("title", todo.title.as_str())],
             );
-        }
-        Some(
+            let id_details = todo.id.clone();
+            let toggle_details = cx.listener(move |panel, _, _, cx| {
+                panel.rooms.toggle_todo_details(id_details.clone());
+                cx.notify();
+            });
+            self.room_todo_tray_row(
+                todo,
+                subtitle,
+                controls,
+                RoomTodoDisclosure {
+                    expanded,
+                    can_expand,
+                    label: disclosure_label,
+                },
+                toggle_details,
+            )
+        });
+        Some((
+            label,
             div()
                 .mx_2()
                 .mb_1()
@@ -322,8 +304,17 @@ impl NativeManagementPanel {
                 .bg(rgb(TOOLBAR))
                 .overflow_hidden()
                 .text_xs()
-                .child(inner),
-        )
+                .child(
+                    div()
+                        .id("management-room-todo-list")
+                        .px_3()
+                        .pb_2()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .children(rows.collect::<Vec<_>>()),
+                ),
+        ))
     }
 
     fn tasks_tray_header(

@@ -147,6 +147,33 @@ fn working_step(
                 panel.room_working(cx).is_none(),
                 "the line stays without work",
             );
+            let todo =
+                json!({"id":"todo-1","order":0,"content":"Review the result","status":"pending"});
+            take(
+                panel,
+                json!({"workers":[],"features":["todos"],"todos":[todo.clone()]}),
+                sample_page("accepted"),
+                cx,
+            );
+            check(
+                panel.room_working(cx).is_some(),
+                "todos alone keep the room row",
+            );
+            panel.rooms.working_open = true;
+            check(
+                panel.room_todo_section(cx).is_some(),
+                "opening the row includes the todo actions",
+            );
+            take(
+                panel,
+                json!({"workers":[worker("a", "working")],"features":["todos"],"todos":[todo]}),
+                sample_page("running"),
+                cx,
+            );
+            check(
+                panel.room_working(cx).is_some(),
+                "working and todos share the room row",
+            );
         }),
     }
     window.draw(cx).clear(cx);
