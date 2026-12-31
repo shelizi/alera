@@ -514,15 +514,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         !connection.isLoading &&
         !connection.hasError &&
         chatHasHeader(ref, _host.id);
-    final onPanel = workspace == null ? null : _openPanelDrawer;
-    // The keyboard needs the room more.
-    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return SafeArea(
       child: Column(
         children: [
-          if (chatTitle) ...[
-            if (onPanel != null && !typing) PhonePanelStrip(onPanel: onPanel),
-          ] else
+          if (!chatTitle)
             PhoneHeader(
               // The other pages have a title of their own.
               title: onTabs ? workspace.name : _host.name,
@@ -530,7 +525,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                   ? [?project?.name, ?workspace.branch].join(' / ')
                   : workspace?.name,
               onProjects: _toggleSidebar,
-              onPanel: onPanel,
+              // A chat keeps its room, the files are a page away.
+              onPanel: workspace == null || view == .chats
+                  ? null
+                  : _openPanelDrawer,
               onMore: (button) => _showMore(button, workspace),
             ),
           if (view == .chats &&
@@ -540,7 +538,9 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
               ))
             _chatStrip(),
           Expanded(child: _center(connection, catalog, workspace, view)),
-          if (!typing) PhoneNavigation(runtimeId: _host.id),
+          // The keyboard needs the room more.
+          if (MediaQuery.viewInsetsOf(context).bottom == 0)
+            PhoneNavigation(runtimeId: _host.id),
         ],
       ),
     );

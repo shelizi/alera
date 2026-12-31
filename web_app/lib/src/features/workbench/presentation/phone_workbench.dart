@@ -39,7 +39,7 @@ class const PhoneHeader({
   required final String? subtitle,
   required final VoidCallback onProjects,
 
-  /// Null where there are no files to show.
+  /// Null without a workspace, and above a chat.
   required final ValueChanged<WorkbenchPanel>? onPanel,
   required final void Function(BuildContext button) onMore,
 }) extends StatelessWidget {
@@ -143,38 +143,6 @@ class const _PanelButton({
           ],
         ),
       ),
-    ),
-  );
-}
-
-/// The same above a chat, whose own first row has no room for them.
-class const PhonePanelStrip({
-  super.key,
-  required final ValueChanged<WorkbenchPanel> onPanel,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => Container(
-    height: AleraWebTokens.phonePanelStripHeight,
-    decoration: const BoxDecoration(
-      color: AleraTokens.surface,
-      border: Border(bottom: BorderSide(color: AleraTokens.borderSubtle)),
-    ),
-    child: Row(
-      crossAxisAlignment: .stretch,
-      children: [
-        for (final (panel, label) in _panels)
-          Expanded(
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                foregroundColor: AleraTokens.foregroundMuted,
-                shape: const RoundedRectangleBorder(),
-              ),
-              onPressed: () => onPanel(panel),
-              icon: Icon(panelIcon(panel), size: AleraTokens.space16),
-              label: Tr(label),
-            ),
-          ),
-      ],
     ),
   );
 }

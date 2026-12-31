@@ -26,17 +26,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'sidebar_fixture.dart';
 
 class _Client extends FixtureClient {
-  _Client(super.snapshot);
+  _Client(super.snapshot, {required this.chats});
+
+  /// Whether the Host has the group chat.
+  final bool chats;
 
   @override
   bool get isConnectionUsable => true;
   @override
   bool get supportsAgentHistory => true;
   @override
-  Set<String> get runtimeCapabilities => const {
-    mobileManagementCapability,
-    mobileRoomsCapability,
-  };
+  Set<String> get runtimeCapabilities => chats
+      ? const {mobileManagementCapability, mobileRoomsCapability}
+      : const {};
   @override
   Future<List<WorkspaceTabSummary>> listTabs(String workspaceId) async =>
       const [];
@@ -114,6 +116,7 @@ void _testWorkbench(
   body, {
   Size size = _phone,
   bool opened = true,
+  bool chats = true,
 }) => testWidgets(name, (tester) async {
   tester.view
     ..physicalSize = size
@@ -142,6 +145,7 @@ void _testWorkbench(
           agent('t$index', 'main', type: type, tool: 'Bash'),
       ],
     ),
+    chats: chats,
   );
   final container = ProviderContainer(
     overrides: <Override>[
@@ -210,7 +214,7 @@ void main() {
     expect(find.byType(AutomationsPage), findsOneWidget);
   });
 
-  _testWorkbench('files and version control are named on every page', (
+  _testWorkbench('files and version control are named outside the chats', (
     tester,
     container,
   ) async {
@@ -247,29 +251,28 @@ void main() {
     }
   });
 
-  _testWorkbench('a chat with a title of its own has them above it', (
-    tester,
-    container,
-  ) async {
-    await tester.tap(_page('Chats'));
-    await _settle(tester);
-    expect(find.byType(PhoneHeader), findsNothing);
-    final strip = find.byType(PhonePanelStrip);
-    expect(strip, findsOneWidget);
-    await tester.tap(find.descendant(of: strip, matching: find.text('Files')));
-    await _settle(tester);
-    expect(
-      tester.widget<WorkspaceSidePanel>(find.byType(WorkspaceSidePanel)).panel,
-      WorkbenchPanel.explorer,
+  for (final chats in [true, false]) {
+    _testWorkbench(
+      'the chats have no files, with a title of their own: $chats',
+      (tester, container) async {
+        await tester.tap(_page('Chats'));
+        await _settle(tester);
+        expect(
+          container.read(currentWorkbenchViewProvider),
+          WorkbenchView.chats,
+        );
+        expect(find.byType(PhoneHeader), chats ? findsNothing : findsOneWidget);
+        expect(find.text('Files'), findsNothing);
+        expect(find.text('Git'), findsNothing);
+
+        await tester.tap(_page('Workspace'));
+        await _settle(tester);
+        expect(_inHeader('Files'), findsOneWidget);
+        expect(_inHeader('Git'), findsOneWidget);
+      },
+      chats: chats,
     );
-    expect(container.read(currentWorkbenchViewProvider), WorkbenchView.chats);
-    tester.state<ScaffoldState>(find.byType(Scaffold).first).closeEndDrawer();
-    await _settle(tester);
-    // The keyboard needs the room.
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    await _settle(tester);
-    expect(strip, findsNothing);
-  });
+  }
 
   _testWorkbench('without a workspace there are no files to lead to', (
     tester,
