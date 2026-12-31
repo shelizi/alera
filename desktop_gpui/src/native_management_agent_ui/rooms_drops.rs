@@ -37,6 +37,7 @@ impl NativeManagementPanel {
         let worker = !self.rooms.starts && target.is_some_and(|target| !target.bot);
         if !worker && self.room_name(project).is_some() {
             self.rooms.about = Some(project.to_owned());
+            self.rooms.forget_remote_choice();
             self.rooms.remote.selected = None;
             self.settle_start_place();
         }

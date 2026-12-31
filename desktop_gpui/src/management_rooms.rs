@@ -1317,23 +1317,29 @@ impl RoomDraft {
         request
     }
 
+    fn add_choice(&self, request: &mut Value) {
+        for (key, value) in [
+            ("model", &self.choice.model),
+            ("effort", &self.choice.effort),
+        ] {
+            if let Some(value) = value {
+                request[key] = json!(value);
+            }
+        }
+    }
+
     fn words(&self) -> Value {
         if let Some(remote) = &self.remote {
-            return json!({"messageId":self.id,"runtimeId":remote.runtime_id,
+            let mut request = json!({"messageId":self.id,"runtimeId":remote.runtime_id,
                 "projectId":remote.project_id,"workspaceId":remote.workspace_id,
                 "profileId":remote.profile_id,"text":self.text});
+            self.add_choice(&mut request);
+            return request;
         }
         if let (Some(worktree), Some(agent)) = (&self.start_in, &self.target) {
             let mut request = json!({"messageId":self.id,"projectId":self.project_id,
                 "text":self.text,"workspaceId":worktree,"profileId":agent.id});
-            for (key, value) in [
-                ("model", &self.choice.model),
-                ("effort", &self.choice.effort),
-            ] {
-                if let Some(value) = value {
-                    request[key] = json!(value);
-                }
-            }
+            self.add_choice(&mut request);
             return request;
         }
         let mut request = json!({"messageId":self.id,"projectId":self.project_id,"text":self.text});

@@ -38,6 +38,11 @@ pub struct RemoteWork {
     pub can_check: bool,
     pub stopping: bool,
     pub stop_problem: Option<String>,
+    /// What the work was started with. None for what is set on that computer.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// Why nobody can say that it runs with the model.
+    pub model_note: Option<String>,
     pub files: Vec<RemoteFile>,
     /// Who is in charge. None for work that takes no further orders, and from
     /// an older Host.
@@ -154,6 +159,9 @@ impl RemoteWork {
             can_check: value["canCheck"] == true,
             stopping: value["stopping"] == true,
             stop_problem: text(value, "stopProblem"),
+            model: text(value, "model"),
+            effort: text(value, "effort"),
+            model_note: text(value, "modelNote"),
             owner: PeerOwner::read(&value["owner"]),
             taken_over: value["takenOver"] == true,
             accepted_by: PeerOwner::read(&value["acceptedBy"]),
@@ -204,6 +212,8 @@ pub struct RemoteHost {
     pub state: String,
     pub problem: Option<String>,
     pub supports_attachments: bool,
+    /// Whether a model and a thinking level can be chosen for work there.
+    pub supports_model_choice: bool,
     pub projects: Vec<RemoteProject>,
     pub profiles: Vec<RemoteProfile>,
 }
@@ -240,6 +250,7 @@ impl RemoteHost {
             state: text(value, "state").unwrap_or_else(|| "unknown".into()),
             problem: text(value, "problem"),
             supports_attachments: value["supportsAttachments"] == true,
+            supports_model_choice: value["supportsModelChoice"] == true,
             projects: value["projects"]
                 .as_array()
                 .into_iter()

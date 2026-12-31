@@ -457,6 +457,7 @@ impl NativeManagementPanel {
                     self.rooms.remote.selected = Some(remote);
                     self.rooms.starts = false;
                 } else {
+                    self.rooms.forget_remote_choice();
                     self.rooms.remote.selected = None;
                     self.rooms.about = Some(offer.target.id);
                 }
@@ -516,6 +517,7 @@ impl NativeManagementPanel {
             .tooltip(self.t("Remove Project from Message"))
             .on_click(cx.listener(|panel, _, _, cx| {
                 panel.rooms.about = None;
+                panel.rooms.forget_remote_choice();
                 panel.rooms.remote.selected = None;
                 cx.notify();
             }));

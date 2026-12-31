@@ -261,6 +261,7 @@ impl RelayProcess {
             "startRoomWorker" | "startRemoteRoomWorker" | "roomAgentModels" => {
                 Duration::from_secs(70)
             }
+            "remoteAgentModels" => Duration::from_secs(100),
             _ => Duration::from_secs(20),
         };
         match rx.recv_timeout(timeout) {

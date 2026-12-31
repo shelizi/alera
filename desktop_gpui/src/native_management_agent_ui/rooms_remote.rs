@@ -69,6 +69,16 @@ impl RemoteChoices {
     }
 }
 
+impl rooms::NativeRooms {
+    /// What was chosen for another computer goes with the choice of it.
+    pub(super) fn forget_remote_choice(&mut self) {
+        if self.remote.selected.is_some() {
+            self.worker.choice = Default::default();
+            self.worker.menu = false;
+        }
+    }
+}
+
 impl NativeManagementPanel {
     /// Starts looking only while the user is writing a project reference and
     /// the Host has confirmed that other computers exist.

@@ -231,6 +231,8 @@ impl NativeManagementPanel {
             let title = muted().truncate().text_color(rgb(linked)).child(title);
             let title = to_worker("title", title, cx);
             entry = entry.child(div().max_w_full().min_w_0().flex().pl(px(20.)).child(title));
+            let chosen = self.remote_model_note(worker);
+            entry = entry.children(chosen.map(|note| muted().pl(px(20.)).child(note)));
             entry = entry.children(self.remote_status_note(worker).map(|note| {
                 muted().pl(px(20.)).text_color(rgb(AGENT_BLOCKED)).child(note)
             }));

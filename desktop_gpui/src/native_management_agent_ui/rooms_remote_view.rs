@@ -133,6 +133,10 @@ impl NativeManagementPanel {
                         .on_click(move |_, _, cx| {
                             let _ = owner.update(cx, |panel, cx| {
                                 if let Some(selected) = &mut panel.rooms.remote.selected {
+                                    // A model of one Agent means nothing to another.
+                                    if selected.profile_id.as_ref() != Some(&id) {
+                                        panel.rooms.worker.choice = Default::default();
+                                    }
                                     selected.profile_id = Some(id.clone());
                                 }
                                 cx.notify();
@@ -281,6 +285,23 @@ impl NativeManagementPanel {
             .text_sm()
             .children(rows)
             .into_any_element()
+    }
+
+    /// What the work was started with, instead of what is set over there.
+    pub(super) fn remote_model_note(&self, item: &Assignment) -> Option<String> {
+        let remote = item.remote.as_ref()?;
+        let mut lines = Vec::new();
+        if let Some(model) = &remote.model {
+            lines.push(self.tf("Model: {model}", &[("model", model)]));
+        }
+        if let Some(effort) = &remote.effort {
+            let level = super::rooms_worker_model::effort_name(effort);
+            lines.push(self.tf("Thinking Level: {level}", &[("level", &level)]));
+        }
+        if let Some(note) = &remote.model_note {
+            lines.push(self.t(note));
+        }
+        (!lines.is_empty()).then(|| lines.join(" · "))
     }
 
     pub(super) fn remote_status_note(&self, item: &Assignment) -> Option<String> {

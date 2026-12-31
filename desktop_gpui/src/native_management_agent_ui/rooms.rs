@@ -1205,7 +1205,11 @@ impl NativeManagementPanel {
             also_to: self.rooms.also_to.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
             remote: self.remote_start(),
-            choice: self.rooms.worker.choice.clone(),
+            // What was chosen for another computer counts only while it takes it.
+            choice: match &self.rooms.remote.selected {
+                Some(_) if self.remote_worker().is_none() => Default::default(),
+                _ => self.rooms.worker.choice.clone(),
+            },
             join: self.rooms.join.clone(),
             attachments: std::mem::take(&mut self.rooms.files.ready),
             undo: self.undo_setting() == Some(true),
