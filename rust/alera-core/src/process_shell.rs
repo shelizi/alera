@@ -247,6 +247,44 @@ pub fn powershell_single_quoted(value: &str) -> String {
     format!("'{}'", powershell_single_quote_escaped(value))
 }
 
+/// One argument of a line typed at the cmd prompt.
+///
+/// cmd expands `%VAR%` even inside double quotes, and the expanded text can
+/// close the quotes and run as a command. Each `%` is therefore written as
+/// `^%` outside the quotes. Backslashes before any quote are doubled, or the
+/// program reads that quote as text.
+pub fn quote_cmd_prompt_argument(value: &str) -> String {
+    let mut quoted = String::from('"');
+    let mut backslashes = 0;
+    let mut characters = value.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => {
+                backslashes += 1;
+                quoted.push(character);
+                continue;
+            }
+            '"' => {
+                quoted.extend(std::iter::repeat_n('\\', backslashes));
+                quoted.push_str("\"\"");
+            }
+            '%' => {
+                quoted.extend(std::iter::repeat_n('\\', backslashes));
+                quoted.push_str("\"^%");
+                while characters.next_if_eq(&'%').is_some() {
+                    quoted.push_str("^%");
+                }
+                quoted.push('"');
+            }
+            _ => quoted.push(character),
+        }
+        backslashes = 0;
+    }
+    quoted.extend(std::iter::repeat_n('\\', backslashes));
+    quoted.push('"');
+    quoted
+}
+
 fn single_quoted(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }

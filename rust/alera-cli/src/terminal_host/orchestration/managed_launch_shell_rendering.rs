@@ -5,10 +5,23 @@
 //! with spaces or a prompt with an apostrophe has to survive verbatim.
 
 use super::managed_agent_launch::ManagedAgentLaunch;
-use alera_core::process_shell::powershell_single_quoted;
+use alera_core::process_shell::{powershell_single_quoted, quote_cmd_prompt_argument};
 
 pub fn render_managed_launch(launch: &ManagedAgentLaunch, shell: &str) -> String {
-    let family = shell_family(shell);
+    render(launch, shell_family(shell))
+}
+
+/// For a launch that is written into a script instead of typed. A batch file
+/// parses `%` differently, so the protection of the typed line does not apply.
+pub fn render_managed_launch_for_script(launch: &ManagedAgentLaunch, shell: &str) -> String {
+    let family = match shell_family(shell) {
+        ShellFamily::Cmd => ShellFamily::Batch,
+        family => family,
+    };
+    render(launch, family)
+}
+
+fn render(launch: &ManagedAgentLaunch, family: ShellFamily) -> String {
     std::iter::once(launch.executable.as_str())
         .chain(launch.arguments.iter().map(String::as_str))
         .map(|value| quote_argument(value, family))
@@ -29,6 +42,7 @@ enum ShellFamily {
     Posix,
     PowerShell,
     Cmd,
+    Batch,
 }
 
 fn shell_family(shell: &str) -> ShellFamily {
@@ -46,7 +60,6 @@ fn shell_family(shell: &str) -> ShellFamily {
     }
 }
 
-/// cmd expands `%VAR%` inside the double quotes its launch line uses.
 pub(crate) fn is_cmd_shell(shell: &str) -> bool {
     let normalized = shell.replace('\\', "/").to_ascii_lowercase();
     let executable = normalized.rsplit('/').next().unwrap_or(&normalized);
@@ -57,7 +70,8 @@ fn quote_argument(value: &str, family: ShellFamily) -> String {
     match family {
         ShellFamily::Posix => format!("'{}'", value.replace('\'', "'\"'\"'")),
         ShellFamily::PowerShell => powershell_single_quoted(value),
-        ShellFamily::Cmd => format!("\"{}\"", value.replace('"', "\"\"")),
+        ShellFamily::Cmd => quote_cmd_prompt_argument(value),
+        ShellFamily::Batch => format!("\"{}\"", value.replace('"', "\"\"")),
     }
 }
 

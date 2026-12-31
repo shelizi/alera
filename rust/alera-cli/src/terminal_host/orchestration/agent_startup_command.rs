@@ -136,7 +136,7 @@ fn quote_argument(value: &str, family: ShellFamily) -> String {
     match family {
         ShellFamily::Posix => format!("'{}'", value.replace('\'', "'\"'\"'")),
         ShellFamily::PowerShell => powershell_single_quoted(value),
-        ShellFamily::Cmd => format!("\"{}\"", value.replace('"', "\"\"")),
+        ShellFamily::Cmd => alera_core::process_shell::quote_cmd_prompt_argument(value),
     }
 }
 
@@ -186,6 +186,14 @@ mod tests {
                 "C:\\Windows\\cmd.exe"
             ),
             "codex --search -- \"- Review \"\"context\"\"\n- Implement memory\""
+        );
+    }
+
+    #[test]
+    fn a_cmd_prompt_keeps_percent_signs_as_text() {
+        assert_eq!(
+            command_with_initial_prompt(descriptor("codex"), "codex", "say %Q% \\", "cmd.exe"),
+            "codex -- \"say \"^%\"Q\"^%\" \\\\\""
         );
     }
 

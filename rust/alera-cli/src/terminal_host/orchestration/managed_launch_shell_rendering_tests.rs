@@ -96,3 +96,36 @@ fn a_curly_quote_does_not_end_a_powershell_argument() {
         );
     }
 }
+
+#[test]
+fn a_typed_cmd_argument_is_never_expanded_or_left_open() {
+    for (value, expected) in [
+        ("plain text", r#""plain text""#),
+        ("%OS%", r#"""^%"OS"^%"""#),
+        ("a %% b", r#""a "^%^%" b""#),
+        (r#"say "%Q%""#, r#""say """^%"Q"^%"""""#),
+        (r"C:\dir\", r#""C:\dir\\""#),
+        (r"a\\", r#""a\\\\""#),
+        (r#"a\"b"#, r#""a\\""b""#),
+        (r"a\%", r#""a\\"^%"""#),
+        ("a!b ^ & | c", r#""a!b ^ & | c""#),
+    ] {
+        assert_eq!(quote_cmd_prompt_argument(value), expected, "{value}");
+    }
+}
+
+#[test]
+fn a_cmd_launch_written_into_a_script_keeps_the_batch_rule() {
+    let launch = ManagedAgentLaunch {
+        executable: "amp".to_string(),
+        arguments: vec!["50% done".to_string()],
+    };
+    assert_eq!(
+        render_managed_launch_for_script(&launch, "cmd.exe"),
+        "\"amp\" \"50% done\""
+    );
+    assert_eq!(
+        render_managed_launch(&launch, "cmd.exe"),
+        "\"amp\" \"50\"^%\" done\""
+    );
+}
