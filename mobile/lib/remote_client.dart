@@ -68,8 +68,10 @@ export 'package:alera_mobile/src/features/workbench/application/workspace_agent_
 export 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
 export 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
+export 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_type_filter_menu.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/workspace_removal_error_text.dart';
+export 'package:alera_shared/agent_preview_text.dart';

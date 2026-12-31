@@ -18,6 +18,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_search_in
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart'
     hide canonicalAgentId;
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_type_filter_menu.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_actions.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_row.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_other_terminals.dart';
@@ -154,6 +155,76 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
       if (last != row.group) items.add(last = row.group);
       items.add(row);
     }
+    final project = AleraDropdownField<String>(
+      key: const ValueKey('agent-feed-project'),
+      value: projectId,
+      entries: [
+        AleraDropdownFieldEntry(
+          value: '',
+          label: mobileText(context, 'All Projects'),
+        ),
+        for (final MapEntry(:key, :value) in projects.entries)
+          AleraDropdownFieldEntry(value: key, label: value),
+      ],
+      tapHeight: AleraTokens.minTapTarget,
+      onChanged: (id) => setState(() => _projectId = id),
+    );
+    final types = typeOptions.isEmpty
+        ? null
+        : MobileAgentTypeFilterMenu(
+            options: typeOptions,
+            onToggle: filter.toggle,
+            onClear: filter.clear,
+            agentIcon: (provider, size) => AgentIdentityIcon(
+              agentType: provider,
+              size: size,
+              showTooltip: false,
+            ),
+            keyPrefix: 'mobile-agent-feed-type-filter',
+            allAgentsLabel: mobileText(context, 'All Agents'),
+            allLabel: mobileText(context, 'All'),
+            countLabel: (count) =>
+                mobileText(context, '{count} Agent Types', {'count': count}),
+          );
+    final unreadOnly = FilterChip(
+      key: const ValueKey('agent-feed-unread-only'),
+      visualDensity: VisualDensity.compact,
+      showCheckmark: false,
+      selected: _unreadOnly,
+      label: const MobileText('Unread Only'),
+      onSelected: (value) => setState(() => _unreadOnly = value),
+    );
+    final buttons = <Widget>[
+      IconButton(
+        visualDensity: VisualDensity.compact,
+        tooltip: mobileText(context, 'Show Dashboard'),
+        icon: const Icon(Icons.dashboard_outlined),
+        onPressed: widget.onShowDashboard,
+      ),
+      PopupMenuButton<MobileAgentActivityMark>(
+        key: const ValueKey('agent-feed-actions'),
+        tooltip: mobileText(context, 'Activity Actions'),
+        onSelected: (mark) => unawaited(
+          _mark(
+            mark,
+            (mark == MobileAgentActivityMark.read ? unread : clearable)
+                .toList(),
+          ),
+        ),
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            value: MobileAgentActivityMark.read,
+            enabled: unread.isNotEmpty,
+            child: const MobileText('Mark All as Read'),
+          ),
+          PopupMenuItem(
+            value: MobileAgentActivityMark.clear,
+            enabled: clearable.isNotEmpty,
+            child: const MobileText('Clear Finished'),
+          ),
+        ],
+      ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -164,85 +235,51 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
             AleraTokens.space8,
             AleraTokens.space4,
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: AleraDropdownField<String>(
-                  key: const ValueKey('agent-feed-project'),
-                  value: projectId,
-                  entries: [
-                    AleraDropdownFieldEntry(
-                      value: '',
-                      label: mobileText(context, 'All Projects'),
-                    ),
-                    for (final MapEntry(:key, :value) in projects.entries)
-                      AleraDropdownFieldEntry(value: key, label: value),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = SizedBox(width: AleraTokens.space8);
+              // Two dropdowns and the buttons share a row only where all of
+              // them can still be read.
+              final oneRow =
+                  types == null ||
+                  constraints.maxWidth >=
+                      MediaQuery.textScalerOf(context).scale(560);
+              if (oneRow) {
+                return Row(
+                  children: [
+                    Expanded(child: project),
+                    if (types != null) ...[gap, Expanded(child: types)],
+                    gap,
+                    unreadOnly,
+                    ...buttons,
                   ],
-                  onChanged: (id) => setState(() => _projectId = id),
-                ),
-              ),
-              const SizedBox(width: AleraTokens.space8),
-              FilterChip(
-                key: const ValueKey('agent-feed-unread-only'),
-                visualDensity: VisualDensity.compact,
-                showCheckmark: false,
-                selected: _unreadOnly,
-                label: const MobileText('Unread Only'),
-                onSelected: (value) => setState(() => _unreadOnly = value),
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: mobileText(context, 'Show Dashboard'),
-                icon: const Icon(Icons.dashboard_outlined),
-                onPressed: widget.onShowDashboard,
-              ),
-              PopupMenuButton<MobileAgentActivityMark>(
-                key: const ValueKey('agent-feed-actions'),
-                tooltip: mobileText(context, 'Activity Actions'),
-                onSelected: (mark) => unawaited(
-                  _mark(
-                    mark,
-                    (mark == MobileAgentActivityMark.read ? unread : clearable)
-                        .toList(),
+                );
+              }
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: project),
+                      gap,
+                      Expanded(child: types),
+                    ],
                   ),
-                ),
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: MobileAgentActivityMark.read,
-                    enabled: unread.isNotEmpty,
-                    child: const MobileText('Mark All as Read'),
-                  ),
-                  PopupMenuItem(
-                    value: MobileAgentActivityMark.clear,
-                    enabled: clearable.isNotEmpty,
-                    child: const MobileText('Clear Finished'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: unreadOnly,
+                        ),
+                      ),
+                      ...buttons,
+                    ],
                   ),
                 ],
-              ),
-            ],
+              );
+            },
           ),
         ),
-        if (typeOptions.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AleraTokens.space12,
-              0,
-              AleraTokens.space12,
-              AleraTokens.space4,
-            ),
-            child: AgentTypeFilterBar(
-              options: typeOptions,
-              onToggle: filter.toggle,
-              onClear: filter.clear,
-              agentIcon: (provider, size) => AgentIdentityIcon(
-                agentType: provider,
-                size: size,
-                showTooltip: false,
-              ),
-              keyPrefix: 'mobile-agent-feed-type-filter',
-              clearLabel: mobileText(context, 'Clear Filter'),
-            ),
-          ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: widget.onRefresh,

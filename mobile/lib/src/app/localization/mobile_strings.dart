@@ -1172,6 +1172,12 @@ const mobileStrings = <String, List<String>>{
   'Needs You': ['需要您處理', '需要您处理', '要対応'],
   'Finished': ['已結束', '已结束', '終了'],
   'All Projects': ['所有專案', '所有项目', 'すべてのプロジェクト'],
+  'All Agents': ['所有 Agent', '所有 Agent', 'すべての Agent'],
+  '{count} Agent Types': [
+    '{count} 種 Agent',
+    '{count} 种 Agent',
+    'Agent {count} 種類',
+  ],
   'Unread Only': ['只看未讀', '只看未读', '未読のみ'],
   'Mark All as Read': ['全部標示為已讀', '全部标记为已读', 'すべて既読にする'],
   'Clear Finished': ['清除已結束', '清除已结束', '終了分を消去'],

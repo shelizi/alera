@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/workbench/application/workspace_agent_
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_agent_compact_summary.dart';
+import 'package:alera_shared/agent_preview_text.dart';
 import 'package:flutter/material.dart';
 
 part 'workspace_row_trays.dart';

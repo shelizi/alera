@@ -152,18 +152,31 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
           onSelected: search,
         ),
     ];
+    Widget agentIcon(String provider, double size) => AgentIdentityIcon(
+      agentType: provider,
+      size: size,
+      showTooltip: false,
+      assetPackage: 'alera_mobile',
+    );
     final types = typeOptions.isEmpty
         ? null
+        : phone
+        ? MobileAgentTypeFilterMenu(
+            options: typeOptions,
+            onToggle: filter.toggle,
+            onClear: filter.clear,
+            agentIcon: agentIcon,
+            keyPrefix: 'web-agent-feed-type-filter',
+            allAgentsLabel: context.tr('All Agents'),
+            allLabel: context.tr('All'),
+            countLabel: (count) =>
+                context.tr('{count} Agent Types', {'count': count}),
+          )
         : AgentTypeFilterBar(
             options: typeOptions,
             onToggle: filter.toggle,
             onClear: filter.clear,
-            agentIcon: (provider, size) => AgentIdentityIcon(
-              agentType: provider,
-              size: size,
-              showTooltip: false,
-              assetPackage: 'alera_mobile',
-            ),
+            agentIcon: agentIcon,
             keyPrefix: 'web-agent-feed-type-filter',
             clearLabel: context.tr('Clear Filter'),
           );
@@ -234,14 +247,18 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
         ],
       ),
     ),
-    SingleChildScrollView(
-      scrollDirection: .horizontal,
+    Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AleraTokens.space12,
         vertical: AleraTokens.space4,
       ),
-      // Without a limit to its width the filter stays in one row.
-      child: Row(spacing: AleraTokens.space6, children: [unreadOnly, ?types]),
+      child: Row(
+        spacing: AleraTokens.space6,
+        children: [
+          if (types != null) Expanded(child: types),
+          unreadOnly,
+        ],
+      ),
     ),
   ];
 

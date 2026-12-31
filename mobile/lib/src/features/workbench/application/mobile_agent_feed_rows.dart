@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snaps
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
+import 'package:alera_shared/agent_preview_text.dart';
 
 enum MobileAgentFeedGroup(final String label) {
   needsYou('Needs You'),
@@ -106,7 +107,7 @@ List<MobileAgentFeedRow> projectMobileAgentFeed({
         agentType: status.agentType,
         title: title.isEmpty ? now.agentName : title,
         text: finished
-            ? (reported.isEmpty ? now.goal : reported)
+            ? (reported.isEmpty ? now.goal : agentPreviewText(reported))
             : (now.goal.isEmpty ? now.progress : now.goal),
         at: at,
         unread: finished && entry == null
@@ -134,7 +135,7 @@ List<MobileAgentFeedRow> projectMobileAgentFeed({
             ? canonicalAgentDisplayNames[canonicalAgentId(entry.agentType)] ??
                   entry.agentType
             : entry.title,
-        text: entry.preview,
+        text: agentPreviewText(entry.preview),
         at: entry.finishedAt,
         unread: entry.unread,
         interrupted: entry.interrupted,

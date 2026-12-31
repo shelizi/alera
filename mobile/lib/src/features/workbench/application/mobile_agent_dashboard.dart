@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snaps
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
+import 'package:alera_shared/agent_preview_text.dart';
 
 typedef DashboardAgentIdentity = ({
   String workspaceId,
@@ -50,27 +51,31 @@ class const MobileAgentDashboardEntry({
 
   String get goal {
     final context = presence.contextOverview;
-    return [
-      context?.goal,
-      context?.initialGoal,
-      presence.prompt,
-      presence.lastAssistantMessage,
-    ].whereType<String>().firstWhere(
-      (text) => text.trim().isNotEmpty,
-      orElse: () => '',
+    return agentPreviewText(
+      [
+        context?.goal,
+        context?.initialGoal,
+        presence.prompt,
+        presence.lastAssistantMessage,
+      ].whereType<String>().firstWhere(
+        (text) => text.trim().isNotEmpty,
+        orElse: () => '',
+      ),
     );
   }
 
   String get progress {
     final context = presence.contextOverview;
-    return [
-      context?.overallSummary,
-      context?.reportSummary,
-      context?.progress,
-      context?.currentFocus,
-    ].whereType<String>().firstWhere(
-      (text) => text.trim().isNotEmpty,
-      orElse: () => '',
+    return agentPreviewText(
+      [
+        context?.overallSummary,
+        context?.reportSummary,
+        context?.progress,
+        context?.currentFocus,
+      ].whereType<String>().firstWhere(
+        (text) => text.trim().isNotEmpty,
+        orElse: () => '',
+      ),
     );
   }
 
