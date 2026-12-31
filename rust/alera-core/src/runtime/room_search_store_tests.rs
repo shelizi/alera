@@ -66,7 +66,7 @@ async fn fuzzy_room_search_preference_is_saved_and_defaults_off() {
 }
 
 #[tokio::test]
-async fn fuzzy_room_candidates_keep_filters_and_a_fixed_snapshot() {
+async fn texts_to_compare_keep_filters_and_a_fixed_snapshot() {
     let (_dir, store) = room().await;
     let mut exact = note(1);
     exact.text = "release notes".into();
@@ -83,18 +83,23 @@ async fn fuzzy_room_candidates_keep_filters_and_a_fixed_snapshot() {
         project: Some("project".into()),
         ..Default::default()
     };
-    let exact = store
-        .room_search_candidates(&search, snapshot, true, 200)
-        .await
-        .unwrap();
-    assert_eq!(exact.len(), 1);
-    assert_eq!(exact[0].id, id(1));
-    let candidates = store
-        .room_search_candidates(&search, snapshot, false, 200)
-        .await
-        .unwrap();
-    assert_eq!(candidates.len(), 2);
-    assert!(candidates
-        .iter()
-        .all(|message| message.sequence <= snapshot));
+    let texts = store.room_search_texts(&search, snapshot, 200).await;
+    let texts = texts.unwrap();
+    let words: Vec<&str> = texts.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(words, ["relase notes", "release notes"]);
+    let one = store.room_search_texts(&search, snapshot, 1).await.unwrap();
+    assert_eq!(one, texts[..1]);
+    let older = store.room_search_texts(&search, one[0].0 - 1, 200).await;
+    assert_eq!(older.unwrap(), texts[1..]);
+    let elsewhere = RoomSearch {
+        project: Some("other".into()),
+        ..Default::default()
+    };
+    let none = store.room_search_texts(&elsewhere, snapshot, 200).await;
+    assert!(none.unwrap().is_empty());
+
+    let wanted = [texts[1].0, 9_999, texts[0].0];
+    let messages = store.room_messages_at(&wanted).await.unwrap();
+    let ids: Vec<&str> = messages.iter().map(|message| message.id.as_str()).collect();
+    assert_eq!(ids, [id(1), id(2)]);
 }

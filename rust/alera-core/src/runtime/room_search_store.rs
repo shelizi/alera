@@ -72,44 +72,39 @@ impl RuntimeStore {
             .map_err(Into::into)
     }
 
-    /// A bounded fuzzy-search candidate page, before text ranking.
-    pub async fn room_search_candidates(
+    /// What a search compares by itself: the text of each message that has
+    /// everything else, newest first, from `upto` on.
+    pub async fn room_search_texts(
         &self,
         search: &RoomSearch,
-        snapshot: i64,
-        exact_text: bool,
+        upto: i64,
         limit: i64,
-    ) -> Result<Vec<RoomMessage>> {
+    ) -> Result<Vec<(i64, String)>> {
         let author = search.author.map(super::bot_wake_store::to_column);
-        let query = if exact_text {
-            sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.text LIKE ?1 ESCAPE '\\') AND (?2 IS NULL OR m.author=?2) AND (?3 IS NULL OR m.authorId=?3) AND (?4 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?4) OR EXISTS(SELECT 1 FROM roomRemoteWork w WHERE w.command=m.authorId AND w.agentType=?4)) AND (?5 IS NULL OR m.projectId=?5 OR IFNULL(m.assignmentId,m.id) IN (SELECT command FROM roomRemoteWork WHERE project=?5)) AND (?6 IS NULL OR m.createdAt>=?6) AND (?7 IS NULL OR m.createdAt<?7) AND m.sequence<=?8 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?9")
-                .bind(search.text.as_deref().map(containing))
-                .bind(author.transpose()?)
-                .bind(&search.author_id)
-                .bind(&search.agent_type)
-                .bind(&search.project)
-                .bind(search.from.map(format_timestamp))
-                .bind(search.until.map(format_timestamp))
-                .bind(snapshot)
-                .bind(limit)
-                .fetch_all(self.pool())
-                .await?
-        } else {
-            sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.author=?1) AND (?2 IS NULL OR m.authorId=?2) AND (?3 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?3) OR EXISTS(SELECT 1 FROM roomRemoteWork w WHERE w.command=m.authorId AND w.agentType=?3)) AND (?4 IS NULL OR m.projectId=?4 OR IFNULL(m.assignmentId,m.id) IN (SELECT command FROM roomRemoteWork WHERE project=?4)) AND (?5 IS NULL OR m.createdAt>=?5) AND (?6 IS NULL OR m.createdAt<?6) AND m.sequence<=?7 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?8")
-                .bind(author.transpose()?)
-                .bind(&search.author_id)
-                .bind(&search.agent_type)
-                .bind(&search.project)
-                .bind(search.from.map(format_timestamp))
-                .bind(search.until.map(format_timestamp))
-                .bind(snapshot)
-                .bind(limit)
-                .fetch_all(self.pool())
-                .await?
-        };
-        let mut messages = query.iter().map(message).collect::<Result<Vec<_>>>()?;
-        messages.reverse();
-        Ok(messages)
+        Ok(sqlx::query_as("SELECT m.sequence,m.text FROM roomMessages m WHERE (?1 IS NULL OR m.author=?1) AND (?2 IS NULL OR m.authorId=?2) AND (?3 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?3) OR EXISTS(SELECT 1 FROM roomRemoteWork w WHERE w.command=m.authorId AND w.agentType=?3)) AND (?4 IS NULL OR m.projectId=?4 OR IFNULL(m.assignmentId,m.id) IN (SELECT command FROM roomRemoteWork WHERE project=?4)) AND (?5 IS NULL OR m.createdAt>=?5) AND (?6 IS NULL OR m.createdAt<?6) AND m.sequence<=?7 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?8")
+            .bind(author.transpose()?)
+            .bind(&search.author_id)
+            .bind(&search.agent_type)
+            .bind(&search.project)
+            .bind(search.from.map(format_timestamp))
+            .bind(search.until.map(format_timestamp))
+            .bind(upto)
+            .bind(limit)
+            .fetch_all(self.pool())
+            .await?)
+    }
+
+    /// The messages with these numbers, in the same order. One that is gone
+    /// meanwhile is left out.
+    pub async fn room_messages_at(&self, sequences: &[i64]) -> Result<Vec<RoomMessage>> {
+        let wanted = serde_json::to_string(sequences)?;
+        sqlx::query("SELECT m.* FROM json_each(?) wanted JOIN roomMessages m ON m.sequence=wanted.value ORDER BY wanted.key")
+            .bind(wanted)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(message)
+            .collect()
     }
 
     /// The newest matches, oldest first like a page of messages.

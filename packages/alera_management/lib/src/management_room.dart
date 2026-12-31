@@ -819,6 +819,9 @@ class ManagementRoomPage {
   final bool hasMore;
   final int? searchSnapshot;
   final int? nextSearchOffset;
+
+  /// Not every message was compared. With [hasMore] the next page goes on with
+  /// the older ones.
   final bool searchLimited;
 
   /// The work these messages speak of and the workers that can be written to,
