@@ -1,8 +1,6 @@
 //! Rendered terminal screen snapshots, key encoding, and fail-closed safety
 //! classification for the lead's key-sending tool.
-use super::first_agent_message::{
-    CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES,
-};
+use super::agent_screen::{CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES};
 use super::folder_trust_prompt::folder_trust_prompt;
 use super::terminal_model_picker::{open_picker, Page};
 use alera_core::runtime::redact_known_patterns;

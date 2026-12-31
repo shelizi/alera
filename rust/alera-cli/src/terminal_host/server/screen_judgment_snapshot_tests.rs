@@ -14,10 +14,11 @@ use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 
 use super::agent_key_screen::{classify_screen, render_terminal_screen};
+use super::agent_screen::incomplete_paint;
 use super::agent_work_screen::shows_work;
 use super::first_agent_message::{
     check_idle_prompt, check_idle_prompt_after_agent_error, check_prompt_blockers,
-    check_stopped_worker_screen, incomplete_paint, visible_screen_text,
+    check_stopped_worker_screen, visible_screen_text,
 };
 use super::folder_trust_prompt::folder_trust_prompt;
 use super::quota_screen::{

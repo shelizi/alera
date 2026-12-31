@@ -1,8 +1,9 @@
 //! A fresh launch is eligible for one message, never for global Agent control.
+use super::agent_screen::{
+    blocker, idle_prompt, parse, rows_plain, stopped_worker, AgentScreen, Question,
+};
 use crate::terminal_host::session::Session;
 use alera_core::agent_descriptor::canonical_agent_id;
-use regex::Regex;
-use std::sync::LazyLock;
 
 const UNKNOWN: &str = "Cannot verify an idle Agent prompt. Check the Terminal for a question or sign-in. Nothing was sent.";
 const DRAFT: &str = "draft";
@@ -105,6 +106,26 @@ pub(super) fn is_screen_blocker(reason: &str) -> bool {
     matches!(reason, REVIEW | TRUST | LOGIN | QUOTA_MENU | CONFIRM)
 }
 
+/// Why a screen with this state gets no message.
+fn refusal(found: AgentScreen) -> &'static str {
+    match found {
+        AgentScreen::Asking(Question::HooksReview) => REVIEW,
+        AgentScreen::Asking(Question::Trust) => TRUST,
+        AgentScreen::Asking(Question::SignIn) => LOGIN,
+        AgentScreen::Asking(Question::Confirm) => CONFIRM,
+        AgentScreen::QuotaMenu => QUOTA_MENU,
+        AgentScreen::UserText => DRAFT,
+        AgentScreen::EmptyComposer | AgentScreen::Working | AgentScreen::Unknown => UNKNOWN,
+    }
+}
+
+fn require_empty_composer(found: AgentScreen) -> Result<(), &'static str> {
+    match found {
+        AgentScreen::EmptyComposer => Ok(()),
+        other => Err(refusal(other)),
+    }
+}
+
 pub(super) fn check_idle_prompt(
     agent: &str,
     raw: &str,
@@ -121,11 +142,26 @@ pub(super) fn check_idle_prompt_after_agent_error(
     raw: &str,
     dims: (u16, u16),
 ) -> Result<(), &'static str> {
-    check_prompt_inner(agent, raw, dims, true, true)
+    require_empty_composer(idle_prompt(agent, raw, dims, true))
 }
 
 pub(super) fn check_prompt_blockers(raw: &str, dims: (u16, u16)) -> Result<(), &'static str> {
     check_prompt("", raw, dims, false)
+}
+
+fn check_prompt(
+    agent: &str,
+    raw: &str,
+    dims: (u16, u16),
+    require_prompt: bool,
+) -> Result<(), &'static str> {
+    if require_prompt {
+        return require_empty_composer(idle_prompt(agent, raw, dims, false));
+    }
+    match blocker(agent, raw, dims) {
+        None => Ok(()),
+        Some(found) => Err(refusal(found)),
+    }
 }
 
 /// Checks a `Stopped` worker screen before the legacy `AFTER_INTERRUPT`
@@ -135,651 +171,24 @@ pub(super) fn check_prompt_blockers(raw: &str, dims: (u16, u16)) -> Result<(), &
 pub(super) fn check_stopped_worker_screen(
     agent: &str,
     raw: &str,
-    (cols, rows): (u16, u16),
+    dims: (u16, u16),
 ) -> Result<(), &'static str> {
     // A message is typed when this says Ok, so what cannot be rendered waits.
-    if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
-        return Err(UNKNOWN);
+    match stopped_worker(agent, raw, dims) {
+        None => Err(UNKNOWN),
+        Some(AgentScreen::EmptyComposer | AgentScreen::Working | AgentScreen::Unknown) => Ok(()),
+        Some(found) => Err(refusal(found)),
     }
-    let mut terminal = vt100::Parser::new(rows, cols, 0);
-    terminal.process(raw.as_bytes());
-    let screen = terminal.screen();
-    let osc_err = latest_osc_status(raw).and_then(|latest| match latest {
-        Ok((status, rest)) => osc_block_reason(agent, status, rest, cols, rows),
-        Err(()) => None,
-    });
-
-    if let Some((bounds, has_draft)) = match_composer(agent, screen, cols, true) {
-        let adjacent_plain = rows_plain(screen, cols, bounds.guard_top, bounds.top, None);
-        let composer_and_below = rows_plain(screen, cols, bounds.top, rows, None);
-        scan_blockers(agent, &composer_and_below, bounds.allow_agy_auto_approved)?;
-        check_adjacent_guard(&adjacent_plain).or_else(|err| {
-            if is_screen_blocker(err) {
-                Err(err)
-            } else {
-                Ok(())
-            }
-        })?;
-        if let Some(err) = osc_err {
-            return Err(err);
-        }
-        return if has_draft { Err(DRAFT) } else { Ok(()) };
-    }
-
-    let full_plain = rows_plain(screen, cols, 0, rows, None);
-    scan_blockers(agent, &full_plain, agent == "agy")?;
-    if let Some(err) = osc_err {
-        return Err(err);
-    }
-    Ok(())
-}
-
-pub(super) const HOOK_REVIEW_PHRASES: &[&str] = &[
-    "hooks need review",
-    "hooks are new or changed",
-    "review hooks",
-];
-pub(super) const TRUST_PHRASES: &[&str] = &[
-    "trust this",
-    "trust the contents",
-    "trust the authors",
-    "trust files",
-    "trust the files",
-    "folder trust",
-];
-pub(super) const LOGIN_PHRASES: &[&str] = &[
-    "sign in",
-    "sign-in",
-    "log in",
-    "login",
-    "authenticate",
-    "authentication",
-    "api key",
-    "authorize",
-];
-pub(super) const CONFIRM_PHRASES: &[&str] = &[
-    "confirm",
-    "permission required",
-    "grant permission",
-    "allow ",
-    "do you ",
-    "would you ",
-    "press enter",
-    "yes/no",
-    "y/n",
-    "accept ",
-    "continue?",
-    "select an option",
-];
-
-const WORKING_PHRASES: &[&str] = &[
-    "esc to interrupt",
-    "esc to cancel",
-    "starting session",
-    "loading:",
-];
-
-fn has_working_phrase(plain: &str) -> bool {
-    WORKING_PHRASES.iter().any(|word| plain.contains(word))
-}
-const ADJACENT_MENU_PHRASES: &[&str] = &[
-    "↑/↓",
-    "↑↓",
-    "enter confirm",
-    "enter to confirm",
-    "enter to select",
-    "select an option",
-    "yes/no",
-    "y/n",
-    "› 1.",
-    "> 1.",
-    "❯ 1.",
-    "permission required",
-    "grant permission",
-];
-
-struct ComposerBounds {
-    guard_top: u16,
-    top: u16,
-    prompt_row: u16,
-    allow_agy_auto_approved: bool,
-}
-
-fn rows_plain(
-    screen: &vt100::Screen,
-    cols: u16,
-    start: u16,
-    end_exclusive: u16,
-    skip_row: Option<u16>,
-) -> String {
-    if start >= end_exclusive {
-        return String::new();
-    }
-    screen
-        .rows(0, cols)
-        .enumerate()
-        .skip(usize::from(start))
-        .take(usize::from(end_exclusive - start))
-        .filter(|(idx, _)| skip_row.map(usize::from) != Some(*idx))
-        .map(|(_, line)| line)
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// Text on the screen `vt100` rebuilds from `raw`.
 /// A later paint drops what it covers, so this is not the output history.
 /// None when the size cannot be read. That must not count as the exit line.
 /// The size limit matches `check_prompt`.
-pub(super) fn visible_screen_text(raw: &str, (cols, rows): (u16, u16)) -> Option<String> {
-    if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
-        return None;
-    }
-    let mut terminal = vt100::Parser::new(rows, cols, 0);
-    terminal.process(raw.as_bytes());
+pub(super) fn visible_screen_text(raw: &str, dims: (u16, u16)) -> Option<String> {
+    let (cols, rows) = dims;
+    let terminal = parse(raw.as_bytes(), dims)?;
     Some(rows_plain(terminal.screen(), cols, 0, rows, None))
-}
-
-fn scan_blockers(
-    agent: &str,
-    plain: &str,
-    allow_agy_auto_approved: bool,
-) -> Result<(), &'static str> {
-    let has = |words: &[&str]| words.iter().any(|word| plain.contains(word));
-    if has(HOOK_REVIEW_PHRASES) {
-        return Err(REVIEW);
-    }
-    if has(TRUST_PHRASES) {
-        return Err(TRUST);
-    }
-    if has(LOGIN_PHRASES) {
-        return Err(LOGIN);
-    }
-    if super::quota_screen::has_quota_menu(plain) {
-        return Err(QUOTA_MENU);
-    }
-    let approve_text = if agent == "agy" && allow_agy_auto_approved {
-        plain
-            .replace("always-approve", "")
-            .replace("auto-approved", "")
-    } else {
-        plain.replace("always-approve", "")
-    };
-    if has(CONFIRM_PHRASES) || approve_text.contains("approve") {
-        return Err(CONFIRM);
-    }
-    Ok(())
-}
-
-// Guard the two rows immediately above a verified composer without blocking
-// ordinary prior conversation prose that mentions `?`, `approve`, `sign in`,
-// `rate limit`, `trust this`, code box borders, or non-English text.
-fn check_adjacent_guard(plain: &str) -> Result<(), &'static str> {
-    if HOOK_REVIEW_PHRASES.iter().any(|word| plain.contains(word)) {
-        return Err(REVIEW);
-    }
-    if super::quota_screen::has_quota_menu(plain) {
-        return Err(QUOTA_MENU);
-    }
-    if ADJACENT_MENU_PHRASES
-        .iter()
-        .any(|word| plain.contains(word))
-    {
-        return Err(CONFIRM);
-    }
-    if has_working_phrase(plain) {
-        return Err(UNKNOWN);
-    }
-    Ok(())
-}
-
-fn check_prompt(
-    agent: &str,
-    raw: &str,
-    dims: (u16, u16),
-    require_prompt: bool,
-) -> Result<(), &'static str> {
-    check_prompt_inner(agent, raw, dims, require_prompt, false)
-}
-
-fn latest_osc_status(raw: &str) -> Option<Result<(&str, &str), ()>> {
-    raw.rmatch_indices("\x1b]7501;").find_map(|(pos, marker)| {
-        let data = &raw[pos + marker.len()..];
-        match data.split_once(['\x07', '\x1b']) {
-            Some(("?", _)) => None,
-            Some(pair) => Some(Ok(pair)),
-            None => Some(Err(())),
-        }
-    })
-}
-
-fn osc_block_reason(
-    agent: &str,
-    status: &str,
-    rest: &str,
-    cols: u16,
-    rows: u16,
-) -> Option<&'static str> {
-    let state = status
-        .split([':', ';'])
-        .find_map(|part| part.strip_prefix("state="));
-    if !matches!(state, Some("blocked" | "waiting")) {
-        return None;
-    }
-    let redraw = rest.strip_prefix('\\').unwrap_or(rest);
-    if agent != "codex"
-        || !status.contains("startup/hooks")
-        || !redrawn_codex_prompt(redraw, cols, rows)
-    {
-        Some(if status.contains("hook") {
-            REVIEW
-        } else {
-            CONFIRM
-        })
-    } else {
-        None
-    }
-}
-
-fn check_prompt_inner(
-    agent: &str,
-    raw: &str,
-    (cols, rows): (u16, u16),
-    require_prompt: bool,
-    allow_osc_error: bool,
-) -> Result<(), &'static str> {
-    if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
-        return Err(UNKNOWN);
-    }
-    let mut terminal = vt100::Parser::new(rows, cols, 0);
-    terminal.process(raw.as_bytes());
-    let screen = terminal.screen();
-
-    // OSC status is not a screen cell. A startup block can outlive the
-    // dialog in the byte stream. Only a fresh, complete composer redraw
-    // after that status can retire it without an explicit ready event.
-    // Skip capability queries (`\x1b]7501;?`) so they neither falsely block
-    // nor mask an earlier real status update.
-    let osc_err = if let Some(latest) = latest_osc_status(raw) {
-        let Ok((status, rest)) = latest else {
-            return Err(UNKNOWN);
-        };
-        let state = status
-            .split([':', ';'])
-            .find_map(|part| part.strip_prefix("state="));
-        match state {
-            Some("blocked" | "waiting") => osc_block_reason(agent, status, rest, cols, rows),
-            Some("ready" | "idle") => None,
-            Some("error") if allow_osc_error => None,
-            _ => return Err(UNKNOWN),
-        }
-    } else {
-        None
-    };
-
-    if !require_prompt {
-        let full_plain = rows_plain(screen, cols, 0, rows, None);
-        scan_blockers(agent, &full_plain, agent == "agy")?;
-        if let Some(err) = osc_err {
-            return Err(err);
-        }
-        return if raw
-            .rsplit_once("\x1b[?2004l")
-            .is_some_and(|(_, tail)| !tail.contains("\x1b[?2004h"))
-            || (agent != "agy"
-                && raw
-                    .rsplit_once("\x1b[?1049l")
-                    .is_some_and(|(_, tail)| !tail.contains("\x1b[?1049h")))
-        {
-            Err(UNKNOWN)
-        } else {
-            Ok(())
-        };
-    }
-
-    if let Some(bounds) = match_idle_composer(agent, screen, cols) {
-        let adjacent_plain = rows_plain(screen, cols, bounds.guard_top, bounds.top, None);
-        let composer_and_below = rows_plain(screen, cols, bounds.top, rows, None);
-        scan_blockers(agent, &composer_and_below, bounds.allow_agy_auto_approved)?;
-        check_adjacent_guard(&adjacent_plain)?;
-        if let Some(err) = osc_err {
-            return Err(err);
-        }
-        if raw
-            .rsplit_once("\x1b[?2004l")
-            .is_some_and(|(_, tail)| !tail.contains("\x1b[?2004h"))
-            // agy leaves alt-screen (`?1049l`) to draw its main idle composer on
-            // the normal buffer while keeping bracketed paste (`?2004h`) enabled.
-            || (agent != "agy"
-                && raw
-                    .rsplit_once("\x1b[?1049l")
-                    .is_some_and(|(_, tail)| !tail.contains("\x1b[?1049h")))
-            || screen.hide_cursor()
-            || incomplete_paint(raw)
-            || has_working_phrase(&composer_and_below)
-        {
-            return Err(UNKNOWN);
-        }
-        // Claude rotates dimmed placeholder prompts that can end with `?`
-        // (for example: Try "how do I log an error?"). Ignore `?` only inside
-        // the verified dimmed composer row, never anywhere else in the
-        // composer-and-below region.
-        let question_text = if agent == "claude" {
-            rows_plain(screen, cols, bounds.top, rows, Some(bounds.prompt_row))
-        } else {
-            composer_and_below
-        };
-        if question_text.replace("? for shortcuts", "").contains('?') {
-            return Err(UNKNOWN);
-        }
-        return Ok(());
-    }
-
-    let full_plain = rows_plain(screen, cols, 0, rows, None);
-    scan_blockers(agent, &full_plain, agent == "agy")?;
-    if let Some(err) = osc_err {
-        return Err(err);
-    }
-    Err(UNKNOWN)
-}
-
-fn match_composer(
-    agent: &str,
-    screen: &vt100::Screen,
-    cols: u16,
-    allow_draft: bool,
-) -> Option<(ComposerBounds, bool)> {
-    match agent {
-        "codex" => codex_prompt_with_draft(screen, cols, allow_draft),
-        "grok" => grok_prompt(screen, cols)
-            .map(|bounds| (bounds, false))
-            .or_else(|| {
-                allow_draft
-                    .then(|| grok_draft_prompt(screen, cols))
-                    .flatten()
-                    .map(|bounds| (bounds, true))
-            }),
-        "agy" => composer_between_rules(screen, cols, ">", true, allow_draft).and_then(
-            |(row, footer, has_draft)| {
-                ((footer.starts_with("? for shortcuts") && footer.contains(" · "))
-                    || has_working_phrase(&footer))
-                .then(|| {
-                    let top = row - 1;
-                    (
-                        ComposerBounds {
-                            guard_top: top.saturating_sub(2),
-                            top,
-                            prompt_row: row,
-                            allow_agy_auto_approved: true,
-                        },
-                        has_draft,
-                    )
-                })
-            },
-        ),
-        "claude" => composer_between_rules(screen, cols, "❯", true, allow_draft).and_then(
-            |(row, footer, has_draft)| {
-                (footer.contains("shift+tab to cycle")
-                    || footer.contains("for agents")
-                    || has_working_phrase(&footer))
-                .then(|| {
-                    let top = row - 1;
-                    (
-                        ComposerBounds {
-                            guard_top: top.saturating_sub(2),
-                            top,
-                            prompt_row: row,
-                            allow_agy_auto_approved: false,
-                        },
-                        has_draft,
-                    )
-                })
-            },
-        ),
-        "devin" => composer_between_rules(screen, cols, "❭", true, allow_draft).and_then(
-            |(row, footer, has_draft)| {
-                (footer.contains(" · ") || has_working_phrase(&footer)).then(|| {
-                    let top = row - 1;
-                    (
-                        ComposerBounds {
-                            guard_top: top.saturating_sub(2),
-                            top,
-                            prompt_row: row,
-                            allow_agy_auto_approved: false,
-                        },
-                        has_draft,
-                    )
-                })
-            },
-        ),
-        "copilot" => composer_between_rules(screen, cols, "❯", false, allow_draft).and_then(
-            |(row, footer, has_draft)| {
-                ((footer.contains("open sidebar") || footer.contains("/ commands"))
-                    || has_working_phrase(&footer))
-                .then(|| {
-                    let top = row - 1;
-                    (
-                        ComposerBounds {
-                            guard_top: top.saturating_sub(2),
-                            top,
-                            prompt_row: row,
-                            allow_agy_auto_approved: false,
-                        },
-                        has_draft,
-                    )
-                })
-            },
-        ),
-        _ => None,
-    }
-}
-
-fn match_idle_composer(agent: &str, screen: &vt100::Screen, cols: u16) -> Option<ComposerBounds> {
-    match_composer(agent, screen, cols, false).map(|(bounds, _)| bounds)
-}
-
-pub(super) fn incomplete_paint(raw: &str) -> bool {
-    static PARTIAL: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?\z").unwrap());
-    PARTIAL.is_match(raw)
-        || raw
-            .rsplit_once("\x1b[?2026h")
-            .is_some_and(|(_, tail)| !tail.contains("\x1b[?2026l"))
-}
-
-fn redrawn_codex_prompt(raw: &str, cols: u16, rows: u16) -> bool {
-    let mut terminal = vt100::Parser::new(rows, cols, 0);
-    terminal.process(raw.as_bytes());
-    codex_prompt(terminal.screen(), cols).is_some()
-}
-
-fn codex_footer_matches(bottom_plain: &str) -> bool {
-    static FOOTER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\? for shortcuts(?: ⚠ \d+ warnings? · f2 to view)?$").unwrap()
-    });
-    FOOTER.is_match(bottom_plain) || has_working_phrase(bottom_plain)
-}
-
-fn codex_prompt(screen: &vt100::Screen, cols: u16) -> Option<ComposerBounds> {
-    codex_prompt_with_draft(screen, cols, false).map(|(bounds, _)| bounds)
-}
-
-fn codex_prompt_with_draft(
-    screen: &vt100::Screen,
-    cols: u16,
-    allow_draft: bool,
-) -> Option<(ComposerBounds, bool)> {
-    let (row, col) = screen.cursor_position();
-    let line = screen.rows(0, cols).nth(usize::from(row))?;
-    let trimmed = line.trim();
-    let bottom_plain = rows_plain(screen, cols, row, screen.size().0, None);
-    if !codex_footer_matches(&bottom_plain) {
-        return None;
-    }
-    if col == 2 && trimmed.eq_ignore_ascii_case("› Ask Codex to do anything") {
-        return Some((
-            ComposerBounds {
-                guard_top: row.saturating_sub(2),
-                top: row,
-                prompt_row: row,
-                allow_agy_auto_approved: false,
-            },
-            false,
-        ));
-    }
-    if !allow_draft || col < 2 || row.saturating_add(1) >= screen.size().0 {
-        return None;
-    }
-    if screen.cell(row, 0)?.contents() != "›" {
-        return None;
-    }
-    let gap = screen.cell(row, 1)?.contents();
-    if !gap.is_empty() && !gap.chars().all(|ch| ch.is_whitespace() || ch == '\u{a0}') {
-        return None;
-    }
-    if trimmed.eq_ignore_ascii_case("› Ask Codex to do anything")
-        || !row_has_non_muted_text(screen, row, cols, 2, true)
-    {
-        return None;
-    }
-    Some((
-        ComposerBounds {
-            guard_top: row.saturating_sub(2),
-            top: row,
-            prompt_row: row,
-            allow_agy_auto_approved: false,
-        },
-        true,
-    ))
-}
-
-fn grok_draft_prompt(screen: &vt100::Screen, cols: u16) -> Option<ComposerBounds> {
-    static DRAFT_BOX: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)┌─+(?:\s+─+)*┐ │ > +(\S.*?) │ └─+(?:\s+─+)* grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ (?:grok build \d+\.\d+\.\d+|esc to interrupt|esc to cancel|starting session|loading:)$").unwrap()
-    });
-    let (row, col) = screen.cursor_position();
-    let rows = screen.size().0;
-    if col < 6 || row.saturating_add(5) != rows {
-        return None;
-    }
-    let top = (row.saturating_sub(6)..=row).rev().find(|&candidate| {
-        screen
-            .rows(0, cols)
-            .nth(usize::from(candidate))
-            .is_some_and(|line| line.contains('┌'))
-    })?;
-    let box_plain = rows_plain(screen, cols, top, rows, None);
-    DRAFT_BOX.is_match(&box_plain).then(|| ComposerBounds {
-        guard_top: top.saturating_sub(2),
-        top,
-        prompt_row: row,
-        allow_agy_auto_approved: false,
-    })
-}
-
-fn grok_prompt(screen: &vt100::Screen, cols: u16) -> Option<ComposerBounds> {
-    // A capture can begin midway through a wrapped row. Match the adjacent
-    // box edges across wraps, with no typed text between the prompt and edge.
-    static BOX: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)┌─+(?:\s+─+)*┐ │ > │ └─+(?:\s+─+)* grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ (?:grok build \d+\.\d+\.\d+|esc to interrupt|esc to cancel|starting session|loading:)$").unwrap()
-    });
-    let (row, col) = screen.cursor_position();
-    let rows = screen.size().0;
-    if col != 6 || row.saturating_add(5) != rows {
-        return None;
-    }
-    let top = (row.saturating_sub(6)..=row).rev().find(|&candidate| {
-        screen
-            .rows(0, cols)
-            .nth(usize::from(candidate))
-            .is_some_and(|line| line.contains('┌'))
-    })?;
-    let box_plain = rows_plain(screen, cols, top, rows, None);
-    BOX.is_match(&box_plain).then(|| ComposerBounds {
-        guard_top: top.saturating_sub(2),
-        top,
-        prompt_row: row,
-        allow_agy_auto_approved: false,
-    })
-}
-
-fn is_rule_row(screen: &vt100::Screen, row: u16, cols: u16) -> bool {
-    screen
-        .rows(0, cols)
-        .nth(usize::from(row))
-        .is_some_and(|line| is_rule(&line))
-}
-
-/// One of the lines Agents draw around their input.
-pub(super) fn is_rule(line: &str) -> bool {
-    let trimmed = line.trim();
-    trimmed.chars().count() >= 20 && trimmed.chars().all(|ch| ch == '─')
-}
-
-fn is_muted_placeholder_cell(cell: &vt100::Cell) -> bool {
-    cell.dim() || matches!(cell.fgcolor(), vt100::Color::Idx(8 | 238..=248))
-}
-
-fn row_has_non_muted_text(
-    screen: &vt100::Screen,
-    row: u16,
-    cols: u16,
-    start_col: u16,
-    allow_placeholder: bool,
-) -> bool {
-    for c in start_col..cols {
-        let Some(cell) = screen.cell(row, c) else {
-            continue;
-        };
-        let text = cell.contents();
-        if text.is_empty() || text.chars().all(|ch| ch.is_whitespace() || ch == '\u{a0}') {
-            continue;
-        }
-        if !allow_placeholder || !is_muted_placeholder_cell(cell) {
-            return true;
-        }
-    }
-    false
-}
-
-fn composer_between_rules(
-    screen: &vt100::Screen,
-    cols: u16,
-    glyph: &str,
-    allow_placeholder: bool,
-    allow_draft: bool,
-) -> Option<(u16, String, bool)> {
-    let (row, col) = screen.cursor_position();
-    let col_ok = if allow_draft { col >= 2 } else { col == 2 };
-    if !col_ok || row == 0 || row.saturating_add(2) >= screen.size().0 {
-        return None;
-    }
-    if !is_rule_row(screen, row - 1, cols) || !is_rule_row(screen, row + 1, cols) {
-        return None;
-    }
-    if screen.cell(row, 0)?.contents() != glyph {
-        return None;
-    }
-    let gap = screen.cell(row, 1)?.contents();
-    if !gap.is_empty() && !gap.chars().all(|ch| ch.is_whitespace() || ch == '\u{a0}') {
-        return None;
-    }
-    let has_draft = row_has_non_muted_text(screen, row, cols, 2, allow_placeholder);
-    if has_draft && !allow_draft {
-        return None;
-    }
-    if !has_draft && col != 2 {
-        return None;
-    }
-    let footer = screen
-        .rows(0, cols)
-        .nth(usize::from(row + 2))?
-        .trim()
-        .to_ascii_lowercase();
-    Some((row, footer, has_draft))
 }
 
 #[cfg(test)]

@@ -1,0 +1,41 @@
+//! Reads what the screen of an Agent terminal shows, for everyone who wants to
+//! type into one. There is one kind of answer, and `Unknown` never allows
+//! typing.
+
+mod agy;
+mod blockers;
+mod claude;
+mod codex;
+mod composer;
+mod copilot;
+mod devin;
+mod grok;
+mod reading;
+mod render;
+
+pub(super) use blockers::{CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES};
+pub(super) use composer::is_rule;
+pub(super) use reading::{blocker, idle_prompt, stopped_worker};
+pub(super) use render::{incomplete_paint, parse, rows_plain};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AgentScreen {
+    EmptyComposer,
+    UserText,
+    Working,
+    Asking(Question),
+    QuotaMenu,
+    /// It cannot be told. Nothing may be typed.
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Question {
+    HooksReview,
+    Trust,
+    SignIn,
+    Confirm,
+}
+
+#[cfg(test)]
+mod tests;

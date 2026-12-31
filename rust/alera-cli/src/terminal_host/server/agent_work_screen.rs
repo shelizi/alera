@@ -8,7 +8,7 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
-use super::first_agent_message::{incomplete_paint, is_rule};
+use super::agent_screen::{incomplete_paint, is_rule};
 
 /// Enough for the parts that are drawn again and again while an Agent works.
 pub(super) const SCREEN_BYTES: usize = 256 * 1024;

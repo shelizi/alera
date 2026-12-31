@@ -1,7 +1,7 @@
 //! Reads the model menu an Agent has open right now. Only the block between its
 //! own title and its own key help counts. Earlier messages, an empty input and
 //! the numbered lists of an answer look like rows too.
-use super::first_agent_message::is_rule;
+use super::agent_screen::is_rule;
 use super::terminal_model_choices::level_of;
 use regex::Regex;
 use std::sync::LazyLock;
