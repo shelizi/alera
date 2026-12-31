@@ -59,6 +59,23 @@ pub(super) fn thousands(count: u64) -> String {
     }
 }
 
+/// The title of a todo shares one line of this height with its sign and its
+/// buttons, so that opened details do not move them.
+const TODO_LINE: f32 = 30.;
+
+/// The last argument of `icon_button` highlights a button, it does not disable
+/// it, and the color of its icon stays when it is disabled.
+fn todo_button(
+    id: gpui::SharedString,
+    kind: UiIcon,
+    label: String,
+    disabled: bool,
+) -> gpui_kit::component::button::Button {
+    icon_button(id, kind, label, false)
+        .disabled(disabled)
+        .when(disabled, |button| button.opacity(0.4))
+}
+
 /// How full the context is in percent, and how to say what is left.
 fn context_use(locale: UiLocale, usage: &Value) -> Option<(f32, String)> {
     let used = usage["used"].as_u64()?;
@@ -212,7 +229,7 @@ impl NativeManagementPanel {
                     .items_center()
                     .gap_0p5()
                     .child(
-                        icon_button(
+                        todo_button(
                             gpui::SharedString::from(format!("room-todo-up-{}", todo.id)),
                             UiIcon::ArrowUp,
                             self.t("Move Up"),
@@ -223,7 +240,7 @@ impl NativeManagementPanel {
                         })),
                     )
                     .child(
-                        icon_button(
+                        todo_button(
                             gpui::SharedString::from(format!("room-todo-down-{}", todo.id)),
                             UiIcon::ArrowDown,
                             self.t("Move Down"),
@@ -234,7 +251,7 @@ impl NativeManagementPanel {
                         })),
                     )
                     .child(
-                        icon_button(
+                        todo_button(
                             gpui::SharedString::from(format!("room-todo-toggle-{}", todo.id)),
                             if is_done {
                                 UiIcon::History
@@ -253,7 +270,7 @@ impl NativeManagementPanel {
                         })),
                     )
                     .child(
-                        icon_button(
+                        todo_button(
                             gpui::SharedString::from(format!("room-todo-delete-{}", todo.id)),
                             UiIcon::Delete,
                             self.t("Delete Todo"),
@@ -294,21 +311,23 @@ impl NativeManagementPanel {
         });
         Some((
             label,
+            // Its edge lines up with the rows above, and the color of the card
+            // shows through as in Classic.
             div()
-                .mx_2()
+                .mx(px(6.))
                 .mb_1()
                 .min_w_0()
                 .rounded(px(10.))
                 .border_1()
                 .border_color(rgb(BORDER_ACTIVE))
-                .bg(rgb(TOOLBAR))
+                .bg(gpui::rgba((ELEVATED << 8) | 0x73))
                 .overflow_hidden()
                 .text_xs()
                 .child(
                     div()
                         .id("management-room-todo-list")
-                        .px_3()
-                        .pb_2()
+                        .px_2()
+                        .py_0p5()
                         .flex()
                         .flex_col()
                         .gap_1()
@@ -404,6 +423,7 @@ impl NativeManagementPanel {
         };
         let title = div()
             .flex()
+            .h(px(TODO_LINE))
             .items_center()
             .gap_2()
             .child(
@@ -468,11 +488,17 @@ impl NativeManagementPanel {
                 subtitle.map(|line| div().text_xs().text_color(rgb(MUTED)).child(line)),
             );
         }
+        let sign = div()
+            .flex()
+            .flex_shrink_0()
+            .h(px(TODO_LINE))
+            .items_center()
+            .child(icon(kind, 14., color));
         div()
             .flex()
             .items_start()
             .gap_2()
-            .child(icon(kind, 14., color).flex_shrink_0())
+            .child(sign)
             .child(div().flex_1().min_w_0().child(text))
             .children(trailing)
     }

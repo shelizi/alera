@@ -388,13 +388,16 @@ impl NativeManagementPanel {
                     .truncate()
                     .child(gpui::StyledText::new(text).with_highlights(marks)),
             )
+            .children((!idle).then(|| self.motion.sign(Motion::Dots)))
             .children(todo_label.map(|label| {
                 div()
+                    .flex()
                     .flex_shrink_0()
-                    .when(has_summary, |progress| progress.child(" · "))
+                    .items_center()
+                    .gap(px(6.))
+                    .when(has_summary, |progress| progress.child("·"))
                     .child(label)
             }))
-            .children((!idle).then(|| self.motion.sign(Motion::Dots)))
             .children(time.map(|time| div().flex_shrink_0().child(time)))
             .children(open.then(|| {
                 div()
