@@ -122,28 +122,27 @@ const Map<String, String> _simplifiedChineseAgentHistory = <String, String>{
   'Existing Tab {tab} found in Worktree {worktree}. Select Open verified Tab to navigate; no Agent was started.':
       '在 Worktree {worktree} 找到现有标签页 {tab}。选择“打开已确认的标签页”即可前往；没有启动 Agent。',
   'No verified existing Tab found. You can explicitly Resume after confirming the source account.':
-      '找不到已确认的现有标签页。确认来源账号后，可以自行选择继续。',
+      '找不到已确认的现有标签页。确认来源账号后，可以自行选择继续会话。',
   'Host lookup returned an unexpected identity; no action taken.':
       'Host 返回的标签页身份不符，没有执行任何操作。',
   'Cannot confirm an existing Tab on this Host. No Agent was started.':
       '无法在这个 Host 确认现有标签页。没有启动 Agent。',
   'Rechecking the saved Tab before navigation…': '前往前正在重新确认已保存的标签页…',
   'Saved Tab changed or could not be opened. Find it again; no duplicate Resume was attempted.':
-      '已保存的标签页有变动或无法打开。请重新查找；没有重复继续。',
+      '已保存的标签页有变动或无法打开。请重新查找；没有重复继续会话。',
   'Exact Resume requires a known Claude/Codex source account.':
       '继续原会话需要已知的 Claude/Codex 来源账号。',
   'Enter the matching official Claude/Codex Profile ID from Settings.':
       '请输入设置中对应的官方 Claude/Codex Profile ID。',
-  'Previous Resume acknowledgement was unconfirmed. Inspect Live Agents first; then confirm this SAME result again to resend the ORIGINAL request ID. No duplicate Agent is created.':
-      '上次继续没有得到确认。请先查看“运行中的 Agent”，再对“同一条”结果确认一次，会以原来的请求 ID 重发，不会创建重复的 Agent。',
+  'Previous Resume acknowledgement was unconfirmed. Inspect Live Agents first; then confirm this SAME result again to resend the ORIGINAL request ID. No duplicate Agent is created.': '上次继续会话没有得到确认。请先查看“运行中的 Agent”，再对“同一条”结果确认一次，会以原来的请求 ID 重发，不会创建重复的 Agent。',
   'Alera will select the configured {provider} account "{account}" and verify this Session again. Confirm exact Resume on the SAME result to create a Tab. No old prompt is replayed; the provider may reject an incompatible login.': 'Alera 会选用设置好的 {provider} 账号“{account}”，并再次确认这个会话。请在“同一条”结果按“确认继续”来创建标签页。不会重发旧的指示；登录不兼容时，提供商可能会拒绝。',
   'Rechecking the native source before exact Resume…': '继续前正在重新确认原始记录…',
   'Host reply did not confirm a Tab. Inspect Live Agents.':
       'Host 的回复没有确认标签页。请查看“运行中的 Agent”。',
   'Exact Resume Tab {tab} created. Open it from Live Agents. Do not retry while the CLI login or PTY is connecting.':
-      '已创建继续标签页 {tab}。请从“运行中的 Agent”打开。CLI 登录或终端连接期间请勿重试。',
+      '已创建标签页 {tab} 来继续会话。请从“运行中的 Agent”打开。CLI 登录或终端连接期间请勿重试。',
   'Exact Resume failed or its acknowledgement was ambiguous. Inspect Live Agents first; a deliberate retry on this SAME result will reuse the original request ID.':
-      '继续失败，或响应不明确。请先查看“运行中的 Agent”；对“同一条”结果重试会沿用原来的请求 ID。',
+      '继续会话失败，或响应不明确。请先查看“运行中的 Agent”；对“同一条”结果重试会沿用原来的请求 ID。',
   'Clear local history index?': '要清除本地历史索引吗？',
   'This removes only the private local search cache. Claude and Codex source conversations will not be changed.':
       '只会移除本地私有的搜索缓存，不会更改 Claude 和 Codex 的原始对话。',
@@ -167,7 +166,7 @@ const Map<String, String> _simplifiedChineseAgentHistory = <String, String>{
   'Preview only · Exact source account unavailable': '仅供预览 · 无法确定来源账号',
   'Find existing Tab': '查找现有标签页',
   'Open verified Tab': '打开已确认的标签页',
-  'Hide Resume': '隐藏继续',
+  'Hide Resume': '收起继续选项',
   'Resume Session…': '继续会话…',
   'Resume creates a new Tab only after identity verification. Find an existing Tab first to avoid duplicates.':
       '继续会先确认身份，再创建新标签页。请先查找现有标签页，避免重复。',
@@ -185,7 +184,7 @@ const Map<String, String> _simplifiedChineseAgentHistory = <String, String>{
   'Enable local preview indexing to search history.': '允许在本地建立预览索引后，才能搜索历史记录。',
   'Search to find a past Claude or Codex Session.': '搜索过去的 Claude 或 Codex 会话。',
   'Follow-up': '补充指示',
-  'Agent report': 'Agent 回报',
+  'Agent report': 'Agent 报告',
 };
 
 const Map<String, String> _japaneseAgentHistory = <String, String>{
@@ -258,7 +257,7 @@ const Map<String, String> _japaneseAgentHistory = <String, String>{
       'プレビューのみ · 元のアカウントを特定できません',
   'Find existing Tab': '既存のタブを探す',
   'Open verified Tab': '確認済みのタブを開く',
-  'Hide Resume': '再開を隠す',
+  'Hide Resume': '再開オプションを隠す',
   'Resume Session…': 'セッションを再開…',
   'Resume creates a new Tab only after identity verification. Find an existing Tab first to avoid duplicates.':
       '再開すると、確認後に新しいタブを作成します。重複を避けるため、先に既存のタブを探してください。',
@@ -279,5 +278,5 @@ const Map<String, String> _japaneseAgentHistory = <String, String>{
   'Search to find a past Claude or Codex Session.':
       '過去の Claude または Codex のセッションを検索できます。',
   'Follow-up': '追加の指示',
-  'Agent report': 'Agent の報告',
+  'Agent report': 'Agent レポート',
 };

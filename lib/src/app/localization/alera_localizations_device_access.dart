@@ -84,22 +84,22 @@ const Map<String, String> _simplifiedChineseDeviceAccess = <String, String>{
   'If the phone cannot connect, allow Alera through Windows Firewall for incoming connections on the gateway port.':
       '如果手机无法连接，请在 Windows 防火墙允许 Alera 在 Gateway 端口接受传入连接。',
   'The runtime does not report Tailscale - update the Alera CLI.':
-      'Runtime 没有报告 Tailscale，请更新 Alera CLI。',
+      'Runtime 没有提供 Tailscale 的信息，请更新 Alera CLI。',
   'Install Tailscale on this machine to use this mode.':
       '请在这台电脑安装 Tailscale 才能使用此模式。',
   'Run "tailscale up" and sign in to your Tailnet.':
-      '请执行“tailscale up”并登录你的 Tailnet。',
+      '请运行“tailscale up”并登录你的 Tailnet。',
   'Devices signed in to the same Tailnet can pair and connect.':
       '登录同一个 Tailnet 的设备可以配对并连接。',
   'Tailscale is running but reported no Tailnet IPv4 address.':
-      'Tailscale 正在运行，但没有报告 Tailnet IPv4 地址。',
+      'Tailscale 正在运行，但没有提供 Tailnet IPv4 地址。',
   'The runtime does not report NetBird - update the Alera CLI.':
-      'Runtime 没有报告 NetBird，请更新 Alera CLI。',
+      'Runtime 没有提供 NetBird 的信息，请更新 Alera CLI。',
   'Install NetBird on this machine to use this mode.':
       '请在这台电脑安装 NetBird 才能使用此模式。',
-  'Run "netbird up" and sign in to your network.': '请执行“netbird up”并登录你的网络。',
+  'Run "netbird up" and sign in to your network.': '请运行“netbird up”并登录你的网络。',
   'NetBird is connected but reported no NetBird IPv4 address.':
-      'NetBird 已连接，但没有报告 NetBird IPv4 地址。',
+      'NetBird 已连接，但没有提供 NetBird IPv4 地址。',
   'Endpoint must be a ws:// or wss:// URL with an explicit port':
       '端点必须是指定了端口的 ws:// 或 wss:// 网址',
   'Endpoint port must be between 1 and 65535': '端点的端口必须介于 1 到 65535',
@@ -144,7 +144,7 @@ const Map<String, String> _japaneseDeviceAccess = <String, String>{
   'If the phone cannot connect, allow Alera through Windows Firewall for incoming connections on the gateway port.':
       'スマートフォンから接続できない場合は、Windows ファイアウォールでゲートウェイのポートへの受信接続を Alera に許可してください。',
   'The runtime does not report Tailscale - update the Alera CLI.':
-      'ランタイムが Tailscale を報告していません。Alera CLI を更新してください。',
+      'ランタイムから Tailscale の情報を取得できません。Alera CLI を更新してください。',
   'Install Tailscale on this machine to use this mode.':
       'このモードを使うには、このコンピューターに Tailscale をインストールしてください。',
   'Run "tailscale up" and sign in to your Tailnet.':
@@ -152,15 +152,15 @@ const Map<String, String> _japaneseDeviceAccess = <String, String>{
   'Devices signed in to the same Tailnet can pair and connect.':
       '同じ Tailnet にサインインしているデバイスをペアリングして接続できます。',
   'Tailscale is running but reported no Tailnet IPv4 address.':
-      'Tailscale は実行中ですが、Tailnet の IPv4 アドレスが報告されていません。',
+      'Tailscale は実行中ですが、Tailnet の IPv4 アドレスを取得できません。',
   'The runtime does not report NetBird - update the Alera CLI.':
-      'ランタイムが NetBird を報告していません。Alera CLI を更新してください。',
+      'ランタイムから NetBird の情報を取得できません。Alera CLI を更新してください。',
   'Install NetBird on this machine to use this mode.':
       'このモードを使うには、このコンピューターに NetBird をインストールしてください。',
   'Run "netbird up" and sign in to your network.':
       '「netbird up」を実行し、ネットワークにサインインしてください。',
   'NetBird is connected but reported no NetBird IPv4 address.':
-      'NetBird は接続中ですが、NetBird の IPv4 アドレスが報告されていません。',
+      'NetBird は接続中ですが、NetBird の IPv4 アドレスを取得できません。',
   'Endpoint must be a ws:// or wss:// URL with an explicit port':
       'エンドポイントは、ポートを指定した ws:// または wss:// の URL にしてください',
   'Endpoint port must be between 1 and 65535':
@@ -169,7 +169,7 @@ const Map<String, String> _japaneseDeviceAccess = <String, String>{
       'ループバックまたはプライベートオーバーレイ以外のエンドポイントは wss:// を使う必要があります',
   'ws:// endpoint port must match the enabled gateway port {port}':
       'ws:// エンドポイントのポートは、有効なゲートウェイのポート {port} と一致させてください',
-  'Wildcard bind hosts require an explicit wss:// endpoint when linking (for example wss://<host-or-vpn-name>:{port})': 'すべてのインターフェイスにバインドする場合、リンク時に wss:// エンドポイントの指定が必要です（例：wss://<host-or-vpn-name>:{port}）',
+  'Wildcard bind hosts require an explicit wss:// endpoint when linking (for example wss://<host-or-vpn-name>:{port})': 'すべてのインターフェイスにバインドする場合、デバイスのリンク時に wss:// エンドポイントの指定が必要です（例：wss://<host-or-vpn-name>:{port}）',
   'Devices connect over a private overlay network - both devices must be connected to the same overlay':
       'デバイスはプライベートオーバーレイネットワーク経由で接続します。両方のデバイスを同じネットワークに接続してください',
   'Devices outside this machine must connect through wss:// - use a TLS proxy or a VPN address and provide a custom endpoint': 'このコンピューター以外のデバイスは wss:// で接続する必要があります。TLS プロキシまたは VPN アドレスを使い、カスタムエンドポイントを指定してください',

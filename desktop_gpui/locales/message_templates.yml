@@ -932,13 +932,13 @@ _version: 2
 "{0} preview-only matches":
   en: "{0} preview-only matches"
   zh-TW: "{0} 筆僅供預覽的相符結果"
-  zh-CN: "{0} 笔仅供预览的匹配结果"
-  ja: "プレビューのみの一致 {0} 件"
+  zh-CN: "{0} 条仅供预览的匹配结果"
+  ja: "一致 {0} 件（プレビューのみ）"
 "{0} preview-only matches · scan capped, may be incomplete":
   en: "{0} preview-only matches · scan capped, may be incomplete"
   zh-TW: "{0} 筆僅供預覽的相符結果 · 掃描已達上限，結果可能不完整"
-  zh-CN: "{0} 笔仅供预览的匹配结果 · 扫描已达上限，结果可能不完整"
-  ja: "プレビューのみの一致 {0} 件 · スキャンの上限に達したため、不完全な可能性があります"
+  zh-CN: "{0} 条仅供预览的匹配结果 · 扫描已达上限，结果可能不完整"
+  ja: "一致 {0} 件（プレビューのみ） · スキャンの上限に達したため、結果が不完全な可能性があります"
 "Project {0} / Worktree {1}":
   en: "Project {0} / Worktree {1}"
   zh-TW: "專案 {0} / Worktree {1}"

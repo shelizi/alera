@@ -199,8 +199,8 @@ const Map<String, String> _simplifiedChineseAgentBoard = <String, String>{
       '无法确认是否送达。重试前请先刷新状态。',
   'Agent tab created. New sessions appear after Host/Hook confirmation.':
       '已创建 Agent 标签页。Host 确认后，新的 Agent 就会出现。',
-  'Agent Session changed. Pin was not saved.': 'Agent 会话已改变，没有保存固定。',
-  'Could not save this Agent pin.': '无法保存此 Agent 的固定。',
+  'Agent Session changed. Pin was not saved.': 'Agent 会话已改变，固定状态没有保存。',
+  'Could not save this Agent pin.': '无法保存此 Agent 的固定状态。',
   'Agent Session changed. Refresh the board.': 'Agent 会话已改变，请刷新看板。',
   'The original Worktree is not available.': '原来的 Worktree 不可用。',
   'Terminal Session identity changed.': '终端会话已改变。',
@@ -271,8 +271,8 @@ const Map<String, String> _japaneseAgentBoard = <String, String>{
   'Hide (keeps running)': '非表示（実行は継続）',
   'Interrupt': '中断',
   'Terminate': '終了',
-  'Confirm terminate': '終了を確認',
-  'Confirm interrupt': '中断を確認',
+  'Confirm terminate': '終了を確定',
+  'Confirm interrupt': '中断を確定',
   'Cancel confirmation': '確認を取り消す',
   'Original Claude/Codex conversation · read only':
       '元の Claude/Codex の会話 · 読み取り専用',
@@ -309,7 +309,7 @@ const Map<String, String> _japaneseAgentBoard = <String, String>{
   'Enter a prompt up to 4 KiB.': '4 KiB 以内の指示を入力してください。',
   'Agent target changed. Select it again.': '対象の Agent が変わりました。選び直してください。',
   'Current Host does not support guarded Agent input.':
-      '現在の Host は Agent への保護された入力に対応していません。',
+      '現在の Host は Agent への安全な指示の送信に対応していません。',
   'Sending to the verified Host Session…': '確認済みの Agent に送信しています…',
   'Host acknowledged Agent input.': 'Host が Agent への指示を受け取りました。',
   'Host acknowledged input to the previously selected Agent.':
@@ -340,7 +340,7 @@ const Map<String, String> _japaneseAgentBoard = <String, String>{
   'Esc sent to this Agent.': 'この Agent に Esc を送信しました。',
   'Esc delivery could not be confirmed.': 'Esc が届いたか確認できません。',
   'Click Confirm terminate again to end this Host PTY.':
-      '「終了を確認」をもう一度押すと、このターミナルが終了します。',
+      '「終了を確定」をもう一度押すと、このターミナルが終了します。',
   'Session changed. No action was taken.': 'セッションが変わったため、何も実行しませんでした。',
   'Host does not support verified termination.': 'この Host は確認済みの終了に対応していません。',
   'Host confirmed session termination.': 'Host がセッションの終了を確認しました。',
@@ -357,5 +357,5 @@ const Map<String, String> _japaneseAgentBoard = <String, String>{
   'Type directly in the Terminal. Esc reaches the Agent; close with ×.':
       'ターミナルに直接入力できます。Esc は Agent に送信されます。閉じるには × を押してください。',
   'Agent identity is no longer verified; input is disabled.':
-      'この Agent を確認できなくなったため、入力は無効です。',
+      'この Agent を確認できなくなったため、入力を無効にしました。',
 };
