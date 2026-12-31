@@ -1,5 +1,6 @@
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
 import 'package:alera/src/features/editor_assist/application/editor_assist_runner.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';

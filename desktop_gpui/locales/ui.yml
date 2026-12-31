@@ -580,6 +580,11 @@ _version: 2
   zh-TW: "分離工作階段關閉"
   zh-CN: "分离会话关闭"
   ja: "デタッチされたセッションの停止"
+"Devices":
+  en: "Devices"
+  zh-TW: "裝置"
+  zh-CN: "设备"
+  ja: "デバイス"
 "Devices that can connect to this runtime.":
   en: "Devices that can connect to this runtime."
   zh-TW: "可連線到此 Runtime 的裝置。"
@@ -1775,6 +1780,11 @@ _version: 2
   zh-TW: "新終端機工作階段使用的文字大小。"
   zh-CN: "新终端会话使用的文字大小。"
   ja: "新しいターミナルセッションで使う文字サイズです。"
+"The first desktop of an account is approved on its own. Approve every other device here.":
+  en: "The first desktop of an account is approved on its own. Approve every other device here."
+  zh-TW: "帳號的第一台桌面版會自動核准，其他裝置都在這裡核准。"
+  zh-CN: "帐号的第一台桌面版会自动批准，其他设备都在这里批准。"
+  ja: "アカウントの最初のデスクトップは自動で承認されます。その他のデバイスはここで承認します。"
 "Theme Preset":
   en: "Theme Preset"
   zh-TW: "主題預設"
