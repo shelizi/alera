@@ -107,6 +107,39 @@ async fn a_message_the_agent_never_got_is_told_as_lost() {
 }
 
 #[tokio::test]
+async fn only_a_message_that_certainly_did_not_arrive_is_named_for_another_try() {
+    let (_root, record) = record().await;
+    let asked = || {
+        let mut s = in_phase(Phase::Running);
+        s.answers = Some("m".into());
+        s
+    };
+    // The Agent has the turn: nothing is sent twice.
+    let next = replaced(&asked(), &record, (true, 0), &[], Vec::new());
+    assert!(next.unsent.is_empty());
+    assert_eq!(next.answers.as_deref(), Some("m"));
+
+    let next = replaced(&asked(), &record, (false, 0), &[], Vec::new());
+    assert_eq!(next.unsent, ["m"]);
+    assert!(next.answers.is_none());
+    let lost = &next.events.back().unwrap().value;
+    assert_eq!(
+        (&lost["unsent"], &lost["message"]),
+        (&json!(true), &json!("m"))
+    );
+
+    // One that a turn of the program itself overtook, before it left the Host.
+    let mut s = in_phase(Phase::Running);
+    let told = json!({"kind":"userPrompt","origin":"room","message":"m"});
+    let waiting = joining::Waiting::again("asked".into(), Some("m".into()), told, false);
+    s.waiting.push_back(waiting);
+    let next = replaced(&s, &record, (true, 0), &[], Vec::new());
+    assert_eq!(next.unsent, ["m"]);
+    let next = replaced(&s, &record, (true, 1), &[], Vec::new());
+    assert!(next.unsent.is_empty());
+}
+
+#[tokio::test]
 async fn only_what_the_agent_still_has_stays_open() {
     let (_root, record) = record().await;
     let mut s = in_phase(Phase::Running);

@@ -14,7 +14,13 @@ fn heard(
 ) -> HashMap<String, Heard> {
     let ids = messages.iter().map(|message| message["id"].as_str());
     let messages = ids.map(|id| id.unwrap().to_owned()).collect();
-    HashMap::from([(fixture.chat.clone(), Heard { messages, turn })])
+    let unsent = Default::default();
+    let got = Heard {
+        messages,
+        unsent,
+        turn,
+    };
+    HashMap::from([(fixture.chat.clone(), got)])
 }
 
 fn turn(origin: Option<&str>, began: i64) -> Option<HeardTurn> {
@@ -87,6 +93,44 @@ async fn a_message_that_was_just_sent_is_known_to_have_arrived_or_not() {
             .unwrap();
         store.settle_interrupted_room_messages().await.unwrap();
         assert_eq!(state(&fixture, &message).await, Some(after));
+    }
+}
+
+#[tokio::test]
+async fn a_message_the_bot_never_got_waits_to_be_sent_again() {
+    use RoomDelivery::{Answering, Queued};
+    // Told by the Bot that goes on, or by the history of an earlier one.
+    for from_history in [false, true] {
+        let mut fixture = room().await;
+        let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+        let message = post(&mut fixture, "Go on", bot).await.unwrap();
+        let store = fixture.actor.runtime_store.clone();
+        let id = message["id"].as_str().unwrap();
+        let mut events = vec![json!({"kind":"userPrompt","origin":"room","message":id})];
+        if from_history {
+            events.push(json!({"kind":"turnInterrupted","unsent":true,"message":id}));
+        }
+        let events = events.into_iter().zip(1..);
+        let events: Vec<_> = events
+            .map(|(event, cursor)| ManagementStoredEvent { cursor, event })
+            .collect();
+        store
+            .append_management_history(&fixture.chat, &fixture.generation, &events)
+            .await
+            .unwrap();
+        let mut heard = heard(&fixture, &[], None);
+        if !from_history {
+            let got = heard.get_mut(&fixture.chat).unwrap();
+            got.messages.insert(id.to_owned());
+            got.unsent.insert(id.to_owned());
+        }
+        assert_eq!(state(&fixture, &message).await, Some(Answering));
+        fixture
+            .actor
+            .settle_heard_room_messages(&heard)
+            .await
+            .unwrap();
+        assert_eq!(state(&fixture, &message).await, Some(Queued));
     }
 }
 

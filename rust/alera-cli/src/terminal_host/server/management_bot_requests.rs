@@ -1296,6 +1296,7 @@ mod tests {
             };
             let heard = Heard {
                 messages: Default::default(),
+                unsent: Default::default(),
                 turn: Some(turn),
             };
             actor

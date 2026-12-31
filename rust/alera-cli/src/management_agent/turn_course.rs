@@ -15,7 +15,7 @@
 //! | --- | --- | --- | --- | --- |
 //! | the Agent answered or refused (`finish_turn`) | by the caller | over | dropped | ready, unless stopping |
 //! | its program ended (`abandon_turn`) | `turnInterrupted` | over | by the caller | by the caller |
-//! | it never reached the Agent (`lose_turn`) | `turnInterrupted` | over | dropped | ready |
+//! | it never reached the Agent (`lose_turn`) | `turnInterrupted`, `unsent` | over | dropped | ready |
 //!
 //! Whose turn it is stands in the event that began it: without `origin` the user wrote it in this chat, `room` is the group chat and `wake` is Alera or the program itself. `private` marks a turn of the program itself that is only about talk of this chat.
 use super::{joining::Waiting, json, Phase, State};
@@ -133,12 +133,20 @@ impl State {
         }
     }
 
-    /// The turn was accepted, but the Agent never got it.
+    /// The turn was accepted, but the Agent never got it, so the group chat
+    /// sends its message again.
     pub(super) fn lose_turn(&mut self) {
-        if let Some(turn) = self.turn.clone() {
-            self.push(interrupted(&turn));
-            self.finish_turn();
+        let Some(turn) = self.turn.clone() else {
+            return;
+        };
+        let mut event = interrupted(&turn);
+        event["unsent"] = json!(true);
+        if let Some(message) = self.answers.take() {
+            event["message"] = json!(message);
+            self.unsent.push(message);
         }
+        self.push(event);
+        self.finish_turn();
     }
 }
 

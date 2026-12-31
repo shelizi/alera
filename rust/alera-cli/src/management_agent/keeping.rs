@@ -129,6 +129,8 @@ impl State {
             alone,
             reads,
             began,
+            // Told to the group chat right after it was found.
+            unsent: _,
             words,
             tool,
             background,
@@ -240,7 +242,15 @@ impl State {
         s.reported = saved.reported;
         s.images = saved.images;
         s.waiting = saved.waiting;
-        s.waiting.truncate(open.1);
+        // One that began a turn is in the history already, which alone would
+        // read as if it had arrived.
+        let dropped = s.waiting.split_off(open.1.min(s.waiting.len()));
+        let began = dropped
+            .into_iter()
+            .filter(|waiting| waiting.told.is_object());
+        let messages = began.map(|waiting| waiting.message);
+        s.unsent
+            .extend(messages.filter(|message| !message.is_empty()));
         s.held = saved.held;
         s.pending = saved.pending;
         s.pending.retain(|pending| asked.contains(&pending.id));
@@ -397,6 +407,8 @@ pub(crate) async fn survivor(
 pub(crate) struct Heard {
     /// Messages of the group chat.
     pub(crate) messages: std::collections::HashSet<String>,
+    /// Those it certainly did not get, although the history may name them.
+    pub(crate) unsent: std::collections::HashSet<String>,
     pub(crate) turn: Option<HeardTurn>,
 }
 
@@ -426,6 +438,7 @@ impl Survivor {
         let turn = turn.map(|((id, read), began)| ((id, began), read));
         Heard {
             messages: messages.chain(waiting).chain(s.answers.clone()).collect(),
+            unsent: s.unsent.iter().cloned().collect(),
             turn: turn.map(|((id, began), read)| HeardTurn {
                 generation: s.generation.clone(),
                 id,

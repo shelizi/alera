@@ -453,6 +453,19 @@ impl TurnReader {
                 }
                 None
             }
+            // The Agent never got what began this turn, so there is nothing
+            // to post and the message stays to be sent.
+            "turnInterrupted" if event["unsent"] == true => {
+                if self.began.as_deref() == event["message"].as_str() {
+                    *self = Self {
+                        early: std::mem::take(&mut self.early),
+                        steps: std::mem::take(&mut self.steps),
+                        certain: std::mem::take(&mut self.certain),
+                        ..Self::default()
+                    };
+                }
+                None
+            }
             "promptFinished" | "promptRejected" | "turnInterrupted" => {
                 let complete =
                     event["kind"] == "promptFinished" && event["stopReason"] != "cancelled";
@@ -681,6 +694,36 @@ mod tests {
         let early: Vec<_> = reader.take_early().into_iter().map(|reply| reply.answers).collect();
         assert_eq!(early, [["b"]]);
         assert_eq!(turn.answers, ["b", "a", "c"]);
+    }
+
+    #[test]
+    fn a_turn_the_agent_never_got_posts_nothing_and_answers_nothing() {
+        let lost = |message: Value| {
+            json!({"kind":"turnInterrupted","unsent":true,"message":message})
+        };
+        let asked = json!({"kind":"userPrompt","text":"Well?","origin":"room","message":"a"});
+        let wake = json!({"kind":"userPrompt","text":"[Alera] Work update.","origin":"wake"});
+        for events in [
+            vec![asked.clone(), lost(json!("a"))],
+            vec![wake, lost(Value::Null)],
+        ] {
+            let mut reader = TurnReader::default();
+            let mut turns = events.iter().filter_map(|event| reader.read(9, event));
+            assert!(turns.next().is_none());
+        }
+        // One that never left while the program went on by itself says nothing
+        // about the turn that runs.
+        let own = json!({"kind":"userPrompt","origin":"wake","background":true});
+        let events = [
+            own,
+            lost(json!("a")),
+            said("Built."),
+            json!({"kind":"promptFinished","stopReason":"end_turn"}),
+        ];
+        let mut reader = TurnReader::default();
+        let turn = events.iter().find_map(|event| reader.read(9, event)).unwrap();
+        assert_eq!(turn.text, "Built.");
+        assert!(turn.answers.is_empty());
     }
 
     #[test]

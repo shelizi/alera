@@ -79,6 +79,9 @@ pub(super) struct State {
     pub(super) reads: Option<Value>,
     /// The message that began this turn, whatever it read since.
     pub(super) began: Option<Value>,
+    /// Messages of the group chat the Agent certainly never got, found by the
+    /// Host that took over.
+    pub(super) unsent: Vec<String>,
     /// What it said since the last tool, and the tool it uses.
     pub(super) words: String,
     pub(super) tool: Option<String>,
@@ -145,6 +148,7 @@ impl State {
             alone: false,
             reads: None,
             began: None,
+            unsent: Vec::new(),
             words: String::new(),
             tool: None,
             background: Default::default(),
