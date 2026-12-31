@@ -1499,9 +1499,28 @@ async fn run_process(
         // Do not block the server actor on directory ACLs / executable discovery.
         let path = cwd.clone();
         let (resume, kept) = resume.unzip();
+        // The folder an editor assistant reads. Decided when it was created.
+        let reads = match &persistence {
+            Some(p) => reading_folder(&p.store, &p.id).await?,
+            None => None,
+        };
+        let limited = reads.is_some();
         let (launch, problem): (Launch, _) = tokio::task::spawn_blocking(move || {
             alera_core::runtime::prepare_private_runtime_directory(&path)?;
-            let found = find_launch(provider, executable, kept, Patience::Start);
+            let found = if limited {
+                // Never an adapter: nothing could hold it to reading.
+                crate::management_native::Found {
+                    launch: crate::management_native::read_only_program(provider).map(
+                        |executable| Launch {
+                            connection: ManagementConnection::Native,
+                            executable,
+                        },
+                    ),
+                    problem: None,
+                }
+            } else {
+                find_launch(provider, executable, kept, Patience::Start)
+            };
             let why = found.problem.map_or(AcpError::InvalidLaunch, AcpError::NoProgram);
             // Also with an adapter: why this chat does not use the program.
             found.launch.map(|launch| (launch, found.problem)).ok_or(why)
@@ -1514,6 +1533,9 @@ async fn run_process(
             AcpProcess::launch(provider, &launch, &cwd, env!("CARGO_PKG_VERSION"), false,
                 keeping::kept(&cwd, persistence.as_ref())).await?;
         state(&shared).steering = process.session.steering();
+        if let Some(folder) = reads {
+            process.session.limit_to_reading(vec![folder]);
+        }
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;
@@ -1557,7 +1579,7 @@ async fn run_process(
                 state(&shared).stage = "historyBind";
                 bind_opened_management_session(p, &generation, &process.session, &replay).await?;
             }
-            if resume.is_none() && provider.preferred_management_mode().is_some() {
+            if resume.is_none() && !limited && provider.preferred_management_mode().is_some() {
                 if state(&shared).phase == Phase::Stopping {
                     return Err(AcpError::Failed);
                 }
@@ -1702,6 +1724,24 @@ fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>) {
     if s.phase != previous_phase {
         s.notify_changed();
     }
+}
+
+/// The worktree of an editor assistant, none for every other conversation.
+/// A conversation whose worktree is gone does not start.
+async fn reading_folder(store: &RuntimeStore, id: &str) -> Result<Option<String>, AcpError> {
+    let record = store
+        .management_session(id)
+        .await
+        .map_err(|_| AcpError::Storage)?;
+    let Some(workspace) = record.and_then(|record| record.editor_workspace_id) else {
+        return Ok(None);
+    };
+    let workspace = store
+        .find_workspace(&workspace)
+        .await
+        .map_err(|_| AcpError::Storage)?
+        .ok_or(AcpError::InvalidLaunch)?;
+    Ok(Some(workspace.path))
 }
 
 fn management_mcp_servers(

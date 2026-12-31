@@ -16,6 +16,8 @@ const MAX_CALLS: usize = 512;
 enum Asked {
     Initialize { id: Value },
     Account { id: Value },
+    /// The settings of the user, before a conversation that may only read.
+    Limits { id: Value, open: Value },
     /// Of the conversation that opens. Only then its models mean something.
     Owner { id: Value, open: Box<Value> },
     Models { id: Value, open: Box<Value> },
@@ -48,6 +50,12 @@ pub(super) struct Codex {
     next: u64,
     asked: BTreeMap<u64, Asked>,
     thread: String,
+    /// Set when the conversation is opened and never taken back.
+    #[serde(default)]
+    read_only: bool,
+    /// Servers of the user, which such a conversation turns off.
+    #[serde(default)]
+    off: Vec<String>,
     cwd: Value,
     choices: Choices,
     probing: bool,
@@ -64,6 +72,22 @@ pub(super) struct Codex {
     signed_out: bool,
 }
 
+/// Reading in a sandbox, without questions, a reviewer, the servers, apps,
+/// plugins or hooks of the user.
+fn limit(request: &mut Value, servers: &[String]) {
+    request["approvalPolicy"] = json!("never");
+    request["approvalsReviewer"] = json!("user");
+    request["sandbox"] = json!("read-only");
+    let off: serde_json::Map<String, Value> = servers
+        .iter()
+        .map(|name| (name.clone(), json!({"enabled":false})))
+        .collect();
+    request["config"] = json!({"mcp_servers":off,"web_search":"disabled","notify":[],
+        "features":{"apps":false,"plugins":false,"remote_plugin":false,"hooks":false,
+            "multi_agent":false,"browser_use":false,"computer_use":false,
+            "image_generation":false,"memories":false}});
+}
+
 impl Codex {
     pub(super) fn new(version: &str) -> Self {
         Self {
@@ -71,6 +95,8 @@ impl Codex {
             next: 1,
             asked: BTreeMap::new(),
             thread: String::new(),
+            read_only: false,
+            off: Vec::new(),
             cwd: Value::Null,
             choices: Choices::default(),
             probing: false,
@@ -94,6 +120,13 @@ impl Codex {
     }
 
     fn open(&mut self, out: &mut Outbox, id: Value, params: &Value) {
+        // The servers of the user have to be named to be turned off.
+        if super::read_only_folders(params).is_some() && !self.read_only {
+            self.read_only = true;
+            let request = json!({"cwd":params["cwd"]});
+            let open = params.clone();
+            return self.ask(out, "config/read", request, Asked::Limits { id, open });
+        }
         let servers: serde_json::Map<String, Value> = params["mcpServers"]
             .as_array()
             .into_iter()
@@ -116,6 +149,9 @@ impl Codex {
         let mut request = json!({"cwd":params["cwd"],"approvalPolicy":"on-request",
             "approvalsReviewer":"auto_review","sandbox":"workspace-write",
             "config":{"mcp_servers":servers}});
+        if self.read_only {
+            limit(&mut request, &self.off);
+        }
         let resumed = params["sessionId"].as_str().map(str::to_owned);
         let method = if let Some(thread) = &resumed {
             request["threadId"] = json!(thread);
@@ -240,6 +276,10 @@ impl Codex {
                 request["effort"] = json!(self.choices.effort);
             }
         }
+        if self.read_only {
+            request["approvalPolicy"] = json!("never");
+            request["sandboxPolicy"] = json!({"type":"readOnly","networkAccess":false});
+        }
         self.turn = Some(Turn {
             request: id,
             ..Turn::default()
@@ -348,6 +388,17 @@ impl Codex {
             // A picker without models is better than no conversation.
             Asked::Models { id, open } => {
                 self.choices.models = models(result);
+                self.open(out, id, &open);
+            }
+            Asked::Limits { id, open } => {
+                // Without the list a server of the user could stay on.
+                if error.is_some() || !result["config"].is_object() {
+                    return out.refuse(&id, REFUSED, "Codex could not be limited to reading");
+                }
+                let servers = result["config"]["mcp_servers"].as_object();
+                self.off = servers
+                    .map(|servers| servers.keys().cloned().collect())
+                    .unwrap_or_default();
                 self.open(out, id, &open);
             }
             Asked::Open { id, resumed } => {
@@ -487,7 +538,7 @@ impl Codex {
         let Some(approval) = codex_approvals::approval(method, params, &self.calls) else {
             return out.to_agent.push(codex_approvals::unanswerable(id, method));
         };
-        if self.turn.is_none() {
+        if self.turn.is_none() || self.read_only {
             out.to_agent
                 .push(json!({"id":id,"result":approval.withdrawn}));
             return;

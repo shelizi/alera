@@ -6,6 +6,7 @@ use super::{
     claude_tools as tools, initialized, parts, Outbox, Part, Translator, OWN_TURN, SIGNED_OUT,
     TOOLS_FORMER, TOOLS_NEW, WITHDRAW,
 };
+use super::read_only_folders;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -29,6 +30,20 @@ const ARGUMENTS: [&str; 12] = [
     // Its questions need a form. Without the tool it asks in the chat.
     "--disallowedTools",
     "AskUserQuestion",
+];
+
+/// For a conversation that may only read, checked with 2.1.358. Restricted and
+/// safe mode leave out the settings, hooks, plugins and servers of the user,
+/// and only the listed tools exist.
+const READ_ONLY_ARGUMENTS: [&str; 8] = [
+    "--restricted",
+    "--safe-mode",
+    "--tools",
+    "Read,Grep,Glob",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--permission-mode",
+    "manual",
 ];
 
 /// What an answer of Claude Code is for.
@@ -93,6 +108,9 @@ pub(super) struct Claude {
     asked: BTreeMap<String, Asked>,
     /// The request to open a conversation, until it is answered.
     opening: Option<Value>,
+    /// Set when the conversation is opened and never taken back.
+    #[serde(default)]
+    read_only: bool,
     servers: Value,
     session: String,
     fresh: bool,
@@ -171,6 +189,15 @@ impl Claude {
             .into(),
         );
         arguments.push(self.session.clone());
+        if let Some(folders) = read_only_folders(params) {
+            self.read_only = true;
+            self.servers = Value::Null;
+            arguments.extend(READ_ONLY_ARGUMENTS.map(str::to_owned));
+            // Restricted mode reads nothing outside the listed folders.
+            for folder in folders {
+                arguments.extend(["--add-dir".to_owned(), folder]);
+            }
+        }
         out.launch = Some(arguments);
         let mut hello = json!({"subtype":"initialize"});
         if self.suggests {
@@ -349,7 +376,7 @@ impl Claude {
                 // chose a mode of their own.
                 let chosen = &result["effective"]["permissions"]["defaultMode"];
                 let automatic = self.choices.current().is_some_and(|model| model.automatic);
-                if done && chosen.is_null() && automatic {
+                if done && chosen.is_null() && automatic && !self.read_only {
                     self.ask(
                         out,
                         json!({"subtype":"set_permission_mode","mode":"auto"}),
@@ -428,6 +455,12 @@ impl Claude {
             turn => turn.as_ref().is_some_and(|turn| !turn.cancelled),
         };
         match request["subtype"].as_str() {
+            Some("can_use_tool") if self.read_only => {
+                return out.to_agent.push(answer(tools::denied(
+                    "This conversation may only read. Propose the change in your answer.",
+                    false,
+                )))
+            }
             Some("can_use_tool") if open => {}
             Some("can_use_tool") => {
                 return out.to_agent.push(answer(tools::denied(
@@ -910,7 +943,7 @@ impl Translator for Claude {
             Some("session/prompt") => self.prompt(out, id, params),
             Some("session/cancel" | WITHDRAW) => self.cancel(out, params.get("requestId")),
             Some(super::SUGGEST) => self.suggests = true,
-            Some(super::RENEW_TOOLS) => {
+            Some(super::RENEW_TOOLS) if !self.read_only => {
                 self.renewal = Some((id, params["mcpServers"].clone()));
                 self.renew(out);
             }

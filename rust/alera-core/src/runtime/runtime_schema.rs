@@ -36,6 +36,7 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         historyEpoch INTEGER NOT NULL DEFAULT 0,
         connection TEXT NOT NULL DEFAULT 'acp',
         nativeUnused INTEGER,
+        editorWorkspaceId TEXT,
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
     );",

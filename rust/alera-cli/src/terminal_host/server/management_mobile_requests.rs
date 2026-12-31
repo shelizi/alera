@@ -216,6 +216,13 @@ impl ServerActor {
             return Err(denied());
         }
         // Only the computer sends work to another one.
+        // A phone may read an editor assistant, but not give it work.
+        if !matches!(
+            method,
+            "sessionStatus" | "sessionHistory" | "toolDetail" | "cancel" | "updateSession"
+        ) {
+            self.refuse_for_editor_session(payload).await?;
+        }
         if method == "retryRoomMessage" {
             let id = payload["messageId"].as_str().unwrap_or_default();
             if self.is_remote_work(id).await? {

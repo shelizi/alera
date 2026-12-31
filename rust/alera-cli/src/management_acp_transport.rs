@@ -189,6 +189,8 @@ pub struct AcpSession<R, W> {
     pub initialization: Value,
     session_id: Option<String>,
     provider: Option<ManagementProvider>,
+    /// Folders of a conversation that may only read.
+    read_only: Option<Vec<String>>,
     config_options: Vec<ManagementConfigOption>,
     signed_out: bool,
     legacy_model: Option<ManagementConfigOption>,
@@ -269,6 +271,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             initialization,
             session_id: None,
             provider: None,
+            read_only: None,
             config_options: Vec::new(),
             signed_out: false,
             legacy_model: None,
@@ -424,6 +427,11 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
 
     /// Return early setup updates, including replay when loading. Never silently
     /// create a fresh session if the requested native session fails to load.
+    /// Only a native program knows this, so the caller has to have one.
+    pub fn limit_to_reading(&mut self, folders: Vec<String>) {
+        self.read_only = Some(folders);
+    }
+
     pub async fn open(
         &mut self,
         cwd: &Path,
@@ -434,10 +442,14 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             return Err(AcpError::InvalidState);
         }
         let id = self.request_id()?;
-        let request = match resume {
+        let mut request = match resume {
             Some(session) => acp::load_session(id, &self.capabilities, session, cwd, servers)?,
             None => acp::new_session(id, cwd, servers)?,
         };
+        if let Some(folders) = &self.read_only {
+            request["params"]["_meta"][crate::management_native::READ_ONLY] =
+                serde_json::json!(folders);
+        }
         // A failed/cancelled open has an unknown remote state; reconnect instead.
         self.failed = true;
         let (result, updates) = timeout(SETUP_TIMEOUT, async {
