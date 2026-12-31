@@ -517,3 +517,17 @@ fn management_rooms_reads_a_conversation_handed_over() {
     // The text says the same.
     assert_eq!(RoomMessage::read(&value).unwrap().handoff, None);
 }
+
+#[test]
+fn management_rooms_reads_the_details_of_a_question() {
+    let mut value = json!({"sequence":1,"id":"m","author":"bot","text":"plain",
+        "question":{"open":true,"answers":null,"details":"It is slow.","items":[
+            {"question":"Go on?","multiple":false,"options":[{"label":"Yes"},{"label":"No"}]}]}});
+    let details = |value: &serde_json::Value| {
+        let question = RoomMessage::read(value).unwrap().question.unwrap();
+        question.details
+    };
+    assert_eq!(details(&value).as_deref(), Some("It is slow."));
+    value["question"].as_object_mut().unwrap().remove("details");
+    assert_eq!(details(&value), None);
+}

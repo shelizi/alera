@@ -32,7 +32,25 @@ pub(super) fn room_card() -> gpui::Div {
         .border_color(rgb(BORDER))
 }
 
+/// What the user decides, whichever buttons are below it.
+pub(super) fn card_title() -> gpui::Div {
+    div().min_w_0().font_weight(gpui::FontWeight::SEMIBOLD)
+}
+
 impl NativeManagementPanel {
+    /// What helps to decide: the explanation of a Bot, or what an answer changes.
+    pub(super) fn card_note(
+        &self,
+        message: &str,
+        part: &str,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        self.folded_words(message, part, text, cx)
+            .text_xs()
+            .text_color(rgb(MUTED))
+    }
+
     /// Shows only the beginning of long words, so what follows stays in view.
     pub(super) fn folded_words(
         &self,
@@ -92,10 +110,8 @@ impl NativeManagementPanel {
         let chat = handoff.chat_id.clone();
         let hint = self.t("Open Chat");
         let id = message.id.as_str();
-        let title = div()
+        let title = card_title()
             .id(gpui::SharedString::from(format!("room-handoff-{id}")))
-            .min_w_0()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(rgb(LINK))
             .cursor_pointer()
             .hover(|title| title.underline())
@@ -135,6 +151,9 @@ mod tests {
         let at = fold_at(&long).unwrap();
         assert_eq!(long[..at].chars().count(), FOLD_CHARS);
         let lines = "line\n".repeat(FOLD_LINES + 1);
-        assert_eq!(lines[..fold_at(&lines).unwrap()].lines().count(), FOLD_LINES);
+        assert_eq!(
+            lines[..fold_at(&lines).unwrap()].lines().count(),
+            FOLD_LINES
+        );
     }
 }

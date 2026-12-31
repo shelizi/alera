@@ -549,6 +549,8 @@ pub struct RoomQuestions {
     pub open: bool,
     /// What agreeing to it changes, when it only asks for that.
     pub affects: Option<String>,
+    /// What the user needs to know to decide, above the question.
+    pub details: Option<String>,
     /// Frozen Bot settings rendered by a Host confirmation card.
     pub bot_creation: Option<RoomBotCreationPreview>,
     /// Why it was closed without an answer.
@@ -576,6 +578,7 @@ impl RoomQuestions {
             own: serde_json::from_value(value["own"].clone()).ok()?,
             open: value["open"] == true,
             affects: known(&value["confirm"], "affects"),
+            details: known(value, "details"),
             bot_creation: if value["confirm"]["botCreation"].is_object() {
                 let preview = &value["confirm"]["botCreation"];
                 if (!preview["model"].is_null() && !preview["model"].is_string())

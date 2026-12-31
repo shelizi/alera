@@ -5,6 +5,7 @@ import 'management_bot_labels.dart';
 import 'management_colors.dart';
 import 'management_folded_text.dart';
 import 'management_localizations.dart';
+import 'management_room_card.dart';
 import 'management_transcript_line.dart';
 
 /// A conversation that was handed over to the lead. What the user wrote and
@@ -40,19 +41,10 @@ class ManagementHandoffCard extends StatelessWidget {
       handoff.title,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: managementBody(context).copyWith(
-        fontWeight: FontWeight.w600,
-        color: open == null ? null : ManagementColors.link,
-      ),
+      style: managementRoomCardTitle(context)
+          .copyWith(color: open == null ? null : ManagementColors.link),
     );
-    return Container(
-      margin: const EdgeInsets.only(left: 20, top: 4),
-      padding: const EdgeInsets.all(12),
-      constraints: const BoxConstraints(maxWidth: 560),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+    return ManagementRoomCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 4,

@@ -147,6 +147,7 @@ class ManagementRoomQuestions {
     this.answers,
     this.own,
     this.affects,
+    this.details,
     this.botCreation,
     this.ended,
     this.open = false,
@@ -199,6 +200,10 @@ class ManagementRoomQuestions {
         {'affects': final String affects} => affects,
         _ => null,
       },
+      details: switch (json['details']) {
+        final String details when details.trim().isNotEmpty => details,
+        _ => null,
+      },
       botCreation: botCreation,
       ended: switch (json['ended']) {
         final Map<Object?, Object?> ended => (
@@ -224,6 +229,10 @@ class ManagementRoomQuestions {
 
   /// What agreeing to it changes. Null unless it only asks to agree.
   final String? affects;
+
+  /// What the user needs to know to decide. The text of the message has it
+  /// before the question.
+  final String? details;
 
   /// Frozen Host draft requiring the Bot preview action RPC.
   final ManagementRoomBotCreationPreview? botCreation;
