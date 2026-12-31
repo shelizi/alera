@@ -1,6 +1,6 @@
 //! The picture of a Mermaid block in a message. A child of the bundled `alera`
 //! draws it, the same as the Host draws it for the other apps.
-use super::{center_tabs::BotChatEvent, chat_strings::chat_text, *};
+use super::{center_tabs::BotChatEvent, *};
 use crate::native_chat_file_ui::ChatFileLink;
 use alera_core::chat_diagram::{self, Failure};
 use std::collections::HashMap;
@@ -53,7 +53,7 @@ pub(super) fn diagram_part(
             element: frame()
                 .text_xs()
                 .text_color(rgb(MUTED))
-                .child(chat_text(locale, "Drawing diagram..."))
+                .child(management_tr(locale, "Drawing diagram..."))
                 .into_any_element(),
             replaces_source: true,
         },
@@ -64,12 +64,12 @@ pub(super) fn diagram_part(
         } => {
             let scale = (HEIGHT / height).min(1.);
             let link = ChatFileLink {
-                name: chat_text(locale, "Diagram"),
+                name: management_tr(locale, "Diagram"),
                 path: None,
                 picture: Some(image.clone()),
                 spot: None,
             };
-            let hint = chat_text(locale, "Open Diagram");
+            let hint = management_tr(locale, "Open Diagram");
             DiagramPart {
                 element: frame()
                     .id(gpui::SharedString::from(format!("{key}-diagram")))
@@ -105,7 +105,7 @@ pub(super) fn diagram_part(
                     .pb_1()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(chat_text(locale, words))
+                    .child(management_tr(locale, words))
                     .into_any_element(),
                 replaces_source: false,
             }
