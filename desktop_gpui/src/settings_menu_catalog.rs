@@ -371,6 +371,9 @@ pub const SECTIONS: &[SettingsSection] = &[
             group!("Speech Messages", "Configure the agent, model, reasoning and instructions for this prompt.", no_chip => [
                 row!("Speech Messages", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
             ]),
+            group!("Editor Assistant", "Configure the agent, model, reasoning and instructions for this prompt.", no_chip => [
+                row!("Editor Assistant", "Configure the agent, model, reasoning and instructions for this prompt.", Select),
+            ]),
         ],
     },
     SettingsSection {
@@ -1072,6 +1075,7 @@ mod shared_row_tests {
                                         | ("aiAssist", "Agent Titles")
                                         | ("aiAssist", "Agent Work Reports")
                                         | ("aiAssist", "Speech Messages")
+                                        | ("aiAssist", "Editor Assistant")
                                         | ("terminal", "PowerShell 7 Executable")
                                         | ("terminal", "Allow OSC 52 Clipboard Writes")
                                         | ("terminal", "Show Code Block Copy Button")
@@ -1157,6 +1161,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
                 | ("aiAssist", "Agent Titles")
                 | ("aiAssist", "Agent Work Reports")
                 | ("aiAssist", "Speech Messages")
+                | ("aiAssist", "Editor Assistant")
                 | ("terminal", "PowerShell 7 Executable")
                 | ("terminal", "Allow OSC 52 Clipboard Writes")
                 | ("terminal", "Show Code Block Copy Button")
