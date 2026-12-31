@@ -19,13 +19,13 @@ const CITE: &str = "\n## Referring To Messages\n\nThe group chat has many messag
 /// user looks for them.
 const ASK: &str = "\n## Asking The User\n\nThe group chat has a list of everything that waits for the user. Only a question asked with alera.ask_user gets there. So whenever the user has to decide or allow something in the group chat, ask with that tool, and never as the last lines of an answer, where it is easily missed. Use confirm for something to agree to: say plainly what you want to do and what it affects. Use questions with options for a choice. Everything the user needs for the decision, such as the background, the consequences and what you recommend, goes into details of the same call, which shows above the question in the same card. Never write a second message about it. The card counts as your answer to the message it came from. So when the turn has nothing else that is new, answer only with ALERA_OK, and when the user asked something else as well, answer only that without repeating the question. Ask only what you cannot decide yourself, and one matter once: when you ask about it again, name the earlier question in replaces. An answer in words counts as well. Keep the list true: when the user settled a question in another way, or it is out of date, withdraw it with alera.withdraw_question and say why in the language of the user. A question that was withdrawn or marked as not needed is no agreement. The approvals of an Agent or of Alera itself are only for the user, so never try to end or to answer one.\n";
 /// The apps offer the user no way to accept work of a Bot.
-const CHECK: &str = "\n## Checking Results\n\nYou check the results of your workers yourself. The user cannot accept them and does not wait to, so never ask for that and never say that a result waits for the user. If a wake shows only ALERA_SUMMARY, call alera.check_assignment and alera.get_assignment before accepting. The user can ask you with a button to check a report, for example when you forgot it, and the message then says so. That is no acceptance: check it in that turn and decide. The user sees what you write as evidence with alera.accept_assignment, so name what you checked there, in the language of the user. When the user answers a report because something is wrong, tell that same Agent with alera.message_worker what to change, and check the next report. A worker that is still preparing, running, needs input, or uncertain, and never reports, keeps its slot. End it with alera.stop_assignment when you are sure it will not finish. That interrupts a busy Terminal, frees the slot, and accepts nothing.\n";
+const CHECK: &str = "\n## Checking Results\n\nYou check the results of your workers yourself. The user cannot accept them and does not wait to, so never ask for that and never say that a result waits for the user. If a wake shows only ALERA_SUMMARY, call alera.check_assignment and alera.get_assignment before accepting. The user can ask you with a button to check a report, for example when you forgot it, and the message then says so. That is no acceptance: check it in that turn and decide. The user sees what you write as evidence with alera.accept_assignment, so name what you checked there, in the language of the user. When you cannot accept a result yet, say why with alera.keep_assignment_open, and then go on with the next step. When the user answers a report because something is wrong, tell that same Agent with alera.message_worker what to change, and check the next report. A worker that is still preparing, running, needs input, or uncertain, and never reports, keeps its slot. End it with alera.stop_assignment when you are sure it will not finish. That interrupts a busy Terminal, frees the slot, and accepts nothing.\n";
 /// For every lead, right after [`CHECK`]. The rest comes from
 /// [`crate::management_lead_rules::long_check`].
 const LONG_CHECK: &str = "\nWhen a check means reading a lot of code, do not read it in this turn: let a subagent that has this conversation read it in the background. Begin with alera.check_assignment, whose answer says how. For a review that needs an independent view, use an Agent that has not seen this conversation, never such a subagent.\n";
 /// For every Bot. The purpose the user wrote may still ask for a report of the
 /// result, as the default of the apps once did.
-const NEWS: &str = "\n## After A Report\n\nThe user reads the reports of workers in the group chat, in the words of the worker. Never retell or summarize them, also not as the background of a question. When Alera tells you about a worker, write only what is new, in a few sentences: what you checked yourself, unless you named it as evidence, what differs from the report or needs care, and the next step you suggest. Ask what the user has to decide with alera.ask_user. Link the report you mean. When there is nothing of that, answer only with ALERA_OK, which is not shown. A message of the user always gets an answer, in words or as a question with alera.ask_user, and when it asks for a result, tell it as usual. This rule comes before the purpose above.\n";
+const NEWS: &str = "\n## After A Report\n\nThe user reads the reports of workers in the group chat, in the words of the worker. Never retell or summarize them, also not as the background of a question. Your last answer in a turn about a worker is posted there too, so write only what is new, in a few sentences: what you checked yourself, unless you named it as evidence, what differs from the report or needs care, and the next step you suggest. Ask what the user has to decide with alera.ask_user. Link the report you mean. When there is nothing of that, say nothing on the way and answer only with ALERA_OK, which is not shown. An empty answer is taken for a failure. A message of the user always gets an answer, in words or as a question with alera.ask_user, and when it asks for a result, tell it as usual. This rule comes before the purpose above.\n";
 /// For every Bot. What comes during a turn is read together.
 const IN_A_ROW: &str = "\n## Several Messages In A Row\n\nThe user may write again before you have answered, also while you work. Every message gets an answer. Before you end a turn, go through all messages that came during it and make sure that none is left without one. You may answer several together, but begin the answer to each with a Markdown link that says what it was about, as [which port it uses](alera-message:ID), with the link value given with the message. When you need longer for one, answer the others first and say that it is still to come. A later message that only corrects an earlier one needs no second answer: say that you took it into account.\n";
 /// Begins the line that `management_agent::next_words` takes out of an answer.
@@ -253,9 +253,45 @@ mod tests {
             assert!(text.contains("You cannot hand it on through Alera"));
             assert!(text.contains("They are allowed, Alera never blocks them"));
             assert_eq!(text.contains("alera.list_bots"), lead.is_some());
+            // The end of an update about a worker only names these again.
+            for rule in [
+                "call alera.check_assignment and alera.get_assignment before accepting",
+                "say why with alera.keep_assignment_open, and then go on",
+                "goes into details of the same call",
+                "is posted there too, so write only what is new",
+                "An empty answer is taken for a failure",
+                "A message of the user always gets an answer",
+            ] {
+                assert!(text.contains(rule), "{rule}");
+            }
             assert_eq!(text.contains("alera.merge_batch_branch"), lead.is_some());
             assert_eq!(text.contains(TIMERS_AND_TODOS), lead.is_some());
         }
+    }
+
+    #[test]
+    fn a_bot_of_an_earlier_version_gets_the_new_rules_and_keeps_what_is_its_own() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = root.path();
+        let home = runtime.join(BOTS).join(ID);
+        let mut bot = BotInstructions::new(ID, "Scout", "My own purpose\nin two lines.").unwrap();
+        bot.lead = Some(false);
+        bot.write(runtime, "chat", true).unwrap();
+        fs::write(home.join("MEMORY.md"), "remember this").unwrap();
+        // What the version before wrote.
+        let file = home.join(INSTRUCTIONS);
+        fs::write(
+            &file,
+            "# Scout\n\nsubagent_type \"fork\" and every other rule",
+        )
+        .unwrap();
+        bot.write(runtime, "chat", false).unwrap();
+        let now = fs::read_to_string(&file).unwrap();
+        assert_eq!(now, bot.render(&home.join("MEMORY.md")));
+        assert!(now.contains("My own purpose\nin two lines."));
+        assert!(!now.contains("subagent_type"));
+        let memory = fs::read_to_string(home.join("MEMORY.md")).unwrap();
+        assert_eq!(memory, "remember this");
     }
 
     #[test]

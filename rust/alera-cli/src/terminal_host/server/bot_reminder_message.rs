@@ -1,11 +1,12 @@
 //! Formats scheduled group-chat timers and ordered todo reminders sent through
 //! the shared `BotWakeQueue`. Kept separate from `bot_wake_message.rs` so
 //! worker-wake formatting stays untouched.
+use super::bot_wake_message::CLOSING;
 use alera_core::runtime::{BotReminder, BotReminderKind};
 
 const HEAD: &str =
     "[Alera] Reminder. This message was sent by Alera, not by the user, and is not shown in the group chat.\n";
-const TAIL: &str = "\nHandle what is due now. When there is nothing new to tell the user, say nothing on the way and answer only with: ALERA_OK\nThat word is not shown.";
+const TAIL: &str = "\nHandle what is due now, and when there is nothing new to tell the user, answer only with: ALERA_OK";
 
 fn one_line(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
@@ -46,7 +47,7 @@ pub(super) fn merge_reminders(wake_message: String, reminders: &[BotReminder]) -
         "\nAlso due now (not shown in the group chat):\n{}",
         reminder_sections(reminders)
     );
-    if let Some(at) = wake_message.rfind("\nCheck a result before you accept it") {
+    if let Some(at) = wake_message.rfind(CLOSING) {
         let mut merged = String::with_capacity(wake_message.len() + sections.len());
         merged.push_str(&wake_message[..at]);
         merged.push_str(&sections);
@@ -59,6 +60,7 @@ pub(super) fn merge_reminders(wake_message: String, reminders: &[BotReminder]) -
 
 #[cfg(test)]
 mod tests {
+    use super::super::bot_wake_message::compose;
     use super::*;
     use alera_core::runtime::BotWakeState;
     use chrono::Utc;
@@ -111,11 +113,11 @@ mod tests {
 
     #[test]
     fn merging_with_wake_keeps_closing_instructions_at_the_end() {
-        let wake =
-            "[Alera] Work update.\nAssignment: a1\nCheck a result before you accept it. ALERA_OK"
-                .to_owned();
+        let (wake, _) = compose(&[], "");
         let items = [sample(BotReminderKind::Schedule, "Ping", "Check logs")];
         let merged = merge_reminders(wake, &items);
-        assert!(merged.find("Timer: Ping").unwrap() < merged.find("Check a result").unwrap());
+        assert!(merged.contains("Timer: Ping"));
+        assert!(merged.ends_with(CLOSING));
+        assert_eq!(merged.matches(CLOSING).count(), 1);
     }
 }
