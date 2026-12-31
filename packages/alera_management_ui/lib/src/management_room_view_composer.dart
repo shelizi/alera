@@ -68,13 +68,13 @@ extension _RoomViewComposer on _ManagementRoomViewState {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape &&
-        (_target != null ||
-            _replyTo != null ||
-            _about != null ||
-            _remote != null)) {
+        (_to.target != null ||
+            _to.replyTo != null ||
+            _to.about != null ||
+            _to.remote != null)) {
       setState(() {
         _clearRecipient();
-        _about = null;
+        _to.about = null;
         _offer();
       });
       return KeyEventResult.handled;
@@ -111,8 +111,8 @@ extension _RoomViewComposer on _ManagementRoomViewState {
       key: const Key('management-room-start-in'),
       tooltip: managementText(context, 'Where the Agent starts'),
       onSelected: (id) => setState(() {
-        _startIn = id;
-        _about = null;
+        _to.startIn = id;
+        _to.about = null;
       }),
       itemBuilder: (context) => [
         for (final worktree in _worktrees)
@@ -142,14 +142,14 @@ extension _RoomViewComposer on _ManagementRoomViewState {
   );
 
   void _removeRemote() => setState(() {
-    _remote = null;
-    _choice = (model: null, effort: null);
+    _to.remote = null;
+    _to.choice = (model: null, effort: null);
     _offer();
   });
 
   /// The worktree of a new Agent already names its project.
   Widget? _projectChoice(BuildContext context) {
-    if (_remote case final remote?) {
+    if (_to.remote case final remote?) {
       return Flexible(
         child: ManagementProjectTag(
           name: remote.place,
@@ -162,7 +162,9 @@ extension _RoomViewComposer on _ManagementRoomViewState {
     return Flexible(
       child: ManagementProjectTag(
         name: name,
-        onRemove: _about == null ? null : () => setState(() => _about = null),
+        onRemove: _to.about == null
+            ? null
+            : () => setState(() => _to.about = null),
       ),
     );
   }
@@ -226,7 +228,7 @@ extension _RoomViewComposer on _ManagementRoomViewState {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_replyTo case final message?)
+                if (_to.replyTo case final message?)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
                     child: Row(

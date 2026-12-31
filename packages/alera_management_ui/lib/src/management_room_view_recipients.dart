@@ -8,107 +8,49 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
       ? managementRoomPlaceChoice(
           _rooms,
           place,
-          target: _target,
-          starts: _starts,
+          target: _to.target,
+          starts: _to.starts,
         )
       : null;
 
   bool get _empty => _draft.untagged.trim().isEmpty && _files.items.isEmpty;
 
-  /// Why what was chosen cannot be sent as it is. A Host may stop offering
-  /// something, such as after a change to an older one. Nothing is left out
-  /// unasked, so this waits for the user.
-  String? get _unsendable {
-    if (!_rooms.featuresKnown) return null;
-    if (_files.items.isNotEmpty && !_takesFiles) {
-      return 'This Host does not take files now. Remove them to send only the text.';
-    }
-    if (_alsoTo.isNotEmpty && !_rooms.offers('severalBots')) {
-      return 'This Host sends to one Bot at a time. Keep only one.';
-    }
-    if (_join != null && !_rooms.offers('followAgents')) {
-      return 'This Host cannot add Agents now. Choose someone else.';
-    }
-    return null;
-  }
-
-  void _clearRecipient() {
-    _target = null;
-    _alsoTo = const [];
-    _replyTo = null;
-    _starts = false;
-    _startIn = null;
-    _choice = (model: null, effort: null);
-    _join = null;
-    _remote = null;
-  }
-
-  ManagementRemoteHost? get _remoteHost => switch (_remote) {
-    final remote? => _rooms.remoteHost(remote.runtimeId),
-    null => null,
-  };
-
-  /// Why nothing can be sent to the other computer now.
-  String? get _remoteProblem => _remote?.problem(
-    _remoteHost,
-    files: _takesFiles && _files.items.isNotEmpty,
+  String? get _unsendable => _to.unsendable(
+    _rooms,
+    hasFiles: _files.items.isNotEmpty,
+    takesFiles: _takesFiles,
   );
 
-  /// Whether it can be sent as chosen, and a new Agent has everything it needs
-  /// to start.
-  bool get _canStart =>
-      _unsendable == null &&
-      // Nobody is written to before the new Host is known to have them.
-      (identical(_recipientsFrom, _rooms.client) ||
-          _target == null && _remote == null) &&
-      switch (_remote) {
-        final remote? =>
-          _remoteProblem == null && remote.start(_remoteHost) != null,
-        null => !_starts || _startWorktree != null,
-      };
+  void _clearRecipient() => _to.clearRecipient();
+
+  ManagementRemoteHost? get _remoteHost => _to.remoteHost(_rooms);
+
+  /// Why nothing can be sent to the other computer now.
+  String? get _remoteProblem =>
+      _to.remoteProblem(_rooms, files: _takesFiles && _files.items.isNotEmpty);
+
+  bool get _canStart => _to.canStart(
+    _rooms,
+    hasFiles: _files.items.isNotEmpty,
+    takesFiles: _takesFiles,
+    known: identical(_recipientsFrom, _rooms.client),
+  );
 
   /// Takes out whoever the Host of a new client does not have. The words stay.
   void _verifyRecipients() {
     final client = _rooms.client;
     if (identical(_recipientsFrom, client) || !_rooms.peopleCurrent) return;
     final adds = _rooms.offers('followAgents');
-    if (_join != null && adds && !_rooms.openAgents.current) return;
+    if (_to.join != null && adds && !_rooms.openAgents.current) return;
     _recipientsFrom = client;
-    if (_about case final about?
-        when !managementIsRemoteProject(about) &&
-            _rooms.ofProject(about) == null) {
-      _about = null;
-    }
-    bool there(ManagementRoomTarget target) {
-      if (_starts) return _rooms.agents.any((agent) => agent.id == target.id);
-      // A Host that cannot add says so beside the message.
-      if (_join case final join?) {
-        return !adds || _rooms.openAgents.of(join.tabId) != null;
-      }
-      return _rooms.targets.any(
-        (each) => each.id == target.id && each.bot == target.bot,
-      );
-    }
-
-    final kept = [
-      for (final target in _recipients)
-        if (there(target)) target,
-    ];
-    final computerGone =
-        _remote != null &&
-        !_rooms.peers.any((peer) => peer.runtimeId == _remote!.runtimeId);
-    if (!computerGone && kept.length == _recipients.length) return;
     final tagged = _draft.tag != null;
-    if (computerGone || kept.isEmpty) {
-      _clearRecipient();
-    } else {
-      _keepRecipients(kept);
-    }
-    final also = _alsoTo;
+    final nobody = _to.leaveOutMissing(_rooms);
+    if (nobody == null) return;
+    final also = _to.alsoTo;
     _draft.unaddress();
     // A phone names those that stay in the text again.
-    if (tagged && _target != null) {
-      _alsoTo = also;
+    if (tagged && _to.target != null) {
+      _to.alsoTo = also;
       _tagRecipient();
       for (final each in also) {
         _draft.address(each.name, added: true);
@@ -121,7 +63,7 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
   /// On a phone the recipient stands in the text. The lead gets everything
   /// else, so it is only named there when it was chosen by name.
   void _tagRecipient() {
-    final target = _target;
+    final target = _to.target;
     if (!widget.touch) return;
     final tag = '@${target?.name}';
     final at = RegExp('${RegExp.escape(tag)}(?=\\s|\$)')
@@ -137,28 +79,11 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     }
   }
 
-  /// Everyone the message is for, when somebody was chosen.
-  List<ManagementRoomTarget> get _recipients => [?_target, ..._alsoTo];
+  List<ManagementRoomTarget> get _recipients => _to.recipients;
 
-  void _keepRecipients(List<ManagementRoomTarget> kept) {
-    _target = kept.first;
-    _alsoTo = kept.sublist(1);
-  }
+  void _keepRecipients(List<ManagementRoomTarget> kept) => _to.keep(kept);
 
-  /// Deleting the last name leaves the message to the lead, also as an answer.
-  void _tagDeleted() {
-    final named = _draft.tags;
-    final kept = [
-      for (final target in _recipients)
-        if (named.contains('@${target.name}')) target,
-    ];
-    if (kept.isNotEmpty) return _keepRecipients(kept);
-    final reply = _replyTo;
-    _clearRecipient();
-    if (reply == null) return;
-    _replyTo = reply;
-    _target = _rooms.leadTarget;
-  }
+  void _tagDeleted() => _to.tagDeleted(_draft.tags, _rooms.leadTarget);
 
   void _drop(ManagementRoomTarget target) => setState(() {
     _notice = null;
@@ -179,10 +104,11 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
   /// to be set up.
   bool get _leadAnswers =>
       _rooms.canSaveLead &&
-      _remote == null &&
-      !_starts &&
-      _alsoTo.isEmpty &&
-      (_target == null || _target!.bot && _target!.id == _rooms.lead?.id);
+      _to.remote == null &&
+      !_to.starts &&
+      _to.alsoTo.isEmpty &&
+      (_to.target == null ||
+          _to.target!.bot && _to.target!.id == _rooms.lead?.id);
 
   /// Shown faintly in the empty composer, and never sent by itself.
   String? get _suggestion {
@@ -190,7 +116,7 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     final text = lead?.suggestion;
     return _draft.text.isEmpty &&
             _leadAnswers &&
-            _replyTo == null &&
+            _to.replyTo == null &&
             widget.canControl &&
             lead?.works != true &&
             text != _oldSuggestion
@@ -216,35 +142,11 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     unawaited(_rooms.checkLeadAgain(managementLeadDefaults(context)));
   }
 
-  /// What the message will be about.
-  String get _project =>
-      _join?.projectId ??
-      _rooms.projectOf(
-        target: _starts ? null : _target,
-        reply: _replyTo,
-        startIn: _starts ? _startIn : null,
-        chosen: _about,
-      );
+  String get _project => _to.project(_rooms);
 
-  /// Where a new Agent can start, those of the chosen project first.
-  List<ManagementRoomStartWorktree> get _worktrees {
-    final all = _rooms.startWorktrees;
-    return [
-      ...all.where((worktree) => worktree.projectId == _about),
-      ...all.where((worktree) => worktree.projectId != _about),
-    ];
-  }
+  List<ManagementRoomStartWorktree> get _worktrees => _to.worktrees(_rooms);
 
-  /// Another worker may have taken the chosen worktree in the meantime.
-  ManagementRoomStartWorktree? get _startWorktree => _rooms.startWorktrees
-      .where((worktree) => worktree.id == _startIn && !worktree.busy)
-      .firstOrNull;
+  ManagementRoomStartWorktree? get _startWorktree => _to.startWorktree(_rooms);
 
-  /// The Agent that starts, when something can be chosen for it.
-  ManagementRoomStartAgent? get _choosable => !_starts
-      ? null
-      : _rooms.agents
-            .where((agent) => agent.id == _target?.id)
-            .where((agent) => agent.choosesModel || agent.efforts.isNotEmpty)
-            .firstOrNull;
+  ManagementRoomStartAgent? get _choosable => _to.choosable(_rooms);
 }

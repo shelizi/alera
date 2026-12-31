@@ -5,13 +5,13 @@ part of 'management_room_view.dart';
 
 extension _RoomViewOffers on _ManagementRoomViewState {
   void _offer() {
-    final remote = _remote;
-    final target = _target ?? _rooms.leadTarget;
+    final remote = _to.remote;
+    final target = _to.target ?? _rooms.leadTarget;
     _commands.update(
       _rooms,
       _draft.words,
       // What a command means depends on the one that gets it.
-      !_starts && remote == null && _alsoTo.isEmpty && target?.bot == true
+      !_to.starts && remote == null && _to.alsoTo.isEmpty && target?.bot == true
           ? target!.id
           : null,
     );
@@ -24,7 +24,7 @@ extension _RoomViewOffers on _ManagementRoomViewState {
       _rooms.lookForRemoteProjects();
     }
     final before = _offered.elementAtOrNull(_selected)?.target.id;
-    final toWorker = !_starts && _target?.bot == false;
+    final toWorker = !_to.starts && _to.target?.bot == false;
     if (project != null && !_dismissed && !toWorker) {
       // A worker stays in the project of its work.
       final query = project.query.toLowerCase();
@@ -204,36 +204,36 @@ extension _RoomViewOffers on _ManagementRoomViewState {
       !offer.starts &&
       offer.join == null &&
       offer.target.bot &&
-      !_starts &&
-      _join == null &&
-      _target?.bot == true &&
+      !_to.starts &&
+      _to.join == null &&
+      _to.target?.bot == true &&
       (!widget.touch || _draft.tag != null);
 
   void _take(_Offer offer) => setState(() {
     _notice = null;
     if (offer.remote case final remote?) {
       _clearRecipient();
-      _about = null;
-      _dropped = null;
-      _remote = remote;
+      _to.about = null;
+      _to.dropped = null;
+      _to.remote = remote;
       _offer();
       return;
     }
     if (offer.project) {
-      if (_remote != null) _choice = (model: null, effort: null);
-      _remote = null;
-      _about = offer.target.id;
-      _dropped = null;
+      if (_to.remote != null) _to.choice = (model: null, effort: null);
+      _to.remote = null;
+      _to.about = offer.target.id;
+      _to.dropped = null;
     } else {
       _clearRecipient();
-      _target = offer.target;
-      _starts = offer.starts;
-      _join = offer.join;
-      if (!_starts && !_target!.bot) _about = null;
+      _to.target = offer.target;
+      _to.starts = offer.starts;
+      _to.join = offer.join;
+      if (!_to.starts && !_to.target!.bot) _to.about = null;
     }
     final chosen = _startWorktree?.projectId;
-    if (_starts && (chosen == null || chosen != _about)) {
-      final project = _about ?? _rooms.project;
+    if (_to.starts && (chosen == null || chosen != _to.about)) {
+      final project = _to.about ?? _rooms.project;
       final free = [
         for (final worktree in _rooms.startWorktrees)
           if (!worktree.busy &&
@@ -241,8 +241,8 @@ extension _RoomViewOffers on _ManagementRoomViewState {
             worktree.id,
       ];
       // More than one is a decision, unless it was made before.
-      _startIn = _about != null && free.contains(_dropped)
-          ? _dropped
+      _to.startIn = _to.about != null && free.contains(_to.dropped)
+          ? _to.dropped
           : free.contains(_rooms.worktree)
           ? _rooms.worktree
           : free.singleOrNull;
@@ -267,7 +267,7 @@ extension _RoomViewOffers on _ManagementRoomViewState {
     } else if (!known) {
       setState(() {
         _notice = null;
-        _alsoTo = [..._alsoTo, offer.target];
+        _to.alsoTo = [..._to.alsoTo, offer.target];
         _offer();
       });
     }
