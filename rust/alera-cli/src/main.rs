@@ -165,7 +165,10 @@ fn main() {
     if terminal_host::session::pty_worker::is_invocation() {
         std::process::exit(terminal_host::session::pty_worker::run());
     }
-    if std::env::args_os().nth(1).is_some_and(|argument| argument == WORKER_ARGUMENT) {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == WORKER_ARGUMENT)
+    {
         std::process::exit(alera_core::chat_diagram::run_worker());
     }
     if bot_worker::is_invocation() {
