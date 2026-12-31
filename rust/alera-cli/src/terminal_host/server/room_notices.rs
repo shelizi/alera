@@ -63,7 +63,7 @@ impl ServerActor {
             let known = self.runtime_store.room_questions(id).await;
             let details = known.ok().flatten().and_then(|known| known.details);
             let words = without_question_details(&asked.text, details.as_deref());
-            let said = alera_core::chat_card::words(&words);
+            let said = alera_core::chat_card::words(words);
             let title = one_line(said.lines().next().unwrap_or_default());
             self.announce(RoomNotice {
                 kind: "question",

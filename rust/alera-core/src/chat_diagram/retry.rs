@@ -32,7 +32,7 @@ impl Retries {
     }
 
     fn pause(self) -> Duration {
-        if self.count % TRIES == 0 {
+        if self.count.is_multiple_of(TRIES) {
             REST
         } else {
             RETRY_AFTER
