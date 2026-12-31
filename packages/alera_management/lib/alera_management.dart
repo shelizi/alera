@@ -13,6 +13,7 @@ export 'src/management_lead_approval.dart';
 export 'src/management_lead_todo.dart';
 export 'src/management_places.dart';
 export 'src/management_reminder.dart';
+export 'src/management_remote_results.dart';
 export 'src/management_remote_work.dart';
 export 'src/management_review.dart';
 export 'src/management_room.dart';

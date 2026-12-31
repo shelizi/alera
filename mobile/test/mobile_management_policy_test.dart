@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 Map<String, Object?> _access(String mode) => {
   'remoteDispatch': true,
+  'remoteResults': true,
   'mode': mode,
   'enabled': mode != 'disabled',
   'canControl': mode == 'control' || mode == 'review',
@@ -44,6 +45,19 @@ void main() {
           );
       expect(allows('control', {mobileRemoteDispatchCapability}), isTrue);
       expect(allows('readOnly', {mobileRemoteDispatchCapability}), isFalse);
+      expect(allows('control', const {}), isFalse);
+    }
+  });
+
+  test('files of another computer need a Host that sends them', () {
+    for (final method in mobileRemoteResultRequests) {
+      bool allows(String mode, Set<String> capabilities) =>
+          mobileManagementAllows(
+            mobileManagementAccessAt(_access(mode), capabilities),
+            method,
+          );
+      expect(allows('control', {mobileRemoteResultsCapability}), isTrue);
+      expect(allows('readOnly', {mobileRemoteResultsCapability}), isFalse);
       expect(allows('control', const {}), isFalse);
     }
   });

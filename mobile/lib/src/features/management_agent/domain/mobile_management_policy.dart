@@ -34,6 +34,7 @@ ManagementJson mobileManagementAccessAt(
 ) => {
   ...access,
   'remoteDispatch': capabilities.contains(mobileRemoteDispatchCapability),
+  'remoteResults': capabilities.contains(mobileRemoteResultsCapability),
 };
 
 /// Sent by a Host with [mobileManagementAccessEventsCapability] when access may
@@ -171,6 +172,10 @@ bool mobileManagementAllows(ManagementJson? access, String method) {
   }
   if (mobileRemoteDispatchRequests.contains(method) &&
       access['remoteDispatch'] != true) {
+    return false;
+  }
+  if (mobileRemoteResultRequests.contains(method) &&
+      access['remoteResults'] != true) {
     return false;
   }
   return access['canControl'] == true &&
