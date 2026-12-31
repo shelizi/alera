@@ -357,7 +357,7 @@ fn decode_native_pcm(payload:&Value)->HostResult<Vec<u8>>{
         bytes.fill(0);
         return Err(HostError::format("Invalid Native PCM length"));
     }
-    if bytes.chunks_exact(2).all(|sample|i16::from_le_bytes([sample[0],sample[1]]).unsigned_abs()<32){
+    if bytes.as_chunks::<2>().0.iter().all(|sample|i16::from_le_bytes(*sample).unsigned_abs()<32){
         bytes.fill(0);
         return Err(HostError::format("No speech detected"));
     }
