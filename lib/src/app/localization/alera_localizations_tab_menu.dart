@@ -44,7 +44,7 @@ const Map<String, String> _traditionalChineseTabMenu = <String, String>{
   'Scratch conflict recovery failed: {error}': '無法復原草稿衝突：{error}',
   'Scratch conflict could not be resolved: {error}': '無法解決草稿衝突：{error}',
   'Draft autosave failed: {error}': '草稿自動儲存失敗：{error}',
-  'No Git diff for this file': '這個檔案沒有 Git 差異',
+  'No Git diff for this file': '此檔案沒有 Git 差異',
   'Could not open Git diff': '無法開啟 Git 差異',
 };
 

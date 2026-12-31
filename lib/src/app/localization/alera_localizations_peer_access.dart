@@ -45,11 +45,11 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Choose which projects other computers can dispatch work into. Project limits are not a sandbox.':
       '選擇允許其他電腦派工的專案。專案限制不是沙盒。',
   'Choose which agent profiles other computers can run.':
-      '選擇其他電腦可以執行哪些 Agent 設定檔。',
-  'Review incoming six-digit verification codes.': '檢查收到的六位數驗證碼。',
+      '選擇允許其他電腦執行的 Agent Profile。',
+  'Review incoming six-digit verification codes.': '檢視收到的六位數驗證碼。',
   'Limit, revoke, or forget computers allowed to dispatch work.':
-      '限制、撤銷或忘記獲准派工的電腦。',
-  'View 90-day metadata-only peer access history.': '查看近 90 天僅含中繼資料的跨電腦存取紀錄。',
+      '限制、撤銷或忘記允許派工的電腦。',
+  'View 90-day metadata-only peer access history.': '檢視過去 90 天的中繼資料活動紀錄。',
   'No projects found.': '找不到專案。',
   'Save Changes': '儲存變更',
   'Saving…': '儲存中…',
