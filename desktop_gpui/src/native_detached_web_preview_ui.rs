@@ -505,6 +505,7 @@ impl DetachedWebPreviewView {
 
 impl Render for DetachedWebPreviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view_id = cx.entity_id();
         if let Some(owner) = self.owner.upgrade() {
             self.locale = owner.read(cx).settings_menu_locale;
         }
@@ -594,7 +595,7 @@ impl Render for DetachedWebPreviewView {
                             let surface = surface.clone();
                             move |_, _, cx| {
                                 surface.borrow_mut().retry(PaneSlot::Primary);
-                                cx.notify();
+                                cx.notify(view_id);
                             }
                         }),
                     )

@@ -338,6 +338,7 @@ pub struct NativeEditor {
     picking_save_as: bool,
     single_window_tab: bool,
     pub(super) popup_menu_open: bool,
+    popup_menu_generation: u64,
     input_mount_epoch: u64,
     // The asynchronous picker checks all other live writable owners before
     // adopting its path. This hook never owns the Workbench strongly.
@@ -392,6 +393,26 @@ struct EditorLineGeometry {
 }
 
 impl NativeEditor {
+    fn track_popup_menu(
+        owner: &gpui::WeakEntity<Self>,
+        menu: Entity<PopupMenu>,
+        cx: &mut Context<PopupMenu>,
+    ) {
+        let _ = owner.update(cx, |editor, cx| {
+            editor.popup_menu_generation = editor.popup_menu_generation.wrapping_add(1);
+            let generation = editor.popup_menu_generation;
+            editor.popup_menu_open = true;
+            cx.subscribe(&menu, move |editor, _, _: &gpui::DismissEvent, cx| {
+                if editor.popup_menu_generation == generation {
+                    editor.popup_menu_open = false;
+                    cx.notify();
+                }
+            })
+            .detach();
+            cx.notify();
+        });
+    }
+
     pub fn new(tabs: EditorTabs, cx: &mut Context<Self>) -> Self {
         // Retain the workspace even after the user closes the final tab.
         let workspace_root = tabs
@@ -426,6 +447,7 @@ impl NativeEditor {
             picking_save_as: false,
             single_window_tab: false,
             popup_menu_open: false,
+            popup_menu_generation: 0,
             locale: Default::default(),
             input_mount_epoch: 0,
             workspace_save_as_guard: None,
@@ -1322,6 +1344,7 @@ impl NativeEditor {
         guard: Option<EditorSaveGuard>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
         move |mut menu, _, cx| {
+            Self::track_popup_menu(&owner, cx.entity(), cx);
             for (label, action) in [
                 ("Close", 0),
                 ("Close Others", 1),
@@ -2349,9 +2372,12 @@ impl Render for NativeEditor {
                     .flex_1().min_h_0().min_w_0().overflow_hidden().font_family("JetBrains Mono").text_sm()
                     .child(gpui_kit::component::input::Editor::new(&state)
                         .h(relative(1.)).appearance(false).bordered(false)
-                        .context_menu(move |menu, _, cx| match menu_owner.upgrade() {
-                            Some(editor) => editor.read(cx).context_menu(true, menu, cx),
-                            None => menu,
+                        .context_menu(move |menu, _, cx| {
+                            NativeEditor::track_popup_menu(&menu_owner, cx.entity(), cx);
+                            match menu_owner.upgrade() {
+                                Some(editor) => editor.read(cx).context_menu(true, menu, cx),
+                                None => menu,
+                            }
                         }));
                 surface.into_any_element()
             } else {

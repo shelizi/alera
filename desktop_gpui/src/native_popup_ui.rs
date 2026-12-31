@@ -66,8 +66,19 @@ impl Workbench {
         owner: &gpui::WeakEntity<Self>,
         cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) {
+        let menu = cx.entity();
+        let menu_id = cx.entity_id();
         let _ = owner.update(cx, |view, cx| {
+            view.native_context_menus.insert(menu_id);
             view.native_context_menu_open = true;
+            cx.subscribe(&menu, move |view, _, _: &gpui::DismissEvent, cx| {
+                view.native_context_menu_open = context_menu_dismisses(
+                    &mut view.native_context_menus,
+                    &menu_id,
+                );
+                cx.notify();
+            })
+            .detach();
             cx.notify();
         });
     }
@@ -461,6 +472,7 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu + 'static {
         move |menu, window, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let locale = owner.upgrade().map(|entity| entity.read(cx).settings_menu_locale)
                 .unwrap_or_else(|| UiLocale::from_preference("system"));
             Self::append_selected_external_editor_items(menu, &owner, target.clone(), generation, locale, window, cx)
@@ -946,5 +958,25 @@ impl Workbench {
                 .then_with(|| left.cmp(right))
         });
         branches
+    }
+}
+
+fn context_menu_dismisses<T: Eq + std::hash::Hash>(active: &mut HashSet<T>, dismissed: &T) -> bool {
+    active.remove(dismissed);
+    !active.is_empty()
+}
+
+#[cfg(test)]
+mod context_menu_tests {
+    use super::context_menu_dismisses;
+    use std::collections::HashSet;
+
+    #[test]
+    fn dismissing_one_context_menu_keeps_the_overlay_open_for_other_menus() {
+        let mut active = HashSet::from([7, 8]);
+        assert!(context_menu_dismisses(&mut active, &8));
+        assert!(context_menu_dismisses(&mut active, &9));
+        assert!(context_menu_dismisses(&mut active, &7));
+        assert!(!context_menu_dismisses(&mut active, &7));
     }
 }

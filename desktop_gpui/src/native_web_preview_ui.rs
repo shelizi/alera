@@ -17,7 +17,7 @@ use wry::http::{Request, Response};
 use wry::{dpi::PhysicalPosition, dpi::PhysicalSize, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder};
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-const LOCAL_HTML_POLICY: &str = "default-src 'self' http: https:; object-src 'none'; base-uri 'self'; frame-src 'self' http: https:; form-action 'self' http: https:";
+const LOCAL_HTML_POLICY: &str = "default-src 'self' http: https:; script-src 'self' 'unsafe-inline' http: https:; style-src 'self' 'unsafe-inline' http: https:; object-src 'none'; base-uri 'self'; frame-src 'self' http: https:; form-action 'self' http: https:";
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -579,6 +579,21 @@ mod tests {
         let second = serve_workspace_file(&routes, "/token/index.html");
         assert_eq!(second.status(), 200);
         assert_eq!(second.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let policy = second
+            .headers()
+            .get(CONTENT_SECURITY_POLICY)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(policy.contains("script-src 'self' 'unsafe-inline' http: https:"));
+        assert!(policy.contains("style-src 'self' 'unsafe-inline' http: https:"));
+        assert!(policy.contains("object-src 'none'"));
+        assert!(policy.contains("base-uri 'self'"));
+
+        std::fs::write(directory.path().join("styles.css"), "body { color: red; }").unwrap();
+        let stylesheet = serve_workspace_file(&routes, "/token/styles.css");
+        assert_eq!(stylesheet.status(), 200);
+        assert!(stylesheet.headers().get(CONTENT_SECURITY_POLICY).is_none());
     }
 
     #[test]

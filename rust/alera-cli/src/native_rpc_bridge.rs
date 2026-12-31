@@ -348,6 +348,16 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         | "workspaceSection.list" => &[],
         "mobile.status.get" => &["includeNetworkStatus"],
         "tab.list" => &["workspaceId"],
+        "tab.upsert" => &[
+            "id",
+            "workspaceId",
+            "kind",
+            "title",
+            "createdAt",
+            "updatedAt",
+            "payload",
+        ],
+        "tab.remove" => &["id"],
         "tab.scratch.ensure" => &["workspaceId", "tabId", "title"],
         "tab.scratch.read" | "tab.scratch.remove" => &["workspaceId", "tabId"],
         "tab.scratch.rename" => &["workspaceId", "tabId", "expectedTitle", "title"],
@@ -404,6 +414,16 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "tab.list" => {
             if !valid_id(&payload["workspaceId"], 256) {
                 return Err(anyhow!("Invalid workspaceId"));
+            }
+        }
+        "tab.upsert" => {
+            if !valid_id(&payload["id"], 256) || !valid_id(&payload["workspaceId"], 256) {
+                return Err(anyhow!("Invalid workspace tab identity"));
+            }
+        }
+        "tab.remove" => {
+            if !valid_id(&payload["id"], 256) {
+                return Err(anyhow!("Invalid workspace tab id"));
             }
         }
         "tab.scratch.read" | "tab.scratch.remove" => {
@@ -696,6 +716,8 @@ fn translate_method(method: &str) -> &'static str {
         "status.get" => "status.get",
         "mobile.status.get" => "mobile.status.get",
         "tab.list" => "tab.list",
+        "tab.upsert" => "tab.upsert",
+        "tab.remove" => "tab.remove",
         "tab.scratch.ensure" => "tab.scratch.ensure",
         "tab.scratch.read" => "tab.scratch.read",
         "tab.scratch.remove" => "tab.scratch.remove",
@@ -803,6 +825,10 @@ fn connection_event_frame(event: ConnectionEvent) -> Value {
         }),
         ConnectionEvent::ManagementBotsChanged => json!({"event": "managementBotsChanged"}),
         ConnectionEvent::RoomsChanged => json!({"event": "roomsChanged"}),
+        ConnectionEvent::WorkspaceTabsChanged(workspace_id) => json!({
+            "event": "workspaceTabsChanged",
+            "payload": workspace_id.map_or_else(|| json!({}), |id| json!({"workspaceId": id})),
+        }),
     }
 }
 
@@ -970,6 +996,14 @@ mod tests {
             connection_event_frame(ConnectionEvent::RoomsChanged),
             json!({"event":"roomsChanged"})
         );
+        assert_eq!(
+            connection_event_frame(ConnectionEvent::WorkspaceTabsChanged(Some("ws-1".into()))),
+            json!({"event":"workspaceTabsChanged","payload":{"workspaceId":"ws-1"}})
+        );
+        assert_eq!(
+            connection_event_frame(ConnectionEvent::WorkspaceTabsChanged(None)),
+            json!({"event":"workspaceTabsChanged","payload":{}})
+        );
     }
 
     #[test]
@@ -979,6 +1013,18 @@ mod tests {
         assert!(validate_envelope(&json!({"id":35,"method":"mobile.status.get","payload":{"includeNetworkStatus":false}})).is_ok());
         assert!(validate_envelope(&json!({"id":36,"method":"mobile.status.get","payload":{"includeNetworkStatus":"false"}})).is_err());
         assert!(validate_envelope(&json!({"id":37,"method":"tab.list","payload":{"workspaceId":"ws-1"}})).is_ok());
+        let tab = json!({
+            "id":"tab-1",
+            "workspaceId":"ws-1",
+            "kind":"webPreview",
+            "title":"Report",
+            "createdAt":"2026-12-31T00:00:00Z",
+            "updatedAt":"2026-12-31T00:00:00Z",
+            "payload":{"url":"https://example.test/report"}
+        });
+        assert!(validate_envelope(&json!({"id":38,"method":"tab.upsert","payload":tab})).is_ok());
+        assert!(validate_envelope(&json!({"id":39,"method":"tab.remove","payload":{"id":"tab-1"}})).is_ok());
+        assert!(validate_envelope(&json!({"id":40,"method":"tab.remove","payload":{"id":"../bad"}})).is_err());
         assert!(validate_envelope(&json!({"id":2,"method":"orchestration.terminals","payload":{"workspace":"ws-1"}})).is_ok());
         assert!(validate_envelope(&json!({"id":3,"method":"terminal.read","payload":{"sessionId":"s-1","maxBytes":4096}})).is_ok());
         assert!(validate_envelope(&json!({"id":4,"method":"resize","payload":{"sessionId":"s-1","cols":80,"rows":24}})).is_ok());

@@ -1334,9 +1334,9 @@ struct Workbench {
     notified_shared_scratch_conflicts: HashSet<(PathBuf, String)>,
     /// Right-click menu of one row in the status bar branch list.
     status_branch_row_menu: Option<native_git_graph_center_ui::BranchRowMenu>,
-    /// Context menus have no close callback in GPUI Kit; the shell clears this
-    /// on outside click or Escape while the shared Native webview is hidden.
+    /// Track every active GPUI Kit context menu until its DismissEvent.
     native_context_menu_open: bool,
+    native_context_menus: HashSet<gpui::EntityId>,
     native_popup_menu_open: bool,
     git_loading: bool,
     git_refresh_gate: GitRefreshGate,
@@ -6543,6 +6543,7 @@ impl Workbench {
                                     .w_full()
                                     .child(row_item)
                                     .context_menu(move |menu, _, cx| {
+                                        Self::mark_native_context_menu_open(&menu_owner, cx);
                                         let locale = menu_owner
                                             .upgrade()
                                             .map(|entity| entity.read(cx).settings_menu_locale)
@@ -16161,15 +16162,10 @@ impl Render for Workbench {
             .size_full()
             .key_context("AleraGpuiWorkbench")
             .relative()
-            .on_mouse_down(gpui::MouseButton::Right, cx.listener(|this, _, _, cx| {
-                if !this.native_context_menu_open {
-                    this.native_context_menu_open = true;
-                    cx.notify();
-                }
-            }))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                 if this.native_context_menu_open || this.native_popup_menu_open {
                     this.native_context_menu_open = false;
+                    this.native_context_menus.clear();
                     this.native_popup_menu_open = false;
                     cx.notify();
                 }
@@ -17876,6 +17872,7 @@ fn main() {
                         let _ = owner.update(cx, |view, cx| {
                             if view.native_context_menu_open || view.native_popup_menu_open {
                                 view.native_context_menu_open = false;
+                                view.native_context_menus.clear();
                                 view.native_popup_menu_open = false;
                                 cx.notify();
                             }
@@ -18630,6 +18627,7 @@ fn workbench_state(
         notified_shared_scratch_conflicts: HashSet::new(),
         status_branch_row_menu: None,
         native_context_menu_open: false,
+        native_context_menus: HashSet::new(),
         native_popup_menu_open: false,
         git_loading: false,
         git_refresh_gate: GitRefreshGate::default(),

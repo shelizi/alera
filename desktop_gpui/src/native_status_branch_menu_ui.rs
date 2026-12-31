@@ -68,6 +68,7 @@ impl Workbench {
         owner: gpui::WeakEntity<Self>, branch: String, generation: u64,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, _, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let Some(entity) = owner.upgrade() else { return menu; };
             let view = entity.read(cx);
             let locale = view.settings_menu_locale;

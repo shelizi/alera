@@ -3,7 +3,7 @@ use super::*;
 use alera_core::web_preview::WebPreviewTarget;
 
 impl Workbench {
-    fn native_web_preview_overlay_is_open(&self, window: &Window, cx: &App) -> bool {
+    fn native_web_preview_overlay_is_open(&self, window: &mut Window, cx: &mut App) -> bool {
         self.settings_section.is_some()
             || self.quick_open.is_some()
             || self.web_preview_prompt_open
@@ -65,6 +65,7 @@ impl Workbench {
         record: HostWorkspaceTabRecord,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let workbench_id = cx.entity_id();
         let locale = self.settings_menu_locale;
         let id = record.id.clone();
         let target = self.web_preview_native_target(&id);
@@ -116,7 +117,7 @@ impl Workbench {
                 true,
             ).on_click(move |_, _, cx| {
                 retry_surface.borrow_mut().retry(pane);
-                cx.notify();
+                cx.notify(workbench_id);
             }))
             .child(
                 div()

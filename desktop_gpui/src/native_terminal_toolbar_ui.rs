@@ -159,7 +159,8 @@ impl Workbench {
             .flex()
             .gap(px(TOOLBAR_GAP))
             .children(buttons)
-            .context_menu(move |mut menu, _, _| {
+            .context_menu(move |mut menu, _, cx| {
+                Workbench::mark_native_context_menu_open(&menu_owner, cx);
                 for choice in ToolbarCorner::ALL {
                     let owner = menu_owner.clone();
                     menu = menu.item(PopupMenuItem::new(tr(locale, choice.label())).checked(choice == corner)

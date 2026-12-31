@@ -41,6 +41,7 @@ impl Workbench {
         owner: Owner, target: GraphCommitTarget, parents: usize, locale: UiLocale,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, window, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let oid = target.source.commit_oid.clone();
             let short = oid.get(..7).unwrap_or(&oid).to_owned();
             let (hash, subject) = (oid.clone(), target.subject.clone());
@@ -92,6 +93,7 @@ impl Workbench {
         owner: Owner, target: GraphRefTarget, locale: UiLocale,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, window, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let name = target.name().to_owned();
             let commit = target.commit_target();
             let blocked = commit.reviewed_repository().is_none();
@@ -197,7 +199,8 @@ impl Workbench {
     pub(super) fn kit_git_graph_boundary_menu(
         owner: Owner, target: GraphCommitTarget, changes: bool, tracked: bool, locale: UiLocale,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + Clone + 'static {
-        move |menu, _, _| {
+        move |menu, _, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             menu.item(command(&owner, locale, "Stash Changes", UiIcon::Stash, |view, _, cx| view.run_git_action(GitUiAction::StashSave, cx)).disabled(!tracked))
                 .item(operation(&owner, locale, "Discard All Changes", UiIcon::GitDiscard, &target, GraphOperation::DiscardAll).disabled(!changes))
                 .separator()
