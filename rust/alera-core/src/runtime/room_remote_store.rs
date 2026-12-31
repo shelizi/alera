@@ -2,6 +2,7 @@
 //! computer owns the work: here is only what the user wrote, which computer got
 //! it, and the events it told. The work has the ID of the message that asked
 //! for it.
+use super::room_delivery_states::RoomDeliveryEvent;
 use super::{
     bot_assignment_models::BotAssignmentState,
     bot_assignment_store::{refuse_dispatch, title},
@@ -229,15 +230,12 @@ pub(super) async fn post_remote_event(
     let raw = event["state"].as_str().unwrap_or_default();
     // Any event proves that it arrived.
     let delivery = if raw == "reported" {
-        "answered"
+        RoomDeliveryEvent::RemoteReported
     } else {
-        "delivered"
+        RoomDeliveryEvent::RemoteProgress
     };
-    sqlx::query("UPDATE roomMessages SET delivery=?1,problem=NULL WHERE id=?2 AND (delivery IN ('sending','uncertain','failed') OR (?1='answered' AND delivery='delivered'))")
-        .bind(delivery)
-        .bind(command)
-        .execute(&mut *connection)
-        .await?;
+    let change = delivery.change().problem(None);
+    change.apply(&mut *connection, command).await?;
     if take_in(connection, command, event, now).await? {
         return Ok(());
     }
@@ -301,6 +299,7 @@ pub(super) async fn post_remote_event(
 /// Before the other messages of a Host that ended: one that never left is no
 /// message whose fate is unknown.
 pub(super) async fn settle_unsent(connection: &mut SqliteConnection) -> Result<()> {
+    // "Work for another computer never left", all of it at once.
     sqlx::query("UPDATE roomMessages SET delivery='failed',problem=? WHERE delivery='sending' AND id IN (SELECT w.command FROM roomRemoteWork w LEFT JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE COALESCE(a.pending,0)=0)")
         .bind(NOT_SENT)
         .execute(&mut *connection)
@@ -404,11 +403,8 @@ impl RuntimeStore {
         let Some(body) = body else {
             return Ok(None);
         };
-        let moved = sqlx::query("UPDATE roomMessages SET delivery='sending',problem=NULL WHERE id=? AND delivery='failed'")
-            .bind(command)
-            .execute(&mut *tx)
-            .await?;
-        if moved.rows_affected() != 1 {
+        let change = RoomDeliveryEvent::RemoteWorkRetried.change().problem(None);
+        if !change.apply(&mut *tx, command).await? {
             return Ok(None);
         }
         // An answer that is still on its way was about the time before.
@@ -436,6 +432,8 @@ impl RuntimeStore {
         attempt: Option<i64>,
         problem: Option<&str>,
     ) -> Result<bool> {
+        // "Contact was lost" and "it surely did not arrive". The new state and
+        // the attempt depend on other tables, so the states are named here.
         let changed = sqlx::query("UPDATE roomMessages SET
                 delivery=CASE WHEN (SELECT a.pending FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=roomMessages.id) THEN 'uncertain' ELSE 'failed' END,
                 problem=COALESCE(?2,NULLIF(problem,?3),?4)
