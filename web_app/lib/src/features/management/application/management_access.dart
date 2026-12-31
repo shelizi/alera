@@ -300,13 +300,20 @@ class ManagementAccess extends _$ManagementAccess {
         type.startsWith(prefix) &&
         mobileManagementAllows(_access, type.substring(prefix.length));
     if (!allowed()) {
-      throw StateError(
+      throw ManagementUnanswered(
         'Management session is not authorized on this connection',
       );
     }
-    final result = await client!.request(type, payload, timeout);
+    final Object? result;
+    try {
+      result = await client!.request(type, payload, timeout);
+    } catch (error, stack) {
+      Error.throwWithStackTrace(mobileManagementFailure(error), stack);
+    }
     if (!allowed()) {
-      throw StateError('Management request outcome requires verification');
+      throw ManagementUnanswered(
+        'Management request outcome requires verification',
+      );
     }
     return result;
   }

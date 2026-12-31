@@ -126,6 +126,25 @@ class ManagementRoomsController extends ChangeNotifier {
   static const _tryAgainAfter = [2, 5, 10, 20];
   Timer? _tryAgain;
 
+  /// Sends again what got no answer while the link still looks there.
+  Timer? _sendAgain;
+  int _unanswered = 0;
+
+  /// Whether [error] leaves open what the Host would say.
+  bool _noAnswer(Object error) =>
+      error is ManagementUnanswered ||
+      error is TimeoutException ||
+      _offline && managementHostReason(error) == null;
+
+  /// With the link lost, what waits leaves when it is back. It may also be the
+  /// error that comes first, or a link that never shows as lost.
+  void _sendLater() {
+    if (_disposed || _sendAgain?.isActive == true) return;
+    final wait =
+        _tryAgainAfter[math.min(_unanswered++, _tryAgainAfter.length - 1)];
+    _sendAgain = Timer(Duration(seconds: wait), _sendWaiting);
+  }
+
   /// Answers in a row that took too long. They are counted apart, because the
   /// rooms may be answered while the messages never are.
   int _slowRooms = 0;
@@ -1623,6 +1642,7 @@ class ManagementRoomsController extends ChangeNotifier {
         ]..sort((a, b) => a.sequence.compareTo(b.sequence));
       }
       _outgoing.remove(outgoing);
+      _unanswered = 0;
       if (!_disposed && _project != null) unawaited(_loadMessages());
     } on _NotConfirmed {
       // The words stay, and Retry asks again.
@@ -1633,7 +1653,10 @@ class ManagementRoomsController extends ChangeNotifier {
       // Without an answer of the Host it is not known whether it arrived.
       outgoing.unconfirmed =
           outgoing.isPlain && (_offline || managementHostReason(error) == null);
-      if (_offline && outgoing.unconfirmed) return _notify();
+      if (outgoing.isPlain && _noAnswer(error)) {
+        _sendLater();
+        return _notify();
+      }
       outgoing.problem = elsewhere != null
           ? managementHostReason(error) ?? 'The message could not be sent to the other computer. Try again.'
           : outgoing.remote != null
@@ -1726,22 +1749,24 @@ class ManagementRoomsController extends ChangeNotifier {
       _notify();
       return false;
     }
-    return _act(
+    var waits = false;
+    final sent = await _act(
       () async {
         try {
           await _postAnswer(answer);
         } catch (error) {
-          // The link went on the way. It is asked about again later.
-          if (queues && _offline && managementHostReason(error) == null) {
-            _answers[message.id] = answer;
-            _keepWaiting();
-          }
-          rethrow;
+          if (!queues || !_noAnswer(error)) rethrow;
+          // It may have arrived, which is looked up before it is sent again.
+          waits = true;
+          _answers[message.id] = answer;
+          _keepWaiting();
+          _sendLater();
         }
       },
       'The answer could not be sent. The question may be closed.',
       reasons: true,
     );
+    return sent && !waits;
   }
 
   Future<void> _postAnswer(ManagementWaitingAnswer answer) =>
@@ -1784,7 +1809,7 @@ class ManagementRoomsController extends ChangeNotifier {
       // Without a word of the Host it stays and is tried after the next
       // reconnect.
       notice = managementHostReason(error);
-      if (notice == null) return;
+      if (notice == null) return _sendLater();
     }
     if (_disposed) return;
     _answers.remove(question);
@@ -2263,6 +2288,7 @@ class ManagementRoomsController extends ChangeNotifier {
     _leadAgain?.cancel();
     _finishedAgain?.cancel();
     _tryAgain?.cancel();
+    _sendAgain?.cancel();
     unawaited(_changes.cancel());
     openAgents.dispose();
     super.dispose();
