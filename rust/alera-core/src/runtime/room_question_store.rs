@@ -193,10 +193,8 @@ fn chosen(
     let mut lines = Vec::new();
     for ((item, picked), own) in items.iter().zip(answers).zip(own) {
         let different: BTreeSet<_> = picked.iter().collect();
-        if (picked.is_empty() && own.is_none())
-            || different.len() != picked.len()
-            || (!item.multiple && picked.len() > 1)
-        {
+        let given = picked.len() + usize::from(own.is_some());
+        if given == 0 || different.len() != picked.len() || (given > 1 && !item.multiple) {
             bail!("Every question needs an answer");
         }
         let labels: Option<Vec<_>> = different

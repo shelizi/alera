@@ -275,6 +275,22 @@ async fn an_own_answer_reaches_the_bot_as_words_of_the_user() {
 }
 
 #[tokio::test]
+async fn a_card_choice_has_no_answer_text_when_read_from_a_page() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "Add storage", bot).await.unwrap();
+    tool(&mut fixture, "alera.ask_user", question(false))
+        .await
+        .unwrap();
+    let asked = last(&mut fixture).await;
+    let sent = choose(&mut fixture, &asked, json!([[0]])).await.unwrap();
+
+    let messages = page(&mut fixture).await["messages"].clone();
+    let shown = &messages[messages.as_array().unwrap().len() - 2]["question"];
+    assert_eq!(shown["answeredBy"], json!({"id":sent["id"]}));
+}
+
+#[tokio::test]
 async fn a_message_that_answers_a_question_is_named_in_it() {
     let mut fixture = room().await;
     let bot = json!({"kind":"bot","id":fixture.bot});

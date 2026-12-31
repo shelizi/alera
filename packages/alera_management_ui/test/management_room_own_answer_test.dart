@@ -109,10 +109,10 @@ void main() {
       await tester.pump();
       expect(find.text('Write your answer to go on.'), findsNothing);
 
-      // A single choice and own words can be sent together. The words stay
-      // selected when the choice changes.
+      // One choice or own words. The words are still there afterwards.
       await tap(tester, option(0, 1));
-      expect(field(0), findsOneWidget);
+      expect(field(0), findsNothing);
+      await tap(tester, other(0));
       expect(find.text('  DuckDB '), findsOneWidget);
       await tap(tester, next);
 
@@ -124,7 +124,7 @@ void main() {
         find.text('Other is chosen, but nothing is written yet'),
         findsOneWidget,
       );
-      expect(find.text('Postgres, Other: DuckDB'), findsOneWidget);
+      expect(find.text('Other: DuckDB'), findsOneWidget);
       await tap(tester, send);
       expect(rooms.sent, isEmpty);
       await tap(tester, tab(1));
@@ -143,18 +143,18 @@ void main() {
       rooms.refuse = true;
       await tap(tester, send);
       await settle(tester);
-      expect(find.text('Postgres, Other: DuckDB'), findsOneWidget);
+      expect(find.text('Other: DuckDB'), findsOneWidget);
       rooms.refuse = false;
       await tap(tester, send);
       rooms.changes.add('app');
       await settle(tester);
       expect(rooms.sent.last['choices'], [
-        [1],
+        <int>[],
         [0],
       ]);
       expect(rooms.sent.last['own'], ['DuckDB', 'By hand']);
       expect(send, findsNothing);
-      expect(find.text('Postgres, Other: DuckDB'), findsOneWidget);
+      expect(find.text('Other: DuckDB'), findsOneWidget);
       expect(find.text('Unit, Other: By hand'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await close(tester);

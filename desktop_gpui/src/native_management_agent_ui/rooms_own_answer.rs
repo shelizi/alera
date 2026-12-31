@@ -83,7 +83,11 @@ impl NativeManagementPanel {
         if !asked.open || self.rooms.busy || !self.takes_own_answer(asked, at) {
             return;
         }
+        let multiple = asked.items[at].multiple;
         let mut chosen = self.room_choices(message, asked);
+        if !multiple {
+            chosen[at].clear();
+        }
         self.rooms.choices.insert(message.to_owned(), chosen);
         self.resize_entry(message);
         let key = (message.to_owned(), at);
@@ -95,7 +99,7 @@ impl NativeManagementPanel {
             self.rooms.own_answers.insert(key.clone(), own);
         }
         if let Some(own) = self.rooms.own_answers.get_mut(&key) {
-            own.chosen = !own.chosen;
+            own.chosen = !multiple || !own.chosen;
             if own.chosen {
                 let field = own.field.clone();
                 field.update(cx, |field, cx| field.focus_native_form(window, cx));

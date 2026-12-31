@@ -104,6 +104,7 @@ class _ManagementRoomQuestionCardState
       marked
         ..clear()
         ..add(option);
+      widget.choices.other[question] = false;
     } else if (!marked.remove(option)) {
       marked.add(option);
     }
@@ -111,7 +112,12 @@ class _ManagementRoomQuestionCardState
 
   void _chooseOther(int question) => setState(() {
     final choices = widget.choices;
-    choices.other[question] = !choices.other[question];
+    if (widget.asked.items[question].multiple) {
+      choices.other[question] = !choices.other[question];
+    } else {
+      _chosen[question].clear();
+      choices.other[question] = true;
+    }
     if (choices.other[question]) {
       // The composer has the keyboard, so the field has to take it.
       WidgetsBinding.instance.addPostFrameCallback((_) {
