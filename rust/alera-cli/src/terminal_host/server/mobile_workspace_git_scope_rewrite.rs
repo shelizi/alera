@@ -48,10 +48,15 @@ fn dirty_paths(
         .recurse_untracked_dirs(true)
         .include_ignored(false);
     let statuses = repo.statuses(Some(&mut opts)).map_err(git_error)?;
-    if statuses.len() > MAX_PATHS {
-        return Err(unsupported());
-    }
+    let mut included = 0;
     for row in statuses.iter() {
+        if alera_core::git::status_entry_is_ignored_junction(repo, &row) {
+            continue;
+        }
+        included += 1;
+        if included > MAX_PATHS {
+            return Err(unsupported());
+        }
         if row.status().intersects(
             Status::CONFLICTED
                 | Status::INDEX_TYPECHANGE

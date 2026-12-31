@@ -273,6 +273,8 @@ impl WorktreeManager {
             return Err(forbidden("Worktree removal requires confirmation"));
         }
         let target = self.preflight_remove(target)?;
+        alera_core::git::detach_worktree_directory_links(&target)
+            .map_err(|error| io::Error::other(format!("Could not detach links from worktree: {error}")))?;
         // No --force: git itself also refuses dirty or locked worktrees, and
         // the branch is intentionally left behind.
         self.git_args(&[

@@ -292,6 +292,7 @@ mod mcp_history_search;
 mod mcp_settings_ack_tests;
 mod mcp_terminal_search;
 mod mcp_ui_requests;
+mod merge_lane;
 mod mobile_agent_terminal_requests;
 mod mobile_device_pairing_requests;
 mod mobile_gateway_replacement;

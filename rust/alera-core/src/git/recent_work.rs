@@ -154,8 +154,13 @@ fn read_commits(
 pub fn uncommitted_count(path: &str) -> Result<usize, GitError> {
     match open_repo(path) {
         Ok(repo) => {
-            let statuses = repo.statuses(Some(&mut open_changes()));
-            Ok(statuses.map_err(GitError::from_git2)?.len())
+            let statuses = repo
+                .statuses(Some(&mut open_changes()))
+                .map_err(GitError::from_git2)?;
+            Ok(statuses
+                .iter()
+                .filter(|entry| !super::status_entry_is_ignored_junction(&repo, entry))
+                .count())
         }
         Err(error) if error.kind == GitErrorKind::NotARepository => Ok(0),
         Err(error) => Err(error),
@@ -174,9 +179,13 @@ fn open_changes() -> StatusOptions {
 
 fn read_uncommitted(repo: &Repository, work: &mut GitRecentWork) -> Result<(), git2::Error> {
     let statuses = repo.statuses(Some(&mut open_changes()))?;
+    let statuses = statuses
+        .iter()
+        .filter(|entry| !super::status_entry_is_ignored_junction(repo, entry))
+        .collect::<Vec<_>>();
     work.uncommitted_file_count = statuses.len();
     work.uncommitted_files = statuses
-        .iter()
+        .into_iter()
         .take(MAX_FILES)
         .map(|entry| GitChangedFile {
             path: String::from_utf8_lossy(entry.path_bytes()).into_owned(),
@@ -190,6 +199,32 @@ fn read_uncommitted(repo: &Repository, work: &mut GitRecentWork) -> Result<(), g
 mod tests {
     use super::*;
     use git2::{Signature, Time};
+
+    #[cfg(windows)]
+    struct DirectoryLinkGuard(std::path::PathBuf);
+
+    #[cfg(windows)]
+    impl Drop for DirectoryLinkGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+
+    #[cfg(windows)]
+    fn create_junction(link: &std::path::Path, target: &std::path::Path) -> DirectoryLinkGuard {
+        let output = crate::child_process::windowless_command("cmd.exe")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .expect("create junction");
+        assert!(
+            output.status.success(),
+            "junction setup failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        DirectoryLinkGuard(link.to_path_buf())
+    }
 
     fn commit(repo: &Repository, file: &str, at: i64) -> git2::Oid {
         let root = repo.workdir().unwrap();
@@ -252,5 +287,27 @@ mod tests {
         let error = recent_work(dir.path().to_str().unwrap(), 0).unwrap_err();
         assert_eq!(error.kind, GitErrorKind::NotARepository);
         assert_eq!(uncommitted_count(dir.path().to_str().unwrap()).unwrap(), 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ignored_junction_does_not_count_as_open_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let root = repo.workdir().unwrap();
+        std::fs::write(root.join(".gitignore"), "ignored-link/\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new(".gitignore")).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = Signature::now("Worker", "worker@example.com").unwrap();
+        repo.commit(Some("HEAD"), &who, &who, "ignore junction", &tree, &[])
+            .unwrap();
+
+        let target = tempfile::tempdir().unwrap();
+        let _junction = create_junction(&root.join("ignored-link"), target.path());
+        let path = root.to_str().unwrap();
+        assert_eq!(uncommitted_count(path).unwrap(), 0);
+        assert!(recent_work(path, 0).unwrap().uncommitted_files.is_empty());
     }
 }

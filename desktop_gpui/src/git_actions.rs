@@ -2077,27 +2077,9 @@ impl GitActions {
         index.write().map_err(|error| error.to_string())
     }
 
+    /// One file follows the same checks as a batch, conflicts included.
     pub fn unstage_file(&self, path: &Path) -> Result<(), String> {
-        let path = self.relative(path, true)?;
-        match self.repo.head() {
-            Ok(head) => {
-                let commit = head.peel_to_commit().map_err(|error| error.to_string())?;
-                self.repo
-                    .reset_default(Some(commit.as_object()), [&path])
-                    .map_err(|error| error.to_string())
-            }
-            Err(error) if error.code() == git2::ErrorCode::UnbornBranch => {
-                let mut index = self.repo.index().map_err(|error| error.to_string())?;
-                if index.get_path(&path, 0).is_none() {
-                    return Err("File is not staged".into());
-                }
-                index
-                    .remove_path(&path)
-                    .map_err(|error| error.to_string())?;
-                index.write().map_err(|error| error.to_string())
-            }
-            Err(error) => Err(error.to_string()),
-        }
+        self.unstage_files(&[path.to_path_buf()]).map(|_| ())
     }
 
     pub fn commit(&self, message: &str) -> Result<String, String> {

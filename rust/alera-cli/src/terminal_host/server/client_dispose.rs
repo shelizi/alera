@@ -186,6 +186,20 @@ fn admission_occupied(snapshot: &Value) -> u64 {
         .saturating_add(snapshot["pending"].as_u64().unwrap_or_default())
 }
 
+/// Every short CLI call ends like this. At the usual level these lines would
+/// push everything else out of the rotating log.
+fn ended_as_usual(
+    reason: DisconnectReason,
+    authenticated: bool,
+    waiters_removed: usize,
+    sessions_detached: usize,
+) -> bool {
+    reason == DisconnectReason::PeerClosed
+        && authenticated
+        && waiters_removed == 0
+        && sessions_detached == 0
+}
+
 fn log_cleanup_completion(
     reason: DisconnectReason,
     client_id: u64,
@@ -195,28 +209,80 @@ fn log_cleanup_completion(
     admission_still_occupied: u64,
     receipts_left_pending: Option<i64>,
 ) {
-    if let Some(receipts_left_pending) = receipts_left_pending {
-        tracing::info!(
-            event = "cleanup-completion",
-            reason = reason.as_str(),
-            client_id,
-            authenticated,
-            waiters_removed,
-            sessions_detached,
-            admission_still_occupied,
-            receipts_left_pending,
-            "client disconnect cleanup completed"
-        );
+    macro_rules! completed {
+        ($level:ident) => {
+            tracing::$level!(
+                event = "cleanup-completion",
+                reason = reason.as_str(),
+                client_id,
+                authenticated,
+                waiters_removed,
+                sessions_detached,
+                admission_still_occupied,
+                receipts_left_pending,
+                "client disconnect cleanup completed"
+            )
+        };
+    }
+    if ended_as_usual(reason, authenticated, waiters_removed, sessions_detached) {
+        completed!(debug);
     } else {
-        tracing::info!(
-            event = "cleanup-completion",
-            reason = reason.as_str(),
-            client_id,
-            authenticated,
-            waiters_removed,
-            sessions_detached,
-            admission_still_occupied,
-            "client disconnect cleanup completed"
+        completed!(info);
+    }
+}
+
+#[cfg(test)]
+mod log_level_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::layer::{Context, SubscriberExt};
+
+    #[derive(Clone, Default)]
+    struct Levels(Arc<Mutex<Vec<(tracing::Level, bool)>>>);
+    #[derive(Default)]
+    struct HasReceipts(bool);
+    impl Visit for HasReceipts {
+        fn record_debug(&mut self, field: &Field, _: &dyn std::fmt::Debug) {
+            self.0 |= field.name() == "receipts_left_pending";
+        }
+    }
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Levels {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            if !event.metadata().target().ends_with("client_dispose") {
+                return;
+            }
+            let mut receipts = HasReceipts::default();
+            event.record(&mut receipts);
+            let seen = (*event.metadata().level(), receipts.0);
+            self.0.lock().unwrap().push(seen);
+        }
+    }
+
+    #[test]
+    fn only_an_unusual_disconnect_is_written_at_the_usual_level() {
+        use tracing::Level;
+        use DisconnectReason::{PeerClosed, TransportReadFailed, TransportWriteFailed};
+        let levels = Levels::default();
+        let _default =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(levels.clone()));
+        // Work and receipts of others say nothing about this client.
+        log_cleanup_completion(PeerClosed, 1, true, 0, 0, 5, Some(3));
+        log_cleanup_completion(PeerClosed, 2, false, 0, 0, 0, None);
+        log_cleanup_completion(PeerClosed, 3, true, 1, 0, 0, None);
+        log_cleanup_completion(PeerClosed, 4, true, 0, 1, 0, None);
+        log_cleanup_completion(TransportReadFailed, 5, true, 0, 0, 0, None);
+        log_cleanup_completion(TransportWriteFailed, 6, true, 0, 0, 0, Some(0));
+        assert_eq!(
+            *levels.0.lock().unwrap(),
+            [
+                (Level::DEBUG, true),
+                (Level::INFO, false),
+                (Level::INFO, false),
+                (Level::INFO, false),
+                (Level::INFO, false),
+                (Level::INFO, true),
+            ]
         );
     }
 }

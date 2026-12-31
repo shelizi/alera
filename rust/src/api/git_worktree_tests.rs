@@ -28,6 +28,113 @@ fn creates_lists_and_removes_worktree() {
     assert!(!branch_exists(path_str(repo.path()), "feature".to_string()).unwrap());
 }
 
+#[cfg(windows)]
+#[test]
+fn removing_worktree_keeps_a_junction_target() {
+    let repo = init_repo();
+    let worktree_base = tempfile::tempdir().expect("tempdir");
+    let target = tempfile::tempdir().expect("junction target");
+    let worktree_path = worktree_base.path().join("feature");
+    let linked_path = worktree_path.join("linked-content");
+    let target_file = target.path().join("keep.txt");
+    std::fs::write(&target_file, b"outside worktree data").unwrap();
+
+    create_worktree(
+        path_str(repo.path()),
+        "feature".to_string(),
+        path_str(&worktree_path),
+        "main".to_string(),
+        false,
+    )
+    .unwrap();
+    create_junction(&linked_path, target.path());
+
+    remove_worktree(path_str(repo.path()), path_str(&worktree_path), true).unwrap();
+
+    assert_eq!(std::fs::read(&target_file).unwrap(), b"outside worktree data");
+    assert!(std::fs::symlink_metadata(&linked_path).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn locked_worktree_keeps_its_junction_until_removal_is_allowed() {
+    let repo = init_repo();
+    std::fs::write(repo.path().join(".gitignore"), "linked-content/\n").unwrap();
+    run_git(repo.path(), &["add", ".gitignore"]);
+    run_git(repo.path(), &["commit", "-m", "ignore junction fixture"]);
+    let worktree_base = tempfile::tempdir().expect("tempdir");
+    let target = tempfile::tempdir().expect("junction target");
+    let worktree_path = worktree_base.path().join("feature");
+    let linked_path = worktree_path.join("linked-content");
+    let target_file = target.path().join("keep.txt");
+    std::fs::write(&target_file, b"outside worktree data").unwrap();
+    create_worktree(
+        path_str(repo.path()),
+        "feature".to_string(),
+        path_str(&worktree_path),
+        "main".to_string(),
+        false,
+    )
+    .unwrap();
+    create_junction(&linked_path, target.path());
+    Repository::open(repo.path())
+        .unwrap()
+        .find_worktree("feature")
+        .unwrap()
+        .lock(Some("fixture lock"))
+        .unwrap();
+
+    assert!(remove_worktree(path_str(repo.path()), path_str(&worktree_path), false).is_err());
+    assert!(std::fs::symlink_metadata(&linked_path).is_ok());
+    assert_eq!(std::fs::read(&target_file).unwrap(), b"outside worktree data");
+    std::fs::remove_dir(&linked_path).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn dirty_worktree_keeps_its_ignored_junction_until_removal_is_allowed() {
+    let repo = init_repo();
+    std::fs::write(repo.path().join(".gitignore"), "linked-content/\n").unwrap();
+    run_git(repo.path(), &["add", ".gitignore"]);
+    run_git(repo.path(), &["commit", "-m", "ignore junction fixture"]);
+    let worktree_base = tempfile::tempdir().expect("tempdir");
+    let target = tempfile::tempdir().expect("junction target");
+    let worktree_path = worktree_base.path().join("feature");
+    let linked_path = worktree_path.join("linked-content");
+    let target_file = target.path().join("keep.txt");
+    std::fs::write(&target_file, b"outside worktree data").unwrap();
+    create_worktree(
+        path_str(repo.path()),
+        "feature".to_string(),
+        path_str(&worktree_path),
+        "main".to_string(),
+        false,
+    )
+    .unwrap();
+    create_junction(&linked_path, target.path());
+    std::fs::write(worktree_path.join("unsaved.txt"), b"keep me").unwrap();
+
+    assert!(remove_worktree(path_str(repo.path()), path_str(&worktree_path), false).is_err());
+    assert!(std::fs::symlink_metadata(&linked_path).is_ok());
+    assert_eq!(std::fs::read(&target_file).unwrap(), b"outside worktree data");
+    std::fs::remove_dir(&linked_path).unwrap();
+}
+
+#[cfg(windows)]
+fn create_junction(link: &std::path::Path, target: &std::path::Path) {
+    let output = alera_core::child_process::windowless_command("cmd.exe")
+        .args(["/D", "/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .expect("create junction");
+    assert!(
+        output.status.success(),
+        "junction setup failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn creates_worktree_from_existing_branch() {
     let repo = init_repo();
@@ -82,6 +189,31 @@ fn removes_worktree_metadata_when_checkout_directory_is_missing() {
     std::fs::remove_dir_all(&worktree_path).expect("remove checkout dir");
 
     remove_worktree(path_str(repo.path()), worktree_path, true).unwrap();
+
+    let worktrees = list_worktrees(path_str(repo.path())).unwrap();
+    assert!(!worktrees
+        .iter()
+        .any(|entry| entry.branch == "feature/missing-dir"));
+}
+
+#[test]
+fn removes_missing_worktree_without_status_preflight() {
+    let repo = init_repo();
+    let worktree_base = tempfile::tempdir().expect("tempdir");
+    let worktree_path = worktree_base.path().join("feature-missing-dir");
+    let worktree_path_string = path_str(&worktree_path);
+
+    create_worktree(
+        path_str(repo.path()),
+        "feature/missing-dir".to_string(),
+        worktree_path_string.clone(),
+        "main".to_string(),
+        false,
+    )
+    .unwrap();
+    std::fs::remove_dir_all(&worktree_path).expect("remove checkout dir");
+
+    remove_worktree(path_str(repo.path()), worktree_path_string, false).unwrap();
 
     let worktrees = list_worktrees(path_str(repo.path())).unwrap();
     assert!(!worktrees

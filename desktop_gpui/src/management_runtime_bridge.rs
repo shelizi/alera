@@ -249,7 +249,8 @@ impl RelayProcess {
         let timeout = match method {
             "actionDecision" => Duration::from_secs(190),
             "usageProfiles" => Duration::from_secs(100),
-            "startRoomWorker" | "startRemoteRoomWorker" | "roomAgentModels" => {
+            "startRoomWorker" | "startRemoteRoomWorker" | "roomAgentModels" | "roomReview"
+            | "reopenRoomWorker" => {
                 Duration::from_secs(70)
             }
             _ => Duration::from_secs(20),

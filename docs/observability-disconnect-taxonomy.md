@@ -18,7 +18,7 @@ Reason strings are stable snake-case values exposed in structured logs through `
 
 ## Cleanup-completion event
 
-After `dispose_client` finishes its cleanup sequence, it emits one `tracing::info!` event with `event="cleanup-completion"`. The fields are:
+After `dispose_client` finishes its cleanup sequence, it emits one event with `event="cleanup-completion"`. A client that authenticated, closed the connection itself (`peer_closed`) and left neither waiters nor attached sessions is written at `debug`, because every short CLI call ends that way; everything else is written at `info`. The fields are:
 
 | Field | Definition |
 | --- | --- |

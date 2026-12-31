@@ -128,6 +128,12 @@ impl ServerActor {
             return Ok(true);
         }
         if request_type == "managementMcp.call"
+            && payload["tool"].as_str().is_some_and(crate::management_work_mcp::is_merge_work)
+        {
+            Box::pin(self.start_merge_tool(client_id, request_id, payload)).await?;
+            return Ok(true);
+        }
+        if request_type == "managementMcp.call"
             && matches!(
                 payload["tool"].as_str(),
                 Some("alera.propose_agent_message" | "alera.propose_terminal_input")

@@ -157,11 +157,11 @@ fn clean(repo: &Repository) -> HostResult<bool> {
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false);
+    let statuses = repo.statuses(Some(&mut options)).map_err(git_error)?;
     Ok(repo.state() == RepositoryState::Clean
-        && repo
-            .statuses(Some(&mut options))
-            .map_err(git_error)?
-            .is_empty())
+        && statuses
+            .iter()
+            .all(|entry| alera_core::git::status_entry_is_ignored_junction(repo, &entry)))
 }
 
 struct Review {

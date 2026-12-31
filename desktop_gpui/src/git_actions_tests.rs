@@ -1058,6 +1058,30 @@ fn g01_unstage_many_rejects_unstaged_selected_row_without_index_change() {
     );
 }
 #[test]
+fn g01_unstage_one_refuses_a_conflicted_index_without_change() {
+    let (_dir, actions) = repo_fixture();
+    fs::write(actions.root().join("other.txt"), "staged").unwrap();
+    actions.stage_file(Path::new("other.txt")).unwrap();
+    let mut index = actions.repo.index().unwrap();
+    let mut entry = index.get_path(Path::new("a.txt"), 0).unwrap();
+    index.remove_path(Path::new("a.txt")).unwrap();
+    for stage in 1u16..=3 {
+        entry.flags = (entry.flags & !0x3000) | (stage << 12);
+        index.add(&entry).unwrap();
+    }
+    index.write().unwrap();
+    assert!(index.has_conflicts());
+    let entries = |index: &git2::Index| index.iter().map(|e| (e.path, e.id, e.flags & 0x3000)).collect::<Vec<_>>();
+    let before = entries(&index);
+    for path in ["a.txt", "other.txt"] {
+        let error = actions.unstage_file(Path::new(path)).unwrap_err();
+        assert!(error.contains("conflicts"), "{error}");
+        index.read(true).unwrap();
+        assert_eq!(entries(&index), before);
+    }
+}
+
+#[test]
 fn explicit_stage_unstage_commit_do_not_stage_unrelated_file() {
     let (_dir, actions) = repo_fixture();
     fs::write(actions.root().join("a.txt"), "after").unwrap();

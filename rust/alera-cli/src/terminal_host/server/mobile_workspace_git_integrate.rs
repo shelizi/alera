@@ -96,6 +96,10 @@ fn snapshot(repo: &mut Repository) -> HostResult<Value> {
         .recurse_untracked_dirs(true)
         .include_ignored(false);
     let statuses = repo.statuses(Some(&mut options)).map_err(git_error)?;
+    let statuses = statuses
+        .iter()
+        .filter(|entry| !alera_core::git::status_entry_is_ignored_junction(repo, entry))
+        .collect::<Vec<_>>();
     let clean = state == "clean" && statuses.is_empty() && !index.has_conflicts();
     let unstaged = statuses.iter().any(|entry| {
         entry.status().intersects(

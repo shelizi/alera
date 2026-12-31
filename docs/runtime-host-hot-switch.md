@@ -16,7 +16,7 @@ With `-RestoreRoomMessages BACKUP_SQLITE`, older group chat messages come back f
 
 ## What It Does
 
-1. Finds the Host of the installed profile and lists its terminals and Bot conversations. It refuses to continue when a terminal has no recovery record, or when the Host runs other work that would be interrupted. A Bot conversation is such work when the running Host or the new build is older than 1.8.0. `-InterruptOtherWork` overrides only the latter.
+1. Finds the Host of the installed profile and lists its terminals and Bot conversations. It refuses to continue when a terminal has no recovery record, or when the Host runs other work that would be interrupted. A Bot conversation is such work when the running Host or the new build is older than 1.8.0. `-InterruptOtherWork` overrides only the latter. It also refuses while a branch merge batch of the lead may be running, because ending the Host then can leave a worktree half merged: `find_running_merges.py` looks for branch lock files in the repositories of the batches, with and without `-Apply`, and again right before the switch. Only `-InterruptRunningMerge` overrides it. A lock that a crash left behind is reported too; remove it after making sure that no Git process works there. A merge that starts in the instant after the last look is not seen.
 2. Rehearses the switch from the current Host to the new one in an isolated folder. A build that types startup commands into surviving terminals fails here.
 3. Backs up the runtime database and the Claude and Antigravity hook settings to `%LOCALAPPDATA%\Alera\host-switch-backups`.
 4. Closes the Alera windows, ends only the old Host process, and opens the new build. Alera's native window is reopened if it was open. Save open editor files first.

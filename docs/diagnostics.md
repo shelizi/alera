@@ -45,6 +45,8 @@ The same redaction runs on Sentry events, because those are built from the raw t
 
 `ALERA_HOST_LOG` overrides the sidecar's level (`ALERA_HOST_LOG=debug`), following the `ALERA_HOST_*` convention of the makefile's other debug knobs.
 
+The runtime host writes an ordinary disconnect (`client disconnect cleanup completed`) only at `debug`, since short CLI calls would otherwise fill the rotating files. A failed connection, or one that left waiters or attached terminals behind, stays at `info`.
+
 ## Slow Requests
 
 The runtime host names what takes longer than one second in `runtime.log`: `request` is the name of the request and `took_ms` how long it took. Nothing of what was asked or answered is written, and a name with unusual characters is shown as `unrecognized`.

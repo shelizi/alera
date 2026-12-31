@@ -100,7 +100,10 @@ pub fn git_sync_state(root: &Path) -> Result<GitSyncState, GitError> {
     remote_branches.sort_by(|a,b| (&a.remote,&a.branch).cmp(&(&b.remote,&b.branch)));
     let mut options = StatusOptions::new();
     options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false);
-    let clean = repo.statuses(Some(&mut options)).map_err(GitError::from_git2)?.is_empty();
+    let statuses = repo.statuses(Some(&mut options)).map_err(GitError::from_git2)?;
+    let clean = statuses
+        .iter()
+        .all(|entry| super::status_entry_is_ignored_junction(&repo, &entry));
     Ok(GitSyncState { branch, head_oid, upstream, ahead:counts.map(|c| c.0),
         behind:counts.map(|c| c.1), clean,
         operation_in_progress:repo.state()!=RepositoryState::Clean,

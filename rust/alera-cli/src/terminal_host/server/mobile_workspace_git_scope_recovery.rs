@@ -170,6 +170,14 @@ fn snapshot(
     for status in statuses.iter() {
         let normalized = status.path().map_err(git_error)?.replace('\\', "/");
         let path = normalized.as_str();
+        if alera_core::git::status_entry_is_ignored_junction(repo, &status) {
+            if old.get_path(Path::new(path)).is_ok()
+                && (0..=3).all(|stage| index.get_path(Path::new(path), stage).is_none())
+            {
+                safe_abort = false;
+            }
+            continue;
+        }
         checked_path(root, path, boundary)?;
         paths.insert(path.to_owned());
         if paths.len() > MAX_PATHS {

@@ -42,6 +42,8 @@ fn set_leftover(id: &str, path: &str, leftover: bool) {
 /// moment longer. Links inside the folder are removed, never followed.
 fn delete_leftover_folder(id: &str, path: &str) -> Result<()> {
     set_leftover(id, path, true);
+    core_git::detach_worktree_directory_links(std::path::Path::new(path))
+        .with_context(|| format!("Could not detach links from leftover worktree {path}"))?;
     let mut attempt = 1;
     loop {
         match std::fs::remove_dir_all(path) {
@@ -132,14 +134,19 @@ fn remove_clean_checkout(
     checkout_path: &str,
     leftover: bool,
 ) -> Result<()> {
-    if filesystem_entry_is_missing(checkout_path)?
-        && !is_registered_worktree(repo_path, checkout_path)?
-    {
+    if filesystem_entry_is_missing(checkout_path)? {
+        if is_registered_worktree(repo_path, checkout_path)? {
+            core_git::remove_worktree(repo_path, checkout_path, false)
+                .context("git worktree remove failed")?;
+        }
         return Ok(());
     }
     if leftover {
         return delete_leftover_folder(workspace_id, checkout_path);
     }
+    refuse_unsaved_work(checkout_path)?;
+    core_git::detach_worktree_directory_links(std::path::Path::new(checkout_path))
+        .with_context(|| format!("Could not detach links from worktree {checkout_path}"))?;
     let mut removed = run_git_checked(repo_path, &["worktree", "remove", "--", checkout_path]);
     // Git never removes a worktree with submodules without --force, not even a
     // clean one. One --force still refuses a locked worktree.
@@ -176,6 +183,9 @@ pub(super) fn is_registered_worktree(repo_path: &str, path: &str) -> Result<bool
 
 /// Untracked files count as unsaved work; files ignored by Git do not.
 pub(super) fn refuse_unsaved_work(directory: &str) -> Result<()> {
+    if filesystem_entry_is_missing(directory)? {
+        return Ok(());
+    }
     let lock = run_git_checked(directory, &["rev-parse", "--git-path", "locked"])?;
     let lock = String::from_utf8_lossy(&lock);
     if std::path::Path::new(directory)
