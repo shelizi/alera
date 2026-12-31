@@ -462,6 +462,8 @@ async fn a_short_report_about_limits_is_still_a_report() {
     for report in [
         "已修好 weekly limit 的顯示。",
         "Fixed the usage limit label.",
+        "已補上 Individual quota reached 和 out of extra usage 的辨識。",
+        "Added a test for what happens when you run out of quota.",
     ] {
         let native = uuid::Uuid::new_v4().to_string();
         let mut fixture = working("claude").await;

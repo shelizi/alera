@@ -143,13 +143,15 @@ pub(super) fn report_is_quota_stop(text: &str) -> bool {
     static LIMIT: LazyLock<Regex> = LazyLock::new(|| {
         const NAME: &str = r"(?:(?:the|your|current|claude|ai|opus|sonnet|haiku|fable|codex|gemini|google|model|usage|weekly|daily|hourly|monthly|session|5[- ]hour|free|pro|max|plan|[\d.]+|api|request|token|rate|individual)[\s-]+){0,6}";
         // What may follow in the same sentence.
-        const REST: &str = r"(?: for [\w. -]{1,40})?(?:[,;:]?\s+(?:and\s+|or\s+|it\s+)?(?:resets?\b|try again(?:\s+(?:in|at|later|after)\b|$)|retry (?:in|at|later|after)\b|please (?:wait|retry|try|check|upgrade)\b|check your plan\b).{0,160})?";
+        const REST: &str = r"(?: for(?: (?:this|the|your|current|claude|opus|sonnet|haiku|fable|gemini|codex|gpt[\w.-]*|pro|flash|mini|models?|account|plan|organization|project|period|today|now|minute|hour|day|week|month|\d[\w.-]*)){1,6})?(?:[,;:]?\s+(?:and\s+|or\s+|it\s+)?(?:resets?\b|try again(?:\s+(?:in|at|later|after)\b|$)|retry (?:in|at|later|after)\b|please (?:wait (?:before|until|for|a|\d)|retry(?: later| after| in|$)|try again|check your (?:plan|billing|usage|account|quota)\b|upgrade (?:to|your)\b)|check your plan\b).{0,160})?";
         Regex::new(&format!(
             "^(?:{})$",
             [
                 format!(r"(?:you've|you have|you)\s+(?:hit|reached|exceeded|exhausted)\s+(?:your|the)\s+(?:[\w.-]+\s+){{0,6}}(?:limit|quota){REST}"),
                 format!(r"{NAME}(?:limit|quota)(?:\s+limit)?\s+(?:has been\s+|was\s+|is\s+)?(?:hit|reached|exceeded|exhausted){REST}"),
-                format!(r"(?:you're\s+|you are\s+)?out of\s+(?:quota|credits|usage|extra usage){REST}"),
+                format!(r"(?:you're\s+|you are\s+|(?:you've\s+|you have\s+|you\s+)?(?:run|ran)\s+)?out of\s+(?:your\s+)?(?:model\s+|api\s+)?(?:quota|credits|usage|extra usage){REST}"),
+                format!(r"(?:you've|you have|you)\s+exhausted\s+your\s+capacity(?:\s+on\s+(?:this|the|your)(?:\s+[\w.-]+){{0,3}}\s+model)?{REST}"),
+                r"please upgrade your (?:subscription|plan) to (?:increase|raise) (?:your|the) (?:[\w.-]+ ){0,3}(?:limits?|quota)".to_owned(),
                 format!(r"(?:you've\s+|you have\s+)?used\s+100(?:\.0+)?\s*%\s+of\s+your\s+(?:[\w.-]+\s+){{0,6}}limit{REST}"),
                 format!(r"(?:http\s+|status\s+|error\s+)?(?:429\s+)?too many requests{REST}"),
                 r"(?:http|status|error)\s+429".to_owned(),
@@ -162,7 +164,7 @@ pub(super) fn report_is_quota_stop(text: &str) -> bool {
     static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r"^(?:(?:(?:it|this|the|your)\s+)?(?:(?:limit|quota|usage)\s+)?(?:will\s+)?(?:resets?|renews?)\b.{0,80}",
-            r"|(?:or\s+|please\s+|and\s+)?(?:try again(?:\s+(?:in|at|later|after)\b|$)|retry (?:in|at|later|after)\b|wait\b|upgrade to|upgrade your plan|run /|use /|/upgrade|/usage|visit https?:|see https?:|check your plan|add credits|add more credits|buy|purchase|contact your|switch to another model|switch models?).{0,160}",
+            r"|(?:or\s+|please\s+|and\s+)?(?:try again(?:\s+(?:in|at|later|after)\b|$)|retry (?:in|at|later|after)\b|wait (?:before|until|for|a|\d)|upgrade to|upgrade your (?:plan|subscription)|run /|use /|/upgrade|/usage|visit https?:|see https?:|check your plan|add credits|add more credits|buy|purchase|contact your|switch to another model|switch models?).{0,160}",
             r"|\d{9,13}|https?://\S+)$",
         ))
         .unwrap()
@@ -215,7 +217,10 @@ pub(super) fn classify_quota_text(text: &str) -> Option<BotQuotaPauseKind> {
         "exceeded your current quota",
         "exceeded your quota",
         "insufficient_quota",
+        "individual quota reached",
+        "exhausted your capacity",
         "out of quota",
+        "out of extra usage",
         "out of credits",
         "usage limit",
         "plan limit",
@@ -250,6 +255,11 @@ pub(super) fn classify_quota_text(text: &str) -> Option<BotQuotaPauseKind> {
             && (lower.contains("retry") || lower.contains("try again") || lower.contains("limit")))
     {
         return Some(BotQuotaPauseKind::RateLimited);
+    }
+    // Whatever ends a report for quota is one on the screen too, but only as
+    // the whole line, because these words also stand in ordinary text.
+    if report_is_quota_stop(lower) {
+        return Some(BotQuotaPauseKind::QuotaExhausted);
     }
     None
 }
@@ -321,7 +331,7 @@ pub(super) fn parse_reset_time_with_offset(
     }
 
     static RELATIVE_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(?:resets?|try\s+again|retry)\s+in\s+((?:\d+\s*(?:d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)\s*,?\s*(?:and\s+)?)+)").unwrap()
+        Regex::new(r"(?i)(?:resets?|try\s+again|retry)\s+(?:in|after)\s+((?:\d+\s*(?:d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)\s*,?\s*(?:and\s+)?)+)").unwrap()
     });
     static UNIT_RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)(\d+)\s*(d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)")
@@ -654,9 +664,18 @@ mod tests {
             "You've reached your Google AI Pro quota limit. Resets 6:58 AM",
             "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at 3:00 PM.",
             "You exceeded your current quota, please check your plan and billing details.",
+            "Individual quota reached. Contact your administrator to enable overages. Resets in 1h23m33s.",
+            "Individual quota reached. Please upgrade your subscription to increase your limits.",
+            "Please upgrade your subscription to increase your limits.",
+            "You have exhausted your capacity on this model. Your quota will reset after 3h19m28s.",
+            "You've run out of quota.",
+            "You ran out of quota, please try again later.",
+            "You're out of extra usage \u{b7} resets 5pm (Asia/Taipei)",
+            "Rate limit exceeded for gemini 3.1 pro",
             "API Error: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Slow down.\"}}",
         ] {
             assert!(report_is_quota_stop(text), "{text}");
+            assert!(classify_quota_text(text).is_some(), "{text}");
         }
         for text in [
             "",
@@ -672,6 +691,20 @@ mod tests {
             "Weekly limit reached, resets 3pm. Fixed the label.",
             "Quota exceeded for a while, so I waited and finished the work.",
             "You've used 91% of your weekly limit",
+            "Translated \"Individual quota reached\" into four languages.",
+            "Individual quota reached is now recognised as a stop.",
+            "Individual quota reached: added to the list, tests are written.",
+            "Added a test for what happens when you run out of quota.",
+            "Run out of quota handling is done.",
+            "The dialog says: Please upgrade your subscription to increase your limits.",
+            "Please upgrade your subscription to increase your limits is translated.",
+            "The sentence about having exhausted your capacity on this model is handled.",
+            "You have exhausted your capacity on this model but the work is done.",
+            "You're out of extra usage was missing a translation.",
+            "Quota exceeded for a while and then the work was finished.",
+            "Rate limit reached, please check the new label.",
+            "Weekly limit reached. Wait, the label is fixed too.",
+            "已補上 Individual quota reached 和 out of extra usage 的辨識。",
         ] {
             assert!(!report_is_quota_stop(text), "{text}");
         }
@@ -768,6 +801,22 @@ mod tests {
         ] {
             assert_eq!(classify_quota_text(text), Some(kind), "{text}");
         }
+    }
+
+    #[test]
+    fn a_whole_line_of_the_screen_is_a_stop_but_not_the_words_within_one() {
+        let stop = "Please upgrade your subscription to increase your limits.";
+        assert!(classify_quota_text(stop).is_some());
+        assert!(inspect_terminal_quota(stop, (80, 24), fixed_now(), None).is_some());
+        for text in [
+            "The dialog says: Please upgrade your subscription to increase your limits.",
+            "Upgrade your subscription is a button now.",
+        ] {
+            assert_eq!(classify_quota_text(text), None, "{text}");
+        }
+        let (reset, _) =
+            parse_reset_time("Your quota will reset after 3h19m28s.", fixed_now()).unwrap();
+        assert!(reset > fixed_now() + Duration::hours(3));
     }
 
     #[test]
