@@ -83,6 +83,11 @@ void main() {
     expect(parsed.modelsWarming, isFalse);
     expect(parsed.effortsForModel('gpt-5.2'), ['medium', 'high']);
     expect(parsed.pending?.waitReason, 'inputNotEmpty');
+    expect(parsed.pending?.inputUnreadable, isFalse);
+    final unreadable = TerminalModelMenuState.fromJson({
+      'pending': {'waitReason': 'inputNotEmpty', 'inputUnreadable': true},
+    });
+    expect(unreadable.pending?.inputUnreadable, isTrue);
     expect(parsed.lastResult?.status, 'confirmed');
 
     final empty = TerminalModelMenuState.fromJson({});

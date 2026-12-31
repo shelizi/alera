@@ -158,6 +158,7 @@ class TerminalModelPending {
     this.model,
     this.effort,
     this.waitReason,
+    this.inputUnreadable = false,
   });
 
   factory TerminalModelPending.fromJson(Map<String, Object?> json) =>
@@ -166,12 +167,17 @@ class TerminalModelPending {
         model: json['model'] as String?,
         effort: json['effort'] as String?,
         waitReason: json['waitReason'] as String?,
+        inputUnreadable: json['inputUnreadable'] == true,
       );
 
   final String status;
   final String? model;
   final String? effort;
   final String? waitReason;
+
+  /// The Host cannot tell whether the input is empty. It also sends the reason
+  /// `inputNotEmpty`, for apps that do not know this.
+  final bool inputUnreadable;
 }
 
 class TerminalModelResult {

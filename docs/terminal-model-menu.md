@@ -1,6 +1,6 @@
 # Model Menu Of Agent Terminals
 
-The apps read and switch the model and thinking level of an Agent Terminal through `terminalModel.{get,switch,cancel}` (`mobile.terminalModel.*` for phones and browsers). The Host does the work in `terminal_model_menu.rs`. A switch waits while the Agent works, while somebody types, and while a question or menu is open.
+The apps read and switch the model and thinking level of an Agent Terminal through `terminalModel.{get,switch,cancel}` (`mobile.terminalModel.*` for phones and browsers). The Host does the work in `terminal_model_menu.rs`. A switch waits while the Agent works, while somebody types, and while a question or menu is open. It also waits while the input holds text or cannot be read; the latter is sent as `inputNotEmpty` with `inputUnreadable`, so an older app still asks to clear the input.
 
 ## Two Ways To Switch
 

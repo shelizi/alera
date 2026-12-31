@@ -3797,6 +3797,12 @@ const managementStrings = <String, List<String>>{
   ],
   'Waiting for your approval': ['等待你的核准', '等待你的批准', '承認を待っています'],
   'Waiting for: {title}': ['等待中：{title}', '等待中：{title}', '待機中：{title}'],
+  'Waiting: Alera cannot tell whether the Terminal input line is empty. Check the Terminal.':
+      [
+        '等待中：無法確認終端機輸入列是否空白，請查看終端機。',
+        '等待中：无法确认终端输入行是否为空，请查看终端。',
+        '待機中: ターミナルの入力行が空かどうか確認できません。ターミナルを確認してください。',
+      ],
   'Waiting: clear text in the Terminal input line first.': [
     '等待中：請先清空終端機輸入列文字。',
     '等待中：请先清空终端输入行文字。',
