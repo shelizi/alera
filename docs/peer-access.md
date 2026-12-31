@@ -77,7 +77,7 @@ Changes are recorded in the assignment transaction. The sending Host polls pendi
 
 The Host links a task to the group chat (`room_remote_store.rs`, `server/remote_room_work.rs`), so every app shows the same. The task has the ID of the message that asked for it, and the message is stored before it leaves.
 
-- `managementAgent.rooms` adds `room.peers` (`runtimeId`, `name`) when this computer may ask others, and `room.remoteProjects` (`projectId`, `runtimeId`, `hostName`, `name`) for the projects the chat has work of. Both are left out without any, and `peers` is sent only to a phone that may give work out. An app MUST show no computer names and MUST NOT ask for `remoteProjects` while `peers` is missing.
+- `managementAgent.rooms` adds `room.peers` (`runtimeId`, `name`) when this computer may ask others, and `room.remoteProjects` (`projectId`, `runtimeId`, `hostName`, `name`) for the projects the chat has work of. Both are left out without any, and `peers` is sent to a phone only when it may give work to them. An app MUST show no computer names and MUST NOT ask for `remoteProjects` while `peers` is missing.
 - `managementAgent.remoteProjects` with `refresh` answers at once with `hosts`: `runtimeId`, `name`, `state`, `problem`, `catalogAt`, `projects` with their `worktrees`, and `profiles`. With `refresh: true` it also asks the computers, at most every 30 seconds each. Their state is `looking` until then, and a change of the group chat follows. A `problem` means that nothing can be chosen there, and the lists are what the computer offered last.
 - `managementAgent.startRemoteRoomWorker` takes `messageId`, `runtimeId`, `projectId`, `workspaceId`, `profileId` and `text`. The message comes back as `sending`. Later it is `delivered`, `uncertain` while the other computer has not confirmed it, or `failed` with a `problem`. Only a failed one can be sent again, with `managementAgent.retryRoomMessage` and the same ID.
 - `managementAgent.checkRemoteWork` with `assignmentId` asks the other computer now instead of at the next look, which comes about every 15 seconds. It never starts anything. An uncertain message becomes `failed`, and can be sent again, only when the other computer answers `not_found`. A phone may not ask.
@@ -122,8 +122,14 @@ A paired phone with full control, while the desktop allows phones to do more tha
 | Accept | `acceptAssignment` | yes |
 | Stop | `stopAssignment` | yes |
 | Take back | `takeBackRemoteWork` | not asked |
+| List the other computers and what they offer (`refresh`) | `remoteProjects` | not asked |
+| Give new work (`messageId`, `runtimeId`, `projectId`, `workspaceId`, `profileId`, `text`, `attachments`) | `startRemoteRoomWorker` | not asked |
 
-Such a phone also gives new work to another computer with `remoteProjects` and `startRemoteRoomWorker`, and on a phone connected to the computer that does the work, `takeOverPeerWork`, `handBackPeerWork` and `askLeadForPeerWork` do what they do there. The fields are those of the desktop. A Host names `peers` only to a phone that may use them. A phone cannot check on work on another computer, and permissions are approved only on the computer that does the work. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`.
+On the computer that does the work, such a phone also does what its user can do there with `assignmentId`: `takeOverPeerWork`, `handBackPeerWork` and `askLeadForPeerWork`. A request to approve an Agent's permission is still answered only on that computer.
+
+Work a phone gives out is the user's: it cannot name a lead or another source. It is admitted again after its files are read, and only stored while the phone is still connected, so a phone sends it again with the same `messageId`, which never gives it out twice. `room.peers` is sent to a phone that may give work, and to no other. A Host that takes these requests lists `mobileRemoteDispatchV1` in `mobile.hello`, and a phone MUST NOT send them without it. The phone and web apps offer giving new work to another computer, **Take Over**, **Hand Back** and **Ask the Lead to Join** only when the Host lists it and the phone has full control.
+
+A phone cannot ask to check on work on another computer (`checkRemoteWork`). The requests for taking over, handing back and asking the lead to join concern only work done by the Host the phone is paired with. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`.
 
 A phone names files by the ID of their upload, never by a path. Like those of the desktop app, they are read and hashed beside the server actor.
 

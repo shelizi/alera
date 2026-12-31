@@ -55,6 +55,8 @@ pub enum ServerCommand {
         client_id: u64,
         request_id: i64,
         request: Box<super::remote_room_work::StartRemote>,
+        /// What a phone sent, to admit it again.
+        phone: Option<Box<serde_json::Value>>,
         prepared: HostResult<super::remote_files::PreparedFiles>,
     },
     PeerHostAsked {

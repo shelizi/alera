@@ -97,6 +97,11 @@ const mobileManagementControls = {
   'askLeadToCheck',
   'stopAssignment',
   'takeBackRemoteWork',
+  'remoteProjects',
+  'startRemoteRoomWorker',
+  'takeOverPeerWork',
+  'handBackPeerWork',
+  'askLeadForPeerWork',
   'saveRoomLead',
   // It can start the Agent, so reading is not enough.
   'roomAgentModels',

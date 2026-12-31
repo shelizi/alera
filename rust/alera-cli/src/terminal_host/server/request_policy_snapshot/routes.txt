@@ -272,6 +272,7 @@ mobile.management.access	phone	Core	Available	None	-
 mobile.management.actionDecision	phone	Core	Conflicts	None	-
 mobile.management.actionReceipts	phone	Core	Available	None	-
 mobile.management.answerRoomQuestion	phone	Core	Conflicts	None	-
+mobile.management.askLeadForPeerWork	phone	Core	Conflicts	None	-
 mobile.management.askLeadToCheck	phone	Core	Conflicts	None	-
 mobile.management.attachmentContent	phone	Core	Available	None	-
 mobile.management.attention	phone	Core	Available	None	-
@@ -288,6 +289,7 @@ mobile.management.events	phone	Core	Available	None	-
 mobile.management.flushHistory	phone	Core	Available	None	-
 mobile.management.followRoomAgent	phone	Core	Conflicts	None	-
 mobile.management.forkBotSession	phone	Core	Conflicts	None	-
+mobile.management.handBackPeerWork	phone	Core	Conflicts	None	-
 mobile.management.leadTodos	phone	Core	Available	None	-
 mobile.management.markRoomRead	phone	Core	Available	None	-
 mobile.management.permission	phone	Core	Available	None	-
@@ -296,6 +298,7 @@ mobile.management.postRoomMessage	phone	Core	Conflicts	None	-
 mobile.management.preferences	local	Core	Available	None	-
 mobile.management.prompt	phone	Core	Conflicts	None	-
 mobile.management.recallRoomMessage	phone	Core	Conflicts	None	-
+mobile.management.remoteProjects	phone	Core	Available	None	-
 mobile.management.resolveBotCreationQuestion	phone	Core	Conflicts	None	-
 mobile.management.retryRoomMessage	phone	Core	Conflicts	None	-
 mobile.management.rewindSession	phone	Core	Conflicts	None	-
@@ -333,6 +336,7 @@ mobile.management.setRoomLiveReplies	phone	Core	Available	None	-
 mobile.management.setRoomReminder	phone	Core	Available	None	-
 mobile.management.setRoomSearchFuzzy	phone	Core	Available	None	-
 mobile.management.setRoomUndo	phone	Core	Available	None	-
+mobile.management.startRemoteRoomWorker	phone	Core	Conflicts	None	-
 mobile.management.startRoomWorker	phone	Core	Conflicts	None	-
 mobile.management.startSession	phone	Core	Conflicts	None	-
 mobile.management.stop	phone	Core	Available	None	-
@@ -340,6 +344,7 @@ mobile.management.stopAssignment	phone	Core	Conflicts	None	-
 mobile.management.stopRoomAnswer	phone	Core	Available	None	-
 mobile.management.switchAgent	phone	Core	Conflicts	None	-
 mobile.management.takeBackRemoteWork	phone	Core	Conflicts	None	-
+mobile.management.takeOverPeerWork	phone	Core	Conflicts	None	-
 mobile.management.toolDetail	phone	Core	Available	None	-
 mobile.management.unfollowRoomAgent	phone	Core	Conflicts	None	-
 mobile.management.updateSession	phone	Core	Conflicts	None	-

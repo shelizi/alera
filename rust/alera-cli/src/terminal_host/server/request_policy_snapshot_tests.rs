@@ -81,7 +81,7 @@ fn assert_unchanged(before: &str, now: impl Fn(&str) -> String) {
 
 #[test]
 fn every_request_keeps_its_route_and_who_may_send_it() {
-    assert_eq!(ROUTES.lines().count(), 705);
+    assert_eq!(ROUTES.lines().count(), 710);
     assert_unchanged(ROUTES, route);
     for line in ROUTES.lines() {
         let mut columns = line.split('\t');
@@ -93,6 +93,6 @@ fn every_request_keeps_its_route_and_who_may_send_it() {
 
 #[test]
 fn every_management_request_of_a_phone_keeps_its_fields_and_access() {
-    assert_eq!(MANAGEMENT.lines().count(), 91);
+    assert_eq!(MANAGEMENT.lines().count(), 96);
     assert_unchanged(MANAGEMENT, management);
 }

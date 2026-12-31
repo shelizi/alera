@@ -545,9 +545,17 @@ impl ServerActor {
         &mut self,
         client_id: u64,
         request_id: i64,
+        request_type: &str,
         payload: &Value,
     ) -> HostResult<()> {
-        self.require_desktop_app(client_id)?;
+        let phone = request_type.starts_with(super::request_table::MANAGEMENT_PREFIX);
+        if phone {
+            self.admit_phone_files(client_id, request_type, payload)
+                .await?;
+        } else {
+            self.require_desktop_app(client_id)?;
+        }
+        let phone = phone.then(|| Box::new(payload.clone()));
         let request: StartRemote = parse(payload)?;
         let (_, files) = self.check_remote_start(&request).await?;
         let runtime_dir = self.runtime_dir.clone();
@@ -559,21 +567,35 @@ impl ServerActor {
                 client_id,
                 request_id,
                 request: Box::new(request),
+                phone,
                 prepared,
             });
         });
         Ok(())
     }
 
-    /// The message is stored even when the app that sent it closed since.
+    /// The message is stored even when the desktop app that sent it closed
+    /// since. A phone, with its `payload`, has to be there and still allowed,
+    /// and sends it again with the same ID.
     pub(super) async fn finish_remote_files(
         &mut self,
+        client_id: u64,
+        phone: Option<Box<Value>>,
         request: StartRemote,
         prepared: HostResult<PreparedFiles>,
     ) -> HostResult<Value> {
+        if let Some(payload) = &phone {
+            self.require_auth(client_id)?;
+            let method = "mobile.management.startRemoteRoomWorker";
+            self.admit_phone_files(client_id, method, payload).await?;
+        }
         let checked = self.check_remote_start(&request).await?;
         let message = self.store_remote_start(checked, prepared?).await?;
-        self.show_message(&message).await
+        let mut shown = self.show_message(&message).await?;
+        if phone.is_some() {
+            super::room_attachments::hide_paths(&mut shown);
+        }
+        Ok(shown)
     }
 
     pub(super) async fn start_remote_room_worker(

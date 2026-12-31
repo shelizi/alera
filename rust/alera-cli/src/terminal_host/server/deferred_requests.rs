@@ -209,10 +209,15 @@ impl ServerActor {
                 .start_fuzzy_room_search(client_id, request_id, request_type, payload)
                 .await;
         }
-        if request_type == "managementAgent.startRemoteRoomWorker"
-            && payload["attachments"].as_array().is_some_and(|files| !files.is_empty())
+        if matches!(
+            request_type,
+            "managementAgent.startRemoteRoomWorker" | "mobile.management.startRemoteRoomWorker"
+        ) && payload["attachments"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty())
         {
-            self.start_remote_files(client_id, request_id, payload).await?;
+            self.start_remote_files(client_id, request_id, request_type, payload)
+                .await?;
             return Ok(true);
         }
         if matches!(

@@ -371,6 +371,8 @@ mod remote_relay;
 mod remote_room_work;
 #[cfg(test)]
 mod remote_room_work_tests;
+#[cfg(test)]
+mod remote_room_phone_tests;
 mod remote_work;
 mod report_pictures;
 #[cfg(test)]
@@ -704,9 +706,11 @@ impl ServerActor {
                 client_id,
                 request_id,
                 request,
+                phone,
                 prepared,
             } => {
-                let result = Box::pin(self.finish_remote_files(*request, prepared)).await;
+                let finished = self.finish_remote_files(client_id, phone, *request, prepared);
+                let result = Box::pin(finished).await;
                 self.finish_deferred_request(client_id, request_id, result);
             }
             ServerCommand::RemoteMessagePrepared {

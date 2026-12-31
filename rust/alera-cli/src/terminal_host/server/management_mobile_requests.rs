@@ -187,13 +187,14 @@ impl ServerActor {
         Ok((method, stored))
     }
 
-    /// A message of a phone that is taken up outside the usual handler.
-    pub(super) async fn admit_phone_message(
+    /// A request of a phone with files, which is taken up outside the usual
+    /// handler.
+    pub(super) async fn admit_phone_files(
         &self,
         client_id: u64,
+        request: &str,
         payload: &Value,
     ) -> HostResult<()> {
-        let request = "mobile.management.postRoomMessage";
         self.admit_mobile_management(client_id, request, payload)
             .await?;
         refuse_paths(payload)
@@ -230,7 +231,10 @@ impl ServerActor {
                 "Mobile cannot enable MCP beyond the Host's configured default.",
             ));
         }
-        if matches!(method, "prompt" | "postRoomMessage" | "startRoomWorker") {
+        if matches!(
+            method,
+            "prompt" | "postRoomMessage" | "startRoomWorker" | "startRemoteRoomWorker"
+        ) {
             refuse_paths(payload)?;
         }
         if method == "actionDecision" {
@@ -279,7 +283,10 @@ impl ServerActor {
                 // Accounts are synchronized at the computer.
                 if let Some(room) = result["room"].as_object_mut() {
                     room.remove("settingsNews");
-                    room.remove("peers");
+                    // Only for a phone that may give work to them.
+                    if !permitted(mode, "startRemoteRoomWorker") {
+                        room.remove("peers");
+                    }
                 }
                 if let Some(features) = result["room"]["features"].as_array_mut() {
                     features.retain(|name| {
@@ -288,11 +295,17 @@ impl ServerActor {
                     });
                 }
             }
-            "roomMessages" | "roomRelations" | "searchRoomMessages" | "postRoomMessage"
-            | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage"
-            | "retryRoomMessage" | "recallRoomMessage" | "answerRoomQuestion" => {
-                super::room_attachments::hide_paths(&mut result)
-            }
+            "roomMessages"
+            | "roomRelations"
+            | "searchRoomMessages"
+            | "postRoomMessage"
+            | "startRoomWorker"
+            | "startRemoteRoomWorker"
+            | "sendRoomMessageNow"
+            | "cancelRoomMessage"
+            | "retryRoomMessage"
+            | "recallRoomMessage"
+            | "answerRoomQuestion" => super::room_attachments::hide_paths(&mut result),
             "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {
                 if let Some(obj) = result.as_object_mut() {

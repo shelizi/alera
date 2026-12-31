@@ -3,6 +3,7 @@ access	-	-	-	Disabled,ReadOnly,Control,Review
 actionDecision	managementSessionId,generation,turnId,actionId,approved	session	generation	Review
 actionReceipts	managementSessionId,beforeActionId,actionId,limit	session	-	ReadOnly,Control,Review
 answerRoomQuestion	messageId,questionId,choices,own	-	-	Control,Review
+askLeadForPeerWork	assignmentId	-	-	Control,Review
 askLeadToCheck	assignmentId	-	-	Control,Review
 attachmentContent	messageId,managementSessionId,ref,offset	-	-	ReadOnly,Control,Review
 attention	-	-	-	ReadOnly,Control,Review
@@ -19,6 +20,7 @@ events	managementSessionId,generation,afterCursor,limit	session	generation	ReadO
 flushHistory	managementSessionId	session	-	Control,Review
 followRoomAgent	workspaceId,tabId	-	-	Control,Review
 forkBotSession	sourceSessionId,managementSessionId,title,generation,cursor	session	-	Control,Review
+handBackPeerWork	assignmentId	-	-	Control,Review
 leadTodos	botId	-	-	ReadOnly,Control,Review
 markRoomRead	projectId,sequence	-	-	Control,Review
 permission	managementSessionId,generation,turnId,permissionKey,optionId	session	generation	Review
@@ -26,6 +28,7 @@ pinRoomMessage	messageId,pinned	-	-	Control,Review
 postRoomMessage	messageId,projectId,workspaceId,text,replyTo,target,alsoTo,note,attachments,undo,confirmed	-	-	Control,Review
 prompt	managementSessionId,generation,text,attachments,meanwhile,projectId	session	generation	Control,Review
 recallRoomMessage	messageId	-	-	Control,Review
+remoteProjects	refresh	-	-	Control,Review
 resolveBotCreationQuestion	messageId,questionId,approved	-	-	Control,Review
 retryRoomMessage	messageId,confirmed	-	-	Control,Review
 rewindSession	managementSessionId,expectedRevision,generation,cursor	session	generation	Control,Review
@@ -62,6 +65,7 @@ setRoomLiveReplies	live	-	-	Control,Review
 setRoomReminder	minutes	-	-	Control,Review
 setRoomSearchFuzzy	enabled	-	-	Control,Review
 setRoomUndo	enabled	-	-	Control,Review
+startRemoteRoomWorker	messageId,runtimeId,projectId,workspaceId,profileId,text,attachments	-	-	Control,Review
 startRoomWorker	messageId,projectId,workspaceId,profileId,text,attachments,model,effort	-	-	Control,Review
 startSession	managementSessionId	session	-	Control,Review
 stop	managementSessionId,generation	session	generation	Control,Review
@@ -69,6 +73,7 @@ stopAssignment	assignmentId,confirmed	-	-	Control,Review
 stopRoomAnswer	botId	-	-	Control,Review
 switchAgent	managementSessionId,expectedRevision,provider	session	-	Control,Review
 takeBackRemoteWork	assignmentId	-	-	Control,Review
+takeOverPeerWork	assignmentId	-	-	Control,Review
 toolDetail	managementSessionId,generation,toolCallId	session	generation	ReadOnly,Control,Review
 unfollowRoomAgent	assignmentId	-	-	Control,Review
 updateSession	managementSessionId,expectedRevision,title,pinned,archived	session	-	Control,Review
