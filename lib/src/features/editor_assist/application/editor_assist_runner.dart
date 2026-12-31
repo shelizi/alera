@@ -221,6 +221,9 @@ class EditorAssistRunner extends ChangeNotifier {
         : null;
   }
 
+  /// Polls without any more of the turn being saved, about 16 seconds.
+  static const _saveStallPolls = 40;
+
   Future<String> _send(EditorAssistRequest request, int run) async {
     void check() {
       if (run != _run) throw StateError('Cancelled');
@@ -299,23 +302,74 @@ class EditorAssistRunner extends ChangeNotifier {
       request.forget(key);
       rethrow;
     }
-    await _wait(id, run, const {'queued', 'running', 'cancelling'});
+    final ended = await _wait(id, run, const {
+      'queued',
+      'running',
+      'cancelling',
+    });
+    // Nothing is left to stop, and saving the answer may take a moment.
+    _turn = null;
     await _giveBack(scope);
-    await client.flushHistory(id);
-    final messages = (ManagementSessionCache(
-      id,
-    )..appendTail(await client.history(id))).messages;
-    check();
-    return _answerTo(text, messages);
+    await _waitUntilSaved(id, run, ended);
+    return _answer(id, run, text);
+  }
+
+  /// The Host saves a turn shortly after it ended, and refuses to be asked to
+  /// while the conversation lives. [ended] is the status that showed the end,
+  /// so its latest event is the last one of the answer.
+  Future<void> _waitUntilSaved(String id, int run, ManagementJson ended) async {
+    final latest = ended['latestCursor'] as int? ?? 0;
+    var live = ended;
+    var best = 0;
+    var stalled = 0;
+    while (true) {
+      final saved = live['historySavedThroughCursor'] as int? ?? 0;
+      // A new run only starts after the earlier one was saved.
+      if (saved >= latest || live['generation'] != ended['generation']) return;
+      if (saved > best) {
+        best = saved;
+        stalled = 0;
+      } else if (stalled >= _saveStallPolls) {
+        throw StateError('Some live history has not been saved.');
+      }
+      stalled++;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      live = managementJson((await client.status(id))['live']);
+      if (run != _run) throw StateError('Cancelled');
+    }
+  }
+
+  /// The saved answer to [text], reading back until the request is found.
+  Future<String> _answer(String id, int run, String text) async {
+    final cache = ManagementSessionCache(id);
+    int? before;
+    while (true) {
+      cache.appendTail(
+        await client.history(id, before: before, limit: 128),
+        before: before,
+      );
+      if (run != _run) throw StateError('Cancelled');
+      final messages = cache.messages;
+      before = cache.beforeSequence;
+      if (_askedAt(text, messages) >= 0 || !cache.hasOlder || before == null) {
+        return _answerTo(text, messages);
+      }
+    }
+  }
+
+  /// Where the message of this request is.
+  int _askedAt(String text, List<ManagementMessage> messages) {
+    final tag = RegExp(r'alera-edit:[A-Za-z0-9-]+').stringMatch(text);
+    return messages.lastIndexWhere(
+      (message) =>
+          message.kind == 'user' &&
+          (tag == null ? message.text == text : message.text.contains(tag)),
+    );
   }
 
   /// What the Agent said to [text], not to what was typed in the chat after it.
   String _answerTo(String text, List<ManagementMessage> messages) {
-    final tag = RegExp(r'alera-edit:[A-Za-z0-9-]+').stringMatch(text);
-    bool asked(ManagementMessage message) =>
-        message.kind == 'user' &&
-        (tag == null ? message.text == text : message.text.contains(tag));
-    var from = messages.lastIndexWhere(asked);
+    final from = _askedAt(text, messages);
     // The request may be further back than what was read.
     if (from < 0 && messages.any((message) => message.kind == 'user')) {
       return '';
