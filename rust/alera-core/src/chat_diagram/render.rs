@@ -41,6 +41,20 @@ static FONTS: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
     Arc::new(fonts)
 });
 
+/// The dark theme of the engine, with slices that stand out from the ground and
+/// words on edges that can be read.
+fn look() -> serde_json::Value {
+    serde_json::json!({
+        "theme": "dark",
+        "themeVariables": {
+            "edgeLabelBackground": "#27272a",
+            "pie1": "#3b82f6", "pie2": "#f59e0b", "pie3": "#10b981", "pie4": "#ef4444",
+            "pie5": "#a855f7", "pie6": "#14b8a6", "pie7": "#ec4899", "pie8": "#84cc16",
+            "pieOpacity": "1",
+        },
+    })
+}
+
 /// Every theme of the apps is dark, so `theme` has one answer for now.
 pub fn render(source: &str, _theme: &str) -> Result<Drawing, Failure> {
     if source.len() > MAX_SOURCE_BYTES {
@@ -50,9 +64,7 @@ pub fn render(source: &str, _theme: &str) -> Result<Drawing, Failure> {
         return Err(Failure::Invalid);
     }
     let svg = HeadlessRenderer::new()
-        .with_site_config(MermaidConfig::from_value(
-            serde_json::json!({ "theme": "dark" }),
-        ))
+        .with_site_config(MermaidConfig::from_value(look()))
         .with_diagram_id("alera-diagram")
         .render_svg_resvg_safe_sync(source)
         .ok()
@@ -74,7 +86,10 @@ pub fn flatten(svg: &str) -> Result<Drawing, Failure> {
         },
         ..Options::default()
     };
-    let tree = Tree::from_str(svg, &options).map_err(|_| Failure::Invalid)?;
+    // The engine asks for white behind every theme, which the parser would
+    // paint and which hides the light lines of the dark one.
+    let svg = svg.replacen("background-color:white", "background-color:transparent", 1);
+    let tree = Tree::from_str(&svg, &options).map_err(|_| Failure::Invalid)?;
     let flat = tree.to_string(&WriteOptions {
         // Single quotes need no escaping inside JSON.
         use_single_quote: true,
@@ -198,6 +213,12 @@ mod tests {
             }
             assert!(drawing.svg.contains("<path"), "{source}");
             assert_within(&drawing);
+            assert!(
+                !drawing
+                    .svg
+                    .contains("fill='#ffffff' stroke='none' d='M 0 0 L"),
+                "white behind {source}"
+            );
         }
     }
 
