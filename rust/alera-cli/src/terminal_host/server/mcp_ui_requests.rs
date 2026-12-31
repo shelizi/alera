@@ -502,6 +502,10 @@ impl ServerActor {
                         .find_workspace(&workspace_id)
                         .await
                         .map_err(|error| HostError::state(error.to_string()))?
+                        .filter(|workspace| {
+                            workspace.status == WorkspaceStatus::Active
+                                && workspace.archived_at.is_none()
+                        })
                         .ok_or_else(|| {
                             HostError::unauthorized("Caller Workspace is unavailable.")
                         })?;

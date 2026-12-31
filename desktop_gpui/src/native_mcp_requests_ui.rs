@@ -412,31 +412,19 @@ impl Workbench {
         command: NativeMcpUiCommand,
         cx: &mut Context<Self>,
     ) {
-        let valid_caller = self
-            .mcp_host_workspaces
-            .iter()
-            .find(|entry| entry.id == command.workspace_id)
-            .and_then(|entry| dunce::canonicalize(&entry.path).ok())
-            .as_deref()
-            == Some(self.model.root());
+        // The Host already verified the caller. The last-used window can be
+        // showing a different Workspace, or none, when it receives creation.
         let request = HostManagedWorkspaceRequest::from_host_arguments(&command.arguments);
-        let busy = self.mcp_workspace_create_busy
-            || self.mcp_compare_busy
-            || self.worktree_busy
-            || self.git_action_busy
-            || self.agent_launch_busy
-            || self.terminal_create_flow.is_creating();
+        let cannot_switch = self.workspace_leave_refusal(true, cx).is_some();
         let Some(bridge) = self.runtime_bridge.clone() else {
             if let Some(mcp) = self.mcp_ui_bridge.as_mut() {
                 let _ = mcp.complete(&command.request_id, false, None, Some("ui_not_ready"));
             }
             return;
         };
-        if !valid_caller || request.is_err() || busy {
+        if request.is_err() || cannot_switch {
             if let Some(mcp) = self.mcp_ui_bridge.as_mut() {
-                let code = if !valid_caller {
-                    "workspace_missing"
-                } else if busy {
+                let code = if cannot_switch {
                     "ui_not_ready"
                 } else {
                     "workspace_create_failed"

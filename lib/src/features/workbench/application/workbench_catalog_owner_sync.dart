@@ -3,6 +3,13 @@ part of 'workbench_catalog_owner.dart';
 /// Watcher-driven catalog sync: repository watchers push project and
 /// workspace snapshots that become sync plans applied to the state.
 extension WorkbenchCatalogOwnerSync on WorkbenchCatalogOwner {
+  Future<void> refreshProjectCatalog() async {
+    final projects = await _host.projectsService.projectRepository.listAll();
+    if (!_host.isDisposed) {
+      _onProjectsChanged(projects);
+    }
+  }
+
   void _syncWorktreeMetadataWatcher(Project project) {
     _host.worktreeMetadataWatcherRegistry.sync(
       project,

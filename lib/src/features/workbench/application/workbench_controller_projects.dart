@@ -10,6 +10,8 @@ mixin _WorkbenchControllerProjects
   Future<void> reconcileProjectWorkspaces(String projectId) =>
       _catalogOwner.reconcileProjectWorkspaces(projectId);
 
+  Future<void> refreshProjectCatalog() => _catalogOwner.refreshProjectCatalog();
+
   Future<Project> addLocalProject({required String path, String? name}) =>
       _catalogOwner.addLocalProject(path: path, name: name);
 

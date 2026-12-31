@@ -414,32 +414,34 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
       throw const _McpUiFailure('workspace_create_failed');
     }
     final projectId = args['projectId'] as String;
-    final before = ref.read(workbenchControllerProvider);
-    final projects = before.projects.where(
-      (project) => project.id == projectId,
-    );
-    if (projects.length != 1) {
-      throw const _McpUiFailure('workspace_missing');
-    }
-    final project = projects.single;
     final source = args['sourceBranch'] as String;
     final branch = args['newBranchName'] as String;
     if (source.isEmpty || branch.isEmpty) {
       throw const _McpUiFailure('workspace_create_failed');
     }
     try {
+      final controller = ref.read(workbenchControllerProvider.notifier);
+      var projects = ref.read(workbenchControllerProvider).projects;
+      if (!projects.any((project) => project.id == projectId)) {
+        // The authorized Project may not have reached this window's watcher.
+        await controller.refreshProjectCatalog();
+        if (!mounted) throw const _McpUiFailure('ui_not_ready');
+        projects = ref.read(workbenchControllerProvider).projects;
+      }
+      final matching = projects.where((project) => project.id == projectId);
+      if (matching.length != 1) {
+        throw const _McpUiFailure('workspace_missing');
+      }
       // Existing Workbench workflow owns Git worktree creation, the catalog,
       // initial tabs and deferred setup. Do not recreate it in the MCP bridge.
-      final result = await ref
-          .read(workbenchControllerProvider.notifier)
-          .createWorkspace(
-            project: project,
-            sourceBranch: source,
-            newBranchName: branch,
-            reuseExistingBranch: args['reuseExistingBranch'] == true,
-            name: args['name'] as String?,
-            parentWorkspaceId: args['parentWorkspaceId'] as String?,
-          );
+      final result = await controller.createWorkspace(
+        project: matching.single,
+        sourceBranch: source,
+        newBranchName: branch,
+        reuseExistingBranch: args['reuseExistingBranch'] == true,
+        name: args['name'] as String?,
+        parentWorkspaceId: args['parentWorkspaceId'] as String?,
+      );
       if (!mounted) throw const _McpUiFailure('ui_not_ready');
       final current = ref.read(workbenchControllerProvider);
       if (result.workspace.projectId != projectId ||
