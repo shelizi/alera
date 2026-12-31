@@ -1,5 +1,6 @@
 //! Read-only, exact-selection review for tracked working-tree discard.
 use super::{GitActions, MAX_TRASH_BYTES};
+use alera_core::git::is_regular_file_mode;
 use git2::{ObjectType, Oid, RepositoryState, Status};
 use std::{collections::BTreeSet, fs, io::Read, path::PathBuf};
 
@@ -69,7 +70,7 @@ impl GitActions {
             }
             let entry = index.get_path(&relative, 0).ok_or("Discard requires a tracked index entry")?;
             let status = current.repo.status_file(&relative).map_err(|e| e.to_string())?;
-            if !matches!(entry.mode, 0o100644 | 0o100755)
+            if !is_regular_file_mode(entry.mode)
                 || !status.intersects(Status::WT_MODIFIED | Status::WT_DELETED)
                 || status.intersects(Status::WT_NEW | Status::WT_RENAMED | Status::WT_TYPECHANGE | Status::CONFLICTED | Status::INDEX_RENAMED | Status::INDEX_TYPECHANGE)
             {

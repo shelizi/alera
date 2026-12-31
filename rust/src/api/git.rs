@@ -2,10 +2,11 @@ use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use alera_core::git as core_git;
+use alera_core::git::{apply_index_changes, HeadIndexEntries, IndexChange, MAX_DIRECT_HEAD_PATHS};
 use alera_core::git_cli::git_in_dir;
 use git2::{
-    build::CheckoutBuilder, BranchType, DiffOptions, ErrorCode, Index, IndexEntry, IndexTime,
-    ObjectType, Oid, Repository, RepositoryState, Signature, StashApplyOptions, StashSaveOptions,
+    build::CheckoutBuilder, BranchType, DiffOptions, ErrorCode, Index, ObjectType, Oid, Repository,
+    RepositoryState, Signature, StashApplyOptions, StashSaveOptions,
 };
 
 #[path = "git_ancestry_impl.rs"]
@@ -1372,22 +1373,24 @@ fn stage_status_entries_with_resolver(
     mut resolve_path: impl FnMut(&str) -> Result<String, GitError>,
 ) -> Result<(), GitError> {
     let mut index = repo.index().map_err(GitError::from_git2)?;
+    let mut changes = Vec::new();
     for entry in entries
         .iter()
         .filter(|entry| entry.area != GitChangeArea::Staged && !is_submodule_worktree_only(entry))
     {
         if let Some(old_path) = entry.old_path.as_deref() {
-            let repo_path = resolve_path(old_path)?;
-            remove_index_path_if_present(&mut index, Path::new(&repo_path))?;
+            changes.push(IndexChange::Remove(resolve_path(old_path)?.into()));
         }
-        let repo_path = resolve_path(&entry.path)?;
-        let path = Path::new(&repo_path);
-        if entry.status == GitChangeStatus::Deleted || !repo_workdir_path_exists(repo, path)? {
-            remove_index_path_if_present(&mut index, path)?;
-        } else {
-            index.add_path(path).map_err(GitError::from_git2)?;
-        }
+        let path = PathBuf::from(resolve_path(&entry.path)?);
+        changes.push(
+            if entry.status == GitChangeStatus::Deleted || !repo_workdir_path_exists(repo, &path)? {
+                IndexChange::Remove(path)
+            } else {
+                IndexChange::Add(path)
+            },
+        );
     }
+    apply_index_changes(&mut index, &changes, None).map_err(GitError::from_git2)?;
     index.write().map_err(GitError::from_git2)?;
     Ok(())
 }
@@ -1461,108 +1464,20 @@ fn unstage_status_entries_with_lookup(
             .as_commit()
             .ok_or_else(|| GitError::new(GitErrorKind::Internal, "HEAD is not a commit"))?;
         let tree = commit.tree().map_err(GitError::from_git2)?;
-        Some(HeadIndexEntries::new(
-            tree,
-            paths.len() <= direct_path_limit,
-        )?)
+        let direct = paths.len() <= direct_path_limit;
+        Some(HeadIndexEntries::new(tree, direct).map_err(GitError::from_git2)?)
     } else {
         None
     };
 
+    let mut changes = Vec::with_capacity(paths.len());
     for path in paths {
-        let repo_path = resolve_path(&path)?;
-        let path = Path::new(&repo_path);
-        let head_entry = match head_entries.as_mut() {
-            Some(entries) => entries.get(&repo_path)?,
-            None => None,
-        };
-        if let Some(head_entry) = head_entry {
-            index.add(&head_entry).map_err(GitError::from_git2)?;
-        } else {
-            remove_index_path_if_present(&mut index, path)?;
-        }
+        changes.push(IndexChange::RestoreHead(resolve_path(&path)?.into()));
     }
+    apply_index_changes(&mut index, &changes, head_entries.as_mut())
+        .map_err(GitError::from_git2)?;
     index.write().map_err(GitError::from_git2)?;
     Ok(())
-}
-
-// Limit direct tree lookups to a small selection (including rename sources).
-// A large selection retains the original one-pass full HEAD index strategy.
-const MAX_DIRECT_HEAD_PATHS: usize = 32;
-
-struct HeadIndexEntries<'repo> {
-    tree: git2::Tree<'repo>,
-    full_index: Option<Index>,
-}
-
-impl<'repo> HeadIndexEntries<'repo> {
-    fn new(tree: git2::Tree<'repo>, direct: bool) -> Result<Self, GitError> {
-        let mut entries = Self {
-            tree,
-            full_index: None,
-        };
-        if !direct {
-            entries.load_full_index()?;
-        }
-        Ok(entries)
-    }
-
-    fn load_full_index(&mut self) -> Result<(), GitError> {
-        let mut index = Index::new().map_err(GitError::from_git2)?;
-        index.read_tree(&self.tree).map_err(GitError::from_git2)?;
-        self.full_index = Some(index);
-        Ok(())
-    }
-
-    fn get(&mut self, path: &str) -> Result<Option<IndexEntry>, GitError> {
-        if let Some(index) = self.full_index.as_ref() {
-            return Ok(index.get_path(Path::new(path), 0));
-        }
-
-        match self.tree.get_path(Path::new(path)) {
-            Ok(entry) => {
-                if entry.kind() == Some(ObjectType::Tree) {
-                    // read_tree flattens trees; directories have no stage-0 entry.
-                    return Ok(None);
-                }
-                let mode = entry.filemode_raw() as u32;
-                if matches!(mode, 0o100644 | 0o100755 | 0o120000 | 0o160000) {
-                    // libgit2 1.9 read_tree_cb on a fresh detached Index
-                    // zero-initializes stat/extended flags, copies the raw
-                    // tree mode and OID, and encodes the path length.
-                    // Index::add also recalculates the name-length mask.
-                    return Ok(Some(IndexEntry {
-                        ctime: IndexTime::new(0, 0),
-                        mtime: IndexTime::new(0, 0),
-                        dev: 0,
-                        ino: 0,
-                        mode,
-                        uid: 0,
-                        gid: 0,
-                        file_size: 0,
-                        id: entry.id(),
-                        flags: path.len().min(0x0fff) as u16,
-                        flags_extended: 0,
-                        path: path.as_bytes().to_vec(),
-                    }));
-                }
-                // Retain the library's original behavior for legacy or
-                // unexpected raw modes rather than inventing an index entry.
-            }
-            Err(error) if error.code() == ErrorCode::NotFound => return Ok(None),
-            Err(_) => {
-                // Non-missing lookup failures use the authoritative fallback,
-                // so an unreadable object is not interpreted as a deletion.
-            }
-        }
-
-        self.load_full_index()?;
-        Ok(self
-            .full_index
-            .as_ref()
-            .expect("loaded HEAD index")
-            .get_path(Path::new(path), 0))
-    }
 }
 
 /// Pin the canonical roots once for a single index mutation. Never retain
@@ -1644,13 +1559,6 @@ fn repo_relative_path_from_roots(
         .strip_prefix(workdir)
         .map_err(|_| GitError::new(GitErrorKind::Internal, "path outside repository"))?;
     Ok(pathspec_string(relative))
-}
-
-fn remove_index_path_if_present(index: &mut Index, path: &Path) -> Result<(), GitError> {
-    if index.get_path(path, 0).is_some() {
-        index.remove_path(path).map_err(GitError::from_git2)?;
-    }
-    Ok(())
 }
 
 fn repo_workdir_path_exists(repo: &Repository, path: &Path) -> Result<bool, GitError> {

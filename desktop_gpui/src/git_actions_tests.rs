@@ -3248,3 +3248,37 @@ fn shared_tracked_discard_contract_restores_index_bytes_only() {
             .unwrap();
     });
 }
+
+#[test]
+fn shared_rename_autocrlf_submodule_and_conflict_contracts() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_rename_contract(|root, relative_paths, stage| {
+        let actions = GitActions::open(root).unwrap();
+        let paths = relative_paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+        if stage {
+            actions.stage_files(&paths).unwrap();
+        } else {
+            actions.unstage_files(&paths).unwrap();
+        }
+    });
+    contract::run_autocrlf_contract(|root, relative_path, stage| {
+        let actions = GitActions::open(root).unwrap();
+        let path = PathBuf::from(relative_path);
+        if stage {
+            actions.stage_file(&path).unwrap();
+        } else {
+            actions.unstage_file(&path).unwrap();
+        }
+    });
+    contract::run_submodule_unstage_contract(|root, relative_path| {
+        let actions = GitActions::open(root).unwrap();
+        actions
+            .unstage_files(&[PathBuf::from(relative_path)])
+            .unwrap();
+    });
+    contract::run_conflict_unstage_contract(|root, relative_path| {
+        let actions = GitActions::open(root).unwrap();
+        actions.unstage_file(Path::new(relative_path)).is_ok()
+    });
+}

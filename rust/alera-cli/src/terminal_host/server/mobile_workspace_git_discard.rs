@@ -5,6 +5,7 @@ use super::{
     open_mobile_git_repository, open_validated_mobile_workspace_root, require_string_key,
     spawn_blocking_workspace, workspace_file_error, workspace_for_mobile_file_request,
 };
+use alera_core::git::is_regular_file_mode;
 use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
 use alera_core::workspace_files::{
     MAX_REMOTE_EDIT_BYTES, WorkspaceFileRoot, is_protected_workspace_path,
@@ -100,7 +101,7 @@ fn review(root: &WorkspaceFileRoot, relative_path: &str) -> HostResult<Review> {
         return Err(unsupported());
     }
     let entry = index.get_path(path, 0).ok_or_else(unsupported)?;
-    if !matches!(entry.mode, 0o100644 | 0o100755) {
+    if !is_regular_file_mode(entry.mode) {
         return Err(unsupported());
     }
     let mut opts = DiffOptions::new();

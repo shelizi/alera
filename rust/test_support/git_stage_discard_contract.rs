@@ -157,6 +157,125 @@ pub fn run_tracked_discard_contract(mut discard: impl FnMut(&Path, &str)) {
     assert_discarded_from_index(&fixture);
 }
 
+/// A rename is a removal plus an addition: both ends are selected.
+pub fn run_rename_contract(mut mutate: impl FnMut(&Path, &[String], bool)) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().to_path_buf();
+    let repo = Repository::init(&root).unwrap();
+    configure(&repo);
+    fs::write(root.join("old name.txt"), b"renamed contents\n").unwrap();
+    commit_paths(&repo, &["old name.txt"]);
+    fs::rename(root.join("old name.txt"), root.join("new name.txt")).unwrap();
+    let paths = ["old name.txt".to_owned(), "new name.txt".to_owned()];
+
+    mutate(&root, &paths, true);
+    assert_eq!(indexed_bytes(&repo, "old name.txt"), None);
+    assert_eq!(
+        indexed_bytes(&repo, "new name.txt"),
+        Some(b"renamed contents\n".to_vec())
+    );
+    mutate(&root, &paths, false);
+    assert_index_matches_head(&repo);
+    assert!(!root.join("old name.txt").exists());
+    assert_eq!(
+        fs::read(root.join("new name.txt")).unwrap(),
+        b"renamed contents\n"
+    );
+}
+
+/// The index gets LF, the working file keeps its CRLF bytes.
+pub fn run_autocrlf_contract(mut mutate: impl FnMut(&Path, &str, bool)) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().to_path_buf();
+    let repo = Repository::init(&root).unwrap();
+    configure(&repo);
+    fs::write(root.join("eol.txt"), b"base\n").unwrap();
+    commit_paths(&repo, &["eol.txt"]);
+    repo.config()
+        .unwrap()
+        .set_bool("core.autocrlf", true)
+        .unwrap();
+    fs::write(root.join("eol.txt"), b"edited\r\n").unwrap();
+
+    mutate(&root, "eol.txt", true);
+    assert_eq!(indexed_bytes(&repo, "eol.txt"), Some(b"edited\n".to_vec()));
+    mutate(&root, "eol.txt", false);
+    assert_index_matches_head(&repo);
+    assert_eq!(fs::read(root.join("eol.txt")).unwrap(), b"edited\r\n");
+}
+
+/// A staged submodule commit returns to the one of HEAD.
+pub fn run_submodule_unstage_contract(mut unstage: impl FnMut(&Path, &str)) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().to_path_buf();
+    let repo = Repository::init(&root).unwrap();
+    configure(&repo);
+    fs::write(root.join("file.txt"), b"base\n").unwrap();
+    commit_paths(&repo, &["file.txt"]);
+    let old = repo.head().unwrap().target().unwrap();
+    fs::create_dir(root.join("dep")).unwrap();
+    set_gitlink(&repo, "dep", old);
+    commit_index(&repo);
+    let new = repo.head().unwrap().target().unwrap();
+    set_gitlink(&repo, "dep", new);
+
+    unstage(&root, "dep");
+    assert_index_matches_head(&repo);
+    assert!(root.join("dep").is_dir());
+}
+
+/// Unstaging a conflicted path is refused and changes nothing.
+pub fn run_conflict_unstage_contract(mut unstage: impl FnMut(&Path, &str) -> bool) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().to_path_buf();
+    let repo = Repository::init(&root).unwrap();
+    configure(&repo);
+    fs::write(root.join("conflict.txt"), b"base\n").unwrap();
+    commit_paths(&repo, &["conflict.txt"]);
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    let author = Signature::now("Contract Test", "contract@example.invalid").unwrap();
+    let mut builder = repo.treebuilder(Some(&base.tree().unwrap())).unwrap();
+    builder
+        .insert("conflict.txt", repo.blob(b"theirs\n").unwrap(), 0o100644)
+        .unwrap();
+    let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+    let theirs = repo
+        .commit(None, &author, &author, "theirs", &tree, &[&base])
+        .unwrap();
+    fs::write(root.join("conflict.txt"), b"ours\n").unwrap();
+    commit_paths(&repo, &["conflict.txt"]);
+    let theirs = repo.find_annotated_commit(theirs).unwrap();
+    repo.merge(&[&theirs], None, None).unwrap();
+    assert!(repo.index().unwrap().has_conflicts());
+    let index = fs::read(repo.path().join("index")).unwrap();
+    let worktree = fs::read(root.join("conflict.txt")).unwrap();
+
+    assert!(!unstage(&root, "conflict.txt"), "a conflict was unstaged");
+    assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+    assert_eq!(fs::read(root.join("conflict.txt")).unwrap(), worktree);
+}
+
+fn set_gitlink(repo: &Repository, path: &str, target: git2::Oid) {
+    let mut index = repo.index().unwrap();
+    index
+        .add(&git2::IndexEntry {
+            ctime: git2::IndexTime::new(0, 0),
+            mtime: git2::IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o160000,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id: target,
+            flags: path.len() as u16,
+            flags_extended: 0,
+            path: path.as_bytes().to_vec(),
+        })
+        .unwrap();
+    index.write().unwrap();
+}
+
 fn configure(repo: &Repository) {
     repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
     repo.config().unwrap().set_bool("core.filemode", false).unwrap();
@@ -170,9 +289,16 @@ fn commit_paths(repo: &Repository, paths: &[&str]) {
         index.add_path(Path::new(path)).unwrap();
     }
     index.write().unwrap();
+    commit_index(repo);
+}
+
+fn commit_index(repo: &Repository) {
+    let mut index = repo.index().unwrap();
     let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
     let author = Signature::now("Contract Test", "contract@example.invalid").unwrap();
-    repo.commit(Some("HEAD"), &author, &author, "contract baseline", &tree, &[])
+    let parent = repo.head().ok().map(|head| head.peel_to_commit().unwrap());
+    let parents = parent.iter().collect::<Vec<_>>();
+    repo.commit(Some("HEAD"), &author, &author, "contract commit", &tree, &parents)
         .unwrap();
 }
 

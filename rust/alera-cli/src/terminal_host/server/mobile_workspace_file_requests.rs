@@ -2,6 +2,7 @@ use std::path::{Component, Path, PathBuf};
 
 use git2::{Delta, DiffFormat, DiffOptions, Index, Oid, Repository, Status, StatusOptions};
 
+use alera_core::git::{apply_index_changes, HeadIndexEntries, IndexChange};
 use alera_core::runtime::{GitReadWorkspace, RuntimeStore, Workspace};
 use alera_core::workspace_files::{
     DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES, WorkspaceFileErrorKind,
@@ -1678,14 +1679,19 @@ fn mutate_mobile_git_stage_batch(root: &Path, paths: &[String], stage: bool) -> 
     let mut head_index = if stage || paths.is_empty() {
         None
     } else {
-        Some(mobile_git_head_index(observed_head)?)
+        mobile_git_head_index(observed_head)?
     };
     // Resolve the exact selected paths in one status pass before mutating the
     // in-memory index. The final fresh HEAD/index guard remains authoritative.
     let statuses = mobile_git_stage_statuses(&repo, paths)?;
-    for (relative_path, status) in paths.iter().zip(statuses) {
-        apply_mobile_git_stage_with_status(root, &repo, &mut index, relative_path, stage, status, &mut head_index)?;
-    }
+    let changes = paths
+        .iter()
+        .zip(statuses)
+        .map(|(relative_path, status)| {
+            mobile_git_stage_change(root, &index, relative_path, stage, status)
+        })
+        .collect::<HostResult<Vec<_>>>()?;
+    apply_mobile_git_changes(&mut index, &changes, head_index.as_mut(), stage)?;
     let fresh = open_mobile_git_repository(root)?;
     let mut current = fresh.index().map_err(|_| HostError::state("Git index unavailable"))?;
     current.read(true).map_err(|_| HostError::state("Git index unavailable"))?;
@@ -1697,25 +1703,43 @@ fn mutate_mobile_git_stage_batch(root: &Path, paths: &[String], stage: bool) -> 
     Ok(())
 }
 
-fn mobile_git_head_index(head: Result<git2::Reference<'_>, git2::Error>) -> HostResult<Index> {
+/// `None` before the first commit.
+fn mobile_git_head_index<'repo>(
+    head: Result<git2::Reference<'repo>, git2::Error>,
+) -> HostResult<Option<HeadIndexEntries<'repo>>> {
     let error = |error: git2::Error| HostError::state(format!("Git HEAD index failed: {error}"));
     let tree = match head {
         Ok(head) => Some(head.peel_to_tree().map_err(error)?),
         Err(err) if err.code() == git2::ErrorCode::UnbornBranch => None,
         Err(err) => return Err(error(err)),
     };
-    let mut index = Index::new().map_err(error)?;
-    if let Some(tree) = tree.as_ref() {
-        index.read_tree(tree).map_err(error)?;
-    }
-    Ok(index)
+    tree.map(|tree| HeadIndexEntries::new(tree, false))
+        .transpose()
+        .map_err(error)
 }
 
 fn apply_mobile_git_stage(root: &Path, repo: &Repository, index: &mut Index, relative_path: &str, stage: bool) -> HostResult<()> {
     let path = mobile_git_stage_path(relative_path)?;
     let status = repo.status_file(path)
         .map_err(|_| HostError::state("Git stage path is not a changed file."))?;
-    apply_mobile_git_stage_with_status(root, repo, index, relative_path, stage, status, &mut None)
+    let change = mobile_git_stage_change(root, index, relative_path, stage, status)?;
+    let mut head_index = if stage {
+        None
+    } else {
+        mobile_git_head_index(repo.head())?
+    };
+    apply_mobile_git_changes(index, &[change], head_index.as_mut(), stage)
+}
+
+fn apply_mobile_git_changes(
+    index: &mut Index,
+    changes: &[IndexChange],
+    head_index: Option<&mut HeadIndexEntries<'_>>,
+    stage: bool,
+) -> HostResult<()> {
+    let action = if stage { "stage" } else { "unstage" };
+    apply_index_changes(index, changes, head_index)
+        .map_err(|error| HostError::state(format!("Git {action} failed: {error}")))
 }
 
 fn mobile_git_stage_path(relative_path: &str) -> HostResult<&Path> {
@@ -1778,15 +1802,14 @@ fn mobile_git_stage_statuses(repo: &Repository, paths: &[String]) -> HostResult<
     exact.iter().map(|path| observed.get(path.as_str()).copied().ok_or_else(not_changed)).collect()
 }
 
-fn apply_mobile_git_stage_with_status(
+/// The checks of one path. Nothing is changed until the whole selection passed.
+fn mobile_git_stage_change(
     root: &Path,
-    repo: &Repository,
-    index: &mut Index,
+    index: &Index,
     relative_path: &str,
     stage: bool,
     status: Status,
-    head_index: &mut Option<Index>,
-) -> HostResult<()> {
+) -> HostResult<IndexChange> {
     let path = mobile_git_stage_path(relative_path)?;
     if status.contains(Status::CONFLICTED)
         || status.intersects(Status::INDEX_RENAMED | Status::WT_RENAMED)
@@ -1806,9 +1829,7 @@ fn apply_mobile_git_stage_with_status(
             if index.get_path(path, 0).is_none() {
                 return Err(HostError::state("Cannot stage a deleted untracked file."));
             }
-            index
-                .remove_path(path)
-                .map_err(|error| HostError::state(format!("Git stage failed: {error}")))?;
+            Ok(IndexChange::Remove(path.to_path_buf()))
         } else {
             // Use the same no-follow file verification as the file browser.
             // Do not let an untrusted mobile path add a symlink or directory.
@@ -1816,9 +1837,7 @@ fn apply_mobile_git_stage_with_status(
                 open_workspace_file_root(&root.to_string_lossy()).map_err(workspace_file_error)?;
             read_workspace_file_range_from_root(&handle, relative_path, 0, 1)
                 .map_err(workspace_file_error)?;
-            index
-                .add_path(path)
-                .map_err(|error| HostError::state(format!("Git stage failed: {error}")))?;
+            Ok(IndexChange::Add(path.to_path_buf()))
         }
     } else {
         if !status.intersects(
@@ -1829,20 +1848,8 @@ fn apply_mobile_git_stage_with_status(
         ) {
             return Err(HostError::state("There are no staged changes to unstage."));
         }
-        if head_index.is_none() {
-            *head_index = Some(mobile_git_head_index(repo.head())?);
-        }
-        if let Some(entry) = head_index.as_ref().expect("prepared HEAD index").get_path(path, 0) {
-            index
-                .add(&entry)
-                .map_err(|error| HostError::state(format!("Git unstage failed: {error}")))?;
-        } else if index.get_path(path, 0).is_some() {
-            index
-                .remove_path(path)
-                .map_err(|error| HostError::state(format!("Git unstage failed: {error}")))?;
-        }
+        Ok(IndexChange::RestoreHead(path.to_path_buf()))
     }
-    Ok(())
 }
 
 async fn mobile_reviewed_git_commit(
@@ -4479,6 +4486,24 @@ mod tests {
 
         contract::run_unborn_stage_unstage_contract(|root, relative_path, stage| {
             super::mutate_mobile_git_stage(root, relative_path, stage).unwrap();
+        });
+    }
+
+    #[test]
+    fn shared_rename_autocrlf_submodule_and_conflict_contracts() {
+        use super::shared_stage_discard_contract as contract;
+
+        contract::run_rename_contract(|root, paths, stage| {
+            super::mutate_mobile_git_stage_batch(root, paths, stage).unwrap();
+        });
+        contract::run_autocrlf_contract(|root, relative_path, stage| {
+            super::mutate_mobile_git_stage(root, relative_path, stage).unwrap();
+        });
+        contract::run_submodule_unstage_contract(|root, relative_path| {
+            super::mutate_mobile_git_stage(root, relative_path, false).unwrap();
+        });
+        contract::run_conflict_unstage_contract(|root, relative_path| {
+            super::mutate_mobile_git_stage(root, relative_path, false).is_ok()
         });
     }
 }

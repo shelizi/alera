@@ -3,6 +3,9 @@
 //! No command invokes a shell. Only a confirmed Graph reset, or Discard All,
 //! resets the working tree. Commands that rewrite history keep the old tip
 //! under `refs/alera/`. Merges refuse unresolved conflicts.
+use alera_core::git::{
+    apply_index_changes, is_regular_file_mode, HeadIndexEntries, IndexChange, MAX_DIRECT_HEAD_PATHS,
+};
 use alera_core::git_cli::git_in_dir;
 
 mod changes_discard;
@@ -1937,7 +1940,7 @@ impl GitActions {
                     path.display()
                 )
             })?;
-            if !matches!(entry.mode, 0o100644 | 0o100755) {
+            if !is_regular_file_mode(entry.mode) {
                 return Err(format!("{} is not a regular tracked file", path.display()));
             }
             let status = self
@@ -1997,21 +2000,23 @@ impl GitActions {
         for path in paths {
             selected.insert(self.index_relative(path, &index)?);
         }
+        let mut changes = Vec::with_capacity(selected.len());
         for path in &selected {
             let file = self.root.join(path);
-            if fs::symlink_metadata(&file).is_ok() {
-                index.add_path(path).map_err(|error| error.to_string())?;
+            changes.push(if fs::symlink_metadata(&file).is_ok() {
+                IndexChange::Add(path.clone())
             } else if index.get_path(path, 0).is_some() {
-                index.remove_path(path).map_err(|error| error.to_string())?;
+                IndexChange::Remove(path.clone())
             } else {
                 return Err(format!("Cannot stage missing file {}", path.display()));
-            }
+            });
         }
+        apply_index_changes(&mut index, &changes, None).map_err(|error| error.to_string())?;
         index.write().map_err(|error| error.to_string())?;
         Ok(selected.len())
     }
 
-    /// Git resets selected index paths only; working files are preserved.
+    /// Only the selected index paths return to HEAD; working files are preserved.
     pub fn unstage_files(&self, paths: &[PathBuf]) -> Result<usize, String> {
         if paths.is_empty() || paths.len() > MAX_CHANGES {
             return Err("Select at least one file to unstage".into());
@@ -2042,22 +2047,25 @@ impl GitActions {
                 return Err("Selected file is not staged; refresh the Git changes list".into());
             }
         }
-        match self.repo.head() {
-            Ok(head) => {
-                let commit = head.peel_to_commit().map_err(|error| error.to_string())?;
-                self.repo
-                    .reset_default(Some(commit.as_object()), &selected)
-                    .map_err(|error| error.to_string())?;
-            }
-            Err(error) if error.code() == git2::ErrorCode::UnbornBranch => {
-                let mut index = self.repo.index().map_err(|error| error.to_string())?;
-                for path in &selected {
-                    index.remove_path(path).map_err(|error| error.to_string())?;
-                }
-                index.write().map_err(|error| error.to_string())?;
-            }
+        let tree = match self.repo.head() {
+            Ok(head) => Some(head.peel_to_tree().map_err(|error| error.to_string())?),
+            Err(error) if error.code() == git2::ErrorCode::UnbornBranch => None,
             Err(error) => return Err(error.to_string()),
-        }
+        };
+        let direct = selected.len() <= MAX_DIRECT_HEAD_PATHS;
+        let mut head = tree
+            .map(|tree| HeadIndexEntries::new(tree, direct))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let changes = selected
+            .iter()
+            .cloned()
+            .map(IndexChange::RestoreHead)
+            .collect::<Vec<_>>();
+        let mut index = self.repo.index().map_err(|error| error.to_string())?;
+        apply_index_changes(&mut index, &changes, head.as_mut())
+            .map_err(|error| error.to_string())?;
+        index.write().map_err(|error| error.to_string())?;
         Ok(selected.len())
     }
 
@@ -2065,15 +2073,14 @@ impl GitActions {
         let path = self.relative(path, true)?;
         let mut index = self.repo.index().map_err(|error| error.to_string())?;
         let existing = self.root.join(&path);
-        if existing.exists() {
-            index.add_path(&path).map_err(|error| error.to_string())?;
+        let change = if existing.exists() {
+            IndexChange::Add(path)
         } else if index.get_path(&path, 0).is_some() {
-            index
-                .remove_path(&path)
-                .map_err(|error| error.to_string())?;
+            IndexChange::Remove(path)
         } else {
             return Err("Cannot stage an untracked missing file".into());
-        }
+        };
+        apply_index_changes(&mut index, &[change], None).map_err(|error| error.to_string())?;
         index.write().map_err(|error| error.to_string())
     }
 

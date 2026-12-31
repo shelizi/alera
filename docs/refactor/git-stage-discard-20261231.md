@@ -63,3 +63,13 @@
 - rename、submodule、conflict、不同 `core.autocrlf` 和自訂 `.gitattributes` 尚未納入共用 fixture。
 - GPUI 單檔 conflict unstage 是否清除 stages，以及經典版 conflict discard 的實際結果，都需要整合時用臨時儲存庫驗證。
 - Windows/macOS/Linux 垃圾桶與檔案系統行為沒有實測。
+
+## 第二步結果
+
+上面的表與風險是第一步當時的盤點。第二步把暫存與取消暫存的 index 寫入移到 `rust/alera-core/src/git/index_changes.rs`：各介面先檢查完整個選取，再一次套用，失敗時重新載入 index。路徑檢查、授權、確認流程與錯誤文字留在原介面。
+
+GPUI 取消暫存原本用 `reset_default`，現在和其他兩端一樣只處理指定的精確路徑，名稱含 `[`、`*`、`?` 時不再比對到其他檔案。GPUI 單檔取消暫存在第一步之前已經和批次共用檢查，衝突時拒絕。
+
+捨棄的三種寫法（經典版 libgit2 checkout、GPUI `git restore`、手機原子寫檔）保留，只共用一般追蹤檔的判斷。合併它們會改變換行、filter 或 review token 行為。經典版區域捨棄的子模組仍是邊檢查邊套用。
+
+新增的共用案例（改名、autocrlf、子模組、衝突）沒有編譯或執行。衝突案例只接 GPUI 與手機。
