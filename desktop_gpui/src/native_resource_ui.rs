@@ -1,6 +1,7 @@
 use super::*;
 use crate::native_status_bar::StatusBar;
 use alera_gpui_desktop::native_i18n::tr;
+use alera_gpui_desktop::resource_inventory::{orphan_detail, ResourceNames};
 use alera_gpui_desktop::resource_monitor::{keep_previous, memory, Snapshot, Usage};
 use alera_gpui_desktop::resource_navigation::{ProjectDisclosure, ResourceTabFocus, ResourceWorkspaceTarget};
 use alera_gpui_desktop::visual_tokens::FAINT;
@@ -41,6 +42,8 @@ pub(super) struct Monitor {
     panel_epoch: u64,
     focus_scope: Option<(u64, String)>,
     saved_terminal_session_ids: Option<HashSet<String>>,
+    /// Kept while a later answer is missing, because it is only for display.
+    names: ResourceNames,
     terminating_sessions: HashSet<String>,
     projects: ProjectDisclosure,
     navigation_id: u64,
@@ -340,16 +343,19 @@ impl StatusBar {
                 .background_spawn(async move {
                     let bridge = bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?;
                     let snapshot = bridge.resource_snapshot(expanded)?;
-                    let terminal_session_ids = expanded
-                        .then(|| bridge.host_terminal_session_ids().ok())
+                    let inventory = expanded
+                        .then(|| bridge.host_terminal_inventory().ok())
                         .flatten();
-                    Ok((snapshot, terminal_session_ids))
+                    Ok((snapshot, inventory))
                 })
                 .await;
-            let (result, terminal_session_ids) = match result {
-                Ok((snapshot, terminal_session_ids)) => (Ok(snapshot), terminal_session_ids),
+            let (result, inventory) = match result {
+                Ok((snapshot, inventory)) => (Ok(snapshot), inventory),
                 Err(error) => (Err(error), None),
             };
+            let (terminal_session_ids, names) = inventory
+                .map(|inventory| (inventory.terminal_session_ids, inventory.names))
+                .unzip();
             let Some(delay) = owner
                 .update(cx, |view, cx| {
                     let current_scope = view.resource_focus_scope(cx);
@@ -363,6 +369,9 @@ impl StatusBar {
                     } else {
                         None
                     };
+                    if let Some(names) = names {
+                        m.names = names;
+                    }
                     m.saved_terminal_session_ids = if m.open
                         && m.panel_epoch == panel_epoch
                         && expanded
@@ -530,7 +539,8 @@ impl StatusBar {
                 .background_spawn(async move {
                     let bridge = bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?;
                     let snapshot = bridge.resource_snapshot(true)?;
-                    let saved_terminal_session_ids = bridge.host_terminal_session_ids()?;
+                    let saved_terminal_session_ids =
+                        bridge.host_terminal_inventory()?.terminal_session_ids;
                     let mut first_error = None;
                     for target in &targets {
                         let is_orphan = snapshot.session_is_orphan(
@@ -1127,17 +1137,19 @@ impl StatusBar {
                     )
                     .child(div().w(px(ACTION_COL_WIDTH)).flex_shrink_0()),
             );
-        let labels: std::collections::HashMap<_, _> = workbench
+        let agents: std::collections::HashMap<_, _> = workbench
             .terminals
             .sessions
             .iter()
-            .map(|r| {
-                (
-                    (&r.handle, &r.workspace_id, &r.tab_id),
-                    r.agent_type.as_deref().unwrap_or("Terminal"),
-                )
+            .filter_map(|r| {
+                let agent = native_agent_quota_ui::sidebar_agent_display_name(r.display_agent()?);
+                Some(((&r.handle, &r.workspace_id, &r.tab_id), agent))
             })
             .collect();
+        let agent_of = |r: &alera_gpui_desktop::resource_monitor::Session| {
+            agents.get(&(&r.session_id, &r.workspace_id, &r.tab_id)).copied()
+        };
+        let terminal_name = t("Terminal");
         let catalog = workbench.runtime_catalog.as_deref();
         let workspaces: std::collections::HashMap<_, _> = catalog
             .into_iter()
@@ -1149,6 +1161,11 @@ impl StatusBar {
             .flat_map(|c| &c.projects)
             .map(|p| (p.id.as_str(), p.name.as_str()))
             .collect();
+        let workspace_name = |id: &str| {
+            m.names
+                .workspace(id)
+                .or_else(|| workspaces.get(id).map(|w| w.name.as_str()))
+        };
         let by_cpu = m.by_cpu && !s.warming;
         let orphan_session_ids = s.orphan_session_ids(m.saved_terminal_session_ids.as_ref());
         let inventory_known = orphan_session_ids.is_some();
@@ -1164,7 +1181,11 @@ impl StatusBar {
             .filter(|session| session.running && orphan_ids.contains(&session.session_id))
             .collect();
         let tree = s.groups_excluding(
-            |id| workspaces.get(id).map(|w| w.project_id.as_str()),
+            |id| {
+                m.names
+                    .project_of(id)
+                    .or_else(|| workspaces.get(id).map(|w| w.project_id.as_str()))
+            },
             by_cpu,
             &orphan_ids,
         );
@@ -1201,15 +1222,14 @@ impl StatusBar {
             );
         } else {
             for (id, project) in sorted_projects {
-                let fallback_name = t("Unattributed Terminals");
-                let name = projects
-                    .get(id)
-                    .copied()
-                    .unwrap_or(if id.is_empty() {
-                        fallback_name.as_str()
-                    } else {
-                        id
-                    });
+                // These terminals have a saved tab. Only the ones below, which
+                // no tab claims, are unattributed.
+                let fallback_name = t("Unknown Project");
+                let name = m
+                    .names
+                    .project(id)
+                    .or_else(|| projects.get(id).copied())
+                    .unwrap_or(fallback_name.as_str());
                 let collapsed = m.projects.is_collapsed(id);
                 let project_id = id.to_owned();
                 let toggle_label = t(if collapsed {
@@ -1269,15 +1289,14 @@ impl StatusBar {
                     continue;
                 }
                 for (workspace, group) in project.sorted(by_cpu) {
-                    let ws_name = workspaces
-                        .get(workspace)
-                        .map(|w| w.name.as_str())
-                        .unwrap_or(workspace);
+                    let ws_name = workspace_name(workspace)
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| t("Unknown Workspace"));
                     body = body.child(render_resource_row(
                         ResourceRowOptions {
                             id: format!("resource-workspace:{id}:{workspace}").into(),
                             indent_px: 12.0,
-                            label: ws_name.to_string(),
+                            label: ws_name,
                             suffix: None,
                             subtitle: None,
                             leading: None,
@@ -1292,10 +1311,8 @@ impl StatusBar {
                         s,
                     ));
                     for r in &group.sessions {
-                        let agent = labels
-                            .get(&(&r.session_id, &r.workspace_id, &r.tab_id))
-                            .copied()
-                            .unwrap_or("Terminal");
+                        let (title, agent) =
+                            m.names.terminal(&r.session_id, agent_of(*r), &terminal_name);
                         let focus = focus_scope.and_then(|(generation, workspace)| {
                             ResourceTabFocus::capture(
                                 s,
@@ -1316,8 +1333,8 @@ impl StatusBar {
                         let (row_id, mut trailing, tooltip, clickable) = if focus.is_some() {
                             let label = t("Focus Terminal");
                             let tip = match pid_info.as_deref() {
-                                Some(info) => format!("{label}: {} ({info})", r.tab_id),
-                                None => format!("{label}: {}", r.tab_id),
+                                Some(info) => format!("{label}: {title} ({info})"),
+                                None => format!("{label}: {title}"),
                             };
                             (
                                 format!(
@@ -1331,8 +1348,8 @@ impl StatusBar {
                         } else if let Some(target) = navigation.as_ref() {
                             let label = t("Open Saved Terminal");
                             let tip = match pid_info.as_deref() {
-                                Some(info) => format!("{label}: {} ({info})", target.tab),
-                                None => format!("{label}: {}", target.tab),
+                                Some(info) => format!("{label}: {title} ({info})"),
+                                None => format!("{label}: {title}"),
                             };
                             (
                                 format!(
@@ -1358,7 +1375,7 @@ impl StatusBar {
                             workspace_id: r.workspace_id.clone(),
                             tab_id: r.tab_id.clone(),
                             session_id: r.session_id.clone(),
-                            label: agent.to_owned(),
+                            label: title.clone(),
                         };
                         let close_button = inventory_known.then(|| {
                             icon_button(
@@ -1394,8 +1411,8 @@ impl StatusBar {
                             ResourceRowOptions {
                                 id: row_id.into(),
                                 indent_px: 24.0,
-                                label: agent.to_string(),
-                                suffix: Some(r.tab_id.clone()),
+                                label: title,
+                                suffix: agent,
                                 subtitle: None,
                                 leading: Some(
                                     div()
@@ -1475,15 +1492,12 @@ impl StatusBar {
                     )),
             );
             for session in &orphan_sessions {
-                let agent = labels
-                    .get(&(&session.session_id, &session.workspace_id, &session.tab_id))
-                    .copied()
-                    .unwrap_or("Terminal");
+                let title = agent_of(*session).unwrap_or(&terminal_name);
                 let target = ResourceSessionTarget {
                     workspace_id: session.workspace_id.clone(),
                     tab_id: session.tab_id.clone(),
                     session_id: session.session_id.clone(),
-                    label: agent.to_owned(),
+                    label: title.to_owned(),
                 };
                 let pending = m.terminating_sessions.contains(&session.session_id);
                 let kill = icon_button(
@@ -1508,8 +1522,11 @@ impl StatusBar {
                     ResourceRowOptions {
                         id: format!("resource-orphan-session:{}", session.session_id).into(),
                         indent_px: 12.0,
-                        label: agent.to_owned(),
-                        suffix: Some(session.tab_id.clone()),
+                        label: title.to_owned(),
+                        suffix: Some(orphan_detail(
+                            workspace_name(&session.workspace_id),
+                            &session.session_id,
+                        )),
                         subtitle: None,
                         leading: Some(
                             div()
@@ -1600,11 +1617,7 @@ impl StatusBar {
                     workspace_id: session.workspace_id.clone(),
                     tab_id: session.tab_id.clone(),
                     session_id: session.session_id.clone(),
-                    label: labels
-                        .get(&(&session.session_id, &session.workspace_id, &session.tab_id))
-                        .copied()
-                        .unwrap_or("Terminal")
-                        .to_owned(),
+                    label: agent_of(*session).unwrap_or(&terminal_name).to_owned(),
                 })
                 .collect();
             let pending = targets

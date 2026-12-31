@@ -140,6 +140,7 @@ pub mod project_tree;
 pub mod pull_request_monitor;
 pub mod quick_open_path;
 pub mod reading_diff;
+pub mod resource_inventory;
 pub mod resource_monitor;
 pub mod resource_navigation;
 pub mod runtime_bridge;

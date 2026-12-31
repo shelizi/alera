@@ -5,11 +5,12 @@ use crate::host_tab_pins::{
     parse_pin_readback, parse_pin_snapshot, parse_title_generation_readback, parse_title_readback,
     valid_host_title, HostTabPinSnapshot,
 };
+use crate::resource_inventory::ResourceInventory;
 use crate::sidebar_manual_order::SidebarOrderPrefs;
 use crate::worktree_progress::{BranchRemoval, RemovalOutcome, UnmergedBranch, WorktreeStep};
 use alera_core::child_process::windowless_command;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1747,76 +1748,9 @@ impl RuntimeCliBridge {
         parse_host_scratch_tab(&value, workspace_id)
     }
 
-    /// All Host-persisted terminal tabs, including those opened by another
-    /// desktop window, Classic, or an Agent's workspace.
-    pub fn host_terminal_session_ids(&self) -> io::Result<HashSet<String>> {
-        let workspaces = self.host_runtime_request("workspace.listAll", serde_json::json!({}))?;
-        let workspaces = workspaces.as_array().ok_or_else(|| {
-            io::Error::new(ErrorKind::InvalidData, "Host omitted workspace inventory")
-        })?;
-        let mut workspace_ids = HashSet::new();
-        let mut session_ids = HashSet::new();
-        for workspace in workspaces {
-            let workspace_id = workspace
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|id| !id.trim().is_empty())
-                .ok_or_else(|| {
-                    io::Error::new(ErrorKind::InvalidData, "Host workspace inventory was invalid")
-                })?;
-            if !workspace_ids.insert(workspace_id) {
-                return Err(io::Error::new(
-                    ErrorKind::InvalidData,
-                    "Host workspace inventory contained duplicate IDs",
-                ));
-            }
-            let tabs = self.host_runtime_request(
-                "tab.list",
-                serde_json::json!({"workspaceId": workspace_id}),
-            )?;
-            let tabs = tabs.as_array().ok_or_else(|| {
-                io::Error::new(ErrorKind::InvalidData, "Host omitted workspace tab inventory")
-            })?;
-            for tab in tabs {
-                let kind = tab.get("kind").and_then(Value::as_str).ok_or_else(|| {
-                    io::Error::new(ErrorKind::InvalidData, "Host tab inventory was invalid")
-                })?;
-                if kind != "terminal" {
-                    continue;
-                }
-                if tab.get("workspaceId").and_then(Value::as_str) != Some(workspace_id) {
-                    return Err(io::Error::new(
-                        ErrorKind::InvalidData,
-                        "Host tab inventory crossed workspace scope",
-                    ));
-                }
-                let tab_id = tab
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|id| !id.trim().is_empty())
-                    .ok_or_else(|| {
-                        io::Error::new(ErrorKind::InvalidData, "Host terminal tab ID was invalid")
-                    })?;
-                let payload = tab.get("payload").and_then(Value::as_object).ok_or_else(|| {
-                    io::Error::new(ErrorKind::InvalidData, "Host terminal tab payload was invalid")
-                })?;
-                let session_id = match payload.get("terminalSessionId") {
-                    None | Some(Value::Null) => tab_id,
-                    Some(value) => match value.as_str() {
-                        Some(id) if !id.trim().is_empty() => id,
-                        Some(_) => tab_id,
-                        None => {
-                            return Err(io::Error::new(
-                                ErrorKind::InvalidData,
-                                "Host terminal tab session ID was invalid",
-                            ));
-                        }
-                    },
-                };
-                session_ids.insert(session_id.to_owned());
-            }
-        }
-        Ok(session_ids)
+    /// The saved terminal tabs of every workspace, and the names of all of them.
+    pub fn host_terminal_inventory(&self) -> io::Result<ResourceInventory> {
+        ResourceInventory::read(|method, payload| self.host_runtime_request(method, payload))
     }
 
     fn host_runtime_request(&self, method: &str, payload: Value) -> io::Result<Value> {

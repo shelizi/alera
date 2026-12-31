@@ -17,6 +17,34 @@ fn reading(sessions: usize) -> Snapshot {
     alera_gpui_desktop::resource_monitor::parse(&serde_json::to_vec(&value).unwrap(), std::process::id()).unwrap()
 }
 
+/// Without names every row would only say that it is unknown.
+fn names() -> ResourceNames {
+    alera_gpui_desktop::resource_inventory::ResourceInventory::read(|method, payload| {
+        Ok(match method {
+            "workspace.listAll" => (0..10)
+                .map(|index| {
+                    serde_json::json!({"id":format!("workspace-{index}"),"projectId":"project",
+                    "name":format!("feat/example-{index}")})
+                })
+                .collect(),
+            "project.list" => serde_json::json!([{"id":"project","name":"example"}]),
+            _ => {
+                let workspace = payload["workspaceId"].as_str().unwrap();
+                let first = 4 * workspace.trim_start_matches("workspace-").parse::<usize>().unwrap();
+                (first..first + 4)
+                    .map(|index| {
+                        serde_json::json!({"id":format!("tab-{index}"),"workspaceId":workspace,
+                        "kind":"terminal","title":format!("Example Work {index}"),
+                        "payload":{"terminalSessionId":format!("session-{index}")}})
+                    })
+                    .collect()
+            }
+        })
+    })
+    .unwrap()
+    .names
+}
+
 pub(crate) const STEPS: usize = 4;
 
 pub(crate) fn advance(
@@ -45,6 +73,7 @@ pub(crate) fn advance(
     match step {
         0 => bar.update(cx, |view, cx| {
             view.monitor.busy = true;
+            view.monitor.names = names();
             view.monitor.sample = Some(reading(40));
             view.show_resources(true, true, cx);
         }),

@@ -401,6 +401,8 @@ mod tests {
                 "Measuring resource usage",
                 "No terminal sessions are running",
                 "Unattributed Terminals",
+                "Unknown Project",
+                "Unknown Workspace",
                 "Close Terminal Session",
                 "Kill Orphan Terminal",
                 "Kill All",
