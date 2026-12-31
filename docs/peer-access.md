@@ -125,7 +125,7 @@ A paired phone with full control, while the desktop allows phones to do more tha
 
 A phone cannot dispatch to another computer or check on work there. Taking over, handing back and asking that lead to join happen on the computer that does the work, and the requests of a phone for them concern only work done by the Host the phone is paired with. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`.
 
-A phone names files by the ID of their upload, never by a path. The Host reads and hashes them inside the server actor, while the desktop app's files are read beside it.
+A phone names files by the ID of their upload, never by a path. Like those of the desktop app, they are read and hashed beside the server actor.
 
 A message a lead wrote can be sent again by the user, but it is still the lead's there, so it is refused while someone else is in charge. Write it anew then.
 
@@ -151,7 +151,11 @@ The desktop apps, phones and the web client ask in the same way. GPUI, the share
 
 Only the lead of the group chat gives work to another computer. `alera.list_projects` shows it `hosts`, and with `hostId` what one of them offers. `alera.propose_worker` takes `hostId` and `background`. The other assignment tools find such work by its ID, so they take no computer. All of it needs MCP auto approval, because an action the user has to review cannot wait for another computer; the refusal says so and that the user can do it from the group chat.
 
-With `hostId`, `alera.propose_worker`, and for work on another computer `alera.message_worker`, take `attachmentsFromMessageId`, a message of the group chat whose files go along. No tool takes a path, so only files already in the chat leave the computer. A message that came from another computer is refused, so is one whose files were removed, and so is a computer without `peerFilesV1`. The files are read beside the server actor and travel like those of a user (same parts, hashes, limits and secret check).
+With `hostId`, `alera.propose_worker`, and for work on another computer `alera.message_worker`, take `attachmentsFromMessageId`, a message of the group chat whose files go along. No tool takes a path, so only files already in the chat leave the computer. The group chat is one for everything, so a lead may name any message that `alera.read_room_message` shows it; one the user can still undo, took back or cancelled is answered like one that does not exist. A message that came from another computer is refused, the task itself as well as later ones, so is one whose files were removed, and so is a computer without `peerFilesV1`. The files are read beside the server actor and travel like those of a user (same parts, hashes, limits and secret check).
+
+A folder above a file may be a link or a junction, because projects often lie below one. The secret check looks at where the file truly lies, and every part that is sent is read from that very place again, or not at all.
+
+Accepting and taking back are asked for one at a time: while the computer is being asked about that work, the request fails with `order_busy` and nothing was sent. What was asked is kept until its answer is noted. When Alera closed in between, the computer is first asked how the work stands. If it does not show what was asked, the card (`remote.stopProblem`) and a lead that asked are told that this is not certain. Nothing is sent again by itself.
 
 ## Test With Two Hosts
 

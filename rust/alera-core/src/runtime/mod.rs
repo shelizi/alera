@@ -272,7 +272,9 @@ pub use quota_threshold_store::{
     lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
 };
 pub use quota_use_up_store::NewQuotaUseUp;
-pub use remote_lead_store::{NewRemoteMessage, RemoteLead, RemoteMessage, RemoteWithdrawal};
+pub use remote_lead_store::{
+    NewRemoteMessage, RemoteLead, RemoteMessage, RemoteOrder, RemoteWithdrawal,
+};
 pub use room_attachment_store::{comparable_source_path, RoomAttachment};
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_handoff_store::{HandedOver, RoomHandoff};

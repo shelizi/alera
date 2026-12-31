@@ -364,6 +364,7 @@ mod relay_catch_up_tests;
 mod remote_files;
 mod remote_lead_courier;
 mod remote_lead_files;
+mod remote_lead_orders;
 mod remote_lead_tools;
 mod remote_lead_work;
 mod remote_relay;
@@ -714,13 +715,15 @@ impl ServerActor {
                 payload,
                 prepared,
             } => {
-                let result = Box::pin(self.finish_remote_message_files(&payload, prepared)).await;
+                let result = Box::pin(self.finish_remote_message_files(client_id, &payload, prepared))
+                    .await;
                 self.finish_deferred_request(client_id, request_id, result);
             }
             ServerCommand::PeerPoll => {
                 self.cleanup_peer_files_if_due().await;
                 self.look_at_peer_work().await;
                 self.expire_remote_messages().await;
+                self.settle_lost_orders().await;
                 self.tell_remote_leads().await;
                 self.carry_remote_messages();
                 self.poll_peer_work();

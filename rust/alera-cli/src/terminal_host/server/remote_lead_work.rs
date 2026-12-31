@@ -2,14 +2,14 @@
 //! messages, answers, accepting it and taking it back. The other computer
 //! checks each one again. This one only refuses what it knows cannot go.
 use super::peer_access_requests::SOURCE_CHANGED;
-use super::remote_files::{ask_turn, prepare_outgoing_manifest, PreparedFiles};
-use super::remote_lead_courier::{refused_words, UPDATE_THERE};
-use super::remote_room_work::{remote_work_followed, words, OTHER_KEY};
-use super::remote_work::{exchange, key};
+use super::remote_files::{prepare_outgoing_manifest, PreparedFiles};
+use super::remote_lead_courier::UPDATE_THERE;
+use super::remote_room_work::OTHER_KEY;
+use super::remote_work::key;
 use super::room_attachments::check_worker_text;
 use super::room_questions::Answer;
 use super::room_requests::stored;
-use super::{ServerActor, ServerCommand};
+use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::peer_access::{PEER_FILES_FEATURE, PEER_LEAD_WORK_FEATURE};
 use alera_core::runtime::{
@@ -22,7 +22,6 @@ use serde_json::{json, Value};
 const NOT_ABLE: &str =
     "This cannot be done from here for this work. Update Alera on the other computer.";
 const ENDED: &str = "This work has ended. Give new work instead.";
-const CHANGED: &str = "The work changed meanwhile. Look at it again.";
 
 /// A message of the group chat for work on another computer.
 pub(super) struct RemotePost {
@@ -252,8 +251,7 @@ impl ServerActor {
             ));
         }
         let body = json!({"by":by,"evidence":evidence});
-        let done = |work: &RemoteRoomWork| work.state == "accepted";
-        self.send_order(ordered, by, "peer.accept", body, done)
+        self.send_order(ordered, by, "peer.accept", body).await
     }
 
     pub(super) async fn take_back_remote_work(&mut self, id: &str) -> HostResult<()> {
@@ -263,81 +261,8 @@ impl ServerActor {
             return Err(HostError::state("Nobody over there took this work over."));
         }
         let body = json!({"by":PeerActor::User,"action":"takeBack"});
-        let done = |work: &RemoteRoomWork| !work.owner.is_some_and(PeerOwner::is_here);
-        self.send_order(ordered, PeerActor::User, "peer.control", body, done)
-    }
-
-    /// The other computer does it only when nothing happened that this one did
-    /// not see. `done` says afterwards whether it did.
-    fn send_order(
-        &mut self,
-        ordered: Ordered,
-        by: PeerActor,
-        kind: &'static str,
-        mut body: Value,
-        done: fn(&RemoteRoomWork) -> bool,
-    ) -> HostResult<()> {
-        let Ordered {
-            work,
-            account,
-            target,
-        } = ordered;
-        // Shown as being asked about, and asked once at a time.
-        let Some(check) = self.rooms.remote_checks.begin(&work.command) else {
-            return Ok(());
-        };
-        body["commandId"] = json!(work.command);
-        body["version"] = json!(work.version);
-        let service = self.account_push.service.clone();
-        let store = self.runtime_store.clone();
-        let inbox = self.inbox.downgrade();
-        tokio::spawn(async move {
-            let id = work.command.clone();
-            let problem = match ask_turn(&work.target).await {
-                None => Some(
-                    "Files are on their way to that computer. Try again in a moment.".to_owned(),
-                ),
-                Some(turn) => {
-                    let told =
-                        exchange(&service, &store, &account, &target, kind, body, None).await;
-                    drop(turn);
-                    remote_work_followed(&store, &id, work.version, Some(work.attempt), &told)
-                        .await;
-                    match &told {
-                        Err(error) => Some(
-                            error
-                                .error_code()
-                                .and_then(refused_words)
-                                .map_or_else(|| words(error), str::to_owned),
-                        ),
-                        Ok(_) => match store.remote_room_work(&id).await {
-                            Ok(Some(now)) if !done(&now) => Some(CHANGED.to_owned()),
-                            _ => None,
-                        },
-                    }
-                }
-            };
-            let noted = async {
-                store.end_remote_room_stop(&id, problem.as_deref()).await?;
-                if let Some(problem) = problem.filter(|_| by == PeerActor::Lead) {
-                    let key = format!("order:{kind}:{}:{}", work.version, Utc::now().timestamp());
-                    let news = format!("The other computer did not do it: {problem}");
-                    store
-                        .tell_remote_problem(&id, &key, &news, Utc::now())
-                        .await?;
-                }
-                anyhow::Ok(())
-            };
-            if let Err(error) = noted.await {
-                tracing::warn!("an order for another computer was not settled: {error}");
-            }
-            drop(check);
-            if let Some(inbox) = inbox.upgrade() {
-                let _ = inbox.send(ServerCommand::RemoteWorkChanged);
-            }
-        });
-        self.notice_room(None);
-        Ok(())
+        self.send_order(ordered, PeerActor::User, "peer.control", body)
+            .await
     }
 }
 

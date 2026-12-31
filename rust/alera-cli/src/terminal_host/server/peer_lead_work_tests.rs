@@ -245,3 +245,16 @@ async fn taking_back_what_was_just_handed_back_changes_nothing() {
     assert_eq!(control.owner, PeerOwner::RemoteUser);
     drain(actor).await;
 }
+
+#[tokio::test]
+async fn files_of_the_task_another_computer_sent_cannot_be_sent_on() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, Some("user")).await;
+    let refused = actor.chat_files(&command).await.unwrap_err();
+    let refused = refused.to_string();
+    assert!(refused.contains("came from another computer"), "{refused}");
+    drain(actor).await;
+}

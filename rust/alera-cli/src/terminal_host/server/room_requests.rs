@@ -3,7 +3,7 @@
 use super::remote_files::{prepare_outgoing_manifest, PreparedFiles};
 use super::remote_lead_work::{By, RemotePost};
 use super::room_attachments::{check_message, check_worker_text, with_files};
-use super::{ServerActor, ServerCommand};
+use super::{ClientKind, ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
@@ -567,13 +567,21 @@ impl ServerActor {
         &mut self,
         client_id: u64,
         request_id: i64,
+        request_type: &str,
         payload: &Value,
     ) -> HostResult<bool> {
+        // Before anything is looked up for a phone.
+        let phone = request_type.starts_with("mobile.");
+        if phone {
+            self.admit_phone_message(client_id, payload).await?;
+        }
         let request: Post = parse(payload)?;
         if self.remote_work_asked(&request).await?.is_none() {
             return Ok(false);
         }
-        self.require_desktop_app(client_id)?;
+        if !phone {
+            self.require_desktop_app(client_id)?;
+        }
         let files = self.room_files(request.attachments).await?;
         let runtime_dir = self.runtime_dir.clone();
         let inbox = self.inbox.clone();
@@ -593,16 +601,30 @@ impl ServerActor {
 
     pub(super) async fn finish_remote_message_files(
         &mut self,
+        client_id: u64,
         payload: &Value,
         prepared: HostResult<PreparedFiles>,
     ) -> HostResult<Value> {
+        // Whoever asked has gone, and a phone may have been revoked meanwhile.
+        self.require_auth(client_id)?;
+        let phone = self
+            .clients
+            .get(&client_id)
+            .is_some_and(|client| client.kind == ClientKind::Mobile);
+        if phone {
+            self.admit_phone_message(client_id, payload).await?;
+        }
         let request: Post = parse(payload)?;
         let work = self.remote_work_asked(&request).await?;
         let work = work.ok_or_else(|| HostError::state("Assignment not found"))?;
         let message = self
             .post_to_remote_work(request, work, Some(prepared?))
             .await?;
-        self.show_message(&message).await
+        let mut shown = self.show_message(&message).await?;
+        if phone {
+            super::room_attachments::hide_paths(&mut shown);
+        }
+        Ok(shown)
     }
 
     async fn post_to_remote_work(

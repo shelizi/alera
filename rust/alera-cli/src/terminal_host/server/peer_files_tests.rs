@@ -338,6 +338,7 @@ fn one_part_of_a_file_fits_into_the_queue_of_the_relay() {
     let path = dir.path().join("large.bin");
     let size = 2 * OUTGOING_CHUNK_BYTES as u64;
     std::fs::write(&path, vec![7u8; size as usize]).unwrap();
+    let path = dunce::canonicalize(&path).unwrap();
     let part = read_outgoing_peer_chunk("large.bin", &path, Some(dir.path()), size, 0).unwrap();
     assert_eq!(part.len(), OUTGOING_CHUNK_BYTES);
     let data = base64::engine::general_purpose::STANDARD.encode(part);
@@ -347,4 +348,24 @@ fn one_part_of_a_file_fits_into_the_queue_of_the_relay() {
     // `QUEUE` less `HOST_QUEUE_RESERVE` in `cloud/src/mobile_relay.rs`.
     let sealed = request.to_string().len() + 64;
     assert!(crate::terminal_host::relay_wire::fragment_count(sealed) <= 10);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_part_is_not_read_through_a_folder_that_became_a_link() {
+    let dir = temp_dir("peer-files-moved-");
+    let real = dunce::canonicalize(dir.path()).unwrap();
+    let (first, other) = (real.join("first"), real.join("other"));
+    for folder in [&first, &other] {
+        std::fs::create_dir(folder).unwrap();
+        std::fs::write(folder.join("a.txt"), b"hello").unwrap();
+    }
+    let path = first.join("a.txt");
+    assert!(read_outgoing_peer_chunk("a.txt", &path, None, 5, 0).is_ok());
+    std::fs::remove_dir_all(&first).unwrap();
+    std::os::unix::fs::symlink(&other, &first).unwrap();
+    assert_eq!(
+        read_outgoing_peer_chunk("a.txt", &path, None, 5, 0),
+        Err("file_changed")
+    );
 }

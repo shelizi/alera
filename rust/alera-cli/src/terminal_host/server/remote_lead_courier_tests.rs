@@ -6,8 +6,8 @@ use super::{key, Courier, UPDATE_THERE};
 use crate::terminal_host::peer_access::connection::{FakeAnswers, PeerConnection, PeerError};
 use crate::terminal_host::peer_access::{PEER_FILES_FEATURE, PEER_LEAD_WORK_FEATURE};
 use alera_core::runtime::{
-    LocalAleraAccount, NewRemoteMessage, NewRemoteRoomWork, NewRoomMessage, RoomAttachment,
-    RoomDelivery, RoomTarget, RoomTargetKind,
+    LocalAleraAccount, NewRemoteMessage, NewRemoteRoomWork, NewRoomMessage, RemoteOrder,
+    RoomAttachment, RoomDelivery, RoomTarget, RoomTargetKind,
 };
 use chrono::{Duration, Utc};
 use serde_json::{json, Value};
@@ -68,6 +68,8 @@ async fn there(features: &'static [&'static str], lost: usize) -> There {
             // The line is too bad for any file.
             "peer.file" => Err(PeerError::Told("unavailable".into())),
             "peer.control" => Ok(json!({"cancelled":true})),
+            // Nothing new happened there.
+            "peer.events" => Ok(json!({"events":[],"version":1})),
             _ => Ok(json!({"arrived":true,"files":[]})),
         }
     });
@@ -230,4 +232,42 @@ async fn after_a_message_with_files_is_given_up_the_next_one_goes() {
         there.delivery(&first).await.0,
         Some(RoomDelivery::Cancelled)
     );
+
+    // What was taken back is no message of the chat any more for a Bot.
+    let refused = there._actor.chat_files(&first).await.unwrap_err();
+    let unknown = there._actor.chat_files(&second).await.unwrap_err();
+    assert_ne!(refused.to_string(), unknown.to_string());
+    let never = uuid::Uuid::new_v4().to_string();
+    let never = there._actor.chat_files(&never).await.unwrap_err();
+    assert_eq!(refused.to_string(), never.to_string());
+}
+
+#[tokio::test]
+async fn an_order_nobody_noted_is_looked_up_and_called_unsure_not_sent_again() {
+    let mut there = there(&[PEER_LEAD_WORK_FEATURE], 1).await;
+    let store = there.courier.store.clone();
+    // As a Host leaves it that closed before the answer.
+    let order = RemoteOrder {
+        command: there.work.clone(),
+        kind: "peer.accept".into(),
+        by_lead: false,
+        version: 1,
+    };
+    store.begin_remote_order(&order).await.unwrap();
+    // The first look cannot reach the computer, the second one can.
+    for _ in 0..2 {
+        there._actor.settle_lost_orders().await;
+        for _ in 0..200 {
+            if there._actor.rooms.remote_checks.all().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+    assert!(store.remote_orders().await.unwrap().is_empty());
+    let work = store.remote_room_work(&there.work).await.unwrap().unwrap();
+    let problem = work.stop_problem.unwrap();
+    assert!(problem.contains("not certain"), "{problem}");
+    let kinds: Vec<String> = there.seen().into_iter().map(|(kind, _)| kind).collect();
+    assert_eq!(kinds, ["peer.events", "peer.events"]);
 }

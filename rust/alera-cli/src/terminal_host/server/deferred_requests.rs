@@ -215,12 +215,14 @@ impl ServerActor {
             self.start_remote_files(client_id, request_id, payload).await?;
             return Ok(true);
         }
-        if request_type == "managementAgent.postRoomMessage"
-            && payload["attachments"]
-                .as_array()
-                .is_some_and(|files| !files.is_empty())
+        if matches!(
+            request_type,
+            "managementAgent.postRoomMessage" | "mobile.management.postRoomMessage"
+        ) && payload["attachments"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty())
             && self
-                .start_remote_message_files(client_id, request_id, payload)
+                .start_remote_message_files(client_id, request_id, request_type, payload)
                 .await?
         {
             return Ok(true);

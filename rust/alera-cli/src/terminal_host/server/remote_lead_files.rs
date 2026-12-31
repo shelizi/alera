@@ -7,9 +7,12 @@ use super::{ClientKind, ServerActor, ServerCommand};
 use crate::management_room_mcp::MESSAGE_LINK;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::peer_access::PEER_FILES_FEATURE;
-use alera_core::runtime::RoomAttachment;
+use alera_core::runtime::{RoomAttachment, RoomDelivery};
+use chrono::Utc;
 use serde_json::Value;
 
+const NO_MESSAGE: &str = "No such message in the group chat.";
+const NOT_READ: &str = "The files of that message were not read yet. Ask again.";
 const NO_FILES: &str = "That message of the group chat has no files.";
 const NOT_OF_HERE: &str = "Files that came from another computer cannot be sent on.";
 const GONE: &str = "A file of that message was removed already.";
@@ -33,17 +36,24 @@ pub(crate) struct HeldLeadFiles {
 
 impl ServerActor {
     /// The files of one message of the group chat, and nothing else: no tool
-    /// takes a path.
-    async fn chat_files(&self, message: &str) -> HostResult<Vec<RoomAttachment>> {
+    /// takes a path. The chat is one for everything, so a lead reads all of it
+    /// that `alera.read_room_message` shows, and sends files of nothing else.
+    pub(super) async fn chat_files(&self, message: &str) -> HostResult<Vec<RoomAttachment>> {
         let store = &self.runtime_store;
         let known = store.room_message(message).await.map_err(stored)?;
-        if known.is_none() {
-            return Err(HostError::state("No such message in the group chat."));
+        // What the user can still undo or took back is not there for a Bot.
+        let held = store.room_holds(Utc::now()).await.map_err(stored)?;
+        let recalled = store.room_recalls(&[message]).await.map_err(stored)?;
+        let shown = known.is_some_and(|it| it.delivery != Some(RoomDelivery::Cancelled));
+        if !shown || held.contains_key(message) || recalled.contains_key(message) {
+            return Err(HostError::state(NO_MESSAGE));
         }
-        let theirs = store.peer_message_here(message).await.map_err(stored)?;
+        // The task another computer sent, waiting or started, and later ones.
+        let theirs = store.peer_message_sources(&[message]).await;
+        let theirs = theirs.map_err(stored)?;
         let mut files = store.room_attachments(&[message]).await.map_err(stored)?;
         let files = files.remove(message).unwrap_or_default();
-        if theirs.is_some() {
+        if !theirs.is_empty() {
             return Err(HostError::state(NOT_OF_HERE));
         }
         if files.is_empty() {
@@ -156,17 +166,11 @@ impl ServerActor {
         if !target.features.iter().any(|it| it == PEER_FILES_FEATURE) {
             return Err(HostError::state(CANNOT_RECEIVE));
         }
+        // Reading them here would hold up every other request.
         let held = self.rooms.lead_files.take();
-        let (id, prepared) = match held.filter(|held| held.source == source) {
-            Some(held) => (held.message_id, held.prepared?),
-            None => {
-                let id = uuid::Uuid::new_v4().to_string();
-                let runtime_dir = self.runtime_dir.clone();
-                let prepared =
-                    prepare_outgoing_manifest(runtime_dir, id.clone(), files.clone()).await?;
-                (id, prepared)
-            }
-        };
-        Ok((id, files, prepared))
+        let held = held
+            .filter(|held| held.source == source)
+            .ok_or_else(|| HostError::state(NOT_READ))?;
+        Ok((held.message_id, files, held.prepared?))
     }
 }
