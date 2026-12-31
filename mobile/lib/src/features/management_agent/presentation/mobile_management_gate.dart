@@ -287,7 +287,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       capabilities = client.runtimeCapabilities;
       answered = true;
       setState(() {
-        _access = access;
+        _access = mobileManagementAccessAt(access, capabilities);
         _authorizedClient = client;
         _unsupported = false;
         _error = null;

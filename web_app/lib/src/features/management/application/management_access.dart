@@ -226,7 +226,7 @@ class ManagementAccess extends _$ManagementAccess {
         return;
       }
       final reconnected = !identical(_authorized, client);
-      _access = access;
+      _access = mobileManagementAccessAt(access, client.runtimeCapabilities);
       _authorized = client;
       _publish('');
       // Whatever happened in the meantime was missed.

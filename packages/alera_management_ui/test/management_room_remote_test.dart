@@ -238,6 +238,7 @@ class _Hosts {
     WidgetTester tester, {
     bool touch = false,
     double? width,
+    bool otherComputers = true,
     Future<List<ManagementAttachment>> Function()? pickFiles,
   }) async {
     addTearDown(controller.dispose);
@@ -252,6 +253,7 @@ class _Hosts {
               memory: rooms.host.memory,
               touch: touch,
               canDecide: !touch,
+              otherComputers: otherComputers,
               pickFiles: pickFiles,
             ),
           ),
@@ -464,6 +466,40 @@ void main() {
     await tester.tap(find.byKey(const Key('management-peer-confirm')));
     await settle(tester);
     expect(hosts.ordered.single.$1, 'takeOverPeerWork');
+    await close(tester);
+  });
+
+  testWidgets('without the right nothing of other computers is offered', (
+    tester,
+  ) async {
+    final hosts = _Hosts(phone: true);
+    hosts.work = [
+      {
+        ...hosts.rooms.work.single,
+        'state': 'running',
+        'from': 'Laptop',
+        'peerControl': {'owner': 'remoteLead', 'canTakeOver': true},
+      },
+    ];
+    hosts.rooms.say(
+      '',
+      more: {
+        'author': 'worker',
+        'authorId': worker,
+        'authorName': 'Codex',
+        'event': 'running',
+        'assignmentId': worker,
+        'from': 'Laptop',
+      },
+    );
+    await hosts.show(tester, touch: true, otherComputers: false);
+    expect(find.text('From Laptop'), findsOneWidget);
+    expect(find.text('Take Over'), findsNothing);
+    expect(find.text('Ask the Lead to Join'), findsNothing);
+    await tester.enterText(input, 'Fix #');
+    await settle(tester);
+    expect(find.text('This Computer'), findsNothing);
+    expect(hosts.asked, isEmpty);
     await close(tester);
   });
 

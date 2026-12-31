@@ -431,9 +431,13 @@ class ManagementRoomsController extends ChangeNotifier {
       managementRemoteRoom(room.projectId, room.hostName, room.name),
   ];
 
+  /// False in an app that must not offer anything on other computers.
+  bool otherComputers = true;
+
   /// The other computers the Host may send work to. It names none to a phone
   /// that may not, and an older Host never does.
-  List<ManagementRoomPeer> get peers => _state?.peers ?? const [];
+  List<ManagementRoomPeer> get peers =>
+      otherComputers ? _state?.peers ?? const [] : const [];
 
   /// What they offer, once somebody looked for it.
   List<ManagementRemoteHost> get remoteHosts =>

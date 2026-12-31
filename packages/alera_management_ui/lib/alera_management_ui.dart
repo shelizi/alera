@@ -2269,6 +2269,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     request: widget.groupRequest,
     canControl: _canControl,
     canDecide: !_mobile,
+    // A phone needs full control and a Host that says it takes these.
+    otherComputers:
+        !_mobile ||
+        widget.mobileAccess!['canControl'] == true &&
+            widget.mobileAccess!['remoteDispatch'] == true,
     touch: _touch,
     localFiles: !_mobile,
     onOpenChat: _select,

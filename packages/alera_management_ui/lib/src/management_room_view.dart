@@ -90,6 +90,7 @@ class ManagementRoomView extends StatefulWidget {
     required this.memory,
     this.request,
     this.canControl = true,
+    this.otherComputers = true,
     this.canDecide = true,
     this.touch = false,
     this.localFiles,
@@ -117,6 +118,10 @@ class ManagementRoomView extends StatefulWidget {
   /// [memory] knows.
   final Object? request;
   final bool canControl;
+
+  /// Whether work can be given to another computer here, and work of another
+  /// one taken over.
+  final bool otherComputers;
 
   /// Whether this is the computer. A phone decides only what the Host offers.
   final bool canDecide;
@@ -242,6 +247,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _files.addListener(_redraw);
     _rooms.addListener(_changed);
     _rooms.confirmTakenOver = _askTakenOver;
+    _rooms.otherComputers = widget.otherComputers;
     final every = Duration(seconds: widget.touch ? 30 : 10);
     var waited = Duration.zero;
     _catchUp = Timer.periodic(every, (_) {
@@ -355,6 +361,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   @override
   void didUpdateWidget(ManagementRoomView old) {
+    widget.controller.otherComputers = widget.otherComputers;
     super.didUpdateWidget(old);
     if (old.request != widget.request) _openWanted();
     if (old.canControl != widget.canControl ||
@@ -374,6 +381,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _forgetAgents(old.controller);
     _rooms.addListener(_changed);
     _rooms.confirmTakenOver = _askTakenOver;
+    _rooms.otherComputers = widget.otherComputers;
     _enter();
     _lookForAgents();
     _offerLead();
@@ -1490,7 +1498,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final further = _rooms.isFurtherRemoteMessage(message);
     // The buttons of the newest card of work between two computers.
     final between = control && newest ? worker : null;
-    final peer = between?.peerControl;
+    final peer = widget.otherComputers ? between?.peerControl : null;
     VoidCallback? open(ManagementAssignment? item) => item?.remote != null
         ? () => unawaited(showManagementRemotePlace(context, item!))
         : item?.workerBotId != null
