@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fails when a release APK ships libalera_mobile_native.so without the shared
-# C++ runtime Whisper links against. Cargokit copies only the Rust cdylib by
-# default, so Android's loader rejects the library before dictation can start.
+# Fails when a release APK lacks libalera_mobile_native.so for an ABI it ships:
+# Cargokit can fail without failing Gradle. Also fails when it ships without the
+# shared C++ runtime Whisper links against. Cargokit copies only the Rust cdylib
+# by default, so Android's loader rejects the library before dictation can start.
 #
 # The check lives here instead of inline in the workflow so it can be run
 # against fixtures: the previous inline version looked up llvm-readelf with
@@ -69,7 +70,8 @@ trap 'rm -rf "$extract_dir"' EXIT
 for apk in "${apks[@]}"; do
   apk_name="$(basename "$apk")"
   echo "Verifying native dependencies in $apk_name"
-  listing="$(unzip -Z1 "$apk" 'lib/*' || true)"
+  # Filtered here because the unzip of Git Bash does not match member patterns.
+  listing="$(unzip -Z1 "$apk" | tr -d '\r' | grep '^lib/' || true)"
   if ! grep -E -q '^lib/[^/]+/libalera_mobile_native\.so$' <<<"$listing"; then
     echo "::error::$apk_name is missing lib/*/libalera_mobile_native.so" >&2
     printf '%s\n' "$listing" >&2
@@ -81,8 +83,23 @@ for apk in "${apks[@]}"; do
     exit 1
   fi
 
+  # An ABI ships when the APK holds Flutter code for it, or when its name says
+  # so. Plugins alone may add libraries for ABIs that Flutter does not target.
+  abis="$(sed -n -E 's#^lib/([^/]+)/(libflutter|libapp)\.so$#\1#p' <<<"$listing")"
+  if [[ "$apk_name" =~ ^app-(arm64-v8a|armeabi-v7a|x86_64)-release\.apk$ ]]; then
+    abis+=$'\n'"${BASH_REMATCH[1]}"
+  fi
+  for abi in $(sort -u <<<"$abis"); do
+    if ! grep -F -x -q "lib/$abi/libalera_mobile_native.so" <<<"$listing"; then
+      echo "::error::$apk_name is missing lib/$abi/libalera_mobile_native.so" >&2
+      printf '%s\n' "$listing" >&2
+      exit 1
+    fi
+  done
+
   apk_extract="$extract_dir/${apk_name%.apk}"
-  unzip -q "$apk" 'lib/*/libalera_mobile_native.so' 'lib/*/libc++_shared.so' -d "$apk_extract"
+  mapfile -t members < <(grep -E '/(libalera_mobile_native|libc\+\+_shared)\.so$' <<<"$listing")
+  unzip -q "$apk" "${members[@]}" -d "$apk_extract"
 
   native_found=0
   while IFS= read -r native; do

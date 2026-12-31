@@ -61,6 +61,34 @@ void main() {
     expect(result.stderr, contains('missing lib/*/libc++_shared.so'));
   });
 
+  test('rejects an APK that lacks the native library for one shipped ABI', () {
+    if (Platform.isWindows) {
+      return;
+    }
+
+    final temp = Directory.systemTemp.createTempSync(
+      'alera-android-native-verify-missing-abi-',
+    );
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final library = File(p.join(temp.path, 'library.so'))
+      ..writeAsStringSync('not a real elf');
+    final apk = File(p.join(temp.path, 'app-release.apk'));
+    _zipApk(apk, <String, File>{
+      'lib/arm64-v8a/libflutter.so': library,
+      'lib/arm64-v8a/libalera_mobile_native.so': library,
+      'lib/arm64-v8a/libc++_shared.so': library,
+      'lib/x86_64/libflutter.so': library,
+      'lib/x86_64/libc++_shared.so': library,
+    });
+
+    final result = Process.runSync('bash', <String>[script.path, temp.path]);
+    expect(result.exitCode, isNot(0), reason: result.stderr.toString());
+    expect(
+      result.stderr,
+      contains('missing lib/x86_64/libalera_mobile_native.so'),
+    );
+  });
+
   test('rejects a native library that does not need libc++_shared.so', () {
     if (Platform.isWindows) {
       return;
