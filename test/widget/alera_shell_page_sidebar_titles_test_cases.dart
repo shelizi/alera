@@ -1,4 +1,4 @@
-part of 'alera_shell_page_test.dart';
+part of 'alera_shell_page_suite.dart';
 
 void _registerAleraShellSidebarTitleTests() {
   testWidgets('sidebar agent rows can show tab titles and regenerate them', (

@@ -1,4 +1,4 @@
-part of 'alera_shell_page_test.dart';
+part of 'alera_shell_page_suite.dart';
 
 const Key _statusGlyphKey = ValueKey<String>('workspace-status-glyph');
 

@@ -1,4 +1,4 @@
-part of 'alera_shell_page_test.dart';
+part of 'alera_shell_page_suite.dart';
 
 Future<Directory> _configureWorkspaceRemovalLog(WidgetTester tester) async {
   final directory = (await tester.runAsync(() async {

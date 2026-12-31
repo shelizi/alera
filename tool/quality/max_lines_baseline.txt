@@ -67,7 +67,6 @@
 575	rust/alera-cli/src/mobile_access.rs
 577	lib/src/features/workbench/presentation/workspace_explorer_widgets.dart
 577	test/unit/workspace_service_core_test_cases.dart
-579	test/widget/alera_shell_page_test.dart
 582	rust/alera-cli/src/agent_status/launch_environment.rs
 582	test/widget/workspace_git_diff_surface_reading_diff_cases.dart
 583	lib/src/features/workbench/application/editor_session_registry.dart

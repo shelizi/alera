@@ -151,13 +151,20 @@ Future<void> _selectAiAssistSectionByNav(WidgetTester tester) async {
   await tester.pump();
 }
 
-void main() {
+// The cases run in several test files, so that they can run beside each other.
+void registerSettingsDialogGeneralTests() {
   _registerSettingsDialogCoreTests();
   _registerSettingsDialogAgentsTests();
   _registerSettingsDialogEditorTests();
   _registerSettingsDialogProjectTests();
+}
+
+void registerSettingsDialogToolTests() {
   _registerSettingsDialogAiAssistTests();
   _registerSettingsDialogQuotaTests();
   _registerSettingsDialogTerminalTests();
+}
+
+void registerSettingsDialogInteractionTests() {
   _registerSettingsDialogAdvancedTests();
 }
