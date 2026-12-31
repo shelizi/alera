@@ -8,7 +8,7 @@ use crate::management_agent::known_options;
 use crate::management_bot_instructions::conversation_folder;
 use alera_core::agent_order::{validate_agent_order, AgentOrderEntry};
 use alera_core::management_acp::ManagementProvider as Provider;
-use alera_core::runtime::{RoomChat, RoomDelivery, RoomMessage};
+use alera_core::runtime::{RoomChat, RoomDelivery, RoomDeliveryEvent, RoomMessage};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -260,11 +260,11 @@ impl ServerActor {
             return Ok(true);
         }
         for id in ids {
-            sqlx::query("UPDATE roomMessages SET delivery='queued',problem=? WHERE id=? AND chatId=? AND delivery='answering'")
-                .bind(CONTINUATION)
-                .bind(id)
-                .bind(&chat.chat_id)
-                .execute(&mut *tx)
+            RoomDeliveryEvent::QuotaRefused
+                .change()
+                .problem(Some(CONTINUATION))
+                .in_chat(&chat.chat_id)
+                .apply(&mut *tx, id)
                 .await?;
         }
         sqlx::query("INSERT INTO runtimeMetadata(key,value,updatedAt) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt")
