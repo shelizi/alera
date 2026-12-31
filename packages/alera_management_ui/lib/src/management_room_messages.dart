@@ -438,17 +438,8 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     final left = _left == null ? -1 : places[_left] ?? -1;
     final split = left < 0 ? messages.length : left + 1;
     final accepted = _accepted;
-    final newest = <String, String>{
-      for (final message in messages)
-        if (message.assignmentId case final worker?)
-          worker: accepted.placeOf(message.id),
-    };
-    final reports = <String, String>{
-      for (final message in messages)
-        if (message.assignmentId case final worker?
-            when message.event == ManagementAssignmentState.reported)
-          worker: message.id,
-    };
+    final newest = managementRoomNewest(messages, accepted);
+    final reports = managementRoomLastReports(messages, _rooms.worker);
     final open = managementRoomOpenMessages(messages);
 
     Widget row(int index) {

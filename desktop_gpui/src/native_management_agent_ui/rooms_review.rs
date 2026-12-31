@@ -17,7 +17,7 @@ impl NativeManagementPanel {
         }
         let page = self.rooms.page_with(&message.id);
         let reported = message.changes.is_some();
-        if !reported && !page.is_newest_of_worker(message) {
+        if !reported && !page.is_newest_of_worker(message, &self.rooms.accepted) {
             return None;
         }
         let work = page.workers.get(message.assignment_id.as_ref()?)?;

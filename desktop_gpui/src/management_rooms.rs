@@ -4,6 +4,7 @@ use crate::management_cache::{Cache, KeepWarm};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use crate::management_citations::{Citation, CitationState};
 use crate::management_remote_work::{RemotePeer, RemoteRoom, RemoteRoomStart};
+use crate::management_room_accepted::AcceptedOnCards;
 use crate::management_room_agents::RoomAgent;
 use crate::management_room_waiting::{RoomQuestionEnd, RoomWaitingBot};
 use crate::message_file_links::{read_file_links, FileLinks};
@@ -1153,14 +1154,17 @@ impl RoomPage {
     }
 
     /// Only the last entry of a worker offers what can be done with it now.
-    pub fn is_newest_of_worker(&self, message: &RoomMessage) -> bool {
+    /// An acceptance that shows in a card counts as that card. It depends on
+    /// what came after, so no Host says it of a message: the page holds
+    /// everything from some message on, and it is read from that.
+    pub fn is_newest_of_worker(&self, message: &RoomMessage, hidden: &AcceptedOnCards) -> bool {
         message.assignment_id.is_some()
             && self
                 .messages
                 .iter()
                 .rev()
                 .find(|other| other.assignment_id == message.assignment_id)
-                .is_some_and(|newest| newest.id == message.id)
+                .is_some_and(|newest| hidden.get(&newest.id).unwrap_or(&newest.id) == &message.id)
     }
 
     /// Whether this is what its worker reported last. Only this can be

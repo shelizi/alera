@@ -414,10 +414,7 @@ impl NativeManagementPanel {
         let worker = message
             .assignment_id
             .as_ref()
-            .filter(|_| {
-                page.is_newest_of_worker(message)
-                    || self.rooms.accepted.values().any(|card| *card == message.id)
-            })
+            .filter(|_| page.is_newest_of_worker(message, &self.rooms.accepted))
             .and_then(|id| page.workers.get(id));
         let chat = message.target.as_ref().filter(|_| {
             message.problem.is_some()
@@ -533,7 +530,7 @@ impl NativeManagementPanel {
         if peeked {
             return buttons;
         }
-        if let Some(item) = worker.filter(|_| page.is_newest_of_worker(message)) {
+        if let Some(item) = worker {
             buttons.extend(self.peer_buttons(item, cx));
         }
         if let Some(item) = worker {

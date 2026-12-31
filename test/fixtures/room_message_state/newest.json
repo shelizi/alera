@@ -1,0 +1,205 @@
+[
+  {
+    "name": "only the later of two reports counts",
+    "messages": [
+      {
+        "id": "r1",
+        "assignmentId": "a",
+        "event": "reported"
+      },
+      {
+        "id": "note"
+      },
+      {
+        "id": "r2",
+        "assignmentId": "a",
+        "event": "reported"
+      }
+    ],
+    "workers": [
+      {
+        "id": "a",
+        "state": "reported",
+        "reportMessageId": "r2"
+      }
+    ],
+    "expect": {
+      "newest": [
+        "r2"
+      ],
+      "lastReport": [
+        "r2"
+      ]
+    }
+  },
+  {
+    "name": "something after the report takes its buttons but not the report",
+    "messages": [
+      {
+        "id": "r1",
+        "assignmentId": "a",
+        "event": "reported"
+      },
+      {
+        "id": "q",
+        "assignmentId": "a"
+      }
+    ],
+    "workers": [
+      {
+        "id": "a",
+        "state": "running",
+        "reportMessageId": "r1"
+      }
+    ],
+    "expect": {
+      "newest": [
+        "q"
+      ],
+      "lastReport": [
+        "r1"
+      ]
+    }
+  },
+  {
+    "name": "each worker has its own",
+    "messages": [
+      {
+        "id": "a1",
+        "assignmentId": "a",
+        "event": "reported"
+      },
+      {
+        "id": "b1",
+        "assignmentId": "b",
+        "event": "reported"
+      },
+      {
+        "id": "a2",
+        "assignmentId": "a",
+        "event": "running"
+      },
+      {
+        "id": "b2",
+        "assignmentId": "b",
+        "event": "reported"
+      }
+    ],
+    "workers": [
+      {
+        "id": "a",
+        "state": "running",
+        "reportMessageId": "a1"
+      },
+      {
+        "id": "b",
+        "state": "reported",
+        "reportMessageId": "b2"
+      }
+    ],
+    "expect": {
+      "newest": [
+        "a2",
+        "b2"
+      ],
+      "lastReport": [
+        "a1",
+        "b2"
+      ]
+    }
+  },
+  {
+    "name": "an acceptance right below its card belongs to it",
+    "messages": [
+      {
+        "id": "r1",
+        "assignmentId": "a",
+        "event": "reported"
+      },
+      {
+        "id": "yes",
+        "assignmentId": "a",
+        "event": "accepted"
+      }
+    ],
+    "workers": [
+      {
+        "id": "a",
+        "state": "accepted",
+        "reportMessageId": "r1",
+        "acceptedBy": "bot",
+        "acceptedEvidence": "Ran all tests."
+      }
+    ],
+    "expect": {
+      "newest": [
+        "r1"
+      ],
+      "lastReport": [
+        "r1"
+      ]
+    },
+    "folded": {
+      "yes": "r1"
+    }
+  },
+  {
+    "name": "an acceptance further down stands for itself",
+    "messages": [
+      {
+        "id": "r1",
+        "assignmentId": "a",
+        "event": "reported"
+      },
+      {
+        "id": "note"
+      },
+      {
+        "id": "yes",
+        "assignmentId": "a",
+        "event": "accepted"
+      }
+    ],
+    "workers": [
+      {
+        "id": "a",
+        "state": "accepted",
+        "reportMessageId": "r1",
+        "acceptedBy": "bot",
+        "acceptedEvidence": "Ran all tests."
+      }
+    ],
+    "expect": {
+      "newest": [
+        "yes"
+      ],
+      "lastReport": [
+        "r1"
+      ]
+    }
+  },
+  {
+    "name": "the Host names a report that is not among the messages",
+    "messages": [
+      {
+        "id": "r1",
+        "assignmentId": "a",
+        "event": "reported"
+      }
+    ],
+    "workers": [
+      {
+        "id": "a",
+        "state": "reported",
+        "reportMessageId": "later"
+      }
+    ],
+    "expect": {
+      "newest": [
+        "r1"
+      ],
+      "lastReport": []
+    },
+    "needsHost": true
+  }
+]
