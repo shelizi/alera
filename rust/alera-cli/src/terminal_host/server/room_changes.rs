@@ -3,6 +3,7 @@
 //! runs beside the Host, so the report itself never waits, and a failure only
 //! means that nothing is shown.
 use super::room_requests::{parse, stored};
+use super::secret_content::Prints;
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::git::{work_since, work_snapshot};
@@ -37,6 +38,17 @@ impl ServerActor {
         let (id, workspace) = (item.id.clone(), item.workspace_id.clone());
         tokio::spawn(async move {
             let result: Result<()> = async {
+                // Only another computer could ask for what a secret held.
+                if store.peer_access_settings().await?.enabled {
+                    let root = std::path::PathBuf::from(&place);
+                    let look = tokio::task::spawn_blocking(move || Prints::of_worktree(&root));
+                    let mut prints = look.await?;
+                    if let Some(known) = store.secret_prints(&id).await? {
+                        prints.merge(serde_json::from_str(&known)?);
+                    }
+                    let prints = serde_json::to_string(&prints)?;
+                    store.set_secret_prints(&id, &prints).await?;
+                }
                 let look = tokio::task::spawn_blocking(move || work_snapshot(&place));
                 let snapshot = look.await?.map_err(|error| anyhow!("{error}"))?;
                 if let Some(snapshot) = snapshot {

@@ -38,6 +38,7 @@ impl Folders {
             received: self.dir.path().join("received"),
             reports: vec![("report".into(), report.into())],
             changes: HashMap::from([("report".into(), changes)]),
+            stored: Prints::of_worktree(&self.dir.path().join("work")),
         }
     }
 }
@@ -145,4 +146,39 @@ fn another_content_is_another_entry_and_parts_make_the_file() {
 
     std::fs::write(path, "longer").unwrap();
     assert_ne!(of(&listing(&sources), "result.txt").unwrap().id, entry.id);
+}
+
+#[test]
+fn a_secret_stays_one_under_another_name() {
+    let folders = Folders::new();
+    let secret = "DATABASE_URL=postgres://user:pw@db.internal/app\n";
+    let original = folders.write("work/.env", secret);
+    let mut sources = folders.sources("", &["review.txt", "copy.txt", "plain.txt"]);
+    std::fs::rename(&original, folders.dir.path().join("work/review.txt")).unwrap();
+    folders.write("work/plain.txt", "nothing to hide here\n");
+    // Made while the work ran, and copied while the original is still there.
+    let later = "SESSION_SEED=abcdefghijklmnopqrstuvwxyz012345\n";
+    folders.write("work/later.env", later);
+    folders.write("work/copy.txt", &format!("# mine\n{later}"));
+    let found = listing(&sources);
+    for path in ["review.txt", "copy.txt"] {
+        let entry = of(&found, path).unwrap();
+        assert_eq!(entry.problem, Some("secret_file"), "{path}");
+        assert!(entry.file.is_none() && entry.diff.is_none(), "{path}");
+    }
+    assert!(of(&found, "plain.txt").unwrap().file.is_some());
+
+    sources.worktree = folders.dir.path().join("work");
+    let guard = Guard::new(&sources.stored, &sources.worktree);
+    assert!(guard.refuses_difference(&format!("@@ -1 +0,0 @@\n-{secret}")));
+    assert!(!guard.refuses_difference("@@ -1 +1 @@\n+nothing to hide here\n"));
+}
+
+#[test]
+fn a_key_in_an_ordinary_file_holds_it_back() {
+    let folders = Folders::new();
+    let key = format!("AKIA{}", "A1".repeat(8));
+    folders.write("work/notes.md", &format!("id: {key}\n"));
+    let found = listing(&folders.sources("See notes.md.", &[]));
+    assert_eq!(of(&found, "notes.md").unwrap().problem, Some("secret_file"));
 }

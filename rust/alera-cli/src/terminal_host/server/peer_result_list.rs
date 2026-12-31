@@ -2,15 +2,18 @@
 //! every request, and an entry is read only where the file truly lies.
 use super::peer_files::{
     has_forbidden_path_prefix, is_reparse_or_symlink, is_secret_peer_file,
-    prepare_outgoing_peer_file, read_outgoing_peer_chunk, PEER_FILE_MAX_BYTES,
+    prepare_outgoing_peer_file, read_outgoing_peer_chunk, read_verified_file, PEER_FILE_MAX_BYTES,
 };
 use super::room_mentioned_files::{bare, candidates, is_place_elsewhere};
+use super::secret_content::{holds_key, Prints};
 use alera_core::runtime::RoomChanges;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
 const MAX_RESULTS: usize = 100;
@@ -29,6 +32,8 @@ pub(super) struct Sources {
     pub(super) reports: Vec<(String, String)>,
     /// What changed, by report.
     pub(super) changes: HashMap<String, RoomChanges>,
+    /// What secret files held when the work began.
+    pub(super) stored: Prints,
 }
 
 #[derive(Debug)]
@@ -186,6 +191,64 @@ fn size_problem(size: u64) -> Option<&'static str> {
     }
 }
 
+/// Tells secrets by their content: keys of known shapes, and what secret files
+/// held when the work began or hold now.
+pub(super) struct Guard {
+    stored: Prints,
+    stamp: String,
+    worktree: PathBuf,
+    /// Looked for once, and only when something was not judged before.
+    now: OnceCell<Prints>,
+}
+
+impl Guard {
+    pub(super) fn new(stored: &Prints, worktree: &Path) -> Self {
+        Self {
+            stored: stored.clone(),
+            stamp: stored.stamp(),
+            worktree: worktree.to_owned(),
+            now: OnceCell::new(),
+        }
+    }
+
+    pub(super) fn refuses(&self, content: &[u8]) -> bool {
+        let now = || Prints::of_worktree(&self.worktree);
+        holds_key(content)
+            || self.stored.matches(content)
+            || self.now.get_or_init(now).matches(content)
+    }
+
+    /// A difference repeats the lines with a sign before each.
+    pub(super) fn refuses_difference(&self, diff: &str) -> bool {
+        let lines = diff
+            .lines()
+            .map(|line| line.strip_prefix(['+', '-', ' ']).unwrap_or(line));
+        self.refuses(lines.collect::<Vec<_>>().join("\n").as_bytes())
+    }
+
+    /// Kept by the entry, which changes with the file, so that the parts of one
+    /// file are not judged again and again.
+    fn holds_back(&self, entry: &Entry) -> Result<bool, &'static str> {
+        static JUDGED: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+        let Some((path, root)) = &entry.file else {
+            return Ok(false);
+        };
+        let key = format!("{}:{}", entry.id, self.stamp);
+        let judged = JUDGED.get_or_init(Default::default);
+        let lock = || judged.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(known) = lock().get(&key) {
+            return Ok(*known);
+        }
+        let secret = self.refuses(&read_verified_file(&entry.name, path, Some(root))?);
+        let mut judged = lock();
+        if judged.len() >= 1000 {
+            judged.clear();
+        }
+        judged.insert(key, secret);
+        Ok(secret)
+    }
+}
+
 /// Reads the disk, so it is not called on the server actor.
 pub(super) fn listing(sources: &Sources) -> Listing {
     let worktree = Root::new(&sources.worktree);
@@ -303,6 +366,15 @@ pub(super) fn listing(sources: &Sources) -> Listing {
                 problem,
             });
         }
+    }
+    let guard = Guard::new(&sources.stored, &sources.worktree);
+    for entry in &mut found.files {
+        let problem = match guard.holds_back(entry) {
+            Ok(false) => continue,
+            Ok(true) => "secret_file",
+            Err(problem) => problem,
+        };
+        (entry.file, entry.diff, entry.problem) = (None, None, Some(problem));
     }
     found
 }

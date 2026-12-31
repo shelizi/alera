@@ -4,8 +4,9 @@
 //! and the list is made again for every request, so nothing outside the work
 //! can be asked for.
 use super::peer_files::PEER_FILES_DIR_NAME;
-use super::peer_result_list::{listing, part, told, Listing, Sources};
+use super::peer_result_list::{listing, part, told, Guard, Listing, Sources};
 use super::peer_work::{authorize, task};
+use super::secret_content::Prints;
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::peer_access::{PeerIdentity, Standing};
 use alera_core::runtime::RuntimeStore;
@@ -56,6 +57,7 @@ async fn answer(
     sources: Sources,
     asked: Asked,
 ) -> Result<Value, &'static str> {
+    let (stored, worktree) = (sources.stored.clone(), sources.worktree.clone());
     let done = tokio::task::spawn_blocking(move || {
         let listing = listing(&sources);
         match asked {
@@ -82,7 +84,14 @@ async fn answer(
         .await
         .map_err(|_| "unavailable")?
         .ok_or("not_found")?;
-    Ok(json!({"diff":diff,"truncated":truncated}))
+    // It can hold what the file no longer does.
+    let checked = tokio::task::spawn_blocking(move || {
+        match Guard::new(&stored, &worktree).refuses_difference(&diff) {
+            true => Err("secret_file"),
+            false => Ok(json!({"diff":diff,"truncated":truncated})),
+        }
+    });
+    checked.await.map_err(|_| "unavailable")?
 }
 
 impl ServerActor {
@@ -134,12 +143,20 @@ impl ServerActor {
         let reports = reports.map_err(unavailable)?;
         let ids: Vec<&str> = reports.iter().map(|(id, _)| id.as_str()).collect();
         let changes = store.room_changes(&ids).await.map_err(unavailable)?;
+        let stored = store.secret_prints(&assignment).await;
+        let stored = stored.map_err(unavailable)?;
+        let stored: Prints = stored
+            .map(|text| serde_json::from_str(&text))
+            .transpose()
+            .map_err(|_| "unavailable")?
+            .unwrap_or_default();
         Ok(Sources {
             worktree: PathBuf::from(workspace.path),
             received: self.runtime_dir.join(PEER_FILES_DIR_NAME).join(&assignment),
             assignment,
             reports,
             changes,
+            stored,
         })
     }
 
