@@ -209,7 +209,11 @@ void main() {
         const list = Key('management-room-working-list');
         const todo = Key('management-room-todos-item-0');
         Future<void> press(String name) async {
-          await tester.tap(find.byKey(Key('management-room-working-$name')));
+          final part = find.byKey(Key('management-room-working-$name'));
+          // The line of a phone scrolls to the side.
+          await tester.ensureVisible(part);
+          await tester.pump();
+          await tester.tap(part);
           await settle(tester);
         }
 

@@ -933,7 +933,7 @@ const managementStrings = <String, List<String>>{
     '正確な指示（一度だけ送信）：',
   ],
   'Expand': ['展開', '展开', '拡大'],
-  'Expand All': ['展開全部', '展开全部', 'すべて展開'],
+  'Expand All': ['全部展開', '全部展开', 'すべて展開'],
   'Expand panel': ['放大面板', '放大面板', 'パネルを拡大'],
   'Failed': ['失敗', '失败', '失敗'],
   'Failed after {duration}': [
