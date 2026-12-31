@@ -369,7 +369,9 @@ Future<void> showWorkspaceTabContextMenu(
           untitled ? 'File name' : 'Terminal Title',
         ),
         initialValue: terminalSession?.displayTitle ?? _workspaceTabTitle(tab),
-        confirmLabel: translations.translate('Change Title'),
+        confirmLabel: translations.translate(
+          untitled ? 'Rename File' : 'Change Title',
+        ),
       );
       if (title != null) {
         onRename(title);

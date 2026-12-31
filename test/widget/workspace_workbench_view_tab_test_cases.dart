@@ -549,11 +549,12 @@ void _registerWorkspaceWorkbenchViewTabTests() {
     await tester.tap(find.text('Change Title'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Rename File'), findsOneWidget);
+    // The heading and the button that confirms it.
+    expect(find.text('Rename File'), findsNWidgets(2));
     expect(find.text('File name'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, 'notes');
-    await tester.tap(find.text('Change Title').last);
+    await tester.tap(find.text('Rename File').last);
     await tester.pumpAndSettle();
 
     expect(renamedTabs, <String>['notes']);
