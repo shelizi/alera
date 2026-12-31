@@ -17,8 +17,8 @@ _version: 2
   ja: "ウェブプレビューを開く"
 "Back":
   en: "Back"
-  zh-TW: "上一頁"
-  zh-CN: "上一页"
+  zh-TW: "返回"
+  zh-CN: "返回"
   ja: "戻る"
 "Forward":
   en: "Forward"
@@ -27,7 +27,7 @@ _version: 2
   ja: "進む"
 "Reload":
   en: "Reload"
-  zh-TW: "重新整理"
+  zh-TW: "重新載入"
   zh-CN: "重新加载"
   ja: "再読み込み"
 "Go":

@@ -76,7 +76,6 @@
 | Audited Draft Test | 稽核草稿測試 | 測試草稿並留下稽核紀錄 | （未收錄） | 稽核草稿測試 | 建議參考：稽核草稿測試 | 待確認 |
 | Auto-detect uses public hosts. Select GitHub for GitHub Enterprise Server. | 自動偵測會使用公開 Host；GitHub Enterprise Server 請選擇 GitHub。 | （未收錄） | （未收錄） | 自動偵測只使用公開 Host。GitHub Enterprise Server 請選擇 GitHub。 | 暫不統一，待人工確認 | 待確認 |
 | Automation catalog imported as drafts | 自動化 Catalog 已以草稿匯入 | 已將自動化清單匯入為草稿 | （未收錄） | 自動化 Catalog 已以草稿匯入 | 建議參考：自動化 Catalog 已以草稿匯入 | 待確認 |
-| Back | 返回 | 返回 | 返回 | 上一頁 | 建議參考：返回 | 待確認 |
 | Background Opacity | 背景不透明度 | （未收錄） | （未收錄） | 背景透明度 | 暫不統一，待人工確認 | 待確認 |
 | Base | 基底 (Base) | 基準 | （未收錄） | 基底 (Base) | 建議參考：基底 (Base) | 待確認 |
 | Base URL | Base URL | 基礎網址 | （未收錄） | Base URL | 建議參考：Base URL | 待確認 |
@@ -343,7 +342,6 @@
 | Refresh Commits | 重新整理 Commits | （未收錄） | 重新整理 Commits | 重新整理 Commit | 建議參考：重新整理 Commits | 待確認 |
 | Refreshing quotas | （未收錄） | （未收錄） | 正在重新整理額度 | 正在重新整理配額 | 暫不統一，待人工確認 | 待確認 |
 | Register the CLI command and install agent instructions. | 註冊 CLI 指令並安裝 Agent 指示。 | （未收錄） | （未收錄） | 註冊 CLI 指令並安裝 Agent 操作指引。 | 暫不統一，待人工確認 | 待確認 |
-| Reload | 重新載入 | （未收錄） | （未收錄） | 重新整理 | 暫不統一，待人工確認 | 待確認 |
 | Remove Queued Message | 移除佇列訊息 | 移除排隊訊息 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Remove Token | 移除 Token | 移除權杖 | （未收錄） | 移除 Token | 建議參考：移除 Token | 待確認 |
 | Removes {commit} "{subject}" from the current branch. This cannot be undone. | 這會從目前分支移除 {commit}「{subject}」，且無法復原。 | （未收錄） | （未收錄） | 會從目前分支移除 {commit}「{subject}」。此操作無法復原。 | 暫不統一，待人工確認 | 待確認 |
