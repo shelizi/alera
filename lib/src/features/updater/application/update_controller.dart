@@ -2,6 +2,7 @@ import 'package:alera/src/features/updater/application/update_providers.dart';
 import 'package:alera/src/features/updater/application/update_service.dart';
 import 'package:alera/src/features/updater/domain/alera_update.dart';
 import 'package:alera/src/features/updater/domain/package_install_method.dart';
+import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:logging/logging.dart';
 
@@ -24,6 +25,9 @@ class AleraUpdateController extends _$AleraUpdateController {
     final service = ref.read(aleraUpdateServiceProvider);
     return AleraUpdateState.idle(service.config);
   }
+
+  Future<bool> _confirmExit() =>
+      ref.read(editorSessionRegistryProvider).confirmExit();
 
   Future<void> checkForUpdates() async {
     // The privacy portable composition root always disables discovery. Keep
@@ -123,6 +127,17 @@ class AleraUpdateController extends _$AleraUpdateController {
       if (_disposed) {
         return;
       }
+      if (!await _confirmExit()) {
+        if (_disposed) {
+          return;
+        }
+        state = state.copyWith(
+          status: .restartRequired,
+          message: 'Restart Alera to finish installing the update.',
+          progress: 1,
+        );
+        return;
+      }
       state = state.copyWith(
         status: .applying,
         message: 'Installing update ${latest.version}. Alera will restart.',
@@ -159,7 +174,7 @@ class AleraUpdateController extends _$AleraUpdateController {
   /// success path never reaches the state assignment below: only a failure to
   /// even start the helper does.
   Future<void> upgradeThroughPackageManager() async {
-    if (state.isBusy) {
+    if (state.isBusy || !await _confirmExit() || _disposed || state.isBusy) {
       return;
     }
     final manager = packageManagerLabel(_service.packageInstall.method);
@@ -200,7 +215,7 @@ class AleraUpdateController extends _$AleraUpdateController {
   }
 
   Future<void> restartApp() async {
-    if (state.isBusy) {
+    if (state.isBusy || !await _confirmExit() || _disposed || state.isBusy) {
       return;
     }
     state = state.copyWith(

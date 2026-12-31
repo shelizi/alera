@@ -3,6 +3,7 @@ import 'package:alera/src/features/updater/application/update_controller.dart';
 import 'package:alera/src/features/updater/application/update_service.dart';
 import 'package:alera/src/features/updater/domain/alera_update.dart';
 import 'package:alera/src/features/updater/domain/package_install_method.dart';
+import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -436,6 +437,22 @@ void main() {
       expect(state.status, AleraUpdateStatus.restartRequired);
       expect(state.message, contains('Restart Alera'));
       expect(state.latest, _update);
+    });
+
+    test('restartApp stays open while unsaved edits refuse the exit', () async {
+      final service = _FakeUpdateService();
+      final container = ProviderContainer(
+        overrides: [aleraUpdateServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(container.dispose);
+      container.read(editorSessionRegistryProvider).exitConfirmation =
+          () async => false;
+
+      await container
+          .read(aleraUpdateControllerProvider.notifier)
+          .restartApp();
+
+      expect(service.restartCalls, 0);
     });
 
     test('restartApp reports a relaunch failure', () async {

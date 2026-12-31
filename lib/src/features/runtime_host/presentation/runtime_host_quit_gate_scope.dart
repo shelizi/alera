@@ -8,8 +8,9 @@ import 'package:alera/src/features/runtime_host/application/runtime_host_lifecyc
 import 'package:alera/src/features/runtime_host/domain/runtime_host_quit_decision.dart';
 import 'package:alera/src/features/settings/application/settings_controller.dart';
 import 'package:alera/src/features/workbench/application/detached_tab_window_service.dart';
-import 'package:alera/src/features/workbench/application/shared_engine_detached_quit_guard.dart';
+import 'package:alera/src/features/workbench/application/unsaved_editors_quit_guard.dart';
 import 'package:alera/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/shared/infra/storage/storage_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,10 +31,13 @@ class _RuntimeHostQuitGateScopeState
   );
   bool _bound = false;
   bool _sharedCloseHandlerRegistered = false;
+  late final EditorSessionRegistry _editorSessions;
 
   @override
   void initState() {
     super.initState();
+    _editorSessions = ref.read(editorSessionRegistryProvider)
+      ..exitConfirmation = _confirmUnsavedEditors;
     if (detachedTabWindows.hasExperimentalSharedBackend) {
       _sharedEngineCloseChannel.setMethodCallHandler(_handleNativeMainClose);
       _sharedCloseHandlerRegistered = true;
@@ -54,6 +58,9 @@ class _RuntimeHostQuitGateScopeState
 
   @override
   void dispose() {
+    if (_editorSessions.exitConfirmation == _confirmUnsavedEditors) {
+      _editorSessions.exitConfirmation = null;
+    }
     if (_sharedCloseHandlerRegistered) {
       _sharedEngineCloseChannel.setMethodCallHandler(null);
     }
@@ -63,23 +70,7 @@ class _RuntimeHostQuitGateScopeState
   Future<bool> _closeGate() async {
     var visualQuitCommitted = false;
     try {
-      if (detachedTabWindows.hasExperimentalSharedBackend) {
-        final sessions = ref.read(editorSessionRegistryProvider);
-        final safeToQuit = await const SharedEngineDetachedQuitGuard()
-            .confirmAndSave(
-              tabIds: detachedTabWindows.sharedDetachedTabIds,
-              isDirty: sessions.isDirty,
-              confirm: _confirmSaveDetachedEditors,
-              save: sessions.save,
-              onSaveFailure: (error) {
-                AleraToast.publish(
-                  message: 'Could not save detached Editor: $error',
-                  tone: AleraToastTone.error,
-                );
-              },
-            );
-        if (!safeToQuit) return false;
-      }
+      if (!await _confirmUnsavedEditors()) return false;
       final keepRuntimeOpen = ref
           .read(settingsControllerProvider)
           .terminal
@@ -120,32 +111,52 @@ class _RuntimeHostQuitGateScopeState
     unawaited(window.show().catchError((Object _) {}));
   }
 
-  Future<bool> _confirmSaveDetachedEditors(List<String> dirtyTabIds) async {
-    if (!mounted) return false;
+  Future<bool> _confirmUnsavedEditors() async {
+    final files = _editorSessions.unsavedFiles();
+    return const UnsavedEditorsQuitGuard().confirm(
+      tabIds: files.keys,
+      isDirty: _editorSessions.isDirty,
+      ask: (dirtyTabIds) => _askAboutUnsavedEditors(<String>[
+        for (final tabId in dirtyTabIds) files[tabId]!,
+      ]),
+      save: (tabId) => _editorSessions.saveTab(
+        tabId,
+        ref.read(workspaceFileServiceProvider),
+      ),
+      onSaveFailure: (error) {
+        AleraToast.publish(
+          message: 'Could not save Editor: $error',
+          tone: AleraToastTone.error,
+        );
+      },
+    );
+  }
+
+  Future<UnsavedEditorsChoice> _askAboutUnsavedEditors(
+    List<String> names,
+  ) async {
+    if (!mounted) return UnsavedEditorsChoice.cancel;
     await _showWindowForQuitConfirmation();
-    if (!mounted) return false;
-    final confirmed = await showDialog<bool>(
+    if (!mounted) return UnsavedEditorsChoice.cancel;
+    final choice = await showDialog<UnsavedEditorsChoice>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Unsaved detached editors'),
-        content: Text(
-          '${dirtyTabIds.length} detached Editor tab(s) have unsaved changes. '
-          'Save them before closing Alera?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Save and Quit'),
-          ),
-        ],
+      builder: (_) => AleraChoiceDialog<UnsavedEditorsChoice>(
+        title: names.length == 1
+            ? 'Close Unsaved Editor?'
+            : 'Close Unsaved Editors?',
+        message: names.length == 1
+            ? '${names.first} has unsaved changes.'
+            : '${names.length} editor tabs have unsaved changes.',
+        primaryLabel: 'Save',
+        primaryValue: .save,
+        secondaryLabel: "Don't Save",
+        secondaryValue: .discard,
+        destructiveSecondary: true,
+        stackedActions: true,
       ),
     );
-    return confirmed ?? false;
+    return choice ?? UnsavedEditorsChoice.cancel;
   }
 
   Future<RuntimeHostQuitDecision> _confirmBusyQuit({
@@ -171,6 +182,7 @@ class _RuntimeHostQuitGateScopeState
         secondaryLabel: 'Force Stop And Quit',
         secondaryValue: .forceStop,
         destructiveSecondary: true,
+        stackedActions: true,
       ),
     );
     return decision ?? RuntimeHostQuitDecision.cancel;

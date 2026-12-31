@@ -71,6 +71,9 @@ struct Turn {
     /// Something came since the message was sent.
     #[serde(default)]
     heard: bool,
+    /// Another message was sent after it before the program read it.
+    #[serde(default)]
+    followed: bool,
     /// A command, which the program may run without saying that it read it.
     #[serde(default)]
     command: bool,
@@ -272,7 +275,7 @@ impl Claude {
             self.own.heard = true;
             self.waiting.push_back(turn);
         } else if let Some(active) = self.turn.as_mut() {
-            active.heard = true;
+            active.followed = true;
             self.waiting.push_back(turn);
         } else {
             self.turn = Some(turn);
@@ -615,7 +618,7 @@ impl Claude {
     fn seen(&mut self, out: &mut Outbox, message: &Value) {
         match self.turn.as_mut().filter(|turn| *message == turn.message) {
             Some(turn) => {
-                let sure = !self.echoes && !turn.heard;
+                let sure = !self.echoes && !turn.heard && !turn.followed;
                 turn.read = true;
                 if sure {
                     self.echoes = true;
@@ -743,7 +746,11 @@ impl Claude {
     fn joined(&mut self, out: &mut Outbox, message: &Value) {
         let found = self.waiting.iter().position(|w| *message == w.message);
         if let Some(turn) = found.and_then(|at| self.waiting.remove(at)) {
-            self.echoes = true;
+            // The first sign may be a message that joined, and the Host takes
+            // every turn as unsure until it was told.
+            if !std::mem::replace(&mut self.echoes, true) {
+                self.tell(out, json!({"state":"echoes"}));
+            }
             self.speaking = None;
             out.reply(&turn.request, json!({"stopReason":super::JOINED}));
         }
@@ -801,14 +808,15 @@ impl Claude {
             // The interrupt ended this, and the message is still to be read.
             let missed = |turn: &&mut Turn| !turn.read && turn.cancelled;
             if let Some(turn) = self.turn.as_mut().filter(missed) {
-                (turn.spoke, turn.heard, turn.stop_when_read) = (false, false, true);
+                (turn.heard, turn.followed) = (false, false);
+                (turn.spoke, turn.stop_when_read) = (false, true);
                 let message = turn.message.clone();
                 self.withdraw(out, message);
             }
             // The words so far were no answer to a message it did not read.
             let unread = self.turn.as_mut();
             if let Some(turn) = unread.filter(|turn| !turn.read && !turn.cancelled) {
-                (turn.spoke, turn.heard) = (false, false);
+                (turn.spoke, turn.heard, turn.followed) = (false, false, false);
                 self.streamed.clear();
                 self.speaking = None;
                 self.end(out, &Value::Null, Ok("end_turn"));

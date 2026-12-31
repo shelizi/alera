@@ -273,6 +273,8 @@ mod tests {
         assert!(NativeProblem::Unanswered(PROGRAM).details()["command"].is_null());
     }
 
+    /// Only the folders of the system. `cmd.exe` finds nothing in a PATH over
+    /// 8191 characters, which a test of the whole workspace can pass.
     #[cfg(windows)]
     fn path() -> std::ffi::OsString {
         let system = std::env::var_os("SystemRoot")
@@ -282,12 +284,7 @@ mod tests {
             system.join("System32"),
             system.join("System32").join("WindowsPowerShell").join("v1.0"),
         ];
-        std::env::join_paths(
-            system_paths
-                .into_iter()
-                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
-        )
-        .unwrap()
+        std::env::join_paths(system_paths).unwrap()
     }
 
     #[cfg(not(windows))]

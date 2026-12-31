@@ -743,6 +743,29 @@ fn claude_reads_messages_while_it_works_or_right_after() {
 }
 
 #[test]
+fn claude_tells_that_it_reads_messages_when_the_first_sign_is_a_joined_one() {
+    let (mut claude, first) = claude_turn();
+    let sent = host(&mut claude, asked(10, "And this?")).to_agent[0]["uuid"].clone();
+    let seen = |id: &Value| json!({"type":"user","isReplay":true,"uuid":id});
+    assert!(own_turn(&program(&mut claude, seen(&first))).is_empty());
+    let out = program(&mut claude, seen(&sent));
+    assert_eq!((own_turn(&out), reasons(&out)), (vec!["echoes"], vec![(10, JOINED)]));
+}
+
+#[test]
+fn claude_gives_no_unread_message_the_words_of_its_own_work() {
+    let mut claude = claude_after_a_turn();
+    let first = host(&mut claude, asked(10, "One")).to_agent[0]["uuid"].clone();
+    host(&mut claude, asked(11, "Two"));
+    assert_eq!(own_turn(&program(&mut claude, says("Red"))), ["began"]);
+    let out = program(&mut claude, back());
+    assert_eq!((own_turn(&out), reasons(&out)), (vec!["ended"], vec![]));
+    program(&mut claude, json!({"type":"user","isReplay":true,"uuid":first}));
+    let done = json!({"type":"result","subtype":"success","user_message_uuids":[first]});
+    assert_eq!(reasons(&program(&mut claude, done)), [(10, "end_turn")]);
+}
+
+#[test]
 fn codex_reads_messages_while_it_works_or_starts_again() {
     let mut codex = codex_turn();
     let out = host(&mut codex, asked(10, "And this?"));
@@ -879,7 +902,7 @@ fn claude_keeps_the_message_an_earlier_host_began_during_such_a_turn() {
     // An earlier Host made the message the turn, and knew none of the rest.
     let mut saved = claude.save();
     let mut turn = saved["waiting"].as_array_mut().unwrap().remove(0);
-    for field in ["read", "heard", "command", "stop_when_read", "withdrawn"] {
+    for field in ["read", "heard", "followed", "command", "stop_when_read", "withdrawn"] {
         turn.as_object_mut().unwrap().remove(field);
     }
     saved["turn"] = turn;

@@ -1,5 +1,7 @@
 use super::*;
 
+/// Only the folders of the system. `cmd.exe` finds nothing in a PATH over 8191
+/// characters, which the one Cargo gives a test of the whole workspace can pass.
 fn hook_test_path() -> std::ffi::OsString {
     let system = std::env::var_os("SystemRoot")
         .map(std::path::PathBuf::from)
@@ -8,12 +10,7 @@ fn hook_test_path() -> std::ffi::OsString {
         system.join("System32").join("WindowsPowerShell").join("v1.0"),
         system.join("System32"),
     ];
-    std::env::join_paths(
-        system_paths
-            .into_iter()
-            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
-    )
-    .unwrap()
+    std::env::join_paths(system_paths).unwrap()
 }
 
 #[test]
