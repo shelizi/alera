@@ -412,6 +412,14 @@ class _WorkspaceTabStripState extends ConsumerState<_WorkspaceTabStrip> {
         groupId: widget.groupId,
         onCreateTab: widget.onCreateTab,
         onCreateUntitledTab: widget.onCreateUntitledTab,
+        onCreateWebPreview: () => unawaited(
+          showNewWebPreviewDialog(
+            context,
+            ref,
+            workspace: widget.workspace,
+            groupId: widget.groupId,
+          ),
+        ),
         onCreateAgentTab: widget.onCreateAgentTab,
       ),
     );

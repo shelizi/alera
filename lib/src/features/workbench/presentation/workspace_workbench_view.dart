@@ -46,6 +46,7 @@ import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dar
 import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_surface.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_execution_origin_badge.dart';
+import 'package:alera/src/features/workbench/presentation/web_preview_launchers.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_cover_scope.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_tab_drag_data.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_dialog_launchers.dart';
