@@ -5,7 +5,6 @@ import 'package:alera_web/src/app/localization/web_language.dart';
 import 'package:alera_web/src/app/browser_page_state.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/management/application/file_saver.dart';
-import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/management/infra/browser_file_saver.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/app/unload_guard.dart';
@@ -13,6 +12,11 @@ import 'package:alera_web/src/app/web_app_shell.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/infra/browser_device_identity_store.dart';
 import 'package:alera_web/src/features/account/infra/browser_session_store.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
+import 'package:alera_web/src/features/version/application/web_update_ports.dart';
+import 'package:alera_web/src/features/version/infra/browser_update.dart';
+import 'package:alera_web/src/features/version/presentation/page_activity.dart';
+import 'package:alera_web/src/features/version/presentation/web_update_banner.dart';
 import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/link_opener.dart';
@@ -52,6 +56,8 @@ Future<void> main() async {
       linkOpenerProvider.overrideWithValue(openInNewTab),
       fileSaverProvider.overrideWithValue(downloadInBrowser),
       terminalTransferProvider.overrideWithValue(BrowserTerminalTransfer()),
+      updateAttemptsProvider.overrideWithValue(BrowserUpdateAttempts()),
+      pageReloadProvider.overrideWithValue(reloadPage),
     ],
   );
   try {
@@ -72,8 +78,7 @@ Future<void> main() async {
   onPageHidden(() {
     if (container.read(webAccountControllerProvider) == null) return;
     container.read(documentDraftsProvider.notifier).keepForReload();
-    final host = container.read(workbenchPlaceControllerProvider)?.runtimeId;
-    if (host != null) keepMessagesForReload(container, host);
+    container.read(pageWorkProvider).keepForReload();
   });
   container.listen(
     documentDraftsProvider,
@@ -88,6 +93,8 @@ Future<void> main() async {
   );
 }
 
+final _dialogs = OpenDialogs();
+
 class const _AleraWeb() extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -101,6 +108,8 @@ class const _AleraWeb() extends ConsumerWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       localeListResolutionCallback: (preferred, _) =>
           resolveWebLocale(language, preferred),
+      navigatorObservers: [_dialogs],
+      builder: (_, child) => WebUpdateBanner(dialogs: _dialogs, child: child!),
       home: const WebAppShell(),
     );
   }

@@ -71,7 +71,7 @@ final class ManagementDraftsProvider
   }
 }
 
-String _$managementDraftsHash() => r'4e8cea09c4424805e743cfbcf7a63d33acb2b37c';
+String _$managementDraftsHash() => r'57441b792ca2da414b004c759020a030f47f31b9';
 
 final class ManagementDraftsFamily extends $Family
     with $FunctionalFamilyOverride<ManagementDrafts, String> {

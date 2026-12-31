@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_mobile/management_client.dart';
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
@@ -50,13 +51,10 @@ class ManagementDrafts {
   /// The group chat page. A chat open there and in Bots has one draft.
   late final room = ManagementSessionMemory.beside(bots)..selectedRoom = '';
 
-  /// The unsent text of the group chat and of [chats].
-  Map<String, Object?> textsOf(Iterable<String> chats) => {
+  /// The unsent text of the group chat and of every conversation.
+  Map<String, Object?> get texts => {
     'room': bots.roomDraft,
-    'chats': {
-      for (final chat in chats)
-        if (bots.draft(chat) case final text when text.isNotEmpty) chat: text,
-    },
+    'chats': bots.unsentTexts,
   };
 
   void restoreTexts(Object saved) {
@@ -94,7 +92,15 @@ ManagementDrafts managementDrafts(Ref ref, String runtimeId) {
   final drafts = ManagementDrafts(
     places: _PagePlaces(ref.read(pageStateStoreProvider), runtimeId),
   );
+  final work = ref.read(pageWorkProvider);
+  final store = ref.read(pageStateStoreProvider);
   ref
+    // Also the Hosts that were left: their drafts must survive a reload too.
+    ..onDispose(
+      work.keeper(() => store.write('messages/$runtimeId', drafts.texts)),
+    )
+    ..onDispose(work.watch(() => drafts.bots.hasUnsentText, lost: false))
+    ..onDispose(work.watch(() => drafts.bots.hasUnsentWork))
     ..onDispose(drafts.places.clear)
     ..onDispose(drafts.clear);
   ref.watch(pageStateStoreProvider).restore('messages/$runtimeId', (saved) {

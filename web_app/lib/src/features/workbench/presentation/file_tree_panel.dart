@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/page_state.dart';
@@ -121,7 +122,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
   Future<T> _request<T>(Future<T> request) async {
     setState(() => _busy = true);
     try {
-      return await request;
+      return await ref.read(pageWorkProvider).during(request);
     } finally {
       if (mounted) {
         setState(() => _busy = false);

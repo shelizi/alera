@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management_ui/alera_management_ui.dart'
     show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/fonts/web_fonts.dart';
@@ -194,7 +195,9 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
     final session = _session;
     setState(() => _uploading = true);
     try {
-      final text = await uploadForPrompt(widget.client, files);
+      final text = await ref
+          .read(pageWorkProvider)
+          .during(uploadForPrompt(widget.client, files));
       if (!mounted) return;
       if (!identical(session, _session)) {
         throw StateError('The terminal was reconnected. Attach again.');
@@ -226,8 +229,11 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   WebTerminalSession _open() {
     final session =
         widget.kept?.take(widget.tabId) ??
-        (WebTerminalSession(client: widget.client, tabId: widget.tabId)
-          ..attach().ignore());
+        (WebTerminalSession(
+          client: widget.client,
+          tabId: widget.tabId,
+          work: ref.read(pageWorkProvider),
+        )..attach().ignore());
     session.phase.addListener(_takeKeyboard);
     return session;
   }
