@@ -112,6 +112,14 @@ impl NativeManagementPanel {
                     panel.change_room("stopAssignment", work, NOT_STOPPED, |_, _, _| {}, cx);
                 })));
             }
+            if item.remote.as_ref().is_some_and(|remote| !remote.stopping)
+                && item.state.is_active()
+            {
+                let item = item.clone();
+                buttons.push(button("Stop").on_click(cx.listener(
+                    move |panel, _, window, cx| panel.stop_work(&item, window, cx),
+                )));
+            }
             if item.can_close && self.room_can("close") {
                 let id = id.clone();
                 buttons.push(button("Close").on_click(cx.listener(move |panel, _, _, cx| {

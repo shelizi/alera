@@ -369,6 +369,10 @@ pub struct RoomMessage {
     pub author_name: String,
     /// The computer that asked this Host to do the work.
     pub from: Option<String>,
+    /// When the other computer saw what this tells.
+    pub remote_at: Option<String>,
+    /// This computer heard of it only later, because it was not connected.
+    pub while_away: bool,
     pub text: String,
     pub search_matches: Vec<(usize, usize)>,
     pub reply_to: Option<String>,
@@ -753,6 +757,8 @@ impl RoomMessage {
             author_id: known(value, "authorId"),
             author_name: known(value, "authorName").unwrap_or_default(),
             from: known(value, "from"),
+            remote_at: known(value, "remoteAt"),
+            while_away: value["whileAway"] == true,
             text: known(value, "text").unwrap_or_default(),
             search_matches: value["searchMatches"]
                 .as_array()
@@ -1257,6 +1263,8 @@ impl RoomDraft {
             author_id: None,
             author_name: "You".into(),
             from: None,
+            remote_at: None,
+            while_away: false,
             text: self.text.clone(),
             search_matches: Vec::new(),
             reply_to: self.reply_to.clone(),

@@ -46,6 +46,9 @@ pub(super) struct RoomOutgoing {
     undone: HashSet<String>,
     /// Not part of the panel, so what waits is still sent when that closes.
     line: Rc<RefCell<Line>>,
+    /// Messages the user sends although the other computer took the work over.
+    confirmed: Rc<RefCell<HashSet<String>>>,
+    confirms_next: bool,
 }
 
 impl RoomOutgoing {
@@ -72,6 +75,14 @@ impl RoomOutgoing {
 }
 
 impl RoomOutgoing {
+    pub fn confirm_next(&mut self) {
+        self.confirms_next = true;
+    }
+
+    pub fn confirm(&mut self, id: &str) {
+        self.confirmed.borrow_mut().insert(id.to_owned());
+    }
+
     /// Hides it, and gives back what it was made of if it was written here.
     pub fn undone(&mut self, id: &str) -> Option<RoomDraft> {
         self.undone.insert(id.to_owned());
@@ -82,6 +93,9 @@ impl RoomOutgoing {
 
 impl NativeManagementPanel {
     pub(super) fn send_outgoing(&mut self, draft: RoomDraft, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.rooms.outgoing.confirms_next) {
+            self.rooms.outgoing.confirm(&draft.id);
+        }
         self.rooms.outgoing.messages.push(Outgoing {
             draft: draft.clone(),
             sent_at: chrono::Utc::now().to_rfc3339(),
@@ -130,6 +144,7 @@ impl NativeManagementPanel {
             return;
         }
         let relay = self.relay.clone();
+        let confirmed = self.rooms.outgoing.confirmed.clone();
         cx.spawn(async move |owner, cx| loop {
             let next = line.borrow_mut().waiting.pop_front();
             let Some(draft) = next else {
@@ -137,6 +152,8 @@ impl NativeManagementPanel {
                 return;
             };
             let (relay, mut telling) = (relay.clone(), draft.clone());
+            // Only after the user agreed. An older Host refuses the field.
+            let confirmed = confirmed.borrow().contains(&draft.id);
             let answer = cx
                 .background_spawn(async move {
                     // Adding it again changes nothing, so a retry may do both.
@@ -151,8 +168,13 @@ impl NativeManagementPanel {
                         Some(_) if telling.choice == Default::default() => NOT_STARTED,
                         Some(_) => NOT_STARTED_SO,
                     };
-                    let remote = telling.remote.is_some();
-                    let sent = relay.request(telling.method(), telling.request());
+                    let remote =
+                        telling.remote.is_some() || telling.project_id.starts_with("peer:");
+                    let mut request = telling.request();
+                    if confirmed {
+                        request["confirmed"] = json!(true);
+                    }
+                    let sent = relay.request(telling.method(), request);
                     sent.map_err(|error| {
                         if remote {
                             alera_gpui_desktop::management_runtime_bridge::host_reason(&error)

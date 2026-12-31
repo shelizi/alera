@@ -39,6 +39,56 @@ pub struct RemoteWork {
     pub stopping: bool,
     pub stop_problem: Option<String>,
     pub files: Vec<RemoteFile>,
+    /// Who is in charge. None for work that takes no further orders, and from
+    /// an older Host.
+    pub owner: Option<PeerOwner>,
+    /// Someone on the other computer is in charge.
+    pub taken_over: bool,
+    pub accepted_by: Option<PeerOwner>,
+    pub can_accept: bool,
+    pub can_take_back: bool,
+}
+
+/// Who is in charge of work one computer does for another. "Remote" is the
+/// computer that gave the work out, "host" the one that does it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PeerOwner {
+    RemoteLead,
+    RemoteUser,
+    HostUser,
+    HostLead,
+}
+
+impl PeerOwner {
+    pub fn read(value: &Value) -> Option<Self> {
+        Some(match value.as_str()? {
+            "remoteLead" => Self::RemoteLead,
+            "remoteUser" => Self::RemoteUser,
+            "hostUser" => Self::HostUser,
+            "hostLead" => Self::HostLead,
+            _ => return None,
+        })
+    }
+}
+
+/// Who is in charge of work another computer asked this one for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PeerControl {
+    pub owner: PeerOwner,
+    pub accepted_by: Option<PeerOwner>,
+    pub can_take_over: bool,
+    pub can_hand_back: bool,
+}
+
+impl PeerControl {
+    pub fn read(value: &Value) -> Option<Self> {
+        Some(Self {
+            owner: PeerOwner::read(&value["owner"])?,
+            accepted_by: PeerOwner::read(&value["acceptedBy"]),
+            can_take_over: value["canTakeOver"] == true,
+            can_hand_back: value["canHandBack"] == true,
+        })
+    }
 }
 
 /// A file the other computer is receiving for this work.
@@ -96,6 +146,11 @@ impl RemoteWork {
             can_check: value["canCheck"] == true,
             stopping: value["stopping"] == true,
             stop_problem: text(value, "stopProblem"),
+            owner: PeerOwner::read(&value["owner"]),
+            taken_over: value["takenOver"] == true,
+            accepted_by: PeerOwner::read(&value["acceptedBy"]),
+            can_accept: value["canAccept"] == true,
+            can_take_back: value["canTakeBack"] == true,
             files: value["files"]
                 .as_array()
                 .into_iter()
@@ -283,6 +338,21 @@ pub fn split_remote_room_id(id: &str) -> Option<(&str, &str)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn who_is_in_charge_is_read_and_an_older_host_says_nothing() {
+        let work = RemoteWork::read(&json!({"runtimeId":"r","hostName":"Studio",
+            "owner":"hostUser","takenOver":true,"canAccept":true,"canTakeBack":true}))
+        .unwrap();
+        assert_eq!(work.owner, Some(PeerOwner::HostUser));
+        assert!(work.taken_over && work.can_accept && work.can_take_back);
+        let older = RemoteWork::read(&json!({"runtimeId":"r","hostName":"Studio"})).unwrap();
+        assert!(older.owner.is_none() && !older.taken_over);
+        assert!(!older.can_accept && !older.can_take_back);
+        let control = PeerControl::read(&json!({"owner":"remoteLead","canTakeOver":true})).unwrap();
+        assert!(control.can_take_over && !control.can_hand_back);
+        assert!(PeerControl::read(&json!(null)).is_none());
+    }
 
     #[test]
     fn remote_room_ids_keep_projects_separate_between_computers() {

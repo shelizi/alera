@@ -435,6 +435,22 @@ impl NativeManagementPanel {
                     || state.is_some_and(|state| state.reachable.contains(&target.id))
             }
         };
+        // Work on another computer is what a further message is written to,
+        // and only while its Host says so.
+        let remote = message.project_id.starts_with("peer:") && message.author != RoomAuthor::Bot;
+        let work = message.assignment_id.as_ref();
+        let work = work.or(message.target.as_ref().map(|target| &target.id));
+        let work = work.filter(|_| remote).and_then(|id| {
+            let item = self.rooms.page_with(&message.id).workers.get(id)?;
+            Some(RoomTarget {
+                bot: false,
+                id: id.clone(),
+                name: item.profile_name.clone(),
+            })
+        });
+        if let Some(target) = work.filter(known) {
+            return Some(target);
+        }
         let asked = if message.author == RoomAuthor::User {
             message.target.clone()
         } else {
@@ -1019,6 +1035,12 @@ impl NativeManagementPanel {
         let sent_now = (method == "sendRoomMessageNow")
             .then(|| payload["messageId"].as_str().map(str::to_owned))
             .flatten();
+        // Why a message did not get to another computer is worth saying.
+        let elsewhere = matches!(method, "retryRoomMessage" | "cancelRoomMessage")
+            && payload["messageId"]
+                .as_str()
+                .and_then(|id| self.rooms.page.message(id))
+                .is_some_and(|message| message.project_id.starts_with("peer:"));
         let relay = self.relay.clone();
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let relay = chat_waiting_smoke::HostOfTest::of(relay, method, &payload);
@@ -1033,9 +1055,17 @@ impl NativeManagementPanel {
                 panel.rooms.error = done.is_none().then_some(failure);
                 panel.rooms.reason = reason
                     .filter(|_| {
-                        matches!(
+                        elsewhere
+                            || matches!(
                             method,
-                            "answerRoomQuestion" | "dismissRoomQuestion" | "sendRoomMessageNow"
+                            "answerRoomQuestion"
+                                | "dismissRoomQuestion"
+                                | "sendRoomMessageNow"
+                                | "stopAssignment"
+                                | "takeBackRemoteWork"
+                                | "takeOverPeerWork"
+                                | "handBackPeerWork"
+                                | "askLeadForPeerWork"
                         )
                     })
                     .map(|reason| (failure, reason));

@@ -124,6 +124,7 @@ mod rooms_own_answer;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_own_answer_smoke;
 mod rooms_peek;
+mod rooms_peer;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_peek_smoke;
 mod rooms_pins;

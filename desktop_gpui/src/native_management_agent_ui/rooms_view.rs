@@ -1,5 +1,6 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
+    rooms_peer,
     center_tabs::BotChatEvent,
     chat_list::{at_end, jump_button},
     composer_view::round_button,
@@ -17,7 +18,7 @@ use alera_gpui_desktop::{
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveRight, MoveUp};
 use gpui_kit::component::menu::DropdownMenu as _;
 
-const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
+pub(super) const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
 /// Below this a heading has no room for a second label.
 const NARROW: f32 = 520.;
 pub(super) const ON_ITS_WAY: &str = "The message is already on its way.";
@@ -504,7 +505,13 @@ impl NativeManagementPanel {
         let reported = message.assignment_id.as_ref();
         let reported = reported.filter(|_| page.is_last_report(message));
         let reported = reported.and_then(|id| page.workers.get(id));
-        if let Some(item) = reported.filter(|item| item.waits_for_user()) {
+        let accepts = |item: &&alera_gpui_desktop::management_bot_work::Assignment| {
+            // Work on another computer is accepted only when its Host says so.
+            item.remote
+                .as_ref()
+                .map_or_else(|| item.waits_for_user(), |remote| remote.can_accept)
+        };
+        if let Some(item) = reported.filter(accepts) {
             buttons.insert(0, self.accept_button(message, item, cx));
         }
         if let Some(report) = page.report_to_show(message) {
@@ -520,6 +527,18 @@ impl NativeManagementPanel {
         if peeked {
             return buttons;
         }
+        if let Some(item) = worker.filter(|_| page.is_newest_of_worker(message)) {
+            buttons.extend(self.peer_buttons(item, cx));
+        }
+        if let Some(item) = worker {
+            let stopping = item.remote.as_ref().is_some_and(|remote| remote.stopping);
+            if item.state.is_active() && !stopping {
+                let item = item.clone();
+                buttons.push(button("Stop").on_click(cx.listener(
+                    move |panel, _, window, cx| panel.stop_work(&item, window, cx),
+                )));
+            }
+        }
         let mut change = |label: &'static str,
                           method: &'static str,
                           payload: Value,
@@ -529,18 +548,12 @@ impl NativeManagementPanel {
                 panel.change_room(method, payload.clone(), failure, |_, _, _| {}, cx);
             })));
         };
-        if let Some(item) = worker {
-            if item.state.is_active() {
-                let payload = json!({"assignmentId":item.id});
-                change("Stop", "stopAssignment", payload, NOT_STOPPED, cx);
-            }
-        }
         if !message.confirmed() {
             if message.delivery.as_deref() == Some("failed") {
-                let (again, gone) = (message.id.clone(), message.id.clone());
-                buttons.push(button("Retry").on_click(
-                    cx.listener(move |panel, _, _, cx| panel.retry_outgoing(&again, cx)),
-                ));
+                let (again, gone) = (message.clone(), message.id.clone());
+                buttons.push(button("Retry").on_click(cx.listener(
+                    move |panel, _, window, cx| panel.retry_from(&again, window, cx),
+                )));
                 buttons.push(button("Discard").on_click(
                     cx.listener(move |panel, _, _, cx| panel.discard_outgoing(&gone, cx)),
                 ));
@@ -584,6 +597,22 @@ impl NativeManagementPanel {
                 change("Retry", "retryRoomMessage", own, NOT_SENT, cx)
             }
             _ => {}
+        }
+        // What only a message to another computer can still do.
+        if rooms_peer::is_further_remote(message) {
+            let work = message.target.as_ref();
+            let work = work.and_then(|target| page.workers.get(&target.id));
+            let remote = work.and_then(|work| work.remote.as_ref());
+            let pending = remote.is_some_and(|remote| remote.files.iter().any(|file| file.active()));
+            let own = json!({"messageId":message.id});
+            if message.delivery.as_deref() == Some("uncertain") {
+                change("Retry", "retryRoomMessage", own, NOT_SENT, cx);
+            } else if message.delivery.as_deref() == Some("sending")
+                && pending
+                && !message.attachments.is_empty()
+            {
+                change("Cancel", "cancelRoomMessage", own, ON_ITS_WAY, cx);
+            }
         }
         buttons.extend(undo);
         buttons
@@ -653,7 +682,7 @@ impl NativeManagementPanel {
                         return;
                     }
                     if !panel.accept_room_completion(None, window, cx) {
-                        panel.send_room_message(cx);
+                        panel.send_from(window, cx);
                     }
                     cx.stop_propagation();
                 }),
@@ -767,10 +796,10 @@ impl NativeManagementPanel {
                             stops,
                             enabled,
                         )
-                        .on_click(cx.listener(move |panel, _, _, cx| {
+                        .on_click(cx.listener(move |panel, _, window, cx| {
                             match &stop {
                                 Some(lead) => panel.stop_room_answer(lead, cx),
-                                None => panel.send_room_message(cx),
+                                None => panel.send_from(window, cx),
                             }
                         })),
                     ),

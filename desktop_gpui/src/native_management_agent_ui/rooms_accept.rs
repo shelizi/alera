@@ -60,7 +60,11 @@ fn finish_request(item: &Assignment) -> (&'static str, Value, &'static str) {
     if item.lead_check.is_some() {
         return ("askLeadToCheck", json!({"assignmentId":id}), NOT_ASKED);
     }
-    let done = json!({"assignmentId":id,"evidence":MARKED_DONE});
+    let mut done = json!({"assignmentId":id,"evidence":MARKED_DONE});
+    // The user was asked before this is reached.
+    if item.remote.as_ref().is_some_and(|remote| remote.taken_over) {
+        done["confirmed"] = json!(true);
+    }
     ("acceptAssignment", done, NOT_ACCEPTED)
 }
 
@@ -81,6 +85,8 @@ impl NativeManagementPanel {
     ) -> Button {
         let sent = self.rooms.accepting.contains(&item.id);
         let (label, glyph) = match (item.lead_check.is_some(), sent) {
+            (false, false) if item.remote.is_some() => ("Accept Work", UiIcon::Check),
+            (false, true) if item.remote.is_some() => ("Accepting…", UiIcon::Check),
             (true, false) => ("Ask the Lead to Check", UiIcon::Checks),
             (true, true) => ("Asking the Lead…", UiIcon::Checks),
             (false, false) => ("Mark as Done", UiIcon::Check),
@@ -90,7 +96,9 @@ impl NativeManagementPanel {
         let id = gpui::SharedString::from(format!("room-Done-{}", message.id));
         let worker = item.clone();
         main_button(id, label, glyph, AGENT_DONE, !sent, cx)
-            .on_click(cx.listener(move |panel, _, _, cx| panel.accept_in_room(&worker, cx)))
+            .on_click(
+                cx.listener(move |panel, _, window, cx| panel.accept_from(&worker, window, cx)),
+            )
     }
 
     /// Does not wait for other requests of the room, or a press would be lost.
