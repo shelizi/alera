@@ -1,6 +1,3 @@
-// An extension of the State calls setState for it.
-// ignore_for_file: invalid_use_of_protected_member
-
 part of '../alera_management_ui.dart';
 
 extension _PanelComposerView on _ManagementAgentPanelState {
