@@ -83,7 +83,7 @@ impl InventoryKind {
 
 pub(crate) fn catalog() -> Value {
     let descriptions=[
-        ("alera.list_projects","List registered Alera projects.",json!({}),vec![]),
+        ("alera.list_projects","List registered Alera projects. The lead of the group chat also sees hosts, the other computers it may give work to. With the hostId of one, lists its projects with their worktrees and the Agent profiles it allows, as that computer offered them last.",json!({"hostId":{"type":"string","maxLength":256}}),vec![]),
         ("alera.list_workspaces","List active workspaces, or include archived ones.",json!({"projectId":{"type":"string"},"includeArchived":{"type":"boolean","default":false}}),vec![]),
         ("alera.list_tabs","List persisted tabs in the exact active workspace (does not open or read tab content).",json!({"workspaceId":{"type":"string","minLength":1}}),vec!["workspaceId"]),
         ("alera.list_terminals","List live Host terminal metadata across workspaces, including Agent state when available. No terminal output or input.",json!({"workspaceId":{"type":"string"}}),vec![]),
@@ -204,6 +204,10 @@ pub(crate) enum ExtraRequest {
         title: Option<String>,
         text: String,
         despite_low_memory: bool,
+        /// Another computer whose Agent does the work.
+        host_id: Option<String>,
+        /// What the other computer is told about the task, beside it.
+        background: Option<String>,
     },
     ResumeSession {
         provider: String,
@@ -300,8 +304,8 @@ fn extra_catalog() -> Vec<Value> {
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
         schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_worker","Hand one task to a new Agent. For more work on something an Agent did before, use alera.message_worker with that work, also when it was accepted. Pass profileId (from alera.list_agent_profiles) to start that exact Agent without auto-swapping. Omit profileId to let Alera pick the first available Agent from agents.dispatchOrder, skipping Agents that are not installed, waiting at a confirmation screen, or known to be out of quota; the receipt reports who was selected, who was skipped, and why. The optional title names the task for the user in a few words, in its tab and in the group chat. The optional model and effort, an id and a thinking level of alera.list_agent_models, count for this start only: they come before what the profile says and never change it. Leave them out unless the user asked for a model or a thinking level or the task clearly needs another one. A value the Agent does not take is refused with those it takes, and modelNote says when Alera could not check the model. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. When this computer is short of memory the start is refused once: tell the user, and set despiteLowMemory only after they said yes. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
-            json!({"workspaceId":string(),"profileId":string(),"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":32},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096},"despiteLowMemory":{"type":"boolean"}}),
+        schema("alera.propose_worker","Hand one task to a new Agent. For more work on something an Agent did before, use alera.message_worker with that work, also when it was accepted. Pass profileId (from alera.list_agent_profiles) to start that exact Agent without auto-swapping. Omit profileId to let Alera pick the first available Agent from agents.dispatchOrder, skipping Agents that are not installed, waiting at a confirmation screen, or known to be out of quota; the receipt reports who was selected, who was skipped, and why. The optional title names the task for the user in a few words, in its tab and in the group chat. The optional model and effort, an id and a thinking level of alera.list_agent_models, count for this start only: they come before what the profile says and never change it. Leave them out unless the user asked for a model or a thinking level or the task clearly needs another one. A value the Agent does not take is refused with those it takes, and modelNote says when Alera could not check the model. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. When this computer is short of memory the start is refused once: tell the user, and set despiteLowMemory only after they said yes. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete. Only the lead of the group chat may give hostId, an exact one of alera.list_projects, to have an Agent of another computer do it: workspaceId and profileId then come from alera.list_projects with that hostId, profileId is required, title, model and effort do not apply, and the Agent cannot see this computer, so text has everything it needs. background says in at most 4096 bytes what it should know beside the task. Alera tells you when it reports.",
+            json!({"hostId":string(),"background":{"type":"string","maxLength":4096},"workspaceId":string(),"profileId":string(),"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":32},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096},"despiteLowMemory":{"type":"boolean"}}),
             &["workspaceId","text"],false),
         schema("alera.propose_agent_message","Send an exact text instruction to a verified Agent conversation in a running Terminal, also while the Agent works: it reads the text within its turn or right after it. In direct mode, a Bot queues the message in order (visible in alera.list_sent_messages and cancellable with alera.cancel_sent_message) instead of rejecting when the Agent is busy, temporarily unknown, being typed into, waiting on a phone draft, changing worktree, or stopped at a confirmation/trust/login screen; it is never typed into a confirmation screen. Manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion. The optional title says in a few words what the Agent works on from now on. Its tab and the group chat show it once the Agent reads this text. Give one for other work, and leave it out for a supplement or a correction of the same work.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
@@ -416,7 +420,7 @@ impl ExtraRequest {
             "alera.propose_settings" => &["changes"],
             "alera.propose_open_terminal" => &["workspaceId"],
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "title", "text"],
-            "alera.propose_worker" => &["workspaceId", "profileId", "model", "effort", "title", "text", "despiteLowMemory"],
+            "alera.propose_worker" => &["workspaceId", "profileId", "model", "effort", "title", "text", "despiteLowMemory", "hostId", "background"],
             "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
             "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes", "raw"],
             "alera.propose_resume_session" => &[
@@ -599,6 +603,27 @@ impl ExtraRequest {
                     None => false,
                     Some(value) => value.as_bool().ok_or("Invalid despiteLowMemory")?,
                 },
+                host_id: match args.get("hostId") {
+                    None | Some(Value::Null) => None,
+                    Some(_) => Some(required("hostId")?),
+                },
+                background: match args.get("background") {
+                    None | Some(Value::Null) => None,
+                    Some(value) => Some(
+                        value
+                            .as_str()
+                            .filter(|s| {
+                                args.contains_key("hostId")
+                                    && !s.trim().is_empty()
+                                    && s.len() <= 4096
+                                    && !s
+                                        .chars()
+                                        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                            })
+                            .ok_or("background goes with hostId and is at most 4096 bytes of text")?
+                            .to_owned(),
+                    ),
+                },
             },
             "alera.propose_agent_message" => Self::AgentMessage {
                 workspace_id: required("workspaceId")?,
@@ -778,6 +803,8 @@ impl ExtraRequest {
 
 #[derive(Debug)]
 pub(crate) struct InventoryQuery {
+    /// Another computer whose projects are asked for.
+    pub host_id: Option<String>,
     pub project_id: Option<String>,
     pub workspace_id: Option<String>,
     pub include_archived: bool,
@@ -813,7 +840,8 @@ impl InventoryQuery {
                         matches!(k.as_str(), "projectId" | "includeArchived")
                     }
                     InventoryKind::Tabs | InventoryKind::Terminals => k == "workspaceId",
-                    InventoryKind::Projects | InventoryKind::AgentProfiles => false,
+                    InventoryKind::Projects => k == "hostId",
+                    InventoryKind::AgentProfiles => false,
                 }
         }) {
             return Err("Unknown inventory argument");
@@ -845,6 +873,7 @@ impl InventoryQuery {
                 .unwrap_or_default()
                 .to_lowercase(),
             after: optional_string(args, "afterId", 1024)?,
+            host_id: optional_string(args, "hostId", 256)?.filter(|id| !id.is_empty()),
             limit,
         })
     }

@@ -90,7 +90,7 @@ pub(super) fn never_came(kind: &str, code: &str) -> bool {
 }
 
 /// `attempt` is the one a question is about. Sending counts a new one.
-async fn exchange(
+pub(super) async fn exchange(
     service: &AleraAccountService,
     store: &RuntimeStore,
     account: &str,
@@ -214,6 +214,11 @@ pub(super) async fn local(
         .into_iter()
         .find(|t| runtime == t.runtime_id)
         .ok_or_else(|| HostError::state("Computer not paired."))?;
+    // Only this Host says who gave work out.
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("origin");
+        fields.remove("background");
+    }
     to_target(service, store, account, &t, kind, body).await
 }
 

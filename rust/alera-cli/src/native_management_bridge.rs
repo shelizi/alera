@@ -201,6 +201,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
                 "note",
                 "attachments",
                 "undo",
+                "confirmed",
             ],
             false,
             false,
@@ -267,10 +268,10 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         }
         "botWork" => (&["botId"], false, false),
         "setBotWorkPaused" => (&["botId", "paused"], false, false),
-        "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
-        "stopAssignment" | "askLeadToCheck" | "checkRemoteWork" => {
-            (&["assignmentId"], false, false)
-        }
+        "acceptAssignment" => (&["assignmentId", "evidence", "confirmed"], false, false),
+        "stopAssignment" => (&["assignmentId", "confirmed"], false, false),
+        "askLeadToCheck" | "checkRemoteWork" | "takeBackRemoteWork" | "takeOverPeerWork"
+        | "handBackPeerWork" | "askLeadForPeerWork" => (&["assignmentId"], false, false),
         "setSessionInstructions" => (
             &["managementSessionId", "botId", "name", "purpose"],
             true,
@@ -644,6 +645,10 @@ mod tests {
             "stopRoomAnswer",
             "acceptAssignment",
             "stopAssignment",
+            "takeBackRemoteWork",
+            "takeOverPeerWork",
+            "handBackPeerWork",
+            "askLeadForPeerWork",
             "setRoomLead",
             "ensureRoomLead",
             "saveRoomLead",

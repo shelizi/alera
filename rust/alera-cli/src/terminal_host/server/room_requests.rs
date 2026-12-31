@@ -1,12 +1,14 @@
 //! What the apps read and write in the group chat. A message may be about a
 //! project, which an app can show alone. An empty project means none.
+use super::remote_files::{prepare_outgoing_manifest, PreparedFiles};
+use super::remote_lead_work::{By, RemotePost};
 use super::room_attachments::{check_message, check_worker_text, with_files};
-use super::ServerActor;
+use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, NewRoomMessage, RoomAuthor, RoomDelivery, RoomMessage,
-    RoomPage, RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
+    BotAssignment, BotAssignmentState, NewRoomMessage, PeerOwner, RoomAuthor, RoomDelivery,
+    RoomMessage, RoomPage, RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
 };
 use chrono::Utc;
 use serde::Deserialize;
@@ -89,6 +91,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.takeOverPeerWork"
             | "managementAgent.handBackPeerWork"
             | "managementAgent.askLeadForPeerWork"
+            | "managementAgent.takeBackRemoteWork"
             | "managementAgent.roomCommands"
             | "managementAgent.roomChangeDiff"
             | "managementAgent.searchRoomMessages"
@@ -139,11 +142,20 @@ struct Post {
     /// The app offers to undo it, so it may wait a moment.
     #[serde(default)]
     undo: bool,
+    /// The user knows that someone else took the work over on the other
+    /// computer.
+    #[serde(default)]
+    confirmed: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OfMessage {
     message_id: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OfRemoteWork {
+    assignment_id: String,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -358,12 +370,22 @@ impl ServerActor {
             "managementAgent.remoteProjects" => self.remote_projects(parse(payload)?).await,
             "managementAgent.sendRoomMessageNow" => {
                 let request: OfMessage = parse(payload)?;
+                let elsewhere = store.is_remote_message(&request.message_id).await;
+                if elsewhere.map_err(stored)? {
+                    self.carry_remote_messages();
+                    return self.show_stored_message(&request.message_id).await;
+                }
                 let message = self
                     .send_room_message_now(&request.message_id, false)
                     .await?;
                 self.show_message(&message).await
             }
             "managementAgent.cancelRoomMessage" => {
+                let request: OfMessage = parse(payload)?;
+                let elsewhere = store.is_remote_message(&request.message_id).await;
+                if elsewhere.map_err(stored)? {
+                    return self.cancel_remote_message(&request.message_id).await;
+                }
                 self.change_room_message(payload, RoomDelivery::Queued, RoomDelivery::Cancelled)
                     .await
             }
@@ -372,6 +394,11 @@ impl ServerActor {
                 if self.is_remote_work(&request.message_id).await? {
                     let message = self.retry_remote_work(&request.message_id).await?;
                     return self.show_message(&message).await;
+                }
+                let elsewhere = store.is_remote_message(&request.message_id).await;
+                if elsewhere.map_err(stored)? {
+                    self.retry_remote_message(&request.message_id).await?;
+                    return self.show_stored_message(&request.message_id).await;
                 }
                 // It names no Bot, so the lead would take it for a message of
                 // the user of this computer.
@@ -445,8 +472,19 @@ impl ServerActor {
             "managementAgent.setBotDispatchOrder" => self.set_bot_dispatch_order(payload).await,
             "managementAgent.setBotReportFormat" => self.set_bot_report_format(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
+            "managementAgent.takeBackRemoteWork" => {
+                let request: OfRemoteWork = parse(payload)?;
+                self.take_back_remote_work(&request.assignment_id).await?;
+                Ok(json!({"saved":true}))
+            }
             "managementAgent.recallRoomMessage" => {
                 let request: OfMessage = parse(payload)?;
+                let elsewhere = store.is_remote_message(&request.message_id).await;
+                if elsewhere.map_err(stored)? {
+                    return Err(HostError::state(
+                        "A message to another computer cannot be taken back once it left.",
+                    ));
+                }
                 let message = self.recall_room_message(&request.message_id).await?;
                 self.show_message(&message).await
             }
@@ -481,14 +519,124 @@ impl ServerActor {
         }
     }
 
+    async fn show_stored_message(&self, id: &str) -> HostResult<Value> {
+        let message = self.runtime_store.room_message(id).await;
+        let message = message
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Message not found."))?;
+        self.show_message(&message).await
+    }
+
+    async fn cancel_remote_message(&mut self, id: &str) -> HostResult<Value> {
+        let store = self.runtime_store.clone();
+        if !store.give_up_remote_message(id).await.map_err(stored)? {
+            return Err(HostError::state(
+                "It cannot be cancelled, because the other computer may have it.",
+            ));
+        }
+        store.reopen_room_question(id).await.map_err(stored)?;
+        self.notice_room(None);
+        self.carry_remote_messages();
+        self.show_stored_message(id).await
+    }
+
+    /// The work on another computer this message is for, if it is for one.
+    async fn remote_work_asked(&self, request: &Post) -> HostResult<Option<String>> {
+        let target = match &request.target {
+            _ if request.note => None,
+            Some(target) => Some((target.kind, target.id.clone())),
+            None => self.implied_target(request.reply_to.as_deref()).await?,
+        };
+        match target {
+            Some((RoomTargetKind::Assignment, id)) if self.is_remote_work(&id).await? => {
+                Ok(Some(id))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Large files are read beside the server actor, also for a later message.
+    /// False when this message is not one for another computer.
+    pub(super) async fn start_remote_message_files(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<bool> {
+        let request: Post = parse(payload)?;
+        if self.remote_work_asked(&request).await?.is_none() {
+            return Ok(false);
+        }
+        self.require_desktop_app(client_id)?;
+        let files = self.room_files(request.attachments).await?;
+        let runtime_dir = self.runtime_dir.clone();
+        let inbox = self.inbox.clone();
+        let payload = payload.clone();
+        tokio::spawn(async move {
+            let id = request.message_id;
+            let prepared = prepare_outgoing_manifest(runtime_dir, id, files).await;
+            let _ = inbox.send(ServerCommand::RemoteMessagePrepared {
+                client_id,
+                request_id,
+                payload,
+                prepared,
+            });
+        });
+        Ok(true)
+    }
+
+    pub(super) async fn finish_remote_message_files(
+        &mut self,
+        payload: &Value,
+        prepared: HostResult<PreparedFiles>,
+    ) -> HostResult<Value> {
+        let request: Post = parse(payload)?;
+        let work = self.remote_work_asked(&request).await?;
+        let work = work.ok_or_else(|| HostError::state("Assignment not found"))?;
+        let message = self
+            .post_to_remote_work(request, work, Some(prepared?))
+            .await?;
+        self.show_message(&message).await
+    }
+
+    async fn post_to_remote_work(
+        &mut self,
+        request: Post,
+        work: String,
+        prepared: Option<PreparedFiles>,
+    ) -> HostResult<RoomMessage> {
+        if !request.also_to.is_empty() {
+            return Err(HostError::format("Only Bots can get a message together."));
+        }
+        let files = self.room_files(request.attachments).await?;
+        let text = check_message(&request.message_id, &request.text, &files)?;
+        let post = RemotePost {
+            message_id: request.message_id,
+            work,
+            text,
+            reply_to: request.reply_to,
+            files,
+            confirmed: request.confirmed,
+        };
+        self.post_remote_message(By(None), post, prepared).await
+    }
+
     async fn post_room_message(&mut self, request: Post) -> HostResult<RoomMessage> {
+        if let Some(work) = self.remote_work_asked(&request).await? {
+            return self.post_to_remote_work(request, work, None).await;
+        }
         let files = self.room_files(request.attachments).await?;
         let text = check_message(&request.message_id, &request.text, &files)?;
         let store = self.runtime_store.clone();
         let mut project = named(&request.project_id).map(str::to_owned);
         let mut workspace = request.workspace_id;
         if let Some(project) = &project {
-            if store.find_project(project).await.map_err(stored)?.is_none() {
+            // A message about work elsewhere keeps the project it is shown in.
+            let mut elsewhere = store.remote_room_projects().await.map_err(stored)?;
+            elsewhere.retain(|known| known.project == *project);
+            let known = !elsewhere.is_empty()
+                || store.find_project(project).await.map_err(stored)?.is_some();
+            if !known {
                 return Err(HostError::state("Project not found."));
             }
         }
@@ -610,7 +758,16 @@ impl ServerActor {
     /// itself when the work has no Bot.
     async fn checker_of(&self, id: String) -> HostResult<(RoomTargetKind, String)> {
         let item = self.runtime_store.bot_assignment(&id).await;
+        let elsewhere = self.runtime_store.remote_room_work(&id).await;
         let bots = self.bots().await?;
+        let lead = elsewhere
+            .map_err(stored)?
+            .filter(|work| work.owner == Some(PeerOwner::RemoteLead))
+            .and_then(|work| work.bot_id)
+            .filter(|bot| bots.bot(bot).is_some_and(|bot| !bot.archived));
+        if let Some(bot) = lead {
+            return Ok((RoomTargetKind::Bot, bot));
+        }
         Ok(match item.map_err(stored)? {
             Some(item) if bots.bot(&item.bot_id).is_some_and(|bot| !bot.archived) => {
                 (RoomTargetKind::Bot, item.bot_id)
@@ -637,7 +794,7 @@ impl ServerActor {
             RoomTargetKind::Assignment => {
                 if self.is_remote_work(&id).await? {
                     return Err(HostError::state(
-                        "Work on another computer takes no further messages yet.",
+                        "This cannot be done for work on another computer.",
                     ));
                 }
                 let item = self

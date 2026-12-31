@@ -100,10 +100,10 @@ pub(super) fn sends_to(target_key: &str) -> bool {
     all.values().any(|target| target == target_key)
 }
 
-struct InFlightGuard(String);
+pub(super) struct InFlightGuard(String);
 
 impl InFlightGuard {
-    fn try_acquire(command: &str, target_key: &str) -> Option<Self> {
+    pub(super) fn try_acquire(command: &str, target_key: &str) -> Option<Self> {
         let mut all = in_flight().lock().unwrap_or_else(|p| p.into_inner());
         if all.contains_key(command) {
             return None;
@@ -412,70 +412,111 @@ pub(super) async fn stream_remote_files(
         return;
     }
 
-    let progress = parse_remote_progress(&dispatch_reply);
-    let mut files = match store.remote_outgoing_files(command_id).await {
-        Ok(files) => files,
-        Err(_) => {
-            peer.close().await;
-            return;
-        }
-    };
-    let mut sent_on_conn = 0usize;
-    let mut retried_hashes: HashSet<String> = HashSet::new();
     let _ = store.set_remote_room_contact(command_id, None, None).await;
-
-    for file in &mut files {
-        if file.state == "sent" || file.state == "cancelled" {
-            continue;
-        }
-        let (mut offset, remote_state) = progress
-            .get(&file.file_id)
-            .cloned()
-            .unwrap_or((file.sent_bytes, file.state.clone()));
-        if remote_state == "ready" {
-            let _ = store
-                .update_remote_outgoing_file(
-                    command_id,
-                    &file.file_id,
-                    file.expected_size,
-                    "sent",
-                    None,
-                    Utc::now(),
-                )
-                .await;
-            notify(inbox);
-            continue;
-        }
-        if offset >= file.expected_size {
-            let error = PeerError::InvalidAnswer;
-            interrupted(store, &target_key, message, file, 0, &error, inbox).await;
-            peer.close().await;
-            return;
-        }
-        if !upload_one_file(
-            service,
-            store,
-            &runtime_dir,
-            account,
-            target,
-            &target_key,
-            message,
-            file,
-            &mut offset,
-            &mut peer,
-            &mut sent_on_conn,
-            &mut retried_hashes,
-            inbox,
-        )
-        .await
-        {
-            peer.close().await;
-            notify(inbox);
-            return;
-        }
-    }
+    let upload = Upload {
+        service,
+        store,
+        runtime_dir: &runtime_dir,
+        account,
+        target,
+        target_key: &target_key,
+        message,
+        work: command_id,
+        inbox,
+    };
+    upload.all(&dispatch_reply, &mut peer).await;
     peer.close().await;
     notify(inbox);
+}
+
+pub(super) struct Upload<'a> {
+    pub(super) service: &'a AleraAccountService,
+    pub(super) store: &'a RuntimeStore,
+    pub(super) runtime_dir: &'a Path,
+    pub(super) account: &'a str,
+    pub(super) target: &'a PeerTarget,
+    pub(super) target_key: &'a str,
+    /// The ID the files were sent under, and how often it was sent.
+    pub(super) message: (&'a str, i64),
+    /// The work, which is another ID for a later message.
+    pub(super) work: &'a str,
+    pub(super) inbox: &'a WeakUnboundedSender<ServerCommand>,
+}
+
+impl Upload<'_> {
+    /// Sends what `reply` says is missing. False when it stopped before the
+    /// end. The files say why.
+    pub(super) async fn all(&self, reply: &Value, peer: &mut PeerConnection) -> bool {
+        let Self {
+            service,
+            store,
+            runtime_dir,
+            account,
+            target,
+            target_key,
+            message,
+            work,
+            inbox,
+        } = *self;
+        let command_id = message.0;
+        let progress = parse_remote_progress(reply);
+        let mut files = match store.remote_outgoing_files(command_id).await {
+            Ok(files) => files,
+            Err(_) => return false,
+        };
+        let mut sent_on_conn = 0usize;
+        let mut retried_hashes: HashSet<String> = HashSet::new();
+
+        for file in &mut files {
+            if file.state == "sent" || file.state == "cancelled" {
+                continue;
+            }
+            let (mut offset, remote_state) = progress
+                .get(&file.file_id)
+                .cloned()
+                .unwrap_or((file.sent_bytes, file.state.clone()));
+            if remote_state == "ready" {
+                let _ = store
+                    .update_remote_outgoing_file(
+                        command_id,
+                        &file.file_id,
+                        file.expected_size,
+                        "sent",
+                        None,
+                        Utc::now(),
+                    )
+                    .await;
+                notify(inbox);
+                continue;
+            }
+            if offset >= file.expected_size {
+                let error = PeerError::InvalidAnswer;
+                interrupted(store, target_key, message, file, 0, &error, inbox).await;
+                return false;
+            }
+            if !upload_one_file(
+                service,
+                store,
+                runtime_dir,
+                account,
+                target,
+                target_key,
+                message,
+                work,
+                file,
+                &mut offset,
+                peer,
+                &mut sent_on_conn,
+                &mut retried_hashes,
+                inbox,
+            )
+            .await
+            {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 /// An answer that goes back would have the same part sent forever, and one that
@@ -494,6 +535,7 @@ async fn upload_one_file(
     target: &PeerTarget,
     target_key: &str,
     message: (&str, i64),
+    work: &str,
     file: &RemoteOutgoingFile,
     offset: &mut u64,
     peer: &mut PeerConnection,
@@ -516,19 +558,30 @@ async fn upload_one_file(
 
     while *offset < file.expected_size {
         // Stop streaming promptly if the user cancelled locally.
-        if store
-            .remote_room_work(command_id)
+        let stopped = store
+            .remote_room_work(work)
             .await
             .ok()
             .flatten()
-            .is_some_and(|work| work.stopping || work.state == "stopped")
-        {
+            .is_some_and(|work| work.stopping || work.state == "stopped");
+        let given_up = work != command_id
+            && store
+                .remote_message_given_up(command_id)
+                .await
+                .unwrap_or(false);
+        if stopped || given_up {
+            // A later message goes on when the work could not be stopped.
+            let state = if given_up || work == command_id {
+                "cancelled"
+            } else {
+                "pending"
+            };
             let _ = store
                 .update_remote_outgoing_file(
                     command_id,
                     &file.file_id,
                     *offset,
-                    "cancelled",
+                    state,
                     None,
                     Utc::now(),
                 )

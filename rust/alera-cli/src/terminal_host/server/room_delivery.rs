@@ -258,6 +258,11 @@ impl ServerActor {
                     continue;
                 }
             }
+            // It goes to another computer. Its work is not here, which must
+            // not read as work that is gone.
+            if store.is_remote_message(&message.id).await? {
+                continue;
+            }
             // One message at a time, in the order they were written.
             if !busy.insert(target.id.clone()) {
                 continue;
@@ -314,8 +319,16 @@ impl ServerActor {
             .opening
             .retain(|chat, _| chats.iter().any(|known| known.chat_id == *chat));
         let open = store.open_room_messages().await?;
+        // Another computer types these, on its own time.
+        let mut elsewhere = std::collections::HashSet::new();
+        for message in &open {
+            if store.is_remote_message(&message.id).await? {
+                elsewhere.insert(message.id.as_str());
+            }
+        }
         let active = open.iter().any(|message| {
-            !holds.contains_key(&message.id)
+            !elsewhere.contains(message.id.as_str())
+                && !holds.contains_key(&message.id)
                 && !(message.delivery == Some(RoomDelivery::Queued)
                     && message
                         .target
@@ -921,6 +934,10 @@ impl ServerActor {
         use super::background_agent_opening::is_temporary_bring_back_error;
         use RoomDelivery::{Failed, Queued, Sending};
         let store = self.runtime_store.clone();
+        // Its work is on another computer, which gets it from the courier.
+        if store.is_remote_message(&message.id).await? {
+            return Ok(());
+        }
         let Some(item) = store.bot_assignment(assignment).await? else {
             return self
                 .settle_room_message(message, Queued, Failed, "The worker is no longer there.")

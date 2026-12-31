@@ -119,6 +119,10 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         let text = check_text(&request.message_id, &text)?;
+        let elsewhere = store.remote_question(&request.question_id).await;
+        if let Some((command, asked)) = elsewhere.map_err(stored)? {
+            return self.answer_remote_question(&command, &asked, request).await;
+        }
         let question = store
             .room_message(&request.question_id)
             .await

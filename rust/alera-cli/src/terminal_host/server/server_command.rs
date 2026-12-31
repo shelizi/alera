@@ -45,6 +45,12 @@ pub enum ServerCommand {
         written: Box<super::peer_file_writing::PeerFileWritten>,
         reply: super::peer_file_writing::PeerReply,
     },
+    RemoteMessagePrepared {
+        client_id: u64,
+        request_id: i64,
+        payload: Value,
+        prepared: crate::terminal_host::host_error::HostResult<super::remote_files::PreparedFiles>,
+    },
     RemoteFilesPrepared {
         client_id: u64,
         request_id: i64,

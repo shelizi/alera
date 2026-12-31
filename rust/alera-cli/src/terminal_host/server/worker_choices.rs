@@ -250,6 +250,10 @@ impl ServerActor {
                 if !allowed {
                     return Ok(false);
                 }
+                // Another computer chooses from its own profiles.
+                if !payload["arguments"]["hostId"].is_null() {
+                    return Ok(false);
+                }
                 &payload["arguments"]
             }
             "managementAgent.startRoomWorker" => {

@@ -288,6 +288,12 @@ impl PeerConnection {
             .any(|feature| feature == PEER_FILES_FEATURE)
     }
 
+    pub(crate) fn supports_lead_work(&self) -> bool {
+        self.features
+            .iter()
+            .any(|feature| feature == super::PEER_LEAD_WORK_FEATURE)
+    }
+
     pub(crate) async fn catalog(&mut self) -> Result<Catalog, PeerError> {
         let answer = self.request("peer.catalog", json!({})).await?;
         serde_json::from_value(answer)

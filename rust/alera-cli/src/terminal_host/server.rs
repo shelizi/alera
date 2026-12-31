@@ -362,6 +362,9 @@ mod reconnected_agents;
 #[cfg(test)]
 mod relay_catch_up_tests;
 mod remote_files;
+mod remote_lead_courier;
+mod remote_lead_tools;
+mod remote_lead_work;
 mod remote_relay;
 mod remote_room_work;
 #[cfg(test)]
@@ -704,12 +707,27 @@ impl ServerActor {
                 let result = Box::pin(self.finish_remote_files(*request, prepared)).await;
                 self.finish_deferred_request(client_id, request_id, result);
             }
+            ServerCommand::RemoteMessagePrepared {
+                client_id,
+                request_id,
+                payload,
+                prepared,
+            } => {
+                let result = Box::pin(self.finish_remote_message_files(&payload, prepared)).await;
+                self.finish_deferred_request(client_id, request_id, result);
+            }
             ServerCommand::PeerPoll => {
                 self.cleanup_peer_files_if_due().await;
                 self.look_at_peer_work().await;
+                self.expire_remote_messages().await;
+                self.tell_remote_leads().await;
+                self.carry_remote_messages();
                 self.poll_peer_work();
             }
-            ServerCommand::RemoteWorkChanged => self.notice_room(None),
+            ServerCommand::RemoteWorkChanged => {
+                self.tell_remote_leads().await;
+                self.notice_room(None);
+            }
             ServerCommand::RemoteHostSeen {
                 account,
                 runtime_id,

@@ -209,6 +209,16 @@ impl ServerActor {
             self.start_remote_files(client_id, request_id, payload).await?;
             return Ok(true);
         }
+        if request_type == "managementAgent.postRoomMessage"
+            && payload["attachments"]
+                .as_array()
+                .is_some_and(|files| !files.is_empty())
+            && self
+                .start_remote_message_files(client_id, request_id, payload)
+                .await?
+        {
+            return Ok(true);
+        }
         if request_type == "managementAgent.closeRoomWorker" && payload["confirmed"] != true {
             self.start_closing(client_id, request_id, payload).await?;
             return Ok(true);

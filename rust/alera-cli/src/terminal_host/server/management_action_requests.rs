@@ -70,6 +70,12 @@ impl ServerActor {
         {
             return Err(denied());
         }
+        if let Some(result) = self.remote_work_tool(generation, &request).await? {
+            if !self.management_agent.authorize_mcp(generation, token, true) {
+                return Err(denied());
+            }
+            return Ok(result);
+        }
         // Follow-up instructions belong to the work the Agent already does.
         let worker = match &request {
             ExtraRequest::AgentMessage { handle, .. } | ExtraRequest::TerminalInput { handle, .. } =>
@@ -101,10 +107,16 @@ impl ServerActor {
             ExtraRequest::AskUser { ask } => self.ask_user(generation, ask).await?,
             ExtraRequest::WithdrawQuestion { question, reason } =>
                 self.withdraw_question(generation, &question, &reason).await?,
-            ExtraRequest::ListAssignments { include_completed, limit, overview: true } =>
-                self.own_status_overview(generation, include_completed, limit).await?,
-            ExtraRequest::ListAssignments { include_completed, limit, overview: false } =>
-                self.list_own_assignments(generation, include_completed, limit).await?,
+            ExtraRequest::ListAssignments { include_completed, limit, overview: true } => {
+                let mut list = self.own_status_overview(generation, include_completed, limit).await?;
+                self.add_own_remote_work(generation, include_completed, limit, &mut list).await?;
+                list
+            }
+            ExtraRequest::ListAssignments { include_completed, limit, overview: false } => {
+                let mut list = self.list_own_assignments(generation, include_completed, limit).await?;
+                self.add_own_remote_work(generation, include_completed, limit, &mut list).await?;
+                list
+            }
             ExtraRequest::GetAssignment { assignment_id, report_offset, report_limit, include_full_requirements } =>
                 self.read_own_assignment(generation, &assignment_id, report_offset, report_limit, include_full_requirements).await?,
             ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
@@ -221,7 +233,7 @@ impl ServerActor {
                     "text":String::from_utf8_lossy(&bytes),"baseCursor":base,"cursor":start,"nextCursor":next,
                     "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})
             }
-            ExtraRequest::StartWorker { workspace_id, profile_id, choice, title, text, despite_low_memory } => {
+            ExtraRequest::StartWorker { workspace_id, profile_id, choice, title, text, despite_low_memory, .. } => {
                 omit_text_in_receipt = true;
                 self.propose_worker(generation, &workspace_id, profile_id, choice, title, text, despite_low_memory).await?
             }
