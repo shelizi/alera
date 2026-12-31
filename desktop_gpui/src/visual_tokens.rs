@@ -629,12 +629,14 @@ mod tests {
         assert!(source.contains("view.git_selected_changes.clear();"));
         assert!(source.contains("view.git_selected_folders.clear();"));
         assert!(source.contains("view.git_selection_anchor = None;"));
-        assert!(source.contains(
+        let git_panel = include_str!("native_right_sidebar/git.rs");
+        assert!(git_panel.contains(
             "let git_sidebar_layout = layout_git_sidebar(&git_all_changes, &git_sidebar_options);"
         ));
-        assert!(source.contains("git_filter_input,"));
+        assert!(git_panel.contains(".child(git_filter_input)"));
         assert!(source.contains("cx.observe(&explorer_filter_input"));
-        assert!(source.contains("let explorer_filter_active = !explorer_filter_query.is_empty()"));
+        assert!(include_str!("native_right_sidebar/explorer.rs")
+            .contains("let explorer_filter_active = !explorer_filter_query.is_empty()"));
 
         let projects = include_str!("native_projects_sidebar_render.rs");
         for expected in [
@@ -678,6 +680,10 @@ mod tests {
     #[test]
     fn source_control_parity_keeps_commit_editor_without_redundant_git_and_agent_buttons() {
         let source = include_str!("main.rs");
+        let sidebar = concat!(
+            include_str!("native_right_sidebar.rs"),
+            include_str!("native_right_sidebar/git.rs"),
+        );
         for removed in [
             "right-sidebar-history",
             "right-rail-history",
@@ -687,7 +693,7 @@ mod tests {
             "git-diff-expand",
         ] {
             assert!(
-                !source.contains(removed),
+                !source.contains(removed) && !sidebar.contains(removed),
                 "redundant right panel item: {removed}"
             );
         }
@@ -805,7 +811,7 @@ mod tests {
         // GPUI Styled::flex() sets display:Flex and silently overrides a
         // previous hidden() (display:None). A GUI smoke test caught both
         // expanded and collapsed project panels on screen together.
-        let source = include_str!("main.rs");
+        let source = include_str!("native_right_sidebar.rs");
         for id in [
             "native-right-sidebar-scroll",
             "right-sidebar-rail",
@@ -851,32 +857,39 @@ mod tests {
 
     #[test]
     fn right_sidebar_constructs_only_the_selected_content_panel() {
-        let source = include_str!("main.rs");
-        for view in ["Explorer", "Search", "PullRequests", "AgentContext"] {
-            let guard = format!("when(self.right_sidebar_view == RightSidebarView::{view}, |sidebar| sidebar.child(");
-            assert!(source.contains(&guard), "missing exclusive view construction: {view}");
-        }
-        // References has a specialized panel; Git keeps one panel for every
-        // selected repository.
-        assert!(source.contains(".when(self.right_sidebar_view == RightSidebarView::References && self.semantic_navigation.visible(), |sidebar| sidebar.child(self.render_semantic_navigation(cx)))"));
+        let source = include_str!("native_right_sidebar.rs")
+            .split_whitespace()
+            .collect::<String>();
         for (guard, panel) in [
-            ("RightSidebarView::References && !self.semantic_navigation.visible()", "right-references-panel"),
-            ("RightSidebarView::Git", "right-git-panel"),
+            ("Explorer", "self.render_explorer_panel(context_width,cx)"),
+            ("Search", "self.render_content_search_panel(search_generation,cx)"),
+            // References has a specialized panel; Git keeps one panel for
+            // every selected repository.
+            ("References&&self.semantic_navigation.visible()", "self.render_semantic_navigation(cx)"),
+            ("References&&!self.semantic_navigation.visible()", "self.render_references_panel(cx)"),
+            ("PullRequests", "self.render_pull_request_panel(cx)"),
+            ("Git", "self.render_git_panel(context_width,window,cx)"),
+            ("AgentContext", "div().id(\"right-agent-context-panel\")"),
         ] {
-            let body = source.split_once(&format!(".when(self.right_sidebar_view == {guard}, |sidebar| sidebar.child(")).expect("missing view guard").1;
-            assert!(body.trim_start().starts_with("div()"));
-            assert!(body.split_once(".id(").expect("panel id").1.starts_with(&format!("\"{panel}\")")));
+            let body = source
+                .split_once(&format!(".when(self.right_sidebar_view==RightSidebarView::{guard},|sidebar|"))
+                .unwrap_or_else(|| panic!("missing exclusive view construction: {guard}"))
+                .1;
+            let body = body.trim_start_matches('{');
+            assert!(body.starts_with(&format!("sidebar.child({panel}")), "{guard} builds another panel");
+            assert_eq!(source.matches(panel).count(), 1, "{panel} is built once");
         }
-        let explorer = source.split(".id(\"right-explorer-panel\")").nth(1).unwrap()
-            .split("RightSidebarView::Search, |sidebar| sidebar.child(").next().unwrap();
+        let explorer = include_str!("native_right_sidebar/explorer.rs");
+        assert!(explorer.contains(".id(\"right-explorer-panel\")"));
         assert!(!explorer.contains(".id(\"right-search-header\")"));
-        let search = source.split_once(".when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(").unwrap().1;
-        assert!(search.trim_start().starts_with("self.render_content_search_panel(search_generation, cx)"));
+        assert!(include_str!("native_right_sidebar/references.rs").contains(".id(\"right-references-panel\")"));
         assert!(include_str!("native_workbench_search_render.rs").contains(".id(\"right-search-panel\")"));
-        assert!(source.contains("let sidebar_history = (git_visible && git_active)"));
-        assert!(source.contains(".children(sidebar_history)"));
+        let git = include_str!("native_right_sidebar/git.rs");
+        assert!(git.contains(".id(\"right-git-panel\")"));
+        assert!(git.contains("let sidebar_history = (self.right_sidebar_visible && git_active)"));
+        assert!(git.contains(".children(sidebar_history)"));
         assert!(include_str!("native_git_history_sidebar.rs").contains(".id(\"git-graph-panel\")"));
-        assert!(!source.contains(".id(\"git-graph-controls\")"));
+        assert!(!include_str!("main.rs").contains(".id(\"git-graph-controls\")"));
     }
 
     #[test]

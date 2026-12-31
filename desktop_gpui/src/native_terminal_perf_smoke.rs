@@ -59,10 +59,10 @@ fn perf_frames(name: &str, frames: u32, window: &mut Window, cx: &mut App,
     let costs = crate::native_render_metrics::take();
     samples.sort_by(f64::total_cmp);
     let each = |index: usize| costs[index].1.as_secs_f64() * 1000. / f64::from(frames);
-    println!("TERMINAL_PERF {name} frame median={:.2}ms p95={:.2}ms | workbench renders={} {:.2}ms | rows={:.2}ms | shaped rows={:.1} {:.2}ms | status bar renders={} {:.3}ms",
+    println!("TERMINAL_PERF {name} frame median={:.2}ms p95={:.2}ms | workbench renders={} {:.2}ms | rows={:.2}ms | shaped rows={:.1} {:.2}ms | status bar renders={} {:.3}ms | right sidebar renders={} {:.2}ms",
         samples[samples.len() / 2], samples[samples.len() * 95 / 100],
         costs[0].0, each(0), each(1), f64::from(costs[2].0) / f64::from(frames), each(2),
-        costs[3].0, each(3));
+        costs[3].0, each(3), costs[4].0, each(4));
 }
 
 fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workbench>,
@@ -158,9 +158,9 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
             }
             if spent < 5. { return Ok(false); }
             let costs = crate::native_render_metrics::take();
-            println!("TERMINAL_PERF live {} | {:.1}% of one core | {:.1} workbench renders/s | {:.1} status bar renders/s",
+            println!("TERMINAL_PERF live {} | {:.1}% of one core | {:.1} workbench renders/s | {:.1} status bar renders/s | {:.1} right sidebar renders/s",
                 match step { 4 => "idle", 6 => "cursor blink", 8 => "output", 10 => "quota update", 12 => "spinner", _ => "output+spinner" },
-                (perf_cpu() - cpu) / spent * 100., f64::from(costs[0].0) / spent, f64::from(costs[3].0) / spent);
+                (perf_cpu() - cpu) / spent * 100., f64::from(costs[0].0) / spent, f64::from(costs[3].0) / spent, f64::from(costs[4].0) / spent);
         }
         _ => return Ok(false),
     }
