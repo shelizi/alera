@@ -561,6 +561,7 @@ impl ServerActor {
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         store.set_room_chat(bot, &chat).await?;
+        self.tell_tool_caller(&chat).await;
         if let Some(shared) = shared {
             Box::pin(self.choose_shared_lead_agent(bot, &chat, shared)).await;
         }

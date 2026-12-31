@@ -5,13 +5,14 @@ use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
 use crate::management_native::{find_launch, Launch, NativeProblem, Patience};
 use crate::management_permission_review::{self, ToolReviewCache};
+use crate::management_tool_access::Caller;
 use alera_core::management_acp::{
     self as acp, ManagementConfigOption, ManagementConnection, ManagementProvider,
 };
 use alera_core::runtime::{ManagementSessionRecord, ManagementStoredEvent, RuntimeStore};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -416,6 +417,8 @@ enum Command {
     Cancel {
         turn: String,
     },
+    /// The conversation became another kind and gets the tools of it.
+    ExchangeTools,
     Permission {
         turn: String,
         key: String,
@@ -448,6 +451,7 @@ struct RunStartOptions {
     enable_mcp: bool,
     persistence: Option<SessionPersistence>,
     on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    tool_caller: Caller,
 }
 
 struct RunProcessOptions {
@@ -556,6 +560,8 @@ pub struct ManagementAgent {
     /// The conversation that stays open while nobody writes to it.
     kept: Option<String>,
     on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    /// What each conversation is, which decides about its tools.
+    callers: Mutex<HashMap<String, Caller>>,
 }
 
 impl ManagementAgent {
@@ -924,6 +930,7 @@ impl ManagementAgent {
                     folder,
                 }),
                 on_session_changed: self.on_session_changed.clone(),
+                tool_caller: self.tool_caller(&record.id),
             },
             on_finished,
         )?;
@@ -964,6 +971,7 @@ impl ManagementAgent {
                 enable_mcp,
                 persistence: None,
                 on_session_changed: None,
+                tool_caller: Caller::default(),
             },
             on_finished,
         )?);
@@ -987,8 +995,9 @@ impl ManagementAgent {
         let mut initial = State::new(options.provider);
         initial.management_session_id = options.persistence.as_ref().map(|p| p.id.clone());
         initial.on_change = options.on_session_changed;
+        initial.tools.caller = options.tool_caller;
         if options.enable_mcp {
-            initial.tools.has = Some(newer_tools::current().to_owned());
+            initial.tools.has = Some(newer_tools::current(options.tool_caller).to_owned());
             initial.mcp_token = Some(zeroize::Zeroizing::new(format!(
                 "{}{}",
                 uuid::Uuid::new_v4().simple(),
@@ -1717,7 +1726,7 @@ fn management_mcp_servers(
             // Without a difference an Agent keeps the server it already runs.
             acp::McpEnvironment {
                 name: crate::management_mcp::TOOLS_ENV.into(),
-                value: newer_tools::current().into(),
+                value: newer_tools::current(s.tools.caller).into(),
             },
         ],
     }])
@@ -1963,6 +1972,9 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 state(shared).announce();
                 match action {
                     Command::Stop=>return Ok(()),
+                    Command::ExchangeTools=>{
+                        if newer_tools::offer(shared, session, persistence).await? {return Ok(())}
+                    }
                     Command::SetConfigOption{config_id,value}=>{
                         {
                             let s=state(shared);

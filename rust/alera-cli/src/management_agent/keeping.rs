@@ -431,6 +431,7 @@ impl ManagementAgent {
     ) {
         let Survivor { mut state, process } = survivor;
         state.kept = self.kept.as_ref() == Some(&record.id);
+        state.tools.caller = self.tool_caller(&record.id);
         state.on_change = self.on_session_changed.clone();
         // One from before this was asked for may still read it in its file.
         state.reported.reply.on |= crate::management_bot_instructions::is_of_a_bot(&folder);
@@ -447,7 +448,8 @@ impl ManagementAgent {
             choices: lifecycle::choice_file(&folder, &record.id),
             folder,
         };
-        newer_tools::reopen_when_quiet(&shared, &commands, &persistence);
+        let quiet = newer_tools::REOPEN_AFTER;
+        newer_tools::reopen_when_quiet(&shared, &commands, &persistence, quiet);
         let task = tokio::spawn(go_on(
             shared.clone(),
             process,

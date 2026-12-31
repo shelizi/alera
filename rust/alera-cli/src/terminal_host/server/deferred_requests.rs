@@ -110,6 +110,9 @@ impl ServerActor {
             return Ok(true);
         }
         let route_policy = request_route_policy(request_type);
+        if request_type == "managementMcp.call" {
+            Box::pin(self.check_early_tool_use(payload)).await?;
+        }
         if request_type == "managementMcp.call" && payload["tool"] == "alera.list_agent_quotas" {
             self.start_list_agent_quotas(client_id, request_id, payload).await?;
             return Ok(true);

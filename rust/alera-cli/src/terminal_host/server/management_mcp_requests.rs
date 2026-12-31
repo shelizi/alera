@@ -1,7 +1,7 @@
 //! Scope-limited management MCP authorization and inventory. Do not delegate
 //! to the generic Runtime Host dispatcher or impersonate a Terminal.
 use super::{client_delivery::LocalClientRole, ClientKind, ServerActor};
-use crate::management_mcp::{catalog, ExtraRequest, InventoryKind, InventoryQuery};
+use crate::management_mcp::{ExtraRequest, InventoryKind, InventoryQuery};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use serde_json::{json, Value};
 
@@ -77,7 +77,8 @@ impl ServerActor {
             if !self.management_agent.authorize_mcp(generation, token, true) {
                 return Err(denied());
             }
-            return Ok(catalog());
+            let caller = self.tool_caller(generation).await?;
+            return Ok(crate::management_tool_access::catalog_for(caller));
         }
         if request_type != "managementMcp.call" {
             return Err(HostError::format("Unknown management MCP request."));
@@ -85,7 +86,7 @@ impl ServerActor {
         let name = payload["tool"]
             .as_str()
             .ok_or_else(|| HostError::format("Unknown management MCP tool."))?;
-        self.check_handing_on(generation, name, &payload["arguments"])
+        self.check_tool_use(generation, name, &payload["arguments"])
             .await?;
         let Some(kind) = InventoryKind::from_name(name) else {
             let extra =
@@ -161,7 +162,9 @@ mod tests {
             .handle_management_mcp_request(1, "managementMcp.catalog", &proof)
             .await
             .unwrap();
-        assert_eq!(catalog["tools"].as_array().unwrap().len(), 79);
+        // This program has no saved conversation, so it is like a plain one.
+        let plain = crate::management_tool_access::Caller::Plain;
+        assert_eq!(catalog, crate::management_tool_access::catalog_for(plain));
         let mut call = proof.clone();
         call["tool"] = json!("alera.list_projects");
         call["arguments"] = json!({});

@@ -165,6 +165,7 @@ impl ServerActor {
         let folder = conversation_folder(&self.runtime_dir, id);
         let store = self.runtime_store.clone();
         self.wire_management_session_listener();
+        self.tell_tool_caller(id).await;
         self.management_agent
             .take_over(&record, store, folder, survivor, move || {
                 let _ = inbox.send(ServerCommand::ManagementAgentFinished);

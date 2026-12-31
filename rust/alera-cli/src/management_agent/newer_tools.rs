@@ -7,34 +7,44 @@
 //! which happens only after it was quiet for a while.
 use super::*;
 use crate::management_acp_transport::ToolsNow;
+use crate::management_tool_access::{catalog_for, Caller};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
 /// Work an Agent left running is not visible here, so it gets some time.
 #[cfg(not(test))]
-const REOPEN_AFTER: Duration = Duration::from_secs(5 * 60);
+pub(super) const REOPEN_AFTER: Duration = Duration::from_secs(5 * 60);
 #[cfg(test)]
-const REOPEN_AFTER: Duration = Duration::from_millis(200);
+pub(super) const REOPEN_AFTER: Duration = Duration::from_millis(200);
 
 const KEPT: &str = "This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.";
 const LOST: &str = "This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.";
 
-/// Names the tools of this Host. The version counts too, because the server
-/// carries out some of the tools itself.
-pub(super) fn current() -> &'static str {
-    static CURRENT: OnceLock<String> = OnceLock::new();
-    CURRENT.get_or_init(|| {
-        let mut digest = Sha256::new();
-        digest.update(env!("CARGO_PKG_VERSION"));
-        digest.update(crate::management_mcp::catalog().to_string());
-        hex::encode(digest.finalize())
-    })
+/// Names the tools this Host has for one kind of conversation. The version
+/// counts too, because the server carries out some of the tools itself.
+pub(super) fn current(caller: Caller) -> &'static str {
+    static CURRENT: OnceLock<HashMap<Caller, String>> = OnceLock::new();
+    let current = CURRENT.get_or_init(|| {
+        let name = |caller| {
+            let mut digest = Sha256::new();
+            digest.update(env!("CARGO_PKG_VERSION"));
+            digest.update(catalog_for(caller).to_string());
+            (caller, hex::encode(digest.finalize()))
+        };
+        Caller::ALL.into_iter().map(name).collect()
+    });
+    &current[&caller]
 }
 
 #[derive(Default)]
 pub(super) struct ToolsOfAgent {
     /// None for one that was started before this was written down.
     pub(super) has: Option<String>,
+    /// The kind of conversation it is now. The Host says so again whenever it
+    /// takes one over, so it is not saved.
+    pub(super) caller: Caller,
+    /// What the new server was started with, while its answer is awaited.
+    offered: Option<&'static str>,
     /// This Host tried already. The next one may try again.
     asked: bool,
     /// Neither the new nor the earlier server runs.
@@ -45,7 +55,7 @@ pub(super) struct ToolsOfAgent {
 
 impl State {
     fn has_older_tools(&self) -> bool {
-        self.mcp_token.is_some() && self.tools.has.as_deref() != Some(current())
+        self.mcp_token.is_some() && self.tools.has.as_deref() != Some(current(self.tools.caller))
     }
 
     fn exchanges_tools(&self) -> bool {
@@ -54,8 +64,13 @@ impl State {
     }
 
     fn renewed(&mut self, now: ToolsNow) {
+        let offered = self.tools.offered.take();
         match now {
-            ToolsNow::New => self.tools.has = Some(current().to_owned()),
+            ToolsNow::New => {
+                // It may have become another kind of conversation meanwhile.
+                let has = offered.unwrap_or_else(|| current(self.tools.caller));
+                self.tools.has = Some(has.to_owned());
+            }
             ToolsNow::Former => self.tools.note = Some(KEPT),
             ToolsNow::Missing => {
                 self.tools.lost = true;
@@ -93,10 +108,13 @@ pub(super) async fn offer<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             return Ok(true);
         }
         let between_turns = s.phase == Phase::Ready && s.turn.is_none() && s.pending.is_empty();
-        if s.tools.asked || !between_turns || !s.exchanges_tools() || !s.has_older_tools() {
+        let awaits = s.tools.offered.is_some();
+        if s.tools.asked || awaits || !between_turns || !s.exchanges_tools() || !s.has_older_tools()
+        {
             return Ok(false);
         }
         s.tools.asked = true;
+        s.tools.offered = Some(current(s.tools.caller));
     }
     let Ok(servers) =
         management_mcp_servers(shared, &persistence.folder, ManagementProvider::Claude)
@@ -126,6 +144,7 @@ pub(super) fn reopen_when_quiet(
     shared: &Shared,
     commands: &mpsc::Sender<Command>,
     persistence: &SessionPersistence,
+    quiet: Duration,
 ) {
     let (provider, connection) = {
         let s = state(shared);
@@ -151,7 +170,7 @@ pub(super) fn reopen_when_quiet(
             return;
         };
         if found && state(&shared).load_session {
-            lifecycle::reclaim_after(&shared, &commands, REOPEN_AFTER);
+            lifecycle::reclaim_after(&shared, &commands, quiet);
         } else {
             state(&shared).renewed(ToolsNow::Former);
         }
@@ -159,6 +178,53 @@ pub(super) fn reopen_when_quiet(
 }
 
 impl ManagementAgent {
+    /// Says what kind of conversation this is. One that runs with the tools of
+    /// another kind gets its own between two turns.
+    pub(crate) fn set_tool_caller(&self, id: &str, caller: Caller) {
+        let mut callers = self.callers.lock().unwrap_or_else(|p| p.into_inner());
+        callers.insert(id.to_owned(), caller);
+        drop(callers);
+        let Some(run) = self.named.get(id).filter(|_| self.named_is_active(id)) else {
+            return;
+        };
+        let exchanges = {
+            let mut s = state(&run.shared);
+            if s.tools.caller == caller {
+                return;
+            }
+            s.tools.caller = caller;
+            // The last answer was about other tools.
+            s.tools.asked = false;
+            if !s.has_older_tools() {
+                return;
+            }
+            s.exchanges_tools()
+        };
+        if exchanges {
+            // During a turn it is offered at the end, also when this is lost.
+            let _ = run.commands.try_send(Command::ExchangeTools);
+        } else if let Some(persistence) = &run.persistence {
+            // It is told what it became as well, so it does not wait long.
+            reopen_when_quiet(
+                &run.shared,
+                &run.commands,
+                persistence,
+                lifecycle::RELOAD_AFTER,
+            );
+        }
+    }
+
+    pub(super) fn tool_caller(&self, id: &str) -> Caller {
+        let callers = self.callers.lock().unwrap_or_else(|p| p.into_inner());
+        callers.get(id).copied().unwrap_or_default()
+    }
+
+    /// The conversations whose kind matters now.
+    pub(crate) fn running_chats(&self) -> Vec<String> {
+        let running = self.named.keys().filter(|id| self.named_is_active(id));
+        running.cloned().collect()
+    }
+
     /// What the user should know about the tools of this conversation, once.
     pub(crate) fn take_tools_note(&self, id: &str) -> Option<&'static str> {
         state(&self.named.get(id)?.shared).tools.note.take()
