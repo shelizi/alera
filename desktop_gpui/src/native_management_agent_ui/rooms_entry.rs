@@ -3,7 +3,9 @@
 use alera_gpui_desktop::editor_chat_context::{split_editor_context, words_only};
 use super::{
     rooms_peer,
-    rooms_close_question::{asks_to_close, host_words, is_no_answer, own_answer_words},
+    rooms_close_question::{
+        asks_to_close, card_choice_words, host_words, is_no_answer, own_answer_words,
+    },
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
     rooms_accept::evidence, rooms_relations::card_answer_question, rooms_undo::taken_back_label,
     rooms_view::{event_tint, first_line, LINK},
@@ -205,7 +207,13 @@ impl NativeManagementPanel {
                     .truncate()
                     .child(format!(
                         "{author}: {}",
-                        first_line(&host_words(self.locale, &text))
+                        card_choice_words(
+                            self.locale,
+                            &page.messages,
+                            other.as_deref().or(message.reply_to.as_deref()),
+                            &text,
+                        )
+                        .unwrap_or_else(|| first_line(&host_words(self.locale, &text)))
                     ));
                 let source = other
                     .or_else(|| message.reply_to.clone())

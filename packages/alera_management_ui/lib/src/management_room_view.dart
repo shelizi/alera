@@ -2176,6 +2176,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               ? _rooms.notAccepted(message.assignmentId ?? '')
               : null,
           answers: _rooms.message(message.replyTo),
+          loaded: _rooms.messages,
           choices: switch (message.question) {
             final asked? => widget.memory.roomChoices(
               message.id,
@@ -2713,7 +2714,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       children: [
                         Expanded(
                           child: Text(
-                            '↪ ${managementOwnAnswerWords(context, message.text).trim().split('\n').first}',
+                            '↪ ${(managementCardChoiceWords(context, _rooms.messages, message.id, message.text) ?? managementOwnAnswerWords(context, message.text)).trim().split('\n').first}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall,

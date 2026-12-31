@@ -1,5 +1,7 @@
 //! What the Host asks before it closes an Agent for the lead, in the language
 //! of the app. It is written by `question` in `room_closing.rs` of the Host.
+use super::rooms_relations::card_answer_question;
+use alera_gpui_desktop::management_rooms::RoomMessage;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr, UiLocale};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -91,6 +93,25 @@ pub(super) fn own_answer_words(locale: UiLocale, text: &str) -> String {
     }
     shown.push_str(rest);
     shown
+}
+
+/// The choice a confirmation card sent for the user, in the own language.
+/// None for anything else, so words anyone typed stay as they are.
+pub(super) fn card_choice_words(
+    locale: UiLocale,
+    messages: &[RoomMessage],
+    answer_id: Option<&str>,
+    text: &str,
+) -> Option<String> {
+    let choice = text.trim();
+    if !matches!(choice, "Agree" | "Don't") {
+        return None;
+    }
+    let card = card_answer_question(messages, answer_id?)?;
+    let asked = card.question.as_ref()?;
+    asked
+        .is_confirmation()
+        .then(|| management_tr(locale, choice))
 }
 
 /// What the Host wrote into a message, in the language of the app. The words
@@ -260,6 +281,26 @@ mod tests {
         );
         let cited = "it says 'Other (typed by the user): '";
         assert_eq!(shown(cited), cited);
+    }
+
+    #[test]
+    fn only_what_a_confirmation_card_sent_is_translated() {
+        let asked = serde_json::json!({"sequence":1,"id":"asked","author":"bot",
+            "authorName":"Scout","text":"Go?","question":{"open":false,
+            "items":[{"question":"Go?","multiple":false,
+            "options":[{"label":"Agree"},{"label":"Don't"}]}],
+            "confirm":{"affects":"the branch"},
+            "answers":[[1]],"answeredBy":{"id":"sent"}}});
+        let page = alera_gpui_desktop::management_rooms::RoomPage::read(
+            &serde_json::json!({"assignments":[],"messages":[asked]}),
+        )
+        .unwrap();
+        let shown =
+            |id, text| card_choice_words(UiLocale::TraditionalChinese, &page.messages, id, text);
+        assert_eq!(shown(Some("sent"), "Don't").as_deref(), Some("不要"));
+        assert_eq!(shown(Some("typed"), "Don't"), None);
+        assert_eq!(shown(Some("sent"), "Don't, wait."), None);
+        assert_eq!(shown(None, "Agree"), None);
     }
 
     #[test]
