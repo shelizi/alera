@@ -207,6 +207,9 @@ pub const SECTIONS: &[SettingsSection] = &[
             group!("", "", chip "Identity" => [
                 row!("Account", "Manage identity for this device.", Action),
             ]),
+            group!("", "", chip "Devices" => [
+                row!("Devices", "The first desktop of an account is approved on its own. Approve every other device here.", Action),
+            ]),
             group!("", "", chip "Mobile Push" => [
                 row!("Mobile Push", "Notification configuration.", Toggle),
             ]),
@@ -755,6 +758,11 @@ mod shared_row_tests {
                 SettingsOperationalAction::ReadLocalAccount,
             ),
             (
+                "account",
+                "Devices",
+                SettingsOperationalAction::ManageAccountDevices,
+            ),
+            (
                 "mobileDevices",
                 "Mobile Gateway",
                 SettingsOperationalAction::ManageLocalMobile,
@@ -1178,6 +1186,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
 pub enum SettingsOperationalAction {
     ManageRemoteHosts,
     ReadLocalAccount,
+    ManageAccountDevices,
     ManageLocalMobile,
     SweepIdleWorkspaces,
     CheckNativeUpdates,
@@ -1212,6 +1221,7 @@ pub fn settings_operational_action(
     match (section, title) {
         ("remoteHosts", "Remote Hosts") => Some(SettingsOperationalAction::ManageRemoteHosts),
         ("account", "Account") => Some(SettingsOperationalAction::ReadLocalAccount),
+        ("account", "Devices") => Some(SettingsOperationalAction::ManageAccountDevices),
         (
             "mobileDevices",
             "Mobile Gateway" | "Link A Device" | "Active Pairing Offers" | "Paired Devices",

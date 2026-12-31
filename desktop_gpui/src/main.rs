@@ -50,6 +50,7 @@ use native_git_ref_menu_ui::GraphRefTarget;
 mod dashboard_lane_ui;
 #[path = "../../rust/src/api/keep_alive.rs"]
 mod keep_alive_backend;
+mod native_account_devices_ui;
 mod native_account_mobile_ui;
 mod native_ai_assist_settings_ui;
 mod native_archive_sweep_ui;
@@ -1452,6 +1453,7 @@ struct Workbench {
     native_updates_ui: native_updates_ui::NativeUpdatesUi,
     pull_request_ui: native_pull_request_ui::PullRequestUi,
     archive_sweep_ui: native_archive_sweep_ui::ArchiveSweepUi,
+    account_devices_ui: native_account_devices_ui::AccountDevicesUi,
     account_mobile_ui: native_account_mobile_ui::AccountMobileUi,
     peer_access_ui: native_peer_access_ui::PeerAccessUi,
     remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi,
@@ -17697,6 +17699,7 @@ fn main() {
                     view.start_pull_request_monitor(cx);
                     view.start_archive_sweep(cx);
                     view.start_remote_hosts_polling(cx);
+                    view.start_account_devices_watch(window, cx);
                     view.start_agent_activity_polling(cx);
                     view.refresh_resources(cx);
                     // Restore saved Host tab previews immediately after
@@ -18470,6 +18473,7 @@ fn workbench_state(
         native_updates_ui: Default::default(),
         pull_request_ui: Default::default(),
         archive_sweep_ui: Default::default(),
+        account_devices_ui: Default::default(),
         account_mobile_ui: native_account_mobile_ui::AccountMobileUi::new(cx),
         peer_access_ui: native_peer_access_ui::PeerAccessUi::new(cx),
         remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi::new(cx),

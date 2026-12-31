@@ -1095,6 +1095,9 @@ impl Workbench {
         if section == "application" && row.title == "Send Crash Reports" {
             return Some(self.render_crash_report_policy(cx));
         }
+        if section == "account" && row.title == "Devices" {
+            return Some(self.render_account_devices(cx));
+        }
         if matches!(section, "account" | "mobileDevices")
             && settings_operational_action(section, row.title)
                 != Some(SettingsOperationalAction::ManagePrivateCloud)
