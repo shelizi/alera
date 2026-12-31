@@ -239,6 +239,8 @@ fn the_note_keeps_todo_details_and_does_not_dispatch() {
     assert!(body.contains("alera.message_worker"), "{body}");
     assert!(body.contains("alera.upsert_todo"), "{body}");
     assert!(body.contains("does not start the work"), "{body}");
+    assert!(body.contains("waitForAssignmentId on a todo"), "{body}");
+    assert!(body.contains("waits for the user to inProgress"), "{body}");
     assert!(!body.contains("alera.propose_worker"), "{body}");
 }
 

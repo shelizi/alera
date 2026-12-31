@@ -185,7 +185,7 @@ pub(super) fn idle_dispatch_text(todos: &[&LeadTodo], agents: &[NamedAgent]) -> 
         ));
     }
     body.push_str(
-        "Give an idle agent the work with alera.message_worker, then link it to the todo with alera.upsert_todo. Set a todo that waits for the user to inProgress. Alera does not start the work.\n",
+        "Give an idle agent the work with alera.message_worker, then link it to the todo with alera.upsert_todo. Set waitForAssignmentId on a todo that waits for a worker, and set one that waits for the user to inProgress. Alera does not start the work.\n",
     );
     ("Open todos, idle agents".to_owned(), body)
 }

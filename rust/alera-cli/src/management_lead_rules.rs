@@ -29,6 +29,9 @@ pub(crate) fn long_check(provider: Option<ManagementProvider>) -> String {
     format!("This may mean reading a lot of code. {start} Paste the original words of the requirements into its task, because it must not use the Alera tools. It only reads and returns its conclusion with evidence; accepting, writing to workers and asking the user stay with you. Decide when it returns, and do not start it again when Alera reminds you of the report meanwhile.{end} A check the user asked for with the button stays in its own turn. For a review that needs an independent view, use an Agent that has not seen this conversation, never a fork. When little has to be read after all, do it directly, because a fork reads the whole conversation again at every step.")
 }
 
+/// For the lead, with a todo that could start now.
+pub(crate) const OPEN_TODO: &str = "Alera does not dispatch this todo. While an idle Agent can start it, Alera reminds you now and every 10 minutes, until you dispatch, finish or delete it or set it to wait: set waitForAssignmentId when it waits for a worker, and status inProgress when it waits for the user.";
+
 /// Whether a check found much to read. What Git could not measure counts too.
 pub(crate) fn reads_a_lot(check: &Value) -> bool {
     let number = |name: &str| check[name].as_u64();

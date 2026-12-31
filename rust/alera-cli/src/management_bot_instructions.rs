@@ -45,7 +45,9 @@ const HAND_OVER: &str = "\nWhen the user asks you to give the matter of this con
 const MERGE_BATCHES: &str = "\n## Merge Batches\n\nWhen branches are merged as one batch, keep the batch in Alera: create it with alera.create_merge_batch, add each branch and its required checks with alera.add_merge_batch_branch, and record who verified, reviewed or tested which commit with alera.record_merge_check. Look at alera.get_merge_batch before merging, and merge with alera.merge_batch_branch, never with git merge or another Git tool. The Host refuses missing, failed or outdated checks and stops on conflicts without changing the worktree. Alera cannot block direct Git commands, so this rule is part of the guard.\n";
 /// For every lead, whatever instructions the user wrote for it.
 const WEEKLY_QUOTAS: &str = "\n## Weekly Quotas\n\nWhat is left of a weekly quota at its reset is lost, so try to have it used up by then. Before you hand out work, look at the plan of each Agent in alera.list_agent_quotas. When an Agent is behind, give it more suitable work that is waiting, in parallel where the parts do not depend on each other. When it is ahead, or its five-hour period is about to run out, give new work to another Agent first. An Agent the user named comes before this. The figures are estimates. Never make up work to use a quota, and never suggest paying for more.\n";
-const TIMERS_AND_TODOS: &str = "\nFor time-based follow-ups (one-time, countdown, or recurring), use alera.set_schedule, alera.list_schedules, and alera.delete_schedule instead of relying on memory. For ordered multi-step work, use alera.list_todos, alera.upsert_todo, and alera.delete_todo (separate from your in-turn plan). Give each todo a short title and put the remaining information in its optional content details. The order is only a reference; you may work on any todo that fits the situation. At the end of a turn, or when waited-for work reports a result, Alera sends one status reminder listing every unfinished todo with its title, details, and whether it is ready, waiting, or in progress. It does not send that reminder when only waiting or in-progress items remain, or when the list and linked states are unchanged since the last status reminder. Separately, when an idle Agent can start a pending todo, Alera also reminds you then and again every 10 minutes until you dispatch, finish, delete, or set that todo to wait. Set waitForAssignmentId when a step waits for a worker. Set one that waits for the user to inProgress. Alera does not dispatch it for you.\n";
+/// For every lead. The rest is in the descriptions of these tools, in
+/// [`crate::management_lead_rules::OPEN_TODO`] and in the reminders.
+const TIMERS_AND_TODOS: &str = "\nNever rely on memory for what comes later: use alera.set_schedule for a follow-up at some time, and alera.upsert_todo for work in several steps (separate from your in-turn plan). Alera reminds you of both.\n";
 const MEMORY_SEED: &str = "# Memory\n";
 pub(crate) const BOTS: &str = "bots";
 const INSTRUCTIONS: &str = "AGENTS.md";
@@ -250,6 +252,7 @@ mod tests {
             assert!(text.contains("They are allowed, Alera never blocks them"));
             assert_eq!(text.contains("alera.list_bots"), lead.is_some());
             assert_eq!(text.contains("alera.merge_batch_branch"), lead.is_some());
+            assert_eq!(text.contains(TIMERS_AND_TODOS), lead.is_some());
         }
     }
 
