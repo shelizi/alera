@@ -5,6 +5,7 @@ use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 #[cfg(not(test))]
 use super::bot_quota_recovered::{is_used, next_quota_read};
 use super::bot_wake_message::line;
+use super::wake_summary::{self, quota_items};
 #[cfg(not(test))]
 use super::host_service_agent_quota::quota_environment_signature;
 use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
@@ -448,11 +449,11 @@ impl ServerActor {
                         self.runtime_store
                             .claim_quota_threshold_alerts(&ids, now)
                             .await?;
-                        let sent = self.management_agent.prompt_with(
+                        let about = bodies.iter().flat_map(|body| quota_items(body));
+                        let sent = self.management_agent.prompt_wake(
                             &generation,
                             text,
-                            Vec::new(),
-                            Some("wake"),
+                            wake_summary::wake(about.collect()),
                         );
                         self.runtime_store
                             .finish_quota_threshold_alerts(&ids, sent.is_ok())

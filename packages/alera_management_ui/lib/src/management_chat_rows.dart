@@ -9,6 +9,7 @@ import 'management_chat_cards.dart';
 import 'management_close_question.dart';
 import 'management_localizations.dart';
 import 'management_message_rows.dart';
+import 'management_reminder_lines.dart';
 import 'management_tool_detail_view.dart';
 import 'management_tool_line.dart';
 import 'management_transcript_line.dart';
@@ -279,9 +280,8 @@ Widget buildManagementMessageRow(
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ManagementTranscriptLine(
-            label: managementText(context, 'Alera reported about workers'),
-            icon: Icons.notifications_none,
+          ManagementReminderLine(
+            reminder: message.reminder,
             touch: touch,
             open: open,
             onTap: () => toggleRow(!open, () {

@@ -196,20 +196,28 @@ impl NativeManagementPanel {
             &is_worker,
         );
         let shown = |rows: &[TranscriptRow]| rows.iter().find(|row| row.covers(at)).cloned();
-        let row = shown(&rows).or_else(|| {
-            let turn = rows
-                .iter()
-                .find(|row| matches!(row.kind, RowKind::Turn { .. }) && row.range.contains(&at))?;
-            local.chat.open_turns.insert(turn.key.clone());
+        let mut rows = rows;
+        // A line of quiet turns opens to single lines, and one of them again.
+        for _ in 0..2 {
+            if shown(&rows).is_some() {
+                break;
+            }
+            let hides = |row: &&TranscriptRow| {
+                let folds = matches!(
+                    row.kind,
+                    RowKind::Turn { .. } | RowKind::Routine { .. } | RowKind::Routines { .. }
+                );
+                folds && row.range.contains(&at) && !local.chat.open_turns.contains(&row.key)
+            };
+            let Some(key) = rows.iter().find(hides).map(|row| row.key.clone()) else {
+                break;
+            };
+            local.chat.open_turns.insert(key);
             local.history_revision = None;
             let open = &local.chat.open_turns;
-            shown(&transcript_rows(
-                &messages,
-                live,
-                &|key| open.contains(key),
-                &is_worker,
-            ))
-        });
+            rows = transcript_rows(&messages, live, &|key| open.contains(key), &is_worker);
+        }
+        let row = shown(&rows);
         // A thought opens with the first of its neighbors, wherever it is.
         let thought = (messages[at].kind == "Thought").then(|| {
             let start = messages[..at]

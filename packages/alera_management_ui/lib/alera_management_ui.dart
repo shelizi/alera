@@ -32,6 +32,7 @@ import 'src/management_empty_chat.dart';
 import 'src/management_localizations.dart';
 import 'src/management_message_links.dart';
 import 'src/management_message_rows.dart';
+import 'src/management_reminder_lines.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_recall.dart';
@@ -1064,7 +1065,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       messages,
       live: _working && _fresh,
     )) {
-      if (row.kind == ManagementRowKind.turn &&
+      if ((row.kind == ManagementRowKind.turn ||
+              row.kind == ManagementRowKind.routine ||
+              row.kind == ManagementRowKind.routines) &&
           row.start <= index &&
           index < row.end) {
         _remember(_openTurns, row.key);
@@ -2614,6 +2617,40 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 .getRange(row.start, row.end)
                 .map((message) => workers[message.actionId])
                 .nonNulls,
+          ),
+          ManagementRowKind.routine => ManagementReminderLine(
+            reminder: messages[row.start].reminder,
+            quiet: true,
+            elapsed: row.elapsed,
+            touch: _touch,
+            open: row.open,
+            onTap: () => _toggleRow(!row.open, () {
+              row.open
+                  ? _openTurns.remove(row.key)
+                  : _remember(_openTurns, row.key);
+            }),
+          ),
+          ManagementRowKind.routines => ManagementRoutinesLine(
+            count: row.members.length,
+            latest: messages
+                .getRange(row.start, row.end)
+                .map((message) => message.reminder?.at)
+                .nonNulls
+                .lastOrNull,
+            touch: _touch,
+            open: row.open,
+            onTap: () => _toggleRow(!row.open, () {
+              row.open
+                  ? _openTurns.removeAll(row.members)
+                  : _remember(_openTurns, row.key);
+            }),
+          ),
+          ManagementRowKind.reminder => Padding(
+            padding: const EdgeInsets.only(left: 20),
+            child: SelectableText(
+              messages[row.start].text,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
           ManagementRowKind.message =>
             index == historyRows.length - 1 &&

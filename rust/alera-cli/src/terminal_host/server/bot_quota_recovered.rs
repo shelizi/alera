@@ -247,6 +247,7 @@ impl ServerActor {
         bot: &str,
         chats: &[&str],
         now: DateTime<Utc>,
+        items: &mut Vec<Value>,
     ) -> Vec<String> {
         let store = &self.runtime_store;
         let mut alerts = match store.queued_quota_threshold_alerts().await {
@@ -269,6 +270,7 @@ impl ServerActor {
         for alert in &alerts {
             text.push('\n');
             text.push_str(&alert.body);
+            items.extend(super::wake_summary::quota_items(&alert.body));
         }
         ids
     }

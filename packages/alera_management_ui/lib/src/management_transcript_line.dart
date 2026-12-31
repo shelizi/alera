@@ -31,6 +31,7 @@ class ManagementTranscriptLine extends StatefulWidget {
     this.trailing,
     this.badge,
     this.failed = false,
+    this.strong = false,
     this.pulsing = false,
     this.open,
     this.onTap,
@@ -41,6 +42,9 @@ class ManagementTranscriptLine extends StatefulWidget {
   final String? trailing;
   final Widget? badge;
   final bool failed;
+
+  /// Reports something, so it stands out from the lines around it.
+  final bool strong;
 
   /// Something behind this line is still going on.
   final bool pulsing;
@@ -68,7 +72,9 @@ class _ManagementTranscriptLineState extends State<ManagementTranscriptLine> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: managementBody(context).copyWith(
-        color: widget.pulsing || _near && widget.onTap != null
+        fontWeight: widget.strong ? FontWeight.w600 : null,
+        color:
+            widget.strong || widget.pulsing || _near && widget.onTap != null
             ? colors.onSurface
             : muted,
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -84,6 +90,8 @@ class _ManagementTranscriptLineState extends State<ManagementTranscriptLine> {
               size: 14,
               color: widget.failed
                   ? colors.error.withValues(alpha: 0.7)
+                  : widget.strong
+                  ? colors.primary
                   : muted,
             ),
             const SizedBox(width: 6),

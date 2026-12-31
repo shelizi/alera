@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'management_editor_context.dart';
 import 'management_places.dart';
+import 'management_reminder.dart';
 import 'management_room.dart';
 
 typedef ManagementJson = Map<String, Object?>;
@@ -199,6 +200,7 @@ class ManagementMessage {
     this.project,
     this.editorContext,
     this.sent,
+    this.reminder,
   });
 
   /// A message of a person, with what was attached to it set apart.
@@ -221,6 +223,9 @@ class ManagementMessage {
   }
 
   final String kind;
+
+  /// What a message of Alera is about, on a `notice`. Null when unknown.
+  final ManagementReminder? reminder;
 
   /// Without [editorContext].
   final String text;
@@ -761,12 +766,21 @@ class ManagementSessionCache {
             event['attachments'],
           );
           final project = managementProjectRef(event['project']);
+          final text = event['text'];
           if (attachments.isEmpty && project == null) {
-            add(
-              e,
-              event['origin'] == 'wake' ? 'notice' : 'user',
-              event['text'],
-            );
+            if (event['origin'] != 'wake') {
+              add(e, 'user', text);
+            } else if (text is String && text.isNotEmpty) {
+              flush();
+              messages.add(
+                ManagementMessage(
+                  'notice',
+                  text,
+                  key: '${e.generation}:${e.cursor}',
+                  reminder: ManagementReminder.read(event['wake'], text),
+                ),
+              );
+            }
           } else {
             flush();
             messages.add(

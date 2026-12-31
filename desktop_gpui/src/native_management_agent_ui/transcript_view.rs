@@ -86,6 +86,16 @@ impl NativeManagementPanel {
             RowKind::Thought => self.thought(messages, local, cx).into_any_element(),
             RowKind::Changes => self.changes_card(local, &row.key, messages, cx),
             RowKind::Workers => self.worker_cards(id, local, &row.key, messages, cx),
+            RowKind::Routine { .. } | RowKind::Routines { .. } => {
+                self.routine_row(id, &row.key, row.kind, messages, cx)
+            }
+            RowKind::Reminder => div()
+                .min_w_0()
+                .pl(px(20.))
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(messages[0].text.clone())
+                .into_any_element(),
             RowKind::Message => {
                 let message = &messages[0];
                 match message.kind {

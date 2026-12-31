@@ -107,9 +107,8 @@ impl ServerActor {
         if let Some(prepared) = &agent_changes {
             super::agent_changes_note::append(&mut text, prepared);
         }
-        let sent = self
-            .management_agent
-            .prompt_with(generation, text, Vec::new(), Some("wake"));
+        let about = super::wake_summary::wake(vec![serde_json::json!({"kind":"autoCheck"})]);
+        let sent = self.management_agent.prompt_wake(generation, text, about);
         if sent.is_err() {
             self.rooms.warm.fail(chat, now);
             return Ok(false);

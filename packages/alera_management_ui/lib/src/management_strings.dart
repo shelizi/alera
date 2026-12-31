@@ -74,6 +74,11 @@ const managementStrings = <String, List<String>>{
     '发送到另一台电脑时，每条消息最多 20 个文件。',
     '別のコンピューターへは 1 メッセージあたり最大 20 個のファイルを送信できます。',
   ],
+  'A message did not reach {agent}: {title}': [
+    '訊息沒有送到 {agent}：{title}',
+    '消息没有送到 {agent}：{title}',
+    '{agent} にメッセージが届きませんでした：{title}',
+  ],
   'A message to another computer cannot be taken back once it left.': [
     '送出的訊息無法從另一台電腦收回。',
     '发出的消息无法从另一台电脑收回。',
@@ -422,6 +427,7 @@ const managementStrings = <String, List<String>>{
   'Attach Files': ['附加檔案', '附加文件', 'ファイルを添付'],
   'Automatic Checks': ['自動確認', '自动确认', '自動確認'],
   'Automatic Turns a Day': ['每日自動通知次數', '每日自动通知次数', '1 日の自動通知回数'],
+  'Automatic check': ['自動檢查', '自动检查', '自動確認'],
   'Automatic send cancelled; draft retained.': [
     '已取消自動送出，草稿已保留。',
     '已取消自动发送，草稿已保留。',
@@ -444,6 +450,7 @@ const managementStrings = <String, List<String>>{
   'Back to Messages': ['返回訊息', '返回消息', 'メッセージに戻る'],
   'Back to conversation': ['返回對話', '返回会话', '会話に戻る'],
   'Back to the Previous Message': ['回到上一則訊息', '返回上一条消息', '前のメッセージに戻る'],
+  'Background work ended': ['背景工作結束', '后台工作结束', 'バックグラウンドの作業が終了しました'],
   'Billed by a cloud provider.': [
     '由雲端供應商計費。',
     '由云服务商计费。',
@@ -510,6 +517,11 @@ const managementStrings = <String, List<String>>{
     'Agent 几分钟没动静时确认',
     '応答がない Agent を確認するまでの分数',
   ],
+  'Check the report of {agent}: {title}': [
+    '請檢查 {agent} 的回報：{title}',
+    '请检查 {agent} 的汇报：{title}',
+    '{agent} の報告を確認してください：{title}',
+  ],
   'Check your answers before you send them.': [
     '送出前請確認你的答案。',
     '发送前请确认你的答案。',
@@ -519,6 +531,11 @@ const managementStrings = <String, List<String>>{
     '已重新檢查，仍沒有可用的 Agent。',
     '已重新检查，仍没有可用的 Agent。',
     '再確認しましたが、利用できるエージェントはまだありません。',
+  ],
+  'Checked {count} times, nothing to report': [
+    '已檢查 {count} 次，沒有異常',
+    '已检查 {count} 次，没有异常',
+    '{count} 回確認、異常なし',
   ],
   'Checking management access...': ['正在檢查管理權限…', '正在检查管理权限…', '管理アクセスを確認中…'],
   'Checking...': ['檢查中…', '检查中…', '確認中…'],
@@ -1038,6 +1055,7 @@ const managementStrings = <String, List<String>>{
       ],
   'Idea': ['點子', '点子', 'アイデア'],
   'Idle': ['閒置', '空闲', '待機中'],
+  'Idle Agent reminder': ['閒置 Agent 提醒', '闲置 Agent 提醒', '待機中の Agent のお知らせ'],
   'Image': ['圖片', '图片', '画像'],
   'In Progress': ['進行中', '进行中', '進行中'],
   'In the Chat': ['已納入', '已纳入', '参加中'],
@@ -1157,6 +1175,7 @@ const managementStrings = <String, List<String>>{
     'Host が動作していなかったため前回は実行されませんでした',
   ],
   'Latest': ['最新訊息', '最新消息', '最新へ'],
+  'Latest at {time}': ['最近 {time}', '最近 {time}', '最新 {time}'],
   'Latest reported result': ['最近回報結果', '最近报告结果', '最新の報告結果'],
   'Lead': ['組長', '组长', 'リーダー'],
   'Lead Agent Order': ['組長 Agent 順序', '组长 Agent 顺序', 'リーダーのエージェント順序'],
@@ -1546,6 +1565,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Note: nobody is asked to act': ['備註：不會通知任何人', '备注：不会通知任何人', 'メモ：誰にも依頼しません'],
   'Nothing changes.': ['不做任何變更。', '不做任何更改。', '何も変わりません。'],
+  'Nothing to report': ['沒有異常', '没有异常', '異常なし'],
   'Nothing was found so far.': [
     '到目前為止找不到符合的訊息。',
     '目前还没有找到符合的消息。',
@@ -1783,6 +1803,11 @@ const managementStrings = <String, List<String>>{
     '已排队，将在本轮结束后应用。',
     '待機列に追加しました。現在のターン終了後に適用します。',
   ],
+  'Quota reminder: {agent} has {remaining} left': [
+    '額度提醒：{agent} 剩 {remaining}',
+    '额度提醒：{agent} 剩 {remaining}',
+    '利用枠のお知らせ：{agent} の残り {remaining}',
+  ],
   'Quote': ['引用', '引用', '引用'],
   'Ran {count} command': [
     '執行 {count} 個指令',
@@ -1957,6 +1982,11 @@ const managementStrings = <String, List<String>>{
   ],
   'Schedule Name': ['排程名稱', '计划名称', 'スケジュール名'],
   'Schedule On': ['啟用排程', '启用计划', 'スケジュールを有効化'],
+  'Scheduled check: {count} Agents running long': [
+    '定時檢查：{count} 個 Agent 執行很久',
+    '定时检查：{count} 个 Agent 运行很久',
+    '定期確認：{count} 件の Agent が長時間実行中',
+  ],
   'Schedules': ['排程', '计划', 'スケジュール'],
   'Scroll to Top of Message': ['捲動到訊息頂端', '滚动到消息顶部', 'メッセージの先頭へ移動'],
   'Search': ['搜尋', '搜索', '検索'],
@@ -3582,6 +3612,7 @@ const managementStrings = <String, List<String>>{
         '定时提醒会在组长空闲时发送到群组对话，同时到期的会合并为一条。',
         'タイマー通知はリーダーが空いたときにグループチャットへ送られ、同時のものは 1 つにまとめられます。',
       ],
+  'Timer: {title}': ['定時器：{title}', '定时器：{title}', 'タイマー：{title}'],
   'Title must be at most 256 UTF-8 bytes and contain no control characters.': [
     '標題不得超過 256 個 UTF-8 位元組，且不得包含控制字元。',
     '标题不得超过 256 个 UTF-8 字节，且不得包含控制字符。',
@@ -3590,6 +3621,12 @@ const managementStrings = <String, List<String>>{
   'To Check': ['待檢查', '待检查', '確認待ち'],
   'To: {name}': ['傳給：{name}', '发给：{name}', '宛先：{name}'],
   'Today': ['今天', '今天', '今日'],
+  'Todo reminder': ['待辦提醒', '待办提醒', 'ToDo のお知らせ'],
+  'Todo reminder: {count} open': [
+    '待辦提醒：{count} 項',
+    '待办提醒：{count} 项',
+    'ToDo のお知らせ：{count} 件',
+  ],
   'Too many archived editor assistant conversations.': [
     '封存的編輯助手對話太多。',
     '归档的编辑助手对话过多。',
@@ -3802,6 +3839,11 @@ const managementStrings = <String, List<String>>{
         'この分数のあいだリクエストがないと確認します。キャッシュ時間が不明な Agent は初期状態でオフです。',
       ],
   'Words in a message': ['訊息中的文字', '消息中的文字', 'メッセージ内の言葉'],
+  'Work from another computer: {title}': [
+    '來自另一台電腦的工作：{title}',
+    '来自另一台电脑的工作：{title}',
+    '別のコンピューターからの作業：{title}',
+  ],
   'Work from other computers was turned off while 1 dispatched task is still running. Stop it or keep it running?':
       [
         '已關閉「允許其他電腦派工」，但仍有 1 項派出的工作在執行。要停止還是保留？',
@@ -3818,6 +3860,11 @@ const managementStrings = <String, List<String>>{
     '目前還不能傳後續訊息給另一台電腦上的工作。',
     '目前还不能给另一台电脑上的工作发送后续消息。',
     '別のコンピューターの作業への追加メッセージにはまだ対応していません。',
+  ],
+  'Work on another computer: {title}': [
+    '另一台電腦的工作：{title}',
+    '另一台电脑的工作：{title}',
+    '別のコンピューターの作業：{title}',
   ],
   'Worked for {duration}': [
     '工作了 {duration}',
@@ -3960,6 +4007,11 @@ const managementStrings = <String, List<String>>{
     '{agent} 无法指定思考程度启动。',
     '{agent} は思考レベルを指定して起動できません。',
   ],
+  '{agent} could not start: {title}': [
+    '{agent} 啟動失敗：{title}',
+    '{agent} 启动失败：{title}',
+    '{agent} を起動できませんでした：{title}',
+  ],
   '{agent} did not say its version in time. Alera asks it again by itself.': [
     '{agent} 沒有及時回報版本，Alera 會自動再試。',
     '{agent} 没有及时报告版本，Alera 会自动重试。',
@@ -3980,6 +4032,21 @@ const managementStrings = <String, List<String>>{
     '{agent} 不提供模型 {model}。可用的有：{models}。',
     '{agent} はモデル {model} を提供していません。使えるモデル：{models}。',
   ],
+  '{agent} finished: {title}': [
+    '{agent} 完成回報：{title}',
+    '{agent} 完成汇报：{title}',
+    '{agent} の完了報告：{title}',
+  ],
+  '{agent} has been silent: {title}': [
+    '{agent} 很久沒有動靜：{title}',
+    '{agent} 很久没有动静：{title}',
+    '{agent} から長く反応がありません：{title}',
+  ],
+  '{agent} is in an unknown state: {title}': [
+    '{agent} 的狀態不明：{title}',
+    '{agent} 的状态不明：{title}',
+    '{agent} の状態が不明です：{title}',
+  ],
   '{agent} is installed but does not start.': [
     '{agent} 已安裝，但無法啟動。',
     '{agent} 已安装，但无法启动。',
@@ -3991,6 +4058,36 @@ const managementStrings = <String, List<String>>{
         '电脑上的 {agent} 尚未登录，登录后这里会显示它的模型。',
         'パソコンの {agent} にログインしていません。ログインするとモデルがここに表示されます。',
       ],
+  '{agent} is paused by its quota: {title}': [
+    '{agent} 因額度暫停：{title}',
+    '{agent} 因额度暂停：{title}',
+    '{agent} は利用上限で停止しています：{title}',
+  ],
+  '{agent} needs you: {title}': [
+    '{agent} 需要你處理：{title}',
+    '{agent} 需要你处理：{title}',
+    '{agent} が対応を待っています：{title}',
+  ],
+  '{agent} replied: {title}': [
+    '{agent} 有新回覆：{title}',
+    '{agent} 有新回复：{title}',
+    '{agent} から返信：{title}',
+  ],
+  '{agent} shares its worktree: {title}': [
+    '{agent} 與其他 Agent 共用工作樹：{title}',
+    '{agent} 与其他 Agent 共用工作树：{title}',
+    '{agent} はワークツリーを共有しています：{title}',
+  ],
+  '{agent} stopped early: {title}': [
+    '{agent} 的工作中斷：{title}',
+    '{agent} 的工作中断：{title}',
+    '{agent} の作業が中断しました：{title}',
+  ],
+  '{agent} waits for acceptance: {title}': [
+    '{agent} 的回報等待驗收：{title}',
+    '{agent} 的汇报等待验收：{title}',
+    '{agent} の報告は受け入れ待ちです：{title}',
+  ],
   '{agent} was not found on this computer.': [
     '這台電腦上找不到 {agent}。',
     '这台电脑上找不到 {agent}。',
@@ -4213,4 +4310,9 @@ const managementStrings = <String, List<String>>{
     '{status} · {count} 件のイベント',
   ],
   '{title} (Fork)': ['{title}（分支）', '{title}（分支）', '{title}（分岐）'],
+  '{title} ({count} in total)': [
+    '{title} 等 {count} 項',
+    '{title} 等 {count} 项',
+    '{title} ほか（全 {count} 件）',
+  ],
 };

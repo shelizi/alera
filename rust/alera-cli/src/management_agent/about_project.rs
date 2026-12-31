@@ -38,7 +38,7 @@ impl ManagementAgent {
         attached: Vec<Attachment>,
         project: Option<AboutProject>,
     ) -> Result<Value, ManagerError> {
-        self.prompt_from(generation, text, attached, None, None, project)
+        self.prompt_from(generation, text, attached, None, None, project, Value::Null)
     }
 }
 

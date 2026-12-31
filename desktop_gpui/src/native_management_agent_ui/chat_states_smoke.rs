@@ -219,6 +219,7 @@ fn check_step(
                     attachments: Vec::new(),
                     action_id: Some("told".into()),
                     project: None,
+                    reminder: None,
                 });
                 page.messages = std::sync::Arc::new(messages);
                 let untold = |id: &str| page.untold(&json!({"actionId":id,"turnId":"turn-1"}));

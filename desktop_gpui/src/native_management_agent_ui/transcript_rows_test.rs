@@ -277,3 +277,30 @@ fn management_bot_chat_starts_a_turn_with_a_notice_about_workers() {
     let live = transcript_rows(&messages[..3], true, &|_| false, &|_| false);
     assert_eq!(live.last().unwrap().kind, LIVE);
 }
+
+#[test]
+fn quiet_reminders_share_one_line_until_it_is_opened() {
+    use alera_gpui_desktop::management_reminder::Reminder;
+    let notice = |key: &str| {
+        let mut row = message(key, "Notice", "[Alera] Automatic check");
+        row.reminder = Reminder::read(&serde_json::Value::Null, &row.text);
+        row
+    };
+    let messages = [
+        notice("1"),
+        message("2", "Agent", "ALERA_OK"),
+        end("3", "end_turn", Some(15_000)),
+        notice("4"),
+        message("5", "Agent", "ALERA_OK"),
+        end("6", "end_turn", None),
+    ];
+    let rows = transcript_rows(&messages, false, &|_| false, &|_| false);
+    assert_eq!(
+        shape(&rows),
+        [(RowKind::Routines { count: 2, open: false }, 0..6)]
+    );
+    let open = |key: &str| key == "group:routine:g:1" || key == "routine:g:1";
+    let rows = transcript_rows(&messages, false, &open, &|_| false);
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[2].kind, RowKind::Reminder);
+}

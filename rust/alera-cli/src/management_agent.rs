@@ -1144,6 +1144,17 @@ impl ManagementAgent {
         self.prompt_with(generation, text, Vec::new(), None)
     }
 
+    /// A message of Alera itself. `about` says in fields what it is, for the
+    /// chats that show it.
+    pub(crate) fn prompt_wake(
+        &self,
+        generation: &str,
+        text: String,
+        about: Value,
+    ) -> Result<Value, ManagerError> {
+        self.prompt_from(generation, text, Vec::new(), Some("wake"), None, None, about)
+    }
+
     pub(crate) fn prompt_with(
         &self,
         generation: &str,
@@ -1151,7 +1162,7 @@ impl ManagementAgent {
         attached: Vec<attachments::Attachment>,
         origin: Option<&'static str>,
     ) -> Result<Value, ManagerError> {
-        self.prompt_from(generation, text, attached, origin, None, None)
+        self.prompt_from(generation, text, attached, origin, None, None, Value::Null)
     }
 
     fn prompt_from(
@@ -1162,6 +1173,7 @@ impl ManagementAgent {
         origin: Option<&'static str>,
         room_message: Option<&str>,
         project: Option<AboutProject>,
+        wake: Value,
     ) -> Result<Value, ManagerError> {
         if text.trim().is_empty() && attached.is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
@@ -1187,6 +1199,7 @@ impl ManagementAgent {
                 room_message,
                 attached,
                 project.as_ref(),
+                wake,
             ));
             return Ok(json!({
                 "accepted": true,
@@ -1224,6 +1237,9 @@ impl ManagementAgent {
         // Older apps show the text and ignore who sent it.
         if let Some(origin) = origin {
             message["origin"] = json!(origin);
+        }
+        if !wake.is_null() {
+            message["wake"] = wake;
         }
         s.answers = room_message.map(str::to_owned);
         s.alone = false;
