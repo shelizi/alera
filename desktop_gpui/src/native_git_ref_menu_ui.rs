@@ -145,7 +145,7 @@ impl GraphRefTarget {
         target.current = row.current;
         target.has_worktree = !row.remote && target.scope.is_none()
             && view.worktrees.iter().any(|entry| entry.branch.as_deref() == Some(row.name.as_str()));
-        target.favorite = view.graph_favorites_for(request).contains(&target.favorite_key());
+        target.favorite = view.is_graph_favorite(request, &target.favorite_key());
         target
     }
 

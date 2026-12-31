@@ -2,13 +2,13 @@
 //! the Bots answer. A message is marked before it is sent, so a crash can
 //! leave it unknown but never sends it twice.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
-use super::keep_warm_asking::CHECK;
+use super::keep_warm_asking::{is_all_well, CHECK};
 use super::lead_settings_requests::provider_of;
 use super::management_bot_requests::can_continue;
 use super::room_attachments::{for_a_bot, with_files};
 use super::room_commands::Meaning;
 use super::room_outline::name_other_computers;
-use super::room_prompt::{compose, Place, TurnReader, ABOUT};
+use super::room_prompt::{compose, Place, TurnReader, ABOUT, NO_ANSWER};
 use super::room_undo::RECALL;
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
@@ -32,6 +32,7 @@ const WATCH_WAITING_EVERY: Duration = Duration::from_secs(20);
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
+const WITHDRAWN: &str = "Stopped before the Agent read it.";
 const OWN_TURN: &str = "A command runs on its own, so it is sent when the turn is done.";
 const TURN_OF_ITS_OWN: &str = "Waits until the Bot has finished what it does now.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
@@ -331,7 +332,12 @@ impl ServerActor {
             let left = (*until - now).to_std().unwrap_or_default();
             left + Duration::from_millis(1)
         });
-        let watch = active.then_some(WATCH_EVERY);
+        // An open menu waits for the next key.
+        let every = match self.rooms.model_menus.in_a_menu() {
+            true => super::terminal_model_menu::MENU_LOOK_EVERY,
+            false => WATCH_EVERY,
+        };
+        let watch = active.then_some(every);
         Ok(watch.into_iter().chain(ends).min())
     }
 
@@ -345,6 +351,16 @@ impl ServerActor {
     pub(super) async fn live_room_worker(&self, assignment: &str) -> Result<Option<BotAssignment>> {
         let item = self.runtime_store.bot_assignment(assignment).await?;
         Ok(item.filter(|item| self.can_reach(item)))
+    }
+
+    /// The worker while something is on its way to it. Work that is accepted in
+    /// that moment cannot be told more, but its Terminal is still there.
+    pub(super) async fn room_worker_on_the_way(
+        &self,
+        assignment: &str,
+    ) -> Result<Option<BotAssignment>> {
+        let item = self.runtime_store.bot_assignment(assignment).await?;
+        Ok(item.filter(|item| self.can_reach(item) || self.runs_in_its_terminal(item)))
     }
 
     fn is_in_turn(&self, chat: &str) -> bool {
@@ -487,6 +503,28 @@ impl ServerActor {
                     RoomDelivery::Interrupted
                 };
                 let mut text = turn.text;
+                if of_room && turn.complete && is_all_well(&text) {
+                    // The card of a question answers the user without words.
+                    let left = store.answer_with_questions(&chat.bot_id, &answered).await?;
+                    match left {
+                        Some(left) if left.len() < answered.len() => {
+                            text.clear();
+                            if !left.is_empty() {
+                                let answer = RoomAnswer {
+                                    bot_name: bot_name.clone(),
+                                    text: NO_ANSWER.to_owned(),
+                                    about: None,
+                                };
+                                // Posted once, also when this is read again.
+                                store
+                                    .post_early_room_answer_ids(&chat, answer, &left, now)
+                                    .await?;
+                                answered.retain(|id| !left.contains(id));
+                            }
+                        }
+                        _ => text = NO_ANSWER.to_owned(),
+                    }
+                }
                 if let Some(ran) = turn.command.filter(|_| turn.complete && text.is_empty()) {
                     text = format!("Ran {ran}.");
                 }
@@ -561,6 +599,7 @@ impl ServerActor {
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         store.set_room_chat(bot, &chat).await?;
+        self.tell_tool_caller(&chat).await;
         if let Some(shared) = shared {
             Box::pin(self.choose_shared_lead_agent(bot, &chat, shared)).await;
         }
@@ -688,7 +727,9 @@ impl ServerActor {
             message.text.clone()
         } else {
             let others = self.others_asked(&message.id).await?;
+            let handoffs = store.room_handoffs(&[&message.id]).await?;
             let place = Place {
+                handoff: handoffs.get(&message.id),
                 others: &others,
                 project: project.as_deref(),
                 worktree: worktree.as_deref(),
@@ -802,8 +843,16 @@ impl ServerActor {
             return Ok(());
         }
         let waits = live.as_ref().is_some_and(waits_for_user);
-        self.explain_room_message(message, if waits { NEEDS_YOU } else { "" })
-            .await
+        let withdrawn = chat.is_some_and(|chat| {
+            self.management_agent
+                .is_withdrawn(&chat.chat_id, &message.id)
+        });
+        let why = match (withdrawn, waits) {
+            (true, _) => WITHDRAWN,
+            (_, true) => NEEDS_YOU,
+            _ => "",
+        };
+        self.explain_room_message(message, why).await
     }
 
     /// Whether no finished turn is left that still has to be posted.

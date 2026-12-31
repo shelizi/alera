@@ -1868,7 +1868,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                           AsyncError(:final error) => Center(
                             child: Padding(
                               padding: AleraTokens.contentPadding,
-                              child: Text(error.toString(), textAlign: .center),
+                              child: MobileText(
+                                error.toString(),
+                                textAlign: .center,
+                              ),
                             ),
                           ),
                           _ when cachedTabs != null && client != null =>

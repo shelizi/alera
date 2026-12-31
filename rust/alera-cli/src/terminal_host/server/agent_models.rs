@@ -28,6 +28,8 @@ pub(super) struct Model {
     pub name: String,
     /// The levels this model takes, when its Agent tells.
     pub efforts: Option<Vec<String>>,
+    /// What Devin says about the price, such as `Free`.
+    pub cost: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -44,6 +46,7 @@ fn model(id: &str, name: &str) -> Model {
         id: id.into(),
         name: name.trim().into(),
         efforts: None,
+        cost: None,
     }
 }
 
@@ -145,7 +148,15 @@ fn parse(agent: &str, output: &str) -> Vec<Model> {
                 }
                 "devin" => {
                     let (id, rest) = line.strip_prefix("  ")?.split_once("  ")?;
-                    same(id.trim().to_owned()).filter(|_| rest.contains("  ["))
+                    let (name, notes) = rest.split_once("  [")?;
+                    let notes = notes.trim_end().trim_end_matches(']').split(", ");
+                    let cost: Vec<&str> = notes
+                        .filter(|note| !note.ends_with("context") && *note != "default")
+                        .collect();
+                    Some(Model {
+                        cost: (!cost.is_empty()).then(|| cost.join(", ")),
+                        ..model(id.trim(), name)
+                    })
                 }
                 _ => same(line.trim().to_owned()),
             })

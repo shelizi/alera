@@ -144,6 +144,80 @@ async fn an_answer_that_is_taken_back_opens_the_question_again() {
 }
 
 #[tokio::test]
+async fn an_answer_in_words_is_known_as_one() {
+    let (_dir, store) = room().await;
+    let push = RoomAsk::confirmation("Push main?", "All");
+    let question = ask(&store, 1, &push).await;
+    let mut new = answer(1, &question, true);
+    new.text = "Yes, but only after lunch".into();
+    let post = |new: &NewRoomMessage| store.post_room_message(new.clone(), start());
+    post(&new).await.unwrap();
+    let shown = asked(&store, &question).await;
+    let by = RoomAnsweredBy {
+        id: new.id.clone(),
+        text: Some(new.text.clone()),
+    };
+    assert_eq!(shown.answered_by, Some(by));
+    assert!(!shown.open && shown.answers.is_none() && shown.ended.is_none());
+    // Only the first message answered it.
+    let mut later = answer(2, &question, false);
+    later.text = "Thanks".into();
+    post(&later).await.unwrap();
+    assert_eq!(asked(&store, &question).await, shown);
+    let read = store.room_questions_of(&[&question]).await.unwrap();
+    assert_eq!(read[&question], shown);
+
+    // Taken back before it left.
+    store
+        .move_room_message(&new.id, RoomDelivery::Queued, RoomDelivery::Cancelled, None)
+        .await
+        .unwrap();
+    store.reopen_room_question(&new.id).await.unwrap();
+    let again = asked(&store, &question).await;
+    assert!(again.open && again.answered_by.is_none());
+
+    // A choice, or an end without an answer, has no such message.
+    store
+        .answer_room_question(answer(3, &question, true), &[vec![0]], &[], start())
+        .await
+        .unwrap();
+    assert_eq!(asked(&store, &question).await.answered_by, None);
+    let other = ask(&store, 1, &RoomAsk::confirmation("Tag it?", "All")).await;
+    store
+        .end_room_question(&other, &withdrawn("Done"), start())
+        .await
+        .unwrap();
+    let mut late = answer(4, &other, false);
+    late.text = "Too late".into();
+    post(&late).await.unwrap();
+    let ended = serde_json::to_value(asked(&store, &other).await).unwrap();
+    assert!(ended.get("answeredBy").is_none());
+}
+
+#[tokio::test]
+async fn an_answer_in_words_that_was_deleted_still_counts() {
+    let (_dir, store) = room().await;
+    let push = RoomAsk::confirmation("Push main?", "All");
+    let question = ask(&store, 1, &push).await;
+    let mut new = answer(1, &question, false);
+    new.text = "Yes".into();
+    store.post_room_message(new.clone(), start()).await.unwrap();
+    sqlx::query("DELETE FROM roomMessages WHERE id=?")
+        .bind(&new.id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let by = asked(&store, &question).await.answered_by.unwrap();
+    assert_eq!((by.id, by.text), (new.id, None));
+
+    // Closed by a Host from before this was kept.
+    let older = ask(&store, 1, &RoomAsk::confirmation("Tag it?", "All")).await;
+    store.close_room_question(&older, start()).await.unwrap();
+    let shown = asked(&store, &older).await;
+    assert!(!shown.open && shown.answered_by.is_none());
+}
+
+#[tokio::test]
 async fn questions_of_workers_wait_for_the_user_too() {
     let (_dir, store) = room().await;
     let work = reach(&store, 1, 1, &[State::Running]).await;

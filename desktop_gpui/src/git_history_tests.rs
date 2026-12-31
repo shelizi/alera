@@ -1325,3 +1325,58 @@ fn file_history_follows_first_parent_renames_and_deleted_paths() {
         Some("newest documentation")
     );
 }
+
+#[test]
+fn both_forms_of_a_remote_favorite_are_one_star_and_never_that_of_a_local_branch() {
+    const FULL: &str = "refs/remotes/origin/topic";
+    const SHORT: &str = "origin/topic";
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+    let none = |_: &str| false;
+    let local = |name: &str| name == SHORT;
+    for stored in [names(&[SHORT]), names(&[FULL]), names(&[SHORT, FULL])] {
+        assert!(is_favorite_branch(&stored, FULL, none));
+        let mut all = stored.clone();
+        all.push("main".into());
+        assert_eq!(toggled_favorite_branches(&all, FULL, none), ["main"]);
+    }
+    assert_eq!(toggled_favorite_branches(&names(&["main"]), FULL, none), ["main", SHORT]);
+    // With a local branch of that name, the short form belongs to it.
+    let short = names(&[SHORT]);
+    assert!(is_favorite_branch(&short, SHORT, local));
+    assert!(!is_favorite_branch(&short, FULL, local));
+    assert!(!is_favorite_branch(&names(&[FULL]), SHORT, local));
+    assert_eq!(toggled_favorite_branches(&short, FULL, local), [SHORT, FULL]);
+    assert_eq!(toggled_favorite_branches(&names(&[SHORT, FULL]), FULL, local), [SHORT]);
+    assert_eq!(toggled_favorite_branches(&names(&[SHORT, FULL]), SHORT, local), [FULL]);
+}
+
+#[test]
+fn favorites_only_history_reads_the_short_name_of_a_remote_branch() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    let who = git2::Signature::now("fixture", "fixture@example.invalid").unwrap();
+    let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+    let base = repo.commit(Some("HEAD"), &who, &who, "base", &tree, &[]).unwrap();
+    let base = repo.find_commit(base).unwrap();
+    let remote = repo.commit(Some("refs/remotes/origin/topic"), &who, &who, "remote", &tree, &[]).unwrap();
+    let options = GitHistoryOptions {
+        favorites_only: true, favorites: vec!["origin/topic".into()], ..Default::default()
+    };
+    let starred = |rows: &[GitBranchRow]| rows.iter().filter(|row| row.favorite)
+        .map(|row| (row.name.clone(), row.remote)).collect::<Vec<_>>();
+    let mut history = GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap();
+    assert_eq!(starred(&history.branches), [("origin/topic".to_owned(), true)]);
+    assert_eq!(history.commits[0].oid, remote.to_string());
+    mark_favorite_branches(&mut history.branches, &[]);
+    assert!(starred(&history.branches).is_empty());
+    mark_favorite_branches(&mut history.branches, &options.favorites);
+    assert_eq!(starred(&history.branches), [("origin/topic".to_owned(), true)]);
+
+    repo.branch("origin/topic", &base, false).unwrap();
+    let mut history = GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap();
+    assert_eq!(starred(&history.branches), [("origin/topic".to_owned(), false)]);
+    assert_eq!(history.commits.len(), 1);
+    assert_eq!(history.commits[0].oid, base.id().to_string());
+    mark_favorite_branches(&mut history.branches, &options.favorites);
+    assert_eq!(starred(&history.branches), [("origin/topic".to_owned(), false)]);
+}

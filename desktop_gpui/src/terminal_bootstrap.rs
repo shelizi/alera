@@ -16,6 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::runtime_bridge::{wait_with_timeout, RuntimeCliBridge, RuntimeStatus};
+use crate::session::PreviewSessionStore;
 use crate::terminal::{select_registered_host_workspace, CreatedHostTerminal};
 
 /// The CLI gives a slow Host 30 seconds, plus the time of its last question.
@@ -138,6 +139,9 @@ impl RuntimeCliBridge {
                 "Host launch requires a canonical existing workspace",
             ));
         }
+        // Every way to a registration leads through here, so the folder shown
+        // without a project never becomes one. Nothing was started yet.
+        refuse_no_project_folder(&active, PreviewSessionStore::platform_default())?;
         if self.probe()? == RuntimeStatus::Stopped {
             // Only a user-requested Host launch may reach this start gate.
             let (_, runtime) = self.agent_cli_paths();
@@ -340,6 +344,10 @@ impl RuntimeCliBridge {
     }
 }
 
+fn refuse_no_project_folder(root: &Path, store: Option<PreviewSessionStore>) -> io::Result<()> {
+    store.map_or(Ok(()), |store| store.refuse_no_project_folder(root))
+}
+
 /// Identify an existing registered project, never construct a Git worktree.
 /// A linked worktree's Git common directory points back to the registered
 /// main repository even when the worktree lives outside its parent folder.
@@ -453,6 +461,18 @@ mod tests {
         );
         assert!(result.is_err());
         assert!(!runtime.exists());
+    }
+
+    #[test]
+    fn the_folder_without_a_project_is_never_registered() {
+        let state = tempfile::tempdir().unwrap();
+        let store = PreviewSessionStore::new(state.path());
+        let empty = store.open_no_project_folder().unwrap();
+        assert!(refuse_no_project_folder(&empty, Some(store.clone())).is_err());
+        let project = tempfile::tempdir().unwrap();
+        let project = dunce::canonicalize(project.path()).unwrap();
+        assert!(refuse_no_project_folder(&project, Some(store)).is_ok());
+        assert!(refuse_no_project_folder(&project, None).is_ok());
     }
 
     #[test]

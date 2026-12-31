@@ -79,6 +79,10 @@ struct SavedState {
     began: Option<Value>,
     words: String,
     tool: Option<String>,
+    #[serde(default)]
+    background: background_origin::BackgroundOrigin,
+    #[serde(default)]
+    echoes: bool,
     waiting: VecDeque<joining::Waiting>,
     #[serde(default)]
     held: VecDeque<joining::HeldPrompt>,
@@ -127,6 +131,10 @@ impl State {
             began,
             words,
             tool,
+            background,
+            echoes,
+            // The Host that takes over cancels what is being cancelled.
+            stop_now: _,
             waiting,
             held,
             turn_started,
@@ -169,6 +177,8 @@ impl State {
             began: began.clone(),
             words: words.clone(),
             tool: tool.clone(),
+            background: background.clone(),
+            echoes: *echoes,
             waiting: waiting.clone(),
             held: held.clone(),
             turn_started: turn_started.map(|at| clock.moment(at)),
@@ -220,6 +230,8 @@ impl State {
         s.began = saved.began;
         s.words = saved.words;
         s.tool = saved.tool;
+        s.background = saved.background;
+        s.echoes = saved.echoes;
         s.turn_started = saved.turn_started.map(|at| s.clock.instant(at));
         s.last_activity = s.clock.instant(saved.last_activity);
         s.started_at = UNIX_EPOCH + Duration::from_millis(saved.started_at);
@@ -407,7 +419,14 @@ impl Survivor {
         let messages = read.filter_map(Value::as_str).map(str::to_owned);
         let waiting = s.waiting.iter().map(|waiting| waiting.message.clone());
         let waiting = waiting.filter(|message| !message.is_empty());
-        let turn = s.turn.clone().zip(s.turn_started).zip(s.reads.clone());
+        // A turn of its own only came before the message that was sent.
+        let postponed = s.waiting.front().filter(|next| next.told.is_object());
+        let turn = match postponed {
+            Some(next) => Some(next.turn.clone()).zip(Some(next.told.clone())),
+            None => s.turn.clone().zip(s.reads.clone()),
+        };
+        let turn = turn.zip(s.turn_started);
+        let turn = turn.map(|((id, read), began)| ((id, began), read));
         Heard {
             messages: messages.chain(waiting).chain(s.answers.clone()).collect(),
             turn: turn.map(|((id, began), read)| HeardTurn {
@@ -431,6 +450,7 @@ impl ManagementAgent {
     ) {
         let Survivor { mut state, process } = survivor;
         state.kept = self.kept.as_ref() == Some(&record.id);
+        state.tools.caller = self.tool_caller(&record.id);
         state.on_change = self.on_session_changed.clone();
         // One from before this was asked for may still read it in its file.
         state.reported.reply.on |= crate::management_bot_instructions::is_of_a_bot(&folder);
@@ -447,7 +467,8 @@ impl ManagementAgent {
             choices: lifecycle::choice_file(&folder, &record.id),
             folder,
         };
-        newer_tools::reopen_when_quiet(&shared, &commands, &persistence);
+        let quiet = newer_tools::REOPEN_AFTER;
+        newer_tools::reopen_when_quiet(&shared, &commands, &persistence, quiet);
         let task = tokio::spawn(go_on(
             shared.clone(),
             process,

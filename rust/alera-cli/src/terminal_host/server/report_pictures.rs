@@ -29,6 +29,9 @@ const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 #[derive(Clone, Debug)]
 pub(super) struct ExtractedImage {
     pub(super) path: PathBuf,
+    /// What the same words mean when nothing is at `path`: Chinese text may
+    /// stand right in front of an absolute path.
+    pub(super) otherwise: Option<PathBuf>,
     pub(super) raw_sources: Vec<String>,
 }
 
@@ -259,6 +262,8 @@ pub(super) fn extract_report_images(
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut results: Vec<ExtractedImage> = Vec::new();
+    // How each result was written.
+    let mut written: Vec<String> = Vec::new();
     for raw in raw_candidates {
         let Some(path) = resolve_candidate(&raw, workspace_folder) else {
             continue;
@@ -271,13 +276,34 @@ pub(super) fn extract_report_images(
         if !seen.insert(key.clone()) {
             continue;
         }
-        let mut raw_sources = vec![key];
         let trimmed_raw = bare(raw.trim());
+        // `candidates` also offers the part of a word that looks absolute, such
+        // as `/a.png` of `測試圖/a.png`. That is no second picture.
+        let whole = written.iter().position(|whole| {
+            whole
+                .strip_suffix(trimmed_raw)
+                .and_then(|before| before.chars().next_back())
+                .is_some_and(|c| !c.is_ascii())
+        });
+        if let Some(whole) = whole.filter(|_| Path::new(trimmed_raw).is_absolute()) {
+            let relative = !starts_with_file_scheme(&written[whole])
+                && !Path::new(&written[whole]).is_absolute();
+            if relative {
+                results[whole].otherwise.get_or_insert(path);
+            }
+            continue;
+        }
+        let mut raw_sources = vec![key];
         let raw_key = comparable_source_path(trimmed_raw);
         if !raw_key.is_empty() && !raw_sources.contains(&raw_key) {
             raw_sources.push(raw_key);
         }
-        results.push(ExtractedImage { path, raw_sources });
+        written.push(trimmed_raw.to_owned());
+        results.push(ExtractedImage {
+            path,
+            otherwise: None,
+            raw_sources,
+        });
         if results.len() >= MAX_CANDIDATES_TRIED {
             break;
         }
@@ -490,7 +516,10 @@ pub(super) fn copy_report_images(
             continue;
         }
         let Some((file, size, name, canonical)) =
-            open_verified_image(&candidate.path, limits.max_bytes)
+            open_verified_image(&candidate.path, limits.max_bytes).or_else(|| {
+                let path = candidate.otherwise.as_deref()?;
+                open_verified_image(path, limits.max_bytes)
+            })
         else {
             continue;
         };

@@ -66,7 +66,10 @@ class _FakeMobileClient extends MobileRuntimeClient {
     Duration? timeout,
   ]) async {
     requests.add((method: type, payload: Map<String, Object?>.from(payload)));
-    if (type == 'mobile.terminalModel.get') return menuResponse;
+    if (type == 'mobile.terminalModel.get') {
+      if (menuResponse.isEmpty) throw StateError('Unknown request.');
+      return menuResponse;
+    }
     if (type == 'mobile.terminalModel.switch') {
       return const {'saved': true, 'pending': null};
     }
@@ -142,7 +145,11 @@ class _FixedPresence extends AgentPresenceController {
   ];
 }
 
-Future<void> _pumpControl(WidgetTester tester, _FakeMobileClient client) async {
+Future<void> _pumpControl(
+  WidgetTester tester,
+  _FakeMobileClient client, {
+  void Function(String, {required bool available})? onAvailable,
+}) async {
   tester.view.physicalSize = const Size(320, 568);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -155,7 +162,7 @@ Future<void> _pumpControl(WidgetTester tester, _FakeMobileClient client) async {
         agentPresenceControllerProvider('host-1')
             .overrideWith(_FixedPresence.new),
       ],
-      child: const MaterialApp(
+      child: MaterialApp(
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,
@@ -164,6 +171,7 @@ Future<void> _pumpControl(WidgetTester tester, _FakeMobileClient client) async {
               workspaceId: 'ws-1',
               tabId: 'tab-1',
               sessionId: 'sess-1',
+              onAvailable: onAvailable,
             ),
           ),
         ),
@@ -174,6 +182,30 @@ Future<void> _pumpControl(WidgetTester tester, _FakeMobileClient client) async {
 }
 
 void main() {
+  testWidgets('a Host without a model menu needs no room for the pill', (
+    tester,
+  ) async {
+    final client = _FakeMobileClient(menuResponse: const {});
+    addTearDown(client.eventStream.close);
+    final told = <(String, bool)>[];
+    await _pumpControl(
+      tester,
+      client,
+      onAvailable: (session, {required available}) =>
+          told.add((session, available)),
+    );
+    expect(find.byKey(const Key('terminal-model-chip')), findsNothing);
+    expect(told, [('sess-1', false)]);
+
+    client.menuResponse = _claudeMenu();
+    client.eventStream.add(
+      const MobileRuntimeEvent('terminalModelChanged', {'sessionId': 'sess-1'}),
+    );
+    await tester.pumpAndSettle();
+    expect(told.last, ('sess-1', true));
+    expect(find.byKey(const Key('terminal-model-chip')), findsOneWidget);
+  });
+
   testWidgets('the pill fits into the room kept above an Agent Terminal', (
     tester,
   ) async {
@@ -232,7 +264,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('terminal-model-dropdown')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Opus (opus)').last);
+      await tester.tap(find.text('Opus').last);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('terminal-effort-high')));
       await tester.pumpAndSettle();

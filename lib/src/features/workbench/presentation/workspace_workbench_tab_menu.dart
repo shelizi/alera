@@ -360,17 +360,23 @@ Future<void> showWorkspaceTabContextMenu(
     case _TabMenuAction.toggleChat:
       await toggleManagementAgentLink(context, openAgents!, agent!);
     case _TabMenuAction.changeTitle:
-      final untitled = tab.isUntitled;
+      // Only an untitled tab is a file whose own name changes here.
+      final (dialogTitle, dialogLabel) = switch (tab) {
+        _ when tab.isUntitled => ('Rename File', 'File name'),
+        _ when tab.kind == WorkspaceTabKind.terminal => (
+          'Change Terminal Title',
+          'Terminal Title',
+        ),
+        _ => ('Change Title', 'Title'),
+      };
       final title = await showRenameDialog(
         context,
-        title: translations.translate(
-          untitled ? 'Rename File' : 'Change Terminal Title',
-        ),
-        labelText: translations.translate(
-          untitled ? 'File name' : 'Terminal Title',
-        ),
+        title: translations.translate(dialogTitle),
+        labelText: translations.translate(dialogLabel),
         initialValue: terminalSession?.displayTitle ?? _workspaceTabTitle(tab),
-        confirmLabel: translations.translate('Change Title'),
+        confirmLabel: translations.translate(
+          tab.isUntitled ? 'Rename File' : 'Change Title',
+        ),
       );
       if (title != null) {
         onRename(title);

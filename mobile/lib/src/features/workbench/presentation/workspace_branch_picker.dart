@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
@@ -152,6 +154,7 @@ class _WorkspaceBranchPickerScreenState
   bool _saving = false;
   bool _favoritesOnly = false;
   String? _error;
+  StreamSubscription<MobileRuntimeEvent>? _changes;
 
   MobileProjectBranchFavoritesClient? get _client {
     final client = widget.favoritesClient;
@@ -165,7 +168,32 @@ class _WorkspaceBranchPickerScreenState
     for (var index = 1; index < segments.length; index++) {
       _expanded.add(segments.take(index).join('/'));
     }
-    if (_client != null) _refreshFavorites();
+    final client = _client;
+    if (client == null) return;
+    _refreshFavorites();
+    if (client is MobileWorkspaceClient) {
+      _changes = (client as MobileWorkspaceClient).events.listen((event) {
+        if (event.name == 'gitFavoritesChanged') unawaited(_follow(client));
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes?.cancel());
+    super.dispose();
+  }
+
+  /// Shows what another app or an Agent changed. After an error the user
+  /// refreshes, so that the message stays readable.
+  Future<void> _follow(MobileProjectBranchFavoritesClient client) async {
+    if (_error != null) return;
+    try {
+      final result = await client.loadProjectGitFavorites(widget.projectId);
+      if (mounted && _error == null) setState(() => _favorites = result);
+    } on Object {
+      // What is shown stays, and a change based on it is still checked.
+    }
   }
 
   Future<void> _refreshFavorites() async {

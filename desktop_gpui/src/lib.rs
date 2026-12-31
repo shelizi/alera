@@ -2,6 +2,7 @@
 //! Tests can build this library without the heavyweight GPUI renderer.
 rust_i18n::i18n!("locales", fallback = "en");
 
+pub mod account_devices_model;
 pub mod agent_activity;
 pub mod agent_navigation_queue;
 pub mod agent_profiles;
@@ -140,6 +141,7 @@ pub mod project_tree;
 pub mod pull_request_monitor;
 pub mod quick_open_path;
 pub mod reading_diff;
+pub mod resource_inventory;
 pub mod resource_monitor;
 pub mod resource_navigation;
 pub mod runtime_bridge;

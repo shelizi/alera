@@ -312,6 +312,15 @@ impl RuntimeStore {
             .collect()
     }
 
+    /// Whether the lead still waits for work of this Bot or has to check it.
+    pub async fn has_open_bot_work(&self, worker_bot: &str) -> Result<bool> {
+        let found = sqlx::query("SELECT 1 FROM botAssignments WHERE workerBotId=? AND state IN ('preparing','running','needsInput','uncertain','reported') LIMIT 1")
+            .bind(worker_bot)
+            .fetch_optional(self.pool())
+            .await?;
+        Ok(found.is_some())
+    }
+
     /// What each Bot works on for the lead right now, by Bot.
     pub async fn bot_work_under_way(&self) -> Result<Vec<BotAssignment>> {
         sqlx::query("SELECT * FROM botAssignments WHERE workerBotId IS NOT NULL AND state IN ('preparing','running','needsInput','uncertain') ORDER BY createdAt,rowid")

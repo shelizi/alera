@@ -602,7 +602,7 @@ impl Workbench {
             let key = label.strip_prefix("refs/heads/").unwrap_or(label).to_owned();
             let ref_target = GraphRefTarget::from_label(self,request,label,oid);
             let can_star = !sidebar && self.git_history_options.supports_shared_favorites() && !label.starts_with("refs/tags/") && ref_target.is_some();
-            let favorite=can_star && self.git_history_options.graph_favorites().contains(&key);
+            let favorite=can_star && self.is_graph_favorite(request,&key);
             let current=ref_target.as_ref().is_some_and(GraphRefTarget::is_current_branch);
             let (fill,outline)=ref_badge_colors(color,current,favorite);
             let star_target=ref_target.clone();
@@ -624,7 +624,7 @@ impl Workbench {
                         .on_click(cx.listener(move |view, _, _, cx| {
                             cx.stop_propagation();
                             if star_target.as_ref().is_some_and(|target|target.current_in(view))
-                                && view.git_history_options.graph_favorites().contains(&key) == favorite
+                                && view.is_graph_favorite(request,&key) == favorite
                                 {
                                 view.persist_shared_git_favorite(key.clone(), cx);
                             }

@@ -5,7 +5,9 @@ use super::room_delivery_tests::{
     add_phone, answer, call, from_phone, let_phone, page, post, prompts, room, state,
 };
 use super::room_undo::RECALL;
-use alera_core::runtime::{ManagementMobileAccess, RoomDelivery};
+use alera_core::runtime::{
+    BotAssignmentAccepter, BotAssignmentEvent, ManagementMobileAccess, RoomDelivery,
+};
 use chrono::{TimeDelta, Utc};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -271,6 +273,38 @@ async fn an_unsure_recall_is_not_repeated_and_a_reported_work_stays_reported() {
     assert_eq!(shown(&mut fixture, &sent).await["recall"], "failed");
     assert_eq!(state(&fixture, &sent).await, Some(RoomDelivery::Answered));
     assert!(input().is_none());
+}
+
+/// The Terminal of accepted work is still open.
+#[tokio::test]
+async fn work_accepted_while_a_recall_is_typed_does_not_make_it_unsure() {
+    let native = id();
+    let mut fixture = working("claude").await;
+    fixture.actor.rooms.enabled = true;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let mut input = session.capture_test_input();
+    let worker = json!({"target":{"kind":"assignment","id":"assignment"}});
+    let sent = post(&mut fixture, "Add a test", worker).await.unwrap();
+    let message = sent["id"].as_str().unwrap().to_owned();
+    input().unwrap();
+    typed(&mut fixture, &message, None).await;
+    hook(&mut fixture, "claude", &native, "Stop", "Added").await;
+    recall(&mut fixture, &sent).await.unwrap();
+    input().unwrap();
+
+    let accepted = BotAssignmentEvent::Accepted {
+        by: BotAssignmentAccepter::User,
+        evidence: "Seen".into(),
+    };
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .advance_bot_assignment("assignment", accepted, Utc::now())
+        .await
+        .unwrap();
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    typed(&mut fixture, &format!("{RECALL}{message}"), None).await;
+    assert_eq!(shown(&mut fixture, &sent).await["recall"], "delivered");
 }
 
 #[tokio::test]

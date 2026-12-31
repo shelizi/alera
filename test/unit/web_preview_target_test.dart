@@ -21,6 +21,25 @@ void main() {
     );
   });
 
+  test('targets are compared by their address and name their tab', () {
+    final page = WebPreviewTarget.file('site/index.html')!;
+    expect(page, WebPreviewTarget.file(r'site\index.html'));
+    expect(page.hashCode, WebPreviewTarget.file('site/index.html').hashCode);
+    expect(page, isNot(WebPreviewTarget.file('site/other.html')));
+    expect(page.title, 'index.html');
+
+    final address = WebPreviewTarget.url('http://localhost:3000/')!;
+    expect(address, WebPreviewTarget.url(' http://localhost:3000/ '));
+    expect(
+      address.hashCode,
+      WebPreviewTarget.url('http://localhost:3000/').hashCode,
+    );
+    expect(address, isNot(WebPreviewTarget.url('http://localhost:3001/')));
+    expect(address, isNot(page));
+    expect(address.title, 'localhost:3000');
+    expect(WebPreviewTarget.url('https://alera.dev/a')?.title, 'alera.dev');
+  });
+
   test('only pages and workspace files are taken', () {
     for (final value in [
       'file:///etc/passwd',

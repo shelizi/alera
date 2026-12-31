@@ -260,6 +260,42 @@ pub struct GitHistoryOptions {
     pub search_query: Option<String>,
 }
 
+const REMOTE_REFS: &str = "refs/remotes/";
+
+/// Every form a branch may be starred under. The other apps and the Agents
+/// keep a remote branch as `origin/topic`, which here means a local branch
+/// when there is one of that name. `key` is a local name or a full remote ref.
+fn is_favorite_form(name: &str, key: &str, is_local: &impl Fn(&str) -> bool) -> bool {
+    name == key || (key.strip_prefix(REMOTE_REFS) == Some(name) && !is_local(name))
+}
+
+pub fn is_favorite_branch(favorites: &[String], key: &str, is_local: impl Fn(&str) -> bool) -> bool {
+    favorites.iter().any(|name| is_favorite_form(name, key, &is_local))
+}
+
+/// Removes every form of a starred branch, or adds it in the form all apps show.
+pub fn toggled_favorite_branches(favorites: &[String], key: &str, is_local: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut next = favorites.to_vec();
+    next.retain(|name| !is_favorite_form(name, key, &is_local));
+    if next.len() == favorites.len() {
+        let short = key.strip_prefix(REMOTE_REFS).filter(|name| !is_local(name));
+        next.push(short.unwrap_or(key).to_owned());
+    }
+    next
+}
+
+pub fn has_local_branch(rows: &[GitBranchRow], name: &str) -> bool {
+    rows.iter().any(|row| !row.remote && row.name == name)
+}
+
+pub fn mark_favorite_branches(rows: &mut [GitBranchRow], favorites: &[String]) {
+    let marks = rows.iter().map(|row| {
+        let key = if row.remote { format!("{REMOTE_REFS}{}", row.name) } else { row.name.clone() };
+        is_favorite_branch(favorites, &key, |name| has_local_branch(rows, name))
+    }).collect::<Vec<_>>();
+    for (row, favorite) in rows.iter_mut().zip(marks) { row.favorite = favorite; }
+}
+
 impl GitHistoryOptions {
     pub fn active_scoped_favorites(&self)->Option<&ScopedGitFavorites>{
         self.scoped_favorites.as_ref().filter(|scope|self.git_diff_root.as_deref()==Some(scope.directory.as_str()))
@@ -739,7 +775,9 @@ impl GitHistorySnapshot {
             } else {
                 name.clone()
             };
-            let favorite = favorites.contains(&favorite_key);
+            let favorite = is_favorite_branch(favorites, &favorite_key, |name| {
+                repo.find_branch(name, BranchType::Local).is_ok()
+            });
             let Some(tip) = history_ref_commit(branch.get(), &mut resolved_refs) else {
                 continue;
             };

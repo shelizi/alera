@@ -42,12 +42,17 @@ class TerminalModelMenuControl extends ConsumerStatefulWidget {
     required this.workspaceId,
     required this.tabId,
     required this.sessionId,
+    this.onAvailable,
   });
 
   final String hostId;
   final String workspaceId;
   final String tabId;
   final String sessionId;
+
+  /// Told after each answer whether the pill of this session is shown. An
+  /// older Host has no model menu, and then no room is kept for it.
+  final void Function(String sessionId, {required bool available})? onAvailable;
 
   @override
   ConsumerState<TerminalModelMenuControl> createState() =>
@@ -124,6 +129,7 @@ class _TerminalModelMenuControlState
           _loading = false;
           _unavailable = false;
         });
+        widget.onAvailable?.call(widget.sessionId, available: true);
       }
       return parsed;
     } on Object {
@@ -132,6 +138,7 @@ class _TerminalModelMenuControlState
           _loading = false;
           if (_state == null) _unavailable = true;
         });
+        widget.onAvailable?.call(widget.sessionId, available: !_unavailable);
       }
       rethrow;
     }

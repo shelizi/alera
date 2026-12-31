@@ -1,6 +1,7 @@
 //! The questions before a Worktree is removed: what goes, whether its local
 //! branch goes too, and once more when that branch is not merged.
 use super::*;
+use alera_gpui_desktop::editor::UnsavedBelow;
 use alera_gpui_desktop::worktree_progress::{BranchRemoval, UnmergedBranch};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::checkbox::Checkbox;
@@ -12,6 +13,38 @@ pub(super) struct RemovalTarget {
     pub id: String,
     pub root: PathBuf,
     pub path: PathBuf,
+}
+
+const SHOWN_UNSAVED: usize = 8;
+const UNREADABLE: &str = "Some saved drafts could not be read. There may be unsaved changes in them.";
+
+/// The question is only left out where nothing unsaved goes with the folder.
+fn needs_question(confirm: bool, unsaved: &UnsavedBelow) -> bool {
+    confirm || !unsaved.is_empty()
+}
+
+fn unsaved_lines(unsaved: &[String], locale: UiLocale) -> Vec<String> {
+    let mut lines: Vec<String> = unsaved.iter().take(SHOWN_UNSAVED)
+        .map(|name| if name == "Untitled" { tr(locale, "Untitled") } else { name.clone() })
+        .collect();
+    if unsaved.len() > SHOWN_UNSAVED {
+        lines.push(tr(locale, "{count} more")
+            .replace("{count}", &(unsaved.len() - SHOWN_UNSAVED).to_string()));
+    }
+    lines
+}
+
+/// What exists only in Alera, and whether there may be more.
+pub(super) fn unsaved_list(unsaved: &UnsavedBelow, locale: UiLocale) -> Option<gpui::Div> {
+    (!unsaved.is_empty()).then(|| {
+        div().min_w_0().flex().flex_col().gap_1().text_sm()
+            .when(!unsaved.names.is_empty(), |list| list
+                .child(div().text_color(rgb(AGENT_WAITING)).child(tr(locale, "Files with unsaved changes:")))
+                .children(unsaved_lines(&unsaved.names, locale).into_iter()
+                    .map(|line| div().min_w_0().truncate().child(line))))
+            .when(unsaved.unreadable, |list| list
+                .child(div().text_color(rgb(AGENT_WAITING)).child(tr(locale, UNREADABLE))))
+    })
 }
 
 fn unmerged_message(unmerged: &UnmergedBranch, locale: UiLocale) -> String {
@@ -35,7 +68,16 @@ impl Workbench {
             return;
         }
         // Without the question there is no choice either, so the branch stays.
-        if !self.native_settings.confirm_workspace_removal {
+        let folder = dunce::canonicalize(&target.path).unwrap_or_else(|_| target.path.clone());
+        if self.model.root().starts_with(&folder) {
+            if let Some(reason) = self.removal_leave_refusal(cx) {
+                self.model.set_info_status(reason);
+                cx.notify();
+                return;
+            }
+        }
+        let unsaved = self.unsaved_below(&folder, cx);
+        if !needs_question(self.native_settings.confirm_workspace_removal, &unsaved) {
             self.begin_registered_worktree_removal(target, None, window, cx);
             return;
         }
@@ -51,7 +93,7 @@ impl Workbench {
             let _ = view.update_in(cx, |view, window, cx| {
                 // A second click while the first one was still reading.
                 if !window.has_active_dialog(cx) {
-                    view.confirm_worktree_removal(target, name, branch, offered, window, cx);
+                    view.confirm_worktree_removal(target, name, branch, offered, unsaved, window, cx);
                 }
             });
         }).detach();
@@ -63,6 +105,7 @@ impl Workbench {
         name: String,
         branch: Option<String>,
         offered: bool,
+        unsaved: UnsavedBelow,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -90,6 +133,7 @@ impl Workbench {
                 .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2().text_sm()
                     .child(message.clone())
+                    .children(unsaved_list(&unsaved, locale))
                     .when(choice, |body| body.child(
                         div().pt_1().text_color(rgb(TEXT)).child(
                             Checkbox::new("worktree-removal-delete-branch")
@@ -148,6 +192,28 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsaved_files_are_asked_about_and_named_even_without_the_setting() {
+        let unsaved: Vec<String> = (0..10).map(|index| format!("src/{index}.rs")).collect();
+        let named = UnsavedBelow { names: unsaved.clone(), unreadable: false };
+        let unreadable = UnsavedBelow { names: Vec::new(), unreadable: true };
+        assert!(needs_question(false, &named));
+        assert!(needs_question(false, &unreadable));
+        assert!(needs_question(true, &UnsavedBelow::default()));
+        assert!(!needs_question(false, &UnsavedBelow::default()));
+        for locale in UiLocale::ALL {
+            assert!(unsaved_list(&unreadable, locale).is_some());
+            assert!(locale == UiLocale::English || tr(locale, UNREADABLE) != UNREADABLE);
+        }
+        for locale in UiLocale::ALL {
+            let lines = unsaved_lines(&unsaved, locale);
+            assert_eq!(lines.len(), SHOWN_UNSAVED + 1);
+            assert_eq!(lines[0], "src/0.rs");
+            assert!(lines[SHOWN_UNSAVED].contains('2'), "{lines:?}");
+            assert_eq!(unsaved_lines(&unsaved[..2], locale).len(), 2);
+        }
+    }
 
     #[test]
     fn the_second_question_names_the_branch_and_its_commits() {

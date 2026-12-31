@@ -113,7 +113,11 @@ impl ServerActor {
             let sent = wake.sent_at.map_or(0, |at| at.timestamp_millis()) as u64;
             let arrived = own.iter().any(|chat| {
                 let turn = heard.get(*chat).and_then(|got| got.turn.as_ref());
-                turn.is_some_and(|turn| turn.read["origin"] == "wake" && turn.began >= sent)
+                turn.is_some_and(|turn| {
+                    turn.read["origin"] == "wake"
+                        && turn.read["background"] != true
+                        && turn.began >= sent
+                })
             });
             // An archived chat hands its notices to another one.
             let compared = own.contains(&&wake.chat_id) && heard.contains_key(&wake.chat_id);
@@ -165,6 +169,7 @@ impl ServerActor {
         let folder = conversation_folder(&self.runtime_dir, id);
         let store = self.runtime_store.clone();
         self.wire_management_session_listener();
+        self.tell_tool_caller(id).await;
         self.management_agent
             .take_over(&record, store, folder, survivor, move || {
                 let _ = inbox.send(ServerCommand::ManagementAgentFinished);

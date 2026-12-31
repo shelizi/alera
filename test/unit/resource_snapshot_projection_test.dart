@@ -1,4 +1,5 @@
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
+import 'package:alera/src/features/command_terminal/domain/command_terminal_request.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/resource_manager/application/resource_snapshot_projection.dart';
 import 'package:alera/src/features/resource_manager/domain/resource_snapshot.dart';
@@ -218,6 +219,25 @@ void main() {
       expect(orphan.label, 'lost');
       // The workspace aggregate must exclude the orphan.
       expect(tree.projects.single.workspaces.single.memoryBytes, 10);
+    });
+
+    test('a terminal in a command dialog is no orphan', () {
+      final tree = buildResourceTree(
+        snapshot: _snapshot(<ResourceSessionSample>[
+          _session(
+            'command',
+            workspaceId: commandTerminalWorkspaceId,
+            tabId: 'c1',
+          ),
+          _session('lost', workspaceId: 'w1', tabId: 'gone'),
+        ]),
+        projects: <Project>[_project('p1', 'Alera')],
+        workspaces: <Workspace>[_workspace('w1', 'Main')],
+        tabs: const <WorkspaceTabRecord>[],
+      );
+
+      expect(tree.projects, isEmpty);
+      expect(tree.orphanSessions.single.sessionId, 'lost');
     });
 
     test('a non-terminal tab never claims a session', () {

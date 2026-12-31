@@ -23,18 +23,21 @@ void main() {
       }
     }
   });
-  test('pairing and disconnect sentences from another computer are translated', () {
-    const sentences = [
-      'The other computer is being asked by another one.',
-      'Too many requests. Try again in ten minutes.',
-      'Computer not paired.',
-      'Computer no longer paired.',
-      'Computer not approved.',
-    ];
-    for (final sentence in sentences) {
-      expect(managementStrings[sentence], hasLength(3), reason: sentence);
-    }
-  });
+  test(
+    'pairing and disconnect sentences from another computer are translated',
+    () {
+      const sentences = [
+        'The other computer is being asked by another one.',
+        'Too many requests. Try again in ten minutes.',
+        'Computer not paired.',
+        'Computer no longer paired.',
+        'Computer not approved.',
+      ];
+      for (final sentence in sentences) {
+        expect(managementStrings[sentence], hasLength(3), reason: sentence);
+      }
+    },
+  );
   test('locale mapping and one-pass interpolation preserve runtime values', () {
     expect(
       managementLocaleIndex(

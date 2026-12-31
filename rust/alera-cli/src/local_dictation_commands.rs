@@ -16,7 +16,7 @@ pub(crate) fn read_pcm(reader:&mut impl Read)->io::Result<Vec<i16>>{
     }
     let mut data=vec![0u8;bytes];
     reader.read_exact(&mut data)?;
-    let samples=data.chunks_exact(2).map(|chunk|i16::from_le_bytes([chunk[0],chunk[1]])).collect();
+    let samples=data.as_chunks::<2>().0.iter().map(|chunk|i16::from_le_bytes(*chunk)).collect();
     data.fill(0);
     Ok(samples)
 }

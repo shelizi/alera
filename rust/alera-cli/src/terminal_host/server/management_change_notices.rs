@@ -88,6 +88,7 @@ impl ServerActor {
         self.notice_management("bots", event("managementBotsChanged", changed))
             .await;
         self.notice_room(None);
+        self.tell_tool_callers().await;
     }
 
     /// The same when only the lead became another one.

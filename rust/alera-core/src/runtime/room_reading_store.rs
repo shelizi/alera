@@ -3,6 +3,7 @@
 use super::{
     bot_assignment_models::BotAssignment,
     bot_assignment_store::assignment,
+    room_question_details_store::strip_details,
     room_question_store::{questions, RoomQuestions},
     room_store::{message, RoomMessage, RoomSummary},
     RuntimeStore,
@@ -83,7 +84,7 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        sqlx::query("SELECT messageId,questions,answers,own,confirm,ended,closedAt FROM roomQuestions WHERE messageId IN (SELECT value FROM json_each(?))")
+        sqlx::query("SELECT messageId,questions,answers,own,confirm,ended,closedAt,details,answeredBy,(SELECT substr(m.text,1,300) FROM roomMessages m WHERE m.id=roomQuestions.answeredBy) AS answerText FROM roomQuestions WHERE messageId IN (SELECT value FROM json_each(?))")
             .bind(list(ids)?).fetch_all(self.pool()).await?.iter()
             .map(|row| Ok((row.try_get("messageId")?, questions(row)?)))
             .collect()
@@ -118,16 +119,19 @@ impl RuntimeStore {
     }
 
     /// What a Bot asked in the group chat and nobody answered yet, the newest
-    /// first. Without a Bot, those of all.
+    /// first. Without a Bot, those of all. Their text is the question alone.
     pub async fn open_room_questions(&self, bot: Option<&str>, limit: i64) -> Result<Vec<RoomMessage>> {
-        sqlx::query("SELECT m.* FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE q.closedAt IS NULL AND m.author='bot' AND m.authorId=COALESCE(?,m.authorId) ORDER BY m.sequence DESC LIMIT ?")
+        let found: Result<Vec<RoomMessage>> = sqlx::query("SELECT m.* FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE q.closedAt IS NULL AND m.author='bot' AND m.authorId=COALESCE(?,m.authorId) ORDER BY m.sequence DESC LIMIT ?")
             .bind(bot)
             .bind(limit)
             .fetch_all(self.pool())
             .await?
             .iter()
             .map(message)
-            .collect()
+            .collect();
+        let mut found = found?;
+        strip_details(&mut *self.pool().acquire().await?, found.iter_mut()).await?;
+        Ok(found)
     }
 
     pub async fn bot_assignments_named(

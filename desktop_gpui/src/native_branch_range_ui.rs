@@ -328,7 +328,7 @@ impl Workbench {
             if !row.name.to_lowercase().contains(&needle) && !key.to_lowercase().contains(&needle) { return None; }
             Some(FavoriteBranchRow {
                 branch: BranchPickerRow { name: row.name.clone(), remote: row.remote, label: branch_label(&key) },
-                current: &key == active, favorite: self.graph_favorites_for(draft.request).contains(&if row.remote { key } else { row.name.clone() }),
+                current: &key == active, favorite: self.is_graph_favorite(draft.request, if row.remote { &key } else { &row.name }),
             })
         }).collect::<Vec<_>>();
         let matched_count = matched.len();

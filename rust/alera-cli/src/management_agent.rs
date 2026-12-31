@@ -5,13 +5,14 @@ use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
 use crate::management_native::{find_launch, Launch, NativeProblem, Patience};
 use crate::management_permission_review::{self, ToolReviewCache};
+use crate::management_tool_access::Caller;
 use alera_core::management_acp::{
     self as acp, ManagementConfigOption, ManagementConnection, ManagementProvider,
 };
 use alera_core::runtime::{ManagementSessionRecord, ManagementStoredEvent, RuntimeStore};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -28,6 +29,7 @@ mod bot_live_probe;
 mod about_project;
 mod announcing;
 pub(crate) mod attachments;
+mod background_origin;
 pub(crate) mod handoff;
 mod joining;
 pub(crate) mod keeping;
@@ -36,6 +38,7 @@ pub(crate) mod known_options;
 mod lifecycle;
 mod newer_tools;
 mod next_words;
+pub(crate) mod own_turns;
 mod updates;
 
 const COMMAND_CAPACITY: usize = 16;
@@ -149,6 +152,12 @@ struct State {
     /// What it said since the last tool, and the tool it uses.
     words: String,
     tool: Option<String>,
+    /// Whose work comes back when a turn of the program itself begins.
+    background: background_origin::BackgroundOrigin,
+    /// The program says when it reads a message, before it works on it.
+    echoes: bool,
+    /// The turn that begins was stopped while it waited.
+    stop_now: bool,
     waiting: VecDeque<joining::Waiting>,
     held: VecDeque<joining::HeldPrompt>,
     turn_started: Option<tokio::time::Instant>,
@@ -208,6 +217,9 @@ impl State {
             began: None,
             words: String::new(),
             tool: None,
+            background: Default::default(),
+            echoes: false,
+            stop_now: false,
             waiting: VecDeque::new(),
             held: VecDeque::new(),
             suggests_until: None,
@@ -235,6 +247,7 @@ impl State {
     }
 
     fn push(&mut self, mut value: Value) {
+        self.mark_unsure(&mut value);
         let mut bytes = serde_json::to_vec(&value).map_or(usize::MAX, |v| v.len());
         if bytes > MAX_EVENT_BYTES {
             value = json!({"kind":"omitted","reason":"eventTooLarge","originalBytes":bytes});
@@ -326,6 +339,8 @@ impl State {
             self.phase = Phase::Ready;
         }
         self.turn = None;
+        self.stop_now = false;
+        self.background.turn_ended();
         self.pending.clear();
         self.tool_reviews.clear();
     }
@@ -416,6 +431,8 @@ enum Command {
     Cancel {
         turn: String,
     },
+    /// The conversation became another kind and gets the tools of it.
+    ExchangeTools,
     Permission {
         turn: String,
         key: String,
@@ -448,6 +465,7 @@ struct RunStartOptions {
     enable_mcp: bool,
     persistence: Option<SessionPersistence>,
     on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    tool_caller: Caller,
 }
 
 struct RunProcessOptions {
@@ -556,6 +574,8 @@ pub struct ManagementAgent {
     /// The conversation that stays open while nobody writes to it.
     kept: Option<String>,
     on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    /// What each conversation is, which decides about its tools.
+    callers: Mutex<HashMap<String, Caller>>,
 }
 
 impl ManagementAgent {
@@ -924,6 +944,7 @@ impl ManagementAgent {
                     folder,
                 }),
                 on_session_changed: self.on_session_changed.clone(),
+                tool_caller: self.tool_caller(&record.id),
             },
             on_finished,
         )?;
@@ -964,6 +985,7 @@ impl ManagementAgent {
                 enable_mcp,
                 persistence: None,
                 on_session_changed: None,
+                tool_caller: Caller::default(),
             },
             on_finished,
         )?);
@@ -987,8 +1009,9 @@ impl ManagementAgent {
         let mut initial = State::new(options.provider);
         initial.management_session_id = options.persistence.as_ref().map(|p| p.id.clone());
         initial.on_change = options.on_session_changed;
+        initial.tools.caller = options.tool_caller;
         if options.enable_mcp {
-            initial.tools.has = Some(newer_tools::current().to_owned());
+            initial.tools.has = Some(newer_tools::current(options.tool_caller).to_owned());
             initial.mcp_token = Some(zeroize::Zeroizing::new(format!(
                 "{}{}",
                 uuid::Uuid::new_v4().simple(),
@@ -1215,7 +1238,18 @@ impl ManagementAgent {
         let run = self.exact(generation)?;
         let mut s = state(&run.shared);
         if s.turn.as_deref() != Some(turn) {
-            return Err(ManagerError::Stale);
+            let Some(at) = s.waiting.iter().position(|waiting| waiting.turn == turn) else {
+                return Err(ManagerError::Stale);
+            };
+            if !s.waiting[at].cancelled {
+                run.commands
+                    .try_send(Command::Cancel {
+                        turn: turn.to_owned(),
+                    })
+                    .map_err(|_| ManagerError::Queue)?;
+                s.waiting[at].cancelled = true;
+            }
+            return Ok(json!({"accepted":true}));
         }
         if s.phase == Phase::Cancelling {
             return Ok(json!({"accepted":true}));
@@ -1717,7 +1751,7 @@ fn management_mcp_servers(
             // Without a difference an Agent keeps the server it already runs.
             acp::McpEnvironment {
                 name: crate::management_mcp::TOOLS_ENV.into(),
-                value: newer_tools::current().into(),
+                value: newer_tools::current(s.tools.caller).into(),
             },
         ],
     }])
@@ -1729,6 +1763,8 @@ fn management_mcp_servers(
 pub(crate) fn history_event(value: &Value) -> Option<Value> {
     match value["kind"].as_str()? {
         "userPrompt"
+        | own_turns::RESUMED
+        | own_turns::CERTAIN
         | "promptFinished"
         | "promptRejected"
         | "turnInterrupted"
@@ -1885,16 +1921,20 @@ async fn send_prompt_now<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     text: &str,
     attached: &[attachments::Attachment],
 ) -> Result<(), AcpError> {
-    if state(shared).turn.as_deref() != Some(turn) {
+    let postponed = state(shared).is_postponed(turn);
+    if state(shared).turn.as_deref() != Some(turn) && !postponed {
         return Ok(());
     }
     // Small local files, read once per message.
     let introduced = persistence.and_then(|p| handoff::introduce(&p.folder, &p.id, text));
     let sent = introduced.as_deref().unwrap_or(text);
     let extra = attachments::blocks(attached, session.capabilities.images).await;
-    timeout(WRITE_TIMEOUT, session.start_prompt_with(sent, extra))
-        .await
-        .map_err(|_| AcpError::Timeout)??;
+    let written = if postponed {
+        timeout(WRITE_TIMEOUT, session.join_prompt(sent, extra)).await
+    } else {
+        timeout(WRITE_TIMEOUT, session.start_prompt_with(sent, extra)).await
+    };
+    written.map_err(|_| AcpError::Timeout)??;
     if let (Some(p), true) = (persistence, introduced.is_some()) {
         handoff::introduced(&p.folder, &p.id);
     }
@@ -1946,6 +1986,14 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         if state(shared).phase == Phase::Stopping {
             return Ok(());
         }
+        // What was stopped while it waited has just begun.
+        if std::mem::take(&mut state(shared).stop_now) {
+            match timeout(WRITE_TIMEOUT,session.cancel()).await.map_err(|_|AcpError::Timeout)? {
+                Ok(()) | Err(AcpError::InvalidState)=>{}
+                Err(error)=>return Err(error),
+            }
+            cancelling_until=Some(tokio::time::Instant::now()+CANCEL_TIMEOUT);
+        }
         keeping::follow(shared, session).await;
         tokio::select! {
             ()=keeping::owes_input(ledger.as_deref())=>{}
@@ -1963,6 +2011,9 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 state(shared).announce();
                 match action {
                     Command::Stop=>return Ok(()),
+                    Command::ExchangeTools=>{
+                        if newer_tools::offer(shared, session, persistence).await? {return Ok(())}
+                    }
                     Command::SetConfigOption{config_id,value}=>{
                         {
                             let s=state(shared);
@@ -2005,7 +2056,17 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         timeout(WRITE_TIMEOUT,session.join_prompt(&text,extra)).await.map_err(|_|AcpError::Timeout)??;
                     }
                     Command::Cancel{turn}=>{
-                        if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
+                        let waits={
+                            let mut s=state(shared);
+                            let at=s.waiting.iter().position(|waiting|waiting.turn==turn);
+                            if let Some(at)=at {s.waiting[at].cancelled=true;}
+                            if at.is_none() && s.turn.as_deref()!=Some(turn.as_str()) {continue}
+                            at
+                        };
+                        if let Some(at)=waits {
+                            timeout(WRITE_TIMEOUT,session.withdraw(at)).await.map_err(|_|AcpError::Timeout)??;
+                            continue;
+                        }
                         timeout(WRITE_TIMEOUT,session.cancel()).await.map_err(|_|AcpError::Timeout)??;
                         state(shared).pending.clear();
                         cancelling_until=Some(tokio::time::Instant::now()+CANCEL_TIMEOUT);
@@ -2096,6 +2157,13 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         }
                     }
                     AcpEvent::Joined(at)=>state(shared).joined(at),
+                    AcpEvent::OwnTurn=>{
+                        // What was stopped waits now, and this goes on.
+                        cancelling_until=None;
+                        state(shared).begin_own_turn();
+                    }
+                    AcpEvent::AboutOwnTurns(what)=>state(shared).heard_about_own_turns(&what),
+                    AcpEvent::WasOwnTurn=>state(shared).was_own_turn(),
                     AcpEvent::PromptFinished{stop_reason}=>{
                         cancelling_until=None;
                         let ended=stop_reason=="end_turn";

@@ -1597,6 +1597,11 @@ const managementStrings = <String, List<String>>{
     '消息已在发送中。',
     'メッセージはすでに送信中です。',
   ],
+  'Stopped before the Agent read it.': [
+    '已停止，Agent 還沒讀到這則訊息。',
+    '已停止，Agent 还没读到这条消息。',
+    'エージェントが読む前に停止しました。',
+  ],
   'The Bot waits for your answer in its chat.': [
     'Bot 正在它的對話中等你回覆。',
     'Bot 正在它的对话中等你回复。',
@@ -1714,6 +1719,11 @@ const managementStrings = <String, List<String>>{
     '無法載入群組聊天室，請再試一次。',
     '无法加载群组聊天室，请重试。',
     'グループチャットを読み込めませんでした。もう一度お試しください。',
+  ],
+  'The Host is taking long to answer. Still trying…': [
+    'Host 很久沒有回應，仍在重試…',
+    'Host 很久没有响应，仍在重试…',
+    'Host からの応答に時間がかかっています。再試行しています…',
   ],
   'Choose a project first. The Host is older than this app.': [
     '請先選擇專案。Host 的版本比這個 App 舊。',
@@ -2707,6 +2717,8 @@ const managementStrings = <String, List<String>>{
     '{name} が取り下げました：{reason}',
   ],
   'Marked as not needed': ['已標為不用處理', '已标为无需处理', '対応不要にしました'],
+  'You answered': ['你已回答', '你已回答', '回答しました'],
+  'Go to Your Answer': ['前往你的回覆', '前往你的回复', '自分の回答へ移動'],
   'Asked again in a newer message': ['已改用較新的問題', '已改用较新的问题', '新しい質問に置き換えられました'],
   'Not needed. Go on without this decision, or end the work.': [
     '不用處理。請不必等這個決定，繼續做或結束工作。',
@@ -2921,6 +2933,88 @@ const managementStrings = <String, List<String>>{
     '切换失败：{reason}',
     '切り替え失敗: {reason}',
   ],
+  'The current setting was not changed.': [
+    '目前的設定沒有改變。',
+    '目前的设置没有改变。',
+    '現在の設定は変わっていません。',
+  ],
+  'The Agent menu did not open in time.': [
+    'Agent 的選單沒有及時打開。',
+    'Agent 的菜单没有及时打开。',
+    'Agent のメニューが時間内に開きませんでした。',
+  ],
+  'Could not tell which menu row is selected.': [
+    '無法確定選單目前選在哪一列。',
+    '无法确定菜单目前选在哪一行。',
+    'メニューのどの行が選択されているか確認できませんでした。',
+  ],
+  'Could not verify which picker item is highlighted.': [
+    '無法確定選單目前選在哪一列。',
+    '无法确定菜单目前选在哪一行。',
+    'メニューのどの行が選択されているか確認できませんでした。',
+  ],
+  'The Agent menu does not list this model.': [
+    'Agent 的選單裡沒有這個模型。',
+    'Agent 的菜单里没有这个模型。',
+    'Agent のメニューにこのモデルがありません。',
+  ],
+  'This model does not offer this thinking level.': [
+    '這個模型沒有這個思考程度。',
+    '这个模型没有这个思考程度。',
+    'このモデルではこの思考レベルを選べません。',
+  ],
+  'The current thinking level could not be read. Choose one too.': [
+    '讀不到目前的思考程度，請一起選擇。',
+    '读不到目前的思考程度，请一起选择。',
+    '現在の思考レベルを読み取れません。あわせて選択してください。',
+  ],
+  'Fast Mode or Priority would change with this model.': [
+    '換成這個模型會改變 Fast Mode 或 Priority。',
+    '换成这个模型会改变 Fast Mode 或 Priority。',
+    'このモデルにすると Fast Mode または Priority が変わります。',
+  ],
+  'This choice is no longer free.': [
+    '這個選擇已經不是免費。',
+    '这个选择已经不是免费。',
+    'この選択は無料ではなくなっています。',
+  ],
+  'The Agent opened another menu than expected.': [
+    'Agent 打開了不同的選單。',
+    'Agent 打开了不同的菜单。',
+    'Agent が想定と異なるメニューを開きました。',
+  ],
+  'The Agent menu did not close. Check the Terminal.': [
+    'Agent 的選單沒有關閉，請查看終端機。',
+    'Agent 的菜单没有关闭，请查看终端。',
+    'Agent のメニューが閉じませんでした。ターミナルを確認してください。',
+  ],
+  'The Agent shows another question. Check the Terminal.': [
+    'Agent 正在問別的問題，請查看終端機。',
+    'Agent 正在问别的问题，请查看终端。',
+    'Agent が別の質問を表示しています。ターミナルを確認してください。',
+  ],
+  'The Terminal closed before the switch.': [
+    '切換前終端機已關閉。',
+    '切换前终端已关闭。',
+    '切り替え前にターミナルが閉じました。',
+  ],
+  'The Terminal did not take the key.': [
+    '終端機沒有收到按鍵。',
+    '终端没有收到按键。',
+    'ターミナルがキー入力を受け付けませんでした。',
+  ],
+  'Choose a thinking level for this model.': [
+    '請為這個模型選擇思考程度。',
+    '请为这个模型选择思考程度。',
+    'このモデルの思考レベルを選択してください。',
+  ],
+  'Paid': ['付費', '付费', '有料'],
+  'Free': ['免費', '免费', '無料'],
+  'This model may cost money.': [
+    '這個模型可能會收費。',
+    '这个模型可能会收费。',
+    'このモデルは料金がかかる場合があります。',
+  ],
   'Future new sessions will also use this setting.': [
     '之後新開的對話也會沿用這個設定。',
     '之后新开的对话也会沿用这个设置。',
@@ -3027,6 +3121,21 @@ const managementStrings = <String, List<String>>{
   'Model: {value}': ['模型：{value}', '模型：{value}', 'モデル：{value}'],
   'Thinking Level: {value}': ['思考程度：{value}', '思考程度：{value}', '思考レベル：{value}'],
   'Avatar: {value}': ['頭像：{value}', '头像：{value}', 'アバター：{value}'],
+  'Create Bot "{name}"?': [
+    '要建立 Bot「{name}」嗎？',
+    '要创建 Bot“{name}”吗？',
+    'Bot「{name}」を作成しますか？',
+  ],
+  'Bot "{name}" was created.': [
+    '已建立 Bot「{name}」。',
+    '已创建 Bot“{name}”。',
+    'Bot「{name}」を作成しました。',
+  ],
+  'Bot creation for "{name}" was cancelled.': [
+    '已取消建立 Bot「{name}」。',
+    '已取消创建 Bot“{name}”。',
+    'Bot「{name}」の作成を取り消しました。',
+  ],
   'Bot Created.': ['Bot 已建立。', 'Bot 已创建。', 'Bot を作成しました。'],
   'Bot Creation Cancelled.': ['已取消建立 Bot。', '已取消创建 Bot。', 'Bot の作成をキャンセルしました。'],
   'A user with room control must confirm this Bot setup.': [
@@ -3514,24 +3623,21 @@ const managementStrings = <String, List<String>>{
         'Agent はターミナルで確認を待っています。何も送信されていません。',
       ],
   'Too many attachments.': ['附件數量過多。', '附件数量过多。', '添付ファイルが多すぎます。'],
+  'Conversation Handed Over to the Lead': [
+    '交給組長的對話',
+    '交给组长的对话',
+    'リーダーに引き継いだ会話',
+  ],
+  'What You Wrote There': ['你在那裡寫的話', '你在那里写的话', 'そこであなたが書いた内容'],
+  'Summary by the Agent, Not Verified': [
+    'Agent 寫的彙總，未經驗證',
+    'Agent 写的汇总，未经验证',
+    'Agent による要約（未検証）',
+  ],
+  'Show More': ['顯示更多', '显示更多', 'もっと見る'],
   'Bot': ['機器人', '机器人', 'ボット'],
   'Bug': ['錯誤', '错误', 'バグ'],
   'Chart': ['圖表', '图表', 'チャート'],
-  'Create Bot "{name}"?': [
-    '要建立 Bot「{name}」嗎？',
-    '要创建 Bot「{name}」吗？',
-    'Bot「{name}」を作成しますか？',
-  ],
-  'Bot "{name}" was created.': [
-    '已建立 Bot「{name}」。',
-    '已创建 Bot「{name}」。',
-    'Bot「{name}」を作成しました。',
-  ],
-  'Bot creation for "{name}" was cancelled.': [
-    '已取消建立 Bot「{name}」。',
-    '已取消创建 Bot「{name}」。',
-    'Bot「{name}」の作成をキャンセルしました。',
-  ],
   'Docs': ['文件', '文档', 'ドキュメント'],
   'Idea': ['點子', '点子', 'アイデア'],
   'Owl': ['貓頭鷹', '猫头鹰', 'フクロウ'],

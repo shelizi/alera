@@ -1000,11 +1000,11 @@ _version: 2
   zh-TW: "記錄層級未儲存。"
   zh-CN: "日志级别未保存。"
   ja: "ログレベルは保存されませんでした。"
-"Manage and revoke private cloud accounts and devices using the server administrator CLI.":
-  en: "Manage and revoke private cloud accounts and devices using the server administrator CLI."
-  zh-TW: "請使用伺服器管理 CLI 管理及撤銷私人雲端帳號與裝置。"
-  zh-CN: "请使用服务器管理 CLI 管理及撤销私有云账号与设备。"
-  ja: "プライベートクラウドのアカウントとデバイスの管理と取り消しは、サーバー管理者用 CLI で行います。"
+"The server administrator manages accounts. Manage your devices under Devices.":
+  en: "The server administrator manages accounts. Manage your devices under Devices."
+  zh-TW: "伺服器管理者管理帳號，您的裝置請在「裝置」中管理。"
+  zh-CN: "服务器管理员管理帐号，您的设备请在“设备”中管理。"
+  ja: "アカウントはサーバー管理者が管理します。デバイスは「デバイス」で管理してください。"
 "Max":
   en: "Max"
   zh-TW: "最高"

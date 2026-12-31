@@ -24,6 +24,7 @@ use tokio::{
     time::timeout,
 };
 
+mod own_turns;
 mod steering;
 pub(crate) use steering::Steering;
 use steering::Steers;
@@ -152,6 +153,14 @@ pub enum AcpEvent {
     },
     /// The Agent read this one of the waiting messages in its running turn.
     Joined(usize),
+    /// The program works although nobody asked it to. A message it did not
+    /// read yet waits. The end comes like that of any other turn.
+    OwnTurn,
+    /// It said so only at the end, and what it said since the last message
+    /// does not answer that one, which it reads now.
+    WasOwnTurn,
+    /// What the program says about such turns meanwhile (`own_turns`).
+    AboutOwnTurns(Value),
     PromptFinished {
         stop_reason: String,
     },
@@ -184,6 +193,10 @@ pub struct AcpSession<R, W> {
     signed_out: bool,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
+    /// It works on a turn that nobody asked for (`own_turns`).
+    own: bool,
+    /// Came while an option was set. Received, but not handled yet.
+    missed: VecDeque<Incoming>,
     /// Prompts sent while another one ran, oldest first. Only of a native
     /// program; those for an adapter are in `steers`.
     waiting: VecDeque<u64>,
@@ -213,6 +226,8 @@ struct SavedSession {
     signed_out: bool,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
+    #[serde(default)]
+    own: bool,
     waiting: VecDeque<u64>,
     cancelling: bool,
     pending_permissions: Vec<(Value, Value)>,
@@ -258,6 +273,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             signed_out: false,
             legacy_model: None,
             prompt_id: None,
+            own: false,
+            missed: VecDeque::new(),
             waiting: VecDeque::new(),
             steers: Steers::default(),
             cancelling: false,
@@ -288,7 +305,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     /// How many messages the Agent has: the one it works on and those waiting.
     pub(crate) fn open_prompts(&self) -> (bool, usize) {
         (
-            self.prompt_id.is_some() || self.steers.begins(),
+            self.works() || self.steers.begins(),
             self.waiting.len() + self.steers.len(),
         )
     }
@@ -296,7 +313,11 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     /// Everything up to here, with the state of the owner, survives the Host.
     /// Call it only after every received message was handled.
     pub(crate) async fn keep(&self, busy: bool, owner: Value) {
-        let Some(ledger) = self.ledger.as_ref().filter(|_| !self.failed) else {
+        let Some(ledger) = self
+            .ledger
+            .as_ref()
+            .filter(|_| !self.failed && self.missed.is_empty())
+        else {
             return;
         };
         let saved = Saved {
@@ -308,6 +329,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 signed_out: self.signed_out,
                 legacy_model: self.legacy_model.clone(),
                 prompt_id: self.prompt_id,
+                own: self.own,
                 waiting: self.waiting.clone(),
                 cancelling: self.cancelling,
                 pending_permissions: self.pending_permissions.clone(),
@@ -455,7 +477,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         value: &str,
     ) -> Result<(bool, Vec<Value>), AcpError> {
         if self.failed
-            || self.prompt_id.is_some()
+            || self.works()
             || self.steers.begins()
             || !self.pending_permissions.is_empty()
             || !acp::management_config_allows(&self.config_options, config_id, value)
@@ -471,9 +493,11 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             acp::set_management_config_option(id, &session, config_id, value)?
         };
         self.failed = true;
+        let mut asked = Vec::new();
         let (result, updates) = timeout(SETUP_TIMEOUT, async {
             self.wire.send(&request).await?;
-            await_bounded_response(&mut self.wire, id, true).await
+            let asked = self.native.then_some(&mut asked);
+            await_bounded_response(&mut self.wire, id, true, asked).await
         })
         .await
         .map_err(|_| AcpError::Timeout)??;
@@ -508,10 +532,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             Err(_) => false,
         };
         self.failed = false;
-        Ok((
-            confirmed,
-            updates.into_iter().map(|(_, update)| update).collect(),
-        ))
+        let updates = self.set_aside(session, updates);
+        self.missed.extend(asked);
+        Ok((confirmed, updates))
     }
 
     /// Apply the provider's preferred mode to a new session only when the
@@ -572,7 +595,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         text: &str,
         extra: Vec<Value>,
     ) -> Result<(), AcpError> {
-        if self.failed || self.prompt_id.is_some() || self.steers.begins() {
+        if self.failed || self.works() || self.steers.begins() {
             return Err(AcpError::InvalidState);
         }
         let id = self.request_id()?;
@@ -607,7 +630,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         let session = self.session_id.as_deref().filter(|_| {
             self.suggests
                 && !self.failed
-                && self.prompt_id.is_none()
+                && !self.works()
                 && self.provider == Some(ManagementProvider::Grok)
         });
         let Some(session) = session else {
@@ -655,7 +678,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         let request = acp::prompt(id, session, text, extra)?;
         self.failed = true;
         self.wire.send(&request).await?;
-        if self.prompt_id.is_some() {
+        if self.works() {
             self.waiting.push_back(id);
         } else {
             self.prompt_id = Some(id);
@@ -687,13 +710,17 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     }
 
     pub async fn cancel(&mut self) -> Result<(), AcpError> {
-        if self.failed || self.prompt_id.is_none() && !self.steers.begins() {
+        if self.failed || !self.works() && !self.steers.begins() {
             return Err(AcpError::InvalidState);
         }
         if self.cancelling {
             return Ok(());
         }
-        let request = acp::cancel(self.session_id.as_deref().ok_or(AcpError::InvalidState)?)?;
+        let mut request = acp::cancel(self.session_id.as_deref().ok_or(AcpError::InvalidState)?)?;
+        if self.native {
+            // The program may just have begun something else.
+            request["params"]["requestId"] = json!(self.prompt_id);
+        }
         self.failed = true;
         self.wire.send(&request).await?;
         for (id, params) in &self.pending_permissions {
@@ -710,7 +737,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     /// Cancel an in-flight prompt, if any, before closing stdin. Never
     /// approve a pending permission while shutting down.
     pub async fn prepare_shutdown(&mut self) -> Result<(), AcpError> {
-        if !self.failed && self.prompt_id.is_some() {
+        if !self.failed && self.works() {
             self.cancel().await?;
         }
         Ok(())
@@ -720,6 +747,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     pub async fn receive_message(&mut self) -> Result<Incoming, AcpError> {
         if self.failed {
             return Err(AcpError::Failed);
+        }
+        if let Some(message) = self.missed.pop_front() {
+            return Ok(message);
         }
         if let Some(message) = self.steers.overdue() {
             return Ok(message);
@@ -749,6 +779,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     self.failed = true;
                     return Err(unexpected("live update for another session"));
                 }
+                if let Some(event) = self.own_turn(&update) {
+                    return Ok(event);
+                }
                 self.observe_config_update(&update);
                 return Ok(Some(AcpEvent::Update(update)));
             }
@@ -766,7 +799,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     return Err(unexpected("permission asked twice"));
                 }
                 if self.session_id.as_deref() != Some(session_id.as_str())
-                    || self.prompt_id.is_none()
+                    || !self.works()
                     || self.cancelling
                     || self.pending_permissions.len() >= MAX_PENDING_PERMISSIONS
                 {
@@ -896,7 +929,7 @@ async fn await_setup_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     id: u64,
     accept_updates: bool,
 ) -> Result<(Value, Vec<(String, Value)>), AcpError> {
-    let (result, updates) = await_bounded_response(wire, id, accept_updates).await?;
+    let (result, updates) = await_bounded_response(wire, id, accept_updates, None).await?;
     let value =
         result.map_err(|error| AcpError::Remote(error["code"].as_i64().unwrap_or(-32603)))?;
     Ok((value, updates))
@@ -906,6 +939,8 @@ async fn await_bounded_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     wire: &mut AcpWire<R, W>,
     id: u64,
     accept_updates: bool,
+    // Takes what a turn of the program itself asks, which began meanwhile.
+    mut asked: Option<&mut Vec<Incoming>>,
 ) -> Result<(Result<Value, Value>, Vec<(String, Value)>), AcpError> {
     let mut updates = Vec::new();
     let mut update_bytes = 0usize;
@@ -925,6 +960,11 @@ async fn await_bounded_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             }
             Incoming::UnsupportedRequest { id, .. } => {
                 wire.send(&acp::unsupported_response(&id)?).await?
+            }
+            message @ Incoming::PermissionRequest { .. }
+                if asked.is_some() && own_turns::began(&updates) =>
+            {
+                asked.as_mut().expect("just checked").push(message);
             }
             Incoming::PermissionRequest { id, params, .. } => {
                 wire.send(&acp::permission_response(&id, &params, None)?)
@@ -1122,6 +1162,8 @@ impl AcpProcess {
             signed_out: saved.signed_out,
             legacy_model: saved.legacy_model,
             prompt_id: saved.prompt_id,
+            own: saved.own,
+            missed: VecDeque::new(),
             waiting: saved.waiting,
             steers: saved.steers,
             cancelling: saved.cancelling,
@@ -1260,6 +1302,65 @@ mod tests {
             .write_all(format!("{}\n", message).as_bytes())
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_turn_of_its_own_that_begins_while_the_model_changes_is_not_missed() {
+        let configs = json!([{"id":"model","name":"Model","category":"model","type":"select",
+            "currentValue":"a","options":[{"value":"a","name":"A"},{"value":"b","name":"B"}]}]);
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let update = |update: Value| {
+                json!({"jsonrpc":"2.0","method":"session/update",
+                    "params":{"sessionId":"s","update":update}})
+            };
+            let init = read_request(&mut agent_read).await;
+            let version = json!({"protocolVersion":1});
+            let answer = json!({"jsonrpc":"2.0","id":init["id"],"result":version});
+            send_message(&mut agent_write, answer).await;
+            let new = read_request(&mut agent_read).await;
+            let opened = json!({"sessionId":"s","configOptions":configs});
+            let answer = json!({"jsonrpc":"2.0","id":new["id"],"result":opened});
+            send_message(&mut agent_write, answer).await;
+            let change = read_request(&mut agent_read).await;
+            let own = json!({"sessionUpdate":management_native::OWN_TURN,"state":"began"});
+            send_message(&mut agent_write, update(own)).await;
+            let words = json!({"sessionUpdate":"agent_message_chunk",
+                "content":{"type":"text","text":"Red."}});
+            send_message(&mut agent_write, update(words)).await;
+            let asks = json!({"jsonrpc":"2.0","id":"q","method":"session/request_permission",
+                "params":{"sessionId":"s","toolCall":{"toolCallId":"t"},"options":[
+                    {"optionId":"allow","name":"Allow Once","kind":"allow_once"}]}});
+            send_message(&mut agent_write, asks).await;
+            let mut changed = configs.clone();
+            changed[0]["currentValue"] = json!("b");
+            let result = json!({"configOptions":changed});
+            let answer = json!({"jsonrpc":"2.0","id":change["id"],"result":result});
+            send_message(&mut agent_write, answer).await;
+            read_request(&mut agent_read).await
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test")
+            .await
+            .unwrap();
+        client.test_as_native();
+        let folder = std::env::current_dir().unwrap();
+        client.open(&folder, &[], None).await.unwrap();
+        let (confirmed, now) = client.set_config_option("model", "b").await.unwrap();
+        assert!(confirmed && now.is_empty());
+        assert_eq!(client.next_event().await.unwrap(), AcpEvent::OwnTurn);
+        let words = client.next_event().await.unwrap();
+        assert!(matches!(words, AcpEvent::Update(_)));
+        let asked = client.next_event().await.unwrap();
+        assert!(matches!(asked, AcpEvent::Permission { .. }));
+        client
+            .answer_permission(&json!("q"), Some("allow"))
+            .await
+            .unwrap();
+        let answer = mock.await.unwrap();
+        assert_eq!(answer["result"]["outcome"]["optionId"], "allow");
     }
 
     #[tokio::test]

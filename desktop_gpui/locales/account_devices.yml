@@ -1,0 +1,107 @@
+# Devices of the private cloud account. Same words as Classic.
+_version: 2
+"Devices":
+  en: "Devices"
+  zh-TW: "裝置"
+  zh-CN: "设备"
+  ja: "デバイス"
+"Browser":
+  en: "Browser"
+  zh-TW: "瀏覽器"
+  zh-CN: "浏览器"
+  ja: "ブラウザー"
+"Phone":
+  en: "Phone"
+  zh-TW: "手機"
+  zh-CN: "手机"
+  ja: "スマートフォン"
+"Later":
+  en: "Later"
+  zh-TW: "稍後"
+  zh-CN: "稍后"
+  ja: "後で"
+"Online":
+  en: "Online"
+  zh-TW: "在線"
+  zh-CN: "在线"
+  ja: "オンライン"
+"Loading devices.":
+  en: "Loading devices."
+  zh-TW: "正在載入裝置。"
+  zh-CN: "正在加载设备。"
+  ja: "デバイスを読み込んでいます。"
+"The first desktop of an account is approved on its own. Approve every other device here.":
+  en: "The first desktop of an account is approved on its own. Approve every other device here."
+  zh-TW: "帳號的第一台桌面版會自動核准，其他裝置都在這裡核准。"
+  zh-CN: "帐号的第一台桌面版会自动批准，其他设备都在这里批准。"
+  ja: "アカウントの最初のデスクトップは自動で承認されます。その他のデバイスはここで承認します。"
+"This Desktop Needs Approval":
+  en: "This Desktop Needs Approval"
+  zh-TW: "這台桌面版需要核准"
+  zh-CN: "此桌面版需要批准"
+  ja: "このデスクトップは承認が必要です"
+"Approve it on a desktop that is already approved, or ask the administrator to reset the device approvals.":
+  en: "Approve it on a desktop that is already approved, or ask the administrator to reset the device approvals."
+  zh-TW: "請在已核准的桌面版上核准，或請管理者重設裝置核准。"
+  zh-CN: "请在已批准的桌面版上批准，或请管理员重置设备批准。"
+  ja: "承認済みのデスクトップで承認するか、管理者にデバイス承認のリセットを依頼してください。"
+"This desktop":
+  en: "This desktop"
+  zh-TW: "這台桌面版"
+  zh-CN: "此桌面版"
+  ja: "このデスクトップ"
+"Waiting for approval":
+  en: "Waiting for approval"
+  zh-TW: "等待核准"
+  zh-CN: "等待批准"
+  ja: "承認待ち"
+"Has not finished signing in":
+  en: "Has not finished signing in"
+  zh-TW: "尚未完成登入"
+  zh-CN: "尚未完成登录"
+  ja: "サインインが完了していません"
+"Approve Device":
+  en: "Approve Device"
+  zh-TW: "核准裝置"
+  zh-CN: "批准设备"
+  ja: "デバイスを承認"
+"Approve it only if you just signed in there and it shows the same key fingerprint. It will be able to use every approved desktop of this account.":
+  en: "Approve it only if you just signed in there and it shows the same key fingerprint. It will be able to use every approved desktop of this account."
+  zh-TW: "只有在您剛剛在該裝置登入，而且它顯示相同的金鑰指紋時才核准。核准後它可以使用此帳號所有已核准的桌面版。"
+  zh-CN: "仅当您刚刚在该设备登录，并且它显示相同的密钥指纹时才批准。批准后它可以使用此帐号所有已批准的桌面版。"
+  ja: "そのデバイスでサインインした直後で、同じ鍵フィンガープリントが表示されている場合にのみ承認してください。承認すると、このアカウントの承認済みデスクトップをすべて使用できます。"
+"Turn Off Access":
+  en: "Turn Off Access"
+  zh-TW: "關閉存取"
+  zh-CN: "关闭访问"
+  ja: "アクセスをオフ"
+"Its connections end within moments. You can approve it again later.":
+  en: "Its connections end within moments. You can approve it again later."
+  zh-TW: "它的連線會在片刻內結束，之後可以再次核准。"
+  zh-CN: "它的连接会在片刻内结束，之后可以再次批准。"
+  ja: "接続はまもなく終了します。後で再度承認できます。"
+"Remove Device":
+  en: "Remove Device"
+  zh-TW: "移除裝置"
+  zh-CN: "移除设备"
+  ja: "デバイスを削除"
+"It is signed out. To use it again, sign in there and approve it as a new device.":
+  en: "It is signed out. To use it again, sign in there and approve it as a new device."
+  zh-TW: "它會被登出。若要再次使用，請在該裝置登入並當作新裝置核准。"
+  zh-CN: "它会被登出。若要再次使用，请在该设备登录并作为新设备批准。"
+  ja: "サインアウトされます。再び使用するには、そのデバイスでサインインし、新しいデバイスとして承認してください。"
+"Sign in to your private server to see its devices.":
+  en: "Sign in to your private server to see its devices."
+  zh-TW: "登入您的私人伺服器後，這裡會顯示它的裝置。"
+  zh-CN: "登录您的私人服务器后，这里会显示它的设备。"
+  ja: "プライベートサーバーにサインインすると、ここにデバイスが表示されます。"
+"The devices could not be loaded. Alera tries again on its own.":
+  en: "The devices could not be loaded. Alera tries again on its own."
+  zh-TW: "無法載入裝置，Alera 會自動重試。"
+  zh-CN: "无法加载设备，Alera 会自动重试。"
+  ja: "デバイスを読み込めませんでした。Alera が自動で再試行します。"
+"The device was not changed. Check the list in the account settings and try again.":
+  en: "The device was not changed. Check the list in the account settings and try again."
+  zh-TW: "裝置沒有變更。請在帳號設定查看裝置清單，再試一次。"
+  zh-CN: "设备没有更改。请在帐号设置查看设备列表，再试一次。"
+  ja: "デバイスは変更されませんでした。アカウント設定の一覧を確認して、もう一度お試しください。"

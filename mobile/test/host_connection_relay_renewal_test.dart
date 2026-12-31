@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
 import 'package:alera_mobile/src/app/lifecycle/network_path_changes.dart';
@@ -20,6 +19,7 @@ import 'support/direct_runtime_gateway.dart';
 import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
 import 'support/relay_runtime_gateway.dart';
+import 'support/unused_port.dart';
 
 const _host = 'runtime-1';
 final _provider = hostConnectionControllerProvider(_host);
@@ -209,9 +209,7 @@ final class _Fixture {
       subsequentGrantSeconds: 120,
       grantFailure: onGrant,
     );
-    final socket = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final port = socket.port;
-    await socket.close(force: true);
+    final port = await unusedLoopbackPort();
     final repository = MemoryHostRepository();
     await repository.savePairedHost(
       PairedHostProfile(

@@ -155,6 +155,53 @@ void main() {
     expect(find.text('line 1'), findsNothing);
   });
 
+  testWidgets('an own message has links to web pages and to files', (
+    tester,
+  ) async {
+    final file = File('${folder.path}/a.dart')..writeAsStringSync('x');
+    final pages = <String>[];
+    final access = ManagementFileAccess(
+      platform: () => ManagementChatPlatform(showFile: tabs.add),
+      local: true,
+      fetch: (_, _) async => Uint8List(0),
+    );
+    tabs.clear();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ManagementWebLinks(
+            onOpen: (address, _) => pages.add(address),
+            child: ManagementFileScope(
+              access: access,
+              child: ManagementLinkedWords(
+                before: const [TextSpan(text: '@Scout ')],
+                text: '看a.dart和https://alera.test/a.dart，謝謝',
+                links: _links([
+                  {
+                    'text': 'a.dart',
+                    'near': true,
+                    'files': [_file('a.dart', path: file.path)],
+                  },
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('@Scout 看a.dart和https://alera.test/a.dart，謝謝'),
+      findsOneWidget,
+    );
+    await tester.tapOnText(find.textRange.ofSubstring('alera.test'));
+    await tester.tapOnText(find.textRange.ofSubstring('謝謝'));
+    expect(pages, ['https://alera.test/a.dart']);
+    expect(tabs, isEmpty);
+    await press(tester, 'a.dart');
+    expect(tabs.single.name, 'a.dart');
+    expect(pages, hasLength(1));
+  });
+
   testWidgets('the editor of the open worktree gets the line', (tester) async {
     final file = File('${folder.path}/a.dart')..writeAsStringSync('x');
     await show(

@@ -90,6 +90,7 @@ mod agent_title_state;
 #[cfg(test)]
 mod agent_title_tests;
 mod agent_waiting_prompts;
+mod agent_work_screen;
 mod agy_background_input;
 mod ai_assist_command_execution;
 mod ai_assist_failure_detail;
@@ -228,6 +229,7 @@ mod dispatch_profiles;
 mod external_attach_requests;
 mod first_agent_message;
 mod folder_trust_prompt;
+mod handed_over_chat;
 mod host_problems;
 mod host_service_agent_integrations;
 mod host_service_agent_quota;
@@ -270,6 +272,7 @@ mod management_action_requests;
 mod management_agent_requests;
 mod management_bot_requests;
 mod management_branch_requests;
+mod branch_favorites_tool;
 mod management_change_notices;
 mod management_history_requests;
 mod management_lookups;
@@ -278,6 +281,7 @@ mod management_mobile_requests;
 mod management_quota_requests;
 mod management_session_names;
 mod management_session_requests;
+mod management_tool_callers;
 #[cfg(test)]
 mod mcp_agent_focus_tests;
 mod mcp_agent_requests;
@@ -402,6 +406,7 @@ mod room_delivery_accepted_tests;
 #[cfg(test)]
 mod room_delivery_tests;
 mod room_file_links;
+mod room_handoff;
 mod room_lead;
 mod room_lead_changes;
 mod room_lead_options;
@@ -483,10 +488,18 @@ mod terminal_contract_tests;
 mod terminal_driver;
 mod terminal_input_requests;
 mod terminal_launch_defaults;
+mod terminal_model_choices;
+#[cfg(test)]
+mod terminal_model_choices_tests;
 mod terminal_model_menu;
 mod terminal_model_menu_plan;
 #[cfg(test)]
 mod terminal_model_menu_tests;
+mod terminal_model_picker;
+mod terminal_model_picker_run;
+mod terminal_model_picker_steps;
+#[cfg(test)]
+mod terminal_model_picker_tests;
 mod terminal_prompt_rearm;
 mod terminal_pulse;
 mod terminal_session_requests;
@@ -495,6 +508,7 @@ mod terminal_spawn_startup_delivery;
 mod terminal_startup_commands;
 mod terminal_startup_reconciliation;
 mod terminal_tab_transfer;
+mod turn_inputs;
 mod vibe_title_interrupt;
 #[cfg(test)]
 mod wire_fixture_tests;
@@ -847,7 +861,7 @@ impl ServerActor {
                 self.send_or_hold_agent_message(client_id, request_id, payload, until)
                     .await;
             }
-            ServerCommand::ReconnectedAgents(found) => self.restore_idle_agents(found).await,
+            ServerCommand::ReconnectedAgents(found) => self.restore_reconnected_agents(found).await,
             ServerCommand::HeldWorkerStart(held) => self.finish_held_worker_start(held).await,
             ServerCommand::AgentChangesCounted {
                 client_id,

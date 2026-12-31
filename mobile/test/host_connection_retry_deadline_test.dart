@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
 import 'package:alera_mobile/src/app/lifecycle/network_path_changes.dart';
@@ -18,6 +17,7 @@ import 'support/controlled_app_lifecycle.dart';
 import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
 import 'support/relay_runtime_gateway.dart';
+import 'support/unused_port.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,7 +27,7 @@ void main() {
     () async {
       final gateway = await RelayRuntimeGateway.start();
       addTearDown(gateway.dispose);
-      final port = await _unusedPort();
+      final port = await unusedLoopbackPort();
       final hosts = MemoryHostRepository();
       await hosts.savePairedHost(
         PairedHostProfile(
@@ -126,13 +126,6 @@ void main() {
       expect(container.read(provider).requireValue.transport, 'relay');
     },
   );
-}
-
-Future<int> _unusedPort() async {
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-  final port = server.port;
-  await server.close(force: true);
-  return port;
 }
 
 Future<void> _until(bool Function() condition) async {

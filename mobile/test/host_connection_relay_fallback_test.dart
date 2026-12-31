@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_relay_identity_repository.dart';
@@ -13,14 +12,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
+import 'support/unused_port.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('A paired host falls back to relay after a transport failure', () async {
-    final unavailable = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final endpoint = 'ws://${unavailable.address.address}:${unavailable.port}';
-    await unavailable.close(force: true);
+    final endpoint = 'ws://127.0.0.1:${await unusedLoopbackPort()}';
     final repository = MemoryHostRepository();
     await repository.savePairedHost(
       PairedHostProfile(

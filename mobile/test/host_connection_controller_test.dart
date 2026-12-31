@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/controlled_app_lifecycle.dart';
 import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
+import 'support/unused_port.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -456,10 +457,8 @@ void main() {
   });
 
   test('An unavailable host becomes retryable state and reconnects', () async {
-    final reservation = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final address = reservation.address;
-    final port = reservation.port;
-    await reservation.close(force: true);
+    final address = InternetAddress.loopbackIPv4;
+    final port = await unusedLoopbackPort();
 
     HttpServer? recoveryServer;
     StreamSubscription<HttpRequest>? serverSubscription;

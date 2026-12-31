@@ -39,6 +39,18 @@ void main() {
     'Save this file before moving it to a new window.',
     'Could not open item with the default application.',
     'Could not reveal item in file manager.',
+    'Title',
+    'New File',
+    'Both the local and Host versions are saved. Choose which version to use in this tab.',
+    'Local scratch version synchronized',
+    'Scratch conflict recovery failed: {error}',
+    'Scratch conflict could not be resolved: {error}',
+    'Draft autosave failed: {error}',
+    'No Git diff for this file',
+    'Could not open Git diff',
+    'Scratch Versions Differ',
+    'Use Host Version',
+    'Keep Local Version',
   ];
 
   for (final locale in <Locale>[

@@ -532,7 +532,7 @@ impl ServerActor {
                 return Ok(());
             };
             let worker = match &message.target {
-                Some(target) => self.live_room_worker(&target.id).await?,
+                Some(target) => self.room_worker_on_the_way(&target.id).await?,
                 None => None,
             };
             match worker {

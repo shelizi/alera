@@ -1,12 +1,23 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:alera_mobile/src/app/localization/mobile_strings.dart';
 import 'package:alera_mobile/src/features/runtime/application/remote_runtime_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 void main() {
+  test('what a screen shows about a lost connection is translated', () {
+    for (final problem in <Exception>[
+      const HostUnreachableException(),
+      const RuntimeConnectionLost(),
+      const RuntimeConnectionReplaced(),
+    ]) {
+      expect(mobileStrings['$problem'], hasLength(3), reason: '$problem');
+    }
+  });
+
   group('normalizeHostConnectionError', () {
     test('classifies Android no-route failures as host unreachable', () {
       final socketError = SocketException(

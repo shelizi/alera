@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
@@ -15,12 +14,13 @@ import 'support/direct_runtime_gateway.dart';
 import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
 import 'support/relay_runtime_gateway.dart';
+import 'support/unused_port.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('Direct fallback completes with a relay client', () async {
-    final directPort = await _unusedPort();
+    final directPort = await unusedLoopbackPort();
     final relayGateway = await RelayRuntimeGateway.start();
     final relay = RelayCloudFixture(relayGateway);
     final repository = await _pairedHostRepository(
@@ -50,7 +50,7 @@ void main() {
   });
 
   test('A relay drop reconnects through the direct endpoint', () async {
-    final directPort = await _unusedPort();
+    final directPort = await unusedLoopbackPort();
     final relayGateway = await RelayRuntimeGateway.start();
     final relay = RelayCloudFixture(relayGateway);
     final repository = await _pairedHostRepository(
@@ -171,7 +171,7 @@ void main() {
   });
 
   test('A stale relay renewal cannot replace a new direct client', () async {
-    final directPort = await _unusedPort();
+    final directPort = await unusedLoopbackPort();
     final relayGateway = await RelayRuntimeGateway.start(supportsRenewal: true);
     final relay = RelayCloudFixture(
       relayGateway,
@@ -339,13 +339,6 @@ Future<void> _closeLater(DirectRuntimeGateway gateway, int index) async {
   } on Object {
     // The controller may close the old socket before the delayed server event.
   }
-}
-
-Future<int> _unusedPort() async {
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-  final port = server.port;
-  await server.close(force: true);
-  return port;
 }
 
 Future<void> _waitUntil(bool Function() condition) async {

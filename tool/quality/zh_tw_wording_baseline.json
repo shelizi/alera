@@ -1379,6 +1379,13 @@
       }
     },
     {
+      "source": "Host Version",
+      "translations": {
+        "web": "主機版本",
+        "gpui": "Host 版本"
+      }
+    },
+    {
       "source": "How Alera reacts while agents are running.",
       "translations": {
         "classic": "設定 Agent 執行期間 Alera 的行為。",

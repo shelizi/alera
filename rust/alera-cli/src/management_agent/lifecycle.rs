@@ -8,7 +8,7 @@ const IDLE_RECLAIM: Duration = Duration::from_secs(10 * 60);
 /// How soon a conversation that was not closable is looked at again.
 const RECLAIM_RETRY: Duration = Duration::from_secs(60);
 /// Agents read their instructions when a conversation is loaded.
-const RELOAD_AFTER: Duration = Duration::from_secs(1);
+pub(super) const RELOAD_AFTER: Duration = Duration::from_secs(1);
 const MAX_CHOICE_FILE_BYTES: u64 = 64 * 1024;
 
 impl State {

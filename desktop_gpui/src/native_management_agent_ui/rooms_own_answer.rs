@@ -1,7 +1,7 @@
 //! The last choice of every question in the group chat, where the user writes
 //! an own answer. The app adds it, so an Agent does not have to offer it.
+use super::rooms_choice_mark::{choice_ground, choice_mark};
 use super::rooms_close_question::asks_to_close;
-use super::rooms_question_view::choice_mark;
 use super::rooms_waiting::spot;
 use super::*;
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
@@ -136,15 +136,20 @@ impl NativeManagementPanel {
             .rounded_md()
             .relative()
             .children(mark)
-            .when(text.is_some(), |row| row.bg(rgb(ELEVATED)))
-            .child(choice_mark(text.is_some(), asked.items[at].multiple))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(self.t("Other"))
-                    .children(sent.map(|sent| muted().child(sent))),
-            )
+            .when(text.is_some(), |row| row.bg(choice_ground(asked.open)))
+            .child(choice_mark(
+                text.is_some(),
+                asked.items[at].multiple,
+                asked.open,
+            ))
+            .child(div().flex_1().min_w_0().map(|words| {
+                match sent {
+                    Some(sent) => words
+                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(sent))
+                        .child(muted().child(self.t("Your Own Answer"))),
+                    None => words.child(self.t("Other")),
+                }
+            }))
             .when(asked.open, |row| {
                 row.cursor_pointer()
                     .hover(|style| style.bg(rgb(ELEVATED)))
@@ -155,6 +160,70 @@ impl NativeManagementPanel {
         let field = text.filter(|_| asked.open);
         let field = field.and_then(|text| self.own_field(&message.id, at, text, listed));
         Some(div().flex().flex_col().gap_1().child(row).children(field))
+    }
+
+    /// The message with which the user answered it instead, looking like an own
+    /// answer in the card. Leads to that message.
+    pub(super) fn answered_by(
+        &self,
+        message: &RoomMessage,
+        asked: &RoomQuestions,
+        peeked: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        let by = asked
+            .answered_by
+            .as_ref()
+            .filter(|_| asked.was_answered())?;
+        // Blank when only files were sent.
+        let text = by.text.as_ref()?.trim().to_owned();
+        let shows = peeked || self.shows_relations();
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .when(!text.is_empty(), |words| {
+                let text = div().line_clamp(3).child(text);
+                words.child(text.font_weight(gpui::FontWeight::SEMIBOLD))
+            })
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(self.t("Your Own Answer")),
+            );
+        let row = div()
+            .id(gpui::SharedString::from(format!(
+                "room-answered-by-{}",
+                message.id
+            )))
+            .relative()
+            .children(spot(format!("chat:answered-by:{}", message.id)))
+            .flex()
+            .items_start()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(choice_ground(false))
+            .child(choice_mark(true, false, false))
+            .child(words);
+        if !shows {
+            return Some(row);
+        }
+        let label = self.t("Go to Your Answer");
+        let id = by.id.clone();
+        Some(
+            row.child(icon(UiIcon::ArrowRight, 14., MUTED).flex_shrink_0())
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(ELEVATED)))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+                })
+                .on_click(cx.listener(move |panel, _, _, cx| match peeked {
+                    true => panel.peek_message(&id, cx),
+                    false => panel.go_to_message(id.clone(), cx),
+                })),
+        )
     }
 
     /// Where the answer is written. While the card is open in the list of what

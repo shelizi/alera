@@ -1,4 +1,6 @@
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera_management_ui/alera_shared_surfaces.dart'
+    show AleraStatusDotSurface;
 import 'package:flutter/material.dart';
 
 /// Small circular indicator. Green when [active]; muted gray otherwise. Used at
@@ -11,15 +13,12 @@ class const AleraStatusDot({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color:
-            color ??
-            (active ? AleraTokens.success : AleraTokens.foregroundFaint),
-        shape: .circle,
-      ),
+    return AleraStatusDotSurface(
+      active: active,
+      activeColor: AleraTokens.success,
+      inactiveColor: AleraTokens.foregroundFaint,
+      size: size,
+      color: color,
     );
   }
 }

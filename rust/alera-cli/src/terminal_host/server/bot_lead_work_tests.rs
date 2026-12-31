@@ -342,6 +342,20 @@ async fn a_bot_cannot_hand_work_of_the_lead_on_but_all_else_stays_open() {
         .unwrap());
     team.end(&message, "Done.", "end_turn").await;
 
+    // Its subagent comes back after the report, before the lead checked it.
+    let agents = &team.fixture.actor.management_agent;
+    agents.test_begin_own_turn(&team.helper_generation);
+    let start_again = team.tool(false, "alera.propose_worker", start.clone());
+    let refused = start_again.await.unwrap_err();
+    assert!(refused.contains("cannot be handed on through Alera"));
+    team.tool(false, "alera.list_projects", json!({}))
+        .await
+        .unwrap();
+    team.fixture
+        .actor
+        .management_agent
+        .test_end_turn(&team.helper_generation);
+
     // What the user asks directly may be handed on as before.
     let mut again = to_helper;
     again["messageId"] = json!(uuid::Uuid::new_v4().to_string());
@@ -405,6 +419,34 @@ async fn work_can_be_stopped_and_a_broken_turn_is_told() {
     assert_eq!(team.work(&work).await.state, State::Stopped);
     let wakes = store.queued_bot_wakes().await.unwrap();
     assert_eq!(wakes[0].cause, BotWakeCause::Interrupted);
+}
+
+#[tokio::test]
+async fn work_that_was_stopped_before_the_bot_read_it_is_not_begun() {
+    let mut team = Team::new().await;
+    team.fixture
+        .actor
+        .management_agent
+        .test_connect_native(&team.helper_generation);
+    let (work, message) = team.give(json!({})).await;
+    // The program went on by itself just before it read that.
+    let agents = &team.fixture.actor.management_agent;
+    agents.test_begin_own_turn(&team.helper_generation);
+    let status = agents.named_status(&team.helper_chat).unwrap();
+    let own = status["turnId"].clone();
+    let stop = json!({"assignmentId":work});
+    call(&mut team.fixture, "stopAssignment", stop)
+        .await
+        .unwrap();
+    assert_eq!(team.work(&work).await.state, State::Stopped);
+    let agents = &team.fixture.actor.management_agent;
+    assert!(agents.is_withdrawn(&team.helper_chat, &message));
+    let status = agents.named_status(&team.helper_chat).unwrap();
+    assert_eq!(status["turnId"], own);
+    assert_eq!(status["phase"], "running");
+    agents.test_finish(&team.helper_generation);
+    let status = agents.named_status(&team.helper_chat).unwrap();
+    assert_eq!(status["phase"], "cancelling");
 }
 
 #[tokio::test]

@@ -47,6 +47,14 @@ class const MobileAgentContextMilestone({
     at: json.requiredString('at'),
     summary: json.optionalString('summary'),
   );
+
+  /// English name of the kind, translated where it is drawn.
+  String get label => switch (kind) {
+    'goal' => 'Goal',
+    'instruction' => 'Instruction',
+    'report' => 'Report',
+    _ => 'Update',
+  };
 }
 
 class const MobileAgentContextOverview({

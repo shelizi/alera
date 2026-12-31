@@ -35,6 +35,11 @@ fn every_way_to_list_models_is_read() {
     assert_eq!(ids(&agy), ["gemini-4-neon-high", "claude-opus-5-5-low"]);
     assert_eq!(agy[0].name, "Gemini Neon (High)");
     assert_eq!(parse("cursor", "auto - Auto (default)")[0].name, "Auto");
+    let devin = "Models:\n  swe-2-flash-high  SWE-2 Flash High  [262K context, Free]\n  swe-2  SWE 2  [default]\n";
+    let devin = parse("devin", devin);
+    assert_eq!(devin[0].name, "SWE-2 Flash High");
+    assert_eq!(devin[0].cost.as_deref(), Some("Free"));
+    assert_eq!(devin[1].cost, None);
 }
 
 #[test]

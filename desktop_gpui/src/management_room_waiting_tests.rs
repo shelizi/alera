@@ -37,6 +37,27 @@ fn a_confirmation_tells_what_it_affects() {
 }
 
 #[test]
+fn an_answer_in_words_is_an_answer() {
+    let read = |more: Value| {
+        let mut message = question("q", json!({}));
+        for (key, value) in more.as_object().unwrap() {
+            message["question"][key] = value.clone();
+        }
+        RoomMessage::read(&message).unwrap().question.unwrap()
+    };
+    let words = read(json!({"open":false,"answeredBy":{"id":"r","text":"Later"}}));
+    assert!(words.was_answered() && words.answers.is_none());
+    let by = words.answered_by.unwrap();
+    assert_eq!((by.id.as_str(), by.text.as_deref()), ("r", Some("Later")));
+    let deleted = read(json!({"open":false,"answeredBy":{"id":"r"}}));
+    assert!(deleted.was_answered() && deleted.answered_by.unwrap().text.is_none());
+    assert!(read(json!({"open":false,"answers":[[0]]})).was_answered());
+    // An older Host only says that it is closed.
+    assert!(!read(json!({"open":false})).was_answered());
+    assert!(!read(json!({})).was_answered());
+}
+
+#[test]
 fn a_question_tells_how_it_ended() {
     let read = |ended| RoomQuestionEnd::read(&ended);
     let withdrawn = |by: Option<&str>| RoomQuestionEnd::Withdrawn {

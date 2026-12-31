@@ -3,8 +3,8 @@
 use super::{
     bounded,
     choices::{Choices, Model},
-    claude_tools as tools, initialized, parts, Outbox, Part, Translator, SIGNED_OUT, TOOLS_FORMER,
-    TOOLS_NEW,
+    claude_tools as tools, initialized, parts, Outbox, Part, Translator, OWN_TURN, SIGNED_OUT,
+    TOOLS_FORMER, TOOLS_NEW, WITHDRAW,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 const REFUSED: i64 = -32603;
 const MAX_CALLS: usize = 512;
 const USUAL: &str = "default";
+const TOOLS_OF_ALERA: &str = "mcp__alera-management__";
 const ARGUMENTS: [&str; 12] = [
     "-p",
     "--input-format",
@@ -53,6 +54,8 @@ enum Asked {
         value: String,
     },
     Title,
+    /// To take back the message with this identity before it is read.
+    Withdraw(String),
     Nothing,
 }
 
@@ -62,6 +65,21 @@ struct Turn {
     message: String,
     cancelled: bool,
     spoke: bool,
+    /// The program said that it read the message.
+    #[serde(default)]
+    read: bool,
+    /// Something came since the message was sent.
+    #[serde(default)]
+    heard: bool,
+    /// A command, which the program may run without saying that it read it.
+    #[serde(default)]
+    command: bool,
+    /// Stopped while it waited. The program is interrupted once it reads it.
+    #[serde(default)]
+    stop_when_read: bool,
+    /// The program gave it back, so it is never read.
+    #[serde(default)]
+    withdrawn: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -105,6 +123,19 @@ pub(super) struct Claude {
     /// It works on something nobody in the chat asked for.
     #[serde(default)]
     on_its_own: bool,
+    /// How far that is. It has no request.
+    #[serde(default)]
+    own: Turn,
+    /// This program says that it read a message before it works on it, so
+    /// whatever comes earlier belongs to something else.
+    #[serde(default)]
+    echoes: bool,
+    /// Tasks whose call still waits for them, with that call.
+    #[serde(default)]
+    awaited: BTreeMap<String, String>,
+    /// Calls of this turn that have their result.
+    #[serde(default)]
+    returned: BTreeSet<String>,
 }
 
 impl Claude {
@@ -234,9 +265,10 @@ impl Claude {
         let turn = Turn {
             request: id,
             message,
+            command: said.trim_start().starts_with('/'),
             ..Turn::default()
         };
-        if self.turn.is_some() {
+        if self.turn.is_some() || self.on_its_own {
             self.waiting.push_back(turn);
         } else {
             self.turn = Some(turn);
@@ -364,6 +396,18 @@ impl Claude {
                     );
                 }
             }
+            Asked::Withdraw(message) => {
+                if !done || result["cancelled"] != true {
+                    return;
+                }
+                if self.turn.as_ref().is_some_and(|t| t.message == message) {
+                    return self.answer_withdrawn(out);
+                }
+                let mut waiting = self.waiting.iter_mut();
+                if let Some(turn) = waiting.find(|turn| turn.message == message) {
+                    turn.withdrawn = true;
+                }
+            }
             Asked::Nothing => {}
         }
     }
@@ -374,8 +418,17 @@ impl Claude {
             json!({"type":"control_response","response":
                 {"subtype":"success","request_id":id,"response":response}})
         };
+        // Nobody began a turn of its own, so only the tools of Alera, which
+        // have rules of their own, get further there.
+        let of_alera = request["tool_name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with(TOOLS_OF_ALERA));
+        let open = match &self.turn {
+            _ if self.on_its_own => !self.own.cancelled && of_alera,
+            turn => turn.as_ref().is_some_and(|turn| !turn.cancelled),
+        };
         match request["subtype"].as_str() {
-            Some("can_use_tool") if self.turn.as_ref().is_some_and(|turn| !turn.cancelled) => {}
+            Some("can_use_tool") if open => {}
             Some("can_use_tool") => {
                 return out.to_agent.push(answer(tools::denied(
                     "Nobody is here to approve this. Ask in your next answer.",
@@ -445,9 +498,11 @@ impl Claude {
     }
 
     fn say(&mut self, out: &mut Outbox, kind: &str, text: &str) {
-        if let Some(turn) = &mut self.turn {
-            turn.spoke |= kind == "agent_message_chunk" && !text.is_empty();
-        }
+        let turn = match &mut self.turn {
+            Some(turn) => turn,
+            None => &mut self.own,
+        };
+        turn.spoke |= kind == "agent_message_chunk" && !text.is_empty();
         self.speaking = Some(kind.to_owned());
         out.text(&self.session, kind, text);
     }
@@ -528,6 +583,158 @@ impl Claude {
         }
     }
 
+    /// Whether nothing the program was told explains that it works now.
+    fn works_unasked(&self) -> bool {
+        self.turn.as_ref().is_none_or(|turn| {
+            let stopped = turn.cancelled && !turn.stop_when_read;
+            self.echoes && !turn.read && !turn.heard && !turn.command && !stopped
+        })
+    }
+
+    /// A message that was not read yet waits for the end of this turn.
+    fn begin_own(&mut self, out: &mut Outbox) {
+        self.on_its_own = true;
+        self.own = Turn::default();
+        self.speaking = None;
+        if let Some(turn) = self.turn.take() {
+            self.waiting.push_front(turn);
+        }
+        if self.opening.is_none() {
+            out.update(
+                &self.session,
+                json!({"sessionUpdate":OWN_TURN,"state":"began"}),
+            );
+        }
+    }
+
+    /// The program says that it reads a message now.
+    fn seen(&mut self, out: &mut Outbox, message: &Value) {
+        match self.turn.as_mut().filter(|turn| *message == turn.message) {
+            Some(turn) => {
+                let sure = !self.echoes && !turn.heard;
+                turn.read = true;
+                if sure {
+                    self.echoes = true;
+                    self.tell(out, json!({"state":"echoes"}));
+                }
+                self.stop_if_unwanted(out);
+            }
+            None => {
+                let mut waiting = self.waiting.iter();
+                let unwanted = waiting.any(|w| *message == w.message && w.cancelled);
+                self.joined(out, message);
+                if unwanted {
+                    self.interrupt(out);
+                }
+            }
+        }
+    }
+
+    fn tell(&self, out: &mut Outbox, mut what: Value) {
+        if self.opening.is_none() {
+            what["sessionUpdate"] = json!(OWN_TURN);
+            out.update(&self.session, what);
+        }
+    }
+
+    /// Ends what the program works on now.
+    fn interrupt(&mut self, out: &mut Outbox) {
+        let own = self.on_its_own.then_some(&mut self.own);
+        let turn = own.or(self.turn.as_mut());
+        if let Some(turn) = turn.filter(|turn| !turn.cancelled) {
+            turn.cancelled = true;
+            self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
+        }
+    }
+
+    /// Before the program read a message, an interrupt would not reach it.
+    fn stop_if_unwanted(&mut self, out: &mut Outbox) {
+        let turn = self.turn.as_mut().filter(|turn| turn.stop_when_read);
+        if let Some(turn) = turn {
+            turn.stop_when_read = false;
+            self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
+        }
+    }
+
+    /// `target` names the request to stop, or is null for a turn of its own.
+    /// What runs may have changed since the Host decided.
+    fn cancel(&mut self, out: &mut Outbox, target: Option<&Value>) {
+        let runs = target.is_none_or(|target| match &self.turn {
+            _ if self.on_its_own => target.is_null(),
+            turn => turn.as_ref().is_some_and(|turn| turn.request == *target),
+        });
+        if runs {
+            return self.interrupt(out);
+        }
+        let mut waiting = self.waiting.iter_mut();
+        let found = waiting.find(|turn| Some(&turn.request) == target && !turn.cancelled);
+        if let Some(turn) = found {
+            (turn.cancelled, turn.stop_when_read) = (true, true);
+            let message = turn.message.clone();
+            self.withdraw(out, message);
+        }
+    }
+
+    fn withdraw(&mut self, out: &mut Outbox, message: String) {
+        self.ask(
+            out,
+            json!({"subtype":"cancel_async_message","message_uuid":message}),
+            Asked::Withdraw(message),
+        );
+    }
+
+    /// Goes on with the oldest message that the program will still read.
+    fn advance(&mut self, out: &mut Outbox) {
+        self.turn = self.waiting.pop_front();
+        if self.turn.as_ref().is_some_and(|turn| turn.withdrawn) {
+            self.answer_withdrawn(out);
+        }
+    }
+
+    fn answer_withdrawn(&mut self, out: &mut Outbox) {
+        if let Some(turn) = self.turn.take() {
+            self.end(out, &turn.request, Ok("cancelled"));
+        }
+        self.advance(out);
+    }
+
+    /// Follows what the program leaves running, so that the Host knows whose
+    /// work comes back. A task whose call waits for it is part of the turn, and
+    /// one that nothing here called belongs to another task.
+    fn follow_tasks(&mut self, out: &mut Outbox, message: &Value) {
+        let task = message["task_id"].as_str();
+        match (message["subtype"].as_str(), task) {
+            (Some("task_started"), Some(task)) => {
+                let call = message["tool_use_id"].as_str();
+                let call = call.filter(|call| self.calls.contains_key(*call));
+                let Some(call) = call else { return };
+                if self.returned.contains(call) {
+                    self.tell(out, json!({"state":"left","task":task}));
+                } else {
+                    self.awaited.insert(task.to_owned(), call.to_owned());
+                }
+            }
+            (Some("task_notification"), Some(task)) => {
+                if self.awaited.remove(task).is_none() {
+                    self.tell(out, json!({"state":"back","task":task}));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The calls that `returns` accepts wait for their tasks no longer.
+    fn leave_tasks(&mut self, out: &mut Outbox, returns: impl Fn(&str) -> bool) {
+        type Tasks = BTreeMap<String, String>;
+        let (left, awaited): (Tasks, Tasks) = std::mem::take(&mut self.awaited)
+            .into_iter()
+            .partition(|(_, call)| returns(call));
+        self.awaited = awaited;
+        for task in left.keys() {
+            self.tell(out, json!({"state":"left","task":task}));
+        }
+    }
+
     /// The program read a waiting message without ending its turn.
     fn joined(&mut self, out: &mut Outbox, message: &Value) {
         let found = self.waiting.iter().position(|w| *message == w.message);
@@ -537,7 +744,7 @@ impl Claude {
         }
     }
 
-    fn returned(&mut self, out: &mut Outbox, message: &Value) {
+    fn results(&mut self, out: &mut Outbox, message: &Value) {
         let blocks = message["message"]["content"].as_array();
         for block in blocks.into_iter().flatten() {
             let Some(call) = block["tool_use_id"]
@@ -551,6 +758,10 @@ impl Claude {
                 &self.session,
                 tools::result(call, block, &message["tool_use_result"]),
             );
+            if let Some(id) = block["tool_use_id"].as_str() {
+                self.returned.insert(id.to_owned());
+                self.leave_tasks(out, |call| call == id);
+            }
         }
     }
 
@@ -558,8 +769,18 @@ impl Claude {
         if let Some(usage) = tools::usage(result, &self.answering) {
             out.update(&self.session, usage);
         }
-        // Work in the background can start turns of its own, which nobody in
-        // the chat is waiting for.
+        // Work in the background can start turns of its own.
+        if std::mem::take(&mut self.on_its_own) {
+            // Older versions name only one message.
+            let messages = result["user_message_uuids"].as_array();
+            let one = Some(&result["user_message_uuid"]);
+            for message in messages.into_iter().flatten().chain(one) {
+                self.joined(out, message);
+            }
+            let own = std::mem::take(&mut self.own);
+            self.close(out, own, result);
+            return self.advance(out);
+        }
         let ours = self.turn.as_ref().is_some_and(|turn| {
             match result["user_message_uuids"]
                 .as_array()
@@ -572,6 +793,21 @@ impl Claude {
             }
         });
         if !ours {
+            // The interrupt ended this, and the message is still to be read.
+            let missed = |turn: &&mut Turn| !turn.read && turn.cancelled;
+            if let Some(turn) = self.turn.as_mut().filter(missed) {
+                (turn.spoke, turn.heard, turn.stop_when_read) = (false, false, true);
+                let message = turn.message.clone();
+                self.withdraw(out, message);
+            }
+            // The words so far were no answer to a message it did not read.
+            let unread = self.turn.as_mut();
+            if let Some(turn) = unread.filter(|turn| !turn.read && !turn.cancelled) {
+                (turn.spoke, turn.heard) = (false, false);
+                self.streamed.clear();
+                self.speaking = None;
+                self.end(out, &Value::Null, Ok("end_turn"));
+            }
             return;
         }
         for message in result["user_message_uuids"]
@@ -584,22 +820,37 @@ impl Claude {
         let Some(turn) = self.turn.take() else { return };
         self.close(out, turn, result);
         // The program goes on with what still waits by itself.
-        self.turn = self.waiting.pop_front();
+        self.advance(out);
+    }
+
+    /// A turn of its own has no request that could be answered.
+    fn end(&self, out: &mut Outbox, request: &Value, how: Result<&str, &str>) {
+        let own = request.is_null();
+        let mut ended = json!({"sessionUpdate":OWN_TURN,"state":"ended"});
+        match how {
+            Ok(reason) if !own => return out.reply(request, json!({"stopReason":reason})),
+            Err(why) if !own => return out.refuse(request, REFUSED, why),
+            Ok(reason) => ended["stopReason"] = json!(reason),
+            Err(why) => ended["error"] = json!({"code":REFUSED,"message":why}),
+        }
+        out.update(&self.session, ended);
     }
 
     fn close(&mut self, out: &mut Outbox, turn: Turn, result: &Value) {
+        self.leave_tasks(out, |_| true);
+        self.returned.clear();
         self.calls.clear();
         self.questions.clear();
         self.streamed.clear();
         self.speaking = None;
         if turn.cancelled {
-            return out.reply(&turn.request, json!({"stopReason":"cancelled"}));
+            return self.end(out, &turn.request, Ok("cancelled"));
         }
         if result["subtype"] == "success" && result["is_error"] != true {
             if let Some(text) = result["result"].as_str().filter(|_| !turn.spoke) {
                 out.text(&self.session, "agent_message_chunk", &bounded(text));
             }
-            return out.reply(&turn.request, json!({"stopReason":"end_turn"}));
+            return self.end(out, &turn.request, Ok("end_turn"));
         }
         if !turn.spoke {
             let text = result["result"]
@@ -609,21 +860,28 @@ impl Claude {
                 .unwrap_or("Claude Code could not finish this turn.");
             out.text(&self.session, "agent_message_chunk", &bounded(text));
         }
-        out.refuse(
-            &turn.request,
-            REFUSED,
-            if crate::management_acp_transport::quota_exhausted(result) {
-                "quota_exhausted"
-            } else {
-                "Claude Code could not finish this turn"
-            },
-        );
+        let why = if crate::management_acp_transport::quota_exhausted(result) {
+            "quota_exhausted"
+        } else {
+            "Claude Code could not finish this turn"
+        };
+        self.end(out, &turn.request, Err(why));
     }
 }
 
 impl Translator for Claude {
     fn save(&self) -> Value {
         json!(self)
+    }
+
+    fn restored(&mut self) {
+        // An earlier Host let a message begin during a turn of its own.
+        if self.on_its_own {
+            if let Some(mut turn) = self.turn.take() {
+                turn.stop_when_read = turn.cancelled;
+                self.waiting.push_front(turn);
+            }
+        }
     }
 
     fn probe(&mut self) {
@@ -650,12 +908,7 @@ impl Translator for Claude {
                 self.choose(out, id, &text("configId"), text("value"));
             }
             Some("session/prompt") => self.prompt(out, id, params),
-            Some("session/cancel") => {
-                if let Some(turn) = self.turn.as_mut().filter(|turn| !turn.cancelled) {
-                    turn.cancelled = true;
-                    self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
-                }
-            }
+            Some("session/cancel" | WITHDRAW) => self.cancel(out, params.get("requestId")),
             Some(super::SUGGEST) => self.suggests = true,
             Some(super::RENEW_TOOLS) => {
                 self.renewal = Some((id, params["mcpServers"].clone()));
@@ -671,8 +924,13 @@ impl Translator for Claude {
         // What a helper says and does belongs to the call that started it.
         let helper = !message["parent_tool_use_id"].is_null();
         let speaks = matches!(message["type"].as_str(), Some("stream_event" | "assistant"));
-        if speaks && !helper && self.turn.is_none() {
-            self.on_its_own = true;
+        if speaks && !helper && !self.on_its_own {
+            if self.works_unasked() {
+                self.begin_own(out);
+            } else if let Some(turn) = &mut self.turn {
+                turn.heard = true;
+                self.stop_if_unwanted(out);
+            }
         }
         match message["type"].as_str() {
             Some("control_response") => {
@@ -687,10 +945,10 @@ impl Translator for Claude {
             }
             Some("stream_event") if !helper => self.streaming(out, &message),
             Some("assistant") if !helper => self.wrote(out, &message["message"]),
-            Some("user") if message["isReplay"] == true => self.joined(out, &message["uuid"]),
-            Some("user") if !helper => self.returned(out, &message),
+            Some("user") if message["isReplay"] == true => self.seen(out, &message["uuid"]),
+            Some("user") if !helper => self.results(out, &message),
+            Some("system") => self.follow_tasks(out, &message),
             Some("result") => {
-                self.on_its_own = false;
                 self.finished(out, &message);
                 self.renew(out);
             }

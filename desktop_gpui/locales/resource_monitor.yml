@@ -74,6 +74,16 @@ _version: 2
   zh-TW: "未歸屬的終端機"
   zh-CN: "未归属的终端"
   ja: "帰属不明のターミナル"
+"Unknown Project":
+  en: "Unknown Project"
+  zh-TW: "未知專案"
+  zh-CN: "未知项目"
+  ja: "不明なプロジェクト"
+"Unknown Workspace":
+  en: "Unknown Workspace"
+  zh-TW: "未知工作區"
+  zh-CN: "未知工作区"
+  ja: "不明なワークスペース"
 "Close Terminal Session":
   en: "Close Terminal Session"
   zh-TW: "關閉終端機工作階段"

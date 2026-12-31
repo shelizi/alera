@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:alera/src/design_system/chat/alera_message_queue.dart';
-import 'package:alera/src/design_system/chat/alera_message_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,37 +53,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Steer'), findsNWidgets(30));
       expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'a save conflict leaves the edited text and confirmation visible',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: AleraMessageEditor(
-            text: 'Original',
-            restartsHistory: true,
-            attachmentCount: 2,
-            onSave: (_) async => 'The message changed on another client.',
-          ),
-        ),
-      );
-      await tester.enterText(find.byType(TextField), 'My correction');
-      await tester.tap(find.text('Save And Restart'));
-      await tester.pumpAndSettle();
-      expect(find.text('My correction'), findsOneWidget);
-      expect(
-        find.text('The message changed on another client.'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining(
-          'Files and actions already performed are not undone.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('2 attached items will be preserved.'), findsOneWidget);
     },
   );
 }

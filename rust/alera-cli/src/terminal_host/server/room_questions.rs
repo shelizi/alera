@@ -64,7 +64,7 @@ impl ServerActor {
         self.notice_room(None);
         Ok(
             json!({"kind":"questionAsked","questionId":id,"link":message_link(&id),
-            "note":"The user sees the choices now. End your turn without repeating them. The answer arrives as the next message. What follows 'Other (typed by the user):' is in the user's own words."}),
+            "note":"The user sees the question with its details now, and it answers the message of the user it came from. Do not repeat or explain it in words. When this turn has nothing else that is new, answer only with ALERA_OK, which is not shown. When the user asked something else as well, answer only that. The answer to the question arrives as the next message. What follows 'Other (typed by the user):' is in the user's own words."}),
         )
     }
 

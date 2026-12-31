@@ -59,10 +59,10 @@ fn perf_frames(name: &str, frames: u32, window: &mut Window, cx: &mut App,
     let costs = crate::native_render_metrics::take();
     samples.sort_by(f64::total_cmp);
     let each = |index: usize| costs[index].1.as_secs_f64() * 1000. / f64::from(frames);
-    println!("TERMINAL_PERF {name} frame median={:.2}ms p95={:.2}ms | workbench renders={} {:.2}ms | rows={:.2}ms | shaped rows={:.1} {:.2}ms | status bar renders={} {:.3}ms",
+    println!("TERMINAL_PERF {name} frame median={:.2}ms p95={:.2}ms | workbench renders={} {:.2}ms | rows={:.2}ms | shaped rows={:.1} {:.2}ms | status bar renders={} {:.3}ms | right sidebar renders={} {:.2}ms",
         samples[samples.len() / 2], samples[samples.len() * 95 / 100],
         costs[0].0, each(0), each(1), f64::from(costs[2].0) / f64::from(frames), each(2),
-        costs[3].0, each(3));
+        costs[3].0, each(3), costs[4].0, each(4));
 }
 
 fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workbench>,
@@ -74,7 +74,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
         entity.update(cx, |view, cx| {
             let index = view.terminals.tabs.iter().position(|tab| tab.handle == HANDLE).unwrap();
             view.terminals.tabs[index].screen.feed(&text);
-            cx.notify();
+            view.redraw_outside_panels(cx);
         });
     };
     match step {
@@ -110,7 +110,12 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
 
         }
         2 => {
-            perf_frames("unchanged", 60, window, cx, |_, _, cx| entity.update(cx, |_, cx| cx.notify()));
+            perf_frames("unchanged", 60, window, cx, |_, _, cx| entity.update(cx, |view, cx| view.redraw_outside_panels(cx)));
+            // Every other change of the Workbench also builds the right sidebar.
+            perf_frames("workbench change", 60, window, cx, |_, _, cx| entity.update(cx, |view, cx| {
+                view.right_sidebar.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            }));
             perf_frames("one-line", 60, window, cx, |frame, _, cx| feed(1000 + u64::from(frame)..1001 + u64::from(frame), cx));
             perf_frames("full-screen", 60, window, cx, |frame, _, cx| {
                 let first = 5000 + u64::from(frame) * 45;
@@ -118,7 +123,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
             });
             perf_frames("quota update", 60, window, cx, |frame, _, cx| show_perf_quotas(u64::from(frame), entity, cx));
             // Which part of the window a redraw pays for.
-            let notify = |_: u32, _: &mut Window, cx: &mut App| entity.update(cx, |_, cx| cx.notify());
+            let notify = |_: u32, _: &mut Window, cx: &mut App| entity.update(cx, |view, cx| view.redraw_outside_panels(cx));
             entity.update(cx, |view, _| view.right_sidebar_visible = false);
             perf_frames("no right panel", 60, window, cx, notify);
             entity.update(cx, |view, _| view.projects_sidebar_collapsed = true);
@@ -150,7 +155,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
             };
             if next != count {
                 match step {
-                    6 => entity.update(cx, |_, cx| cx.notify()),
+                    6 => entity.update(cx, |view, cx| view.redraw_outside_panels(cx)),
                     10 => show_perf_quotas(next, entity, cx),
                     _ => feed(20_000 + count..20_000 + next, cx),
                 }
@@ -158,9 +163,9 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
             }
             if spent < 5. { return Ok(false); }
             let costs = crate::native_render_metrics::take();
-            println!("TERMINAL_PERF live {} | {:.1}% of one core | {:.1} workbench renders/s | {:.1} status bar renders/s",
+            println!("TERMINAL_PERF live {} | {:.1}% of one core | {:.1} workbench renders/s | {:.1} status bar renders/s | {:.1} right sidebar renders/s",
                 match step { 4 => "idle", 6 => "cursor blink", 8 => "output", 10 => "quota update", 12 => "spinner", _ => "output+spinner" },
-                (perf_cpu() - cpu) / spent * 100., f64::from(costs[0].0) / spent, f64::from(costs[3].0) / spent);
+                (perf_cpu() - cpu) / spent * 100., f64::from(costs[0].0) / spent, f64::from(costs[3].0) / spent, f64::from(costs[4].0) / spent);
         }
         _ => return Ok(false),
     }

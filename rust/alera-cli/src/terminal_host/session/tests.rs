@@ -1022,7 +1022,7 @@ fn unobserved_output_keeps_durable_bytes_without_allocating_live_batches() {
     assert_eq!(durable_bytes.len(), CHUNK * CHUNKS);
     assert_eq!(session.buffer.to_bytes(), durable_bytes);
     assert_eq!(session.output_stream_range(), (0, (CHUNK * CHUNKS) as u64));
-    for (index, chunk) in durable_bytes.chunks_exact(CHUNK).enumerate() {
+    for (index, chunk) in durable_bytes.as_chunks::<CHUNK>().0.iter().enumerate() {
         assert!(chunk.iter().all(|byte| *byte == index as u8));
     }
 }

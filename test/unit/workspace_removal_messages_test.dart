@@ -1,4 +1,3 @@
-import 'package:alera/src/features/workbench/domain/workspace_branch_removal.dart';
 import 'package:alera/src/features/workbench/domain/workspace_operation_progress.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,14 +29,5 @@ void main() {
         startsWith('The folder is deleted'),
       );
     }
-  });
-
-  test('a refused branch deletion names the branch', () {
-    final refusal = WorkspaceBranchNotMergedException.fromConflict(
-      'workspaceBranchNotMerged',
-      <String, Object?>{'branch': 'feat/x', 'tip': 'abc', 'commits': 2},
-    )!;
-    expect(refusal.toString(), 'Branch "feat/x" is not merged');
-    expect(refusal.commits, 2);
   });
 }

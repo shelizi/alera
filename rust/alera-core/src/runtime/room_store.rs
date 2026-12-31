@@ -15,8 +15,10 @@ use super::{
         attach, RoomAttachment, ROOM_ATTACHMENT_TABLE, ROOM_REPORT_PICTURE_TABLE,
     },
     room_copy_store::{copy_for, keep_also_answered, ROOM_COPY_TABLES},
+    room_handoff_store::ROOM_HANDOFF_TABLE,
     room_notice_store::{note, RoomNoticeKind, ROOM_NOTICE_TABLE},
     room_outline_store::ROOM_OUTLINE_TABLE,
+    room_question_details_store::strip_details,
     room_question_store::{close, ROOM_QUESTION_COLUMNS, ROOM_QUESTION_TABLE},
     room_remote_store::settle_unsent,
     room_search_store::ROOM_PIN_TABLE,
@@ -159,6 +161,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     sqlx::query(ROOM_OUTLINE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_TERMINAL_TABLE).execute(pool).await?;
     sqlx::query(SHOWN_WORKTREE_TABLE).execute(pool).await?;
+    sqlx::query(ROOM_HANDOFF_TABLE).execute(pool).await?;
     sqlx::query(WORK_PLACE_TABLE).execute(pool).await?;
     sqlx::query(KEEP_WARM_TABLE).execute(pool).await?;
     sqlx::query(SYNCED_BOTS_TABLE).execute(pool).await?;
@@ -465,23 +468,39 @@ struct Answered {
     asked_by_bot: bool,
 }
 
-/// `waiting` is what its Agent has not read yet, which this turn cannot have
-/// answered.
+/// Which messages the end of a turn leaves as delivered, because nothing says
+/// that the Agent answered them.
+#[derive(Clone, Copy, Debug)]
+pub enum Unanswered<'a> {
+    /// Those with these IDs.
+    Messages(&'a [String]),
+    /// No turn ended just now.
+    All,
+}
+
+/// A message its Agent got but did not answer for certain.
+#[derive(Clone, Debug)]
+pub struct DeliveredMessage {
+    pub id: String,
+    pub text: String,
+    pub created_at: DateTime<Utc>,
+}
+
 async fn answer_delivered(
     connection: &mut SqliteConnection,
     assignment: &str,
-    waiting: &[String],
+    unanswered: Unanswered<'_>,
 ) -> Result<Answered> {
-    let plain = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let waiting: Vec<_> = waiting.iter().map(|text| plain(text)).collect();
-    let delivered: Vec<(String, String, String)> = sqlx::query_as("SELECT id,author,text FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
+    let Unanswered::Messages(open) = unanswered else {
+        return Ok(Answered::default());
+    };
+    let delivered: Vec<(String, String)> = sqlx::query_as("SELECT id,author FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
         .bind(assignment)
         .fetch_all(&mut *connection)
         .await?;
     let mut answered = Answered::default();
-    for (id, author, text) in delivered {
-        let text = plain(&text);
-        if !text.is_empty() && waiting.iter().any(|waits| waits.contains(&text)) {
+    for (id, author) in delivered {
+        if open.contains(&id) {
             continue;
         }
         sqlx::query("UPDATE roomMessages SET delivery='answered' WHERE id=?")
@@ -529,7 +548,7 @@ pub(super) async fn post_progress(
         // Without words nothing was answered yet.
         return Ok(());
     }
-    let answered = answer_delivered(connection, asked, waiting).await?;
+    let answered = answer_delivered(connection, asked, Unanswered::Messages(waiting)).await?;
     // They may already be there, read from the transcript of this turn.
     let last: Option<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND event IS NULL ORDER BY sequence DESC LIMIT 1")
         .bind(&item.id).fetch_optional(&mut *connection).await?;
@@ -562,6 +581,7 @@ pub(super) async fn post_assignment_event(
     connection: &mut SqliteConnection,
     item: &BotAssignment,
     from: BotAssignmentState,
+    unanswered: Unanswered<'_>,
     now: DateTime<Utc>,
 ) -> Result<()> {
     use BotAssignmentState as State;
@@ -577,7 +597,11 @@ pub(super) async fn post_assignment_event(
         State::Preparing | State::Running => return Ok(()),
     };
     let answered = match item.state {
-        State::Reported => answer_delivered(connection, &item.id, &[]).await?.last,
+        State::Reported => {
+            answer_delivered(connection, &item.id, unanswered)
+                .await?
+                .last
+        }
         _ => None,
     };
     // What it said last may already be there as one of its steps.
@@ -631,7 +655,7 @@ pub(super) async fn post(
         if find(connection, reply).await?.is_none() {
             bail!("The answered message is gone");
         }
-        close(connection, reply, now).await?;
+        close(connection, reply, &new.id, now).await?;
     }
     let target = new.target.as_ref();
     sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'user','You',?,?,?,?,?,?,?)")
@@ -795,6 +819,8 @@ impl RuntimeStore {
             thread.push(found);
         }
         thread.reverse();
+        // A Bot knows what it explained, and a long quote is cut at its end.
+        strip_details(&mut connection, thread.iter_mut()).await?;
         Ok(thread)
     }
 
@@ -904,6 +930,25 @@ impl RuntimeStore {
     pub async fn open_room_messages(&self) -> Result<Vec<RoomMessage>> {
         sqlx::query("SELECT m.* FROM roomMessages m LEFT JOIN roomMessageOrder o ON o.messageId=m.id WHERE m.delivery IN ('queued','sending','answering') ORDER BY COALESCE(o.place,m.sequence)")
             .fetch_all(self.pool()).await?.iter().map(message).collect()
+    }
+
+    /// The oldest first.
+    pub async fn delivered_assignment_messages(
+        &self,
+        assignment: &str,
+    ) -> Result<Vec<DeliveredMessage>> {
+        let rows: Vec<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
+            .bind(assignment)
+            .fetch_all(self.pool())
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, text, at)| DeliveredMessage {
+                id,
+                text,
+                created_at: parse_timestamp(&at),
+            })
+            .collect())
     }
 
     /// False when the message was in another state by then.

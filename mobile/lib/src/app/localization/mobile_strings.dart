@@ -328,6 +328,13 @@ const mobileStrings = <String, List<String>>{
   'Local Approval Granted': ['已授予本機核准', '已授予本地批准', 'ローカル承認済み'],
   'Save Policy': ['儲存政策', '保存策略', 'ポリシーを保存'],
   'App Language': ['介面語言', '界面语言', '表示言語'],
+  'Could not reach the host': ['無法連線到主機', '无法连接到主机', 'ホストに接続できません'],
+  'Lost the connection to the host': ['與主機的連線中斷', '与主机的连接中断', 'ホストとの接続が切れました'],
+  'A newer connection replaced this relay connection.': [
+    '這條中繼連線已被較新的連線取代。',
+    '这条中继连接已被较新的连接取代。',
+    'この中継接続は新しい接続に置き換えられました。',
+  ],
   'Follow System': ['跟隨系統', '跟随系统', 'システムに従う'],
   'Could not save language. Try again.': [
     '無法儲存語言設定，請再試一次。',
@@ -2063,7 +2070,11 @@ const mobileStrings = <String, List<String>>{
   'Staged Changes': ['已暫存異動', '已暂存变更', 'ステージ済みの変更'],
   'More Git Actions': ['更多 Git 操作', '更多 Git 操作', 'その他の Git 操作'],
   'Remote Sync': ['遠端同步', '远程同步', 'リモート同期'],
-  'Review & Commit Staged': ['檢視並 Commit 暫存異動', '查看并提交暂存变更', 'ステージ済み変更を確認してコミット'],
+  'Review & Commit Staged': [
+    '檢視並 Commit 暫存異動',
+    '查看并提交暂存变更',
+    'ステージ済み変更を確認してコミット',
+  ],
   'This Host shows combined changes. Update it for separate staged and unstaged diffs.':
       [
         '此主機顯示合併異動。更新主機即可分別檢視已暫存與未暫存差異。',
@@ -3196,6 +3207,11 @@ const mobileStrings = <String, List<String>>{
     'ご自身のプライベートクラウドサーバーを入力してください。',
   ],
   'Download link copied.': ['已複製下載連結。', '已复制下载链接。', 'ダウンロードリンクをコピーしました。'],
+  'Could not open the web page.': [
+    '無法開啟網頁。',
+    '无法打开网页。',
+    'ウェブページを開けませんでした。',
+  ],
   'Could not open the download.': ['無法開啟下載。', '无法打开下载。', 'ダウンロードを開けませんでした。'],
   'Update available': ['有可用更新', '有可用更新', 'アップデートがあります'],
   'Alera {version} is available. Downloading opens the APK in your device\'s browser, and Android asks to install it.':
@@ -4232,7 +4248,11 @@ const mobileStrings = <String, List<String>>{
     '已保存内容 · 未提交的行单独标记',
     '保存内容 · 未コミットの行は別途表示',
   ],
-  'Committed content at HEAD': ['HEAD 的 Commit 內容', 'HEAD 的提交内容', 'HEAD のコミット内容'],
+  'Committed content at HEAD': [
+    'HEAD 的 Commit 內容',
+    'HEAD 的提交内容',
+    'HEAD のコミット内容',
+  ],
   '{count} / {total} lines · HEAD {head}': [
     '{count} / {total} 行 · HEAD {head}',
     '{count} / {total} 行 · HEAD {head}',
@@ -4329,7 +4349,11 @@ const mobileStrings = <String, List<String>>{
     '比较父提交 {index} · {id}',
     '親コミット {index} と比較 · {id}',
   ],
-  'Root commit · new file': ['初始 Commit · 新檔案', '初始提交 · 新文件', 'ルートコミット · 新規ファイル'],
+  'Root commit · new file': [
+    '初始 Commit · 新檔案',
+    '初始提交 · 新文件',
+    'ルートコミット · 新規ファイル',
+  ],
   'Compared with parent {index} · {id}': [
     '與父提交 {index} 比較 · {id}',
     '与父提交 {index} 比较 · {id}',
@@ -4650,11 +4674,12 @@ const mobileStrings = <String, List<String>>{
     '在原工作树切换分支？',
     '同じワークツリーでブランチを切り替えますか？',
   ],
-  'Switch "{name}" from {from} to {to} in the same worktree? Existing terminals remain open and will use the changed working directory. Conflicting local changes are not overwritten.': [
-    '要在同一 Worktree 將「{name}」從 {from} 切換到 {to} 嗎？現有終端機會保持開啟並使用變更後的工作目錄。不會覆寫有衝突的本機變更。',
-    '要在同一工作树将“{name}”从 {from} 切换到 {to} 吗？现有终端会保持打开并使用更改后的工作目录。不会覆盖有冲突的本地更改。',
-    '同じワークツリーで「{name}」を {from} から {to} に切り替えますか？既存のターミナルは開いたまま変更後の作業ディレクトリを使います。競合するローカル変更は上書きしません。',
-  ],
+  'Switch "{name}" from {from} to {to} in the same worktree? Existing terminals remain open and will use the changed working directory. Conflicting local changes are not overwritten.':
+      [
+        '要在同一 Worktree 將「{name}」從 {from} 切換到 {to} 嗎？現有終端機會保持開啟並使用變更後的工作目錄。不會覆寫有衝突的本機變更。',
+        '要在同一工作树将“{name}”从 {from} 切换到 {to} 吗？现有终端会保持打开并使用更改后的工作目录。不会覆盖有冲突的本地更改。',
+        '同じワークツリーで「{name}」を {from} から {to} に切り替えますか？既存のターミナルは開いたまま変更後の作業ディレクトリを使います。競合するローカル変更は上書きしません。',
+      ],
   'Switched to {branch}': [
     '已切換到 {branch}',
     '已切换到 {branch}',
@@ -5528,7 +5553,11 @@ const mobileStrings = <String, List<String>>{
   ],
   'Commit ID copied': ['已複製 Commit ID', '已复制提交 ID', 'コミット ID をコピーしました'],
   'Branch name copied': ['已複製分支名稱', '已复制分支名称', 'ブランチ名をコピーしました'],
-  'Could not copy commit ID': ['無法複製 Commit ID', '无法复制提交 ID', 'コミット ID をコピーできません'],
+  'Could not copy commit ID': [
+    '無法複製 Commit ID',
+    '无法复制提交 ID',
+    'コミット ID をコピーできません',
+  ],
   'Could not copy branch name': ['無法複製分支名稱', '无法复制分支名称', 'ブランチ名をコピーできません'],
   'Worktree changed or is unavailable. Refresh branches.': [
     'Worktree 已變更或無法使用。請重新整理分支。',
@@ -5573,11 +5602,12 @@ const mobileStrings = <String, List<String>>{
         '无法检出远程分支。请检查本地分支冲突、未提交的变更及上游设置。',
         'リモートブランチをチェックアウトできません。ローカルの競合、未コミットの変更、上流設定を確認してください。',
       ],
-  'Fetch the latest tip of {upstream} and fast-forward the current worktree ({branch}). The remote tip may be newer than the cached branch list. The upstream stays unchanged; local changes and divergent history are rejected.': [
-    '擷取 {upstream} 最新 Commit 並快轉目前 Worktree（{branch}）。遠端可能比快取清單更新。上游不變，有本機變更或歷史分歧時會拒絕操作。',
-    '获取 {upstream} 最新提交并快进当前工作树（{branch}）。远程可能比缓存列表更新。上游不变，有本地变更或历史分歧时会拒绝操作。',
-    '{upstream} の最新コミットを取得し現在のワークツリー（{branch}）を早送りします。リモートがキャッシュより新しい場合があります。上流は変更せず、ローカル変更や履歴の分岐があれば拒否します。',
-  ],
+  'Fetch the latest tip of {upstream} and fast-forward the current worktree ({branch}). The remote tip may be newer than the cached branch list. The upstream stays unchanged; local changes and divergent history are rejected.':
+      [
+        '擷取 {upstream} 最新 Commit 並快轉目前 Worktree（{branch}）。遠端可能比快取清單更新。上游不變，有本機變更或歷史分歧時會拒絕操作。',
+        '获取 {upstream} 最新提交并快进当前工作树（{branch}）。远程可能比缓存列表更新。上游不变，有本地变更或历史分歧时会拒绝操作。',
+        '{upstream} の最新コミットを取得し現在のワークツリー（{branch}）を早送りします。リモートがキャッシュより新しい場合があります。上流は変更せず、ローカル変更や履歴の分岐があれば拒否します。',
+      ],
   'Fetch and fast-forward only the selected local branch. No checkout or changes to the current worktree.':
       [
         '僅擷取並快轉所選本機分支。不簽出，也不變更目前 Worktree。',
@@ -5728,7 +5758,11 @@ const mobileStrings = <String, List<String>>{
     '无法检查提交。请刷新后再试。',
     'コミットを確認できません。更新して再試行してください。',
   ],
-  'Commit nested repository': ['Commit 巢狀儲存庫的變更', '提交嵌套仓库的变更', '入れ子のリポジトリにコミット'],
+  'Commit nested repository': [
+    'Commit 巢狀儲存庫的變更',
+    '提交嵌套仓库的变更',
+    '入れ子のリポジトリにコミット',
+  ],
   'Refresh staged review': ['重新整理暫存內容', '刷新暂存内容', 'ステージ内容を更新'],
   'No local branch': ['沒有本機分支', '没有本地分支', 'ローカルブランチなし'],
   'Commit only the reviewed staged tree. Uses the Host Git identity; no push or CLI hooks. Configured signing requires desktop Git.':
@@ -6503,7 +6537,11 @@ const mobileStrings = <String, List<String>>{
     '一致するローカルブランチはありません。',
   ],
   'Current · {id}': ['目前 · {id}', '当前 · {id}', '現在 · {id}'],
-  'Other worktree · {id}': ['其他 Worktree · {id}', '其他工作树 · {id}', '別のワークツリー · {id}'],
+  'Other worktree · {id}': [
+    '其他 Worktree · {id}',
+    '其他工作树 · {id}',
+    '別のワークツリー · {id}',
+  ],
   'Change unavailable. Return to Source Control and refresh.': [
     '無法取得變更。請返回原始碼控制並重新整理。',
     '无法获取变更。请返回源代码管理并刷新。',
@@ -9370,4 +9408,18 @@ const mobileStrings = <String, List<String>>{
     '没有符合所选 Agent 类型的项目',
     '選択した Agent の種類に一致する項目はありません',
   ],
+  'Could not search the connected Host. Reconnect or try again.': [
+    '無法搜尋已連線的 Host。請重新連線或再試一次。',
+    '无法搜索已连接的 Host。请重新连接或再试一次。',
+    '接続中の Host を検索できません。再接続するか、もう一度お試しください。',
+  ],
+  'Could not verify the selected native session or authorization.': [
+    '無法確認所選的工作階段或授權。',
+    '无法确认所选的会话或授权。',
+    '選択したセッションまたは認可を確認できませんでした。',
+  ],
+  'Matched: {field}': ['相符欄位：{field}', '匹配字段：{field}', '一致した項目：{field}'],
+  'Title': ['標題', '标题', 'タイトル'],
+  'Progress': ['進度', '进度', '進捗'],
+  'Milestone': ['里程碑', '里程碑', 'マイルストーン'],
 };

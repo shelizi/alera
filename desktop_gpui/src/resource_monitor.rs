@@ -3,6 +3,11 @@ use serde::Deserialize;
 use std::collections::HashSet;
 use std::io;
 
+/// Workspace of the terminals in the command dialogs of Alera. No tab is saved
+/// for them because the dialog that opened one also ends it. The same id is in
+/// `command_terminal_request.dart`.
+const COMMAND_TERMINAL_WORKSPACE_ID: &str = "__alera_command_terminal__";
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -221,7 +226,9 @@ impl Snapshot {
             {
                 return None;
             }
-            if !saved_terminal_session_ids.contains(&session.session_id) {
+            if session.workspace_id != COMMAND_TERMINAL_WORKSPACE_ID
+                && !saved_terminal_session_ids.contains(&session.session_id)
+            {
                 orphans.push(session.session_id.clone());
             }
         }
@@ -266,7 +273,11 @@ impl Snapshot {
         for session in self
             .sessions
             .iter()
-            .filter(|s| s.running && !excluded_session_ids.contains(&s.session_id))
+            .filter(|s| {
+                s.running
+                    && s.workspace_id != COMMAND_TERMINAL_WORKSPACE_ID
+                    && !excluded_session_ids.contains(&s.session_id)
+            })
         {
             let parent = root
                 .children
@@ -330,6 +341,25 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_in_a_command_dialog_is_no_orphan() {
+        let mut value = fixture();
+        let mut command = value["sessions"][0].clone();
+        command["workspaceId"] = json!(COMMAND_TERMINAL_WORKSPACE_ID);
+        command["sessionId"] = json!("command");
+        value["sessions"].as_array_mut().unwrap().push(command);
+        let snapshot = read(&value).unwrap();
+        let claims = HashSet::new();
+        assert_eq!(snapshot.orphan_session_ids(Some(&claims)), Some(vec!["s".to_owned()]));
+        assert_eq!(
+            snapshot.session_is_orphan(Some(&claims), COMMAND_TERMINAL_WORKSPACE_ID, "t", "command"),
+            Some(false)
+        );
+        // It belongs to no project, so the list leaves it out.
+        let tree = snapshot.groups(|_| None, false);
+        assert_eq!(tree.children[""].children.keys().collect::<Vec<_>>(), [&"w"]);
+    }
+
+    #[test]
     fn a_host_tab_claim_from_another_window_prevents_orphan_termination() {
         let snapshot = read(&fixture()).unwrap();
         let saved_tabs_across_all_host_workspaces = HashSet::from(["s".to_owned()]);
@@ -371,6 +401,8 @@ mod tests {
                 "Measuring resource usage",
                 "No terminal sessions are running",
                 "Unattributed Terminals",
+                "Unknown Project",
+                "Unknown Workspace",
                 "Close Terminal Session",
                 "Kill Orphan Terminal",
                 "Kill All",

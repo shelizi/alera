@@ -1120,15 +1120,12 @@ impl Workbench {
                 match reply {
                     Ok(value) => match parse_history_previews(&value) {
                         Ok((hits, truncated)) => {
-                            view.global_agent_history_status = format!(
-                                "{} preview-only matches{}",
-                                hits.len(),
-                                if truncated {
-                                    " · scan capped, may be incomplete"
-                                } else {
-                                    ""
-                                }
-                            );
+                            let count = hits.len();
+                            view.global_agent_history_status = if truncated {
+                                format!("{count} preview-only matches · scan capped, may be incomplete")
+                            } else {
+                                format!("{count} preview-only matches")
+                            };
                             view.replace_global_agent_history_results(hits);
                         }
                         Err(message) => {

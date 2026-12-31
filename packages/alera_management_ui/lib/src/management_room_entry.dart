@@ -6,6 +6,7 @@ import 'management_attachments.dart';
 import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_file_links.dart';
+import 'management_handoff_card.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
@@ -45,7 +46,8 @@ typedef ManagementRoomEntryActions = ({
   Future<bool> Function(String text)? dismiss,
   VoidCallback? showQuoted,
 
-  /// The same for one of several messages it answers.
+  /// The same for one of several messages it answers, or for the one that
+  /// answered its question.
   void Function(String id)? showAlso,
 
   /// From an acceptance to the report it is about.
@@ -86,6 +88,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.localFiles = false,
     this.changes,
     this.review,
+    this.onOpenHandedOver,
     this.current = false,
     this.touch = false,
     this.tools = const [],
@@ -95,6 +98,10 @@ class ManagementRoomEntry extends StatelessWidget {
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
   final ManagementAssignment? worker;
+
+  /// The work on another computer that was started from this message, while it
+  /// is not certain that it arrived there.
+  final ManagementAssignment? sent;
 
   /// The message this one replies to.
   final ManagementRoomMessage? answers;
@@ -127,6 +134,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// Leads to the worktree it is about.
   final Widget? review;
+
+  /// Shows a conversation that was handed over.
+  final ValueChanged<String>? onOpenHandedOver;
 
   /// Whether it is the newest message about [worker].
   final bool current;
@@ -547,6 +557,13 @@ class ManagementRoomEntry extends StatelessWidget {
               onAnswer: actions.answer,
               onResolveBotCreation: actions.resolveBotCreation,
               onDismiss: actions.dismiss,
+              onShowAnswer: actions.showAlso,
+              touch: touch,
+            )
+          else if (message.handoff case final handoff?)
+            ManagementHandoffCard(
+              handoff: handoff,
+              onOpen: onOpenHandedOver,
               touch: touch,
             )
           // The start only repeats the title above.

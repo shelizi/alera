@@ -149,6 +149,10 @@ impl ServerActor {
                 self.read_room_message_for_bot(generation, &message_id)
                     .await
             }
+            WorkRequest::HandToLead(request) => self.hand_to_lead(generation, request).await,
+            WorkRequest::ReadHandedOver(request) => {
+                self.read_handed_over_chat(generation, request).await
+            }
             WorkRequest::RenameWork {
                 assignment_id,
                 title,
@@ -272,6 +276,7 @@ impl ServerActor {
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }
             | WorkRequest::GetAgentModel { .. }
+            | WorkRequest::BranchFavorites(_)
             | WorkRequest::Health => Err(HostError::state(
                 "This tool requires a deferred request with an explicit request ID.",
             )),

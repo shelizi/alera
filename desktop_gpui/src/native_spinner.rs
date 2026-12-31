@@ -1,7 +1,7 @@
 //! The working and loading glyph of the whole app. The Kit spinner asks for
 //! an animation frame on every display refresh, and each one redraws the
 //! complete Workbench, so this one turns in steps from a single shared timer.
-use std::{collections::HashSet, time::{Duration, Instant}};
+use std::{collections::{HashMap, HashSet}, time::{Duration, Instant}};
 use gpui::{percentage, prelude::*, App, EntityId, Global, Hsla, Transformation, Window};
 use gpui_kit::component::{Icon, IconName, Sizable, Size};
 
@@ -13,11 +13,19 @@ struct SpinnerClock {
     started: Instant,
     waiting: HashSet<EntityId>,
     armed: bool,
+    /// Views that are redrawn through a notification of another view.
+    through: HashMap<EntityId, EntityId>,
+}
+
+/// Turns the spinners that `view` itself draws by notifying `other`, which has
+/// to be drawn inside `view`.
+pub(super) fn redraw_through(view: EntityId, other: EntityId, cx: &mut App) {
+    cx.default_global::<SpinnerClock>().through.insert(view, other);
 }
 
 impl Default for SpinnerClock {
     fn default() -> Self {
-        Self { started: Instant::now(), waiting: HashSet::new(), armed: false }
+        Self { started: Instant::now(), waiting: HashSet::new(), armed: false, through: HashMap::new() }
     }
 }
 
@@ -29,7 +37,7 @@ impl SpinnerClock {
     fn step(view: EntityId, cx: &mut App) -> u128 {
         let clock = cx.default_global::<Self>();
         let (step, delay) = phase(clock.started.elapsed());
-        clock.waiting.insert(view);
+        clock.waiting.insert(clock.through.get(&view).copied().unwrap_or(view));
         if !std::mem::replace(&mut clock.armed, true) {
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(delay).await;

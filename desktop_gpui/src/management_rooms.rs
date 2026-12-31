@@ -407,8 +407,39 @@ pub struct RoomMessage {
     pub terminal: Option<(String, String)>,
     /// A worktree it offers to look at.
     pub shows: Option<ReviewTarget>,
+    /// The conversation it hands over to the lead.
+    pub handoff: Option<RoomHandoff>,
     /// The messages it refers to with links.
     pub citations: Vec<Citation>,
+}
+
+/// A conversation the user had handed over to the lead.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoomHandoff {
+    pub chat_id: String,
+    pub title: String,
+    pub provider: Option<String>,
+    pub project_name: Option<String>,
+    pub workspace_name: Option<String>,
+    /// What the user wrote there last, oldest first.
+    pub user_words: Vec<String>,
+    /// What its Agent wrote. Nobody checked it.
+    pub summary: String,
+}
+
+impl RoomHandoff {
+    fn read(value: &Value) -> Option<Self> {
+        let words = value["userWords"].as_array().into_iter().flatten();
+        Some(Self {
+            chat_id: known(value, "managementSessionId")?,
+            title: known(value, "title")?,
+            provider: known(value, "provider"),
+            project_name: known(value, "projectName"),
+            workspace_name: known(value, "workspaceName"),
+            user_words: words.filter_map(Value::as_str).map(str::to_owned).collect(),
+            summary: known(value, "summary")?,
+        })
+    }
 }
 
 /// What became of a message at one of the Bots it was for.
@@ -518,10 +549,22 @@ pub struct RoomQuestions {
     pub open: bool,
     /// What agreeing to it changes, when it only asks for that.
     pub affects: Option<String>,
+    /// What the user needs to know to decide, above the question.
+    pub details: Option<String>,
     /// Frozen Bot settings rendered by a Host confirmation card.
     pub bot_creation: Option<RoomBotCreationPreview>,
     /// Why it was closed without an answer.
     pub ended: Option<RoomQuestionEnd>,
+    /// The message with which the user answered it instead of using its card.
+    /// An older Host does not tell.
+    pub answered_by: Option<RoomAnsweredBy>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoomAnsweredBy {
+    pub id: String,
+    /// How it begins. None when the message was deleted.
+    pub text: Option<String>,
 }
 
 impl RoomQuestions {
@@ -545,6 +588,7 @@ impl RoomQuestions {
             own: serde_json::from_value(value["own"].clone()).ok()?,
             open: value["open"] == true,
             affects: known(&value["confirm"], "affects"),
+            details: known(value, "details"),
             bot_creation: if value["confirm"]["botCreation"].is_object() {
                 let preview = &value["confirm"]["botCreation"];
                 if (!preview["model"].is_null() && !preview["model"].is_string())
@@ -564,7 +608,16 @@ impl RoomQuestions {
                 None
             },
             ended: RoomQuestionEnd::read(&value["ended"]),
+            answered_by: known(&value["answeredBy"], "id").map(|id| RoomAnsweredBy {
+                id,
+                text: value["answeredBy"]["text"].as_str().map(str::to_owned),
+            }),
         })
+    }
+
+    /// Whether the user answered it, with its card or in words.
+    pub fn was_answered(&self) -> bool {
+        !self.open && (self.answers.is_some() || self.answered_by.is_some())
     }
 
     /// One question with the two choices of the Host, to agree or not.
@@ -751,6 +804,7 @@ impl RoomMessage {
             terminal: known(&value["opensTerminal"], "workspaceId")
                 .zip(known(&value["opensTerminal"], "tabId")),
             shows: ReviewTarget::read(&value["showsWorktree"]),
+            handoff: RoomHandoff::read(&value["handoff"]),
             held: value["heldUntil"].is_string(),
             citations: value["citations"]
                 .as_array()
@@ -1226,6 +1280,7 @@ impl RoomDraft {
             wakes: None,
             terminal: None,
             shows: None,
+            handoff: None,
             citations: Vec::new(),
         }
     }

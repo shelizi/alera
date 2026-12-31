@@ -1,4 +1,6 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_management_ui/alera_shared_surfaces.dart'
+    show AleraEmptyStateSurface;
 import 'package:flutter/material.dart';
 
 /// Centered, low-emphasis placeholder shown when a list or search yields no
@@ -12,44 +14,19 @@ class const AleraEmptyState({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: AleraTokens.emptyStateMaxWidth,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(AleraTokens.space24),
-          child: Column(
-            mainAxisSize: .min,
-            children: <Widget>[
-              if (icon != null) ...<Widget>[
-                Icon(icon, size: 28, color: AleraTokens.foregroundFaint),
-                const SizedBox(height: AleraTokens.space12),
-              ],
-              if (title case final title? when title.trim().isNotEmpty) ...[
-                Text(
-                  title,
-                  textAlign: .center,
-                  style: theme.textTheme.titleMedium,
-                ),
-                const SizedBox(height: AleraTokens.space8),
-              ],
-              Text(
-                message,
-                textAlign: .center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: AleraTokens.foregroundMuted,
-                ),
-              ),
-              if (action != null) ...<Widget>[
-                const SizedBox(height: AleraTokens.space16),
-                action!,
-              ],
-            ],
-          ),
-        ),
-      ),
+    return AleraEmptyStateSurface(
+      title: title,
+      message: message,
+      icon: icon,
+      action: action,
+      maxWidth: AleraTokens.emptyStateMaxWidth,
+      padding: const EdgeInsets.all(AleraTokens.space24),
+      iconSize: 28,
+      iconColor: AleraTokens.foregroundFaint,
+      iconSpacing: AleraTokens.space12,
+      titleSpacing: AleraTokens.space8,
+      actionSpacing: AleraTokens.space16,
+      messageColor: AleraTokens.foregroundMuted,
     );
   }
 }

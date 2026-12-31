@@ -328,7 +328,7 @@ impl Workbench {
             }
             _=>div().p_4().flex()
                 .child(setting_text(tr(locale,"Ownership"),
-                    tr(locale,"Manage and revoke private cloud accounts and devices using the server administrator CLI.")))
+                    tr(locale,"The server administrator manages accounts. Manage your devices under Devices.")))
                 .into_any_element(),
         }
     }

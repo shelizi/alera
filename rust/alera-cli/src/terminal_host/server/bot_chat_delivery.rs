@@ -114,7 +114,8 @@ impl ServerActor {
             {
                 return Broken("The Agent stopped before it finished.".into());
             }
-            if phase == "ready" || field("turnId") != *turn {
+            let waits = self.management_agent.is_postponed(&delivery.session, turn);
+            if phase == "ready" || field("turnId") != *turn && !waits {
                 return Done;
             }
             let waiting = live.as_ref().is_some_and(waits_for_user);

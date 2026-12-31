@@ -2,6 +2,7 @@ import 'management_file_link.dart';
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
+import 'management_handoff.dart';
 import 'management_lead_approval.dart';
 import 'management_lead_todo.dart';
 import 'management_remote_work.dart';
@@ -146,8 +147,10 @@ class ManagementRoomQuestions {
     this.answers,
     this.own,
     this.affects,
+    this.details,
     this.botCreation,
     this.ended,
+    this.answeredBy,
     this.open = false,
   });
 
@@ -198,6 +201,10 @@ class ManagementRoomQuestions {
         {'affects': final String affects} => affects,
         _ => null,
       },
+      details: switch (json['details']) {
+        final String details when details.trim().isNotEmpty => details,
+        _ => null,
+      },
       botCreation: botCreation,
       ended: switch (json['ended']) {
         final Map<Object?, Object?> ended => (
@@ -206,6 +213,16 @@ class ManagementRoomQuestions {
               .firstOrNull,
           reason: ended['reason'] as String?,
           by: ended['by'] as String?,
+        ),
+        _ => null,
+      },
+      answeredBy: switch (json['answeredBy']) {
+        {'id': final String id} && final Map<Object?, Object?> by => (
+          id: id,
+          text: switch (by['text']) {
+            final String text => text,
+            _ => null,
+          },
         ),
         _ => null,
       },
@@ -224,13 +241,27 @@ class ManagementRoomQuestions {
   /// What agreeing to it changes. Null unless it only asks to agree.
   final String? affects;
 
+  /// What the user needs to know to decide. The text of the message has it
+  /// before the question.
+  final String? details;
+
   /// Frozen Host draft requiring the Bot preview action RPC.
   final ManagementRoomBotCreationPreview? botCreation;
 
   /// Why nobody has to answer it any more.
   final ManagementRoomQuestionEnded? ended;
+
+  /// The message with which the user answered it instead of using its card.
+  /// An older Host does not tell.
+  final ManagementRoomAnsweredBy? answeredBy;
   final bool open;
+
+  /// Whether the user answered it, with its card or in words.
+  bool get answered => !open && (answers != null || answeredBy != null);
 }
+
+/// [text] is how the message begins, and null when it was deleted.
+typedef ManagementRoomAnsweredBy = ({String id, String? text});
 
 enum ManagementRoomQuestionEnd { withdrawn, notNeeded, replaced }
 
@@ -343,6 +374,7 @@ class ManagementRoomMessage {
     this.wakes,
     this.terminal,
     this.shows,
+    this.handoff,
     this.citations = const {},
     this.searchMatches = const [],
     this.from,
@@ -441,6 +473,7 @@ class ManagementRoomMessage {
         changes: ManagementRoomChanges.fromJson(json['changes']),
         terminal: _terminal(json['opensTerminal']),
         shows: ManagementReviewTarget.fromJson(json['showsWorktree']),
+        handoff: ManagementRoomHandoff.fromJson(json['handoff']),
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
@@ -599,6 +632,9 @@ class ManagementRoomMessage {
 
   /// A worktree it offers to look at.
   final ManagementReviewTarget? shows;
+
+  /// The conversation it hands over to the lead.
+  final ManagementRoomHandoff? handoff;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,

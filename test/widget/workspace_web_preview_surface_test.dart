@@ -22,7 +22,9 @@ class _Browser implements WebPreviewBrowser {
   late ValueChanged<String> onServed;
 
   @override
-  final page = ValueNotifier(const WebPreviewPage());
+  final ValueNotifier<WebPreviewPage> page = ValueNotifier(
+    const WebPreviewPage(),
+  );
 
   @override
   Future<void> open({

@@ -8,7 +8,8 @@ use crate::agent_status::AgentHookEvent;
 use crate::management_agent::known_options;
 use crate::management_bot_instructions::conversation_folder;
 use alera_core::management_acp::{ManagementConfigOption, ManagementProvider};
-use alera_core::runtime::RoomDelivery;
+use alera_core::runtime::{ManagementStoredEvent, RoomDelivery};
+use chrono::Utc;
 use serde_json::{json, Value};
 
 fn id() -> String {
@@ -30,6 +31,13 @@ async fn last(fixture: &mut Fixture) -> Value {
     page["messages"].as_array().unwrap().last().unwrap().clone()
 }
 
+fn test_adapter(fixture: &Fixture, name: &str) -> std::path::PathBuf {
+    let suffix = if cfg!(windows) { ".cmd" } else { "" };
+    let adapter = fixture.dir.path().join(format!("{name}{suffix}"));
+    std::fs::write(&adapter, "test adapter").unwrap();
+    adapter
+}
+
 pub(super) async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path::PathBuf) {
     let mut fixture = room_with(auto_approve).await;
     fixture
@@ -38,12 +46,7 @@ pub(super) async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path
         .test_begin_action_turn(&fixture.generation);
     let lead = json!({"projectId":"project","botId":fixture.bot});
     call(&mut fixture, "setRoomLead", lead).await.unwrap();
-    let adapter = fixture.dir.path().join(if cfg!(windows) {
-        "codex-acp.cmd"
-    } else {
-        "codex-acp"
-    });
-    std::fs::write(&adapter, "test adapter").unwrap();
+    let adapter = test_adapter(&fixture, "codex-acp");
     let store = fixture.actor.runtime_store.clone();
     let mut preferences = store.management_preferences().await.unwrap();
     preferences.preferences.adapter_paths.insert(
@@ -271,6 +274,30 @@ async fn an_own_answer_reaches_the_bot_as_words_of_the_user() {
 }
 
 #[tokio::test]
+async fn a_message_that_answers_a_question_is_named_in_it() {
+    let mut fixture = room().await;
+    let bot = json!({"kind":"bot","id":fixture.bot});
+    let ask = json!({"target":bot});
+    post(&mut fixture, "Add storage", ask).await.unwrap();
+    tool(&mut fixture, "alera.ask_user", question(false))
+        .await
+        .unwrap();
+    let asked = last(&mut fixture).await;
+    let reply = json!({"target":bot,"replyTo":asked["id"]});
+    let sent = post(&mut fixture, "The small one", reply).await.unwrap();
+    let messages = page(&mut fixture).await["messages"].clone();
+    let shown = &messages[messages.as_array().unwrap().len() - 2]["question"];
+    assert_eq!(
+        shown["answeredBy"],
+        json!({"id":sent["id"],"text":"The small one"})
+    );
+    assert_eq!(
+        (&shown["open"], &shown["answers"]),
+        (&json!(false), &Value::Null)
+    );
+}
+
+#[tokio::test]
 async fn bot_creation_requires_the_room_control_in_direct_and_manual_modes() {
     for auto_approve in [true, false] {
         let (mut fixture, _) = bot_creation_room(auto_approve).await;
@@ -382,6 +409,19 @@ async fn bot_creation_requires_the_room_control_in_direct_and_manual_modes() {
 #[tokio::test]
 async fn omitted_bot_settings_use_the_new_agents_defaults() {
     let (mut fixture, _) = bot_creation_room(true).await;
+    // Not the Agent of the lead, and not whatever this computer has installed.
+    let adapter = test_adapter(&fixture, "claude-agent-acp");
+    let store = fixture.actor.runtime_store.clone();
+    let mut preferences = store.management_preferences().await.unwrap();
+    preferences.preferences.default_provider = Some(ManagementProvider::Claude);
+    preferences.preferences.adapter_paths.insert(
+        ManagementProvider::Claude,
+        adapter.to_string_lossy().into_owned(),
+    );
+    store
+        .compare_and_set_management_preferences(preferences.revision, preferences.preferences)
+        .await
+        .unwrap();
     let result = tool(
         &mut fixture,
         "alera.propose_bot_creation",
@@ -611,4 +651,114 @@ async fn a_phone_user_can_confirm_a_bot_preview() {
             .len(),
         2
     );
+}
+
+fn explained() -> Value {
+    let mut ask = question(false);
+    ask["details"] = json!("The app writes often.\nI recommend SQLite.");
+    ask
+}
+
+#[tokio::test]
+async fn details_are_in_the_card_and_never_stand_for_the_question() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "Add storage", bot).await.unwrap();
+    let mut wrong = question(false);
+    wrong["details"] = json!("x".repeat(4001));
+    assert!(tool(&mut fixture, "alera.ask_user", wrong).await.is_err());
+    tool(&mut fixture, "alera.ask_user", explained())
+        .await
+        .unwrap();
+    let asked = last(&mut fixture).await;
+    let details = "The app writes often.\nI recommend SQLite.";
+    assert_eq!(asked["question"]["details"], details);
+    // An older app reads the explanation first and then the question.
+    let text = asked["text"].as_str().unwrap();
+    assert!(text.starts_with(&format!("{details}\n\nWhich database?")));
+    let answer = choose(&mut fixture, &asked, json!([[0]])).await.unwrap();
+    assert_eq!(answer["text"], "SQLite");
+    let answer = last(&mut fixture).await;
+    let quote = answer["quote"]["text"].as_str().unwrap();
+    assert!(quote.starts_with("Which database?"), "{quote}");
+}
+
+#[tokio::test]
+async fn a_question_answers_the_user_without_a_second_message() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let ask = post(&mut fixture, "Add storage", bot).await.unwrap();
+    tool(&mut fixture, "alera.ask_user", explained())
+        .await
+        .unwrap();
+    answer(&mut fixture, 1, Some("room"), "ALERA_OK").await;
+    let all = page(&mut fixture).await["messages"].clone();
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[0]["delivery"], "answered");
+    assert_eq!(all[1]["replyTo"], ask["id"]);
+    assert_eq!(all[1]["question"]["open"], true);
+}
+
+#[tokio::test]
+async fn a_question_answers_only_the_message_it_came_from() {
+    let mut fixture = room().await;
+    let generation = fixture.generation.clone();
+    fixture
+        .actor
+        .management_agent
+        .test_connect_native(&generation);
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let first = post(&mut fixture, "Why is it slow?", bot.clone())
+        .await
+        .unwrap();
+    let second = post(&mut fixture, "Add storage", bot).await.unwrap();
+    fixture.actor.management_agent.test_join(&generation);
+    tool(&mut fixture, "alera.ask_user", explained())
+        .await
+        .unwrap();
+    let asked = last(&mut fixture).await;
+    assert_eq!(asked["replyTo"], second["id"]);
+
+    let mut events = prompts(&fixture);
+    assert_eq!(events.len(), 2);
+    events.push(
+        json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk",
+        "content":{"type":"text","text":"ALERA_OK"}}}),
+    );
+    events.push(json!({"kind":"promptFinished","stopReason":"end_turn"}));
+    let events: Vec<_> = (1..)
+        .zip(events)
+        .map(|(cursor, event)| ManagementStoredEvent { cursor, event })
+        .collect();
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .append_management_history(&fixture.chat, &generation, &events)
+        .await
+        .unwrap();
+    fixture.actor.management_agent.test_finish(&generation);
+    // Looking twice must not say it twice.
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    fixture.actor.handle_room_tick(Utc::now()).await;
+
+    let all = page(&mut fixture).await["messages"].clone();
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), 4, "{all:?}");
+    assert_eq!(all[3]["text"], "This turn ended without an answer.");
+    assert_eq!(all[3]["replyTo"], first["id"]);
+    assert!(all[2]["alsoAnswers"].is_null() && all[3]["alsoAnswers"].is_null());
+    for message in [&first, &second] {
+        assert_eq!(state(&fixture, message).await, Some(RoomDelivery::Answered));
+    }
+}
+
+#[tokio::test]
+async fn a_turn_without_a_question_never_leaves_the_user_without_an_answer() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let ask = post(&mut fixture, "Add storage", bot).await.unwrap();
+    answer(&mut fixture, 1, Some("room"), "ALERA_OK").await;
+    let said = last(&mut fixture).await;
+    assert_eq!(said["replyTo"], ask["id"]);
+    assert_eq!(said["text"], "This turn ended without an answer.");
 }

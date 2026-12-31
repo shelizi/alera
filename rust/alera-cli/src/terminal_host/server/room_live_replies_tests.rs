@@ -215,3 +215,122 @@ async fn a_message_the_agent_has_not_read_is_not_answered_yet() {
     assert_eq!(wakes.len(), 1);
     assert_eq!(wakes[0].cause, BotWakeCause::Answered);
 }
+
+impl Worker {
+    /// Alera typed it to the Agent.
+    async fn is_sent(&self, text: &str) -> String {
+        use alera_core::runtime::RoomDelivery;
+        let store = &self.fixture.actor.runtime_store;
+        let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+        let sent = store.post_bot_instruction("Lead", &item, text, None, Utc::now());
+        let id = sent.await.unwrap().id;
+        for (from, to) in [
+            (RoomDelivery::Queued, RoomDelivery::Sending),
+            (RoomDelivery::Sending, RoomDelivery::Delivered),
+        ] {
+            assert!(store.move_room_message(&id, from, to, None).await.unwrap());
+        }
+        id
+    }
+
+    async fn is_answered(&self, id: &str) -> bool {
+        use alera_core::runtime::RoomDelivery;
+        let store = &self.fixture.actor.runtime_store;
+        match store.room_message(id).await.unwrap().unwrap().delivery {
+            Some(RoomDelivery::Answered) => true,
+            Some(RoomDelivery::Delivered) => false,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn queue(&self, operation: &str, content: Value) {
+        let line = json!({"type":"queue-operation","operation":operation,
+            "sessionId":self.native,"content":content});
+        let mut file = std::fs::OpenOptions::new().append(true).open(&self.file).unwrap();
+        writeln!(file, "{line}").unwrap();
+    }
+}
+
+/// The user typed in the Terminal while Alera sent work, and the Agent read
+/// both at once.
+#[tokio::test]
+async fn a_short_reply_to_the_terminal_does_not_answer_the_work_sent_with_it() {
+    let mut worker = Worker::new().await;
+    worker.is_asked("Just say OK").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Just say OK"})).await;
+    let sent = worker.is_sent("Fix the build").await;
+    worker.is_asked("Fix the build").await;
+    worker.says("OK").await;
+    worker.hook("Stop", json!({"last_assistant_message":"OK"})).await;
+    let store = worker.fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    assert_eq!(item.report.as_deref(), Some("OK"), "the turn is still reported");
+    assert!(!worker.is_answered(&sent).await);
+
+    // Another short turn says nothing about it either.
+    worker.is_asked("Thanks").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Thanks"})).await;
+    worker.says("Welcome").await;
+    worker.hook("Stop", json!({"last_assistant_message":"Welcome"})).await;
+    assert!(!worker.is_answered(&sent).await);
+}
+
+#[tokio::test]
+async fn a_report_answers_only_the_messages_that_were_read() {
+    let mut worker = Worker::new().await;
+    worker.is_asked("Fix CI").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Fix CI"})).await;
+    let read = worker.is_sent("Run the tests too").await;
+    let waits = worker.is_sent("Then update the docs").await;
+    worker.write("assistant", json!([{"type":"tool_use","name":"Bash"}]), Utc::now()).await;
+    worker.queue("enqueue", json!("Run the tests too"));
+    worker.queue("enqueue", json!("Then update the docs"));
+    worker.queue("dequeue", Value::Null);
+    worker.is_asked("Run the tests too").await;
+    worker.says("All green.").await;
+    worker.hook("Stop", json!({"last_assistant_message":"All green."})).await;
+    assert!(worker.is_answered(&read).await);
+    assert!(!worker.is_answered(&waits).await);
+
+    worker.queue("dequeue", Value::Null);
+    worker.is_asked("Then update the docs").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Then update the docs"})).await;
+    worker.says("Updated.").await;
+    worker.hook("Stop", json!({"last_assistant_message":"Updated."})).await;
+    assert!(worker.is_answered(&waits).await);
+}
+
+#[tokio::test]
+async fn accepted_work_keeps_what_was_read_before_the_next_turn() {
+    use alera_core::runtime::{BotAssignmentAccepter, BotAssignmentEvent};
+    let mut worker = Worker::new().await;
+    worker.is_asked("Just say OK").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Just say OK"})).await;
+    let unsure = worker.is_sent("Fix the build").await;
+    worker.is_asked("Fix the build").await;
+    worker.says("OK").await;
+    worker.hook("Stop", json!({"last_assistant_message":"OK"})).await;
+    let store = worker.fixture.actor.runtime_store.clone();
+    let accept = BotAssignmentEvent::Accepted {
+        by: BotAssignmentAccepter::User,
+        evidence: "Seen".into(),
+    };
+    store.advance_bot_assignment("assignment", accept, Utc::now()).await.unwrap();
+
+    let next = worker.is_sent("Now the docs").await;
+    worker.is_asked("Now the docs").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Now the docs"})).await;
+    let new = store.newest_continuation("assignment").await.unwrap();
+    assert_ne!(new, "assignment");
+    for (message, work) in [(&unsure, "assignment"), (&next, new.as_str())] {
+        let stored = store.room_message(message).await.unwrap().unwrap();
+        assert_eq!(stored.target.unwrap().id, work);
+        let asked = store.bot_requirements(work).await.unwrap();
+        let asked: Vec<_> = asked.into_iter().filter_map(|asked| asked.message_id).collect();
+        assert_eq!(&asked, std::slice::from_ref(message));
+    }
+    worker.says("Done.").await;
+    worker.hook("Stop", json!({"last_assistant_message":"Done."})).await;
+    assert!(worker.is_answered(&next).await);
+    assert!(!worker.is_answered(&unsure).await);
+}

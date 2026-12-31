@@ -20,9 +20,13 @@ use gpui::{
 pub(super) struct CursorBlinkClock {
     started: Option<Instant>,
     waiting: bool,
+    redraw: Option<gpui::EntityId>,
 }
 
 impl CursorBlinkClock {
+    /// Notifies this view at each step instead of the owner of the clock.
+    pub(super) fn redraw_through(&mut self, view: gpui::EntityId) { self.redraw = Some(view); }
+
     pub(super) fn phase<T: 'static>(&mut self, enabled: bool, cx: &mut Context<T>, clock_for: fn(&mut T) -> &mut Self) -> bool {
         if !enabled { self.started = None; return true; }
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed().as_millis();
@@ -34,7 +38,9 @@ impl CursorBlinkClock {
                 let _ = owner.update(cx, |view, cx| {
                     let clock = clock_for(view);
                     clock.waiting = false;
-                    if clock.started.is_some() { cx.notify(); }
+                    if clock.started.is_none() { return; }
+                    let redraw = clock.redraw.unwrap_or(cx.entity_id());
+                    App::notify(cx, redraw);
                 });
             }).detach();
         }

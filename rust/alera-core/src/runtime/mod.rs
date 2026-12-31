@@ -107,10 +107,12 @@ mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
 mod room_copy_store;
+mod room_handoff_store;
 mod room_notice_store;
 #[cfg(test)]
 mod room_notice_store_tests;
 mod room_outline_store;
+mod room_question_details_store;
 mod room_question_end_store;
 #[cfg(test)]
 mod room_question_end_store_tests;
@@ -266,14 +268,16 @@ pub use quota_threshold_store::{
 pub use quota_use_up_store::NewQuotaUseUp;
 pub use room_attachment_store::{comparable_source_path, RoomAttachment};
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
+pub use room_handoff_store::{HandedOver, RoomHandoff};
 pub use room_notice_store::{RoomNotice, RoomNotices};
 pub use room_outline_store::RoomOutline;
+pub use room_question_details_store::{without_question_details, MAX_QUESTION_DETAILS_CHARS};
 pub use room_question_end_store::{
     RoomAsk, RoomBotCreationProposal, RoomConfirm, RoomQuestionEnd, RoomQuestionEnded,
     MAX_WITHDRAW_REASON_CHARS,
 };
 pub use room_question_store::{
-    check_room_ask, check_room_questions, RoomOption, RoomQuestion, RoomQuestions,
+    check_room_ask, check_room_questions, RoomAnsweredBy, RoomOption, RoomQuestion, RoomQuestions,
 };
 pub use room_reading_store::RoomWorktree;
 pub use room_remote_store::{
@@ -282,8 +286,9 @@ pub use room_remote_store::{
 pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
 pub use room_shown_store::ShownWorktree;
 pub use room_store::{
-    NewRoomMessage, RoomAnswer, RoomAnswerPostOptions, RoomAuthor, RoomChat, RoomDelivery,
-    RoomMessage, RoomPage, RoomSummary, RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
+    DeliveredMessage, NewRoomMessage, RoomAnswer, RoomAnswerPostOptions, RoomAuthor, RoomChat,
+    RoomDelivery, RoomMessage, RoomPage, RoomSummary, RoomTarget, RoomTargetKind, Unanswered,
+    MAX_ROOM_TEXT_BYTES,
 };
 pub use room_terminal_store::RoomTerminal;
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
