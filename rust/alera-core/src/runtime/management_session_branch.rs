@@ -36,7 +36,7 @@ impl RuntimeStore {
         cursor: i64,
     ) -> Result<ManagementSessionRecord> {
         let sequence = self.management_message(id, generation, cursor).await?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let result = sqlx::query("UPDATE managementSessions SET nativeSessionId=NULL,loadSession=0,launchAttempted=0,historyEpoch=historyEpoch+1,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND revision=? AND archived=0")
             .bind(id).bind(revision).execute(&mut *tx).await?;
         if result.rows_affected() != 1 {
@@ -64,7 +64,7 @@ impl RuntimeStore {
             Some((generation, cursor)) => self.management_message(from, generation, cursor).await?,
             None => i64::MAX,
         };
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if find(&mut tx, to).await?.launch_attempted {
             bail!("The new conversation was already used");
         }
@@ -87,7 +87,7 @@ impl RuntimeStore {
         if details.is_empty() {
             return Ok(());
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         for (call, detail) in details {
             let raw = serde_json::to_string(detail)?;
             sqlx::query("INSERT INTO managementToolDetails(sessionId,generation,toolCallId,detailJson,bytes) VALUES(?,?,?,?,?) ON CONFLICT(sessionId,generation,toolCallId) DO UPDATE SET detailJson=excluded.detailJson,bytes=excluded.bytes")

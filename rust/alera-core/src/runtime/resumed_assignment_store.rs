@@ -85,7 +85,7 @@ impl RuntimeStore {
         conversation: &str,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let moved = sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,conversationId=?,waitingSince=NULL,updatedAt=CASE state WHEN 'accepted' THEN updatedAt ELSE ? END,state=CASE state WHEN 'lost' THEN 'stopped' ELSE state END,lastError=CASE state WHEN 'lost' THEN NULL ELSE lastError END WHERE id=? AND state IN ('reported','stopped','lost','accepted')")
             .bind(tab)
             .bind(session)

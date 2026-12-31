@@ -49,7 +49,7 @@ impl RuntimeStore {
         if reason.is_empty() || reason.chars().count() > MAX_OPEN_REASON_CHARS {
             bail!("Expected 1-{MAX_OPEN_REASON_CHARS} characters of reason");
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let item = find(&mut tx, id).await?.context("Assignment not found")?;
         if item.state != BotAssignmentState::Reported {
             bail!("Only reported work waits to be accepted.");
@@ -121,7 +121,7 @@ impl RuntimeStore {
         cause: BotWakeCause,
         now: DateTime<Utc>,
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let cause_col = to_column(cause)?;
         let before: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause=? AND (turnSequence & ?)=?",

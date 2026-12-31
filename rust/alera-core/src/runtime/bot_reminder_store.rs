@@ -128,7 +128,7 @@ impl RuntimeStore {
         body: &str,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let inserted = insert_reminder(
             &mut tx, kind, ref_id, dedupe_key, bot_id, chat_id, title, body, now,
         )
@@ -165,7 +165,7 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(());
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         for id in ids {
             let changed = sqlx::query(
                 "UPDATE botReminders SET state='sending',batchId=?,sentAt=?,blockedReason=NULL WHERE id=? AND state='queued'",

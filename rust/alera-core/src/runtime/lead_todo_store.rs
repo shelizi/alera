@@ -4,7 +4,7 @@
 use super::{
     bot_assignment_models::BotAssignment,
     bot_assignment_store::find as find_assignment,
-    store::{format_timestamp, parse_timestamp},
+    store::{begin_write_on, format_timestamp, parse_timestamp},
     RuntimeStore,
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -159,7 +159,7 @@ fn legacy_title(raw: &str) -> Result<String> {
 }
 
 pub(super) async fn migrate_legacy_titles(pool: &SqlitePool) -> Result<()> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = begin_write_on(pool).await?;
     let rows = sqlx::query("SELECT id,content FROM leadTodos WHERE trim(title)=''")
         .fetch_all(&mut *tx)
         .await?;
@@ -415,7 +415,7 @@ impl RuntimeStore {
     ) -> Result<(LeadTodo, Vec<LeadTodo>)> {
         let explicit_title = patch.title.as_deref().map(validate_title).transpose()?;
         let content = patch.content.as_deref().map(validate_details).transpose()?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let mut items = load_todos(&mut tx, bot_id).await?;
         if let Some(Some(aid)) = &patch.assignment_id {
             verify_own_assignment(&mut tx, bot_id, aid).await?;
@@ -560,7 +560,7 @@ impl RuntimeStore {
         bot_id: &str,
         todo_id: &str,
     ) -> Result<(bool, Vec<LeadTodo>)> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let removed = sqlx::query("DELETE FROM leadTodos WHERE botId=? AND id=?")
             .bind(bot_id)
             .bind(todo_id)
@@ -614,7 +614,7 @@ impl RuntimeStore {
             "Todo reminder batch has multiple owners"
         );
 
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let current = load_todos(&mut tx, bot_id).await?;
         let open_todos: Vec<_> = current
             .into_iter()

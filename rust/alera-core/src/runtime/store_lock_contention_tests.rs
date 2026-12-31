@@ -49,6 +49,31 @@ async fn runtime_database_connections_wait_for_transient_wal_writers() {
     delayed_write.await.expect("write join");
 }
 
+#[tokio::test]
+async fn begin_write_reserves_the_writer_before_the_first_statement() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+    let mut other = store.pool().acquire().await.unwrap();
+    sqlx::query("PRAGMA busy_timeout = 0")
+        .execute(&mut *other)
+        .await
+        .unwrap();
+
+    let held = store.begin_write().await.unwrap();
+    let refused = sqlx::query("BEGIN IMMEDIATE").execute(&mut *other).await;
+    assert!(
+        refused.is_err(),
+        "the write lock was not taken at the start"
+    );
+
+    held.rollback().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    sqlx::query("ROLLBACK").execute(&mut *other).await.unwrap();
+}
+
 /// Runs store changes while another connection holds the write lock.
 struct Contention {
     _dir: tempfile::TempDir,

@@ -31,7 +31,7 @@ impl RuntimeStore {
         worktree: &ShownWorktree,
         now: DateTime<Utc>,
     ) -> Result<String> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let id = post_in_turn(&mut tx, chat, bot_name, text, now).await?;
         sqlx::query("INSERT INTO shownWorktrees(messageId,worktree) VALUES(?,?)")
             .bind(&id)

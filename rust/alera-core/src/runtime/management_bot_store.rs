@@ -380,7 +380,7 @@ impl RuntimeStore {
         expected: Option<u64>,
         edit: impl FnOnce(&mut ManagementBots) -> Result<()> + Send,
     ) -> Result<ManagementBots> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let current = bots_in(&mut tx).await?;
         if expected.is_some_and(|revision| revision != current.revision) {
             bail!(BOTS_REVISION_CONFLICT);

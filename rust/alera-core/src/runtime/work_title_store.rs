@@ -158,7 +158,7 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<Option<BotAssignment>> {
         let name = title(Some(name), "");
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let Some(old) = find(&mut tx, id).await? else {
             return Ok(None);
         };

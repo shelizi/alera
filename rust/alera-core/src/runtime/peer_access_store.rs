@@ -332,7 +332,7 @@ impl RuntimeStore {
             ("ok", "peer.dispatch") if entry.work_id.is_some() => Duration::days(AUDIT_DAYS),
             _ => Duration::zero(),
         };
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let repeated: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM peerAudit WHERE runtimeId=? AND action=? AND outcome=? AND reason IS ? AND workId IS ? AND at>?)")
             .bind(&entry.runtime_id).bind(&entry.action).bind(&entry.outcome)
             .bind(&entry.reason).bind(&entry.work_id)

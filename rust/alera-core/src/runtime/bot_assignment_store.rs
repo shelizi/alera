@@ -510,7 +510,7 @@ impl RuntimeStore {
         new: NewBotAssignment,
         now: DateTime<Utc>,
     ) -> Result<BotAssignment> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if find(&mut tx, &new.id).await?.is_some() {
             bail!("The assignment already exists");
         }
@@ -549,7 +549,7 @@ impl RuntimeStore {
         if new.bot_id != USER_ASSIGNMENTS {
             bail!("The assignment belongs to a Bot");
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if let Some((source, command, body)) = peer {
             sqlx::query("INSERT INTO peerCommands(source,command,body,assignment,day) VALUES(?,?,?,?,date('now'))")
             .bind(source).bind(command).bind(body).bind(&new.id).execute(&mut *tx).await?;
@@ -585,7 +585,7 @@ impl RuntimeStore {
         unanswered: Unanswered<'_>,
         now: DateTime<Utc>,
     ) -> Result<(BotAssignment, bool)> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let advanced = advance_leaving(&mut tx, id, event, unanswered, now).await?;
         tx.commit().await?;
         Ok(advanced)

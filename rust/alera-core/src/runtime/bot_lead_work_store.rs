@@ -173,7 +173,7 @@ impl RuntimeStore {
         about: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<(BotAssignment, RoomMessage)> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let lead: Option<Option<String>> = sqlx::query_scalar("SELECT leadBotId FROM roomState")
             .fetch_optional(&mut *tx)
             .await?;
@@ -241,7 +241,7 @@ impl RuntimeStore {
             if !moves {
                 continue;
             }
-            let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+            let mut tx = self.begin_write().await?;
             // An end may have been stored since the look above.
             if find(&mut tx, &id)
                 .await?
@@ -284,7 +284,7 @@ impl RuntimeStore {
     /// The user or the lead calls it off. What the Bot still says in that turn
     /// is no report any more.
     pub async fn stop_bot_work(&self, id: &str, now: DateTime<Utc>) -> Result<BotAssignment> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query("UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'cancelled' ELSE 'interrupted' END,problem=NULL WHERE targetKind='assignment' AND targetId=? AND delivery IN ('queued','sending','answering')")
             .bind(id)
             .execute(&mut *tx)

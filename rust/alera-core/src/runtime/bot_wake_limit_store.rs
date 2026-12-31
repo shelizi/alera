@@ -65,7 +65,7 @@ impl RuntimeStore {
     ) -> Result<Option<String>> {
         let id = uuid::Uuid::new_v4().to_string();
         let day = format_timestamp(day);
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let new = sqlx::query("INSERT OR IGNORE INTO botWakeNotices(botId,day,event,maxWakes,used,messageId) VALUES(?,?,?,?,?,?)")
             .bind(bot.0)
             .bind(&day)

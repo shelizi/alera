@@ -48,7 +48,7 @@ impl RuntimeStore {
         turn: ContinuedTurn<'_>,
         now: DateTime<Utc>,
     ) -> Result<Option<BotAssignment>> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let Some(old) = find(&mut tx, previous)
             .await?
             .filter(|old| old.state == BotAssignmentState::Accepted)
@@ -161,7 +161,7 @@ impl RuntimeStore {
         text: &str,
         now: DateTime<Utc>,
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let item = find(&mut tx, id).await?.context("Assignment not found")?;
         post_progress(&mut tx, &item, id, text, &[], now).await?;
         tx.commit().await?;

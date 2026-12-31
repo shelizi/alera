@@ -95,7 +95,7 @@ impl RuntimeStore {
         preferences: ManagementPreferences,
     ) -> Result<ManagementPreferencesSnapshot> {
         preferences.validate()?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let raw: Option<String> =
             sqlx::query_scalar("SELECT value FROM runtimeMetadata WHERE key = ?")
                 .bind(KEY)

@@ -115,7 +115,7 @@ impl RuntimeStore {
         if items.is_empty() {
             return Ok(HashSet::new());
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let author: Option<String> =
             sqlx::query_scalar("SELECT author FROM roomMessages WHERE id=?")
                 .bind(message_id)

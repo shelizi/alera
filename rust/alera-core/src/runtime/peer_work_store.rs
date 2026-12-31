@@ -106,7 +106,7 @@ impl RuntimeStore {
 
     /// Drops a peer launch that never started a terminal.
     pub async fn forget_unstarted_peer_work(&self, assignment: &str, message: &str) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query("DELETE FROM peerEvents WHERE assignment=?")
             .bind(assignment)
             .execute(&mut *tx)
@@ -163,7 +163,7 @@ impl RuntimeStore {
     /// Must be saved before each start. A failed one leaves no command behind,
     /// so the same command can come here again and counts again.
     pub async fn note_peer_start(&self, account: &str, runtime: &str) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         sqlx::query("DELETE FROM peerDailyStarts WHERE day<date('now')")
             .execute(&mut *tx)
             .await?;
@@ -232,7 +232,7 @@ impl RuntimeStore {
         ids.sort();
         ids.dedup();
         let ids_json = serde_json::to_string(&ids)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let open: Option<String> = sqlx::query_scalar(
             "SELECT p.messageId FROM roomPeerStopQuestions p
              JOIN roomQuestions q ON q.messageId = p.messageId
@@ -433,7 +433,7 @@ impl RuntimeStore {
         mut after: i64,
         events: &[Value],
     ) -> Result<()> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let current: i64 = sqlx::query_scalar(
             "SELECT coalesce(max(seq),0) FROM remoteReports WHERE target=? AND command=?",
         )

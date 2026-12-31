@@ -408,7 +408,7 @@ impl RuntimeStore {
         new: &NewPeerPendingDispatch,
         now: DateTime<Utc>,
     ) -> Result<(PeerPendingDispatch, bool)> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if let Some(row) =
             sqlx::query("SELECT * FROM peerPendingDispatches WHERE source=? AND command=?")
                 .bind(&new.source)
@@ -607,7 +607,7 @@ impl RuntimeStore {
         is_image: bool,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(
             "SELECT * FROM peerIncomingFiles WHERE source=? AND command=? AND fileId=?",
         )
@@ -682,7 +682,7 @@ impl RuntimeStore {
         if new.bot_id != USER_ASSIGNMENTS {
             bail!("The assignment belongs to a Bot");
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query("SELECT * FROM peerPendingDispatches WHERE source=? AND command=?")
             .bind(source)
             .bind(command)
@@ -766,7 +766,7 @@ impl RuntimeStore {
             matches!(state, "cancelled" | "failed"),
             "Invalid pending state"
         );
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(
             "SELECT assignmentId, messageId, state FROM peerPendingDispatches
              WHERE source=? AND command=?",
@@ -940,7 +940,7 @@ impl RuntimeStore {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let mut assignment_ids = Vec::new();
         let mut seen_assignments = std::collections::HashSet::new();
         let mut by_message: std::collections::HashMap<String, std::collections::HashSet<String>> =

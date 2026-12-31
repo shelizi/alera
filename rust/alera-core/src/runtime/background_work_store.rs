@@ -47,7 +47,7 @@ impl RuntimeStore {
     ) -> Result<(Vec<BackgroundTask>, Option<DateTime<Utc>>)> {
         // As exact as the limit that is stored.
         let now = parse_timestamp(&format_timestamp(now));
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let item = find(&mut tx, id).await?.context("Assignment not found")?;
         let tasks: Vec<BackgroundTask> = running
             .iter()
@@ -84,7 +84,7 @@ impl RuntimeStore {
         until: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let item = find(&mut tx, id).await?.context("Assignment not found")?;
         if !matches!(
             item.state,

@@ -276,7 +276,7 @@ impl RuntimeStore {
         // The initial backfill and trigger installation are one transaction.
         // Recheck after acquiring the write reservation in case a second
         // runtime opened this database at the same time.
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         let present: i64 = sqlx::query_scalar(DEPENDENCY_INDEX_PRESENT_SQL)
             .fetch_one(&mut *tx)
             .await?;
