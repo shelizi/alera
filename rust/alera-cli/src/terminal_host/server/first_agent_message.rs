@@ -1486,7 +1486,13 @@ mod tests {
                 Ok(()),
                 "{agent} idle"
             );
-            let draft = format!("{screen}\x1b[mhalf typed");
+            // The Grok capture wraps at this size, so its input row is not the
+            // cursor row and typed text has to be placed inside the box.
+            let draft = if agent == "grok" {
+                format!("{screen}\x1b[m\x1b[16;68Hhalf typed\x1b[20;17H")
+            } else {
+                format!("{screen}\x1b[mhalf typed")
+            };
             let visible = visible_screen_text(&draft, (80, 24)).unwrap_or_default();
             assert_eq!(
                 check_stopped_worker_screen(agent, &draft, (80, 24)),

@@ -86,6 +86,16 @@ impl AleraAccountService {
         self.cloud.base_url().unwrap_or(DEFAULT_ORIGIN)
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_private_server(&self, runtime_dir: PathBuf) -> Result<Self> {
+        let mut next = self.clone();
+        let origin = "http://127.0.0.1:9";
+        next.cloud = CloudAccountClient::new(origin.to_owned())?;
+        next.credentials =
+            AccountCredentialStore::new(runtime_dir, self.runtime_id.clone(), origin);
+        Ok(next)
+    }
+
     /// Writes a sign-in that stays inside the test runtime directory.
     #[cfg(test)]
     pub(crate) async fn install_isolated_account(&self, account_id: &str) -> Result<()> {

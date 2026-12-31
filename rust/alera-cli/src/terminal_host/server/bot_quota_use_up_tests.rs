@@ -126,6 +126,11 @@ async fn another_host_does_not_repeat_a_reminder() {
     let reset = Utc::now() + Duration::days(7);
     let at = reset - Duration::hours(24);
     assert_eq!(told(&mut fixture, at, week(at, 50.0, reset)).await.len(), 1);
+    // Another Host can only tell a chat that its Agent can resume.
+    sqlx::query("UPDATE managementSessions SET nativeSessionId='native',loadSession=1")
+        .execute(fixture.actor.runtime_store.pool())
+        .await
+        .unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let mut next = test_actor(&dir, HashMap::new(), HashMap::new()).await;

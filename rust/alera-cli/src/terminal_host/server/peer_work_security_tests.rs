@@ -32,6 +32,14 @@ fn body(id: &str, text: &str) -> Value {
 async fn allow(actor: &mut ServerActor, key: &str) {
     let store = actor.runtime_store.clone();
     actor.account_push.private_cloud_enabled = true;
+    // Other computers are only known with a server of the user's own.
+    let runtime_dir = actor.runtime_dir.clone();
+    let private = actor
+        .account_push
+        .service
+        .with_private_server(runtime_dir)
+        .unwrap();
+    actor.account_push.service = std::sync::Arc::new(private);
     actor
         .account_push
         .service
