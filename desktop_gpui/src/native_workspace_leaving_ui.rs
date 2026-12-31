@@ -111,6 +111,17 @@ impl Workbench {
             .is_some_and(|store| store.is_no_project_folder(self.model.root()))
     }
 
+    /// The folder shown meanwhile belongs to Alera, so nothing may be made in it.
+    /// Everything that starts a Terminal or an Agent or makes a file asks here.
+    pub(super) fn refuse_without_project(&mut self, cx: &mut Context<Self>) -> bool {
+        let refused = self.no_project_open();
+        if refused {
+            self.model.set_info_status(tr(self.settings_menu_locale, "Open a project first"));
+            cx.notify();
+        }
+        refused
+    }
+
     pub(super) fn render_no_project(&self, cx: &mut Context<Self>) -> gpui::Div {
         let locale = self.settings_menu_locale;
         div()
@@ -368,6 +379,29 @@ mod tests {
         assert!(
             workspaces_after_removal(&[group("removed")], &recent[..1], &removed, &[]).is_empty()
         );
+    }
+
+    #[test]
+    fn nothing_starts_or_is_made_without_a_project() {
+        let main = include_str!("main.rs");
+        let explorer = include_str!("native_explorer_files_ui.rs");
+        for (source, entrance) in [
+            (main, "fn create_host_terminal_targeted_inner("),
+            (main, "fn launch_selected_agent("),
+            (main, "fn new_editor_in_pane("),
+            (explorer, "fn begin_explorer_action("),
+            (explorer, "fn apply_explorer_action("),
+            (explorer, "fn begin_explorer_batch("),
+        ] {
+            let body = source.split_once(entrance).unwrap().1.split_once("{\n").unwrap().1;
+            assert!(
+                body.trim_start().starts_with("if self.refuse_without_project(cx) {"),
+                "{entrance}"
+            );
+        }
+        for locale in UiLocale::ALL.into_iter().filter(|locale| *locale != UiLocale::English) {
+            assert_ne!(tr(locale, "Open a project first"), "Open a project first");
+        }
     }
 
     #[test]

@@ -7270,6 +7270,9 @@ impl Workbench {
     }
 
     fn new_editor_in_pane(&mut self, pane: PaneSlot, cx: &mut Context<Self>) {
+        if self.refuse_without_project(cx) {
+            return;
+        }
         if pane == PaneSlot::Secondary && !self.mixed_panes.has_secondary() {
             self.model
                 .set_status("Split a tab before creating a file in the second pane");
@@ -9094,6 +9097,9 @@ impl Workbench {
     }
 
     fn launch_selected_agent(&mut self, cx: &mut Context<Self>) {
+        if self.refuse_without_project(cx) {
+            return;
+        }
         if self.agent_launch_busy || self.agent_pending_tab.is_some() {
             self.agent_status =
                 "Finish confirming the previous Agent tab first; use Refresh or Dismiss tracking"
@@ -9313,6 +9319,9 @@ impl Workbench {
         initial_only: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.refuse_without_project(cx) {
+            return;
+        }
         if !self.host_pane_target_is_current(&target) {
             self.terminals.status = "Workbench pane changed; reopen the New Tab menu".into();
             cx.notify();

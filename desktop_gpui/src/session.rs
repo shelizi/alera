@@ -530,6 +530,17 @@ impl PreviewSessionStore {
                 .is_ok_and(|state| path.parent() == Some(state.as_path()))
     }
 
+    /// For whatever would make a project of `path`.
+    pub fn refuse_no_project_folder(&self, path: &Path) -> io::Result<()> {
+        if self.is_no_project_folder(path) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "This folder belongs to Alera and is not a project",
+            ));
+        }
+        Ok(())
+    }
+
     /// Location of isolated GPUI local state for optional editor recovery.
     pub fn state_dir(&self) -> &Path {
         &self.state_dir
@@ -721,6 +732,7 @@ impl PreviewSessionStore {
                 "Project must be a directory",
             ));
         }
+        self.refuse_no_project_folder(&canonical)?;
         let roots = std::iter::once(canonical.clone())
             .chain(
                 self.saved_projects()?
@@ -1668,6 +1680,8 @@ mod tests {
         let empty = store.open_no_project_folder().unwrap();
         assert!(store.is_no_project_folder(&empty));
         assert!(!store.is_no_project_folder(&root.join(NO_PROJECT_FOLDER)));
+        assert!(store.save_project(&empty).is_err());
+        assert!(store.saved_projects().unwrap().is_empty());
 
         let without = store.switch_workspace(&shown, &empty).unwrap();
         store.forget_recent_workspace(&root).unwrap();
