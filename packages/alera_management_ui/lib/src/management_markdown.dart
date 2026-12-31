@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'management_card_view.dart';
+import 'management_cards.dart';
 import 'management_colors.dart';
 import 'management_diagram_fences.dart';
 import 'management_diagram_view.dart';
@@ -59,6 +61,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
   int _codeBlocks = 0;
   int _codeUnits = 0;
   int _diagrams = 0;
+  int _cards = 0;
 
   final _links = <String, TapGestureRecognizer>{};
 
@@ -242,6 +245,9 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     final language = code is md.Element
         ? (code.attributes['class'] ?? '').replaceFirst('language-', '')
         : '';
+    if (_card(language, raw) case final card?) {
+      return ManagementCardView(card: card, source: raw);
+    }
     final colors = Theme.of(context).colorScheme;
     final brightness = Theme.of(context).brightness;
     final base = managementCodeBase(brightness);
@@ -316,6 +322,17 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         ],
       ),
     );
+  }
+
+  /// The card of a finished block, or null when it stays text.
+  ManagementCardBlock? _card(String language, String raw) {
+    if (language.toLowerCase() != managementCardLanguage ||
+        managementStillWriting(widget.source, raw) ||
+        _cards >= managementCardsPerMessage) {
+      return null;
+    }
+    _cards++;
+    return readManagementCard(raw);
   }
 
   /// Where the picture of a block comes from, or null when it stays text.
@@ -522,6 +539,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     _codeBlocks = 0;
     _codeUnits = 0;
     _diagrams = 0;
+    _cards = 0;
     _usedCodeSpans.clear();
     _files.begin(context, widget.files);
     final nodes = _nodes;

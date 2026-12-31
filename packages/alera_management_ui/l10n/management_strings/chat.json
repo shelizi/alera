@@ -479,6 +479,11 @@
     "请输入完整操作 ID。",
     "完全な操作 ID を入力してください。"
   ],
+  "Error": [
+    "錯誤",
+    "错误",
+    "エラー"
+  ],
   "Estimated.": [
     "估計值。",
     "估计值。",
@@ -529,10 +534,20 @@
     "在其他位置找到，请选择一个打开",
     "別の場所で見つかりました。開くファイルを選んでください"
   ],
+  "From the Agent": [
+    "來自 Agent",
+    "来自代理",
+    "Agent から"
+  ],
   "Given to the Agent, Not Read Yet": [
     "已交給 Agent，等它讀取",
     "已交给 Agent，等它读取",
     "エージェントに渡し済み、未読"
+  ],
+  "Hide Source": [
+    "隱藏原始碼",
+    "隐藏源代码",
+    "ソースを隠す"
   ],
   "Hide details for {title}": [
     "收合「{title}」的細節",
@@ -903,6 +918,11 @@
     "沒有異常",
     "没有异常",
     "異常なし"
+  ],
+  "OK": [
+    "正常",
+    "正常",
+    "正常"
   ],
   "Older records were pruned. Select Newest to reload.": [
     "較早紀錄已清除，請選擇「最新」重新載入。",
@@ -1718,6 +1738,11 @@
     "等待你的核准",
     "等待你的批准",
     "承認を待っています"
+  ],
+  "Warning": [
+    "警告",
+    "警告",
+    "警告"
   ],
   "When enabled, matching historical user-message titles and session IDs may be sent to the management Agent.": [
     "啟用後，符合的歷史訊息標題及對話 ID 可能傳給管理代理。",

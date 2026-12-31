@@ -920,6 +920,7 @@ const managementStrings = <String, List<String>>{
     'Enter 发送 · Shift+Enter 换行',
     'Enter で送信 · Shift+Enter で改行',
   ],
+  'Error': ['錯誤', '错误', 'エラー'],
   'Estimated.': ['估計值。', '估计值。', '推定値です。'],
   'Every Day': ['每天', '每天', '毎日'],
   'Every Hour': ['每小時', '每小时', '毎時'],
@@ -1001,6 +1002,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Free': ['免費', '免费', '無料'],
   'Friday': ['星期五', '星期五', '金曜日'],
+  'From the Agent': ['來自 Agent', '来自代理', 'Agent から'],
   'From {name}': ['來自 {name}', '来自 {name}', '{name} から'],
   'Full': ['完整', '完整', '詳細'],
   'Future new sessions will also use this setting.': [
@@ -1052,6 +1054,7 @@ const managementStrings = <String, List<String>>{
     '{time} に起きました。このときコンピューターは未接続でした。',
   ],
   'Hide Message': ['收合訊息', '收起消息', 'メッセージを折りたたむ'],
+  'Hide Source': ['隱藏原始碼', '隐藏源代码', 'ソースを隠す'],
   'Hide archived': ['隱藏已封存', '隐藏已归档', 'アーカイブを非表示'],
   'Hide details for {title}': [
     '收合「{title}」的細節',
@@ -1615,6 +1618,7 @@ const managementStrings = <String, List<String>>{
     '还没有关于这个项目的消息。',
     'このプロジェクトに関するメッセージはまだありません。',
   ],
+  'OK': ['正常', '正常', '正常'],
   'Older': ['較早', '较早', '古い順'],
   'Older messages have not been searched yet.': [
     '還有更早的訊息尚未搜尋。',
@@ -3930,6 +3934,7 @@ const managementStrings = <String, List<String>>{
     '等待 worker 空闲。',
     'ワーカーが空くまで待機します。',
   ],
+  'Warning': ['警告', '警告', '警告'],
   'Wednesday': ['星期三', '星期三', '水曜日'],
   'Weekdays': ['平日', '工作日', '平日'],
   'Weekdays at {time}': ['平日 {time}', '工作日 {time}', '平日 {time}'],
