@@ -20,16 +20,20 @@ void main() {
       const Stream.empty(),
     );
     final state = ManagementRoomSearchState();
-    final search = ManagementRoomSearchController(rooms, state);
+    var shown = 0;
+    final search = ManagementRoomSearchController(rooms, state)
+      ..onNewAnswer = () => shown++;
 
     state.text.text = 'first';
     final first = search.search();
     state.text.text = 'second';
     final second = search.search();
     answers.last.complete({'messages': <Object?>[], 'hasMore': true});
-    expect(await second, isTrue);
+    await second;
+    expect(shown, 1);
     answers.first.completeError(StateError('gone'));
-    expect(await first, isFalse);
+    await first;
+    expect(shown, 1);
     expect(
       (search.failed, search.loading, state.hasMore),
       (false, false, true),
@@ -37,7 +41,7 @@ void main() {
 
     // Nothing to look for asks nothing and drops what was found.
     state.text.clear();
-    expect(await search.search(), isFalse);
+    await search.search();
     expect(state.found, isNull);
     expect(answers, hasLength(2));
 

@@ -15,6 +15,10 @@ class ManagementRoomSearchController extends ChangeNotifier {
   ManagementRoomsController rooms;
   ManagementRoomSearchState state;
 
+  /// The answer to a new question arrived, whoever asked it. It is read from
+  /// its top.
+  VoidCallback? onNewAnswer;
+
   bool failed = false;
   bool loading = false;
 
@@ -65,9 +69,7 @@ class ManagementRoomSearchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// True when the answer to a new question has arrived, which is shown from
-  /// its top.
-  Future<bool> search({bool more = false}) async {
+  Future<void> search({bool more = false}) async {
     _typing?.cancel();
     final request = ++_request;
     final (from, until) = _range;
@@ -84,7 +86,7 @@ class ManagementRoomSearchController extends ChangeNotifier {
         ..searchLimited = false;
       failed = loading = false;
       notifyListeners();
-      return false;
+      return;
     }
     final before = more && !fuzzy ? state.found?.firstOrNull?.sequence : null;
     final question = _question;
@@ -106,7 +108,7 @@ class ManagementRoomSearchController extends ChangeNotifier {
     } catch (_) {
       // Said below.
     }
-    if (_disposed || request != _request) return false;
+    if (_disposed || request != _request) return;
     loading = false;
     failed = page == null;
     if (page != null) {
@@ -124,13 +126,13 @@ class ManagementRoomSearchController extends ChangeNotifier {
         ..searchLimited = false;
     }
     notifyListeners();
-    return !more;
+    if (!more) onNewAnswer?.call();
   }
 
-  /// True when the Host kept the choice, so that it has to be searched again.
-  Future<bool> setFuzzy(bool enabled) async {
+  /// Searches again once the Host kept the choice.
+  Future<void> setFuzzy(bool enabled) async {
     final previous = state.fuzzy == true;
-    if (previous == enabled) return false;
+    if (previous == enabled) return;
     fuzzyFailed = false;
     state
       ..fuzzy = enabled
@@ -140,16 +142,16 @@ class ManagementRoomSearchController extends ChangeNotifier {
     try {
       await rooms.client.setRoomSearchFuzzy(enabled);
     } catch (_) {
-      if (_disposed) return false;
+      if (_disposed) return;
       state.fuzzy = previous;
       fuzzyFailed = true;
       notifyListeners();
-      return false;
+      return;
     }
-    return !_disposed;
+    if (!_disposed) await search();
   }
 
-  Future<bool> setTime(ManagementRoomSearchTime time, {DateTimeRange? dates}) {
+  Future<void> setTime(ManagementRoomSearchTime time, {DateTimeRange? dates}) {
     if (dates != null) state.dates = dates;
     state.time = time;
     return search();

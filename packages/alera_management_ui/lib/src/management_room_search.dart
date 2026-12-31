@@ -50,6 +50,9 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     super.initState();
     _search
       ..addListener(() => setState(() {}))
+      ..onNewAnswer = () {
+        if (_results.hasClients) _results.jumpTo(0);
+      }
       ..open();
   }
 
@@ -68,17 +71,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     super.dispose();
   }
 
-  /// The answer to a new question is read from its top.
-  Future<void> _show(Future<bool> answer) async {
-    if (await answer && _results.hasClients) _results.jumpTo(0);
-  }
-
-  void _ask({bool more = false}) =>
-      unawaited(_show(_search.search(more: more)));
-
-  Future<void> _setFuzzy(bool enabled) async {
-    if (await _search.setFuzzy(enabled)) await _show(_search.search());
-  }
+  void _ask({bool more = false}) => unawaited(_search.search(more: more));
 
   Widget _matchedText(BuildContext context, ManagementRoomMessage message) {
     final shown = managementOwnAnswerSearch(
@@ -156,7 +149,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
       );
       if (dates == null || !mounted) return;
     }
-    await _show(_search.setTime(time, dates: dates));
+    await _search.setTime(time, dates: dates);
   }
 
   @override
@@ -277,7 +270,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                     key: const Key('management-room-search-fuzzy'),
                     selected: _state.fuzzy == true,
                     label: ManagementText('Fuzzy Search'),
-                    onSelected: _setFuzzy,
+                    onSelected: _search.setFuzzy,
                   ),
               ],
             ),
