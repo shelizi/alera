@@ -79,6 +79,11 @@ pub(super) struct State {
     pub(super) reads: Option<Value>,
     /// The message that began this turn, whatever it read since.
     pub(super) began: Option<Value>,
+    /// Messages of the group chat the Agent certainly never got, found by the
+    /// Host that took over.
+    pub(super) unsent: Vec<String>,
+    /// Those the user stopped before they reached it. They are not sent again.
+    pub(super) stopped: Vec<String>,
     /// What it said since the last tool, and the tool it uses.
     pub(super) words: String,
     pub(super) tool: Option<String>,
@@ -145,6 +150,8 @@ impl State {
             alone: false,
             reads: None,
             began: None,
+            unsent: Vec::new(),
+            stopped: Vec::new(),
             words: String::new(),
             tool: None,
             background: Default::default(),
@@ -259,20 +266,6 @@ impl State {
         self.turn.as_ref()?;
         let started = self.turn_started?;
         Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
-    }
-
-    pub(super) fn finish_turn(&mut self) {
-        if self.phase == Phase::Cancelling || self.phase == Phase::Stopping {
-            self.actions.invalidate_pending();
-        }
-        if self.phase != Phase::Stopping {
-            self.phase = Phase::Ready;
-        }
-        self.turn = None;
-        self.stop_now = false;
-        self.background.turn_ended();
-        self.pending.clear();
-        self.tool_reviews.clear();
     }
 
     pub(super) fn queued_permission_choice(

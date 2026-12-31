@@ -2,7 +2,7 @@
 //! takes them at once and decides itself when it reads them: within the running
 //! turn, or as the next one. ACP has no such thing, so for other Agents it
 //! depends on what they announce (`management_acp_transport::steering`).
-use super::{about_project::{words, AboutProject}, attachments::{listed, Attachment}, json, state, Command, ManagementAgent, ManagerError, Phase, State};
+use super::{about_project::{words, AboutProject}, attachments::{listed, Attachment}, json, state, Command, ManagementAgent, ManagerError, Phase, turn_course::Start, State};
 use alera_core::management_acp::{ManagementConnection, MAX_PROMPT_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -216,16 +216,8 @@ impl State {
             return None;
         }
         let next = self.held.pop_front()?;
-        self.turn = Some(next.turn.clone());
-        self.turn_started = Some(tokio::time::Instant::now());
-        self.tool_reviews.clear();
-        self.end_reply(false, false);
-        self.prompted();
-        self.phase = Phase::Queued;
-        self.actions.invalidate_pending();
-        self.answers = Some(next.message.clone()).filter(|message| !message.is_empty());
-        self.alone = false;
-        self.push(next.event());
+        let message = Some(next.message.clone());
+        self.start_turn(Start::Asked, next.turn.clone(), message, next.event());
         Some(next)
     }
 
@@ -280,13 +272,9 @@ impl State {
         let Some(next) = self.waiting.pop_front() else {
             return;
         };
-        self.push(next.event(Some(&next.turn)));
-        self.forget_suggestion();
-        self.turn = Some(next.turn);
-        self.alone = next.alone;
-        self.answers = Some(next.message).filter(|message| !message.is_empty());
-        self.turn_started = Some(tokio::time::Instant::now());
-        self.phase = Phase::Running;
+        let event = next.event(Some(&next.turn));
+        let start = Start::Waited { alone: next.alone };
+        self.start_turn(start, next.turn, Some(next.message), event);
         if next.cancelled {
             self.stop_what_began();
         }
@@ -294,9 +282,8 @@ impl State {
 
     fn stop_what_began(&mut self) {
         if self.phase == Phase::Running {
-            self.phase = Phase::Cancelling;
+            self.stop_turn();
             self.stop_now = true;
-            self.actions.invalidate_pending();
         }
     }
 }

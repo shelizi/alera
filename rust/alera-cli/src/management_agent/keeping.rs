@@ -129,6 +129,9 @@ impl State {
             alone,
             reads,
             began,
+            // Told to the group chat right after it was found.
+            unsent: _,
+            stopped: _,
             words,
             tool,
             background,
@@ -240,7 +243,20 @@ impl State {
         s.reported = saved.reported;
         s.images = saved.images;
         s.waiting = saved.waiting;
-        s.waiting.truncate(open.1);
+        // The Agent does not have the rest. One that was stopped must not be
+        // sent again, and one that began a turn is in the history already,
+        // which alone would read as if it had arrived.
+        let dropped = s.waiting.split_off(open.1.min(s.waiting.len()));
+        for waiting in dropped {
+            if waiting.message.is_empty() {
+                continue;
+            }
+            if waiting.cancelled {
+                s.stopped.push(waiting.message);
+            } else if waiting.told.is_object() {
+                s.unsent.push(waiting.message);
+            }
+        }
         s.held = saved.held;
         s.pending = saved.pending;
         s.pending.retain(|pending| asked.contains(&pending.id));
@@ -269,11 +285,12 @@ impl State {
         s.phase = match (&s.turn, open.0) {
             (Some(_), true) if saved.cancelling => Phase::Cancelling,
             (Some(_), true) => Phase::Running,
-            (Some(turn), false) => {
-                // It was accepted, but the Agent never got it.
-                let lost = json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"});
-                s.push(lost);
-                s.finish_turn();
+            (Some(_), false) if saved.cancelling => {
+                s.end_stopped_turn();
+                Phase::Ready
+            }
+            (Some(_), false) => {
+                s.lose_turn();
                 Phase::Ready
             }
             (None, _) => Phase::Ready,
@@ -400,6 +417,10 @@ pub(crate) async fn survivor(
 pub(crate) struct Heard {
     /// Messages of the group chat.
     pub(crate) messages: std::collections::HashSet<String>,
+    /// Those it certainly did not get, although the history may name them.
+    pub(crate) unsent: std::collections::HashSet<String>,
+    /// Stopped before they reached it.
+    pub(crate) stopped: std::collections::HashSet<String>,
     pub(crate) turn: Option<HeardTurn>,
 }
 
@@ -429,6 +450,8 @@ impl Survivor {
         let turn = turn.map(|((id, read), began)| ((id, began), read));
         Heard {
             messages: messages.chain(waiting).chain(s.answers.clone()).collect(),
+            unsent: s.unsent.iter().cloned().collect(),
+            stopped: s.stopped.iter().cloned().collect(),
             turn: turn.map(|((id, began), read)| HeardTurn {
                 generation: s.generation.clone(),
                 id,

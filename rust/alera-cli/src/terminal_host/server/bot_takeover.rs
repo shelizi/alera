@@ -61,12 +61,19 @@ impl ServerActor {
             let Some(got) = heard.get(chat) else {
                 continue;
             };
-            let arrived = got.messages.contains(&message.id)
-                || match chats.iter().find(|known| known.chat_id == *chat) {
-                    Some(chat) => self.saved_messages(chat).await?.contains(&message.id),
-                    // Another chat took its place, and nothing reads this one.
-                    None => continue,
-                };
+            // It ends as stopped, and is neither sent again nor waited for.
+            if got.stopped.contains(&message.id) {
+                let to = RoomDelivery::Interrupted;
+                self.settle_room_message(&message, from, to, "").await?;
+                continue;
+            }
+            let arrived = !got.unsent.contains(&message.id)
+                && (got.messages.contains(&message.id)
+                    || match chats.iter().find(|known| known.chat_id == *chat) {
+                        Some(chat) => self.saved_messages(chat).await?.contains(&message.id),
+                        // Another chat took its place, and nothing reads this one.
+                        None => continue,
+                    });
             let to = if arrived { Answering } else { Queued };
             if from != to {
                 store.move_room_message(&message.id, from, to, None).await?;
@@ -85,9 +92,17 @@ impl ServerActor {
                 .management_history_page(&chat.chat_id, after, 128)
                 .await?;
             let items = page["items"].as_array().into_iter().flatten();
-            found.extend(
-                items.filter_map(|item| Some(item["event"]["message"].as_str()?.to_owned())),
-            );
+            for event in items.map(|item| &item["event"]) {
+                let Some(message) = event["message"].as_str() else {
+                    continue;
+                };
+                // Said by a Host before this one, and sent again since or not.
+                if event["unsent"] == true {
+                    found.remove(message);
+                } else {
+                    found.insert(message.to_owned());
+                }
+            }
             after = page["nextSequence"].as_i64().unwrap_or(after);
             if page["hasMore"] != true {
                 return Ok(found);

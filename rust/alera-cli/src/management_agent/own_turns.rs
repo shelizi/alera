@@ -1,6 +1,6 @@
 //! Turns nobody asked for. A subagent that worked in the background came back,
 //! and the program goes on by itself. Such a turn counts like one Alera began.
-use super::{joining::Waiting, json, state, ManagementAgent, Phase, State};
+use super::{json, state, turn_course::is_for_room, ManagementAgent, State};
 use alera_core::management_acp::{ManagementConnection, ManagementProvider};
 use serde_json::Value;
 
@@ -10,9 +10,6 @@ pub(crate) const RESUMED: &str = "turnResumed";
 /// The program does say when it reads a message, so the words of the turn that
 /// runs answer it. Told once, and not shown either.
 pub(crate) const CERTAIN: &str = "turnCertain";
-const WORDS: &str =
-    "[Alera] Something you left running in the background has ended, so you went on by yourself.";
-
 pub(super) fn resumed(told: &Value) -> Value {
     let mut event = told.clone();
     event["kind"] = json!(RESUMED);
@@ -20,11 +17,6 @@ pub(super) fn resumed(told: &Value) -> Value {
         fields.remove("beforePrivate");
     }
     event
-}
-
-/// Whether the words of a turn that this event began are for the group chat.
-fn is_for_room(event: &Value) -> bool {
-    event["origin"].is_string() && event["private"] != true
 }
 
 impl State {
@@ -66,47 +58,6 @@ impl State {
         self.waiting
             .iter()
             .any(|waiting| waiting.told.is_object() && waiting.turn == turn)
-    }
-
-    pub(super) fn begin_own_turn(&mut self) {
-        if self.phase == Phase::Stopping {
-            return;
-        }
-        self.end_reply(false, false);
-        self.prompted();
-        let unread = self.turn.take();
-        let private = self.background.comes_back();
-        // The user stopped the message, not what begins now.
-        let stopped = std::mem::replace(&mut self.phase, Phase::Running) == Phase::Cancelling;
-        if let Some(unread) = unread {
-            // Sent just before this began, and the program did not read it yet.
-            let told = self
-                .began
-                .take()
-                .unwrap_or_else(|| json!({"turnId":unread}));
-            let answers = self.answers.take();
-            let mut waiting = Waiting::again(unread, answers, told, self.alone);
-            waiting.cancelled = stopped;
-            self.waiting.push_front(waiting);
-        }
-        let turn = uuid::Uuid::new_v4().to_string();
-        let mut event = json!({"kind":"userPrompt","turnId":turn,"text":WORDS,
-            "origin":"wake","background":true});
-        if private {
-            event["private"] = json!(true);
-        }
-        self.turn = Some(turn);
-        self.turn_started = Some(tokio::time::Instant::now());
-        self.answers = None;
-        self.alone = false;
-        self.tool_reviews.clear();
-        // The change did not leave yet, and it is not made during a turn.
-        if std::mem::take(&mut self.config_change_pending) {
-            self.config_change_error =
-                Some("The Agent went on by itself, so nothing was changed.".into());
-        }
-        self.push(event);
-        self.notify_changed();
     }
 
     /// The turn that ended was of that kind, which nobody knew before. The

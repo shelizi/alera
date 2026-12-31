@@ -274,9 +274,7 @@ pub(super) fn revoke_run_admission(s: &mut State) {
     s.config_options.clear();
     s.signed_out = false;
     s.end_reply(false, true);
-    if let Some(turn) = s.turn.take() {
-        s.push(json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"}));
-    }
+    s.abandon_turn();
     s.pending.clear();
     s.tool_reviews.clear();
     s.actions.invalidate_pending();
