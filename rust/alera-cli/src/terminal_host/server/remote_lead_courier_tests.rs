@@ -252,22 +252,58 @@ async fn an_order_nobody_noted_is_looked_up_and_called_unsure_not_sent_again() {
         kind: "peer.accept".into(),
         by_lead: false,
         version: 1,
+        stamp: "lost".into(),
     };
     store.begin_remote_order(&order).await.unwrap();
-    // The first look cannot reach the computer, the second one can.
-    for _ in 0..2 {
-        there._actor.settle_lost_orders().await;
-        for _ in 0..200 {
-            if there._actor.rooms.remote_checks.all().is_empty() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    }
+    // The first look cannot reach the computer.
+    look(&mut there).await;
+    assert_eq!(there.seen().len(), 1);
+    // The card does not show a check, and the next look waits.
+    look(&mut there).await;
+    assert!(there.seen().is_empty());
+    let waiting = store.remote_room_work(&there.work).await.unwrap().unwrap();
+    assert!(waiting.contact_problem.is_some() && waiting.stop_problem.is_none());
+    // Something else reached it, so it is asked again at once.
+    let reached = store.set_remote_room_contact(&there.work, None, None);
+    reached.await.unwrap();
+    look(&mut there).await;
     assert!(store.remote_orders().await.unwrap().is_empty());
     let work = store.remote_room_work(&there.work).await.unwrap().unwrap();
     let problem = work.stop_problem.unwrap();
     assert!(problem.contains("not certain"), "{problem}");
     let kinds: Vec<String> = there.seen().into_iter().map(|(kind, _)| kind).collect();
-    assert_eq!(kinds, ["peer.events", "peer.events"]);
+    assert_eq!(kinds, ["peer.events"]);
+}
+
+/// One round of looking for lost orders, until it is over.
+async fn look(there: &mut There) {
+    there._actor.settle_lost_orders().await;
+    assert!(there._actor.rooms.remote_checks.all().is_empty());
+    for _ in 0..200 {
+        if !there._actor.rooms.lost_orders.asking() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn an_older_look_does_not_settle_a_newer_order() {
+    let there = there(&[PEER_LEAD_WORK_FEATURE], 0).await;
+    let store = &there.courier.store;
+    let mut order = RemoteOrder {
+        command: there.work.clone(),
+        kind: "peer.accept".into(),
+        by_lead: false,
+        version: 1,
+        stamp: "older".into(),
+    };
+    store.begin_remote_order(&order).await.unwrap();
+    order.stamp = "newer".into();
+    store.begin_remote_order(&order).await.unwrap();
+    let late = store.settle_remote_order(&there.work, "older", Some("unsure"));
+    assert!(!late.await.unwrap());
+    assert_eq!(store.remote_orders().await.unwrap(), [order]);
+    let work = store.remote_room_work(&there.work).await.unwrap().unwrap();
+    assert_eq!(work.stop_problem, None);
 }

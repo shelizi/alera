@@ -68,6 +68,8 @@ pub struct RemoteOrder {
     pub kind: String,
     pub by_lead: bool,
     pub version: i64,
+    /// Another one each time the user or the lead asks.
+    pub stamp: String,
 }
 
 /// One that is still to be sent or to be confirmed.
@@ -109,7 +111,7 @@ pub(super) async fn migrate(store: &RuntimeStore) -> Result<()> {
         // Accept and take back until their answer is noted.
         "CREATE TABLE IF NOT EXISTS remoteOrders(
             command TEXT PRIMARY KEY, kind TEXT NOT NULL, byLead INTEGER NOT NULL,
-            version INTEGER NOT NULL)",
+            version INTEGER NOT NULL, stamp TEXT NOT NULL)",
         // When it happened there, for what was told here later.
         "CREATE TABLE IF NOT EXISTS roomRemoteTimes(
             message TEXT PRIMARY KEY, at TEXT NOT NULL, whileAway INTEGER NOT NULL)",
@@ -473,36 +475,64 @@ impl RuntimeStore {
     }
 
     pub async fn begin_remote_order(&self, order: &RemoteOrder) -> Result<()> {
-        sqlx::query("INSERT OR REPLACE INTO remoteOrders(command,kind,byLead,version) VALUES(?,?,?,?)")
+        let mut tx = self.begin_write().await?;
+        sqlx::query("INSERT OR REPLACE INTO remoteOrders(command,kind,byLead,version,stamp) VALUES(?,?,?,?,?)")
             .bind(&order.command)
             .bind(&order.kind)
             .bind(order.by_lead)
             .bind(order.version)
-            .execute(self.pool())
+            .bind(&order.stamp)
+            .execute(&mut *tx)
             .await?;
+        // What was said about an earlier order does not hold for this one.
+        sqlx::query("UPDATE roomRemoteWork SET stopProblem=NULL WHERE command=? AND stopping=0")
+            .bind(&order.command)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         Ok(())
     }
 
-    pub async fn end_remote_order(&self, command: &str) -> Result<()> {
-        sqlx::query("DELETE FROM remoteOrders WHERE command=?")
+    /// Notes what became of an order and forgets it. False when it is not the
+    /// newest one any more, and then nothing changes. A stop that is under way
+    /// keeps the card for itself.
+    pub async fn settle_remote_order(
+        &self,
+        command: &str,
+        stamp: &str,
+        problem: Option<&str>,
+    ) -> Result<bool> {
+        let mut tx = self.begin_write().await?;
+        let gone = sqlx::query("DELETE FROM remoteOrders WHERE command=? AND stamp=?")
             .bind(command)
-            .execute(self.pool())
+            .bind(stamp)
+            .execute(&mut *tx)
             .await?;
-        Ok(())
+        if gone.rows_affected() == 0 {
+            return Ok(false);
+        }
+        sqlx::query("UPDATE roomRemoteWork SET stopProblem=? WHERE command=? AND stopping=0")
+            .bind(problem)
+            .bind(command)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     pub async fn remote_orders(&self) -> Result<Vec<RemoteOrder>> {
-        let rows: Vec<(String, String, bool, i64)> =
-            sqlx::query_as("SELECT command,kind,byLead,version FROM remoteOrders")
+        let rows: Vec<(String, String, bool, i64, String)> =
+            sqlx::query_as("SELECT command,kind,byLead,version,stamp FROM remoteOrders")
                 .fetch_all(self.pool())
                 .await?;
         Ok(rows
             .into_iter()
-            .map(|(command, kind, by_lead, version)| RemoteOrder {
+            .map(|(command, kind, by_lead, version, stamp)| RemoteOrder {
                 command,
                 kind,
                 by_lead,
                 version,
+                stamp,
             })
             .collect())
     }

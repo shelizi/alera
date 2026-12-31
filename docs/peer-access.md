@@ -149,7 +149,7 @@ With `hostId`, `alera.propose_worker`, and for work on another computer `alera.m
 
 A folder above a file may be a link or a junction, because projects often lie below one. The secret check looks at where the file truly lies, and every part that is sent is read from that very place again, or not at all.
 
-Accepting and taking back are asked for one at a time: while the computer is being asked about that work, the request fails with `order_busy` and nothing was sent. What was asked is kept until its answer is noted. When Alera closed in between, the computer is first asked how the work stands. If it does not show what was asked, the card (`remote.stopProblem`) and a lead that asked are told that this is not certain. Nothing is sent again by itself.
+Accepting and taking back are asked for one at a time: while the computer is being asked about that work, the request fails with `order_busy` and nothing was sent. What was asked is kept until its answer is noted. When Alera closed in between, the computer is first asked how the work stands. That happens in the background, so the card does not show a check and a new order is not refused because of it. While the computer stays away it is asked less and less often, from 15 seconds up to 10 minutes, and at once when something else reaches it or the Host starts again. A newer order replaces the kept one, and an older answer does not touch it. If it does not show what was asked, the card (`remote.stopProblem`) and a lead that asked are told that this is not certain. Nothing is sent again by itself.
 
 ## Test With Two Hosts
 
