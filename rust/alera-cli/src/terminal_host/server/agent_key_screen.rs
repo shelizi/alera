@@ -1,7 +1,7 @@
 //! Rendered terminal screen snapshots, key encoding, and fail-closed safety
 //! classification for the lead's key-sending tool.
 use super::agent_screen::{
-    parse, CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES,
+    latest_status, parse, CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES,
 };
 use super::folder_trust_prompt::folder_trust_prompt;
 use super::terminal_model_picker::{open_picker, Page};
@@ -287,8 +287,7 @@ fn normalize_lines(lines: &[String]) -> Vec<String> {
 
 fn latest_osc_status(raw: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(raw);
-    let (_, data) = text.rsplit_once("\x1b]7501;")?;
-    let (status, _) = data.split_once(['\x07', '\x1b'])?;
+    let (status, _) = latest_status(&text)?.ok()?;
     Some(status.to_ascii_lowercase())
 }
 

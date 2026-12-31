@@ -2,19 +2,9 @@
 use super::blockers::{has_working_phrase, scan, scan_adjacent};
 use super::codex::redraws_empty_composer;
 use super::render::{incomplete_paint, parse, rows_plain};
+use super::status::latest_status;
 use super::{claude, codex, composer};
 use super::{AgentScreen, Question};
-
-fn latest_osc_status(raw: &str) -> Option<Result<(&str, &str), ()>> {
-    raw.rmatch_indices("\x1b]7501;").find_map(|(pos, marker)| {
-        let data = &raw[pos + marker.len()..];
-        match data.split_once(['\x07', '\x1b']) {
-            Some(("?", _)) => None,
-            Some(pair) => Some(Ok(pair)),
-            None => Some(Err(())),
-        }
-    })
-}
 
 fn status_state(status: &str) -> Option<&str> {
     status
@@ -44,16 +34,15 @@ fn osc_question(agent: &str, status: &str, rest: &str, cols: u16, rows: u16) -> 
 
 // OSC status is not a screen cell. A startup block can outlive the dialog in
 // the byte stream. Only a fresh, complete composer redraw after that status can
-// retire it without an explicit ready event. Capability queries
-// (`\x1b]7501;?`) are skipped so they neither falsely block nor mask an earlier
-// real status update. An error means that the status cannot be trusted.
+// retire it without an explicit ready event. An error means that the status
+// cannot be trusted.
 fn standing_question(
     agent: &str,
     raw: &str,
     (cols, rows): (u16, u16),
     allow_osc_error: bool,
 ) -> Result<Option<Question>, ()> {
-    let Some(latest) = latest_osc_status(raw) else {
+    let Some(latest) = latest_status(raw) else {
         return Ok(None);
     };
     let (status, rest) = latest?;
@@ -161,7 +150,7 @@ pub(in crate::terminal_host::server) fn stopped_worker(
     let (cols, rows) = dims;
     let terminal = parse(raw.as_bytes(), dims)?;
     let screen = terminal.screen();
-    let question = latest_osc_status(raw)
+    let question = latest_status(raw)
         .and_then(Result::ok)
         .and_then(|(status, rest)| osc_question(agent, status, rest, cols, rows))
         .map(AgentScreen::Asking);

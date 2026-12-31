@@ -1,7 +1,7 @@
 //! Detects quota exhaustion, rate limiting, upgrade/model menus, and OSC 7501
 //! errors from recent Terminal output. Pure logic shared by first-message
 //! checks, room delivery guards, and quota recovery.
-use super::agent_screen::parse;
+use super::agent_screen::{latest_status, parse};
 use alera_core::runtime::BotQuotaPauseKind;
 use chrono::{
     DateTime, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
@@ -51,8 +51,7 @@ pub(super) fn render_visible_screen(raw: &str, dims: (u16, u16)) -> Option<(Vec<
 
 /// Parses the latest complete `\x1b]7501;...` sequence (terminated by BEL or ST).
 pub(super) fn parse_osc_7501_latest(raw: &str) -> Option<Osc7501Status> {
-    let (_, data) = raw.rsplit_once("\x1b]7501;")?;
-    let (status, rest) = data.split_once(['\x07', '\x1b'])?;
+    let (status, rest) = latest_status(raw)?.ok()?;
     let after = rest.strip_prefix('\\').unwrap_or(rest).to_owned();
     let mut state = None;
     let mut kind = None;

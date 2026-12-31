@@ -13,6 +13,7 @@ mod devin;
 mod grok;
 mod reading;
 mod render;
+mod status;
 
 pub(super) use blockers::{CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES};
 pub(super) use composer::is_rule;
@@ -21,6 +22,7 @@ pub(super) use reading::{blocker, idle_prompt, stopped_worker, work};
 #[cfg(test)]
 pub(super) use render::incomplete_paint;
 pub(super) use render::{parse, rows_plain};
+pub(super) use status::latest_status;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AgentScreen {
