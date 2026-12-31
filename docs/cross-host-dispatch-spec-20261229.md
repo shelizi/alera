@@ -558,6 +558,8 @@ Classic、手機和網頁共用 `packages/alera_management_ui`，聊天室的部
 
 - B：請求和強制規則在 `peer_lead_work.rs`，含 `cancelMessage`。
 - A：依序送出在 `remote_lead_courier.rs`，群組聊天的訊息、回答、驗收和收回在 `remote_lead_work.rs`，組長工具在 `remote_lead_tools.rs`。
+- 組長可用 `attachmentsFromMessageId` 轉送群組聊天訊息上的附件（`remote_lead_files.rs`）。
+- A 端用假的對方連線測試（`remote_lead_courier_tests.rs`）：依序、斷線重送、舊版對方、取消後下一則。10 分鐘到期和只喚醒一次在儲存層測試。驗收、收回、停止指令實際送出的過程沒有 A 端測試。
 - 介面還沒做，欄位和指令寫在 `docs/peer-access.md` 的 Further Orders。
 - 合併前另需安全複查。
 
@@ -566,7 +568,8 @@ Classic、手機和網頁共用 `packages/alera_management_ui`，聊天室的部
 - 只有群組聊天的組長能派到另一台、看對面提供什麼。
 - 「MCP 自動核准」關閉時，組長不能派到另一台，也不能對那裡的工作下指令，使用者自己可以。
 - `alera.message_worker`、`get_assignment`、`accept_assignment`、`stop_assignment` 用工作 ID 認出遠端工作，不加 Host 參數。
-- 組長工具不能帶附件。組長同時上限照原本規則計算。
+- 組長只能轉送群組聊天訊息上已有的附件，不能指定路徑；從另一台收到的訊息不能再轉送。組長同時上限照原本規則計算。
+- 手機確認是否開放，待組長詢問使用者。
 - 手機不能帶 `confirmed`，所以對面接手後，手機上的送訊息、停止和驗收會被拒絕。
 - 帶附件的訊息一旦請對方撤掉，就不能用同一個 ID 重送。
 - 送往另一台的訊息不能收回（undo 或 recall），只能在附件沒傳完時取消。

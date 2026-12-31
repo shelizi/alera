@@ -114,7 +114,9 @@ The asking Host stores a message before it leaves and sends the messages of a co
 
 ### Tools Of The Lead
 
-Only the lead of the group chat gives work to another computer. `alera.list_projects` shows it `hosts`, and with `hostId` what one of them offers. `alera.propose_worker` takes `hostId` and `background`. The other assignment tools find such work by its ID, so they take no computer. All of it needs MCP auto approval, because an action the user has to review cannot wait for another computer. The tools carry no attachments.
+Only the lead of the group chat gives work to another computer. `alera.list_projects` shows it `hosts`, and with `hostId` what one of them offers. `alera.propose_worker` takes `hostId` and `background`. The other assignment tools find such work by its ID, so they take no computer. All of it needs MCP auto approval, because an action the user has to review cannot wait for another computer; the refusal says so and that the user can do it from the group chat.
+
+With `hostId`, `alera.propose_worker`, and for work on another computer `alera.message_worker`, take `attachmentsFromMessageId`, a message of the group chat whose files go along. No tool takes a path, so only files already in the chat leave the computer. A message that came from another computer is refused, so is one whose files were removed, and so is a computer without `peerFilesV1`. The files are read beside the server actor and travel like those of a user (same parts, hashes, limits and secret check).
 
 ## Test With Two Hosts
 
