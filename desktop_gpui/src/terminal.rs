@@ -771,6 +771,25 @@ impl RuntimeCliBridge {
         Ok(())
     }
 
+    /// Resource Manager actions carry the same exact Host identity as an
+    /// explicit tab close, without depending on a locally mounted terminal.
+    pub fn close_resource_terminal(
+        &self,
+        session_id: &str,
+        workspace_id: &str,
+        tab_id: &str,
+    ) -> io::Result<()> {
+        let args = verified_terminal_close_verb(session_id, workspace_id, tab_id)?;
+        let result = self.terminal_json(&args)?;
+        if result.get("closed").and_then(serde_json::Value::as_bool) != Some(true) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Host close was not confirmed",
+            ));
+        }
+        Ok(())
+    }
+
     /// List workspaces already registered with the running Host. Uses
     /// --no-start only; a missing Host is an error, never an implicit start.
     pub fn list_registered_workspaces(&self) -> io::Result<Vec<RegisteredHostWorkspace>> {

@@ -1,4 +1,14 @@
 _version: 2
+"Force-quits {name}. Anything running in that terminal is lost.":
+  en: "Force-quits {name}. Anything running in that terminal is lost."
+  zh-TW: "強制關閉 {name}。該終端機中執行的工作都會中斷。"
+  zh-CN: "强制关闭 {name}。该终端中运行的任务都会中断。"
+  ja: "{name} を強制終了します。ターミナルで実行中の処理は失われます。"
+"Resource session close refused: {error}":
+  en: "Resource session close refused: {error}"
+  zh-TW: "資源管理員拒絕關閉工作階段：{error}"
+  zh-CN: "资源管理器拒绝关闭会话：{error}"
+  ja: "リソースマネージャーでセッションを閉じられませんでした：{error}"
 # editor_ui.rs
 "Local recovery save failed: {error}":
   en: "Local recovery save failed: {error}"
