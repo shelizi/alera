@@ -633,6 +633,7 @@ struct ServerActor {
     managed_workspace_jobs: usize,
     mutation_queue: runtime_mutation_queue::RuntimeMutationQueue,
     agent_quota_cache: Option<(Instant, u64, Value)>,
+    agent_quota_fetch_coalescer: host_service_agent_quota::AgentQuotaFetchCoalescer,
     /// The stored readings per quota period, as far as estimates use them.
     /// They never leave the Host.
     agent_quota_pace: crate::agent_quota::QuotaPaceHistory,

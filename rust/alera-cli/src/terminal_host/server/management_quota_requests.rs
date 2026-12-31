@@ -4,14 +4,16 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use crate::agent_quota::{fetch_agent_quotas, project_dispatch_quotas, QuotaReading};
+use crate::agent_quota::{project_dispatch_quotas, QuotaReading};
 use crate::management_mcp::ExtraRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, ok_response};
 
 use super::client_delivery::LocalClientRole;
 use super::deferred_admission::DeferredRequestClass;
-use super::host_service_agent_quota::{quota_environment_signature, AGENT_QUOTA_CACHE_TTL};
+use super::host_service_agent_quota::{
+    fetch_coalesced_agent_quotas, quota_environment_signature, AGENT_QUOTA_CACHE_TTL,
+};
 use super::host_service_agent_quota_partial::quota_fetch_payload;
 use super::{ClientKind, ServerActor, ServerCommand};
 
@@ -56,6 +58,7 @@ impl ServerActor {
         let signature = quota_environment_signature(&json!({}));
         let enabled = settings.enabled_providers.clone();
         let store = self.runtime_store.clone();
+        let coalescer = self.agent_quota_fetch_coalescer.clone();
         let inbox = self.inbox.clone();
         let generation_for_finish = generation.clone();
         let token_for_finish = token.clone();
@@ -65,15 +68,12 @@ impl ServerActor {
             Some(client_id),
             async move {
                 let result = async {
-                    let mut reply =
-                        fetch_agent_quotas(quota_fetch_payload(&settings, &json!({}), None, None))
-                            .await
-                            .map_err(|_| HostError::state("Quota could not be read."))?;
-                    crate::agy_ssh_route::replace_verified_agy_ssh_quotas(
-                        &store, &settings, None, None, &mut reply,
+                    let payload = quota_fetch_payload(&settings, &json!({}), None, None);
+                    let reply = fetch_coalesced_agent_quotas(
+                        coalescer, store, settings, payload, None, None,
                     )
                     .await;
-                    Ok(reply)
+                    reply.map_err(|_| HostError::state("Quota could not be read."))
                 }
                 .await;
                 let _ = inbox.send(ServerCommand::ManagementQuotasFinished {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::future::Future;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -25,6 +26,7 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(12);
 /// signed out.
 const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(15);
 const PTY_TIMEOUT: Duration = Duration::from_secs(18);
+const PROVIDER_QUOTA_TIMEOUT: Duration = Duration::from_secs(20);
 const SESSION_WINDOW_MINUTES: i64 = 300;
 const WEEKLY_WINDOW_MINUTES: i64 = 10_080;
 const AGENT_QUOTA_CLI_CONCURRENCY: usize = 2;
@@ -127,6 +129,144 @@ fn quota_account_requested(selected: &Option<String>, account: &str) -> bool {
 /// Per-account AGY fetches require an independently authenticated backend.
 fn agy_default_account_requested(selected: &Option<String>) -> bool {
     quota_account_requested(selected, "default")
+}
+
+async fn fetch_quota_provider<F>(
+    provider: &'static str,
+    account_id: String,
+    display_name: String,
+    timeout: Duration,
+    fetch: F,
+) -> QuotaSnapshot
+where
+    F: Future<Output = QuotaSnapshot>,
+{
+    let started = Instant::now();
+    let (snapshot, timed_out) = match tokio::time::timeout(timeout, fetch).await {
+        Ok(snapshot) => (snapshot, false),
+        Err(_) => (
+            QuotaSnapshot::error(
+                provider,
+                &account_id,
+                &display_name,
+                "Quota provider request timed out",
+            ),
+            true,
+        ),
+    };
+    tracing::info!(
+        provider,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        timed_out,
+        status = %snapshot.status,
+        "agent quota provider lookup completed"
+    );
+    snapshot
+}
+
+fn spawn_quota_provider<F>(
+    tasks: &mut tokio::task::JoinSet<QuotaSnapshot>,
+    provider: &'static str,
+    account_id: String,
+    display_name: String,
+    fetch: F,
+) where
+    F: Future<Output = QuotaSnapshot> + Send + 'static,
+{
+    tasks.spawn(fetch_quota_provider(
+        provider,
+        account_id,
+        display_name,
+        PROVIDER_QUOTA_TIMEOUT,
+        fetch,
+    ));
+}
+
+fn spawn_detached_quota_provider<F>(
+    tasks: &mut tokio::task::JoinSet<QuotaSnapshot>,
+    provider: &'static str,
+    account_id: String,
+    display_name: String,
+    fetch: F,
+) where
+    F: Future<Output = QuotaSnapshot> + Send + 'static,
+{
+    tasks.spawn(fetch_quota_provider_detached(
+        provider,
+        account_id,
+        display_name,
+        PROVIDER_QUOTA_TIMEOUT,
+        fetch,
+    ));
+}
+
+async fn fetch_quota_provider_detached<F>(
+    provider: &'static str,
+    account_id: String,
+    display_name: String,
+    timeout: Duration,
+    fetch: F,
+) -> QuotaSnapshot
+where
+    F: Future<Output = QuotaSnapshot> + Send + 'static,
+{
+    let started = Instant::now();
+    let task = tokio::spawn(fetch);
+    let (snapshot, timed_out) = match tokio::time::timeout(timeout, task).await {
+        Ok(Ok(snapshot)) => (snapshot, false),
+        Ok(Err(_)) => (
+            QuotaSnapshot::error(
+                provider,
+                &account_id,
+                &display_name,
+                "Quota provider lookup failed",
+            ),
+            false,
+        ),
+        // Dropping a JoinHandle detaches its task. Grok can rotate its refresh
+        // token, so it must finish persisting even after this reply times out.
+        Err(_) => (
+            QuotaSnapshot::error(
+                provider,
+                &account_id,
+                &display_name,
+                "Quota provider request timed out",
+            ),
+            true,
+        ),
+    };
+    tracing::info!(
+        provider,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        timed_out,
+        status = %snapshot.status,
+        "agent quota provider lookup completed"
+    );
+    snapshot
+}
+
+fn spawn_permitted_quota_provider<F, Fut>(
+    tasks: &mut tokio::task::JoinSet<QuotaSnapshot>,
+    permits: Arc<Semaphore>,
+    provider: &'static str,
+    account_id: String,
+    display_name: String,
+    fetch: F,
+) where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = QuotaSnapshot> + Send + 'static,
+{
+    tasks.spawn(async move {
+        let _permit = permits.acquire_owned().await.ok();
+        fetch_quota_provider(
+            provider,
+            account_id,
+            display_name,
+            PROVIDER_QUOTA_TIMEOUT,
+            fetch(),
+        )
+        .await
+    });
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -329,57 +469,98 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
                 if request.claude_default_enabled
                     && quota_account_requested(&selected_account, "default")
                 {
-                    tasks.spawn(async move { fetch_claude(None).await });
+                    spawn_quota_provider(
+                        &mut tasks,
+                        "claude",
+                        "default".to_string(),
+                        "Claude".to_string(),
+                        fetch_claude(None),
+                    );
                 }
                 for profile in &request.claude_profiles {
                     if !quota_account_requested(&selected_account, &profile.profile) {
                         continue;
                     }
                     let profile = profile.clone();
-                    tasks.spawn(async move { fetch_claude(Some(&profile)).await });
+                    let account_id = profile.profile.clone();
+                    let display_name = profile.alias.clone();
+                    spawn_quota_provider(
+                        &mut tasks,
+                        "claude",
+                        account_id,
+                        display_name,
+                        async move { fetch_claude(Some(&profile)).await },
+                    );
                 }
             }
             "codex" => {
                 if quota_account_requested(&selected_account, "default") {
-                    let permits = Arc::clone(&cli_permits);
-                    tasks.spawn(async move {
-                        let _permit = permits.acquire_owned().await.ok();
-                        fetch_codex().await
-                    });
+                    spawn_permitted_quota_provider(
+                        &mut tasks,
+                        Arc::clone(&cli_permits),
+                        "codex",
+                        "default".to_string(),
+                        "Codex".to_string(),
+                        fetch_codex,
+                    );
                 }
                 for profile in &request.codex_profiles {
                     if !quota_account_requested(&selected_account, &profile.profile) {
                         continue;
                     }
                     let profile = profile.clone();
-                    let permits = Arc::clone(&cli_permits);
-                    tasks.spawn(async move {
-                        let _permit = permits.acquire_owned().await.ok();
-                        fetch_codex_profile(&profile).await
-                    });
+                    let account_id = profile.profile.clone();
+                    let display_name = profile.alias.clone();
+                    spawn_permitted_quota_provider(
+                        &mut tasks,
+                        Arc::clone(&cli_permits),
+                        "codex",
+                        account_id,
+                        display_name,
+                        move || async move { fetch_codex_profile(&profile).await },
+                    );
                 }
             }
             "kimi" => {
                 let names = request.environment_names.clone();
                 let environment = environment.clone();
-                tasks.spawn(async move { fetch_kimi(&names, &environment).await });
+                spawn_quota_provider(
+                    &mut tasks,
+                    "kimi",
+                    "default".to_string(),
+                    "Kimi".to_string(),
+                    async move { fetch_kimi(&names, &environment).await },
+                );
             }
             "grok" => {
                 let executable = request.grok_executable_path.clone();
-                tasks.spawn(async move {
-                    fetch_grok(executable.as_deref().map(std::path::Path::new)).await
-                });
+                spawn_detached_quota_provider(
+                    &mut tasks,
+                    "grok",
+                    "default".to_string(),
+                    "Grok Build".to_string(),
+                    async move { fetch_grok(executable.as_deref().map(std::path::Path::new)).await },
+                );
             }
             "cursor" => {
-                tasks.spawn(fetch_cursor());
+                spawn_quota_provider(
+                    &mut tasks,
+                    "cursor",
+                    "default".to_string(),
+                    "Cursor".to_string(),
+                    fetch_cursor(),
+                );
             }
             "agy" => {
                 if agy_default_account_requested(&selected_account) {
-                    let permits = Arc::clone(&cli_permits);
-                    tasks.spawn(async move {
-                        let _permit = permits.acquire_owned().await.ok();
-                        fetch_agy_tui().await
-                    });
+                    spawn_permitted_quota_provider(
+                        &mut tasks,
+                        Arc::clone(&cli_permits),
+                        "agy",
+                        "default".to_string(),
+                        "Antigravity".to_string(),
+                        fetch_agy_tui,
+                    );
                 }
                 for profile in &request.agy_profiles {
                     if !quota_account_requested(&selected_account, &profile.account_id)
@@ -408,22 +589,43 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
             "minimax" => {
                 let names = request.environment_names.clone();
                 let environment = environment.clone();
-                tasks.spawn(async move { fetch_minimax(&names, &environment).await });
+                spawn_quota_provider(
+                    &mut tasks,
+                    "minimax",
+                    "default".to_string(),
+                    "MiniMax".to_string(),
+                    async move { fetch_minimax(&names, &environment).await },
+                );
             }
             "zai" => {
                 let names = request.environment_names.clone();
                 let environment = environment.clone();
-                tasks.spawn(async move { fetch_zai(&names, &environment).await });
+                spawn_quota_provider(
+                    &mut tasks,
+                    "zai",
+                    "default".to_string(),
+                    "Z.ai".to_string(),
+                    async move { fetch_zai(&names, &environment).await },
+                );
             }
             "devin" => {
-                tasks.spawn(fetch_devin());
+                spawn_quota_provider(
+                    &mut tasks,
+                    "devin",
+                    "default".to_string(),
+                    "Devin".to_string(),
+                    fetch_devin(),
+                );
             }
             "vibe" => {
-                let permits = Arc::clone(&cli_permits);
-                tasks.spawn(async move {
-                    let _permit = permits.acquire_owned().await.ok();
-                    fetch_vibe().await
-                });
+                spawn_permitted_quota_provider(
+                    &mut tasks,
+                    Arc::clone(&cli_permits),
+                    "vibe",
+                    "default".to_string(),
+                    "Vibe".to_string(),
+                    fetch_vibe,
+                );
             }
             "opencode" => {
                 for account in ["go", "zen"] {
@@ -431,7 +633,18 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
                         continue;
                     }
                     let account = account.to_string();
-                    tasks.spawn(async move { fetch_opencode_snapshot(&account).await });
+                    let (provider, display_name) = if account == "go" {
+                        ("opencode-go", "OpenCode Go")
+                    } else {
+                        ("opencode", "OpenCode Zen")
+                    };
+                    spawn_quota_provider(
+                        &mut tasks,
+                        provider,
+                        account.clone(),
+                        display_name.to_string(),
+                        async move { fetch_opencode_snapshot(&account).await },
+                    );
                 }
             }
             _ => {}

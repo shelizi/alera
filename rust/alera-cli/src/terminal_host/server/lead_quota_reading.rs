@@ -49,12 +49,11 @@ impl ServerActor {
                 json!(active) == id.as_str() || order.iter().any(|entry| entry.agent == *id)
             });
             let inbox = self.inbox.clone();
+            let coalescer = self.agent_quota_fetch_coalescer.clone();
             let (sender, receiver) = tokio::sync::oneshot::channel();
             self.rooms.rotation.fetch = Some(receiver);
             tokio::spawn(async move {
-                use crate::agent_quota::{
-                    fetch_agent_quotas, project_dispatch_quotas, QuotaReading,
-                };
+                use crate::agent_quota::{project_dispatch_quotas, QuotaReading};
                 let payload = super::host_service_agent_quota_partial::quota_fetch_payload(
                     &settings,
                     &json!({}),
@@ -62,14 +61,15 @@ impl ServerActor {
                     None,
                 );
                 let mut view = Value::Null;
-                if let Ok(mut reply) = fetch_agent_quotas(payload).await {
-                    crate::agy_ssh_route::replace_verified_agy_ssh_quotas(
-                        &store, &settings, None, None, &mut reply,
-                    )
-                    .await;
+                let enabled = settings.enabled_providers.clone();
+                if let Ok(reply) = super::host_service_agent_quota::fetch_coalesced_agent_quotas(
+                    coalescer, store, settings, payload, None, None,
+                )
+                .await
+                {
                     view = project_dispatch_quotas(
                         &reply,
-                        &settings.enabled_providers,
+                        &enabled,
                         QuotaReading::Current { from_cache: false },
                         &Default::default(),
                     );

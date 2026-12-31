@@ -1,9 +1,14 @@
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::future::Future;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alera_core::runtime::{RuntimeAgentQuotaSettings, RuntimeStore};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tokio::sync::{Mutex, OnceCell};
 
 use crate::agent_quota::{
     fetch_agent_quotas, fetch_agent_usage, fetch_claude_tui, fetch_native_usage_profiles,
@@ -11,15 +16,85 @@ use crate::agent_quota::{
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, event, ok_response};
 
+use super::client_delivery::LocalClientRole;
 use super::deferred_admission::DeferredRequestClass;
 use super::host_service_agent_quota_partial::{
     apply_partial_quota_update, optional_quota_text, quota_fetch_payload,
 };
 use super::host_service_requests::required_non_blank;
-use super::client_delivery::LocalClientRole;
 use super::{ClientKind, ServerActor, ServerCommand};
 
 pub(super) const AGENT_QUOTA_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+
+#[derive(Clone, Default)]
+pub(super) struct AgentQuotaFetchCoalescer {
+    in_flight: Arc<Mutex<HashMap<[u8; 32], Arc<OnceCell<Result<Value, String>>>>>>,
+}
+
+impl AgentQuotaFetchCoalescer {
+    async fn fetch<F, Fut>(&self, key: [u8; 32], fetch: F) -> Result<Value, String>
+    where
+        F: FnOnce() -> Fut + Send,
+        Fut: Future<Output = Result<Value, String>> + Send,
+    {
+        let shared = {
+            let mut in_flight = self.in_flight.lock().await;
+            Arc::clone(
+                in_flight
+                    .entry(key)
+                    .or_insert_with(|| Arc::new(OnceCell::new())),
+            )
+        };
+        let result = shared
+            .get_or_init(|| async move { fetch().await })
+            .await
+            .clone();
+        let mut in_flight = self.in_flight.lock().await;
+        if in_flight
+            .get(&key)
+            .is_some_and(|current| Arc::ptr_eq(current, &shared))
+        {
+            in_flight.remove(&key);
+        }
+        result
+    }
+}
+
+fn quota_fetch_key(
+    settings: &RuntimeAgentQuotaSettings,
+    payload: &Value,
+) -> Result<[u8; 32], String> {
+    let bytes = serde_json::to_vec(&(settings, payload))
+        .map_err(|_| "Quota request could not be prepared".to_string())?;
+    Ok(Sha256::digest(bytes).into())
+}
+
+pub(super) async fn fetch_coalesced_agent_quotas(
+    coalescer: AgentQuotaFetchCoalescer,
+    store: RuntimeStore,
+    settings: RuntimeAgentQuotaSettings,
+    payload: Value,
+    provider: Option<String>,
+    account_id: Option<String>,
+) -> Result<Value, String> {
+    let key = quota_fetch_key(&settings, &payload)?;
+    coalescer
+        .fetch(key, || async move {
+            let mut reply = fetch_agent_quotas(payload)
+                .await
+                .map_err(|error| error.to_string())?;
+            crate::agy_ssh_route::replace_verified_agy_ssh_quotas(
+                &store,
+                &settings,
+                provider.as_deref(),
+                account_id.as_deref(),
+                &mut reply,
+            )
+            .await;
+            Ok(reply)
+        })
+        .await
+}
 
 struct AgentQuotaSettingsQuery {
     runtime_store: RuntimeStore,
@@ -100,7 +175,11 @@ impl ServerActor {
         }
         let days = payload
             .as_object()
-            .filter(|fields| fields.len() == 1 || (fields.len() == 2 && fields.get("includeModels").and_then(Value::as_bool) == Some(true)))
+            .filter(|fields| {
+                fields.len() == 1
+                    || (fields.len() == 2
+                        && fields.get("includeModels").and_then(Value::as_bool) == Some(true))
+            })
             .and_then(|fields| fields.get("days"))
             .and_then(Value::as_u64)
             .filter(|days| matches!(days, 7 | 30 | 90))
@@ -116,16 +195,20 @@ impl ServerActor {
             Some(client_id),
             async move {
                 let result = async {
-                    let settings = settings_query.load().await.map_err(|_| {
-                        HostError::state("Local usage profiles could not be read.")
-                    })?;
-                    fetch_native_usage_profiles(json!({
-                        "sinceDay": start.to_string(),
-                        "untilDay": end.to_string(),
-                        "includeGrok": true,
-                        "claudeDefaultEnabled": settings.claude_default_show_in_usage,
-                        "claudeProfiles": settings.claude_profiles_for_usage(),
-                    }), include_models)
+                    let settings = settings_query
+                        .load()
+                        .await
+                        .map_err(|_| HostError::state("Local usage profiles could not be read."))?;
+                    fetch_native_usage_profiles(
+                        json!({
+                            "sinceDay": start.to_string(),
+                            "untilDay": end.to_string(),
+                            "includeGrok": true,
+                            "claudeDefaultEnabled": settings.claude_default_show_in_usage,
+                            "claudeProfiles": settings.claude_profiles_for_usage(),
+                        }),
+                        include_models,
+                    )
                     .await
                     .map_err(|_| HostError::state("Local usage profiles could not be read."))
                 }
@@ -174,6 +257,7 @@ impl ServerActor {
             }
         }
         let settings_query = AgentQuotaSettingsQuery::new(&self.runtime_store);
+        let coalescer = self.agent_quota_fetch_coalescer.clone();
         let inbox = self.inbox.clone();
         self.deferred_admission.schedule(
             DeferredRequestClass::Bulk,
@@ -188,17 +272,16 @@ impl ServerActor {
                         provider.as_deref(),
                         account_id.as_deref(),
                     );
-                    let mut reply = fetch_agent_quotas(quota_payload)
-                        .await
-                        .map_err(|error| HostError::state(error.to_string()))?;
-                    crate::agy_ssh_route::replace_verified_agy_ssh_quotas(
-                        &settings_query.runtime_store,
-                        &settings,
-                        provider.as_deref(),
-                        account_id.as_deref(),
-                        &mut reply,
+                    let reply = fetch_coalesced_agent_quotas(
+                        coalescer,
+                        settings_query.runtime_store.clone(),
+                        settings,
+                        quota_payload,
+                        provider,
+                        account_id,
                     )
-                    .await;
+                    .await
+                    .map_err(|error| HostError::state(error.to_string()))?;
                     Ok(reply)
                 }
                 .await;
@@ -481,7 +564,9 @@ pub(super) fn merge_quota_snapshots(cached: &Value, mut fresh: Value) -> Value {
         let provider = snapshot.get("provider");
         let account_id = snapshot.get("accountId");
         let Some(old) = previous.iter().find(|candidate| {
-            candidate.get("provider") == provider && candidate.get("accountId") == account_id
+            candidate.get("provider") == provider
+                && candidate.get("accountId") == account_id
+                && holds_a_reading(candidate)
         }) else {
             continue;
         };
@@ -493,6 +578,15 @@ pub(super) fn merge_quota_snapshots(cached: &Value, mut fresh: Value) -> Value {
         }
     }
     fresh
+}
+
+/// Only a row that was once read has figures and a read time worth keeping. A
+/// failed row carries the time of the attempt, which must not show as an update.
+fn holds_a_reading(snapshot: &Value) -> bool {
+    matches!(
+        snapshot.get("status").and_then(Value::as_str),
+        Some("ok" | "stale")
+    )
 }
 
 pub(super) fn upsert_quota_snapshot(cached: Option<&Value>, snapshot: Value) -> Value {
@@ -521,6 +615,9 @@ fn mark_quota_payload_stale(cached: &Value, error: &str) -> Value {
     let mut value = cached.clone();
     if let Some(snapshots) = value.get_mut("snapshots").and_then(Value::as_array_mut) {
         for snapshot in snapshots {
+            if !holds_a_reading(snapshot) {
+                continue;
+            }
             if let Some(object) = snapshot.as_object_mut() {
                 object.insert("status".to_string(), json!("stale"));
                 object.insert("error".to_string(), json!(error));
@@ -533,6 +630,7 @@ fn mark_quota_payload_stale(cached: &Value, error: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[tokio::test]
     async fn quota_settings_query_can_be_tested_without_server_actor() {
@@ -551,6 +649,149 @@ mod tests {
 
         assert_eq!(settings.enabled_providers, vec!["codex"]);
         assert!(!settings.claude_default_enabled);
+    }
+
+    #[test]
+    fn quota_fetch_key_changes_when_environment_values_change() {
+        let settings = RuntimeAgentQuotaSettings::default();
+        let first = quota_fetch_key(
+            &settings,
+            &json!({"environmentValues": {"PROVIDER_KEY": "first"}}),
+        )
+        .unwrap();
+        let second = quota_fetch_key(
+            &settings,
+            &json!({"environmentValues": {"PROVIDER_KEY": "second"}}),
+        )
+        .unwrap();
+
+        assert_ne!(first, second);
+    }
+
+    #[tokio::test]
+    async fn simultaneous_identical_quota_fetches_share_one_result_only_in_flight() {
+        let coalescer = AgentQuotaFetchCoalescer::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (started, wait_started) = tokio::sync::oneshot::channel();
+        let key = [7; 32];
+        let first = {
+            let coalescer = coalescer.clone();
+            let calls = Arc::clone(&calls);
+            tokio::spawn(async move {
+                coalescer
+                    .fetch(key, || async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        let _ = started.send(());
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                        Ok(json!({"snapshots": [{"provider": "codex"}]}))
+                    })
+                    .await
+            })
+        };
+        wait_started.await.unwrap();
+        let second = {
+            let coalescer = coalescer.clone();
+            let calls = Arc::clone(&calls);
+            tokio::spawn(async move {
+                coalescer
+                    .fetch(key, || async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        Ok(json!({"snapshots": [{"provider": "wrong"}]}))
+                    })
+                    .await
+            })
+        };
+
+        let first = first.await.unwrap().unwrap();
+        let second = second.await.unwrap().unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first["snapshots"][0]["provider"], "codex");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let calls_after_join = Arc::clone(&calls);
+        let later = coalescer
+            .fetch(key, || async move {
+                calls_after_join.fetch_add(1, Ordering::SeqCst);
+                Ok(json!({"snapshots": []}))
+            })
+            .await
+            .unwrap();
+        assert_eq!(later["snapshots"], json!([]));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_provider_that_was_never_read_does_not_turn_stale() {
+        let failed = |updated_at: i64| {
+            json!({"snapshots": [{
+                "provider":"codex",
+                "accountId":"default",
+                "status":"error",
+                "updatedAt":updated_at,
+                "error":"Quota provider request timed out",
+                "windows":[]
+            }]})
+        };
+
+        let merged = merge_quota_snapshots(&failed(1234), failed(5678));
+        assert_eq!(merged["snapshots"][0]["status"], "error");
+        let marked = mark_quota_payload_stale(&failed(1234), "offline");
+        assert_eq!(marked["snapshots"][0]["status"], "error");
+    }
+
+    #[test]
+    fn repeated_timeouts_keep_the_first_read_time() {
+        let read = json!({"snapshots": [{
+            "provider":"codex","accountId":"default","status":"ok",
+            "updatedAt":1234,"windows":[{"label":"week","usedPercent":37.0}]
+        }]});
+        let timed_out = json!({"snapshots": [{
+            "provider":"codex","accountId":"default","status":"error",
+            "updatedAt":5678,"error":"Quota provider request timed out","windows":[]
+        }]});
+
+        let once = merge_quota_snapshots(&read, timed_out.clone());
+        let twice = merge_quota_snapshots(&once, timed_out);
+
+        assert_eq!(twice["snapshots"][0]["status"], "stale");
+        assert_eq!(twice["snapshots"][0]["updatedAt"], 1234);
+        assert_eq!(twice["snapshots"][0]["windows"][0]["usedPercent"], 37.0);
+    }
+
+    #[test]
+    fn slow_provider_keeps_previous_numbers_and_last_read_time() {
+        let cached = json!({"snapshots": [{
+            "provider":"codex",
+            "accountId":"default",
+            "status":"ok",
+            "updatedAt":1234,
+            "windows":[{"label":"week","usedPercent":37.0}]
+        }]});
+        let fresh = json!({"snapshots": [
+            {
+                "provider":"codex",
+                "accountId":"default",
+                "status":"error",
+                "updatedAt":5678,
+                "error":"Quota provider request timed out",
+                "windows":[]
+            },
+            {
+                "provider":"claude",
+                "accountId":"default",
+                "status":"ok",
+                "updatedAt":5678,
+                "windows":[{"label":"5h","usedPercent":12.0}]
+            }
+        ]});
+
+        let merged = merge_quota_snapshots(&cached, fresh);
+
+        assert_eq!(merged["snapshots"][0]["status"], "stale");
+        assert_eq!(merged["snapshots"][0]["updatedAt"], 1234);
+        assert_eq!(merged["snapshots"][0]["windows"][0]["usedPercent"], 37.0);
+        assert_eq!(merged["snapshots"][1]["status"], "ok");
+        assert_eq!(merged["snapshots"][1]["windows"][0]["usedPercent"], 12.0);
     }
 }
 
@@ -581,13 +822,27 @@ mod native_usage_profile_tests {
         .await;
         for client in [2, 3] {
             assert_eq!(
-                actor.start_native_usage_profiles_request(client, 1, &json!({"days": 7, "includeModels": true}))
-                    .unwrap_err().outcome_class(),
+                actor
+                    .start_native_usage_profiles_request(
+                        client,
+                        1,
+                        &json!({"days": 7, "includeModels": true})
+                    )
+                    .unwrap_err()
+                    .outcome_class(),
                 OutcomeClass::Unauthorized
             );
         }
-        for invalid in [json!({"days": 6}), json!({"days": 30, "accountId": "synthetic"}), json!({"days": 7, "includeModels": false}), json!({"days": 7, "includeModels": true, "model": "synthetic"}), json!({})] {
-            assert!(actor.start_native_usage_profiles_request(1, 1, &invalid).is_err());
+        for invalid in [
+            json!({"days": 6}),
+            json!({"days": 30, "accountId": "synthetic"}),
+            json!({"days": 7, "includeModels": false}),
+            json!({"days": 7, "includeModels": true, "model": "synthetic"}),
+            json!({}),
+        ] {
+            assert!(actor
+                .start_native_usage_profiles_request(1, 1, &invalid)
+                .is_err());
         }
     }
 }

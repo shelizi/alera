@@ -1,7 +1,7 @@
 use super::actor_test_harness::{local_client, test_actor};
 use super::bot_wake_queue_tests::{sent, tick, waking};
 use super::bot_worker_dispatch_tests::Fixture;
-use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
+use super::host_service_agent_quota::{merge_quota_snapshots, AGENT_QUOTA_CACHE_TTL};
 use crate::terminal_host::client::ClientHandle;
 use alera_core::runtime::{ManagementBot, RuntimeAgentQuotaSettings};
 use chrono::{DateTime, Duration, Utc};
@@ -134,6 +134,56 @@ async fn jumping_multiple_thresholds_alerts_only_lowest_and_never_repeats() {
     assert_eq!(messages.len(), 2);
     assert!(
         messages[1].contains("10% (crossed 10% threshold)"),
+        "{}",
+        messages[1]
+    );
+}
+
+#[tokio::test]
+async fn a_kept_stale_reading_neither_repeats_nor_hides_an_alert() {
+    let mut fixture = setup_lead(&["codex"]).await;
+    let now = Utc::now();
+    let reset_ms = (now + Duration::hours(4)).timestamp_millis();
+    let read = |used: f64| {
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": now.timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": used, "resetsAt": reset_ms}]
+        }])
+    };
+    let after_timeout = |used: f64| {
+        let fresh = snapshot_payload(json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "error",
+            "error": "Quota provider request timed out",
+            "windows": []
+        }]));
+        merge_quota_snapshots(&snapshot_payload(read(used)), fresh)["snapshots"].clone()
+    };
+
+    set_cache(&mut fixture, Instant::now(), read(60.0));
+    deliver_thresholds(&mut fixture, now).await;
+    assert_eq!(wake_texts(&fixture).len(), 1);
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
+
+    // A stale row is not evaluated, even with figures past the next threshold.
+    set_cache(&mut fixture, Instant::now(), after_timeout(80.0));
+    deliver_thresholds(&mut fixture, now + Duration::minutes(1)).await;
+    assert_eq!(wake_texts(&fixture).len(), 1);
+
+    // The next real reading still tells the threshold crossed meanwhile.
+    set_cache(&mut fixture, Instant::now(), read(80.0));
+    deliver_thresholds(&mut fixture, now + Duration::minutes(2)).await;
+    let messages = wake_texts(&fixture);
+    assert_eq!(messages.len(), 2);
+    assert!(
+        messages[1].contains("crossed 25% threshold"),
         "{}",
         messages[1]
     );
