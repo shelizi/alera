@@ -125,6 +125,13 @@ fn body_and_attempt(mut payload: Value) -> Result<(Value, String, i64), &'static
     Ok((payload, body, attempt))
 }
 
+/// A message to work that is still being prepared waits until its Agent is
+/// there, like one written here. It starts nothing that was stopped.
+fn takes_messages(item: &BotAssignment) -> bool {
+    use BotAssignmentState as State;
+    item.state == State::Preparing || can_be_told(item) && item.state != State::Stopped
+}
+
 struct Work<'a> {
     owner: &'a str,
     item: BotAssignment,
@@ -219,7 +226,7 @@ impl ServerActor {
             if !may_order(&work.control, request.by) {
                 return Err("not_in_charge");
             }
-            if !can_be_told(&work.item) || work.item.state == BotAssignmentState::Stopped {
+            if !takes_messages(&work.item) {
                 return Err("work_ended");
             }
             let waiting = store.waiting_peer_messages(&work.item.id).await;
@@ -567,8 +574,7 @@ impl ServerActor {
         let control = store.peer_control(&theirs.assignment).await?;
         let item = store.bot_assignment(&theirs.assignment).await?;
         // A message that comes late starts nothing that was stopped.
-        let open = item
-            .is_some_and(|item| can_be_told(&item) && item.state != BotAssignmentState::Stopped);
+        let open = item.is_some_and(|item| takes_messages(&item));
         let refused = if !open {
             Some(("work_ended", ENDED))
         } else if !control.is_some_and(|control| may_order(&control, theirs.by)) {

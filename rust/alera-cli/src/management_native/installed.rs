@@ -141,7 +141,7 @@ pub(super) fn version_of(
         Patience::Look | Patience::Again => LOOK_WAIT,
         Patience::Start => START_WAIT,
     };
-    let deadline = Instant::now() + limit;
+    let mut deadline = Instant::now() + limit;
     let mut known = KNOWN.lock().unwrap_or_else(|p| p.into_inner());
     let mut asked = false;
     loop {
@@ -172,7 +172,11 @@ pub(super) fn version_of(
             Some(Answer::Failed(told, _)) => Some(told),
             Some(Answer::Version(..)) | None => None,
         };
-        known.insert(file.to_owned(), (stamp, Answer::Asking { again, since: Instant::now() }));
+        // One who gave up here must find it slow at the next look, so the wait
+        // begins with the question and not before it.
+        let since = Instant::now();
+        deadline = since + limit;
+        known.insert(file.to_owned(), (stamp, Answer::Asking { again, since }));
         let search = crate::login_shell_environment::path_for_program(file, path);
         let path = file.to_owned();
         std::thread::spawn(move || {

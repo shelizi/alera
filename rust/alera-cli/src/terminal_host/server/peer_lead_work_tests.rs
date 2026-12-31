@@ -4,7 +4,7 @@ use super::super::bot_worker_dispatch_tests::Fixture;
 use crate::terminal_host::peer_access::scope::profile_risks;
 use crate::terminal_host::peer_access::PeerIdentity;
 use crate::terminal_host::server::ServerActor;
-use alera_core::runtime::{PeerOwner, RoomDelivery};
+use alera_core::runtime::{BotAssignmentState, PeerOwner, RoomDelivery};
 use chrono::Utc;
 use serde_json::{json, Value};
 
@@ -58,6 +58,36 @@ async fn started(actor: &mut ServerActor, origin: Option<&str>) -> String {
         actor.finish_peer_start(key, true).await;
     }
     id
+}
+
+#[tokio::test]
+async fn a_message_to_work_that_is_still_being_prepared_waits() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    // Its start goes on beside the actor and is not finished here.
+    let command = uuid::Uuid::new_v4().to_string();
+    let task = json!({"commandId":command,"projectId":"project","origin":"user",
+        "workspaceId":"workspace","profileId":"worker","text":"hello"});
+    actor
+        .peer_work(peer(), "peer.dispatch", task)
+        .await
+        .unwrap();
+    let id = assignment(actor, &command).await;
+    let item = actor.runtime_store.bot_assignment(&id).await.unwrap();
+    assert_eq!(item.unwrap().state, BotAssignmentState::Preparing);
+
+    let message = uuid::Uuid::new_v4().to_string();
+    let sent = words(&command, &message, "user", "Make it blue");
+    let arrived = actor.peer_work(peer(), "peer.message", sent).await;
+    assert_eq!(arrived.unwrap()["arrived"], true);
+    assert_eq!(delivery(actor, &message).await, Some(RoomDelivery::Queued));
+    // Nor does the look before typing give it up.
+    actor.rooms.enabled = true;
+    actor.handle_room_tick(Utc::now()).await;
+    assert_eq!(delivery(actor, &message).await, Some(RoomDelivery::Queued));
+    drain(actor).await;
 }
 
 async fn assignment(actor: &ServerActor, command: &str) -> String {

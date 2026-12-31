@@ -58,7 +58,11 @@ pub(super) async fn actor(paired: bool) -> (tempfile::TempDir, ServerActor) {
 }
 
 async fn begin(store: &RuntimeStore, id: &str) -> String {
-    let target = json!(["account", "1a2b-studio", "key"]).to_string();
+    begin_with_key(store, id, "key").await
+}
+
+async fn begin_with_key(store: &RuntimeStore, id: &str, key: &str) -> String {
+    let target = json!(["account", "1a2b-studio", key]).to_string();
     let work = NewRemoteRoomWork {
         message_id: id.into(),
         target: target.clone(),
@@ -404,7 +408,14 @@ async fn an_unknown_result_is_asked_for_and_not_sent_again() {
     let (_dir, mut actor) = actor(true).await;
     let store = actor.runtime_store.clone();
     let id = command();
-    let target = begin(&store, &id).await;
+    // Which computers are getting files is known to the whole process, and
+    // other tests send some to "key". No check is offered while they do.
+    let own_key = "key of the unknown result";
+    store
+        .confirm_peer_target("account", "1a2b-studio", "Studio", own_key)
+        .await
+        .unwrap();
+    let target = begin_with_key(&store, &id, own_key).await;
     let ask = json!({"assignmentId":id});
     let retry = json!({"messageId":id});
     // It is on its way, so an answer would say nothing yet.
@@ -445,7 +456,7 @@ async fn an_unknown_result_is_asked_for_and_not_sent_again() {
     let other = call(&mut actor, "retryRoomMessage", retry.clone()).await;
     assert!(other.unwrap_err().contains("Send it as a new message"));
     store
-        .confirm_peer_target("account", "1a2b-studio", "Studio", "key")
+        .confirm_peer_target("account", "1a2b-studio", "Studio", own_key)
         .await
         .unwrap();
     let again = call(&mut actor, "retryRoomMessage", retry).await.unwrap();
