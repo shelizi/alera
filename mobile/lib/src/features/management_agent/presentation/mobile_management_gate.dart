@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/background_notices/application/rooms_i
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_web_links.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/material.dart';
@@ -408,32 +409,34 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
         client!.isConnectionUsable;
     final access = profileMatches ? _access : null;
     final connection = connected ? _authorizedClient : null;
-    return widget.builder(context, (
-      access: access != null && access['enabled'] == true ? access : null,
-      connected: connected,
-      active: _foreground,
-      connection: connection ?? _disconnectedIdentity,
-      client: ManagementAgentClient.mobile(
-        (type, payload, timeout) =>
-            _request(connection, type, payload, timeout),
-      ),
-      roomChanges:
-          _followed?.runtimeCapabilities.contains(mobileRoomsCapability) ??
-              false
-          ? _roomChanges.stream
-          : null,
-      sessionChanges: _sessionChanges.stream,
-      botChanges: _botChanges.stream,
-      agentChanges: _agentChanges.stream,
-      checking: _checking,
-      refused: _unsupported || _denied,
-      message: _unsupported
-          ? widget.unsupportedMessage
-          : _denied
-          ? mobileManagementDisabledMessage
-          : _error ?? 'Checking management access...',
-      refresh: () => unawaited(_checkAccess()),
-    ));
+    return MobileWebLinks(
+      child: widget.builder(context, (
+        access: access != null && access['enabled'] == true ? access : null,
+        connected: connected,
+        active: _foreground,
+        connection: connection ?? _disconnectedIdentity,
+        client: ManagementAgentClient.mobile(
+          (type, payload, timeout) =>
+              _request(connection, type, payload, timeout),
+        ),
+        roomChanges:
+            _followed?.runtimeCapabilities.contains(mobileRoomsCapability) ??
+                false
+            ? _roomChanges.stream
+            : null,
+        sessionChanges: _sessionChanges.stream,
+        botChanges: _botChanges.stream,
+        agentChanges: _agentChanges.stream,
+        checking: _checking,
+        refused: _unsupported || _denied,
+        message: _unsupported
+            ? widget.unsupportedMessage
+            : _denied
+            ? mobileManagementDisabledMessage
+            : _error ?? 'Checking management access...',
+        refresh: () => unawaited(_checkAccess()),
+      )),
+    );
   }
 }
 

@@ -1,5 +1,6 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/src/management_message_links.dart';
+import 'package:alera_management_ui/src/management_web_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -200,6 +201,38 @@ void main() {
     expect(rooms.state, 'reported');
     expect(inPeek(find.text('Ask the Lead to Check')), findsNothing);
     expect(inPeek(find.text('Waiting for the Lead to Check')), findsWidgets);
+    await close(tester);
+  });
+
+  testWidgets('web pages open from a message above the chat too', (
+    tester,
+  ) async {
+    final rooms = Cited()..say('Read https://alera.test/a。', id: 'message-0');
+    rooms
+      ..say('See [the page](alera-message:message-0).', more: _byScout)
+      ..unread = 0;
+    final app = rooms.panel() as MaterialApp;
+    final opened = <String>[];
+    // Below the Navigator, as in the apps, so a dialog is not inside of it.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManagementWebLinks(
+          onOpen: (address, _) => opened.add(address),
+          child: app.home!,
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    // An own message.
+    await _tap(tester, 'https://alera.test/a');
+    expect(opened, ['https://alera.test/a']);
+    await _tap(tester, 'the page');
+    await tester.tapOnText(
+      find.textRange.ofSubstring('https://alera.test/a', descendentOf: peek),
+    );
+    expect(opened, hasLength(2));
     await close(tester);
   });
 

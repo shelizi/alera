@@ -12,6 +12,7 @@ import 'package:alera_web/src/features/management/presentation/management_files.
 import 'package:alera_web/src/features/management/presentation/management_review_tab.dart';
 import 'package:alera_web/src/features/management/presentation/management_unavailable.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/link_opener.dart';
 import 'package:alera_web/src/features/workbench/application/web_agent_type_filter_provider.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:flutter/material.dart';
@@ -78,26 +79,32 @@ class const OpenChatPage({
         children: [for (final open in tabs.files) open.view],
       );
     }
-    return isRoom
-        ? _RoomChat(
-            key: ValueKey(runtimeId),
-            runtimeId: runtimeId,
-            workspacePath: workspacePath,
-            onOpenTerminal: onOpenTerminal,
-            openPlace: openPlace,
-            leading: leading,
-            trailing: trailing,
-          )
-        : _BotChat(
-            key: ValueKey((runtimeId, tabs.chat)),
-            runtimeId: runtimeId,
-            id: tabs.chat,
-            workspacePath: workspacePath,
-            onOpenTerminal: onOpenTerminal,
-            openPlace: openPlace,
-            leading: leading,
-            trailing: trailing,
-          );
+    return ManagementWebLinks(
+      onOpen: (address, _) {
+        // A message above the chat may stay longer than this page.
+        if (context.mounted) ref.read(linkOpenerProvider)(.parse(address));
+      },
+      child: isRoom
+          ? _RoomChat(
+              key: ValueKey(runtimeId),
+              runtimeId: runtimeId,
+              workspacePath: workspacePath,
+              onOpenTerminal: onOpenTerminal,
+              openPlace: openPlace,
+              leading: leading,
+              trailing: trailing,
+            )
+          : _BotChat(
+              key: ValueKey((runtimeId, tabs.chat)),
+              runtimeId: runtimeId,
+              id: tabs.chat,
+              workspacePath: workspacePath,
+              onOpenTerminal: onOpenTerminal,
+              openPlace: openPlace,
+              leading: leading,
+              trailing: trailing,
+            ),
+    );
   }
 }
 

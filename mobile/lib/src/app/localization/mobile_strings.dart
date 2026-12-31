@@ -3207,6 +3207,11 @@ const mobileStrings = <String, List<String>>{
     'ご自身のプライベートクラウドサーバーを入力してください。',
   ],
   'Download link copied.': ['已複製下載連結。', '已复制下载链接。', 'ダウンロードリンクをコピーしました。'],
+  'Could not open the web page.': [
+    '無法開啟網頁。',
+    '无法打开网页。',
+    'ウェブページを開けませんでした。',
+  ],
   'Could not open the download.': ['無法開啟下載。', '无法打开下载。', 'ダウンロードを開けませんでした。'],
   'Update available': ['有可用更新', '有可用更新', 'アップデートがあります'],
   'Alera {version} is available. Downloading opens the APK in your device\'s browser, and Android asks to install it.':
