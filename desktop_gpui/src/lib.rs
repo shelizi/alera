@@ -27,6 +27,8 @@ pub mod detached_viewport;
 pub mod dropped_files;
 pub mod edition;
 pub mod editor;
+pub mod editor_assist;
+pub mod editor_assist_run;
 pub mod editor_chat_context;
 pub mod editor_occurrences;
 pub mod editor_search;

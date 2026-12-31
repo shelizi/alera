@@ -59,6 +59,9 @@ mod editor_text_actions_ui;
 use editor_text_actions_ui::TextActionsUi;
 #[path = "editor_context_menu_ui.rs"]
 mod editor_context_menu_ui;
+#[path = "editor_assist_hooks.rs"]
+mod editor_assist_hooks;
+use crate::native_editor_assist::AssistBox;
 pub(super) use editor_find_ui::ShowFind;
 
 #[path = "editor_line_presentation.rs"]
@@ -109,7 +112,8 @@ actions!(
         NextEditorTab,
         PreviousEditorTab,
         NewUntitledTab,
-        CloseCurrentEditorTab
+        CloseCurrentEditorTab,
+        AskEditorAi
     ]
 );
 
@@ -327,6 +331,8 @@ pub struct NativeEditor {
     kit_editor_enabled: bool,
     locale: alera_gpui_desktop::native_i18n::UiLocale,
     kit_editor: Option<KitFileEditor>,
+    /// The Ctrl+I box of one of the tabs.
+    assist: Option<Entity<AssistBox>>,
     find: EditorFindUi,
     go_to_line: GoToLineUi,
     outline: OutlineUi,
@@ -450,6 +456,7 @@ impl NativeEditor {
             popup_menu_generation: 0,
             locale: Default::default(),
             input_mount_epoch: 0,
+            assist: None,
             workspace_save_as_guard: None,
             language_navigation: None,
             keep_scroll_on_reset: false,
@@ -2455,6 +2462,8 @@ impl Render for NativeEditor {
                     );
                 surface.into_any_element()
             }).children(outline))
+            // Outside of the editor surface, whose keys must not reach its input.
+            .children(self.assist.clone())
             .into_any_element()
     }
 }

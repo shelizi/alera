@@ -143,7 +143,7 @@ impl NativeManagementPanel {
         let key = self
             .view_scope()
             .filter(|_| matches!(self.phase(), "ready" | "queued" | "running"))
-            .map(|scope| format!("{id}:{}", scope.generation));
+            .map(|scope| alera_gpui_desktop::editor_assist::conversation_sent_key(&id, &scope.generation));
         let text = self.with_shown_editor(&words, key.as_deref(), 65536, cx);
         draft.update(cx, |input, cx| input.set_query("", cx));
         let chat = &mut self.local.get_mut(&id).unwrap().chat;

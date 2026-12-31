@@ -56,6 +56,9 @@ pub struct EditorChatContext {
     pub unsaved_changes: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub secret_file: bool,
+    /// What the editor assistant asks of the Agent for this message.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ask: String,
 }
 
 /// What the editor in front shows. Lines are counted from 1.

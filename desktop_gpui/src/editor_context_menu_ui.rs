@@ -33,6 +33,7 @@ fn menu_groups(host: MenuScope, kit: bool, file: bool, selection: bool, text_act
         item("Select All", UiIcon::List, true, pick(Box::new(kit_input::SelectAll), Box::new(SelectAll))),
     ]];
     if host.workbench && file {
+        groups.push(vec![item("Ask AI", UiIcon::Sparkles, true, Box::new(AskEditorAi))]);
         let mut navigation = Vec::new();
         if host.language_navigation {
             navigation.push(item("Go to Definition", UiIcon::Code, true, Box::new(crate::GoToDefinition)));
@@ -119,7 +120,7 @@ mod tests {
     fn menu_offers_only_what_the_window_and_file_support() {
         let main = MenuScope { workbench: true, language_navigation: true, ..Default::default() };
         assert_eq!(labels(main, true, true), [
-            "Cut", "Copy", "Paste", "Select All", "Go to Definition", "Go to Implementation", "Find References",
+            "Cut", "Copy", "Paste", "Select All", "Ask AI", "Go to Definition", "Go to Implementation", "Find References",
             "Compare With Latest Git Revision", "Compare With Branch...", "Text Actions",
         ]);
         let basic = ["Cut", "Copy", "Paste", "Select All"];

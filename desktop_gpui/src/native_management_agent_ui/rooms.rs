@@ -1090,12 +1090,14 @@ impl NativeManagementPanel {
                 };
                 // Only one known recipient that already runs keeps what it
                 // gets. Anything else is sent the text every time.
-                let key = self
+                let recipients: Vec<&str> = self
                     .rooms
                     .target
-                    .as_ref()
-                    .filter(|_| !self.rooms.starts && self.rooms.also_to.is_empty())
-                    .map(|target| format!("room:{}", target.id));
+                    .iter()
+                    .map(|target| target.id.as_str())
+                    .chain(self.rooms.also_to.iter().map(|_| ""))
+                    .collect();
+                let key = alera_gpui_desktop::editor_assist::room_sent_key(&recipients, self.rooms.starts);
                 self.with_shown_editor(&text, key.as_deref(), max, cx)
             }
         };

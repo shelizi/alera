@@ -244,7 +244,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+I"],
         mac: &["Mod+I"],
         allow_in_terminal: false,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "goToDefinition",

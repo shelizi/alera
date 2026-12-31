@@ -20,6 +20,8 @@ pub(super) struct EditorBeside {
     left_out: Option<String>,
     secret_tab: Option<String>,
     dropped: bool,
+    /// A request of the editor assistant to scroll to once it is loaded.
+    wanted_edit: Option<String>,
     /// A hash of the unsaved text each conversation already has, per tab.
     sent: std::collections::HashMap<(String, String), u64>,
 }
@@ -110,37 +112,46 @@ impl Workbench {
         if owner.read(cx).chat_input_pending(cx) {
             return Front::Composing;
         }
-        let file = || {
-            let (shown, epoch, view) = owner.read(cx).chat_view(cx)?;
-            let root = self.model.root();
-            let relative = view.path.strip_prefix(root).ok()?;
-            if shown != instance {
-                return None;
-            }
-            let catalog = self.runtime_catalog.as_ref()?;
-            let workspace = catalog.workspaces.iter().find(|one| one.path == root)?;
-            let project = catalog.projects.iter().find(|one| one.id == workspace.project_id);
-            let mut context = EditorChatContext {
-                tab_id: alera_core::mcp_editor::native_content_id(
-                    &self.mcp_ui_window_id,
-                    alera_core::mcp_editor::NativeContentKind::Editor,
-                    instance,
-                )?,
-                path: relative.to_string_lossy().replace('\\', "/"),
-                absolute_path: view.path.to_string_lossy().into_owned(),
-                project_id: workspace.project_id.clone(),
-                project_name: project.map(|one| one.name.clone()).unwrap_or_default(),
-                workspace_id: workspace.id.clone(),
-                workspace_name: workspace.name.clone(),
-                ..Default::default()
-            };
-            context.set_view(&view, secret == Some(context.tab_id.as_str()));
-            Some((context, epoch))
-        };
-        match file() {
+        match self.editor_file_context(&owner, instance, secret, cx) {
             Some((context, epoch)) => Front::File(context, (owner.downgrade(), instance, epoch)),
             None => Front::Nothing,
         }
+    }
+
+    /// What `owner` shows of the tab `instance`, with the number that changes
+    /// when the tab is mounted anew.
+    pub(crate) fn editor_file_context(
+        &self,
+        owner: &gpui::Entity<NativeEditor>,
+        instance: u64,
+        secret: Option<&str>,
+        cx: &gpui::App,
+    ) -> Option<(EditorChatContext, u64)> {
+        let (shown, epoch, view) = owner.read(cx).chat_view(cx)?;
+        let root = self.model.root();
+        let relative = view.path.strip_prefix(root).ok()?;
+        if shown != instance {
+            return None;
+        }
+        let catalog = self.runtime_catalog.as_ref()?;
+        let workspace = catalog.workspaces.iter().find(|one| one.path == root)?;
+        let project = catalog.projects.iter().find(|one| one.id == workspace.project_id);
+        let mut context = EditorChatContext {
+            tab_id: alera_core::mcp_editor::native_content_id(
+                &self.mcp_ui_window_id,
+                alera_core::mcp_editor::NativeContentKind::Editor,
+                instance,
+            )?,
+            path: relative.to_string_lossy().replace('\\', "/"),
+            absolute_path: view.path.to_string_lossy().into_owned(),
+            project_id: workspace.project_id.clone(),
+            project_name: project.map(|one| one.name.clone()).unwrap_or_default(),
+            workspace_id: workspace.id.clone(),
+            workspace_name: workspace.name.clone(),
+            ..Default::default()
+        };
+        context.set_view(&view, secret == Some(context.tab_id.as_str()));
+        Some((context, epoch))
     }
 }
 
@@ -193,6 +204,63 @@ impl NativeManagementPanel {
         beside.refresh(cx);
         cx.notify();
         text
+    }
+
+    pub(super) fn want_edit(&mut self, edit_id: Option<String>, cx: &mut Context<Self>) {
+        self.editor_beside.wanted_edit = edit_id;
+        cx.notify();
+    }
+
+    /// Runs after the rows are laid out.
+    pub(super) fn reveal_wanted_edit(&mut self) {
+        let Some(edit_id) = &self.editor_beside.wanted_edit else {
+            return;
+        };
+        let tag = format!("alera-edit:{edit_id}");
+        let asked = |message: &ManagementMessage| message.kind == "You" && message.text.contains(&tag);
+        let Some(at) = self.messages.iter().rposition(asked) else {
+            return;
+        };
+        let Some(local) = self.selected.as_ref().and_then(|id| self.local.get(id)) else {
+            return;
+        };
+        let Some(row) = local.chat.rows.iter().position(|row| row.covers(at)) else {
+            return;
+        };
+        self.editor_beside.wanted_edit = None;
+        self.follow = false;
+        local.history_list.pause_following_tail();
+        local.history_list.scroll_to(gpui::ListOffset { item_ix: row + 1, offset_in_item: px(0.) });
+    }
+
+    /// Under an answer that proposes a change for the editor.
+    pub(super) fn review_change_button(
+        &self,
+        key: &str,
+        message: &ManagementMessage,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        if !message.text.contains("alera-edit:") {
+            return None;
+        }
+        let reply = alera_gpui_desktop::editor_assist::edit_reply(&message.text);
+        let (edit_id, proposal) = (reply.edit_id?, reply.proposal?);
+        cx.try_global::<crate::native_editor_assist::AssistHub>()?.target(&edit_id)?;
+        Some(
+            div()
+                .id(gpui::SharedString::from(format!("{key}-review-change")))
+                .self_start()
+                .py_1()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .cursor_pointer()
+                .hover(|style| style.text_color(rgb(TEXT)))
+                .child(self.t("Review Change"))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let (edit_id, proposal) = (edit_id.clone(), proposal.clone());
+                    cx.emit(BotChatEvent::ReviewEdit { edit_id, proposal });
+                })),
+        )
     }
 
     /// `conversation` may not have received what was sent to it.
