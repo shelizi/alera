@@ -226,6 +226,7 @@ impl RuntimeStore {
             .chain(super::bot_quota_pause_store::BOT_QUOTA_PAUSE_SCHEMA)
             .chain(super::quota_threshold_store::QUOTA_THRESHOLD_SCHEMA)
             .chain(super::quota_recovery_store::QUOTA_RECOVERY_SCHEMA)
+            .chain(super::quota_reading_store::QUOTA_READING_SCHEMA)
             .chain(super::bot_report_format_store::BOT_REPORT_FORMAT_SCHEMA)
             .chain(super::bot_wake_store::BOT_WAKE_SCHEMA)
             .chain(super::bot_reminder_store::BOT_REMINDER_SCHEMA)

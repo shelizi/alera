@@ -239,6 +239,7 @@ impl ServerActor {
         &mut self,
         now: DateTime<Utc>,
     ) -> Option<DateTime<Utc>> {
+        self.save_quota_history().await;
         if let Err(error) = self.evaluate_quota_thresholds(now).await {
             tracing::warn!("quota thresholds could not be checked: {error}");
         }

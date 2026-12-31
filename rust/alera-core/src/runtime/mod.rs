@@ -99,6 +99,7 @@ mod peer_files_store_tests;
 mod peer_work_store;
 mod project_clone_job_store;
 mod project_clone_models;
+mod quota_reading_store;
 mod quota_recovery_store;
 mod quota_threshold_store;
 mod resumed_assignment_store;
@@ -253,6 +254,7 @@ pub use peer_files_store::{
 };
 pub use peer_work_store::{ActivePeerWork, PeerStopQuestion};
 pub use project_clone_models::*;
+pub use quota_reading_store::{QuotaPeriodReading, QuotaReadingChange};
 pub use quota_recovery_store::{
     NewQuotaRecoveryAlert, QuotaPauseReset, QuotaPeriodCycle, QuotaPeriodKey, QuotaRecoveryWatch,
 };

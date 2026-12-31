@@ -77,7 +77,7 @@ const REPORTS_QUOTA: [&str; 8] = [
     "claude", "codex", "cursor", "agy", "grok", "devin", "opencode", "vibe",
 ];
 
-/// Bounded recent readings live in `QuotaPaceHistory` and never leave the Host.
+/// Earlier readings live in `QuotaPaceHistory` and never leave the Host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuotaReading {
     /// No snapshot has been fetched in this Host process.
@@ -279,10 +279,10 @@ fn project_snapshot(
     };
     write_verdict(&mut row, &verdict);
     if matches!(reading, QuotaReading::Current { .. }) && !estimated {
-        let account = row
-            .get("account")
+        let account = snapshot
+            .get("accountId")
             .and_then(Value::as_str)
-            .map(str::to_owned);
+            .and_then(history_account);
         let fetched_at = row.get("fetchedAt").and_then(Value::as_i64);
         attach_pace(&mut row, agent, account.as_deref(), fetched_at, earlier);
     }

@@ -129,6 +129,7 @@ mod bot_lead_work;
 mod bot_merge_batches;
 #[cfg(test)]
 mod bot_merge_batches_tests;
+mod bot_quota_history;
 mod bot_quota_recovered;
 #[cfg(test)]
 mod bot_quota_recovered_tests;
@@ -610,8 +611,8 @@ struct ServerActor {
     managed_workspace_jobs: usize,
     mutation_queue: runtime_mutation_queue::RuntimeMutationQueue,
     agent_quota_cache: Option<(Instant, u64, Value)>,
-    /// Bounded recent readings per quota period used to estimate remaining
-    /// time. This never leaves the Host.
+    /// The stored readings per quota period, as far as estimates use them.
+    /// They never leave the Host.
     agent_quota_pace: crate::agent_quota::QuotaPaceHistory,
     configuration_transfers: configuration_transfers::ConfigurationTransfers,
     account_push: account_push_state::AccountPushState,
