@@ -110,6 +110,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.onFold,
     this.compactCardAnswer = false,
     this.cardAnswer,
+    this.loaded = const [],
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -175,6 +176,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The card-generated answer message, rendered within its question card.
   final Widget? cardAnswer;
+
+  /// The messages at hand, to tell which quoted answer a card sent.
+  final Iterable<ManagementRoomMessage> loaded;
 
   /// Shown where several projects are mixed.
   final String? projectName;
@@ -545,7 +549,13 @@ class ManagementRoomEntry extends StatelessWidget {
                 context,
                 ValueKey('management-quote-${message.id}-${each.id}'),
                 each.author,
-                each.text.trim().split('\n').first,
+                managementCardChoiceWords(
+                      context,
+                      loaded,
+                      each.id,
+                      each.text,
+                    ) ??
+                    each.text.trim().split('\n').first,
                 switch (actions.showAlso) {
                   final show? => () => show(each.id),
                   null => null,
@@ -557,7 +567,13 @@ class ManagementRoomEntry extends StatelessWidget {
                 context,
                 ValueKey('management-quote-${message.id}'),
                 author,
-                text,
+                managementCardChoiceWords(
+                      context,
+                      loaded,
+                      message.replyTo,
+                      text,
+                    ) ??
+                    text,
                 actions.showQuoted,
               ),
           if (progress != null && touch)
