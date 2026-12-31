@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Live verification for the handshake and binary-framing fixtures under
 //! `test/fixtures/wire/`. Split from `wire_fixture_tests_lifecycle.rs` to keep
 //! each module under the line budget; the shared helpers live there.

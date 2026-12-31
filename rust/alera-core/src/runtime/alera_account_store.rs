@@ -71,3 +71,7 @@ fn parse_timestamp(value: String) -> Result<DateTime<Utc>> {
         .map(|value| value.with_timezone(&Utc))
         .with_context(|| format!("invalid account timestamp: {value}"))
 }
+
+#[cfg(test)]
+#[path = "alera_account_store_tests.rs"]
+mod alera_account_store_tests;

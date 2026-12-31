@@ -322,3 +322,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bot_worker_watch_tests.rs"]
+mod bot_worker_watch_tests;

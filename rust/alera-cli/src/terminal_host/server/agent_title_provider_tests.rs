@@ -1,3 +1,4 @@
+#![cfg(all(test, unix))]
 //! Subprocess fixtures exercise the actual deferred execution boundary without credentials.
 use std::collections::HashMap;
 use std::time::Duration;

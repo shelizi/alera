@@ -185,3 +185,7 @@ impl RuntimeStore {
         Ok(changed)
     }
 }
+
+#[cfg(test)]
+#[path = "agent_activity_store_tests.rs"]
+mod agent_activity_store_tests;

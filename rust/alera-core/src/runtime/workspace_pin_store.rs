@@ -25,3 +25,7 @@ impl RuntimeStore {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "workspace_pin_store_tests.rs"]
+mod workspace_pin_store_tests;

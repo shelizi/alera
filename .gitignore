@@ -76,3 +76,5 @@ test/golden/failures/
 
 # Private local release destination; never include it in public source or packages.
 /.alera-release.local.json
+
+__pycache__/

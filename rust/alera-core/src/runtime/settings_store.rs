@@ -232,3 +232,7 @@ impl RuntimeStore {
         self.runtime_settings().await
     }
 }
+
+#[cfg(test)]
+#[path = "settings_store_tests.rs"]
+mod settings_store_tests;

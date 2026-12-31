@@ -1,13 +1,13 @@
-use super::agent_context_copilot::read_model_in;
-use super::agent_model_switch::MODEL_SWITCH;
-use super::agent_model_switch_plan::{
+use super::super::agent_context_copilot::read_model_in;
+use super::super::agent_model_switch::MODEL_SWITCH;
+use super::super::agent_model_switch_plan::{
     allowed_terminal_efforts, parse_transcript_model, terminal_switch_commands,
     terminal_switch_support,
 };
-use super::agent_models::{Model, Offered};
-use super::bot_work_requests_tests::tool;
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::{hook, working};
+use super::super::agent_models::{Model, Offered};
+use super::super::bot_work_requests_tests::tool;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::{hook, working};
 use crate::management_agent::known_options;
 use crate::management_bot_instructions::conversation_folder;
 use alera_core::management_acp::{ManagementConfigOption, ManagementProvider};
@@ -355,7 +355,7 @@ async fn pi_validates_against_offered_models_and_sends_model_then_thinking() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        super::agent_title_state::AgentTitleState::read(&tab)
+        super::super::agent_title_state::AgentTitleState::read(&tab)
             .unwrap()
             .known_model
             .as_deref(),

@@ -382,3 +382,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "dispatch_context_install_tests_startup_recovery.rs"]
+mod dispatch_context_install_tests_startup_recovery;

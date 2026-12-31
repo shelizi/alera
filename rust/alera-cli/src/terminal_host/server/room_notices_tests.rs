@@ -1,8 +1,8 @@
-use super::bot_work_requests_tests::tool;
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::working;
-use super::room_delivery_tests::{post, room};
-use super::ServerCommand;
+use super::super::bot_work_requests_tests::tool;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::working;
+use super::super::room_delivery_tests::{post, room};
+use super::super::ServerCommand;
 use crate::terminal_host::client::ClientHandle;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -19,7 +19,7 @@ async fn shown(
     commands: &mut UnboundedReceiver<ServerCommand>,
 ) -> Vec<Value> {
     let (app, mut events) = ClientHandle::test_channels();
-    let app = super::actor_test_harness::local_client(app);
+    let app = super::super::actor_test_harness::local_client(app);
     fixture.actor.clients.insert(7, app);
     while let Ok(command) = commands.try_recv() {
         if let ServerCommand::RoomNotice(notice) = command {

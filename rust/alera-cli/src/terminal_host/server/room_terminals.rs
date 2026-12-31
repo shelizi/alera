@@ -76,3 +76,7 @@ impl ServerActor {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "room_terminals_tests.rs"]
+mod room_terminals_tests;

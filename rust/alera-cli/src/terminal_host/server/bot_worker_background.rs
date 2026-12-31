@@ -98,3 +98,7 @@ impl ServerActor {
         Ok(next)
     }
 }
+
+#[cfg(test)]
+#[path = "bot_worker_background_tests.rs"]
+mod bot_worker_background_tests;

@@ -226,3 +226,7 @@ impl LeadSettingsNews {
         self.looked = Some(Instant::now());
     }
 }
+
+#[cfg(test)]
+#[path = "lead_settings_requests_tests.rs"]
+mod lead_settings_requests_tests;

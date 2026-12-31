@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::deferred_admission::{
+use super::super::deferred_admission::{
     DeferredAdmission, DeferredRequestClass, DEFERRED_REQUEST_BACKPRESSURE_CODE,
 };
-use super::deferred_admission_tests::request_type_entry;
+use super::super::deferred_admission_tests::request_type_entry;
 use crate::terminal_host::host_error::HostError;
 
 #[tokio::test]

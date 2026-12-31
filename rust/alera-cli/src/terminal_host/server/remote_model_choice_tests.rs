@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! What becomes of a model chosen for work on another computer, against one
 //! that only answers in this process.
 use super::bot_work_requests_tests::tool;

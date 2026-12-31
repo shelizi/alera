@@ -1,4 +1,4 @@
-use super::{AgentProfile, LocalAleraAccount, RuntimeStore};
+use super::super::{AgentProfile, LocalAleraAccount, RuntimeStore};
 use chrono::Utc;
 use serde_json::{json, Value};
 
@@ -98,7 +98,7 @@ async fn configuration_profile_deletion_is_atomic_and_keeps_referenced_profiles(
         .upsert_agent_profile(profile("one"), None)
         .await
         .unwrap();
-    let automation = super::agent_profile_removal_store_tests::automation("one");
+    let automation = super::super::agent_profile_removal_store_tests::automation("one");
     store
         .upsert_automation(automation.clone(), automation.created_by.clone())
         .await
@@ -317,7 +317,7 @@ async fn configuration_absent_catalogs_remove_entries_but_not_referenced_profile
             .await
             .unwrap();
         if referenced {
-            let automation = super::agent_profile_removal_store_tests::automation("one");
+            let automation = super::super::agent_profile_removal_store_tests::automation("one");
             store
                 .upsert_automation(automation.clone(), automation.created_by.clone())
                 .await

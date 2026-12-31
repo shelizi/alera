@@ -27,7 +27,7 @@ final _areas = <_Area>[
   // What every client sees, or what decides who owns the runtime folder.
   _Area(
     RegExp(
-      r'(^|/)(main|cli|protocol|control_file|frame_codec|mod|server|server_runner|requests|host_status|host_capabilities)\.rs$',
+      r'(^|/)(main|cli|protocol|control_file|frame_codec|mod|server|server_runner|actor|exports|requests|host_status|host_capabilities)\.rs$',
     ),
     const <String>[],
   ),

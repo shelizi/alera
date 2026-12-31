@@ -451,3 +451,7 @@ impl RuntimeStore {
         Ok(done.rows_affected() == 1)
     }
 }
+
+#[cfg(test)]
+#[path = "peer_access_store_tests.rs"]
+mod peer_access_store_tests;

@@ -1,7 +1,7 @@
-use super::actor_test_harness::mobile_client;
-use super::bot_worker_dispatch_tests::Fixture;
-use super::room_delivery_tests::room;
-use super::*;
+use super::super::actor_test_harness::mobile_client;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::room_delivery_tests::room;
+use super::super::*;
 use crate::terminal_host::client::ClientHandle;
 use alera_core::runtime::{ManagementMobileAccess, MobileDevice, MobileDevicePermission};
 use serde_json::{json, Value};

@@ -143,3 +143,7 @@ impl ServerActor {
         Ok(json!({"changed":changed.len()}))
     }
 }
+
+#[cfg(test)]
+#[path = "agent_activity_requests_tests.rs"]
+mod agent_activity_requests_tests;

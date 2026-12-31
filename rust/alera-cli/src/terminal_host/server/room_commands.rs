@@ -114,3 +114,7 @@ mod tests {
         assert_eq!(meaning("Hello", None), Meaning::Words);
     }
 }
+
+#[cfg(test)]
+#[path = "room_commands_tests.rs"]
+mod room_commands_tests;

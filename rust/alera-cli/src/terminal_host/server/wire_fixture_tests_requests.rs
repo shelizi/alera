@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Golden wire-contract coverage for the request-side fixtures shared with
 //! the Flutter clients.
 //!

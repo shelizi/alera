@@ -143,3 +143,7 @@ impl ServerActor {
         self.enqueue_push_event(PushEvent::room_notice(notice.kind, agent, location));
     }
 }
+
+#[cfg(test)]
+#[path = "room_notices_tests.rs"]
+mod room_notices_tests;

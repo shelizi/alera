@@ -115,3 +115,7 @@ impl RuntimeStore {
             .filter(|dispatch| dispatch.status == super::OrchestrationDispatchStatus::Stalled))
     }
 }
+
+#[cfg(test)]
+#[path = "orchestration_stall_store_tests.rs"]
+mod orchestration_stall_store_tests;

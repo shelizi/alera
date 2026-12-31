@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::collections::HashMap;
 
 use alera_core::runtime::{RuntimeAiAssistSettings, RuntimeStore, WorkspaceTabRecord};

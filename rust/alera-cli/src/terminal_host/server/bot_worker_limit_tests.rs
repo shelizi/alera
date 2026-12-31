@@ -1,6 +1,6 @@
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_limit::Memory;
-use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, room};
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_limit::Memory;
+use super::super::room_delivery_tests::{add_phone, call, from_phone, let_phone, room};
 use alera_core::runtime::ManagementMobileAccess;
 use serde_json::{json, Value};
 

@@ -7,8 +7,8 @@ use crate::terminal_host::alera_account::AuthProvider;
 use crate::terminal_host::client::ClientHandle;
 use crate::terminal_host::host_error::HostError;
 
-use super::actor_test_harness::{local_client, mobile_client, test_actor};
-use super::deferred_admission::{DeferredAdmission, DEFERRED_REQUEST_BACKPRESSURE_CODE};
+use super::super::actor_test_harness::{local_client, mobile_client, test_actor};
+use super::super::deferred_admission::{DeferredAdmission, DEFERRED_REQUEST_BACKPRESSURE_CODE};
 
 #[tokio::test]
 async fn authoritative_subscription_sync_updates_lifecycle_and_waiter() {
@@ -97,7 +97,7 @@ async fn configuration_mobile_surface_never_exposes_cloud_credentials_or_setting
 
 #[tokio::test]
 async fn local_configuration_backup_wire_only_projects_current_account_counts() {
-    use super::client_delivery::LocalClientRole;
+    use super::super::client_delivery::LocalClientRole;
     use chrono::Utc;
 
     let dir = tempfile::tempdir().unwrap();

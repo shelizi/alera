@@ -129,3 +129,7 @@ impl ServerActor {
         Ok(json!({"asked":true}))
     }
 }
+
+#[cfg(test)]
+#[path = "lead_check_tests.rs"]
+mod lead_check_tests;

@@ -7,8 +7,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::terminal_host::client::{ClientFrame, ClientHandle};
 
-use super::actor_test_harness::{local_client, test_actor};
-use super::{ServerActor, ServerCommand};
+use super::super::actor_test_harness::{local_client, test_actor};
+use super::super::{ServerActor, ServerCommand};
 
 fn workspace_tab(tab_id: &str, workspace_id: &str, kind: &str) -> WorkspaceTabRecord {
     let now = Utc::now();

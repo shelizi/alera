@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! What every request was allowed to do before the policies became one table.
 //!
 //! The two files were written from the code of that time and hold the complete

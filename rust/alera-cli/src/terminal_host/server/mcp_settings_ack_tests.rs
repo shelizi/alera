@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Authenticated settings command admission and scalar result ACK.
 use std::collections::HashMap;
 

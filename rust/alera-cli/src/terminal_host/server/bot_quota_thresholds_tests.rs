@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::actor_test_harness::{local_client, test_actor};
 use super::bot_wake_queue_tests::{sent, tick, waking};
 use super::bot_worker_dispatch_tests::Fixture;

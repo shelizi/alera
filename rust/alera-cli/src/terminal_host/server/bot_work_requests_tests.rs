@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::bot_worker_dispatch_tests::Fixture;
 use crate::terminal_host::client::ClientHandle;
 use crate::terminal_host::session::Session;

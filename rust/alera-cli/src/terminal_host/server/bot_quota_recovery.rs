@@ -498,3 +498,7 @@ impl ServerActor {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "bot_quota_recovery_tests.rs"]
+mod bot_quota_recovery_tests;

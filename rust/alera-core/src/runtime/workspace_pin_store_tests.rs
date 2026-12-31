@@ -2,7 +2,7 @@ use chrono::Utc;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::Row;
 
-use super::{
+use super::super::{
     Project, ProjectKind, RuntimeStore, Workspace, WorkspaceKind, WorkspaceStatus, LOCAL_HOST_ID,
     RUNTIME_DATABASE_FILE_NAME,
 };
@@ -121,7 +121,7 @@ async fn direct_archive_toggle_keeps_tags_pinning_and_branch() {
 
 #[tokio::test]
 async fn auto_archive_only_idle_unpinned_linked_workspaces_without_tabs() {
-    use super::WorkspaceTabRecord;
+    use super::super::WorkspaceTabRecord;
     let (_dir, store) = store().await;
     store.upsert_project(project("p")).await.unwrap();
     store.set_auto_archive_workspaces_after_days(7).await.unwrap();

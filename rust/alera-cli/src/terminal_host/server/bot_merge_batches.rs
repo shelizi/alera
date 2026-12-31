@@ -1017,3 +1017,7 @@ impl MergeLead {
 #[cfg(test)]
 #[path = "bot_merge_batches_special_tests.rs"]
 mod special_entry_tests;
+
+#[cfg(test)]
+#[path = "bot_merge_batches_tests.rs"]
+mod bot_merge_batches_tests;

@@ -402,3 +402,7 @@ fn set_pointer(value: &mut Value, pointer: &str, next: Value) {
     }
     parent[keys[keys.len() - 1]] = next;
 }
+
+#[cfg(test)]
+#[path = "configuration_store_tests.rs"]
+mod configuration_store_tests;

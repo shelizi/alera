@@ -4,9 +4,9 @@ use alera_core::runtime::{Project, ProjectKind, RuntimeStore, Workspace};
 use chrono::Utc;
 use serde_json::json;
 
-use super::actor_test_harness::{local_client, mobile_client, test_actor};
-use super::mobile_gateway_surface::{mobile_request_allowed, MOBILE_HELLO_CAPABILITIES};
-use super::workspace_section_requests::WorkspaceSectionRequestHandler;
+use super::super::actor_test_harness::{local_client, mobile_client, test_actor};
+use super::super::mobile_gateway_surface::{mobile_request_allowed, MOBILE_HELLO_CAPABILITIES};
+use super::super::workspace_section_requests::WorkspaceSectionRequestHandler;
 use crate::terminal_host::client::ClientHandle;
 
 #[tokio::test]

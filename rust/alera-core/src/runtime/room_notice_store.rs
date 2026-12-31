@@ -158,3 +158,7 @@ impl RuntimeStore {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "room_notice_store_tests.rs"]
+mod room_notice_store_tests;

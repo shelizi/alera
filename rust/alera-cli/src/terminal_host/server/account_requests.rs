@@ -592,3 +592,7 @@ impl ServerActor {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "account_requests_tests.rs"]
+mod account_requests_tests;

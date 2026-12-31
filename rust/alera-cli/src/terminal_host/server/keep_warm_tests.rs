@@ -1,11 +1,11 @@
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::{hook, working};
-use super::keep_warm_asking::{is_all_well, CHECK, CHECK_TITLE};
-use super::room_delivery::ROOM_GENERATION;
-use super::room_delivery_tests::{
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::{hook, working};
+use super::super::keep_warm_asking::{is_all_well, CHECK, CHECK_TITLE};
+use super::super::room_delivery::ROOM_GENERATION;
+use super::super::room_delivery_tests::{
     add_phone, call, from_phone, let_phone, page, post, prompts, room,
 };
-use super::ServerCommand;
+use super::super::ServerCommand;
 use crate::agent_session_history_scan::ProviderHistoryRoot;
 use crate::agent_status::AgentHookEvent;
 use alera_core::runtime::{ManagementMobileAccess, ManagementStoredEvent};
@@ -51,7 +51,7 @@ async fn reported() -> Warm {
 
 async fn watch(mut fixture: Fixture) -> Warm {
     // Fixed at its first use, and silence is never counted from before it.
-    super::host_status::host_started_at();
+    super::super::host_status::host_started_at();
     let start = Utc::now();
     let (inbox, commands) = tokio::sync::mpsc::unbounded_channel();
     fixture.actor.inbox = inbox;
@@ -511,7 +511,7 @@ async fn the_lead_is_asked_apart_from_its_wakes_and_is_silent_when_all_is_well()
     assert_eq!(asked.len(), 1);
     assert!(asked[0]["text"].as_str().unwrap().starts_with(CHECK_TITLE));
     assert_eq!(warm.checks().await, 1);
-    let midnight = super::bot_wake_queue::today(Utc::now());
+    let midnight = super::super::bot_wake_queue::today(Utc::now());
     assert_eq!(
         store.bot_wake_batches_since(&bot, midnight).await.unwrap(),
         0

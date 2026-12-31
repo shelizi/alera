@@ -59,3 +59,7 @@ impl ServerActor {
         control_file::delete_control_file(&self.control_file_path);
     }
 }
+
+#[cfg(test)]
+#[path = "server_shutdown_tests.rs"]
+mod server_shutdown_tests;

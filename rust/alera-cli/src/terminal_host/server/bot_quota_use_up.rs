@@ -235,3 +235,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "bot_quota_use_up_tests.rs"]
+mod bot_quota_use_up_tests;

@@ -258,3 +258,7 @@ impl ServerActor {
         )))
     }
 }
+
+#[cfg(test)]
+#[path = "bot_dispatch_order_tests.rs"]
+mod bot_dispatch_order_tests;

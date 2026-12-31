@@ -4,8 +4,8 @@ use std::time::Duration;
 use alera_core::runtime::RuntimeStore;
 use serde_json::json;
 
-use super::actor_test_harness::{local_client, test_actor};
-use super::workspace_sidebar_requests::{WorkspaceTagChange, WorkspaceTagRequestHandler};
+use super::super::actor_test_harness::{local_client, test_actor};
+use super::super::workspace_sidebar_requests::{WorkspaceTagChange, WorkspaceTagRequestHandler};
 use crate::terminal_host::client::ClientHandle;
 use crate::terminal_host::host_error::HostError;
 
@@ -333,8 +333,8 @@ async fn recovered_agents_appear_as_unknown_in_presence_items_without_shells() {
 
 #[tokio::test]
 async fn sidebar_snapshot_moves_payload_to_last_authorized_waiter() {
-    use super::actor_test_harness::mobile_client;
-    use super::ServerCommand;
+    use super::super::actor_test_harness::mobile_client;
+    use super::super::ServerCommand;
     use crate::terminal_host::client::ClientFrame;
 
     let dir = tempfile::tempdir().unwrap();

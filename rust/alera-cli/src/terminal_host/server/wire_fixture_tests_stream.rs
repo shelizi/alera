@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Golden wire-contract fixtures for the terminal output stream.
 //!
 //! Same shared contract as `wire_fixture_tests.rs`, covering the output lane:

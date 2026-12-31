@@ -1,5 +1,5 @@
-use super::bot_worker_dispatch_tests::Fixture;
-use super::room_delivery_tests::{answer, call, post, room, state};
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::room_delivery_tests::{answer, call, post, room, state};
 use crate::management_agent::known_options;
 use crate::management_bot_instructions::conversation_folder;
 use alera_core::management_acp::ManagementProvider;

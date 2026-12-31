@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! What a resuming client is served: the gap it missed, or a full snapshot
 //! when the host can no longer place it in the output stream.
 

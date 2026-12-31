@@ -1,7 +1,7 @@
 use chrono::Utc;
 use serde_json::json;
 
-use super::{
+use super::super::{
     AgentProfileLaunchReceiptOutcome, RuntimeStore, WorkspaceTabRecord,
     AGENT_PROFILE_LAUNCH_RECEIPT_CAPACITY_PER_SCOPE_WORKSPACE,
 };

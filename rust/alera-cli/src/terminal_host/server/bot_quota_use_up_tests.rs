@@ -1,6 +1,8 @@
-use super::actor_test_harness::test_actor;
-use super::bot_quota_thresholds_tests::{deliver_thresholds, set_cache, setup_lead, wake_texts};
-use super::bot_worker_dispatch_tests::Fixture;
+use super::super::actor_test_harness::test_actor;
+use super::super::bot_quota_thresholds_tests::{
+    deliver_thresholds, set_cache, setup_lead, wake_texts,
+};
+use super::super::bot_worker_dispatch_tests::Fixture;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -148,13 +150,6 @@ async fn another_host_does_not_repeat_a_reminder() {
     let next_reminder = next_reset - Duration::hours(11);
     let next_readings = week(next_reading, 50.0, next_reset);
     next.note_quota_pace(&json!({ "snapshots": next_readings.clone() }));
-    next.agent_quota_cache = Some((
-        Instant::now(),
-        0,
-        json!({ "snapshots": next_readings }),
-    ));
-    assert_eq!(
-        next.evaluate_quota_use_up(next_reminder).await.unwrap(),
-        1
-    );
+    next.agent_quota_cache = Some((Instant::now(), 0, json!({ "snapshots": next_readings })));
+    assert_eq!(next.evaluate_quota_use_up(next_reminder).await.unwrap(), 1);
 }

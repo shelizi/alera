@@ -1,8 +1,8 @@
-use super::bot_status_overview::quotas_left;
-use super::bot_work_requests_tests::tool;
-use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::{hook, working};
-use super::first_agent_message::{
+use super::super::bot_status_overview::quotas_left;
+use super::super::bot_work_requests_tests::tool;
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::{hook, working};
+use super::super::first_agent_message::{
     CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES,
 };
 use crate::terminal_output_cleaning::is_important;

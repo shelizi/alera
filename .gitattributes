@@ -13,3 +13,8 @@
 *.ttf binary
 *.woff2 binary
 *.zip binary
+
+# Module lists, where two branches mostly add one line each.
+# tool/quality/module_list_guard.py keeps them safe to merge this way.
+rust/alera-cli/src/terminal_host/server.rs merge=union
+rust/alera-core/src/runtime/mod.rs merge=union

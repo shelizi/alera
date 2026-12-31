@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Operation-contract coverage for `orchestration.*` requests: the matrix in
 //! `docs/orchestration-operation-contract.md` names replay, ownership, and
 //! restart guarantees each operation must keep. These tests pin the cells that

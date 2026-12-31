@@ -54,3 +54,7 @@ impl ServerActor {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "host_status_tests.rs"]
+mod host_status_tests;

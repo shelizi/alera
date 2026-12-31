@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::actor_test_harness::{local_client, mobile_client, test_actor};
 use crate::terminal_host::client::ClientHandle;
 

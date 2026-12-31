@@ -226,3 +226,7 @@ impl RuntimeStore {
         Ok(true)
     }
 }
+
+#[cfg(test)]
+#[path = "bot_requirement_store_tests.rs"]
+mod bot_requirement_store_tests;

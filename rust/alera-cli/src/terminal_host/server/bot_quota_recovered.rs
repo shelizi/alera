@@ -519,3 +519,7 @@ mod tests {
         assert!(!deciding_periods(&models).1);
     }
 }
+
+#[cfg(test)]
+#[path = "bot_quota_recovered_tests.rs"]
+mod bot_quota_recovered_tests;

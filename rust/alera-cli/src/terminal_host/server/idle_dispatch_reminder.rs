@@ -374,3 +374,7 @@ impl ServerActor {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "idle_dispatch_reminder_tests.rs"]
+mod idle_dispatch_reminder_tests;

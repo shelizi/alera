@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Host authorization and UI receipt tests for cross-project MCP navigation.
 //! Navigation cannot borrow another project's PTY identity or bypass App ACK.
 use std::collections::HashMap;

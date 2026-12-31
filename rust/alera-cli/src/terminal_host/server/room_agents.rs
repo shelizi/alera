@@ -227,3 +227,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "room_agents_tests.rs"]
+mod room_agents_tests;

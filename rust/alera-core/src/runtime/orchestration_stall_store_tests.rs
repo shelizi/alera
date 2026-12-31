@@ -1,4 +1,4 @@
-use super::{
+use super::super::{
     NewOrchestrationTask, OrchestrationDispatchStatus, OrchestrationGateStatus,
     OrchestrationTaskStatus, RuntimeStore,
 };
@@ -385,11 +385,11 @@ async fn deadline_scans_skip_current_workers_and_recheck_after_concurrent_activi
 
     for (query, index) in [
         (
-            super::orchestration_dispatch_store::EXPIRED_ACTIVITY_EXISTS_SQL,
+            super::super::orchestration_dispatch_store::EXPIRED_ACTIVITY_EXISTS_SQL,
             "orchestrationDispatchActivityDeadlineIdx",
         ),
         (
-            super::orchestration_dispatch_store::EXPIRED_ACCEPTANCE_IDS_SQL,
+            super::super::orchestration_dispatch_store::EXPIRED_ACCEPTANCE_IDS_SQL,
             "orchestrationDispatchAcceptanceDeadlineIdx",
         ),
     ] {

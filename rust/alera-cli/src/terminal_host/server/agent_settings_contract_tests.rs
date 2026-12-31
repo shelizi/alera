@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Operation-contract coverage for the `agentProfile.*`, `runtimeSettings.*`,
 //! and `status.get` requests: the matrix in
 //! `docs/agent-settings-operation-contract.md` names the replay and conflict

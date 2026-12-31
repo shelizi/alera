@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::bot_worker_dispatch_tests::Fixture;
 use super::room_attachments_tests::upload;
 use super::room_delivery_tests::{

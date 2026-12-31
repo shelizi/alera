@@ -1,5 +1,5 @@
-use super::bot_worker_dispatch_tests::Fixture;
-use super::room_delivery_tests::{call, room};
+use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::room_delivery_tests::{call, room};
 use crate::management_agent::known_options;
 use crate::management_bot_instructions::conversation_folder;
 use crate::terminal_host::host_error::HostError;

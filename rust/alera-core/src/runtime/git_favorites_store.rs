@@ -483,3 +483,7 @@ impl RuntimeStore {
         Ok(json!({"scopeKey":key,"branches":branches,"present":true,"changed":changed}))
     }
 }
+
+#[cfg(test)]
+#[path = "git_favorites_store_tests.rs"]
+mod git_favorites_store_tests;

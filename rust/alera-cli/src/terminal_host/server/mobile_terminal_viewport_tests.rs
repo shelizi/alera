@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! What a mobile attach does to the live PTY's size.
 //!
 //! A phone claims the viewport driver seat when it attaches, and the host

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::{account_push_state, RuntimeStore};
 
 pub(super) async fn account_push_for_test(

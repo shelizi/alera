@@ -177,3 +177,7 @@ impl ServerActor {
         Ok(Some(heard))
     }
 }
+
+#[cfg(test)]
+#[path = "bot_takeover_tests.rs"]
+mod bot_takeover_tests;

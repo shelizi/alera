@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Work that goes on after it was accepted, and work from before Alera kept the
 //! conversation of a worker.
 use super::bot_work_requests_tests::tool;

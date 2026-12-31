@@ -1,6 +1,6 @@
 use chrono::Utc;
 
-use super::{RuntimeStore, WorkspaceTabRecord};
+use super::super::{RuntimeStore, WorkspaceTabRecord};
 
 // This trigger belongs to workspaceTabs, so dropping codexChatState leaves it behind.
 const LEGACY_CODEX_SCHEMA: &[&str] = &[

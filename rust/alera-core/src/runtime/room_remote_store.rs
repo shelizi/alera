@@ -590,3 +590,7 @@ impl RuntimeStore {
         Ok(rows.into_iter().collect())
     }
 }
+
+#[cfg(test)]
+#[path = "room_remote_store_tests.rs"]
+mod room_remote_store_tests;

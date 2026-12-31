@@ -513,3 +513,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "room_page_tests.rs"]
+mod room_page_tests;

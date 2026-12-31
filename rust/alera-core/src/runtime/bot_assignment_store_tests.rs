@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use chrono::{DateTime, Duration, Utc};
 use BotAssignmentEvent as Event;

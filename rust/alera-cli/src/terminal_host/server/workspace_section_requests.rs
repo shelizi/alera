@@ -106,3 +106,7 @@ fn required<'a>(payload: &'a Value, key: &str) -> HostResult<&'a str> {
 fn state_error(error: impl std::fmt::Display) -> HostError {
     HostError::state(error.to_string())
 }
+
+#[cfg(test)]
+#[path = "workspace_section_requests_tests.rs"]
+mod workspace_section_requests_tests;

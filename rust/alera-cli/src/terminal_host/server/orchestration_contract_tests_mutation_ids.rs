@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! `clientMutationId` receipt coverage for `orchestration.send` / `reply` /
 //! `escalate` / `ask`: replay, payload-conflict, and in-progress cells of the
 //! contract matrix.

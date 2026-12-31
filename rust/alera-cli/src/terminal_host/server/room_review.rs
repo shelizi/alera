@@ -222,3 +222,7 @@ fn open_work(found: WorkChanges, shared: bool) -> Value {
         .collect();
     json!({"files":files,"more":found.more,"shared":shared})
 }
+
+#[cfg(test)]
+#[path = "room_review_tests.rs"]
+mod room_review_tests;

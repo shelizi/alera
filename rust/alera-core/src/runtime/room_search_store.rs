@@ -171,3 +171,7 @@ impl RuntimeStore {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "room_search_store_tests.rs"]
+mod room_search_store_tests;
