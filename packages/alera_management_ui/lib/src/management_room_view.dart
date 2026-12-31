@@ -2281,6 +2281,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               : null,
           actions: actions,
           told: look.open ? _rooms.worker(message.target?.id) : null,
+          addedTo: _rooms.isFurtherRemoteMessage(message)
+              ? _rooms.worker(message.target?.id)
+              : null,
           marked: look.marked,
           touch: widget.touch,
           localFiles: widget.localFiles ?? !widget.touch,

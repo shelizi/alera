@@ -96,6 +96,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.onCancelAnswer,
     this.projectName,
     this.told,
+    this.addedTo,
     this.lastReport = false,
     this.accepted,
     this.accepting = false,
@@ -150,6 +151,10 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The worker that has this message right now.
   final ManagementAssignment? told;
+
+  /// The work on another computer that a further message was written for, with
+  /// its files. Unlike [told], whether or not the message got there.
+  final ManagementAssignment? addedTo;
 
   /// Whether the paths of its files belong to this computer.
   final bool localFiles;
@@ -695,11 +700,11 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           // Its files on their way, on the message they were added to.
           if (_further)
-            if (told case final told?
-                when ManagementRemoteState.ofMessage(told, message.id))
+            if (addedTo ?? told case final work?
+                when ManagementRemoteState.ofMessage(work, message.id))
               Padding(
                 padding: const EdgeInsets.only(left: 20, top: 4),
-                child: ManagementRemoteState(told, messageId: message.id),
+                child: ManagementRemoteState(work, messageId: message.id),
               ),
           if (message.whileAway)
             if (message.remoteAt?.toLocal() case final at?)
@@ -758,7 +763,9 @@ class ManagementRoomEntry extends StatelessWidget {
             padding: const EdgeInsets.only(top: 2),
             child: ManagementRemoteState(sent),
           )
-        else if (message.problem case final problem? when !apart)
+        else if (message.problem case final problem?
+            when !apart &&
+                !ManagementRemoteState.says(addedTo, message.id, problem))
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: ManagementText(problem, style: muted),

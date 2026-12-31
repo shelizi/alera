@@ -1242,6 +1242,56 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('why a file of a later message failed is said once', (
+    tester,
+  ) async {
+    const problem = 'notes.txt is no longer there.';
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('running', {
+          'files': [
+            {
+              'messageId': 'more',
+              'fileId': 'notes',
+              'name': 'notes.txt',
+              'size': 10,
+              'sentBytes': 0,
+              'state': 'failed',
+              'problem': problem,
+            },
+          ],
+        }),
+      ]
+      ..rooms.say(
+        'Also these notes',
+        id: 'more',
+        project: _website,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'failed',
+          'problem': problem,
+          'target': {'kind': 'assignment', 'id': 'job', 'name': 'Claude'},
+        },
+      )
+      // A newer one reached the same work.
+      ..rooms.say(
+        'And this',
+        project: _website,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'delivered',
+          'target': {'kind': 'assignment', 'id': 'job', 'name': 'Claude'},
+        },
+      )
+      ..event('running', '');
+    await hosts.show(tester);
+    expect(find.text(problem), findsOneWidget);
+    await close(tester);
+  });
+
   test('a refusal with a code is read, but not that of a takeover', () {
     expect(
       managementHostReason(const _Refused('This work has ended.')),

@@ -81,6 +81,18 @@ class ManagementRemoteState extends StatelessWidget {
   static bool ofMessage(ManagementAssignment item, String messageId) =>
       _files(item, messageId).any((file) => !file.done);
 
+  /// Whether the line about these files gives that reason already.
+  static bool says(
+    ManagementAssignment? item,
+    String messageId,
+    String problem,
+  ) =>
+      item != null &&
+      _files(
+        item,
+        messageId,
+      ).any((file) => file.state == 'failed' && file.problem == problem);
+
   static bool of(ManagementAssignment? item) => switch (item?.remote) {
     final remote? =>
       remote.stopping ||
