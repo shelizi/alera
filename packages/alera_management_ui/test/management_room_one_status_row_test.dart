@@ -81,7 +81,7 @@ void main() {
     expect(find.text('Lead Todo 1/2'), findsOneWidget);
     expect(find.byKey(const Key('management-room-todos-toggle')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('management-room-working')));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     expect(find.text('Run integration checks'), findsOneWidget);
     expect(find.text('Review the result'), findsOneWidget);
@@ -108,7 +108,7 @@ void main() {
     expect(find.byType(ManagementBusyDots), findsNothing);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byKey(const Key('management-room-working')));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     final list = find.byKey(const Key('management-room-working-list'));
     expect(list, findsOneWidget);
@@ -174,7 +174,7 @@ void main() {
       final rooms = _Todos()..host.memory.selectedRoom = '';
       await tester.pumpWidget(rooms.panel(phone: phone, expanded: false));
       await settle(tester);
-      await tester.tap(find.byKey(const Key('management-room-working')));
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
 
       final row = find.byKey(const Key('management-room-todos-item-0'));
@@ -197,6 +197,43 @@ void main() {
     });
   }
 
+  for (final phone in [false, true]) {
+    testWidgets(
+      'a part of the line lists its kind alone, ${phone ? 'phone' : 'desktop'}',
+      (tester) async {
+        final rooms = _workingTodos();
+        await tester.pumpWidget(
+          rooms.panel(phone: phone, expanded: false, width: phone ? 360 : 800),
+        );
+        await settle(tester);
+        const list = Key('management-room-working-list');
+        const todo = Key('management-room-todos-item-0');
+        Future<void> press(String name) async {
+          await tester.tap(find.byKey(Key('management-room-working-$name')));
+          await settle(tester);
+        }
+
+        await press('todos');
+        expect(find.byKey(todo), findsOneWidget);
+        expect(find.textContaining('Compile the app'), findsNothing);
+        await press('working');
+        expect(find.textContaining('Compile the app'), findsWidgets);
+        expect(find.byKey(todo, skipOffstage: false), findsNothing);
+        await press('working');
+        expect(find.byKey(list), findsNothing);
+
+        await press('todos');
+        await press('all');
+        expect(find.text('Collapse'), findsOneWidget);
+        expect(find.byKey(todo, skipOffstage: false), findsOneWidget);
+        await press('all');
+        expect(find.byKey(list), findsNothing);
+        expect(tester.takeException(), isNull);
+        await close(tester);
+      },
+    );
+  }
+
   testWidgets('desktop working row keeps its animated dots', (tester) async {
     final rooms = _workingTodos();
     await tester.pumpWidget(rooms.panel(expanded: false));
@@ -213,7 +250,7 @@ void main() {
       rooms.panel(phone: true, expanded: false, readOnly: true),
     );
     await settle(tester);
-    await tester.tap(find.byKey(const Key('management-room-working')));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('management-room-todos-item-0')));
     await settle(tester);
@@ -252,7 +289,7 @@ void main() {
       rooms.panel(phone: true, expanded: false, width: 360),
     );
     await settle(tester);
-    await tester.tap(find.byKey(const Key('management-room-working')));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     final list = find.byKey(const Key('management-room-working-list'));
     final last = find.text('Todo item 39');

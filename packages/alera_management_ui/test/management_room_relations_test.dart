@@ -134,11 +134,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(entrance));
     await settle(tester);
-    final line = find.byKey(const Key('management-room-working'));
-    expect(find.text('1 Waiting for You · 1 Working'), findsOneWidget);
+    expect(find.text('1 Waiting for You'), findsOneWidget);
+    expect(find.text('1 Working'), findsOneWidget);
     expect(find.textContaining('Job'), findsNothing);
 
-    await tester.tap(line);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     // It only opens. Whoever needs the user comes first.
     expect(opened, isEmpty);
@@ -154,7 +154,7 @@ void main() {
     rooms.jobs = [rooms.jobs!.first];
     rooms.changes.add(null);
     await settle(tester);
-    await tester.tap(line);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     expect(find.text('Codex · Job working · Working'), findsOneWidget);
     expect(find.text('Open'), findsNothing);

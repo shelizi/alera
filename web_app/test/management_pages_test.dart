@@ -613,7 +613,7 @@ void main() {
       ];
     await _pump(tester, client, chat);
     expect(find.text('Other Running Agents'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('management-room-working')));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await _settle(tester);
     final agent = find.byKey(
       const ValueKey('management-room-other-agent-web-worker'),

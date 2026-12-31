@@ -71,7 +71,7 @@ void main() {
   ) async {
     final rooms = _Writing()..writes = false;
     await _open(tester, rooms);
-    await tester.tap(find.byKey(const Key('management-room-working')));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     await tester.tap(find.text('Stop'));
     await settle(tester);
@@ -89,7 +89,7 @@ void main() {
   testWidgets('an older Host shows no stop button', (tester) async {
     await _open(tester, _Writing(offered: false));
     expect(find.byIcon(Icons.stop), findsNothing);
-    await tester.tap(find.byKey(const Key('management-room-working')));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     expect(find.text('Stop'), findsNothing);
     await close(tester);

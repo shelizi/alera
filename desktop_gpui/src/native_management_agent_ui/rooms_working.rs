@@ -12,6 +12,26 @@ use gpui_kit::component::menu::DropdownMenu as _;
 
 const NOT_SET: &str = "The setting could not be changed. Try again.";
 
+/// A kind of thing that the line counts. Each can be listed alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WorkPart {
+    Waiting,
+    Working,
+    Checking,
+    Unchecked,
+    Open,
+    Own,
+    Others,
+    Todos,
+}
+
+/// Whether the list is open and what it shows after a press on a part of the
+/// line, or on the button for all. The same again closes it.
+fn pressed(open: bool, shown: Option<WorkPart>, part: Option<WorkPart>) -> (bool, Option<WorkPart>) {
+    let same = open && shown == part;
+    (!same, part.filter(|_| !same))
+}
+
 /// Where someone can be seen working.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum RoomPlace {
@@ -241,6 +261,16 @@ impl NativeManagementPanel {
         }
     }
 
+    /// Opens the list for one kind, or for all without one. The same again
+    /// closes it.
+    fn toggle_working(&mut self, part: Option<WorkPart>, cx: &mut Context<Self>) {
+        let rooms = &mut self.rooms;
+        (rooms.working_open, rooms.working_part) =
+            pressed(rooms.working_open, rooms.working_part, part);
+        self.remeasure_listed();
+        cx.notify();
+    }
+
     /// Everyone who works, above the composer, so a silent Agent does not look
     /// like one that got nothing. One line until it is opened, however many
     /// there are. Finished work follows until it is checked, and keeps the line there
@@ -268,41 +298,103 @@ impl NativeManagementPanel {
         let (unchecked, own): (Vec<_>, Vec<_>) =
             waits.into_iter().partition(|(item, _)| item.lead_check.is_some());
         let finished = [
-            ("The Lead Is Checking", "The Lead Is Checking {count}", checking, AGENT_WORKING),
             (
+                WorkPart::Checking,
+                "The Lead Is Checking",
+                "The Lead Is Checking {count}",
+                checking,
+                AGENT_WORKING,
+            ),
+            (
+                WorkPart::Unchecked,
                 "Waiting for the Lead to Check",
                 "{count} Waiting for the Lead to Check",
                 asked,
                 MUTED,
             ),
-            ("Not Checked Yet", "{count} Not Checked Yet", unchecked, AGENT_DONE),
-            ("Not Marked as Done", "{count} Not Marked as Done", own, AGENT_DONE),
+            (
+                WorkPart::Open,
+                "Not Checked Yet",
+                "{count} Not Checked Yet",
+                unchecked,
+                AGENT_DONE,
+            ),
+            (
+                WorkPart::Own,
+                "Not Marked as Done",
+                "{count} Not Marked as Done",
+                own,
+                AGENT_DONE,
+            ),
         ];
-        let open = self.rooms.working_open;
         let todo_label = todos.as_ref().map(|(label, _)| label.clone());
+        // What the line says, one part for each kind.
+        let mut parts = Vec::<(WorkPart, Vec<(String, u32)>)>::new();
+        let mut asked_words = self.working_summary(&busy);
+        let working = asked_words.split_off(self.waiting_summary(busy.is_empty()).len());
+        for (kind, words) in [(WorkPart::Waiting, asked_words), (WorkPart::Working, working)] {
+            if !words.is_empty() {
+                parts.push((kind, words));
+            }
+        }
+        for (kind, _, words, some, color) in &finished {
+            if !some.is_empty() {
+                let count = some.len().to_string();
+                parts.push((*kind, vec![(self.tf(words, &[("count", &count)]), *color)]));
+            }
+        }
+        if parts.is_empty() && !other.is_empty() {
+            let words = vec![(self.t("Other Running Agents"), MUTED)];
+            parts.push((WorkPart::Others, words));
+        }
+        if let Some(label) = todo_label {
+            parts.push((WorkPart::Todos, vec![(label, MUTED)]));
+        }
+        // A kind that is gone takes its list with it.
+        let part = self.rooms.working_part;
+        let gone = part.is_some_and(|kind| !parts.iter().any(|(one, _)| *one == kind));
+        if gone {
+            let owner = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |panel, cx| {
+                    panel.rooms.working_open = false;
+                    panel.rooms.working_part = None;
+                    cx.notify();
+                });
+            });
+        }
+        let open = self.rooms.working_open && !gone;
+        let shows = |kind: WorkPart| part.is_none_or(|one| one == kind);
+        let only = busy.first().filter(|_| busy.len() == 1);
+        let time = only.and_then(|one| elapsed(one.since.as_deref()));
+        let idle = busy.is_empty() && !checks;
         let list = if open {
             // Of the waiting ones, a card has to fit.
-            let height = self.list_height(if waiting > 0 { MOST_LIST } else { 200. });
-            let asks = self.waiting_section(cx);
-            let rows = busy.iter().enumerate();
+            let cards = waiting > 0 && shows(WorkPart::Waiting);
+            let height = self.list_height(if cards { MOST_LIST } else { 200. });
+            let asks = shows(WorkPart::Waiting).then(|| self.waiting_section(cx));
+            let rows = busy.iter().enumerate().filter(|_| shows(WorkPart::Working));
             let rows = rows.map(|(index, one)| self.working_row(waiting + index, one, cx));
-            let mixed = !busy.is_empty() && (waiting > 0 || !reports.is_empty());
-            let lead_todos =
-                todos.map(|(label, rows)| div().child(self.list_heading(&label)).child(rows));
+            let mixed = shows(WorkPart::Working)
+                && !busy.is_empty()
+                && (waiting > 0 || !reports.is_empty());
+            let lead_todos = todos
+                .filter(|_| shows(WorkPart::Todos))
+                .map(|(label, rows)| div().child(self.list_heading(&label)).child(rows));
             Some(
                 div()
                     .id("management-room-working-list")
                     .max_h(height)
                     .overflow_y_scroll()
                     .track_scroll(&self.rooms.waiting_scroll)
-                    .children(asks)
+                    .children(asks.into_iter().flatten())
                     .children(mixed.then(|| self.list_heading(&self.t("Working"))))
                     .children(rows.collect::<Vec<_>>())
                     .children(
                         finished
                             .iter()
-                            .filter(|(_, _, some, _)| !some.is_empty())
-                            .map(|(label, _, some, _)| {
+                            .filter(|(kind, _, _, some, _)| !some.is_empty() && shows(*kind))
+                            .map(|(_, label, _, some, _)| {
                                 let rows = some.iter().map(|one| self.report_row(one, cx));
                                 div()
                                     .child(self.list_heading(&self.t(label)))
@@ -310,7 +402,7 @@ impl NativeManagementPanel {
                             })
                             .collect::<Vec<_>>(),
                     )
-                    .children((!other.is_empty()).then(|| {
+                    .children((!other.is_empty() && shows(WorkPart::Others)).then(|| {
                         let problem = self.rooms.agents.problem.map(|problem| {
                             div()
                                 .px(px(6.))
@@ -337,82 +429,119 @@ impl NativeManagementPanel {
         } else {
             None
         };
-        let (mut text, mut marks) = (String::new(), Vec::new());
-        let ended = finished.iter().filter(|(_, _, some, _)| !some.is_empty());
-        let ended = ended.map(|(_, words, some, color)| {
-            let count = some.len().to_string();
-            (self.tf(words, &[("count", &count)]), *color)
-        });
-        let summary = self.working_summary(&busy).into_iter().chain(ended);
-        for (part, color) in summary {
-            if !text.is_empty() {
-                text.push_str(" · ");
+        let last = parts.len().saturating_sub(1);
+        let segments = parts.iter().enumerate().map(|(index, (kind, words))| {
+            let kind = *kind;
+            let (mut text, mut marks) = (String::new(), Vec::new());
+            for (word, color) in words {
+                if !text.is_empty() {
+                    text.push_str(" · ");
+                }
+                let from = text.len();
+                text.push_str(word);
+                marks.push((from..text.len(), tinted(*color)));
             }
-            let from = text.len();
-            text.push_str(&part);
-            marks.push((from..text.len(), tinted(color)));
-        }
-        if text.is_empty() && !other.is_empty() {
-            text = self.t("Other Running Agents");
-            marks.push((0..text.len(), tinted(MUTED)));
-        }
-        let has_summary = !text.is_empty();
-        let only = busy.first().filter(|_| busy.len() == 1);
-        let time = only.and_then(|one| elapsed(one.since.as_deref()));
-        let chevron = if open {
+            let selected = open && part == Some(kind);
+            let tip = self.t(if selected {
+                "Collapse"
+            } else {
+                "Show Only This Kind"
+            });
+            let moves = kind == WorkPart::Working && !idle;
+            let time = time.clone().filter(|_| kind == WorkPart::Working);
+            let button = Button::new(("management-room-working-part", kind as usize))
+                .ghost()
+                .xsmall()
+                .compact()
+                .h(px(24.))
+                .max_w_full()
+                .selected(selected)
+                .tooltip(tip)
+                .child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .child(gpui::StyledText::new(text).with_highlights(marks)),
+                        )
+                        .children(moves.then(|| self.motion.sign(Motion::Dots)))
+                        .children(time.map(|time| div().flex_shrink_0().child(time))),
+                )
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.toggle_working(Some(kind), cx);
+                }));
+            div()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap(px(2.))
+                // Only what says what it is about is long.
+                .max_w(gpui::relative(if words.len() > 1 { 0.55 } else { 1. }))
+                .child(button)
+                .children((index < last).then(|| div().flex_shrink_0().child("·")))
+        });
+        let segments = segments.collect::<Vec<_>>();
+        let all = open && part.is_none();
+        let chevron = if all {
             UiIcon::ChevronDown
         } else {
             UiIcon::ChevronUp
         };
-        let idle = busy.is_empty() && !checks;
+        let all_button = div()
+            .flex_shrink_0()
+            .relative()
+            .child(
+                Button::new("management-room-working-all")
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .h(px(24.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .text_xs()
+                            .text_color(rgb(rooms_view::LINK))
+                            .child(self.t(if all { "Collapse" } else { "Expand All" }))
+                            .child(icon(chevron, 14., rooms_view::LINK)),
+                    )
+                    .on_click(cx.listener(|panel, _, _, cx| panel.toggle_working(None, cx))),
+            )
+            .children(spot("list:line"));
         let line = div()
             .id("management-room-working")
             .flex()
+            .flex_1()
             .min_w_0()
             .items_center()
             .gap(px(6.))
             .px(px(6.))
-            .py(px(4.))
-            .rounded_md()
+            .py(px(2.))
             .text_xs()
             .text_color(rgb(MUTED))
-            .cursor_pointer()
-            .hover(|style| style.bg(rgb(ELEVATED)))
             .child(match idle && waiting == 0 {
                 true => icon(UiIcon::Checks, 14., tint).flex_shrink_0().into_any_element(),
                 false => self.busy_sign(waiting > 0),
             })
             .child(
                 div()
+                    .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .child(gpui::StyledText::new(text).with_highlights(marks)),
-            )
-            .children((!idle).then(|| self.motion.sign(Motion::Dots)))
-            .children(todo_label.map(|label| {
-                div()
                     .flex()
-                    .flex_shrink_0()
+                    .flex_wrap()
                     .items_center()
-                    .gap(px(6.))
-                    .when(has_summary, |progress| progress.child("·"))
-                    .child(label)
-            }))
-            .children(time.map(|time| div().flex_shrink_0().child(time)))
-            .children(open.then(|| {
-                div()
-                    .flex_shrink_0()
-                    .text_color(rgb(rooms_view::LINK))
-                    .child(self.t("Collapse"))
-            }))
-            .child(icon(chevron, 14., if open { rooms_view::LINK } else { MUTED }).flex_shrink_0())
-            .on_click(cx.listener(|panel, _, _, cx| {
-                panel.rooms.working_open = !panel.rooms.working_open;
-                panel.remeasure_listed();
-                cx.notify();
-            }))
-            .relative()
-            .children(spot("list:line"));
+                    .gap(px(2.))
+                    .children(segments)
+                    .child(all_button),
+            );
         let covered = self.rooms.panel == RoomPanel::Board;
         let board = (self.room_can("board") && !covered).then(|| {
             action("management-room-board", self.t("Board"), true)
@@ -679,4 +808,18 @@ fn management_room_time_is_only_shown_when_it_is_known() {
     };
     assert_eq!(at(60), None);
     assert!(at(-5).is_some());
+}
+
+#[cfg(test)]
+#[test]
+fn management_room_line_lists_one_kind_or_all() {
+    let todos = Some(WorkPart::Todos);
+    assert_eq!(pressed(false, None, todos), (true, todos));
+    assert_eq!(pressed(true, todos, todos), (false, None));
+    let working = Some(WorkPart::Working);
+    assert_eq!(pressed(true, todos, working), (true, working));
+    // One step from one kind to all, and from all to closed.
+    assert_eq!(pressed(true, working, None), (true, None));
+    assert_eq!(pressed(true, None, None), (false, None));
+    assert_eq!(pressed(false, None, None), (true, None));
 }

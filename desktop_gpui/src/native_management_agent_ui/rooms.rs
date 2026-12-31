@@ -111,6 +111,8 @@ pub(super) struct NativeRooms {
     pub(super) stays: Stays,
     /// Whether the list of everyone who works is open.
     pub working_open: bool,
+    /// The one kind the open list shows, or none for all.
+    pub(super) working_part: Option<super::rooms_working::WorkPart>,
     /// The question whose card is open in that list.
     pub(super) waiting_open: Option<String>,
     pub(super) waiting_scroll: gpui::ScrollHandle,
@@ -225,6 +227,7 @@ impl Default for NativeRooms {
             seek: None,
             stays,
             working_open: false,
+            working_part: None,
             waiting_open: None,
             waiting_scroll: Default::default(),
             list_room: Rc::new(std::cell::Cell::new(px(rooms_waiting::MOST_LIST))),

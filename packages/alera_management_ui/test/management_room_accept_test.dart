@@ -54,7 +54,7 @@ void main() {
       }
       await open(tester, phone: phone);
       expect(find.text('Build fixed'), findsNothing);
-      await tester.tap(find.byKey(line));
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
       expect(find.byKey(row), findsOneWidget);
       await tester.tap(find.byKey(row));
@@ -163,12 +163,12 @@ void main() {
       expect(find.text('Waiting for the Lead to Check'), findsOneWidget);
       expect(find.text('1 Waiting for the Lead to Check'), findsOneWidget);
       expect(find.textContaining('Not Marked as Done'), findsNothing);
-      await tester.tap(find.byKey(line));
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
       expect(find.byKey(row), findsOneWidget);
       // On the card and above the list.
       expect(find.text('Waiting for the Lead to Check'), findsNWidgets(2));
-      await tester.tap(find.byKey(line));
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
 
       rooms
@@ -244,7 +244,7 @@ void main() {
         // The line and the list say so too, not that it still waits.
         expect(find.text('The Lead Is Checking 1'), findsOneWidget);
         expect(find.textContaining('Waiting for the Lead'), findsNothing);
-        await tester.tap(find.byKey(line));
+        await tester.tap(find.byKey(const Key('management-room-working-all')));
         await settle(tester);
         expect(find.text('The Lead Is Checking'), findsNWidgets(2));
         expect(
@@ -254,7 +254,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.tap(find.byKey(line));
+        await tester.tap(find.byKey(const Key('management-room-working-all')));
         await settle(tester);
         // It ended its turn without a decision.
         rooms
@@ -273,7 +273,7 @@ void main() {
           ..owner = owner
           ..leadCheck = 'open';
         await open(tester, phone: phone);
-        await tester.tap(find.byKey(line));
+        await tester.tap(find.byKey(const Key('management-room-working-all')));
         await settle(tester);
         await tester.tap(askFromList);
         await settle(tester);
@@ -315,7 +315,7 @@ void main() {
     await tester.pumpWidget(rooms.panel(expanded: false, readOnly: true));
     await settle(tester);
     expect(askLead, findsNothing);
-    await tester.tap(find.byKey(line));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     expect(askFromList, findsNothing);
     await close(tester);
