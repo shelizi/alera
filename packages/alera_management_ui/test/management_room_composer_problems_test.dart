@@ -10,6 +10,7 @@ import 'management_rooms_test.dart' hide main;
 const _takesNoFiles =
     'This Host does not take files now. Remove them to send only the text.';
 const _oneBot = 'This Host sends to one Bot at a time. Keep only one.';
+const _tooMany = 'A message can go to at most 10 Bots.';
 
 final _attach = find.byKey(const Key('management-room-attach'));
 final _removeFile = find.byTooltip('Remove Attachment');
@@ -33,6 +34,16 @@ Future<void> _write(WidgetTester tester, String text) async {
   await tester.enterText(input, text);
   await settle(tester);
 }
+
+ManagementJson _bot(String id, String name) => {
+  'id': id,
+  'name': name,
+  'purpose': '',
+  'avatar': 'robot',
+  'pinned': false,
+  'archived': false,
+  'sessionIds': <Object?>[],
+};
 
 void main() {
   testWidgets('files wait while the Host does not take them', (tester) async {
@@ -82,6 +93,36 @@ void main() {
     await send(tester);
     expect(rooms.posted.single['target'], {'kind': 'bot', 'id': writer});
     expect(rooms.posted.single.containsKey('alsoTo'), isFalse);
+    await close(tester);
+  });
+
+  testWidgets('an eleventh Bot does not take the place of ten', (tester) async {
+    final rooms = SeveralBots();
+    final ids = [
+      for (var i = 10; i <= 20; i++) '$i$i$i$i-1111-4111-8111-111111111111',
+    ];
+    rooms.host.answers['bots'] = (_) => {
+      'revision': 1,
+      'bots': [
+        for (final (index, id) in ids.indexed) _bot(id, 'Bot${index + 10}'),
+      ],
+      'schedules': <Object?>[],
+    };
+    await _open(tester, rooms.panel());
+    for (var i = 10; i <= 19; i++) {
+      await name(tester, '@Bot$i', 'Bot$i');
+    }
+    await name(tester, '@Bot20', 'Bot20');
+    await settle(tester);
+    expect(find.text(_tooMany), findsOneWidget);
+    for (final id in ids.take(10)) {
+      expect(chip(id), findsOneWidget);
+    }
+    expect(chip(ids.last), findsNothing);
+    // One that is chosen already may be named again.
+    await name(tester, '@Bot10', 'Bot10');
+    expect(chip(ids.first), findsOneWidget);
+    expect(chip(ids[9]), findsOneWidget);
     await close(tester);
   });
 }

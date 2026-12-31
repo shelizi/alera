@@ -207,8 +207,7 @@ extension _RoomViewOffers on _ManagementRoomViewState {
       !_starts &&
       _join == null &&
       _target?.bot == true &&
-      (!widget.touch || _draft.tag != null) &&
-      _recipients.length < _maxBots;
+      (!widget.touch || _draft.tag != null);
 
   void _take(_Offer offer) => setState(() {
     if (offer.remote case final remote?) {
@@ -257,6 +256,11 @@ extension _RoomViewOffers on _ManagementRoomViewState {
         : managementCompletion(_draft.value)?.start;
     final joins = _joins(offer);
     final known = joins && _recipients.any((to) => to.id == offer.target.id);
+    // Those chosen already stay, and what was typed with them.
+    if (joins && !known && _recipients.length >= _maxBots) {
+      _rooms.report('A message can go to at most 10 Bots.');
+      return;
+    }
     if (!joins) {
       _take(offer);
     } else if (!known) {

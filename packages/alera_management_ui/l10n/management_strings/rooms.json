@@ -9,6 +9,11 @@
     "指令要单独执行，这一轮结束后就会发送。",
     "コマンドは単独で実行されるため、このターンの終了後に送信されます。"
   ],
+  "A message can go to at most 10 Bots.": [
+    "一則訊息最多發給 10 個 Bot。",
+    "一条消息最多发给 10 个 Bot。",
+    "1 件のメッセージの宛先は Bot 10 個までです。"
+  ],
   "A message to another computer cannot be taken back once it left.": [
     "送出的訊息無法從另一台電腦收回。",
     "发出的消息无法从另一台电脑收回。",

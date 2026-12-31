@@ -64,6 +64,11 @@ const managementStrings = <String, List<String>>{
     '这项工作是组长派到另一台电脑的，请在电脑上操作。',
     'リードが別のコンピューターに出した作業です。コンピューターで操作してください。',
   ],
+  'A message can go to at most 10 Bots.': [
+    '一則訊息最多發給 10 個 Bot。',
+    '一条消息最多发给 10 个 Bot。',
+    '1 件のメッセージの宛先は Bot 10 個までです。',
+  ],
   'A message can hold 10 attachments.': [
     '一則訊息最多可附加 10 個檔案。',
     '一条消息最多可附加 10 个文件。',
