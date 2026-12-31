@@ -257,7 +257,7 @@ impl NativeManagementPanel {
             entry = entry.child(
                 muted()
                     .when(!mine, |line| line.pl(px(20.)))
-                    .child(self.t(problem)),
+                    .child(self.problem_text(problem)),
             );
         }
         let (busy, delivery) = self.room_progress(message);
@@ -493,7 +493,7 @@ impl NativeManagementPanel {
             }
         };
         let problem = sent.problem.as_ref();
-        line.children(problem.map(|problem| words(self.t(problem), MUTED)))
+        line.children(problem.map(|problem| words(self.problem_text(problem), MUTED)))
     }
 
     fn room_words(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::AnyElement {

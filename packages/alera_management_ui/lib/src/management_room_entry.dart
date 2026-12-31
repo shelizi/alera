@@ -283,6 +283,7 @@ class ManagementRoomEntry extends StatelessWidget {
         ? ManagementBusyMark(
             waits: activity == ManagementWorkerActivity.waiting,
             since: told?.activeSince,
+            touch: touch,
           )
         : null;
     final delivery = busy != null
@@ -753,7 +754,7 @@ class ManagementRoomEntry extends StatelessWidget {
               ),
             )
           else if (works)
-            const ManagementBusyMark(waits: false),
+            ManagementBusyMark(waits: false, touch: touch),
           if (sent.problem case final problem?)
             ManagementText(problem, style: muted),
         ],

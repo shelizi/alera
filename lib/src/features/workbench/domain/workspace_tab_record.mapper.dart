@@ -39,6 +39,8 @@ class WorkspaceTabKindMapper extends EnumMapper<WorkspaceTabKind> {
         return WorkspaceTabKind.gitDiff;
       case r'gitHistory':
         return WorkspaceTabKind.gitHistory;
+      case r'webPreview':
+        return WorkspaceTabKind.webPreview;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -59,6 +61,8 @@ class WorkspaceTabKindMapper extends EnumMapper<WorkspaceTabKind> {
         return r'gitDiff';
       case WorkspaceTabKind.gitHistory:
         return r'gitHistory';
+      case WorkspaceTabKind.webPreview:
+        return r'webPreview';
     }
   }
 }

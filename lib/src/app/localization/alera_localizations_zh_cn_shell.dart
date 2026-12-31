@@ -489,6 +489,8 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Go Forward': '前进',
   'Find in Files': '在文件中查找',
   'Find in Terminal': '在终端中查找',
+  'Find in Group Chat': '在群聊中查找',
+  'Open the group chat message search.': '打开群聊消息搜索。',
   'Toggle Terminal Composer': '切换终端输入区',
   'Replace in Files': '在文件中替换',
   'Save File': '保存文件',

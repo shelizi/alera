@@ -376,6 +376,42 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn native_claude_default_accepts_verbatim_prefixed_path_as_same_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let native = root.path().join(".claude");
+        std::fs::create_dir_all(&native).unwrap();
+        let plain = dunce::canonicalize(&native).unwrap();
+        let verbatim = if plain.to_string_lossy().starts_with(r"\\?\") {
+            plain.clone()
+        } else {
+            std::path::PathBuf::from(format!(r"\\?\{}", plain.display()))
+        };
+
+        let mut env_verbatim = BTreeMap::from([
+            (
+                "ALERA_ACCOUNT_CLAUDE_NATIVE_DEFAULT".into(),
+                verbatim.to_string_lossy().into_owned(),
+            ),
+            ("CLAUDE_CONFIG_DIR".into(), "other-account".into()),
+        ]);
+        super::apply_native_default_claude_history_route(&mut env_verbatim, &plain).unwrap();
+        assert!(!env_verbatim.contains_key("CLAUDE_CONFIG_DIR"));
+        assert!(!env_verbatim.contains_key("ALERA_ACCOUNT_CLAUDE_NATIVE_DEFAULT"));
+
+        let mut env_plain = BTreeMap::from([
+            (
+                "ALERA_ACCOUNT_CLAUDE_NATIVE_DEFAULT".into(),
+                plain.to_string_lossy().into_owned(),
+            ),
+            ("CLAUDE_CONFIG_DIR".into(), "other-account".into()),
+        ]);
+        super::apply_native_default_claude_history_route(&mut env_plain, &verbatim).unwrap();
+        assert!(!env_plain.contains_key("CLAUDE_CONFIG_DIR"));
+        assert!(!env_plain.contains_key("ALERA_ACCOUNT_CLAUDE_NATIVE_DEFAULT"));
+    }
+
     #[test]
     fn account_selection_survives_inherited_overlay_cleanup() {
         let runtime = tempfile::tempdir().unwrap();

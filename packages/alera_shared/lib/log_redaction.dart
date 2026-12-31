@@ -21,6 +21,13 @@ final RegExp _bearerPattern = RegExp(
   caseSensitive: false,
 );
 
+/// The credential follows the name of the scheme, which the keyed pattern would
+/// take for the whole value.
+final RegExp _authorizationSchemePattern = RegExp(
+  r'\b(authorization)\b"?\s*[:=]\s*"?(?:basic|token|negotiate|ntlm)\s+[^\s",;}\)]+',
+  caseSensitive: false,
+);
+
 final Set<String> _registeredSecrets = <String>{};
 
 /// Registers a literal value that must never appear in output.
@@ -52,6 +59,10 @@ String redactLogText(String input) {
   output = output.replaceAllMapped(
     _bearerPattern,
     (_) => 'Bearer $kRedactedPlaceholder',
+  );
+  output = output.replaceAllMapped(
+    _authorizationSchemePattern,
+    (match) => '${match.group(1)}=$kRedactedPlaceholder',
   );
   output = output.replaceAllMapped(
     _keyedSecretPattern,

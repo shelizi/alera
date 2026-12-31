@@ -134,14 +134,28 @@ fn scroll_step(
                 panel.rooms.reader.follow(&rows);
             }
             12 => take(panel, says(9), page(11..44, "accepted"), cx),
-            _ => {
+            13 => {
                 if rows.is_scrolled_to_end() == Some(false) || !rows.is_following_tail() {
                     failures.push("the end is not followed");
                 }
                 if panel.room_jump(cx).is_some() || panel.rooms.seen.get() != 43 {
                     failures.push("the end still leads to the end");
                 }
+                let old = panel.rooms.page.messages.first().unwrap().clone();
+                panel.open_message(&old, cx);
             }
+            14 => {
+                if panel.rooms.stays.borrow().is_none() || rows.is_following_tail() {
+                    failures.push("opening an old message did not leave the tail");
+                }
+                panel.jump_room_to_latest(cx);
+                let page = panel.rooms.page.clone();
+                panel.show_page(page);
+                if panel.rooms.stays.borrow().is_some() || !rows.is_following_tail() {
+                    failures.push("jumping to latest did not clear the old message anchor");
+                }
+            }
+            _ => unreachable!("scroll smoke callback exceeded its configured steps"),
         }
         cx.notify();
     });
@@ -152,5 +166,5 @@ fn scroll_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_scroll_hidden_window() {
-    run_steps("room-scroll", 14, view("ready"), transcript(), scroll_step);
+    run_steps("room-scroll", 15, view("ready"), transcript(), scroll_step);
 }

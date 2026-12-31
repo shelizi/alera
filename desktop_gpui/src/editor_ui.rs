@@ -993,7 +993,7 @@ impl NativeEditor {
             ));
         }
         self.tabs.rename_scratch(instance, title)?;
-        self.status = "Scratch tab title changed".into();
+        self.status = tr(self.locale, "Scratch tab title changed");
         cx.notify();
         Ok(())
     }
@@ -1105,6 +1105,7 @@ impl NativeEditor {
         root: &Path,
         documents: Vec<EditorDocument>,
         confirmed_local_writes: &std::collections::HashMap<String, String>,
+        conflicts: &[String],
         store: EditorDraftStore,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1114,6 +1115,7 @@ impl NativeEditor {
             root,
             documents,
             confirmed_local_writes,
+            conflicts,
         )?;
         if changed > 0 {
             self.workspace_root = root.to_path_buf();

@@ -315,7 +315,7 @@ impl NativeManagementPanel {
                 ))
                 .child(value("Model: {value}", model))
                 .child(value("Thinking Level: {value}", effort))
-                .child(value("Avatar: {value}", &bot.avatar));
+                .child(value("Avatar: {value}", bot_avatar_name(&bot.avatar)));
             if let Some(answers) = asked.answers.as_ref().and_then(|answers| answers.first()) {
                 if answers.contains(&0) {
                     card = card.child(self.t("Bot Created."));
@@ -422,6 +422,39 @@ impl NativeManagementPanel {
             card = card.child(muted().child(self.question_end(asked)));
         }
         card.into_any_element()
+    }
+}
+
+fn bot_avatar_name(id: &str) -> &str {
+    match id {
+        "bot" => "Bot",
+        "rocket" => "Rocket",
+        "review" => "Review",
+        "bug" => "Bug",
+        "test" => "Test",
+        "docs" => "Docs",
+        "search" => "Search",
+        "shield" => "Shield",
+        "chart" => "Chart",
+        "idea" => "Idea",
+        "owl" => "Owl",
+        "pet" => "Pet",
+        _ => id,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bot_avatar_name;
+    use alera_gpui_desktop::native_i18n::{management_tr, UiLocale};
+
+    #[test]
+    fn bot_avatar_ids_are_shown_as_translated_names() {
+        assert_eq!(
+            management_tr(UiLocale::TraditionalChinese, bot_avatar_name("owl")),
+            "貓頭鷹"
+        );
+        assert_eq!(bot_avatar_name("custom"), "custom");
     }
 }
 

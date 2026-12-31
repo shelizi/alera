@@ -325,6 +325,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn queued_requests_survive_renewal_once_each_without_loss_or_duplication() {
+        let (inbox, mut host_requests) = tokio::sync::mpsc::unbounded_channel();
+        let (requests, request_receiver) = tokio::sync::mpsc::channel(HOST_REQUEST_QUEUE_CAPACITY);
+        let initial_expiry = chrono::Utc::now().timestamp() + 120;
+        let lifetime = lifetime(initial_expiry);
+        let worker = tokio::spawn(forward_host_requests(
+            request_receiver,
+            inbox,
+            7,
+            42,
+            lifetime.clone(),
+        ));
+        let byte_budget = Arc::new(Semaphore::new(HOST_REQUEST_QUEUE_PERMITS_BYTES));
+        for line in ["in-flight", "before-1", "before-2"] {
+            queue_host_request(
+                requests.clone(),
+                byte_budget.clone(),
+                line.into(),
+                reservation(),
+            )
+            .await
+            .unwrap();
+        }
+        let Some(ServerCommand::RelayClientLine {
+            line: slow_line,
+            accepted: slow_done,
+            ..
+        }) = host_requests.recv().await
+        else {
+            panic!("the in-flight request reaches the Host");
+        };
+        assert_eq!(slow_line, "in-flight");
+
+        let renewed_expiry = initial_expiry + 600;
+        lifetime
+            .expires_at
+            .store(renewed_expiry, std::sync::atomic::Ordering::Release);
+        queue_host_request(requests, byte_budget, "after-1".into(), reservation())
+            .await
+            .unwrap();
+        slow_done.send(()).unwrap();
+
+        for expected in ["before-1", "before-2", "after-1"] {
+            let Some(ServerCommand::RelayClientLine {
+                line,
+                expires_at,
+                accepted,
+                ..
+            }) = host_requests.recv().await
+            else {
+                panic!("queued request {expected} reaches the Host");
+            };
+            assert_eq!(line, expected);
+            assert_eq!(expires_at, renewed_expiry);
+            accepted.send(()).unwrap();
+        }
+        worker.await.unwrap();
+        assert!(host_requests.recv().await.is_none());
+    }
+
+    #[tokio::test]
     async fn several_fragmented_requests_shrink_reservations_and_arrive_in_order() {
         use crate::terminal_host::relay_wire::{fragment, FragmentReassembler};
 

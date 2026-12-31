@@ -7,6 +7,8 @@ extension _XtermTerminalSessionView on _XtermTerminalSessionHandle {
     FocusOnKeyEventCallback? onKeyEvent,
     required MouseCursor mouseCursor,
     void Function(TapUpDetails details, xterm.CellOffset offset)? onTapUp,
+    void Function(TapUpDetails details, xterm.CellOffset offset)?
+    onSecondaryTapUp,
   }) {
     return _rendererAdapterOwner.buildTerminalView(
       terminal: _terminal,
@@ -19,6 +21,7 @@ extension _XtermTerminalSessionView on _XtermTerminalSessionHandle {
       onKeyEvent: onKeyEvent,
       mouseCursor: mouseCursor,
       onTapUp: onTapUp,
+      onSecondaryTapUp: onSecondaryTapUp,
       onPaste: _pasteFromClipboard,
       onCopy: _launchInputOwner.clipboard.writeText,
     );

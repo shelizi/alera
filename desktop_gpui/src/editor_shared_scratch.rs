@@ -241,6 +241,7 @@ impl EditorDraftStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor_tabs::EditorTabs;
 
     #[test]
     fn one_scratch_conflict_does_not_block_other_documents() {
@@ -293,5 +294,108 @@ mod tests {
         assert_eq!(conflicts, vec!["scratch-conflict".to_owned()]);
         assert!(!should_restore_host_scratch("scratch-conflict", &conflicts));
         assert!(should_restore_host_scratch("scratch-independent", &conflicts));
+    }
+
+    #[test]
+    fn conflicted_scratch_keeps_local_text_and_draft_across_sync_and_tab_switch() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let store = EditorDraftStore::new(state.path());
+        let scratch_id = "550e8400-e29b-41d4-a716-446655440000";
+        let host = HostScratchDocument {
+            workspace_id: "workspace-1".to_owned(),
+            tab_id: scratch_id.to_owned(),
+            revision: 2,
+            content: "Host text".to_owned(),
+        };
+
+        let mut local = EditorDocument::scratch(root.path()).unwrap();
+        local.scratch_id = Some(scratch_id.to_owned());
+        local.set_scratch_revision(1);
+        local.set_scratch_synced_content("previous Host text");
+        local.content = "local conflict text".to_owned();
+        store.persist_local_scratch(&local).unwrap();
+        assert_eq!(
+            local_scratch_sync_plan(&local, &host),
+            LocalScratchSyncPlan::PreserveConflict
+        );
+
+        let conflicts = vec![scratch_id.to_owned()];
+        let mut tabs = EditorTabs::new(Some(store.clone()));
+        assert_eq!(tabs.restore_scratch_drafts(root.path()).unwrap(), 1);
+        tabs.open_scratch(root.path()).unwrap();
+        assert!(tabs.activate(0));
+
+        let first_snapshot = store
+            .restore_scratch(root.path())
+            .unwrap()
+            .into_iter()
+            .find(|document| document.scratch_id() == Some(scratch_id))
+            .unwrap();
+        tabs.reconcile_shared_scratch_documents(
+            root.path(),
+            vec![first_snapshot],
+            &HashMap::new(),
+            &conflicts,
+        )
+        .unwrap();
+        assert_eq!(tabs.document().unwrap().content(), "local conflict text");
+        assert_eq!(
+            tabs.document().unwrap().scratch_synced_content().as_deref(),
+            Some("previous Host text")
+        );
+
+        let local_text_len = tabs.document().unwrap().content().len();
+        tabs.document_mut()
+            .unwrap()
+            .set_selection(0..local_text_len)
+            .unwrap();
+        tabs.document_mut()
+            .unwrap()
+            .replace(None, "local text after conflict")
+            .unwrap();
+        tabs.persist_draft().unwrap();
+
+        let next_snapshot = store
+            .restore_scratch(root.path())
+            .unwrap()
+            .into_iter()
+            .find(|document| document.scratch_id() == Some(scratch_id))
+            .unwrap();
+        assert_eq!(
+            local_scratch_sync_plan(&next_snapshot, &host),
+            LocalScratchSyncPlan::PreserveConflict
+        );
+        tabs.reconcile_shared_scratch_documents(
+            root.path(),
+            vec![next_snapshot],
+            &HashMap::new(),
+            &conflicts,
+        )
+        .unwrap();
+        tabs.open_scratch(root.path()).unwrap();
+        assert!(tabs.activate(0));
+        assert!(tabs.activate(1));
+        assert!(tabs.activate(0));
+        assert_eq!(
+            tabs.document().unwrap().content(),
+            "local text after conflict"
+        );
+
+        let returned_snapshot = store
+            .restore_scratch(root.path())
+            .unwrap()
+            .into_iter()
+            .find(|document| document.scratch_id() == Some(scratch_id))
+            .unwrap();
+        assert_eq!(returned_snapshot.content(), "local text after conflict");
+        assert_eq!(
+            returned_snapshot.scratch_synced_content().as_deref(),
+            Some("previous Host text")
+        );
+        assert_eq!(
+            local_scratch_sync_plan(&returned_snapshot, &host),
+            LocalScratchSyncPlan::PreserveConflict
+        );
     }
 }

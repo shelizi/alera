@@ -58,9 +58,38 @@ The default Claude account can be enabled or disabled independently from the Cla
 
 ## Lead Quota Checks And Thresholds
 
-The group chat lead can inspect cached quota readings through `alera.list_agent_quotas` without exposing account emails, tokens, or other secrets. Blocking periods (such as 5-hour, weekly, or monthly limits) mark an account exhausted when any blocking period is depleted, using the latest reset among those depleted periods (and the earliest recovery across accounts). Model-specific limits do not mark the whole agent exhausted. When two readings of the same period are at least a minute apart, Alera reports an estimated remaining usable duration (`paceIsEstimate`) based on depletion rate and reset time; insufficient history, resets, or usage drops report insufficient data.
+The group chat lead can inspect cached quota readings through `alera.list_agent_quotas` without exposing account emails, tokens, or other secrets. Blocking periods (such as 5-hour, weekly, or monthly limits) mark an account exhausted when any blocking period is depleted, using the latest reset among those depleted periods (and the earliest recovery across accounts). Model-specific limits do not mark the whole agent exhausted. When readings of the same period are at least a minute apart, Alera reports an estimated remaining usable duration (`paceIsEstimate`) based on depletion rate, in which recent readings count more, and reset time; insufficient history, resets, or usage drops report insufficient data.
 
 Remaining-quota threshold reminders fire at `75%`, `50%`, `25%`, and `10%`, and the lead can automatically fail over along **Lead Agent Order** when exhaustion is confirmed. See [Lead Agent Order](management-agent-acp.md#lead-agent-order) for failover behavior.
+
+The lead is also told when an Agent has quota again (`bot_quota_recovered.rs`), with the period, what is left and the next reset. The time alone is not enough: a new reading made after the reset has to show more quota. A limit that was used up and has at least 25 percentage points more in a later reading is reported before that time too, for example after a Codex reset credit was used. A smaller rise is only a window that moves along. The Host makes that reading itself about a minute after the reset, also when no quota view is open. Readings are at least five minutes apart, and a failed one is tried again after the usual 15 minutes. A period with more than `75%` left before its reset is not mentioned, and neither is one whose Agent still cannot work because another whole-Agent limit is used up. In that case the reset of the other limit is reported. Where only limits of model groups are known, one that is used up holds the reminder back too.
+
+Each reset is told once, also after the Host was restarted. One that passed while the Host was off is told after the first reading. Quota reminders that wait at the same time go out together, and they join news about workers that is about to reach the lead. A reminder that was not sent yet is dropped when the quota is used up again.
+
+For an Agent whose quota cannot be read, Alera only knows the reset time the Agent showed when it stopped at its quota. The lead is then told that this time has passed and that the quota is not confirmed. Rate limits shorter than 30 minutes are left out. An Agent without such a time is never mentioned, and account emails are never included.
+
+### Using Up A Weekly Quota
+
+A weekly quota that is left at its reset is lost, so the lead plans its use. `alera.list_agent_quotas` adds a `plan` to every row with a weekly limit of the whole Agent. Limits of single models, monthly limits and paid extra usage are never planned with, and Alera never suggests paying. All figures are estimates, each names its samples, and one without enough data is left out instead of guessed.
+
+- `aheadPercent` compares the use so far with an even pace through the week. A negative value is behind.
+- `leftAtResetPercent` is what will be left at the recent pace, or, with less than six hours of readings, at the average of this week (`leftAtResetBasis`). In the first six hours of a week there is no figure without readings.
+- `weekPerPeriodPercent` is what a full five-hour period costs of the week (`quota_exchange.rs`). It compares how both figures changed between the same readings. Stretches across a reset are left out. It needs at least three five-hour periods that were each used by 10 points or more and by 60 points together, because providers round the week to whole percent.
+- `fiveHourPeriodsLeft`, `usePerPeriodPercent` and `cannotUsePercent` spread what is left over the periods until the reset. Nights are included. `cannotUsePercent` is lost even when every period is used in full.
+- `usualWork` shows up to three kinds of work, by model and thinking level, with their mean share of the week and of a five-hour period, and how many more fit until the reset and in the running period. A kind needs three measured pieces of work.
+
+Recent data counts more: a reading for the pace loses half its weight in a seventh of the period, which is a day for a week, and the cost of periods and of work loses half in 14 days. Estimates look at the last 60 days.
+
+The lead is reminded (`bot_quota_use_up.rs`) when at least `10%` would be left, which is about one five-hour period. The first reminder comes one and a half times the needed five-hour periods before the reset, but between 24 and 72 hours, or 48 hours ahead while that need is unknown. The second one comes 12 hours ahead, and none in the last hour. There are at most two until a reset, also after the Host was restarted or the provider corrected the reset by up to 12 hours. One that is no longer true before it was sent is dropped. The reminders use the same switch, queue and message as the ones above. When the running five-hour period is nearly used up, the reminder asks to use another Agent until that period is reset, and so does the threshold reminder of a period that will run out before its reset.
+
+### What The Host Records
+
+- `quotaReadings` holds every reading of every period: the share used or the amount left, the reset time, and when the value was first and last seen. A value that did not change only moves the last time. The Host loads the last 60 days when it starts, so the pace does not begin again.
+- `workUsage` holds one row for each turn of dispatched work, from its beginning to its report: the tokens, the model, the thinking level, and its share of the week and of the five-hour period. The turns of one assignment count together as one piece of work.
+
+Neither table is ever cleaned up. They hold no prompts, titles, account emails or tokens of a sign-in. An account whose name cannot be shown is recorded as `#unnamed`.
+
+The tokens come from the transcripts that Claude Code, Codex and Grok keep on this computer, read as for the usage statistics. The change of the quota is taken between the nearest readings before and after the work, at most 45 minutes away, and is split by the tokens that the account used in that time. For this split a cached token counts a tenth and an output token five times. Other Agents, a reset during the work, and conversations that cannot be found have no data. Use of the same account on another computer cannot be seen here, so the share of the work comes out too high then. Subagents of Codex keep transcripts of their own and count as other use of the account.
 
 ## Multiple Accounts And Quick Switching
 

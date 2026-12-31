@@ -312,6 +312,7 @@ pub enum ServerCommand {
         token: String,
         result: HostResult<Value>,
     },
+    WorkUseRead(Box<super::bot_work_usage::WorkUseRead>),
     AgentQuotaClaudeTuiFinished {
         client_id: u64,
         request_id: i64,

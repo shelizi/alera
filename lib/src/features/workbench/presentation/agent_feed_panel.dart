@@ -50,7 +50,7 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
   AgentTypeFilterController? _listenedFilter;
 
   AgentTypeFilterController get _filter =>
-      widget.typeFilter ?? ref.read(agentTypeFilterProvider);
+      widget.typeFilter ?? ref.read(agentTypeFilterProvider).controller;
 
   @override
   void initState() {
@@ -157,7 +157,7 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
   Widget build(BuildContext context) {
     final agents = ref.watch(managementOpenAgentsProvider);
     final AgentTypeFilterController filter =
-        widget.typeFilter ?? ref.watch(agentTypeFilterProvider);
+        widget.typeFilter ?? ref.watch(agentTypeFilterProvider).controller;
     _bindFilter(filter);
     final all = ref.watch(agentFeedRowsProvider) ?? const <AgentFeedRow>[];
     final projects = {for (final row in all) row.project.id: row.project.name};

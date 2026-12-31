@@ -29,6 +29,18 @@ fn bearer_pattern() -> &'static Regex {
         .get_or_init(|| Regex::new(r"(?i)\bbearer\s+([A-Za-z0-9._\-+/=]+)").expect("valid pattern"))
 }
 
+/// The credential follows the name of the scheme, which the keyed pattern would
+/// take for the whole value.
+fn authorization_scheme_pattern() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        Regex::new(
+            r#"(?i)\b(authorization)\b"?\s*[:=]\s*"?(?:basic|token|negotiate|ntlm)\s+[^\s",;}\)]+"#,
+        )
+        .expect("authorization scheme pattern is valid")
+    })
+}
+
 fn registered_secrets() -> &'static RwLock<Vec<String>> {
     static SECRETS: OnceLock<RwLock<Vec<String>>> = OnceLock::new();
     SECRETS.get_or_init(|| RwLock::new(Vec::new()))
@@ -73,6 +85,12 @@ pub fn redact(input: &str) -> String {
         })
         .into_owned();
 
+    output = authorization_scheme_pattern()
+        .replace_all(&output, |caps: &regex::Captures<'_>| {
+            format!("{}={REDACTED}", &caps[1])
+        })
+        .into_owned();
+
     keyed_secret_pattern()
         .replace_all(&output, |caps: &regex::Captures<'_>| {
             format!("{}={REDACTED}", &caps[1])
@@ -96,6 +114,15 @@ mod tests {
     fn masks_bearer_headers() {
         let redacted = redact("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload");
         assert!(!redacted.contains("eyJhbGciOiJIUzI1NiJ9.payload"));
+    }
+
+    #[test]
+    fn masks_the_credential_after_an_authorization_scheme() {
+        for scheme in ["Basic", "basic", "Token", "Negotiate"] {
+            let redacted = redact(&format!("Authorization: {scheme} dXNlcjpwYXNz next"));
+            assert_eq!(redacted, format!("Authorization={REDACTED} next"));
+        }
+        assert_eq!(redact("a basic setup"), "a basic setup");
     }
 
     #[test]

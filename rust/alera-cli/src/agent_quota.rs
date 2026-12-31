@@ -480,8 +480,14 @@ include!("agent_quota/opencode.rs");
 include!("agent_quota/vibe.rs");
 include!("agent_quota/dispatch_reading.rs");
 include!("agent_quota/quota_pace.rs");
+include!("agent_quota/quota_exchange.rs");
+include!("agent_quota/quota_plan.rs");
+include!("agent_quota/quota_work.rs");
 mod usage;
-pub(crate) use usage::{fetch_agent_usage, fetch_native_usage_profiles};
+pub(crate) use usage::{
+    fetch_agent_usage, fetch_native_usage_profiles, read_session_use, AccountRise, QuotaRise,
+    SessionUse,
+};
 
 fn numeric(value: &Value) -> Option<f64> {
     value

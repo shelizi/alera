@@ -326,19 +326,19 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
           (kind: ManagementRoomAuthor.worker, id: null, agentType: type),
         ),
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ManagementRoomPanelHeader(
-          title: 'Search Messages',
-          onClose: widget.onClose,
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
-            },
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ManagementRoomPanelHeader(
+            title: 'Search Messages',
+            onClose: widget.onClose,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: TextField(
               key: const Key('management-room-search'),
               controller: _state.text,
@@ -355,131 +355,132 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
               ),
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Wrap(
-            children: [
-              _filter<ManagementRoomSearchAuthor?>(
-                'author',
-                Icons.person_outline,
-                authors,
-                _state.author,
-                (author) {
-                  _state.author = author;
-                  unawaited(_search());
-                },
-              ),
-              ManagementProjectFilter(
-                key: const ValueKey('management-room-search-project'),
-                projects: [
-                  for (final room in [...rooms.rooms, ...rooms.remoteRooms])
-                    (id: room.projectId, name: room.name, unread: 0),
-                ],
-                chosen: _state.project ?? '',
-                touch: widget.touch,
-                onChosen: (project) {
-                  _state.project = project.isEmpty ? null : project;
-                  unawaited(_search());
-                },
-                child: _button(
-                  Icons.tag,
-                  rooms.ofProject(_state.project)?.name ??
-                      managementText(context, 'All Projects'),
-                ),
-              ),
-              _filter<_Time>(
-                'time',
-                Icons.schedule,
-                [
-                  for (final time in _Time.values)
-                    (managementText(context, time.label), time),
-                ],
-                _state.time,
-                (time) => unawaited(_chooseTime(time)),
-                shown: switch (_state.dates) {
-                  final dates? when _state.time == _Time.dates =>
-                    '${local.formatShortMonthDay(dates.start)} - ${local.formatShortMonthDay(dates.end)}',
-                  _ => null,
-                },
-              ),
-              if (rooms.offers('fuzzySearch'))
-                FilterChip(
-                  key: const Key('management-room-search-fuzzy'),
-                  selected: _state.fuzzy == true,
-                  label: ManagementText('Fuzzy Search'),
-                  onSelected: _setFuzzy,
-                ),
-            ],
-          ),
-        ),
-        if (_fuzzyFailed)
           Padding(
-            key: const Key('management-room-search-fuzzy-failed'),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: ManagementText(
-              'The setting could not be changed. Try again.',
-              style: muted?.copyWith(color: theme.colorScheme.error),
-            ),
-          ),
-        if (_state.searchLimited)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: ManagementText(
-              'Search results are limited for speed. Refine your query to see older messages.',
-              style: muted,
-            ),
-          ),
-        Expanded(
-          child: found == null || found.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: ManagementText(
-                      _loading
-                          ? 'Loading…'
-                          : _failed
-                          ? 'The search did not work. Try again.'
-                          : found == null
-                          ? 'Write something or choose a filter.'
-                          : 'Nothing was found.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              : ListView.separated(
-                  key: const Key('management-room-search-results'),
-                  controller: _results,
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                  itemCount: found.length + (_state.hasMore || _failed ? 1 : 0),
-                  separatorBuilder: (_, _) => const SizedBox(height: 4),
-                  itemBuilder: (context, index) {
-                    if (index == found.length) {
-                      return Align(
-                        child: _loading
-                            ? ManagementText('Loading…', style: muted)
-                            : TextButton(
-                                key: const Key('management-room-search-more'),
-                                onPressed: () => _search(more: true),
-                                child: const ManagementText('Show Older'),
-                              ),
-                      );
-                    }
-                    // The newest comes first.
-                    final message = found[found.length - 1 - index];
-                    return ManagementRoomMessageLine(
-                      key: ValueKey('management-found-${message.id}'),
-                      message: message,
-                      maxLines: 3,
-                      projectName: rooms.ofProject(message.projectId)?.name,
-                      body: _matchedText(context, message),
-                      onTap: () => widget.onOpen(message),
-                    );
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Wrap(
+              children: [
+                _filter<ManagementRoomSearchAuthor?>(
+                  'author',
+                  Icons.person_outline,
+                  authors,
+                  _state.author,
+                  (author) {
+                    _state.author = author;
+                    unawaited(_search());
                   },
                 ),
-        ),
-      ],
+                ManagementProjectFilter(
+                  key: const ValueKey('management-room-search-project'),
+                  projects: [
+                    for (final room in [...rooms.rooms, ...rooms.remoteRooms])
+                      (id: room.projectId, name: room.name, unread: 0),
+                  ],
+                  chosen: _state.project ?? '',
+                  touch: widget.touch,
+                  onChosen: (project) {
+                    _state.project = project.isEmpty ? null : project;
+                    unawaited(_search());
+                  },
+                  child: _button(
+                    Icons.tag,
+                    rooms.ofProject(_state.project)?.name ??
+                        managementText(context, 'All Projects'),
+                  ),
+                ),
+                _filter<_Time>(
+                  'time',
+                  Icons.schedule,
+                  [
+                    for (final time in _Time.values)
+                      (managementText(context, time.label), time),
+                  ],
+                  _state.time,
+                  (time) => unawaited(_chooseTime(time)),
+                  shown: switch (_state.dates) {
+                    final dates? when _state.time == _Time.dates =>
+                      '${local.formatShortMonthDay(dates.start)} - ${local.formatShortMonthDay(dates.end)}',
+                    _ => null,
+                  },
+                ),
+                if (rooms.offers('fuzzySearch'))
+                  FilterChip(
+                    key: const Key('management-room-search-fuzzy'),
+                    selected: _state.fuzzy == true,
+                    label: ManagementText('Fuzzy Search'),
+                    onSelected: _setFuzzy,
+                  ),
+              ],
+            ),
+          ),
+          if (_fuzzyFailed)
+            Padding(
+              key: const Key('management-room-search-fuzzy-failed'),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: ManagementText(
+                'The setting could not be changed. Try again.',
+                style: muted?.copyWith(color: theme.colorScheme.error),
+              ),
+            ),
+          if (_state.searchLimited)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: ManagementText(
+                'Search results are limited for speed. Refine your query to see older messages.',
+                style: muted,
+              ),
+            ),
+          Expanded(
+            child: found == null || found.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: ManagementText(
+                        _loading
+                            ? 'Loading…'
+                            : _failed
+                            ? 'The search did not work. Try again.'
+                            : found == null
+                            ? 'Write something or choose a filter.'
+                            : 'Nothing was found.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    key: const Key('management-room-search-results'),
+                    controller: _results,
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                    itemCount:
+                        found.length + (_state.hasMore || _failed ? 1 : 0),
+                    separatorBuilder: (_, _) => const SizedBox(height: 4),
+                    itemBuilder: (context, index) {
+                      if (index == found.length) {
+                        return Align(
+                          child: _loading
+                              ? ManagementText('Loading…', style: muted)
+                              : TextButton(
+                                  key: const Key('management-room-search-more'),
+                                  onPressed: () => _search(more: true),
+                                  child: const ManagementText('Show Older'),
+                                ),
+                        );
+                      }
+                      // The newest comes first.
+                      final message = found[found.length - 1 - index];
+                      return ManagementRoomMessageLine(
+                        key: ValueKey('management-found-${message.id}'),
+                        message: message,
+                        maxLines: 3,
+                        projectName: rooms.ofProject(message.projectId)?.name,
+                        body: _matchedText(context, message),
+                        onTap: () => widget.onOpen(message),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 

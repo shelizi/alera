@@ -501,6 +501,8 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Go Forward': '進む',
   'Find in Files': 'ファイル内を検索',
   'Find in Terminal': 'ターミナル内を検索',
+  'Find in Group Chat': 'グループチャット内を検索',
+  'Open the group chat message search.': 'グループチャットのメッセージ検索を開きます。',
   'Toggle Terminal Composer': 'ターミナル入力欄の表示切り替え',
   'Replace in Files': 'ファイル内を置換',
   'Save File': 'ファイルを保存',

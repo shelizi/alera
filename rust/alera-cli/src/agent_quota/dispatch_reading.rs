@@ -77,7 +77,7 @@ const REPORTS_QUOTA: [&str; 8] = [
     "claude", "codex", "cursor", "agy", "grok", "devin", "opencode", "vibe",
 ];
 
-/// Bounded recent readings live in `QuotaPaceHistory` and never leave the Host.
+/// Earlier readings live in `QuotaPaceHistory` and never leave the Host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuotaReading {
     /// No snapshot has been fetched in this Host process.
@@ -279,12 +279,16 @@ fn project_snapshot(
     };
     write_verdict(&mut row, &verdict);
     if matches!(reading, QuotaReading::Current { .. }) && !estimated {
-        let account = row
-            .get("account")
+        let account = snapshot
+            .get("accountId")
             .and_then(Value::as_str)
-            .map(str::to_owned);
+            .and_then(history_account);
         let fetched_at = row.get("fetchedAt").and_then(Value::as_i64);
         attach_pace(&mut row, agent, account.as_deref(), fetched_at, earlier);
+        // The readings of several accounts without a name cannot be told apart.
+        if !several || account.as_deref() != Some(UNNAMED_ACCOUNT) {
+            attach_plan(&mut row, agent, account.as_deref(), fetched_at, earlier);
+        }
     }
     row
 }
@@ -604,6 +608,11 @@ fn enabled_ids(providers: &[String]) -> std::collections::BTreeSet<String> {
                 .then(|| canonical.to_string())
         })
         .collect()
+}
+
+/// Whether a figure can be expected for this Agent at all.
+pub(crate) fn quota_can_be_read(agent: &str, enabled_providers: &[String]) -> bool {
+    enabled_ids(enabled_providers).contains(agent)
 }
 
 fn public_account(raw: &str) -> Option<String> {

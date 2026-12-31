@@ -1,11 +1,37 @@
 import 'dart:async';
 
+import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_controller.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Keeps the first lines of an Agent Terminal below its model pill.
+class const TerminalModelInset({
+  super.key,
+  required final String? sessionId,
+  required final Widget child,
+}) extends ConsumerWidget {
+  static const double height = AleraTokens.space32;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = sessionId;
+    final shown =
+        session != null &&
+        ref.watch(
+          agentStatusByTerminalSessionProvider(
+            session,
+          ).select((status) => status != null),
+        );
+    return Padding(
+      padding: EdgeInsets.only(top: shown ? height : 0),
+      child: child,
+    );
+  }
+}
 
 /// Compact model/thinking-level pill for a live Agent Terminal in Classic.
 /// Reuses the shared `TerminalModelChip` and `showTerminalModelSheet`.

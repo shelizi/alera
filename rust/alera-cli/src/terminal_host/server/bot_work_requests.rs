@@ -527,6 +527,7 @@ impl ServerActor {
             tracing::error!("the workers of Bots were not recovered: {error}");
             return;
         }
+        self.load_quota_history(Utc::now()).await;
         self.bot_wakes.enabled = true;
         self.handle_bot_wake_tick(Utc::now()).await;
     }
