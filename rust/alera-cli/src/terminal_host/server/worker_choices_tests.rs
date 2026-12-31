@@ -113,13 +113,15 @@ async fn a_missing_model_is_named_before_a_fixed_command() {
     };
     for (agent, model) in [("codex", "huge"), ("claude", "gpt-5")] {
         let reason = refused(agent, Some(model), None);
-        assert!(reason.contains(&format!("does not offer the model {model}")), "{reason}");
+        let missing = format!("does not offer the model {model}");
+        assert!(reason.contains(&missing), "{reason}");
         assert!(!reason.contains("fixed command"), "{reason}");
     }
     // A model that exists leaves the profile as why, one that nobody can check
     // is named too.
     let known = refused("claude", Some("opus"), None);
-    assert!(known.contains("fixed command") && !known.contains("opus"), "{known}");
+    assert!(known.contains("fixed command"), "{known}");
+    assert!(!known.contains("opus"), "{known}");
     let unsure = refused("claude", Some("claude-opus-9"), None);
     assert!(unsure.contains("claude-opus-9 was not checked"), "{unsure}");
     assert!(unsure.contains("fixed command"), "{unsure}");
