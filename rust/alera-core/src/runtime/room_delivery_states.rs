@@ -47,6 +47,7 @@
 //! | the Terminal or Agent of the work ended | queued | failed | `fail_unsent_assignment_messages` |
 //! | the Terminal or Agent of the work ended | sending | uncertain | `fail_unsent_assignment_messages` |
 //! | the Bot is removed | queued | failed | `forget_bot` |
+//! | the Bot is removed | sending | uncertain | `forget_bot` |
 //! | the Bot is removed | answering | interrupted | `forget_bot` |
 //!
 //! # The turn

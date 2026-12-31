@@ -751,7 +751,8 @@ pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> 
         "UPDATE roomState SET leadBotId=NULL WHERE leadBotId=?",
         "UPDATE roomMessages SET delivery='failed',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='queued'",
         "UPDATE roomMessages SET delivery='interrupted',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='answering'",
-        "UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'failed' ELSE 'interrupted' END,problem='The Bot was removed.' WHERE delivery IN ('queued','answering') AND targetKind='assignment' AND targetId IN (SELECT id FROM botAssignments WHERE workerBotId=?)",
+        "UPDATE roomMessages SET delivery='uncertain',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='sending'",
+        "UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'failed' WHEN 'sending' THEN 'uncertain' ELSE 'interrupted' END,problem='The Bot was removed.' WHERE delivery IN ('queued','sending','answering') AND targetKind='assignment' AND targetId IN (SELECT id FROM botAssignments WHERE workerBotId=?)",
     ] {
         sqlx::query(statement)
             .bind(bot)

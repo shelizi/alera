@@ -46,7 +46,11 @@ const TABLE: [(Event, &[(RoomDelivery, RoomDelivery)]); 9] = [
     (Event::HostStarts, &[(Sending, Uncertain)]),
     (
         Event::BotRemoved,
-        &[(Queued, Failed), (Answering, Interrupted)],
+        &[
+            (Queued, Failed),
+            (Sending, Uncertain),
+            (Answering, Interrupted),
+        ],
     ),
     // The other computer keeps the ID, so it does the message once.
     (
