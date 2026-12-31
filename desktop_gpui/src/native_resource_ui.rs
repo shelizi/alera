@@ -382,7 +382,7 @@ impl StatusBar {
                     };
                     let failed = result
                         .as_ref()
-                        .is_err_and(|e| e.kind() != std::io::ErrorKind::WouldBlock);
+                        .is_err_and(|e: &std::io::Error| e.kind() != std::io::ErrorKind::WouldBlock);
                     let incomplete = !failed && result.as_ref().map_or(true, |s| s.warming);
                     let previous = m.sample.as_ref()
                         .zip(m.sampled_at.map(|at| at.elapsed()));
@@ -580,10 +580,14 @@ impl StatusBar {
                 }
                 view.monitor.saved_terminal_session_ids = None;
                 if let Err(error) = result {
-                    view.model.set_status(tr_message(
+                    let message = tr_message(
                         view.inputs.locale,
                         &format!("Resource session close refused: {error}"),
-                    ));
+                    );
+                    view.update_workbench(cx, move |view, cx| {
+                        view.model.set_status(message);
+                        cx.notify();
+                    });
                 }
                 if view.monitor.panel_epoch == panel_epoch {
                     view.refresh_resources(cx);
@@ -1379,7 +1383,7 @@ impl StatusBar {
                         };
                         let close_button = inventory_known.then(|| {
                             icon_button(
-                                ("resource-session-close", r.session_id.clone()),
+                                gpui::SharedString::from(format!("resource-session-close-{}", r.session_id)),
                                 UiIcon::Close,
                                 t("Close Terminal Session"),
                                 false,
@@ -1501,7 +1505,7 @@ impl StatusBar {
                 };
                 let pending = m.terminating_sessions.contains(&session.session_id);
                 let kill = icon_button(
-                    ("resource-orphan-kill", session.session_id.clone()),
+                    gpui::SharedString::from(format!("resource-orphan-kill-{}", session.session_id)),
                     UiIcon::Close,
                     t("Kill Orphan Terminal"),
                     false,

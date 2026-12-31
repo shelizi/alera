@@ -2,6 +2,7 @@
 use super::*;
 use crate::detached_web_preview_tab::DetachedWebPreviewPlacement;
 use crate::native_web_preview_ui::{SharedNativeWebPreview, Target};
+use crate::web_preview_tabs::retarget;
 use alera_core::web_preview::WebPreviewTarget;
 use std::{cell::RefCell, rc::Rc};
 
@@ -264,7 +265,7 @@ impl Workbench {
             cx.notify();
             return;
         };
-        let next = retarget(&record, target, Utc::now());
+        let next = retarget(&record, target, chrono::Utc::now());
         if let Some(record) = self
             .web_preview_records
             .iter_mut()
@@ -458,8 +459,7 @@ impl DetachedWebPreviewView {
                             "Enter a workspace HTML file or a valid HTTP or HTTPS address",
                         ));
                         cx.notify();
-                    })
-                    .ok();
+                    });
             }
             return;
         };
@@ -548,7 +548,7 @@ impl Render for DetachedWebPreviewView {
             .surface
             .borrow()
             .error(PaneSlot::Primary)
-            .map(str::to_owned);
+            .map(|error| alera_gpui_desktop::native_i18n::tr_message(locale, error));
         div()
             .size_full()
             .flex()

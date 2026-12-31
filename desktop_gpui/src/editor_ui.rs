@@ -1642,12 +1642,12 @@ impl NativeEditor {
 
     pub fn save_all(&mut self, cx: &mut Context<Self>) -> SaveAllReport {
         if self.kit_has_pending_input(cx) { let report = SaveAllReport { composing: 1, ..Default::default() }; self.status = report.status(); cx.notify(); return report; }
-        let before = self.tabs.tab_instances().into_iter().filter_map(|(instance, label)| {
-            (label.dirty).then(|| self.tabs.file_path_for_instance(instance).map(|path| (instance, path)))?
+        let before = self.tabs.labelled_instances().into_iter().filter_map(|(instance, label)| {
+            (label.dirty).then(|| self.tabs.file_path_for_instance(instance).map(|path| (instance, path.to_path_buf())))?
         }).collect::<Vec<_>>();
         let report = self.tabs.save_all();
         if report.saved > 0 {
-            let after = self.tabs.tab_instances();
+            let after = self.tabs.labelled_instances();
             for (instance, path) in before {
                 if after.iter().find(|(current, _)| *current == instance).is_some_and(|(_, label)| !label.dirty) {
                     cx.emit(EditorFileSaved { path });
@@ -2372,12 +2372,9 @@ impl Render for NativeEditor {
                     .flex_1().min_h_0().min_w_0().overflow_hidden().font_family("JetBrains Mono").text_sm()
                     .child(gpui_kit::component::input::Editor::new(&state)
                         .h(relative(1.)).appearance(false).bordered(false)
-                        .context_menu(move |menu, _, cx| {
-                            NativeEditor::track_popup_menu(&menu_owner, cx.entity(), cx);
-                            match menu_owner.upgrade() {
-                                Some(editor) => editor.read(cx).context_menu(true, menu, cx),
-                                None => menu,
-                            }
+                        .context_menu(move |menu, _, cx| match menu_owner.upgrade() {
+                            Some(editor) => editor.read(cx).context_menu(true, menu, cx),
+                            None => menu,
                         }));
                 surface.into_any_element()
             } else {

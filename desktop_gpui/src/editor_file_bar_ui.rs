@@ -32,7 +32,7 @@ pub struct EditorFileRequest {
 impl EventEmitter<EditorFileRequest> for NativeEditor {}
 
 #[derive(Clone, Debug)]
-pub(super) struct EditorFileSaved {
+pub(crate) struct EditorFileSaved {
     pub path: PathBuf,
 }
 

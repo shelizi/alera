@@ -155,7 +155,7 @@ pub(super) struct NativeRooms {
     pub sent_here: Vec<String>,
     pub(super) terminals_seen: BTreeSet<String>,
     /// Grows with every change, so an answer that started before is dropped.
-    epoch: u64,
+    pub(super) epoch: u64,
     polling: bool,
     pub(super) looked: Option<Instant>,
     notice_seen: u64,
@@ -631,7 +631,7 @@ impl NativeManagementPanel {
             && self.room_window_visible();
         let notice = self.relay.changes().rooms();
         let notice_changed = notice != self.rooms.notice_seen;
-        let notice_due = crate::management_session_changes::notice_refresh_due(
+        let notice_due = alera_gpui_desktop::management_session_changes::notice_refresh_due(
             notice_changed,
             self.rooms.notice_looked.map(|at| at.elapsed()),
         );
@@ -642,7 +642,7 @@ impl NativeManagementPanel {
             .is_some_and(|state| state.changes_announced)
             && self.relay.changes().bot_room_hearing();
         let interval = if announced {
-            crate::management_session_changes::BACKUP_INTERVAL
+            alera_gpui_desktop::management_session_changes::BACKUP_INTERVAL
         } else if shown {
             SHOWN_INTERVAL
         } else {

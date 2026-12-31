@@ -35,7 +35,7 @@ fn history_match_label(field: &str) -> &'static str {
 #[cfg(test)]
 mod compact_history_filter_tests {
     use super::{history_filter_badge, history_match_label};
-    use crate::native_i18n::{tr_message, UiLocale};
+    use alera_gpui_desktop::native_i18n::{tr_message, UiLocale};
 
     #[test]
     fn matches_are_translated_with_the_part_they_were_found_in() {

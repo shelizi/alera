@@ -417,6 +417,9 @@ impl Workbench {
                 let spot = spot.clone().map(|spot| ChatFileSpot { line: None, ..spot });
                 view.open_chat_file(ChatFileLink { name, path: Some(path), picture: None, spot }, cx);
             }
+            PreviewEvent::OpenWebPreview(url) => {
+                view.open_web_preview_url(url, view.mixed_panes.focused_pane(), cx);
+            }
             PreviewEvent::Message { text, error } => {
                 let tone = if *error { ToastTone::Error } else { ToastTone::Success };
                 view.show_toast(tone, tr(view.settings_menu_locale, text), cx);

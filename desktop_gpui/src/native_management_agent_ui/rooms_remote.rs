@@ -1,5 +1,6 @@
 //! Remote projects, worktree choices and dispatch for the group chat.
 use super::{rooms_recipient::room_project_trigger, *};
+use alera_gpui_desktop::management_rooms::RoomTarget;
 use alera_gpui_desktop::management_remote_work::{
     remote_attachment_problem, remote_project_matches, split_remote_room_id, RemoteHost,
     RemoteProject, RemoteRoomStart,
@@ -223,7 +224,7 @@ impl NativeManagementPanel {
                     },
                     detail: self
                         .remote_problem_for(&format!("peer:{}:", host.runtime_id))
-                        .map(|reason| self.t(reason))
+                        .map(|reason| self.t(&reason))
                         .unwrap_or_else(|| self.t("It offers no project to this computer.")),
                     starts: false,
                     project: true,
@@ -243,7 +244,7 @@ impl NativeManagementPanel {
                     },
                     detail: self
                         .remote_problem_for(&host.room(project))
-                        .map(|reason| self.t(reason))
+                        .map(|reason| self.t(&reason))
                         .unwrap_or_default(),
                     starts: false,
                     project: true,

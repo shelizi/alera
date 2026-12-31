@@ -399,6 +399,11 @@ impl EditorTabs {
             .is_some_and(EditorSession::discard_armed)
     }
 
+    /// Each open tab with the instance it has in this process.
+    pub fn labelled_instances(&self) -> Vec<(u64, EditorTabLabel)> {
+        self.tab_instances.iter().copied().zip(self.tab_labels()).collect()
+    }
+
     pub fn tab_labels(&self) -> Vec<EditorTabLabel> {
         self.tabs
             .iter()
