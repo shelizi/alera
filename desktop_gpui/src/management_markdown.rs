@@ -1,7 +1,7 @@
 //! Local text-only Markdown projection for management chat. No external
 //! resource resolution, HTML rendering or tool execution. Only a link to a
 //! message of the group chat can be opened.
-use crate::chat_diagram_fences::{fence_language, limit_diagrams};
+use crate::chat_diagram_fences::{fence_language, limit_drawn};
 use crate::management_citations::Citation;
 use crate::message_file_links::FileLink;
 use crate::syntax_highlighting::{SyntaxBackend, SyntaxRequest, SyntaxSpan, SyntectBackend};
@@ -595,7 +595,7 @@ pub fn parse_unhighlighted(source: &str) -> Vec<Block> {
     if source.len() <= 65536 {
         if let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) {
             let mut rendered = blocks(children(&root), source, 0);
-            limit_diagrams(&mut rendered, &mut 0);
+            limit_drawn(&mut rendered, &mut Default::default());
             if !rendered.is_empty() {
                 return rendered;
             }

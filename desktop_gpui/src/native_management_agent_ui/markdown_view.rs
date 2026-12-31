@@ -1,13 +1,14 @@
 //! Render management transcript Markdown without changing its parsed content.
 
 use super::{
-    chat_diagrams,
+    chat_cards, chat_diagrams,
     rooms_file_links::file_link,
     rooms_view::LINK,
     selectable_text::{selectable, SelectableStyledText, TextLink},
     transcript_view::TEXT_SIZE,
     *,
 };
+use alera_core::chat_card::is_card_fence;
 use alera_gpui_desktop::management_citations::{cited_line, CitationState, CitedStyle};
 use alera_gpui_desktop::markdown_references::is_diagram_fence;
 
@@ -67,7 +68,10 @@ fn markdown_inline(
         words: words.clone(),
         tooltip: None,
     });
-    let files = line.files.iter().map(|(words, link)| file_link(locale, words.clone(), link));
+    let files = line
+        .files
+        .iter()
+        .map(|(words, link)| file_link(locale, words.clone(), link));
     let web_links = line.web_links.iter().map(|(words, _)| TextLink {
         words: words.clone(),
         tooltip: Some(
@@ -186,7 +190,12 @@ pub(super) fn markdown_blocks(
                 language,
                 text,
                 spans,
-            } => {
+            } => 'code: {
+                if is_card_fence(language) {
+                    if let Some(card) = chat_cards::card_part(locale, text, &key, cx) {
+                        break 'code card;
+                    }
+                }
                 let copy = text.clone();
                 // The frame ends with the last line; copying keeps the exact text.
                 let shown = text.trim_end_matches(['\r', '\n']);

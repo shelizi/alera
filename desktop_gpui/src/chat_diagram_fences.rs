@@ -1,14 +1,16 @@
-//! Which Mermaid blocks of a message are drawn: finished ones, and not more
-//! than a message is allowed. The others keep a mark behind their language and
-//! stay text.
+//! Which Mermaid and card blocks of a message are drawn: finished ones, and not
+//! more of each than a message is allowed. The others keep a mark behind their
+//! language and stay text.
 use crate::management_markdown::Block;
 use crate::markdown_references::is_diagram_fence;
+use alera_core::chat_card::{is_card_fence, MAX_PER_MESSAGE as MAX_CARDS};
 
 const MAX_PER_MESSAGE: usize = 8;
 
 /// The language to keep for the fenced block that `source` holds.
 pub(crate) fn fence_language(language: &str, source: Option<&str>) -> String {
-    let writing = is_diagram_fence(language) && !source.is_some_and(is_closed);
+    let drawn = is_diagram_fence(language) || is_card_fence(language);
+    let writing = drawn && !source.is_some_and(is_closed);
     if writing {
         left_as_text(language)
     } else {
@@ -36,19 +38,33 @@ fn is_closed(fenced: &str) -> bool {
     })
 }
 
-pub(crate) fn limit_diagrams(blocks: &mut [Block], found: &mut usize) {
+/// How many of each were seen in a message.
+#[derive(Default)]
+pub(crate) struct Found {
+    diagrams: usize,
+    cards: usize,
+}
+
+pub(crate) fn limit_drawn(blocks: &mut [Block], found: &mut Found) {
     for block in blocks {
         match block {
-            Block::Code { language, .. } if is_diagram_fence(language) => {
-                *found += 1;
-                if *found > MAX_PER_MESSAGE {
+            Block::Code { language, .. } => {
+                let (count, most) = if is_diagram_fence(language) {
+                    (&mut found.diagrams, MAX_PER_MESSAGE)
+                } else if is_card_fence(language) {
+                    (&mut found.cards, MAX_CARDS)
+                } else {
+                    continue;
+                };
+                *count += 1;
+                if *count > most {
                     *language = left_as_text(language);
                 }
             }
-            Block::Quote(children) => limit_diagrams(children, found),
+            Block::Quote(children) => limit_drawn(children, found),
             Block::List { items, .. } => {
                 for (_, children) in items {
-                    limit_diagrams(children, found);
+                    limit_drawn(children, found);
                 }
             }
             _ => {}
@@ -93,5 +109,18 @@ mod tests {
             8
         );
         assert_eq!(drawn.len(), 10);
+    }
+
+    #[test]
+    fn cards_are_counted_apart_from_diagrams() {
+        let source =
+            "```mermaid\nflowchart TD\n```\n\n".repeat(8) + &"```alera-card\n{}\n```\n\n".repeat(9);
+        let shown = languages(&source);
+        let count = |wanted: &str| shown.iter().filter(|language| *language == wanted).count();
+        assert_eq!(
+            (count("mermaid"), count("alera-card"), count("alera-card …")),
+            (8, 8, 1)
+        );
+        assert_eq!(languages("```alera-card\n{}"), ["alera-card …"]);
     }
 }

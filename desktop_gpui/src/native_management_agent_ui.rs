@@ -34,6 +34,7 @@ pub(crate) use floating::ManagementWindow;
 mod center_smoke;
 mod chat_activity;
 mod chat_branch;
+mod chat_cards;
 mod chat_changes;
 mod chat_completion;
 mod chat_content;
