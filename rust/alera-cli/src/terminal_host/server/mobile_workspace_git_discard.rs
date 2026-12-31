@@ -15,6 +15,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(test)]
+#[path = "../../../../test_support/git_stage_discard_contract.rs"]
+mod shared_stage_discard_contract;
+
 // The standard per-worktree Git index lock excludes competing Git writers
 // between the final review and replacement. Never remove an existing lock.
 struct DiscardIndexGuard {
@@ -244,6 +248,17 @@ mod tests {
     use super::*;
     use alera_core::workspace_files::open_workspace_file_root;
     use std::fs;
+
+    #[test]
+    fn shared_tracked_discard_contract_restores_index_bytes_only() {
+        use super::shared_stage_discard_contract as contract;
+
+        contract::run_tracked_discard_contract(|path, relative_path| {
+            let root = open_workspace_file_root(&path.to_string_lossy()).unwrap();
+            let observed = review(&root, relative_path).unwrap();
+            discard(&root, relative_path, &observed.token).unwrap();
+        });
+    }
 
     #[test]
     fn mobile_discard_preserves_index_and_rejects_stale_or_untracked_paths() {

@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "../../test_support/git_stage_discard_contract.rs"]
+mod shared_stage_discard_contract;
+
 #[test]
 fn git_discard_treats_selected_pathspec_characters_as_literals() {
     let repo = init_repo();
@@ -140,4 +143,17 @@ fn git_discard_area_limits_to_untracked_folder_entries() {
         std::fs::read_to_string(repo.path().join("lib/tracked.dart")).unwrap(),
         "lib changed\n"
     );
+}
+
+#[test]
+fn shared_tracked_discard_contract_restores_index_bytes_only() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_tracked_discard_contract(|root, relative_path| {
+        git_discard(
+            root.to_string_lossy().into_owned(),
+            Some(relative_path.to_owned()),
+        )
+        .unwrap();
+    });
 }
