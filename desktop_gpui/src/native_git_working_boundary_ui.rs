@@ -44,6 +44,39 @@ fn shows_working_boundary(options:&GitHistoryOptions,branch:&str,filter:&str)->b
 }
 
 impl Workbench {
+    fn working_boundary_request_live(&self, request: u64) -> bool {
+        self.git_history_open
+            && (!self.git_history_loading || self.git_history_background_loading)
+            && (self.git_history_request == request
+                || self.git_graph_render_cache.as_ref().is_some_and(|cache| {
+                    cache.history_request == request
+                        && cache.retains_perspective(
+                            self.workspace_generation,
+                            &self.git_history_options,
+                        )
+                }))
+    }
+
+    pub(super) fn open_all_changes_from_graph_boundary(
+        &mut self,
+        generation: u64,
+        request: u64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.workspace_generation != generation
+            || !self.working_boundary_request_live(request)
+            || self.git_loading
+            || self.git_error.is_some()
+        {
+            return false;
+        }
+        self.right_sidebar_view = RightSidebarView::Git;
+        self.right_sidebar_visible = true;
+        self.save_sidebar_layout(cx);
+        self.open_git_all_changes_diff(cx);
+        true
+    }
+
     pub(super) fn preserve_graph_scroll_for_working_boundary_change(
         &self,
         next: &GitSnapshot,
@@ -134,7 +167,9 @@ impl Workbench {
         if !counts.has_changes(){return None;}
         let generation=self.workspace_generation;
         let request=self.git_history_request;
-        let refreshing=self.git_loading || self.git_history_loading || self.git_error.is_some();
+        let refreshing=self.git_loading
+            || self.git_history_loading && !self.git_history_background_loading
+            || self.git_error.is_some();
         let menu=self.boundary_menu(request,cx);
         let read_only=self.read_only_view;
         let locale=self.settings_menu_locale;
@@ -155,13 +190,7 @@ impl Workbench {
                     cx.notify();
                 }))))
             .on_click(cx.listener(move |view,_,_,cx|{
-                if view.workspace_generation==generation && view.git_history_request==request
-                    && !view.git_loading && !view.git_history_loading && view.git_error.is_none() {
-                    view.right_sidebar_view=RightSidebarView::Git;
-                    view.right_sidebar_visible=true;
-                    view.save_sidebar_layout(cx);
-                    view.open_git_all_changes_diff(cx);
-                }
+                view.open_all_changes_from_graph_boundary(generation,request,cx);
             }));
         Some(if read_only || refreshing {row.into_any_element()}else{row.context_menu(menu).into_any_element()})
     }
@@ -190,7 +219,7 @@ impl Workbench {
         cx.spawn(async move |owner,cx|{
             let result=cx.background_spawn(async move{GitActions::open(&root)?.preview_graph_working(operation)}).await;
             owner.update(cx,|view,cx|{
-                if complete_armed.get() && view.workspace_generation==generation && view.git_action_request==request && view.git_history_request==history_request {
+                if complete_armed.get() && view.workspace_generation==generation && view.git_action_request==request && view.working_boundary_request_live(history_request) {
                     *completion.borrow_mut()=Some(result);cx.notify();
                 }
             }).ok();
@@ -201,7 +230,7 @@ impl Workbench {
             if first_focus.replace(false) {if let Some(input)=input.as_ref(){window.focus(&input.read(cx).focus_handle(cx),cx);}}
             let current=armed.get() && owner.upgrade().is_some_and(|entity|{
                 let view=entity.read(cx);
-                view.workspace_generation==generation && view.git_action_request==request && view.git_history_request==history_request && !view.git_action_busy
+                view.workspace_generation==generation && view.git_action_request==request && view.working_boundary_request_live(history_request) && !view.git_action_busy
             });
             let reviewed=review.borrow().clone();
             let message=input.as_ref().map(|input|input.read(cx).query().to_owned()).unwrap_or_default();
@@ -250,7 +279,7 @@ impl Workbench {
                                 let Some(Ok(plan))=reviewed.clone() else{return;};
                                 if !submit_armed.replace(false){return;}
                                 let _=submit_owner.update(cx,|view,cx|{
-                                    if view.workspace_generation==generation && view.git_action_request==request && view.git_history_request==history_request && !view.git_action_busy {
+                                    if view.workspace_generation==generation && view.git_action_request==request && view.working_boundary_request_live(history_request) && !view.git_action_busy {
                                         view.run_git_action(GitUiAction::GraphWorking(plan,message.clone()),cx);
                                     }
                                 });

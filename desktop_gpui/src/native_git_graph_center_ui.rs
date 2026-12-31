@@ -806,8 +806,8 @@ impl Workbench {
                         rows.push(div().id("git-center-load-older-row").h(px(28.)).w_full().flex().items_center().justify_center()
                             .gap_2()
                             .when(loading_older,|row|row.child(Spinner::new().with_size(px(12.)).color(rgb(ACCENT).into())))
-                            .when(more && !auto_page,|row|row.child(native_components::compact_action("git-center-load-older", tr(this.settings_menu_locale,"Load Older Commits"), interactive)
-                                .when(interactive,|button|button.on_click(cx.listener(|view, _, _, cx| view.load_more_git_history(cx))))))
+                            .when(more && !auto_page,|row|row.child(native_components::compact_action("git-center-load-older", tr(this.settings_menu_locale,"Load Older Commits"), interactive && !loading)
+                                .when(interactive && !loading,|button|button.on_click(cx.listener(|view, _, _, cx| view.load_more_git_history(cx))))))
                             .into_any_element());
                     }
                     rows

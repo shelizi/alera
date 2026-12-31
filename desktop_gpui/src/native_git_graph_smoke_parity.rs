@@ -1573,6 +1573,11 @@ impl Scenario {
                 if !ready{return Ok(false);}
             }
             162 => {
+                if view.git_loading
+                    || !view.git_snapshot.as_ref().is_some_and(|snapshot| !snapshot.visible_rows("").is_empty())
+                {
+                    return Ok(false);
+                }
                 let Some(center)=graph_reading_probe(view)else{return Ok(false);};
                 let sidebar=sidebar_reading_offset(view);
                 require(center.2==13 && (center.1-7.).abs()<0.5 && (sidebar-571.).abs()<0.5,
@@ -1592,16 +1597,25 @@ impl Scenario {
                     index,selected_commit:selected_commit.clone(),history,prepared,projection,no_op_request,
                     no_op_verified:false,new_commits_dispatched:false,
                 });
-                entity.update(cx,|view,cx|{
-                    view.git_graph_selected_commit=Some(selected_commit);
+                let click_checks=entity.update(cx,|view,cx|{
+                    view.git_graph_selected_commit=Some(selected_commit.clone());
                     view.refresh_git_history_background(cx);
+                    let old_request=no_op_request.wrapping_sub(1);
+                    view.git_history_background_loading
+                        && view.git_history_loading
+                        && exercise_retained_git_graph_clicks(view,&selected_commit,old_request,cx)
                 });
+                require(click_checks,"background refresh ignored the working-boundary or commit-row click")?;
+                println!("PASS retained graph accepts commit and Uncommitted Changes clicks while a background refresh is pending");
             }
             163 => {
                 let probe=self.scroll_fixture.as_mut().ok_or("scroll anchor fixture absent")?;
                 if !probe.new_commits_dispatched {
                     if !probe.no_op_verified {
-                        if view.git_history_loading || view.git_history_request!=probe.no_op_request{return Ok(false);}
+                        if view.git_history_loading || view.git_history_background_loading
+                            || view.git_history_request!=probe.no_op_request
+                            || measured_graph_row_height(view).is_none()
+                        {return Ok(false);}
                         let history=view.git_history.as_ref().ok_or("identical refresh removed history")?;
                         let cache=view.git_graph_render_cache.as_ref().ok_or("identical refresh removed graph")?;
                         require(Arc::ptr_eq(history,&probe.history)
@@ -1611,9 +1625,18 @@ impl Scenario {
                         require(cache.history_request==probe.no_op_request.wrapping_sub(1)
                             && view.git_graph_selected_commit.as_deref()==Some(probe.selected_commit.as_str()),
                             "identical background refresh failed to retain current graph actions or selection")?;
+                        require(!view.git_history_loading && !view.git_history_background_loading
+                            && view.graph_request_live(probe.no_op_request)
+                            && view.graph_request_live(probe.no_op_request.wrapping_sub(1)),
+                            "identical background refresh left graph actions disabled")?;
                         probe.verify_reading(view,0)?;
+                        let selected_commit=probe.selected_commit.clone();
+                        let request=probe.no_op_request;
+                        let click_checks=entity.update(cx,|view,cx|
+                            exercise_retained_git_graph_clicks(view,&selected_commit,request,cx));
+                        require(click_checks,"graph clicks stopped working after an identical background refresh")?;
                         probe.no_op_verified=true;
-                        println!("PASS identical background refresh keeps the exact history, graph, selection and on-screen reading row");
+                        println!("PASS identical background refresh ends loading, keeps graph data and screen position, and accepts both graph and working-tree clicks before and after completion");
                     }
                     let repo=git2::Repository::open(fixture.root.join("scroll-anchor")).map_err(|e|e.to_string())?;
                     let sig=git2::Signature::now("Scroll Fixture","scroll@example.invalid").map_err(|e|e.to_string())?;

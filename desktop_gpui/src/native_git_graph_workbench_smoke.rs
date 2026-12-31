@@ -725,6 +725,34 @@ fn graph_reading_screen_y(view:&Workbench,position:usize)->Option<f32>{
         + f32::from(state.base_handle.offset().y))
 }
 
+fn exercise_retained_git_graph_clicks(
+    view:&mut Workbench,
+    oid:&str,
+    request:u64,
+    cx:&mut Context<Workbench>,
+)->bool{
+    if !view.graph_request_live(request) {return false;}
+    let generation=view.workspace_generation;
+    let working_opened=view.open_all_changes_from_graph_boundary(generation,request,cx);
+    let working_identity=view.mixed_panes.active_in(view.mixed_panes.focused_pane()).cloned();
+    let working_clicked=working_opened
+        && view.right_sidebar_visible
+        && view.right_sidebar_view==RightSidebarView::Git
+        && matches!(working_identity.as_ref(),Some(WorkbenchTabIdentity::GitWorkingDiff(_)));
+    if let Some(identity @ WorkbenchTabIdentity::GitWorkingDiff(_))=working_identity {
+        view.close_mixed_tab(&identity,cx);
+    }
+
+    view.select_graph_commit_row(oid.to_owned(),gpui::Modifiers::default(),generation,request,cx);
+    let commit_identity=view.mixed_panes.active_in(view.mixed_panes.focused_pane()).cloned();
+    let commit_clicked=matches!(commit_identity.as_ref(),Some(WorkbenchTabIdentity::GitBranchCompare(_)))
+        && view.git_branch_range_tabs.iter().any(|tab|tab.is_commit());
+    if let Some(identity @ WorkbenchTabIdentity::GitBranchCompare(_))=commit_identity {
+        view.close_mixed_tab(&identity,cx);
+    }
+    working_clicked && commit_clicked
+}
+
 fn set_graph_reading_offset(view:&Workbench,position:usize,fraction:f32)->bool{
     let Some(height)=measured_graph_row_height(view)else{return false;};
     let mut state=view.git_center_graph_scroll.0.borrow_mut();

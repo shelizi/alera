@@ -1283,6 +1283,7 @@ struct Workbench {
     git_favorites_request: u64,
     git_favorites_last_refresh: Instant,
     git_history_loading: bool,
+    git_history_background_loading: bool,
     git_history_watch_pending: bool,
     git_history_error: Option<String>,
     git_history_request: u64,
@@ -3692,6 +3693,7 @@ impl Workbench {
                 anchor
             });
         self.git_history_loading = true;
+        self.git_history_background_loading = background;
         if self.git_history_options.git_diff_root != self.git_favorites_last_directory {
             self.refresh_shared_git_favorites(cx);
         }
@@ -3742,9 +3744,9 @@ impl Workbench {
                     return;
                 }
                 view.git_history_loading = false;
+                view.git_history_background_loading = false;
                 let refresh_after = std::mem::take(&mut view.git_history_watch_pending);
                 let mut applied = false;
-                let mut should_notify = false;
                 match result {
                     Ok((history, cache)) => {
                         if let Some(mut cache) = cache {
@@ -3806,7 +3808,6 @@ impl Workbench {
                             view.git_history = Some(Arc::new(history));
                             view.git_graph_render_cache = Some(cache);
                             view.git_history_error = None;
-                            should_notify = true;
                             applied = view.git_history_open
                                 && (mcp_command.is_none()
                                     || (view.git_history_tab_open
@@ -3825,8 +3826,7 @@ impl Workbench {
                                 })
                             });
                             if unchanged {
-                                let had_error = view.git_history_error.take().is_some();
-                                should_notify = !background || had_error;
+                                view.git_history_error = None;
                                 applied = view.git_history_open
                                     && (mcp_command.is_none()
                                         || (view.git_history_tab_open
@@ -3843,7 +3843,6 @@ impl Workbench {
                                 view.git_history_error = Some(
                                     "Git Graph refresh lost its retained history".into(),
                                 );
-                                should_notify = true;
                             }
                         }
                     }
@@ -3854,7 +3853,6 @@ impl Workbench {
                                 &view.git_history_options,
                             )
                         });
-                        let error_changed = view.git_history_error.as_deref() != Some(error.as_str());
                         if !retained {
                             view.git_graph_range_anchor = None;
                             view.git_history = None;
@@ -3862,11 +3860,9 @@ impl Workbench {
                             view.git_graph_render_cache = None;
                         }
                         view.git_history_error = Some(error);
-                        should_notify = !retained || error_changed;
                     }
                 }
                 if let Some(command) = mcp_command {
-                    should_notify = true;
                     if let Some(bridge) = view.mcp_ui_bridge.as_mut() {
                         let _ = bridge.complete(
                             &command.request_id,
@@ -3888,9 +3884,7 @@ impl Workbench {
                 if refresh_after && view.git_history_open {
                     view.refresh_git_history_background(cx);
                 }
-                if should_notify {
-                    cx.notify();
-                }
+                cx.notify();
             })
             .ok();
         })
@@ -7989,6 +7983,7 @@ impl Workbench {
         self.git_graph_rail_navigation = Default::default();
         self.git_sidebar_commit_inspector.close();
         self.git_history_loading = false;
+        self.git_history_background_loading = false;
         self.git_history_watch_pending = false;
         self.git_history_error = None;
         self.git_history_options = GitHistoryOptions::default();
@@ -13642,6 +13637,7 @@ impl Workbench {
                 self.git_history_cancel.store(true, Ordering::Release);
                 self.git_history_request = self.git_history_request.wrapping_add(1);
                 self.git_history_loading = false;
+                self.git_history_background_loading = false;
                 self.git_history_watch_pending = false;
             }
             WorkbenchTabIdentity::GitFileCompare(instance) => {
@@ -18698,6 +18694,7 @@ fn workbench_state(
             .checked_sub(Duration::from_secs(20))
             .unwrap_or_else(Instant::now),
         git_history_loading: false,
+        git_history_background_loading: false,
         git_history_watch_pending: false,
         git_history_error: None,
         git_history_request: 0,

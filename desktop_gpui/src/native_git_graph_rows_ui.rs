@@ -500,7 +500,13 @@ impl Workbench {
         if !self.git_history_open || cache.pending_filter.is_some() || !Arc::ptr_eq(&cache.prepared,graph)
             || !Arc::ptr_eq(&cache.projection,projection){return None;}
         if self.git_history_loading {
-            self.retains_git_graph_while_loading().then_some(false)
+            if self.git_history_background_loading
+                && cache.retains_perspective(self.workspace_generation,&self.git_history_options)
+            {
+                Some(true)
+            }else{
+                self.retains_git_graph_while_loading().then_some(false)
+            }
         } else if self.git_history_error.is_some() {
             cache
                 .retains_perspective(self.workspace_generation, &self.git_history_options)
@@ -556,7 +562,7 @@ impl Workbench {
     }
 
     pub(super) fn select_graph_commit_row(&mut self,oid:String,modifiers:gpui::Modifiers,generation:u64,request:u64,cx:&mut Context<Self>){
-        if self.workspace_generation!=generation || self.git_history_request!=request || self.git_history_loading || !self.git_history_tab_open
+        if self.workspace_generation!=generation || !self.graph_request_live(request) || !self.git_history_tab_open
             || !self.git_history.as_ref().is_some_and(|history|history.commits.iter().any(|commit|commit.oid==oid)){return;}
         if !range_modifier(modifiers) {
             self.git_graph_range_anchor=None;
@@ -576,7 +582,7 @@ impl Workbench {
             }
         }
         self.git_graph_range_anchor=Some(GraphRangeAnchor{
-            oid,generation,request,filter:self.git_graph_search_input.read(cx).query().to_owned(),perspective:self.git_history_options.clone(),
+            oid,generation,request:self.git_history_request,filter:self.git_graph_search_input.read(cx).query().to_owned(),perspective:self.git_history_options.clone(),
         });
         cx.notify();
     }
@@ -617,7 +623,8 @@ impl Workbench {
             let current=ref_target.as_ref().is_some_and(GraphRefTarget::is_current_branch);
             let (fill,outline)=ref_badge_colors(color,current,favorite);
             let star_target=ref_target.clone();
-            let star_enabled = interactive && self.can_edit_graph_git_favorites() && !self.git_history_loading;
+            let star_enabled = interactive && self.can_edit_graph_git_favorites()
+                && (!self.git_history_loading || self.git_history_background_loading);
             let badge = div().id((if sidebar {"git-sidebar-ref-badge"}else{"git-center-ref-badge"},label_index)).flex().items_center()
                 .max_w(px(max_width)).min_w_0().flex_shrink_0().h(px(if can_star {REF_STAR_HEIGHT}else{REF_TAG_HEIGHT}))
                 .px(px(6.)).rounded_full().border_1()

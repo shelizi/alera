@@ -80,15 +80,22 @@ impl Workbench {
         if is_sidebar_request(request) { self.git_scope() } else { self.git_history_options.git_diff_root.clone() }
     }
 
-    /// Whether actions prepared for this request may still run. The panel
-    /// keeps its rows usable during a refresh, because it is replaced at once.
+    /// Whether actions prepared for this request still target displayed data.
     pub(super) fn graph_request_live(&self, request: u64) -> bool {
         if is_sidebar_request(request) {
             self.git_history_sidebar_open && self.git_sidebar_history.installed == request
                 && self.git_sidebar_history.history.is_some()
+        } else if self.git_history_loading {
+            self.git_history_open
+                && self.git_history_background_loading
+                && self.git_graph_render_cache.as_ref().is_some_and(|cache| {
+                    cache.retains_perspective(
+                        self.workspace_generation,
+                        &self.git_history_options,
+                    ) && (request == self.git_history_request || cache.history_request == request)
+                })
         } else {
             self.git_history_open
-                && !self.git_history_loading
                 && self.git_history_error.is_none()
                 && (self.git_history_request == request
                     || self.git_graph_render_cache.as_ref().is_some_and(|cache| {
