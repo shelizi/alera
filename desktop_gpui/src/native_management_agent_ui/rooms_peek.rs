@@ -198,7 +198,7 @@ impl NativeManagementPanel {
 
     pub(super) fn peek_view(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         if let Some(message) = self.peeked() {
-            return self.message_entry(message, true, cx);
+            return self.message_entry(message, true, false, cx);
         }
         let found = self.rooms.peek.as_ref().map(|peek| peek.found);
         let text = match found {

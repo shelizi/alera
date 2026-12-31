@@ -129,6 +129,6 @@ impl NativeManagementPanel {
                     .children(actions),
             );
         }
-        column(self.with_menu(message, entry, cx)).into_any_element()
+        column(self.with_menu(message, entry, false, cx)).into_any_element()
     }
 }

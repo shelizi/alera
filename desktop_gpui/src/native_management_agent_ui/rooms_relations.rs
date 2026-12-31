@@ -66,6 +66,19 @@ fn depths(story: &[RoomMessage]) -> Vec<usize> {
         .collect()
 }
 
+pub(super) fn card_answer_question<'a>(
+    messages: &'a [RoomMessage],
+    answer_id: &str,
+) -> Option<&'a RoomMessage> {
+    messages.iter().find(|message| {
+        message
+            .question
+            .as_ref()
+            .and_then(|asked| asked.card_answer_id())
+            == Some(answer_id)
+    })
+}
+
 impl NativeManagementPanel {
     pub(super) fn shows_relations(&self) -> bool {
         let state = self.rooms.state.as_ref();
@@ -75,22 +88,25 @@ impl NativeManagementPanel {
     /// Goes to a message, or shows it beside what belongs to it when it is too
     /// far away or hidden by the filter.
     pub(super) fn go_to_message(&mut self, id: String, cx: &mut Context<Self>) {
-        self.rooms.relations = None;
-        self.rooms.panel = rooms_board::RoomPanel::Messages;
-        self.rooms.stays.take();
-        self.rooms.seek = Some(RoomSeek {
-            id,
-            pages: 0,
-            known: None,
-            unplaced: false,
-        });
-        self.seek_message(cx);
-        cx.notify();
+        self.open_message_link(&id, cx);
     }
 
     /// Goes to a message the Host has just told of, also when it is hidden by
     /// the filter or very old, and stays there.
     pub(super) fn open_message(&mut self, message: &RoomMessage, cx: &mut Context<Self>) {
+        let question = card_answer_question(&self.rooms.page.messages, &message.id)
+            .or_else(|| {
+                self.rooms
+                    .relations
+                    .as_ref()?
+                    .messages
+                    .as_ref()?
+                    .as_ref()
+                    .ok()
+                    .and_then(|story| card_answer_question(story, &message.id))
+            })
+            .cloned();
+        let message = question.as_ref().unwrap_or(message);
         self.show_room_panel(rooms_board::RoomPanel::Messages, cx);
         if self.rooms.page.message(&message.id).is_none() {
             let open = self.rooms.open.as_deref().unwrap_or_default();
@@ -116,6 +132,9 @@ impl NativeManagementPanel {
     /// to the page of the group chat.
     pub(super) fn open_message_link(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.center {
+            let id = card_answer_question(&self.rooms.page.messages, id)
+                .map(|message| message.id.as_str())
+                .unwrap_or(id);
             cx.emit(BotChatEvent::OpenMessage(id.to_owned()));
             return;
         }
@@ -124,7 +143,16 @@ impl NativeManagementPanel {
         }
         self.show_room_panel(rooms_board::RoomPanel::Messages, cx);
         if let Some(message) = self.rooms.page.message(id).cloned() {
-            return self.open_message(&message, cx);
+            if let Some(question) = card_answer_question(&self.rooms.page.messages, id).cloned() {
+                return self.open_message(&question, cx);
+            }
+            if message
+                .reply_to
+                .as_deref()
+                .is_none_or(|parent| self.rooms.page.message(parent).is_some())
+            {
+                return self.open_message(&message, cx);
+            }
         }
         self.rooms.error = None;
         self.rooms.seek = Some(RoomSeek {
@@ -140,7 +168,10 @@ impl NativeManagementPanel {
             let found = cx
                 .background_spawn(async move {
                     let answer = relay.request("roomRelations", request).ok()?;
-                    RoomPage::read(&answer)?.message(&wanted).cloned()
+                    let page = RoomPage::read(&answer)?;
+                    card_answer_question(&page.messages, &wanted)
+                        .or_else(|| page.message(&wanted))
+                        .cloned()
                 })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
@@ -198,6 +229,9 @@ impl NativeManagementPanel {
             return;
         };
         let id = self.rooms.accepted.get(&id).cloned().unwrap_or(id);
+        let id = card_answer_question(&self.rooms.page.messages, &id)
+            .map(|message| message.id.clone())
+            .unwrap_or(id);
         let messages = &self.rooms.page.messages;
         if let Some(at) = messages.iter().position(|message| message.id == id) {
             self.rooms.seek = None;
@@ -423,4 +457,28 @@ fn management_room_story_is_indented_by_its_answers() {
         message("d", Some("a"))]}))
     .unwrap();
     assert_eq!(depths(&story.messages), [0, 1, 2, 1]);
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_card_generated_message_resolves_to_its_question() {
+    let asked = json!({"sequence":1,"id":"asked","author":"bot","authorName":"Scout",
+        "text":"Which?","question":{"open":false,"items":[{"question":"Which?",
+        "multiple":false,"options":[{"label":"Agree"},{"label":"No"}]}],
+        "answers":[[0]],"answeredBy":{"id":"card-answer"}}});
+    let answer = json!({"sequence":2,"id":"card-answer","author":"user","text":"Agree",
+        "replyTo":"asked"});
+    let reply = json!({"sequence":3,"id":"external-reply","author":"user",
+        "text":"Agree, and I will send the notes.","replyTo":"asked"});
+    let page = RoomPage::read(&json!({"assignments":[],"messages":[asked,answer,reply]})).unwrap();
+
+    assert_eq!(
+        card_answer_question(&page.messages, "card-answer")
+            .unwrap()
+            .id,
+        "asked"
+    );
+    assert!(card_answer_question(&page.messages, "external-reply").is_none());
+    let only_reply = [page.message("card-answer").unwrap().clone()];
+    assert!(card_answer_question(&only_reply, "card-answer").is_none());
 }

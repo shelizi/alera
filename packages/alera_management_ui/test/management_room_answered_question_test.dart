@@ -48,6 +48,7 @@ void main() {
     bool touch = false,
     ManagementRoomChoices? choices,
     void Function(String id)? onShowAnswer,
+    Widget? cardAnswer,
   }) => tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -62,6 +63,7 @@ void main() {
               onAnswer: (_, _) async => fail('it is settled'),
               onDismiss: (_) async => fail('it is settled'),
               onShowAnswer: onShowAnswer,
+              cardAnswer: cardAnswer,
               touch: touch,
             ),
           ),
@@ -216,6 +218,75 @@ void main() {
     by['answeredBy']!['text'] = '';
     await show(tester, _asked(by), onShowAnswer: (_) {});
     expect(_within(reply, find.text('Your Own Answer')), findsOne);
+  });
+
+  testWidgets('a card answer stays in the question card', (tester) async {
+    final asked = _asked({
+      'answers': [
+        [0],
+      ],
+      'answeredBy': {'id': 'card-answer'},
+    });
+    expect(asked.cardAnswerId, 'card-answer');
+    await show(
+      tester,
+      asked,
+      cardAnswer: const Text('You · 12:03', key: Key('card-answer-message')),
+    );
+    expect(_status, findsOne);
+    expect(find.byKey(const Key('card-answer-message')), findsOne);
+    expect(reply, findsNothing);
+    expect(find.text('Agree'), findsOne);
+  });
+
+  test('only the card message ID is identified as part of the card', () {
+    final asked = ManagementRoomMessage.fromJson({
+      'sequence': 1,
+      'id': 'asked',
+      'projectId': 'app',
+      'author': 'bot',
+      'authorName': 'Scout',
+      'text': 'Which?',
+      'question': {
+        'open': false,
+        'items': [
+          {
+            'question': 'Which?',
+            'multiple': false,
+            'options': [
+              {'label': 'Agree'},
+              {'label': 'No'},
+            ],
+          },
+        ],
+        'answers': [
+          [0],
+        ],
+        'answeredBy': {'id': 'card-answer'},
+      },
+    })!;
+    final reply = ManagementRoomMessage.fromJson({
+      'sequence': 2,
+      'id': 'external-reply',
+      'projectId': 'app',
+      'author': 'user',
+      'authorName': 'You',
+      'text': 'Agree, and I will send the notes.',
+      'replyTo': 'asked',
+    })!;
+
+    expect(
+      managementRoomQuestionForCardAnswer([asked, reply], 'card-answer')?.id,
+      'asked',
+    );
+    expect(
+      managementRoomQuestionForCardAnswer([asked, reply], reply.id),
+      isNull,
+    );
+    expect(
+      managementRoomQuestionForCardAnswer([reply], reply.id),
+      isNull,
+    );
   });
 
   for (final confirms in [false, true]) {

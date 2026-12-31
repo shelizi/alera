@@ -35,8 +35,14 @@ fn step(
             1 => {
                 panel.choose_in_room("ask", 0, 1, cx);
                 panel.choose_own_answer("ask", 0, window, cx);
-                check(own(panel, cx) == [Some(String::new()), None], "Other is not chosen");
-                check(panel.rooms.choices["ask"][0].is_empty(), "both answers are chosen");
+                check(
+                    own(panel, cx) == [Some(String::new()), None],
+                    "Other field is not active",
+                );
+                check(
+                    panel.rooms.choices["ask"][0].contains(&1),
+                    "choice was cleared by Other",
+                );
             }
             2 => {
                 let field = &panel.rooms.own_answers[&("ask".to_owned(), 0)].field;
@@ -52,8 +58,10 @@ fn step(
             3 => {
                 // Another choice and back, another question, and a new page.
                 panel.choose_in_room("ask", 0, 0, cx);
-                check(own(panel, cx)[0].is_none(), "both answers count");
-                panel.choose_own_answer("ask", 0, window, cx);
+                check(
+                    own(panel, cx)[0].as_deref() == Some("DuckDB, since we only read"),
+                    "choice cleared the typed answer",
+                );
                 panel.show_question("ask", 1, cx);
                 panel.choose_own_answer("ask", 1, window, cx);
                 write(panel, 1, "And a cache", cx);
@@ -75,7 +83,7 @@ fn step(
             }
             6 => {
                 check(!panel.rooms.own_answers.is_empty(), "a refused answer is gone");
-                let mut sent = question_page(json!([[], [0]]));
+                let mut sent = question_page(json!([[0], [0]]));
                 let asked = sent.messages[0].question.as_mut().unwrap();
                 asked.own = Some(vec![
                     Some("DuckDB, since we only read".into()),

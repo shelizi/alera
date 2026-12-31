@@ -94,6 +94,8 @@ class ManagementRoomEntry extends StatelessWidget {
     this.tools = const [],
     this.folded = false,
     this.onFold,
+    this.compactCardAnswer = false,
+    this.cardAnswer,
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -151,6 +153,13 @@ class ManagementRoomEntry extends StatelessWidget {
   /// Whether only one line of a message to an Agent shows.
   final bool folded;
   final VoidCallback? onFold;
+
+  /// Keeps message actions and delivery state inside the question card while
+  /// the card itself shows the submitted answer content.
+  final bool compactCardAnswer;
+
+  /// The card-generated answer message, rendered within its question card.
+  final Widget? cardAnswer;
 
   /// Shown where several projects are mixed.
   final String? projectName;
@@ -486,25 +495,27 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           ),
         if (!folded) ...[
-          for (final each in message.alsoAnswers)
-            _quoted(
-              context,
-              ValueKey('management-quote-${message.id}-${each.id}'),
-              each.author,
-              each.text.trim().split('\n').first,
-              switch (actions.showAlso) {
-                final show? => () => show(each.id),
-                null => null,
-              },
-            ),
-          if (_quote case (final author, final text)?)
-            _quoted(
-              context,
-              ValueKey('management-quote-${message.id}'),
-              author,
-              text,
-              actions.showQuoted,
-            ),
+          if (!compactCardAnswer)
+            for (final each in message.alsoAnswers)
+              _quoted(
+                context,
+                ValueKey('management-quote-${message.id}-${each.id}'),
+                each.author,
+                each.text.trim().split('\n').first,
+                switch (actions.showAlso) {
+                  final show? => () => show(each.id),
+                  null => null,
+                },
+              ),
+          if (!compactCardAnswer)
+            if (_quote case (final author, final text)?)
+              _quoted(
+                context,
+                ValueKey('management-quote-${message.id}'),
+                author,
+                text,
+                actions.showQuoted,
+              ),
           if (progress != null && touch)
             Padding(
               padding: const EdgeInsets.only(left: 20),
@@ -558,6 +569,7 @@ class ManagementRoomEntry extends StatelessWidget {
               onResolveBotCreation: actions.resolveBotCreation,
               onDismiss: actions.dismiss,
               onShowAnswer: actions.showAlso,
+              cardAnswer: cardAnswer,
               touch: touch,
             )
           else if (message.handoff case final handoff?)
@@ -567,7 +579,8 @@ class ManagementRoomEntry extends StatelessWidget {
               touch: touch,
             )
           // The start only repeats the title above.
-          else if (message.text.isNotEmpty &&
+          else if (!compactCardAnswer &&
+              message.text.isNotEmpty &&
               !(event == ManagementAssignmentState.running && worker != null))
             _mine ? _own(context) : _words(context),
           if (message.files case final files when files.isNotEmpty)

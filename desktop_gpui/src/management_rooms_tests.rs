@@ -219,6 +219,27 @@ fn management_rooms_read_a_frozen_bot_creation_preview_without_guessing_old_ques
 }
 
 #[test]
+fn management_rooms_distinguish_card_answers_from_replies() {
+    let items = json!([{"question":"Which?","multiple":false,"options":[
+        {"label":"Agree","description":""},{"label":"No","description":""}
+    ]}]);
+    let card = RoomQuestions::read(&json!({"items":items.clone(),"answers":[[0]],
+        "open":false,"answeredBy":{"id":"card-answer"}}))
+    .unwrap();
+    assert_eq!(card.card_answer_id(), Some("card-answer"));
+    assert_eq!(card.answered_by.as_ref().unwrap().text, None);
+
+    let reply = RoomQuestions::read(&json!({"items":items,"answers":null,
+        "open":false,"answeredBy":{"id":"outside-reply","text":"Agree, and more."}}))
+    .unwrap();
+    assert_eq!(reply.card_answer_id(), None);
+    assert_eq!(
+        reply.answered_by.as_ref().unwrap().text.as_deref(),
+        Some("Agree, and more.")
+    );
+}
+
+#[test]
 fn management_rooms_name_the_computer_with_newer_lead_settings() {
     let news = |value: Value| {
         let state = json!({"rooms":[],"room":{"workers":[],"settingsNews":value}});

@@ -251,16 +251,21 @@ class ManagementRoomQuestions {
   /// Why nobody has to answer it any more.
   final ManagementRoomQuestionEnded? ended;
 
-  /// The message with which the user answered it instead of using its card.
-  /// An older Host does not tell.
+  /// The stored answer message. Only a reply typed outside the card has text.
+  /// Card answers have an ID but no text here, because their content is already
+  /// represented by [answers] and [own]. An older Host does not tell.
   final ManagementRoomAnsweredBy? answeredBy;
   final bool open;
+
+  /// The exact stored message sent by this card, when it is known.
+  String? get cardAnswerId => answers == null ? null : answeredBy?.id;
 
   /// Whether the user answered it, with its card or in words.
   bool get answered => !open && (answers != null || answeredBy != null);
 }
 
-/// [text] is how the message begins, and null when it was deleted.
+/// [text] is how a reply outside the card begins. It is null for a card answer
+/// and when the message was deleted.
 typedef ManagementRoomAnsweredBy = ({String id, String? text});
 
 enum ManagementRoomQuestionEnd { withdrawn, notNeeded, replaced }
@@ -635,6 +640,17 @@ class ManagementRoomMessage {
 
   /// The conversation it hands over to the lead.
   final ManagementRoomHandoff? handoff;
+}
+
+/// The loaded question card answered by [answerId], if there is one.
+ManagementRoomMessage? managementRoomQuestionForCardAnswer(
+  Iterable<ManagementRoomMessage> messages,
+  String answerId,
+) {
+  for (final message in messages) {
+    if (message.question?.cardAnswerId == answerId) return message;
+  }
+  return null;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,

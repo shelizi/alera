@@ -119,11 +119,18 @@ async fn a_repeated_answer_is_the_same_message_and_another_one_is_refused() {
         .answer_room_question(answer(1, &shown.id), &answers, &[], start())
         .await
         .unwrap();
-    assert_eq!((again.id, new), (first.id, false));
+    assert_eq!((again.id, new), (first.id.clone(), false));
     let other = store.answer_room_question(answer(2, &shown.id), &answers, &[], start());
     assert!(other.await.is_err());
     let kept = store.room_questions(&shown.id).await.unwrap().unwrap();
     assert_eq!((kept.open, kept.answers), (false, Some(answers.to_vec())));
+    assert_eq!(
+        kept.answered_by,
+        Some(super::RoomAnsweredBy {
+            id: first.id.clone(),
+            text: None,
+        })
+    );
 }
 
 #[tokio::test]
@@ -184,8 +191,7 @@ async fn an_own_answer_is_kept_with_its_question() {
     let shown = shown.last().unwrap().id.clone();
     let own = |text: &str| Some(text.to_owned());
     for (choices, own) in [
-        // One choice or own words, not both.
-        ([vec![0], vec![0]], vec![own("E"), None]),
+        ([vec![0, 1], vec![0]], vec![own("E"), None]),
         ([vec![], vec![0]], vec![own("  "), None]),
         ([vec![], vec![0]], vec![None, None]),
         ([vec![], vec![0]], vec![own("E")]),
@@ -195,7 +201,7 @@ async fn an_own_answer_is_kept_with_its_question() {
         let refused = store.answer_room_question(answer(1, &shown), &choices, &own, start());
         assert!(refused.await.is_err(), "{choices:?} {own:?}");
     }
-    let choices = [vec![], vec![1]];
+    let choices = [vec![0], vec![1]];
     let own = [own(" E\r\nand F "), own("G")];
     let text = store
         .room_answer_text(&shown, &choices, &own)
@@ -208,7 +214,7 @@ async fn an_own_answer_is_kept_with_its_question() {
     assert_eq!(sent.text, text);
     assert_eq!(
         text,
-        "Which? Other (typed by the user): E\n  and F\nWhich? D, Other (typed by the user): G"
+        "Which? A, Other (typed by the user): E\n  and F\nWhich? D, Other (typed by the user): G"
     );
     let kept = store.room_questions(&shown).await.unwrap().unwrap();
     assert_eq!(kept.answers, Some(choices.to_vec()));

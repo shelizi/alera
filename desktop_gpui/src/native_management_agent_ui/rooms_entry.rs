@@ -3,7 +3,7 @@
 use super::{
     rooms_close_question::{asks_to_close, host_words, is_no_answer},
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
-    rooms_accept::evidence, rooms_undo::taken_back_label,
+    rooms_accept::evidence, rooms_relations::card_answer_question, rooms_undo::taken_back_label,
     rooms_view::{event_tint, first_line, LINK},
     transcript_view::column, *,
 };
@@ -21,10 +21,13 @@ impl NativeManagementPanel {
         if self.rooms.accepted.contains_key(&message.id) {
             return div().w_full().into_any_element();
         }
+        if card_answer_question(&self.rooms.page.messages, &message.id).is_some() {
+            return div().w_full().into_any_element();
+        }
         if self.is_folded(message) {
             return self.folded_entry(message, cx);
         }
-        self.message_entry(message, false, cx)
+        self.message_entry(message, false, false, cx)
     }
 
     /// `peeked` when it is shown above the chat, where only what waits for the
@@ -33,6 +36,7 @@ impl NativeManagementPanel {
         &self,
         message: &RoomMessage,
         peeked: bool,
+        in_question_card: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let page = self.rooms.page_with(&message.id);
@@ -172,52 +176,55 @@ impl NativeManagementPanel {
             let line = div().min_w_0().flex().items_center().gap(px(6.));
             entry = entry.child(line.pl(px(20.)).children(below));
         }
-        let quote = message.quote.clone().or_else(|| {
-            let answered = page.message(message.reply_to.as_deref()?)?;
-            Some((answered.author_name.clone(), answered.text.clone()))
-        });
-        let also = message.also_answers.iter().cloned();
-        let quotes = also.map(|(id, author, text)| (Some(id), author, text));
-        let quotes: Vec<_> = quotes
-            .chain(quote.map(|(author, text)| (None, author, text)))
-            .collect();
-        for (other, mut author, text) in quotes {
-            if author == "You" {
-                author = self.t("You");
-            }
-            let line = muted()
-                .id(gpui::SharedString::from(match &other {
-                    Some(other) => format!("room-quote-{}-{other}", message.id),
-                    None => format!("room-quote-{}", message.id),
-                }))
-                .when(!mine, |line| line.ml(px(20.)))
-                .max_w_full()
-                .pl_2()
-                .border_l_2()
-                .border_color(rgb(BORDER_ACTIVE))
-                .truncate()
-                .child(format!("{author}: {}", first_line(&host_words(self.locale, &text))));
-            let source = other.or_else(|| message.reply_to.clone()).filter(|id| {
-                peeked || page.message(id).is_some() || self.shows_relations()
+        if !in_question_card {
+            let quote = message.quote.clone().or_else(|| {
+                let answered = page.message(message.reply_to.as_deref()?)?;
+                Some((answered.author_name.clone(), answered.text.clone()))
             });
-            entry = entry.child(match source {
-                Some(source) => {
-                    let label = self.t("Go to Original Message");
-                    line.cursor_pointer()
-                        .hover(|style| style.text_color(rgb(TEXT)))
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(label.clone())
-                                .build(window, cx)
-                        })
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            match peeked {
+            let also = message.also_answers.iter().cloned();
+            let quotes = also.map(|(id, author, text)| (Some(id), author, text));
+            let quotes: Vec<_> = quotes
+                .chain(quote.map(|(author, text)| (None, author, text)))
+                .collect();
+            for (other, mut author, text) in quotes {
+                if author == "You" {
+                    author = self.t("You");
+                }
+                let line = muted()
+                    .id(gpui::SharedString::from(match &other {
+                        Some(other) => format!("room-quote-{}-{other}", message.id),
+                        None => format!("room-quote-{}", message.id),
+                    }))
+                    .when(!mine, |line| line.ml(px(20.)))
+                    .max_w_full()
+                    .pl_2()
+                    .border_l_2()
+                    .border_color(rgb(BORDER_ACTIVE))
+                    .truncate()
+                    .child(format!(
+                        "{author}: {}",
+                        first_line(&host_words(self.locale, &text))
+                    ));
+                let source = other
+                    .or_else(|| message.reply_to.clone())
+                    .filter(|id| peeked || page.message(id).is_some() || self.shows_relations());
+                entry = entry.child(match source {
+                    Some(source) => {
+                        let label = self.t("Go to Original Message");
+                        line.cursor_pointer()
+                            .hover(|style| style.text_color(rgb(TEXT)))
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(label.clone())
+                                    .build(window, cx)
+                            })
+                            .on_click(cx.listener(move |panel, _, _, cx| match peeked {
                                 true => panel.peek_message(&source, cx),
                                 false => panel.go_to_message(source.clone(), cx),
-                            }
-                        }))
-                }
-                None => line,
-            });
+                            }))
+                    }
+                    None => line,
+                });
+            }
         }
         if let (Some(worker), Some(_)) = (worker, message.event) {
             let title = message.work_title.as_ref().unwrap_or(&worker.title);
@@ -243,7 +250,10 @@ impl NativeManagementPanel {
             entry = entry.child(self.room_question(message, asked, false, peeked, cx));
         } else if let Some(handoff) = &message.handoff {
             entry = entry.child(self.handoff_card(message, handoff, cx));
-        } else if !started && (!message.text.is_empty() || files.is_some() && mine) {
+        } else if !in_question_card
+            && !started
+            && (!message.text.is_empty() || files.is_some() && mine)
+        {
             entry = entry.child(self.room_words(message, cx));
         }
         let changes = self.room_changes(message, cx);
@@ -325,7 +335,7 @@ impl NativeManagementPanel {
                 None => padded.into_any_element(),
             };
         }
-        column(self.with_menu(message, entry, cx)).into_any_element()
+        column(self.with_menu(message, entry, in_question_card, cx)).into_any_element()
     }
 
     /// Copy and reply, at the end of the heading.
@@ -363,6 +373,7 @@ impl NativeManagementPanel {
         &self,
         message: &RoomMessage,
         entry: gpui::Div,
+        in_question_card: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let id = message.id.clone();
@@ -381,12 +392,16 @@ impl NativeManagementPanel {
         let take_back = self.takes_back(message).then(|| self.t("Take Back"));
         let kind = EntryKind::of(message);
         let mine = kind == EntryKind::Mine;
-        let entry = match kind.tint() {
-            Some(_) => kind.decorate(entry.px(px(10.)).py(px(8.)), marked),
-            None => entry.rounded_md().when(marked, |row| row.bg(rgb(ACTIVE))),
+        let entry = if in_question_card {
+            entry
+        } else {
+            match kind.tint() {
+                Some(_) => kind.decorate(entry.px(px(10.)).py(px(8.)), marked),
+                None => entry.rounded_md().when(marked, |row| row.bg(rgb(ACTIVE))),
+            }
         };
         // As wide as what the user wrote, at the right.
-        let entry = match mine {
+        let entry = match mine && !in_question_card {
             true => entry.max_w(gpui::relative(0.85)),
             false => entry.w_full(),
         };
@@ -395,7 +410,7 @@ impl NativeManagementPanel {
             .w_full()
             .min_w_0()
             .flex()
-            .when(mine, |row| row.justify_end())
+            .when(mine && !in_question_card, |row| row.justify_end())
             .child(entry)
             .context_menu(move |menu, _, _| {
                 let (owner, id, text) = (owner.clone(), id.clone(), text.clone());
@@ -448,7 +463,7 @@ impl NativeManagementPanel {
         div()
             .w_full()
             .min_w_0()
-            .py(px(if quiet { 1. } else { 6. }))
+            .py(px(if in_question_card || quiet { 1. } else { 6. }))
             .child(row)
             .into_any_element()
     }

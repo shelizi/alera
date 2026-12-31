@@ -271,6 +271,7 @@ async fn an_own_answer_reaches_the_bot_as_words_of_the_user() {
     let messages = page(&mut fixture).await["messages"].clone();
     let shown = &messages[messages.as_array().unwrap().len() - 2]["question"];
     assert_eq!(shown["own"], json!(["DuckDB as well"]));
+    assert_eq!(shown["answeredBy"], json!({"id":sent["message"]["id"]}));
 }
 
 #[tokio::test]

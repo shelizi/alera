@@ -395,7 +395,13 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
 
   String? _railKeyOf(int row) {
     for (var at = math.min(row, _messages.length - 1); at >= 0; at--) {
-      if (_mine(_messages[at])) return _messages[at].id;
+      if (_mine(_messages[at])) {
+        return managementRoomQuestionForCardAnswer(
+              _messages,
+              _messages[at].id,
+            )?.id ??
+            _messages[at].id;
+      }
     }
     return null;
   }
@@ -461,6 +467,28 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
           ),
         );
       }
+      if (message != null &&
+          managementRoomQuestionForCardAnswer(messages, message.id) != null) {
+        return Padding(
+          key: ValueKey(key),
+          padding: EdgeInsets.zero,
+          child: ManagementRowAnchor(
+            id: key,
+            anchors: _place.anchors,
+            marked: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (key == _unreadFrom)
+                  const ManagementUnreadLine(
+                    key: Key('management-room-unread'),
+                  ),
+                const SizedBox(width: double.infinity),
+              ],
+            ),
+          ),
+        );
+      }
       return Padding(
         key: ValueKey(key),
         padding: const EdgeInsets.only(bottom: 12),
@@ -520,7 +548,9 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
           _rooms.firstUnread != null,
       rail: [
         for (final message in messages)
-          if (_mine(message) && message.text.isNotEmpty)
+          if (_mine(message) &&
+              message.text.isNotEmpty &&
+              managementRoomQuestionForCardAnswer(messages, message.id) == null)
             (key: message.id, text: message.text),
       ],
       onRail: (id) => show(id, mark: false),

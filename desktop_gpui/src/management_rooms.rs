@@ -555,7 +555,8 @@ pub struct RoomQuestions {
     pub bot_creation: Option<RoomBotCreationPreview>,
     /// Why it was closed without an answer.
     pub ended: Option<RoomQuestionEnd>,
-    /// The message with which the user answered it instead of using its card.
+    /// The stored answer message. Card answers have an ID and no text because
+    /// their content is already represented by `answers` and `own`.
     /// An older Host does not tell.
     pub answered_by: Option<RoomAnsweredBy>,
 }
@@ -563,7 +564,8 @@ pub struct RoomQuestions {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RoomAnsweredBy {
     pub id: String,
-    /// How it begins. None when the message was deleted.
+    /// How a reply typed outside the card begins. None for a card answer or
+    /// when the message was deleted.
     pub text: Option<String>,
 }
 
@@ -618,6 +620,12 @@ impl RoomQuestions {
     /// Whether the user answered it, with its card or in words.
     pub fn was_answered(&self) -> bool {
         !self.open && (self.answers.is_some() || self.answered_by.is_some())
+    }
+
+    /// The exact stored message sent by this card, when it is known.
+    pub fn card_answer_id(&self) -> Option<&str> {
+        self.answers.as_ref()?;
+        self.answered_by.as_ref().map(|answer| answer.id.as_str())
     }
 
     /// One question with the two choices of the Host, to agree or not.

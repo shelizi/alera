@@ -35,7 +35,7 @@ const MAX_OWN_CHARS: usize = 2000;
 /// what the user wrote for each question instead of or besides a choice.
 /// `ended` says why nobody has to answer it, and `toldAt` when its Bot heard.
 /// `details` explains it in the same card, above the question. `answeredBy` is
-/// the message with which the user answered it in words.
+/// the stored answer message, and has text only for an answer in words.
 pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQuestions (
     messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
     assignmentId TEXT,
@@ -75,7 +75,8 @@ pub struct RoomOption {
 #[serde(rename_all = "camelCase")]
 pub struct RoomAnsweredBy {
     pub id: String,
-    /// How it begins. None when the message was deleted.
+    /// How a reply outside the card begins. None for a card answer or when
+    /// the message was deleted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }
@@ -192,8 +193,10 @@ fn chosen(
     let mut lines = Vec::new();
     for ((item, picked), own) in items.iter().zip(answers).zip(own) {
         let different: BTreeSet<_> = picked.iter().collect();
-        let given = picked.len() + usize::from(own.is_some());
-        if given == 0 || different.len() != picked.len() || (given > 1 && !item.multiple) {
+        if (picked.is_empty() && own.is_none())
+            || different.len() != picked.len()
+            || (!item.multiple && picked.len() > 1)
+        {
             bail!("Every question needs an answer");
         }
         let labels: Option<Vec<_>> = different
@@ -267,7 +270,7 @@ pub(super) fn questions(row: &SqliteRow) -> Result<RoomQuestions> {
 
 async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option<RoomQuestions>> {
     sqlx::query(
-        "SELECT questions,answers,own,confirm,ended,closedAt,details,answeredBy,(SELECT substr(m.text,1,300) FROM roomMessages m WHERE m.id=roomQuestions.answeredBy) AS answerText FROM roomQuestions WHERE messageId=?",
+        "SELECT questions,answers,own,confirm,ended,closedAt,details,answeredBy,CASE WHEN answers IS NULL THEN (SELECT substr(m.text,1,300) FROM roomMessages m WHERE m.id=roomQuestions.answeredBy) END AS answerText FROM roomQuestions WHERE messageId=?",
     )
     .bind(message)
     .fetch_optional(connection)
@@ -602,8 +605,8 @@ async fn answer_room_question_in(
     let own = own.iter().any(Option::is_some).then_some(own);
     let own = own.map(|own| serde_json::to_string(&own)).transpose()?;
     if find(&mut *tx, &new.id).await?.is_none() {
-        let closed = sqlx::query("UPDATE roomQuestions SET answers=?,own=?,closedAt=? WHERE messageId=? AND closedAt IS NULL")
-            .bind(serde_json::to_string(answers)?).bind(own).bind(format_timestamp(now)).bind(&question)
+        let closed = sqlx::query("UPDATE roomQuestions SET answers=?,own=?,closedAt=?,answeredBy=? WHERE messageId=? AND closedAt IS NULL")
+            .bind(serde_json::to_string(answers)?).bind(own).bind(format_timestamp(now)).bind(&new.id).bind(&question)
             .execute(&mut *tx).await?;
         if closed.rows_affected() != 1 {
             bail!("The question is no longer open");

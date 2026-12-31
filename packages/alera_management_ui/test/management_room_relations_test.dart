@@ -348,6 +348,118 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a card answer is shown in its question, not as a second row', (
+    tester,
+  ) async {
+    final rooms = Rooms()..unread = 1;
+    rooms.say(
+      'Which database?',
+      id: 'asked-card',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Scout',
+        'question': {
+          'open': false,
+          'items': [
+            {
+              'question': 'Which database?',
+              'multiple': false,
+              'options': [
+                {'label': 'SQLite'},
+                {'label': 'Postgres'},
+              ],
+            },
+          ],
+          'answers': [
+            [0],
+          ],
+          'own': ['Keep the local file.'],
+          'answeredBy': {'id': 'card-answer'},
+        },
+      },
+    );
+    rooms.say(
+      'COMPOSITE CARD ANSWER TEXT',
+      id: 'card-answer',
+      more: {'author': 'user', 'authorName': 'You', 'replyTo': 'asked-card'},
+    );
+    _current(rooms);
+    await _open(tester, rooms);
+
+    expect(
+      find.byKey(const ValueKey('management-room-card-answer-card-answer')),
+      findsOne,
+    );
+    expect(find.text('Keep the local file.'), findsOne);
+    expect(find.text('COMPOSITE CARD ANSWER TEXT'), findsNothing);
+    expect(find.text('Which database?'), findsOne);
+    expect(find.byKey(const Key('management-room-unread')), findsOne);
+    await close(tester);
+  });
+
+  testWidgets('a reply typed outside the card stays as its own message', (
+    tester,
+  ) async {
+    final rooms = Rooms()..unread = 0;
+    rooms.say(
+      'Which database?',
+      id: 'asked-outside',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Scout',
+        'question': {
+          'open': false,
+          'items': [
+            {
+              'question': 'Which database?',
+              'multiple': false,
+              'options': [
+                {'label': 'SQLite'},
+                {'label': 'Postgres'},
+              ],
+            },
+          ],
+          'answers': null,
+          'answeredBy': {'id': 'outside-reply', 'text': 'SQLite, with notes.'},
+        },
+      },
+    );
+    rooms.say(
+      'SQLite, with notes.',
+      id: 'outside-reply',
+      more: {'author': 'user', 'authorName': 'You', 'replyTo': 'asked-outside'},
+    );
+    _current(rooms);
+    await _open(tester, rooms);
+
+    expect(find.byKey(const Key('management-room-answered-by')), findsOne);
+    expect(find.text('SQLite, with notes.'), findsNWidgets(2));
+    expect(find.byTooltip('Copy message'), findsWidgets);
+    await close(tester);
+  });
+
+  testWidgets('an answer stays standalone when its question is not loaded', (
+    tester,
+  ) async {
+    final rooms = Rooms()..unread = 0;
+    rooms.say(
+      'The archived answer text.',
+      id: 'card-answer',
+      more: {
+        'author': 'user',
+        'authorName': 'You',
+        'replyTo': 'older-question',
+      },
+    );
+    _current(rooms);
+    await _open(tester, rooms);
+
+    expect(find.text('The archived answer text.'), findsOne);
+    await close(tester);
+  });
+
   testWidgets('what an Agent says shows live only when it is chosen', (
     tester,
   ) async {

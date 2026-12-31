@@ -49,11 +49,7 @@ impl NativeManagementPanel {
         } else {
             *marked = BTreeSet::from([option]);
         }
-        let single = !item.multiple;
         self.rooms.choices.insert(message.to_owned(), chosen);
-        if single {
-            self.leave_own_answer(message, question);
-        }
         cx.notify();
     }
 
