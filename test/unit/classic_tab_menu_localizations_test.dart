@@ -31,6 +31,7 @@ void main() {
     'Generating title...',
     'Change Terminal Title',
     'Terminal Title',
+    'Rename File',
     'Could not move the tab back to the main window.',
     'Could not generate title: {error}',
     'Could not open detached window.',
