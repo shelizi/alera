@@ -243,7 +243,7 @@ impl ServerActor {
             }
         };
         let place = self.rooms.merges.take_place().await?;
-        let receipt_after = self.rooms.merges.receipt_after;
+        let answer_by = lead.received + self.rooms.merges.receipt_after;
         // Never cancelled when the client leaves: a merge that began has to
         // store its result.
         tokio::spawn(async move {
@@ -265,7 +265,6 @@ impl ServerActor {
             };
             let promised = AtomicBool::new(false);
             let turn = lease.clone();
-            let answer_by = lead.received + receipt_after;
             let work = lead.in_turn(request, place, &turn, &promised);
             tokio::pin!(work);
             match tokio::time::timeout_at(answer_by, &mut work).await {

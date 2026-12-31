@@ -563,8 +563,11 @@ struct MergeLead {
 }
 
 impl ServerActor {
-    async fn merge_lead(&self, generation: &str) -> HostResult<MergeLead> {
-        let received = tokio::time::Instant::now();
+    async fn merge_lead(
+        &self,
+        generation: &str,
+        received: tokio::time::Instant,
+    ) -> HostResult<MergeLead> {
         let bot = self.calling_bot(generation).await?;
         let mut lead = MergeLead {
             received,
@@ -588,6 +591,7 @@ impl ServerActor {
         request_id: i64,
         payload: &Value,
     ) -> HostResult<()> {
+        let received = tokio::time::Instant::now();
         self.require_auth(client_id)?;
         if !self.clients.get(&client_id).is_some_and(|client| {
             client.kind == ClientKind::Local && client.local_role == LocalClientRole::Cli
@@ -606,7 +610,7 @@ impl ServerActor {
         else {
             return Err(denied());
         };
-        let lead = self.merge_lead(generation).await?;
+        let lead = self.merge_lead(generation, received).await?;
         if let WorkRequest::GetMergeBatch { batch_id, details } = request {
             return self.deferred_request_scheduler().schedule_typed(
                 client_id,
@@ -647,7 +651,10 @@ impl ServerActor {
         title: String,
         project_id: Option<String>,
     ) -> HostResult<Value> {
-        let bot = self.merge_lead(generation).await?.bot;
+        let bot = self
+            .merge_lead(generation, tokio::time::Instant::now())
+            .await?
+            .bot;
         if let Some(project) = &project_id {
             if self
                 .runtime_store
@@ -671,7 +678,8 @@ impl ServerActor {
     }
 
     pub(super) async fn list_merge_batches(&self, generation: &str) -> HostResult<Value> {
-        self.merge_lead(generation).await?;
+        self.merge_lead(generation, tokio::time::Instant::now())
+            .await?;
         let batches = self
             .runtime_store
             .merge_batches(MAX_BATCHES)
