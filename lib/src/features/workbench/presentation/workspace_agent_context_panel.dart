@@ -728,9 +728,14 @@ class _ExpandableContextSummaryState extends State<_ExpandableContextSummary> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      context.tr(
-                        _expanded ? widget.part.collapse : widget.part.expand,
+                    // Translated words can be wider than a narrow panel.
+                    Flexible(
+                      child: Text(
+                        context.tr(
+                          _expanded ? widget.part.collapse : widget.part.expand,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 2),

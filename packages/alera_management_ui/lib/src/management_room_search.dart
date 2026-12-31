@@ -452,7 +452,8 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
           Expanded(
             child: found == null || found.isEmpty
                 ? Center(
-                    child: Padding(
+                    // The filters can leave no room on a phone.
+                    child: SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,

@@ -296,7 +296,9 @@ String? _translateDynamicSimplifiedChinese(String source) {
     final label = AleraLocalizations._lookupSimplifiedChinese(
       allAutomationFilter.group(1)!,
     );
-    return '所有$label';
+    // An English term such as Profile needs a space after the Chinese word.
+    final gap = label.startsWith(RegExp('[A-Za-z]')) ? ' ' : '';
+    return '所有$gap$label';
   }
 
   final unknownPromptVariable = RegExp(r'^Unknown prompt variable: (.+)$')
