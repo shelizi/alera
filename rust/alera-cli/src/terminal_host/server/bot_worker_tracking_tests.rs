@@ -3,8 +3,8 @@ use super::bot_worker_dispatch_tests::Fixture;
 use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::session::Session;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentEvent, BotAssignmentState as State, NewBotAssignment,
-    WorkspaceTabRecord,
+    BotAssignment, BotAssignmentEvent, BotAssignmentState as State, BotQuotaPauseKind,
+    NewBotAssignment, WorkspaceTabRecord,
 };
 use chrono::{Duration, Utc};
 use serde_json::json;
@@ -404,6 +404,102 @@ async fn a_closed_terminal_loses_only_work_that_was_not_reported() {
         );
         assert_eq!(wakes(&fixture).await, 1);
     }
+}
+
+#[tokio::test]
+async fn a_report_that_mentions_quota_is_still_a_report() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("claude").await;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    // Scrollback keeps the limit wording: a stale banner and a usage reminder.
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(
+            b"\r\nYou've hit your weekly limit earlier; it has since reset.\r\nYou've used 91% of your weekly limit  resets 11am (Asia/Taipei)  Run /usage",
+        );
+    let report = "All checks pass.\n\nThe flake was a race in the fixture, not the change.\n\n> The log once showed \"hit your weekly limit\" before the reset.\n\n```text\nquota limit reached; retry later\n```";
+    hook(&mut fixture, "claude", &native, "Stop", report).await;
+    let reported = item(&fixture).await;
+    assert_eq!(reported.state, State::Reported);
+    assert_eq!(reported.report.as_deref(), Some(report));
+    assert!(
+        fixture
+            .actor
+            .runtime_store
+            .bot_quota_pause(WORKER)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_short_quota_error_as_the_whole_report_still_pauses() {
+    for report in [
+        "You've hit your weekly limit  resets 11am",
+        "You've hit your weekly limit.\nIt resets at 11am.",
+    ] {
+        let native = uuid::Uuid::new_v4().to_string();
+        let mut fixture = working("claude").await;
+        hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+        hook(&mut fixture, "claude", &native, "Stop", report).await;
+        assert_eq!(item(&fixture).await.state, State::Stopped, "{report}");
+        let pause = fixture
+            .actor
+            .runtime_store
+            .bot_quota_pause(WORKER)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pause.kind, BotQuotaPauseKind::QuotaExhausted, "{report}");
+    }
+}
+
+#[tokio::test]
+async fn a_failed_turn_still_checks_the_whole_report() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("claude").await;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    let report = "The turn failed partway.\n\nEarlier output mentioned \"hit your weekly limit\" in a retry hint.";
+    hook(&mut fixture, "claude", &native, "StopFailure", report).await;
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    let pause = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause(WORKER)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(pause.kind, BotQuotaPauseKind::QuotaExhausted);
+}
+
+#[tokio::test]
+async fn an_open_quota_menu_still_pauses_despite_a_long_report() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("claude").await;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(
+            b"\x1b[2J\x1b[HYou've reached your quota limit. Resets in 2 minutes\r\n> Switch model\r\n  Exit\r\n",
+        );
+    let report = "Everything is done. Fixed three tests and updated the changelog.";
+    hook(&mut fixture, "claude", &native, "Stop", report).await;
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    let pause = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause(WORKER)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(pause.menu_open);
 }
 
 #[tokio::test]

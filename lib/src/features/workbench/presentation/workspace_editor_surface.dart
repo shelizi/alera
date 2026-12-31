@@ -33,6 +33,7 @@ import 'package:alera/src/features/workbench/application/workspace_file_preview_
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/workspace_references_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_text_encoding.dart';
+import 'package:alera/src/features/workbench/domain/web_preview_target.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
@@ -745,7 +746,20 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     if (isWorkspaceMarkdownFilePath(filePath)) {
       return () => widget.onOpenMarkdownViewerTab(filePath);
     }
+    if (WebPreviewTarget.file(filePath) case final target?) {
+      return () => unawaited(_openWebPreview(target));
+    }
     return null;
+  }
+
+  Future<void> _openWebPreview(WebPreviewTarget target) async {
+    try {
+      await ref
+          .read(workbenchControllerProvider.notifier)
+          .openWebPreviewTab(workspace: widget.workspace, target: target);
+    } catch (_) {
+      if (mounted) _showToast('Could not open the preview.', tone: .error);
+    }
   }
 
   Future<void> _openWithDefaultApplication(String filePath) async {

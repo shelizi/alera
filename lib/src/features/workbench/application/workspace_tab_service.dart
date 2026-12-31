@@ -4,6 +4,7 @@ import 'package:alera/src/features/workbench/application/workbench_repository.da
 import 'package:alera/src/features/workbench/application/workbench_tab_close_store.dart';
 import 'package:alera/src/features/workbench/application/workbench_workspace_selection_hydrator.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_preview_kind.dart';
+import 'package:alera/src/features/workbench/domain/web_preview_target.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
 import 'package:alera/src/shared/infra/files/path_identity.dart';
@@ -14,6 +15,7 @@ import 'package:uuid/uuid.dart';
 part 'workspace_tab_path_moves.dart';
 part 'workspace_tab_file_opening.dart';
 part 'workspace_tab_git_opening.dart';
+part 'workspace_tab_web_preview.dart';
 
 class WorkspaceTabService._(
   final WorkbenchRepository _repository,

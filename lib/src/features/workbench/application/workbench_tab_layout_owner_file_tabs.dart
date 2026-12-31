@@ -117,6 +117,39 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
             ),
   );
 
+  Future<WorkspaceTabRecord> openWebPreviewTab({
+    required Workspace workspace,
+    required WebPreviewTarget target,
+    String? targetGroupId,
+  }) => _openReplaceableTab(
+    workspace: workspace,
+    targetGroupId: targetGroupId,
+    preview: false,
+    createTab:
+        ({required workspaceId, required preview, replacePreviewTabId}) =>
+            _host.workspaceTabService.openOrCreateWebPreviewTab(
+              workspaceId: workspaceId,
+              target: target,
+            ),
+  );
+
+  Future<WorkspaceTabRecord> retargetWebPreviewTab({
+    required String tabId,
+    required WebPreviewTarget target,
+  }) => _fileTabMutations.run(() async {
+    final tab = await _host.workspaceTabService.retargetWebPreviewTab(
+      tabId: tabId,
+      target: target,
+    );
+    _host.emitState(
+      applyWorkbenchTabUpdateState(
+        state: _host.readState(),
+        tab: tab,
+      ).copyWith(error: null),
+    );
+    return tab;
+  });
+
   /// Open into the next pane in layout order, or the previous pane at
   /// the last edge. Plan a new right split only if there is one occupied pane.
   Future<WorkspaceTabRecord> openFileTabBeside({

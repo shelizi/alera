@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, Mutex, Semaphore};
 
 const MAX_RESPONSE: usize = 2 * 1024 * 1024;
 const MAX_IN_FLIGHT_REQUESTS: usize = 64;
+const MAX_WORKSPACE_SCRATCH_BYTES: usize = 256 * 1024;
 
 fn valid_id(value: &Value, max_len: usize) -> bool {
     value.as_str().is_some_and(|s| {
@@ -31,6 +32,23 @@ fn valid_id(value: &Value, max_len: usize) -> bool {
 fn valid_display_name(value: &Value, max_len: usize) -> bool {
     value.as_str().is_some_and(|s| {
         !s.is_empty() && s.len() <= max_len && s.trim() == s && !s.chars().any(char::is_control)
+    })
+}
+
+fn valid_scratch_tab_id(value: &Value) -> bool {
+    value.as_str().is_some_and(|id| {
+        !id.is_empty()
+            && id.len() <= 256
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    })
+}
+
+fn valid_scratch_title(value: &Value) -> bool {
+    value.as_str().is_some_and(|title| {
+        let title = title.trim();
+        !title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control)
     })
 }
 
@@ -267,6 +285,12 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         | "workspace.listAll"
         | "workspaceTag.list"
         | "workspaceSection.list" => &[],
+        "mobile.status.get" => &["includeNetworkStatus"],
+        "tab.list" => &["workspaceId"],
+        "tab.scratch.ensure" => &["workspaceId", "tabId", "title"],
+        "tab.scratch.read" | "tab.scratch.remove" => &["workspaceId", "tabId"],
+        "tab.scratch.rename" => &["workspaceId", "tabId", "expectedTitle", "title"],
+        "tab.scratch.write" => &["workspaceId", "tabId", "expectedRevision", "content"],
         "orchestration.terminals" => &["workspace"],
         "terminal.read" => &["sessionId", "cursor", "maxBytes"],
         "terminal.write" => &["sessionId", "dataBase64", "deferredEnter", "bracketedPaste"],
@@ -306,6 +330,56 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         return Err(anyhow!("Unexpected RPC payload field"));
     }
     match method {
+        "mobile.status.get" => {
+            if fields
+                .get("includeNetworkStatus")
+                .is_some_and(|value| !value.is_boolean())
+            {
+                return Err(anyhow!("Invalid includeNetworkStatus"));
+            }
+        }
+        "tab.list" => {
+            if !valid_id(&payload["workspaceId"], 256) {
+                return Err(anyhow!("Invalid workspaceId"));
+            }
+        }
+        "tab.scratch.read" | "tab.scratch.remove" => {
+            if !valid_id(&payload["workspaceId"], 256)
+                || !valid_scratch_tab_id(&payload["tabId"])
+            {
+                return Err(anyhow!("Invalid scratch target"));
+            }
+        }
+        "tab.scratch.ensure" => {
+            if !valid_id(&payload["workspaceId"], 256)
+                || !valid_scratch_tab_id(&payload["tabId"])
+                || !valid_scratch_title(&payload["title"])
+            {
+                return Err(anyhow!("Invalid scratch tab"));
+            }
+        }
+        "tab.scratch.rename" => {
+            if !valid_id(&payload["workspaceId"], 256)
+                || !valid_scratch_tab_id(&payload["tabId"])
+                || !valid_scratch_title(&payload["expectedTitle"])
+                || !valid_scratch_title(&payload["title"])
+            {
+                return Err(anyhow!("Invalid scratch rename"));
+            }
+        }
+        "tab.scratch.write" => {
+            if !valid_id(&payload["workspaceId"], 256)
+                || !valid_scratch_tab_id(&payload["tabId"])
+                || !payload["expectedRevision"]
+                    .as_u64()
+                    .is_some_and(|revision| revision < i64::MAX as u64)
+                || !payload["content"].as_str().is_some_and(|content| {
+                    content.len() <= MAX_WORKSPACE_SCRATCH_BYTES && !content.contains('\0')
+                })
+            {
+                return Err(anyhow!("Invalid scratch document"));
+            }
+        }
         "orchestration.terminals" => {
             if let Some(workspace) = fields.get("workspace") {
                 if !workspace.is_null() && !valid_id(workspace, 256) {
@@ -552,6 +626,13 @@ fn translate_method(method: &str) -> &'static str {
         "terminal.write" => "write",
         "runtimeSettings.agentHooksGet" | "runtimeSettings.quotaConfigGet" => "runtimeSettings.get",
         "status.get" => "status.get",
+        "mobile.status.get" => "mobile.status.get",
+        "tab.list" => "tab.list",
+        "tab.scratch.ensure" => "tab.scratch.ensure",
+        "tab.scratch.read" => "tab.scratch.read",
+        "tab.scratch.remove" => "tab.scratch.remove",
+        "tab.scratch.rename" => "tab.scratch.rename",
+        "tab.scratch.write" => "tab.scratch.write",
         "orchestration.terminals" => "orchestration.terminals",
         "terminal.read" => "terminal.read",
         "resize" => "resize",
@@ -819,6 +900,10 @@ mod tests {
     #[test]
     fn allowlist_accepts_only_scoped_rpc_methods() {
         assert!(validate_envelope(&json!({"id":1,"method":"status.get","payload":{}})).is_ok());
+        assert!(validate_envelope(&json!({"id":34,"method":"mobile.status.get","payload":{}})).is_ok());
+        assert!(validate_envelope(&json!({"id":35,"method":"mobile.status.get","payload":{"includeNetworkStatus":false}})).is_ok());
+        assert!(validate_envelope(&json!({"id":36,"method":"mobile.status.get","payload":{"includeNetworkStatus":"false"}})).is_err());
+        assert!(validate_envelope(&json!({"id":37,"method":"tab.list","payload":{"workspaceId":"ws-1"}})).is_ok());
         assert!(validate_envelope(&json!({"id":2,"method":"orchestration.terminals","payload":{"workspace":"ws-1"}})).is_ok());
         assert!(validate_envelope(&json!({"id":3,"method":"terminal.read","payload":{"sessionId":"s-1","maxBytes":4096}})).is_ok());
         assert!(validate_envelope(&json!({"id":4,"method":"resize","payload":{"sessionId":"s-1","cols":80,"rows":24}})).is_ok());
@@ -866,6 +951,38 @@ mod tests {
         let mut extra_settings = valid_settings.clone();
         extra_settings["token"] = json!("secret");
         assert!(validate_envelope(&json!({"id":33,"method":"peerAccess.update","payload":{"expected":valid_settings,"settings":extra_settings}})).is_err());
+    }
+
+    #[test]
+    fn shared_scratch_requests_are_scoped_and_bounded() {
+        let request = |method, payload| json!({"id":40,"method":method,"payload":payload});
+        for (method, payload) in [
+            (
+                "tab.scratch.ensure",
+                json!({"workspaceId":"ws-1","tabId":"scratch-1","title":"Notes"}),
+            ),
+            (
+                "tab.scratch.read",
+                json!({"workspaceId":"ws-1","tabId":"scratch-1"}),
+            ),
+            (
+                "tab.scratch.write",
+                json!({"workspaceId":"ws-1","tabId":"scratch-1","expectedRevision":0,"content":"notes"}),
+            ),
+            (
+                "tab.scratch.remove",
+                json!({"workspaceId":"ws-1","tabId":"scratch-1"}),
+            ),
+            (
+                "tab.scratch.rename",
+                json!({"workspaceId":"ws-1","tabId":"scratch-1","expectedTitle":"Notes","title":"Plan"}),
+            ),
+        ] {
+            assert!(validate_envelope(&request(method, payload)).is_ok(), "{method}");
+        }
+        assert!(validate_envelope(&json!({"id":41,"method":"tab.scratch.ensure","payload":{"workspaceId":"ws-1","tabId":"../scratch","title":"Notes"}})).is_err());
+        assert!(validate_envelope(&json!({"id":42,"method":"tab.scratch.write","payload":{"workspaceId":"ws-1","tabId":"scratch-1","expectedRevision":0,"content":"bad\0text"}})).is_err());
+        assert!(validate_envelope(&json!({"id":43,"method":"tab.scratch.rename","payload":{"workspaceId":"ws-1","tabId":"scratch-1","expectedTitle":"Notes","title":"  "}})).is_err());
     }
 
     #[test]

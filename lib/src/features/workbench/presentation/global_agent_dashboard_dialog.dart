@@ -756,7 +756,7 @@ class _GlobalAgentDashboardPageState
 
   @override
   Widget build(BuildContext context) {
-    final typeFilter = ref.watch(agentTypeFilterProvider);
+    final typeFilter = ref.watch(agentTypeFilterProvider).controller;
     _bindTypeFilter(typeFilter);
     _typeFilterActive = typeFilter.isActive;
     final hasFeed = ref.watch(

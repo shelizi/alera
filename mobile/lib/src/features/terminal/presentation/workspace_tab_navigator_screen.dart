@@ -66,6 +66,7 @@ class _WorkspaceTabNavigatorScreenState
     'gitHistory' => 'Git History',
     'pdf' => 'PDF',
     'browser' => 'Browser',
+    'webPreview' => 'Web Preview',
     _ => tab.kind,
   };
 
@@ -76,7 +77,7 @@ class _WorkspaceTabNavigatorScreenState
     'gitDiff' => Icons.difference_outlined,
     'gitHistory' => Icons.account_tree_outlined,
     'pdf' => Icons.picture_as_pdf_outlined,
-    'browser' => Icons.language,
+    'browser' || 'webPreview' => Icons.language,
     _ => Icons.tab,
   };
 

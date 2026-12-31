@@ -1517,6 +1517,12 @@ const managementStrings = <String, List<String>>{
         '简单的问题自己回答，只有很快能完成的事才自己做，较长的工作（包括测试）都交给 Agent。项目先简短计划，把每一部分派给合适的 Agent 并检查结果。已经打开合适的 Agent 就用它，否则另开，没有指名时用 Claude。转达时附上用户原话，并写要做什么、已做的决定、Agent 需要知道的现状。派大工作前先用 alera.list_agent_quotas 看额度，快用完的 Agent 不派。',
         '短い質問には自分で答え、自分で行うのはすぐ終わる作業だけにして、テストを含む長い作業は Agent に任せます。プロジェクトは短い計画を立て、各部分を適した Agent に渡して結果を確認します。適した Agent が開いていればそれを使い、なければ新しく開き、指名がなければ Claude を使います。伝えるときはユーザーの言葉をそのまま載せ、やること、決まったこと、Agent に必要な現状を添えます。大きな作業の前に alera.list_agent_quotas で残量を見て、残りが少ない Agent には渡しません。',
       ],
+  'Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Check alera.list_agent_quotas before large tasks: skip Agents nearly out and use up weekly quotas before they reset.':
+      [
+        '簡單的問題自己回答，只有很快能完成的事才自己做，較長的工作（包括測試）都交給 Agent。專案先簡短計畫，把每一部分派給合適的 Agent 並檢查結果。已經開啟合適的 Agent 就用它，否則另開，沒有指名時用 Claude。轉達時附上使用者原話，並寫要做什麼、已做的決定、Agent 需要知道的現況。派大工作前先用 alera.list_agent_quotas 看額度，快用完的 Agent 不派，每週額度在重置前盡量用完。',
+        '简单的问题自己回答，只有很快能完成的事才自己做，较长的工作（包括测试）都交给 Agent。项目先简短计划，把每一部分派给合适的 Agent 并检查结果。已经打开合适的 Agent 就用它，否则另开，没有指名时用 Claude。转达时附上用户原话，并写要做什么、已做的决定、Agent 需要知道的现状。派大工作前先用 alera.list_agent_quotas 看额度，快用完的 Agent 不派，每周额度在重置前尽量用完。',
+        '短い質問には自分で答え、自分で行うのはすぐ終わる作業だけにして、テストを含む長い作業は Agent に任せます。プロジェクトは短い計画を立て、各部分を適した Agent に渡して結果を確認します。適した Agent が開いていればそれを使い、なければ新しく開き、指名がなければ Claude を使います。伝えるときはユーザーの言葉をそのまま載せ、やること、決まったこと、Agent に必要な現状を添えます。大きな作業の前に alera.list_agent_quotas で残量を見て、残りが少ない Agent には渡さず、週の残量はリセット前になるべく使い切ります。',
+      ],
   'Recommended': ['推薦', '推荐', 'おすすめ'],
   'Not Fully Tested': ['尚未完整測試', '尚未完整测试', '検証は一部のみ'],
   'Model': ['模型', '模型', 'モデル'],
@@ -3523,4 +3529,15 @@ const managementStrings = <String, List<String>>{
         'Agent はターミナルで確認を待っています。何も送信されていません。',
       ],
   'Too many attachments.': ['附件數量過多。', '附件数量过多。', '添付ファイルが多すぎます。'],
+  'Bot': ['機器人', '机器人', 'ボット'],
+  'Bug': ['錯誤', '错误', 'バグ'],
+  'Chart': ['圖表', '图表', 'チャート'],
+  'Docs': ['文件', '文档', 'ドキュメント'],
+  'Idea': ['點子', '点子', 'アイデア'],
+  'Owl': ['貓頭鷹', '猫头鹰', 'フクロウ'],
+  'Pet': ['寵物', '宠物', 'ペット'],
+  'Rocket': ['火箭', '火箭', 'ロケット'],
+  'Search': ['搜尋', '搜索', '検索'],
+  'Shield': ['盾牌', '盾牌', 'シールド'],
+  'Test': ['測試', '测试', 'テスト'],
 };

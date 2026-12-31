@@ -1,19 +1,33 @@
-// Bounded in-memory quota pace estimator for dispatch planning.
+// Quota pace estimator for dispatch planning.
 //
-// Each `(agent, account, period label)` keeps a small sequence of observed
-// readings so rapid refreshes do not erase an earlier baseline and each quota
-// window is estimated independently. No emails, tokens, or display names are
-// stored here, and results are always marked as estimates.
+// Each `(agent, account, period label)` keeps the readings of the last weeks.
+// They come from the stored record of the Host, so estimates go on after a
+// restart. Nothing here shows an email, a token or a display name, and results
+// are always marked as estimates.
+
+use alera_core::runtime::{QuotaPeriodReading, QuotaReadingChange};
 
 const INSUFFICIENT_PACE: &str = "Not enough data to estimate how long this lasts.";
 /// A shorter gap turns a tiny change into a noisy rate.
 const MIN_PACE_GAP_MS: i64 = 60_000;
-const MAX_PACE_POINTS_PER_PERIOD: usize = 8;
+/// Weeks of changes. More would weigh next to nothing.
+const MAX_PACE_POINTS_PER_PERIOD: usize = 5_000;
 const MAX_PACE_PERIODS: usize = 256;
-const MAX_ESTIMATE_MS: i64 = 366 * 24 * 60 * 60 * 1000;
-/// Tolerates small clock/rounding jitter on reset timestamps without merging
-/// distinct quota cycles.
-const RESET_WINDOW_TOLERANCE_MS: i64 = 5_000;
+/// What waits to be stored when the store cannot be written.
+const MAX_UNSAVED_READINGS: usize = 2_048;
+const MAX_ESTIMATE_MS: i64 = 366 * DAY_MS;
+const HOUR_MS: i64 = 60 * 60 * 1000;
+const DAY_MS: i64 = 24 * HOUR_MS;
+const SESSION_MS: i64 = 5 * HOUR_MS;
+const WEEK_MS: i64 = 7 * DAY_MS;
+/// How far back stored readings are loaded. Everything older counts for less
+/// than a tenth in every estimate.
+pub(crate) const QUOTA_HISTORY_MS: i64 = 60 * DAY_MS;
+/// Providers round reset times or count them from the moment of the request.
+/// Real resets are hours apart.
+const RESET_WINDOW_TOLERANCE_MS: i64 = 2 * 60_000;
+/// No account can have this name.
+const UNNAMED_ACCOUNT: &str = "#unnamed";
 const RESET_DELTA_EPSILON: f64 = 0.0001;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -23,20 +37,107 @@ struct QuotaPaceKey {
     label: String,
 }
 
+/// A value and the time in which it was seen.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QuotaPacePoint {
     pub(crate) fetched_at: i64,
+    pub(crate) last_seen_at: i64,
     pub(crate) used_percent: Option<f64>,
     pub(crate) remaining_amount: Option<f64>,
     pub(crate) resets_at: Option<i64>,
 }
 
+impl QuotaPacePoint {
+    /// Rises with use, whatever the provider reports.
+    fn level(&self) -> Option<f64> {
+        self.used_percent
+            .or_else(|| self.remaining_amount.map(|left| -left))
+    }
+
+    fn is_unused(&self) -> bool {
+        self.used_percent == Some(0.0)
+    }
+}
+
+/// How fast a period was used, recent readings counting more.
+#[derive(Clone, Copy, Debug)]
+struct BurnRate {
+    per_ms: f64,
+    /// The time the readings cover.
+    span_ms: i64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct QuotaPaceHistory {
     series: std::collections::BTreeMap<QuotaPaceKey, Vec<QuotaPacePoint>>,
+    unsaved: Vec<QuotaReadingChange>,
+    /// Oldest first.
+    work: Vec<MeasuredWork>,
+}
+
+/// The length of a period that the plan for the lead works with. Every
+/// provider labels these two the same way.
+fn window_ms(label: &str) -> Option<i64> {
+    match label.to_ascii_lowercase().as_str() {
+        "5 hour" | "session" => Some(SESSION_MS),
+        "weekly" | "week" => Some(WEEK_MS),
+        _ => None,
+    }
+}
+
+/// The age at which a reading counts half: a seventh of the period, which is a
+/// day for a week, so that nights without work are part of the rate.
+fn half_life_ms(label: &str) -> f64 {
+    window_ms(label).map_or(DAY_MS, |window| window / 7) as f64
+}
+
+/// None is the default account. One whose name may not be shown, such as an
+/// email or a folder, must not be mixed with it.
+fn history_account(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    (!raw.is_empty() && !raw.eq_ignore_ascii_case("default"))
+        .then(|| public_account(raw).unwrap_or_else(|| UNNAMED_ACCOUNT.to_string()))
 }
 
 impl QuotaPaceHistory {
+    /// Takes over what an earlier Host stored, oldest first.
+    pub(crate) fn load(&mut self, readings: Vec<QuotaPeriodReading>) {
+        for item in readings {
+            let key = QuotaPaceKey {
+                account: Some(item.account_key).filter(|name| name != "default"),
+                agent: item.agent,
+                label: item.period_label,
+            };
+            let points = self.series.entry(key).or_default();
+            if points
+                .last()
+                .is_some_and(|last| item.read_at <= last.last_seen_at)
+            {
+                continue;
+            }
+            points.push(QuotaPacePoint {
+                fetched_at: item.read_at,
+                last_seen_at: item.last_read_at.max(item.read_at),
+                used_percent: item.used_percent,
+                remaining_amount: item.remaining_amount,
+                resets_at: item.resets_at,
+            });
+        }
+    }
+
+    /// What has to be stored since the last call.
+    pub(crate) fn take_unsaved(&mut self) -> Vec<QuotaReadingChange> {
+        std::mem::take(&mut self.unsaved)
+    }
+
+    /// Puts back what could not be stored.
+    pub(crate) fn keep_unsaved(&mut self, mut changes: Vec<QuotaReadingChange>) {
+        changes.append(&mut self.unsaved);
+        let surplus = changes.len().saturating_sub(MAX_UNSAVED_READINGS);
+        changes.drain(..surplus);
+        self.unsaved = changes;
+    }
+
     /// Records every non-estimated `ok` period from a quota snapshot payload.
     pub(crate) fn record_payload(&mut self, payload: &Value) {
         let Some(snapshots) = payload.get("snapshots").and_then(Value::as_array) else {
@@ -62,7 +163,7 @@ impl QuotaPaceHistory {
             let account = snapshot
                 .get("accountId")
                 .and_then(Value::as_str)
-                .and_then(public_account);
+                .and_then(history_account);
             for period in periods_of(agent, snapshot) {
                 let used_percent = finite(period.get("usedPercent"));
                 let remaining_amount = finite(period.get("remainingAmount"));
@@ -81,6 +182,7 @@ impl QuotaPaceHistory {
                 };
                 let point = QuotaPacePoint {
                     fetched_at,
+                    last_seen_at: fetched_at,
                     used_percent,
                     remaining_amount,
                     resets_at: period.get("resetsAt").and_then(Value::as_i64),
@@ -95,49 +197,108 @@ impl QuotaPaceHistory {
             let oldest = self
                 .series
                 .iter()
-                .min_by_key(|(_, points)| points.last().map_or(i64::MIN, |item| item.fetched_at))
+                .min_by_key(|(_, points)| points.last().map_or(i64::MIN, |item| item.last_seen_at))
                 .map(|(oldest_key, _)| oldest_key.clone());
             if let Some(oldest_key) = oldest {
                 self.series.remove(&oldest_key);
             }
         }
-        let points = self.series.entry(key).or_default();
-        if let Some(last) = points.last() {
-            if point.fetched_at <= last.fetched_at {
+        let points = self.series.entry(key.clone()).or_default();
+        let mut again = false;
+        if let Some(last) = points.last_mut() {
+            if point.fetched_at <= last.last_seen_at {
                 return;
             }
-            if did_reset_between(last, &point) {
-                points.clear();
-            } else if last.fetched_at.saturating_add(MIN_PACE_GAP_MS) > point.fetched_at {
-                // Keep the older baseline so rapid refreshes do not wipe out
-                // a usable interval.
+            let same_value = last.used_percent == point.used_percent
+                && last.remaining_amount == point.remaining_amount;
+            if same_value && same_reset_window(last.resets_at, point.resets_at) {
+                last.last_seen_at = point.fetched_at;
+                again = true;
+            } else if last.is_unused() && point.is_unused() {
+                // A period that nobody began moves its reset along.
+                *last = point.clone();
+                again = true;
+            } else if !did_reset_between(last, &point)
+                && last.fetched_at.saturating_add(MIN_PACE_GAP_MS) > point.fetched_at
+            {
+                // Rapid refreshes must not fill the record.
                 return;
             }
         }
-        points.push(point);
-        if points.len() > MAX_PACE_POINTS_PER_PERIOD {
-            let drop_count = points.len() - MAX_PACE_POINTS_PER_PERIOD;
-            points.drain(0..drop_count);
+        if !again {
+            points.push(point);
+            let surplus = points.len().saturating_sub(MAX_PACE_POINTS_PER_PERIOD);
+            points.drain(..surplus);
         }
+        let Some(stored) = points.last() else {
+            return;
+        };
+        let reading = QuotaPeriodReading {
+            agent: key.agent,
+            account_key: key.account.unwrap_or_else(|| "default".to_string()),
+            period_label: key.label,
+            used_percent: stored.used_percent,
+            remaining_amount: stored.remaining_amount,
+            resets_at: stored.resets_at,
+            read_at: stored.fetched_at,
+            last_read_at: stored.last_seen_at,
+        };
+        self.unsaved.push(if again {
+            QuotaReadingChange::Again(reading)
+        } else {
+            QuotaReadingChange::New(reading)
+        });
+        let surplus = self.unsaved.len().saturating_sub(MAX_UNSAVED_READINGS);
+        self.unsaved.drain(..surplus);
     }
 
-    fn baseline_for(
-        &self,
-        agent: &str,
-        account: Option<&str>,
-        label: &str,
-        fetched_at: i64,
-        resets_at: Option<i64>,
-    ) -> Option<&QuotaPacePoint> {
+    fn points(&self, agent: &str, account: Option<&str>, label: &str) -> &[QuotaPacePoint] {
         let key = QuotaPaceKey {
             agent: agent.to_string(),
             account: account.map(str::to_owned),
             label: label.to_string(),
         };
-        let points = self.series.get(&key)?;
-        points.iter().rev().find(|point| {
-            same_reset_window(point.resets_at, resets_at)
-                && point.fetched_at.saturating_add(MIN_PACE_GAP_MS) <= fetched_at
+        self.series.get(&key).map_or(&[], Vec::as_slice)
+    }
+
+    /// The rate up to `current`, from readings since the last reset only.
+    fn burn_rate(
+        &self,
+        agent: &str,
+        account: Option<&str>,
+        label: &str,
+        current: &QuotaPacePoint,
+    ) -> Option<BurnRate> {
+        let now = current.fetched_at;
+        let half_life = half_life_ms(label);
+        // The weight of all time from an age up to now.
+        let weight_since = |at: i64| 1.0 - 0.5_f64.powf((now - at) as f64 / half_life);
+        let mut later = current;
+        let (mut later_at, mut later_level) = (now, current.level()?);
+        let (mut used, mut weight) = (0.0, 0.0);
+        for point in self.points(agent, account, label).iter().rev() {
+            if point.fetched_at >= now {
+                continue;
+            }
+            if did_reset_between(point, later) {
+                break;
+            }
+            let level = point.level()?;
+            for at in [point.last_seen_at.min(now), point.fetched_at] {
+                let elapsed = later_at - at;
+                if elapsed > 0 {
+                    let share = weight_since(at) - weight_since(later_at);
+                    used += (later_level - level) / elapsed as f64 * share;
+                    weight += share;
+                }
+                (later_at, later_level) = (at, level);
+            }
+            later = point;
+        }
+        let span_ms = now - later_at;
+        (span_ms >= MIN_PACE_GAP_MS && weight > 0.0).then(|| BurnRate {
+            per_ms: (used / weight).max(0.0),
+            span_ms,
         })
     }
 }
@@ -261,23 +422,22 @@ fn pace_for_period(
         );
     }
 
-    let Some(previous) = history.baseline_for(agent, account, label, fetched_at, resets_at) else {
+    let current = QuotaPacePoint {
+        fetched_at,
+        last_seen_at: fetched_at,
+        used_percent: used,
+        remaining_amount,
+        resets_at,
+    };
+    let Some(rate) = history.burn_rate(agent, account, label, &current) else {
         return insufficient();
     };
-
-    let (remaining, consumed) = match (used, previous.used_percent) {
-        (Some(curr_used), Some(prev_used)) => {
-            ((100.0 - curr_used).max(0.0), curr_used - prev_used)
-        }
-        _ => match (remaining_amount, previous.remaining_amount) {
-            (Some(curr_left), Some(prev_left)) => (curr_left.max(0.0), prev_left - curr_left),
-            _ => return insufficient(),
-        },
+    let remaining = match (used, remaining_amount) {
+        (Some(used), _) => (100.0 - used).max(0.0),
+        (None, Some(left)) => left.max(0.0),
+        (None, None) => return insufficient(),
     };
-    if !consumed.is_finite() || consumed < -RESET_DELTA_EPSILON {
-        return insufficient();
-    }
-    if consumed <= 0.0 {
+    if rate.per_ms <= 0.0 {
         return match resets_at {
             Some(reset) if reset > fetched_at => {
                 estimated_pace("estimated", fetched_at, reset, resets_at, "reset", None)
@@ -286,8 +446,7 @@ fn pace_for_period(
         };
     }
 
-    let elapsed = (fetched_at - previous.fetched_at) as f64;
-    let raw_ms = remaining / consumed * elapsed;
+    let raw_ms = remaining / rate.per_ms;
     if !raw_ms.is_finite() || raw_ms < 0.0 {
         return insufficient();
     }
@@ -462,7 +621,82 @@ mod quota_pace_tests {
             account: None,
             label: "Session".to_string(),
         };
-        assert_eq!(history.series[&key].len(), 1);
+        // The reading from before the reset stays, but counts no longer.
+        assert_eq!(history.series[&key].len(), 2);
+    }
+
+    #[test]
+    fn stored_readings_go_on_after_a_restart_and_unchanged_ones_add_nothing() {
+        let now = 1_000_000_000_000_i64;
+        let reset = now + 100 * HOUR_MS;
+        let at = |hours: i64, used: f64| {
+            snapshot_with_windows(
+                now + hours * HOUR_MS,
+                json!([{"label": "Weekly", "usedPercent": used, "resetsAt": reset}]),
+            )
+        };
+        let mut first = QuotaPaceHistory::default();
+        first.record_payload(&at(0, 10.0));
+        first.record_payload(&at(1, 10.0));
+        first.record_payload(&at(2, 12.0));
+        let saved = first.take_unsaved();
+        assert!(first.take_unsaved().is_empty());
+        let (new, again): (Vec<_>, Vec<_>) = saved
+            .iter()
+            .partition(|change| matches!(change, QuotaReadingChange::New(_)));
+        assert_eq!((new.len(), again.len()), (2, 1));
+
+        let point = |used: f64, read_at: i64, last_read_at: i64| QuotaPeriodReading {
+            agent: "codex".into(),
+            account_key: "default".into(),
+            period_label: "Weekly".into(),
+            used_percent: Some(used),
+            remaining_amount: None,
+            resets_at: Some(reset),
+            read_at,
+            last_read_at,
+        };
+        let mut second = QuotaPaceHistory::default();
+        second.load(vec![
+            point(10.0, now, now + HOUR_MS),
+            point(12.0, now + 2 * HOUR_MS, now + 2 * HOUR_MS),
+        ]);
+        assert_eq!(second.series, first.series);
+        assert!(second.take_unsaved().is_empty());
+    }
+
+    #[test]
+    fn a_private_account_is_neither_shown_nor_mixed_with_the_default_one() {
+        let mut history = QuotaPaceHistory::default();
+        for (account, used) in [("default", 10.0), ("ada@example.com", 80.0)] {
+            history.record_payload(&json!({"snapshots": [{
+                "provider": "claude",
+                "accountId": account,
+                "status": "ok",
+                "updatedAt": 1_000_000,
+                "windows": [{"label": "Weekly", "usedPercent": used, "resetsAt": 9_000_000}],
+            }]}));
+        }
+        let used = |account| history.points("claude", account, "Weekly")[0].used_percent;
+        assert_eq!(used(None), Some(10.0));
+        assert_eq!(used(Some(UNNAMED_ACCOUNT)), Some(80.0));
+        assert!(!format!("{:?}", history.take_unsaved()).contains("ada"));
+    }
+
+    #[test]
+    fn an_unused_period_that_moves_its_reset_stays_one_reading() {
+        let now = 1_000_000_000_000_i64;
+        let mut history = QuotaPaceHistory::default();
+        for hour in 0..3 {
+            let at = now + hour * HOUR_MS;
+            history.record_payload(&snapshot_with_windows(
+                at,
+                json!([{"label": "5 Hour", "usedPercent": 0.0, "resetsAt": at + SESSION_MS}]),
+            ));
+        }
+        let points = history.points("codex", None, "5 Hour");
+        assert_eq!(points.len(), 1);
+        assert_eq!(points[0].fetched_at, now + 2 * HOUR_MS);
     }
 
     #[test]
@@ -592,7 +826,8 @@ mod quota_pace_tests {
             base + hour,
             json!([{"label": "Session", "usedPercent": 10.0, "resetsAt": reset}]),
         ));
-        // Second hour burns 30% (10 -> 40), leaving 60% -> 2 hours left at latest pace.
+        // 30% in the second hour after 10% in the first: 2 hours at the latest
+        // rate, 3 hours at the plain average. Recent use counts more.
         let view = project_dispatch_quotas(
             &snapshot_with_windows(
                 base + 2 * hour,
@@ -608,7 +843,8 @@ mod quota_pace_tests {
             .iter()
             .find(|row| row["agent"] == "codex")
             .unwrap();
-        assert_eq!(row["estimatedRemainingMs"], 2 * hour);
+        let left = row["estimatedRemainingMs"].as_i64().unwrap();
+        assert!((2 * hour + 1..5 * hour / 2).contains(&left), "{left}");
 
         for i in 0..(MAX_PACE_PERIODS + 20) {
             history.record_payload(&json!({

@@ -2568,6 +2568,12 @@ const mobileStrings = <String, List<String>>{
   'Markdown': ['Markdown', 'Markdown', 'Markdown'],
   'Git Diff': ['Git 差異', 'Git 差异', 'Git 差分'],
   'Git History': ['Git 歷程', 'Git 历史', 'Git 履歴'],
+  'Web Preview': ['網頁預覽', '网页预览', 'Web プレビュー'],
+  'View this preview on your computer.': [
+    '請在電腦上查看這個預覽。',
+    '请在电脑上查看此预览。',
+    'このプレビューはパソコンで表示してください。',
+  ],
   'PDF': ['PDF', 'PDF', 'PDF'],
   'Browser': ['瀏覽器', '浏览器', 'ブラウザー'],
   'Wait for the file save to finish.': [

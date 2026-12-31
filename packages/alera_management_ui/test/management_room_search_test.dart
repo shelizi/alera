@@ -707,6 +707,34 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('escape closes the search from a filter button', (tester) async {
+    final rooms = _Searched(features: ['search', 'pins', 'fuzzySearch'])
+      ..say('Plan the release');
+    await _open(tester, rooms);
+    await tester.tap(_button);
+    await settle(tester);
+    final chip = find.byKey(const Key('management-room-search-fuzzy'));
+    // Keyboard focus on the chip, as after choosing it without the mouse.
+    Focus.of(
+      tester.element(
+        find.descendant(of: chip, matching: find.text('Fuzzy Search')),
+      ),
+    ).requestFocus();
+    await tester.pump();
+    expect(_field, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(_field, findsNothing);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('management-room-input')))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
+    await close(tester);
+  });
+
   testWidgets('an older searchable Host hides fuzzy search', (tester) async {
     await _open(tester, _Searched(features: ['search'])..say('Plan'));
     await tester.tap(_button);

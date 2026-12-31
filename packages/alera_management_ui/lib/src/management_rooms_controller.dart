@@ -101,6 +101,11 @@ class ManagementRoomsController extends ChangeNotifier {
   int _looks = 0;
   Timer? _finishedAgain;
 
+  /// Seconds between looks while answers take too long.
+  static const _tryAgainAfter = [2, 5, 10, 20];
+  Timer? _tryAgain;
+  int _tries = 0;
+
   /// Only what changed is read again.
   final _copies = ManagementRoomCopies();
 
@@ -473,6 +478,15 @@ class ManagementRoomsController extends ChangeNotifier {
     if (_project != null) unawaited(_loadMessages());
   }
 
+  /// Asks again by itself after an answer took too long. The connection is
+  /// still there then, so what is shown stays and nothing is reported.
+  void _tryAgainLater() {
+    if (_disposed || _tryAgain?.isActive == true) return;
+    final wait = _tryAgainAfter[math.min(_tries, _tryAgainAfter.length - 1)];
+    _tries++;
+    _tryAgain = Timer(Duration(seconds: wait), refresh);
+  }
+
   bool get hasMore => _hasMore;
 
   /// What the user wrote, also when the filter hides it.
@@ -650,6 +664,7 @@ class ManagementRoomsController extends ChangeNotifier {
           client.bots(),
         ).wait;
         _roomsKnown = true;
+        _tries = 0;
         if (state != null &&
             managementSameJson(state.source, _state?.source) &&
             managementSameJson(
@@ -695,6 +710,10 @@ class ManagementRoomsController extends ChangeNotifier {
     } on ParallelWaitError catch (error) {
       _roomsKnown = false;
       if ('${error.errors}'.contains('Unknown management')) _supported = false;
+      if (error.errors case (AsyncError? rooms, AsyncError? bots)
+          when [rooms, bots].nonNulls.every(_tookTooLong)) {
+        _tryAgainLater();
+      }
       _notify();
     } finally {
       _readingRooms = false;
@@ -704,6 +723,8 @@ class ManagementRoomsController extends ChangeNotifier {
       }
     }
   }
+
+  static bool _tookTooLong(AsyncError error) => error.error is TimeoutException;
 
   Future<ManagementRoomPage> _read([int? before]) => client.roomMessages(
     projectId: showsAll ? null : _project,
@@ -773,6 +794,8 @@ class ManagementRoomsController extends ChangeNotifier {
           if (_error == _notLoaded) _error = null;
           _forgetSentNow();
           _loaded = true;
+        } on TimeoutException {
+          _tryAgainLater();
         } catch (_) {
           if (epoch == _epoch) {
             _error = _notLoaded;
@@ -1703,6 +1726,7 @@ class ManagementRoomsController extends ChangeNotifier {
     _disposed = true;
     _leadAgain?.cancel();
     _finishedAgain?.cancel();
+    _tryAgain?.cancel();
     unawaited(_changes.cancel());
     openAgents.dispose();
     super.dispose();

@@ -1130,7 +1130,8 @@ use std::{env,fs};
 fn main(){
     let args=env::args().skip(1).collect::<Vec<_>>();
     if args==["--version"] {println!("Fixture Editor 1.2.3");return;}
-    fs::write("external-argv.txt",args.join("\n")).unwrap();
+    fs::write("external-argv.txt.partial",args.join("\n")).unwrap();
+    fs::rename("external-argv.txt.partial","external-argv.txt").unwrap();
 }
 "#,
         )

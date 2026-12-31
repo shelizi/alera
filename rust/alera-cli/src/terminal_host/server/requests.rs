@@ -1696,6 +1696,14 @@ impl ServerActor {
             "tab.upsert" => {
                 self.require_auth(client_id)?;
                 let mut tab: WorkspaceTabRecord = parse_payload(payload)?;
+                if tab.kind == alera_core::web_preview::WEB_PREVIEW_TAB_KIND
+                    && alera_core::web_preview::WebPreviewTarget::from_payload(&tab.payload)
+                        .is_none()
+                {
+                    return Err(HostError::format(
+                        "A preview needs an HTML file of the workspace or an http or https address.",
+                    ));
+                }
                 if tab
                     .payload
                     .get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY)

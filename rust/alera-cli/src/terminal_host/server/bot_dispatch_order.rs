@@ -1,6 +1,6 @@
 //! Selects a dispatch target from the saved `agents.dispatchOrder` list when
 //! `alera.propose_worker` omits `profileId`.
-use super::dispatch_profiles::dispatch_profile;
+use super::dispatch_profiles::{dispatch_profile, is_saved};
 use super::room_requests::parse;
 use super::ServerActor;
 use crate::agent_quota::{agent_quota_verdict, QuotaVerdict};
@@ -105,16 +105,48 @@ impl ServerActor {
         &self,
         saved_profiles: &[AgentProfile],
         canonical_agent: &str,
+        choice: &WorkerChoice,
+    ) -> HostResult<Option<AgentProfile>> {
+        #[cfg(test)]
+        let saved = if let Some(lookup) = &self.rooms.dispatch_profile_lookup {
+            lookup(canonical_agent)
+        } else {
+            saved_profiles
+                .iter()
+                .find(|profile| canonical_agent_id(&profile.agent_type) == Some(canonical_agent))
+                .cloned()
+        };
+        #[cfg(not(test))]
+        let saved = saved_profiles
+            .iter()
+            .find(|profile| canonical_agent_id(&profile.agent_type) == Some(canonical_agent))
+            .cloned();
+        let Some(profile) = saved else {
+            return self.installed_order_profile(canonical_agent).await;
+        };
+        if choice.is_empty()
+            || !is_saved(&profile)
+            || self.check_worker_choice(&profile, choice).is_ok()
+        {
+            return Ok(Some(profile));
+        }
+        let installed = self.installed_order_profile(canonical_agent).await?;
+        if installed
+            .as_ref()
+            .is_some_and(|candidate| self.check_worker_choice(candidate, choice).is_ok())
+        {
+            return Ok(installed);
+        }
+        Ok(Some(profile))
+    }
+
+    async fn installed_order_profile(
+        &self,
+        canonical_agent: &str,
     ) -> HostResult<Option<AgentProfile>> {
         #[cfg(test)]
         if let Some(lookup) = &self.rooms.dispatch_profile_lookup {
-            return Ok(lookup(canonical_agent));
-        }
-        if let Some(profile) = saved_profiles
-            .iter()
-            .find(|profile| canonical_agent_id(&profile.agent_type) == Some(canonical_agent))
-        {
-            return Ok(Some(profile.clone()));
+            return Ok(lookup(&format!("installed:{canonical_agent}")));
         }
         dispatch_profile(&self.runtime_store, &format!("installed:{canonical_agent}")).await
     }
@@ -153,8 +185,18 @@ impl ServerActor {
                 summary.push(format!("{}: {reason}", entry_label(entry)));
                 continue;
             };
+            let effective_choice = WorkerChoice {
+                model: explicit_choice
+                    .model
+                    .clone()
+                    .or_else(|| entry.model.clone()),
+                effort: explicit_choice
+                    .effort
+                    .clone()
+                    .or_else(|| entry.effort.clone()),
+            };
             let Some(profile) = self
-                .resolve_order_profile(&saved_profiles, canonical)
+                .resolve_order_profile(&saved_profiles, canonical, &effective_choice)
                 .await?
             else {
                 let reason = "not installed";
@@ -177,16 +219,6 @@ impl ServerActor {
                 summary.push(format!("{}: {reason}", entry_label(entry)));
                 continue;
             }
-            let effective_choice = WorkerChoice {
-                model: explicit_choice
-                    .model
-                    .clone()
-                    .or_else(|| entry.model.clone()),
-                effort: explicit_choice
-                    .effort
-                    .clone()
-                    .or_else(|| entry.effort.clone()),
-            };
             let model_note = match self.check_worker_choice(&profile, &effective_choice) {
                 Ok(note) => note,
                 Err(error) => {

@@ -230,4 +230,20 @@ const appStrings = <String, List<String>>{
     '選択した Agent の種類に一致する項目はありません',
   ],
   'Unknown': ['未知', '未知', '不明'],
+  'Version': ['版本', '版本', 'バージョン'],
+  'Web App Version': ['網頁版版本', '网页版版本', 'Web 版のバージョン'],
+  'Development Version': ['開發版', '开发版', '開発版'],
+  'Build Time': ['編譯時間', '编译时间', 'ビルド日時'],
+  'Host Version': ['主機版本', '主机版本', 'ホストのバージョン'],
+  'This page is the version on the server.': [
+    '這個頁面和伺服器上的版本相同。',
+    '此页面与服务器上的版本相同。',
+    'このページはサーバー上のバージョンと同じです。',
+  ],
+  'The server has another version of this page, built {time}. Reload the page to use it.':
+      [
+        '伺服器上有另一個版本，編譯時間是 {time}。重新整理頁面即可使用。',
+        '服务器上有另一个版本，编译时间是 {time}。刷新页面即可使用。',
+        'サーバーには {time} にビルドされた別のバージョンがあります。ページを再読み込みすると使用できます。',
+      ],
 };

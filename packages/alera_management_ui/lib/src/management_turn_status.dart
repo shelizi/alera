@@ -30,6 +30,7 @@ class ManagementTasksTray extends StatelessWidget {
     this.itemExpanded,
     this.onItemToggle,
     this.keyPrefix,
+    this.showHeader = true,
   });
   final List<ManagementTask> tasks;
   final bool open;
@@ -41,6 +42,7 @@ class ManagementTasksTray extends StatelessWidget {
   final bool Function(int index, ManagementTask task)? itemExpanded;
   final void Function(int index, ManagementTask task)? onItemToggle;
   final String? keyPrefix;
+  final bool showHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -50,192 +52,194 @@ class ManagementTasksTray extends StatelessWidget {
     final current =
         tasks.where((task) => task.status == 'in_progress').firstOrNull ??
         tasks.where((task) => task.status != 'completed').firstOrNull;
+    final taskRows = <Widget>[
+      if (open)
+        for (final (index, task) in tasks.indexed)
+          Builder(
+            builder: (context) {
+              final details = itemDetails?.call(index, task);
+              final subtitle = itemSubtitle?.call(index, task);
+              final onToggle = onItemToggle;
+              final todoRow = itemDetails != null && onToggle != null;
+              final canExpand =
+                  todoRow &&
+                  ((details?.isNotEmpty ?? false) ||
+                      (subtitle?.isNotEmpty ?? false));
+              final expanded =
+                  canExpand && (itemExpanded?.call(index, task) ?? false);
+              final item = Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, right: 8),
+                    child: Icon(
+                      switch (task.status) {
+                        'completed' => Icons.check_circle_outline,
+                        'in_progress' => Icons.adjust,
+                        _ => Icons.radio_button_unchecked,
+                      },
+                      size: 14,
+                      color: task.status == 'in_progress'
+                          ? ManagementColors.working
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          task.content,
+                          maxLines: todoRow ? 1 : null,
+                          overflow: todoRow ? TextOverflow.ellipsis : null,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: task.status == 'completed'
+                                ? colors.onSurfaceVariant
+                                : null,
+                          ),
+                        ),
+                        if (expanded &&
+                            details != null &&
+                            details.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          ManagementText(
+                            'Details',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            details,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if ((!todoRow || expanded) && subtitle != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            subtitle,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (canExpand) ...[
+                    const SizedBox(width: 10),
+                    Icon(
+                      expanded ? Icons.expand_more : Icons.chevron_right,
+                      size: 14,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ],
+                ],
+              );
+              final content = canExpand
+                  ? Expanded(
+                      child: Semantics(
+                        button: true,
+                        expanded: expanded,
+                        label: managementText(
+                          context,
+                          expanded
+                              ? 'Hide details for {title}'
+                              : 'Show details for {title}',
+                          {'title': task.content},
+                        ),
+                        onTap: () => onToggle?.call(index, task),
+                        child: InkWell(
+                          key: keyPrefix == null
+                              ? null
+                              : Key('$keyPrefix-item-$index'),
+                          excludeFromSemantics: true,
+                          onTap: () => onToggle?.call(index, task),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: kMinInteractiveDimension,
+                            ),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: item,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  : Expanded(child: item);
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    content,
+                    if (itemTrailing?.call(index, task) case final trailing?)
+                      trailing,
+                  ],
+                ),
+              );
+            },
+          ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
-          key: keyPrefix == null ? null : Key('$keyPrefix-toggle'),
-          onTap: onToggle,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
-              children: [
-                ManagementText(
-                  title,
-                  values: {'done': done, 'count': tasks.length},
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurface,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    open ? '' : current?.content ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+        if (showHeader)
+          InkWell(
+            key: keyPrefix == null ? null : Key('$keyPrefix-toggle'),
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  ManagementText(
+                    title,
+                    values: {'done': done, 'count': tasks.length},
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                      color: colors.onSurface,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                ),
-                Icon(
-                  open ? Icons.expand_more : Icons.chevron_right,
-                  size: 14,
-                  color: colors.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (open)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 200),
-            child: ListView(
-              shrinkWrap: true,
-              primary: false,
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-              children: [
-                for (final (index, task) in tasks.indexed)
-                  Builder(
-                    builder: (context) {
-                      final details = itemDetails?.call(index, task);
-                      final subtitle = itemSubtitle?.call(index, task);
-                      final onToggle = onItemToggle;
-                      final todoRow = itemDetails != null && onToggle != null;
-                      final canExpand =
-                          todoRow &&
-                          ((details?.isNotEmpty ?? false) ||
-                              (subtitle?.isNotEmpty ?? false));
-                      final expanded =
-                          canExpand &&
-                          (itemExpanded?.call(index, task) ?? false);
-                      final item = Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2, right: 8),
-                            child: Icon(
-                              switch (task.status) {
-                                'completed' => Icons.check_circle_outline,
-                                'in_progress' => Icons.adjust,
-                                _ => Icons.radio_button_unchecked,
-                              },
-                              size: 14,
-                              color: task.status == 'in_progress'
-                                  ? ManagementColors.working
-                                  : colors.onSurfaceVariant,
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  task.content,
-                                  maxLines: todoRow ? 1 : null,
-                                  overflow: todoRow
-                                      ? TextOverflow.ellipsis
-                                      : null,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: task.status == 'completed'
-                                        ? colors.onSurfaceVariant
-                                        : null,
-                                  ),
-                                ),
-                                if (expanded &&
-                                    details != null &&
-                                    details.isNotEmpty) ...[
-                                  const SizedBox(height: 8),
-                                  ManagementText(
-                                    'Details',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  Text(
-                                    details,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                                if ((!todoRow || expanded) &&
-                                    subtitle != null) ...[
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    subtitle,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          if (canExpand) ...[
-                            const SizedBox(width: 10),
-                            Icon(
-                              expanded
-                                  ? Icons.expand_more
-                                  : Icons.chevron_right,
-                              size: 14,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ],
-                        ],
-                      );
-                      final content = canExpand
-                          ? Expanded(
-                              child: Semantics(
-                                button: true,
-                                expanded: expanded,
-                                label: managementText(
-                                  context,
-                                  expanded
-                                      ? 'Hide details for {title}'
-                                      : 'Show details for {title}',
-                                  {'title': task.content},
-                                ),
-                                onTap: () => onToggle?.call(index, task),
-                                child: InkWell(
-                                  key: keyPrefix == null
-                                      ? null
-                                      : Key('$keyPrefix-item-$index'),
-                                  excludeFromSemantics: true,
-                                  onTap: () => onToggle?.call(index, task),
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      minHeight: kMinInteractiveDimension,
-                                    ),
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: item,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            )
-                          : Expanded(child: item);
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            content,
-                            if (itemTrailing?.call(index, task)
-                                case final trailing?)
-                              trailing,
-                          ],
-                        ),
-                      );
-                    },
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      open ? '' : current?.content ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-              ],
+                  Icon(
+                    open ? Icons.expand_more : Icons.chevron_right,
+                    size: 14,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ],
+              ),
             ),
           ),
+        if (open)
+          if (showHeader)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 200),
+              child: ListView(
+                shrinkWrap: true,
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                children: taskRows,
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: taskRows),
+            ),
       ],
     );
   }

@@ -81,6 +81,12 @@ class const _WorkspaceTabContent({
         usesCommittedFileNavigator(tab)
             ? WorkspaceGitBranchCompareSurface(workspace: workspace, tab: tab)
             : WorkspaceGitDiffSurface(workspace: workspace, tab: tab),
+      WorkspaceTabKind.webPreview => WorkspaceWebPreviewSurface(
+        key: ValueKey(('web-preview', tab.id)),
+        workspace: workspace,
+        tab: tab,
+        onOpenEditorTab: onOpenEditorTab,
+      ),
       WorkspaceTabKind.gitHistory => WorkspaceGitHistorySurface(
         key: ValueKey((
           workspace.id,

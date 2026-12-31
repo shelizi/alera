@@ -694,21 +694,19 @@ impl Workbench {
                 .destructive(),
             );
         }
-        if path != self.model.root() {
-            if path != project_root {
-                rows.push(
-                    SidebarModalRow::new(
-                        "Danger zone",
-                        "Remove Worktree…",
-                        SidebarModalAction::Workspace(SidebarWorkspaceAction::Remove {
-                            id,
-                            root: project_root.to_path_buf(),
-                            target: path.to_path_buf(),
-                        }),
-                    )
-                    .destructive(),
-                );
-            }
+        if path != project_root {
+            rows.push(
+                SidebarModalRow::new(
+                    "Danger zone",
+                    "Remove Worktree…",
+                    SidebarModalAction::Workspace(SidebarWorkspaceAction::Remove {
+                        id,
+                        root: project_root.to_path_buf(),
+                        target: path.to_path_buf(),
+                    }),
+                )
+                .destructive(),
+            );
         }
     }
 
@@ -759,6 +757,16 @@ impl Workbench {
             let id = id.clone();
             return body
                 .child(div().text_sm().child(tr_message(locale, &message)))
+                .child(
+                    div()
+                        .pt_2()
+                        .text_sm()
+                        .text_color(rgb(MUTED))
+                        .child(tr(
+                            locale,
+                            "Removing this project closes its workspaces, terminals, and Agents. Unsaved editor changes may be lost.",
+                        )),
+                )
                 .child(
                     div()
                         .flex()

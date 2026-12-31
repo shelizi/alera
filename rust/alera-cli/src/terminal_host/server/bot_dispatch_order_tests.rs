@@ -3,7 +3,7 @@ use super::bot_worker_dispatch_tests::Fixture;
 use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, room};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use crate::terminal_host::session::Session;
-use alera_core::runtime::{AgentProfile, ManagementMobileAccess};
+use alera_core::runtime::{AgentProfile, AgentProfileLaunchMode, ManagementMobileAccess};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -187,6 +187,75 @@ async fn explicit_profile_id_is_honored_without_auto_swapping() {
     assert_eq!(proposal["action"]["target"]["profileId"], "worker");
     assert_eq!(proposal["action"]["target"]["provider"], "codex");
     assert!(proposal.get("dispatchSelection").is_none());
+}
+
+#[tokio::test]
+async fn an_order_model_uses_the_installed_agent_if_its_saved_profile_is_fixed() {
+    let mut fixture = Fixture::new(false).await;
+    let mut fixed = fake_profile("p-codex-fixed", "Codex fixed instructions", "codex");
+    fixed.launch_mode = AgentProfileLaunchMode::Command;
+    let installed = fake_profile("installed:codex", "Codex CLI", "codex");
+    let profiles = HashMap::from([
+        ("codex".to_owned(), fixed),
+        ("installed:codex".to_owned(), installed),
+    ]);
+    fixture.actor.rooms.dispatch_profile_lookup =
+        Some(Arc::new(move |agent| profiles.get(agent).cloned()));
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([
+                {"agent":"codex","model":"gpt-5.5-mini","effort":"medium"}
+            ]))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let proposal = propose_raw(
+        &mut fixture,
+        json!({"workspaceId":"workspace","text":"Fix CI"}),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(proposal["action"]["target"]["profileId"], "installed:codex");
+    assert_eq!(proposal["action"]["target"]["model"], "gpt-5.5-mini");
+    assert_eq!(proposal["action"]["target"]["effort"], "medium");
+    assert_eq!(proposal["dispatchSelection"]["selected"]["agent"], "codex");
+    assert_eq!(
+        proposal["dispatchSelection"]["selected"]["profileId"],
+        "installed:codex"
+    );
+}
+
+#[tokio::test]
+async fn an_explicit_fixed_profile_keeps_its_model_rejection() {
+    let mut fixture = Fixture::new(false).await;
+    let mut fixed = fake_profile("fixed-codex", "Codex fixed instructions", "codex");
+    fixed.launch_mode = AgentProfileLaunchMode::Command;
+    fixture
+        .actor
+        .runtime_store
+        .upsert_agent_profile(fixed, None)
+        .await
+        .unwrap();
+
+    let error = propose_raw(
+        &mut fixture,
+        json!({
+            "workspaceId":"workspace",
+            "profileId":"fixed-codex",
+            "model":"gpt-5.5-mini",
+            "text":"Fix CI"
+        }),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(error.contains("fixed command"), "{error}");
+    assert!(!error.contains("installed:codex"), "{error}");
 }
 
 #[tokio::test]

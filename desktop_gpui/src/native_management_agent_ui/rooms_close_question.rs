@@ -229,6 +229,7 @@ mod tests {
         assert!(!asks_to_close("Create Bot \"Helper\"?"));
         assert_eq!(told("Close Codex?"), "要關閉 Codex 嗎？");
         assert_eq!(told("Close the door? Or not."), "Close the door? Or not.");
+        assert_eq!(told("Create Bot \"Helper\"?"), "要建立 Bot「Helper」嗎？");
         assert!(!asks_to_close("Which database?"));
         assert_eq!(
             said("Model change for Helper task: model claude-opus, effort high (confirmed)."),

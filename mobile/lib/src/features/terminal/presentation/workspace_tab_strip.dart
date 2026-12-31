@@ -219,6 +219,8 @@ class const _TabChip({
             ? const Icon(Icons.difference_outlined, size: AleraTokens.iconSm)
             : tab.kind == 'markdownViewer'
             ? const Icon(Icons.article_outlined, size: AleraTokens.iconSm)
+            : tab.kind == 'webPreview'
+            ? const Icon(Icons.language, size: AleraTokens.iconSm)
             : null,
         label: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: _tabTitleMaxWidth(tab.kind)),
@@ -341,7 +343,8 @@ double _tabTitleMaxWidth(String kind) {
     'markdownViewer' ||
     'pdf' ||
     'gitDiff' ||
-    'gitHistory' => AleraTokens.tabTitleMaxWidthEditor,
+    'gitHistory' ||
+    'webPreview' => AleraTokens.tabTitleMaxWidthEditor,
     'terminal' || 'browser' => AleraTokens.tabTitleMaxWidthTerminal,
     _ => AleraTokens.tabTitleMaxWidthTerminal,
   };

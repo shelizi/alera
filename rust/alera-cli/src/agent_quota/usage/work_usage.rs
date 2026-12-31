@@ -1,0 +1,261 @@
+//! What one piece of work used: the tokens of its conversation, and its part
+//! of the quota that the account lost in the same time.
+use super::*;
+
+/// How much a quota period rose around the work. The readings lie outside the
+/// work, so the tokens of the same time decide which part belongs to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct QuotaRise {
+    pub(crate) from: i64,
+    pub(crate) until: i64,
+    pub(crate) percent: f64,
+}
+
+/// The rises of one account, by the name under which quotas are kept.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AccountRise {
+    pub(crate) account_key: String,
+    pub(crate) week: Option<QuotaRise>,
+    pub(crate) session: Option<QuotaRise>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SessionUse {
+    pub(crate) account_key: String,
+    pub(crate) model: String,
+    pub(crate) input: u64,
+    pub(crate) cached_input: u64,
+    pub(crate) cache_creation: u64,
+    pub(crate) output: u64,
+    pub(crate) week_percent: Option<f64>,
+    pub(crate) session_percent: Option<f64>,
+    pub(crate) shared: bool,
+}
+
+/// Quotas do not count every token alike. These are the usual proportions of
+/// the prices: a cached token costs a tenth, an output token five times as much.
+fn weight(totals: &UsageTokenTotals) -> f64 {
+    totals.uncached_input_tokens as f64
+        + totals.cache_creation_tokens as f64
+        + totals.cached_input_tokens as f64 * 0.1
+        + totals.output_tokens as f64 * 5.0
+}
+
+/// Reads the transcripts of the Agent. None when it keeps none that can be
+/// read, or when the conversation is not among them.
+pub(crate) async fn read_session_use(
+    agent: &str,
+    claude_profiles: Value,
+    session: String,
+    from: i64,
+    until: i64,
+    rises: Vec<AccountRise>,
+) -> Option<SessionUse> {
+    let provider = [
+        UsageProvider::Claude,
+        UsageProvider::Codex,
+        UsageProvider::Grok,
+    ]
+    .into_iter()
+    .find(|provider| provider.as_str() == agent)?;
+    let request = UsageRequest {
+        since_day: String::new(),
+        until_day: String::new(),
+        include_grok: provider == UsageProvider::Grok,
+        grok_executable_path: None,
+        claude_default_enabled: true,
+        claude_profiles: serde_json::from_value(claude_profiles).unwrap_or_default(),
+    };
+    let mut sources = resolve_sources(&request).await.ok()?;
+    sources.retain(|source| source.provider == provider);
+    tokio::task::spawn_blocking(move || {
+        sources
+            .iter()
+            .find_map(|source| session_use(source, &session, from, until, &rises))
+    })
+    .await
+    .ok()?
+}
+
+fn session_use(
+    source: &UsageSourceConfig,
+    session: &str,
+    from: i64,
+    until: i64,
+    rises: &[AccountRise],
+) -> Option<SessionUse> {
+    // A short text would be found in the paths of others.
+    if session.len() < 8 || !source.directory.is_dir() {
+        return None;
+    }
+    let account_key = crate::agent_quota::history_account(&source.account_id)
+        .unwrap_or_else(|| "default".to_string());
+    let rise = rises.iter().find(|rise| rise.account_key == account_key);
+    let [week, five_hours] = [
+        rise.and_then(|rise| rise.week),
+        rise.and_then(|rise| rise.session),
+    ];
+    let earliest = [week, five_hours]
+        .into_iter()
+        .flatten()
+        .map(|rise| rise.from)
+        .fold(from, i64::min);
+    let (files, _) = list_transcript_files(&source.directory, earliest, source.provider);
+    // Subagents write files of their own below the name of the conversation.
+    let is_own = |path: &Path| {
+        path.strip_prefix(&source.directory)
+            .is_ok_and(|path| path.to_string_lossy().contains(session))
+    };
+    if !files.iter().any(|path| is_own(path)) {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    let mut own = UsageTokenTotals::default();
+    let mut models: HashMap<String, f64> = HashMap::new();
+    let (mut week_all, mut five_hours_all) = (0.0, 0.0);
+    // The files of the work first, so that a line that was copied into another
+    // conversation counts for the work.
+    let (own_files, others): (Vec<_>, Vec<_>) = files.into_iter().partition(|path| is_own(path));
+    let own_count = own_files.len();
+    for (index, path) in own_files.iter().chain(&others).enumerate() {
+        let Some(records) = read_file_records(path, source.provider) else {
+            if index < own_count {
+                return None;
+            }
+            continue;
+        };
+        for record in records {
+            if record
+                .dedupe_key
+                .as_ref()
+                .is_some_and(|key| !seen.insert(key.clone()))
+            {
+                continue;
+            }
+            let at = record.timestamp_ms;
+            let counts = weight(&record.totals);
+            for (rise, all) in [(week, &mut week_all), (five_hours, &mut five_hours_all)] {
+                if rise.is_some_and(|rise| (rise.from..=rise.until).contains(&at)) {
+                    *all += counts;
+                }
+            }
+            if index < own_count && (from..=until).contains(&at) {
+                own.add(&record.totals);
+                *models.entry(record.model).or_default() += counts;
+            }
+        }
+    }
+    let own_weight = weight(&own);
+    if own_weight <= 0.0 {
+        return None;
+    }
+    let part =
+        |rise: Option<QuotaRise>, all: f64| Some(rise?.percent * own_weight / all.max(own_weight));
+    let (model, _) = models
+        .into_iter()
+        .max_by(|(_, left), (_, right)| left.total_cmp(right))?;
+    Some(SessionUse {
+        account_key,
+        model,
+        input: own.uncached_input_tokens,
+        cached_input: own.cached_input_tokens,
+        cache_creation: own.cache_creation_tokens,
+        output: own.output_tokens,
+        week_percent: part(week, week_all),
+        session_percent: part(five_hours, five_hours_all),
+        shared: week_all.max(five_hours_all) > own_weight * 1.001,
+    })
+}
+
+#[cfg(test)]
+mod work_usage_tests {
+    use super::*;
+
+    const OWN: &str = "2807512d-f440-4f4d-a575-f5763d2e0bfc";
+    const OTHER: &str = "91c2b34e-1111-4f4d-a575-f5763d2e0bfc";
+
+    fn line(session: &str, message: &str, at: i64, output: u64) -> String {
+        let time = Utc.timestamp_millis_opt(at).unwrap().to_rfc3339();
+        json!({
+            "type": "assistant",
+            "timestamp": time,
+            "sessionId": session,
+            "requestId": "request",
+            "message": {
+                "id": message,
+                "model": "claude-opus-5",
+                "usage": {"input_tokens": 0, "output_tokens": output}
+            }
+        })
+        .to_string()
+    }
+
+    fn source(directory: &Path) -> UsageSourceConfig {
+        UsageSourceConfig {
+            provider: UsageProvider::Claude,
+            account_id: "default".into(),
+            display_name: "Default".into(),
+            directory: directory.to_path_buf(),
+        }
+    }
+
+    #[test]
+    fn work_at_the_same_time_shares_the_quota_by_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let subagents = project.join(OWN).join("subagents");
+        std::fs::create_dir_all(&subagents).unwrap();
+        // Files are kept with a clock that may lag a little.
+        let start = now_millis() - 60_000;
+        let write =
+            |path: PathBuf, lines: &[String]| std::fs::write(path, lines.join("\n")).unwrap();
+        write(
+            project.join(format!("{OWN}.jsonl")),
+            &[
+                line(OWN, "before", start - 5_000, 900),
+                line(OWN, "one", start, 100),
+                // Written twice while it was streamed.
+                line(OWN, "one", start, 100),
+            ],
+        );
+        write(
+            subagents.join("agent-1.jsonl"),
+            &[line(OWN, "two", start + 10, 200)],
+        );
+        write(
+            project.join(format!("{OTHER}.jsonl")),
+            &[line(OTHER, "three", start + 20, 300)],
+        );
+        let rise = |from| QuotaRise {
+            from,
+            until: start + 1_000,
+            percent: 6.0,
+        };
+        let rises = [AccountRise {
+            account_key: "default".into(),
+            week: Some(rise(start)),
+            // This reading is older, so the earlier message counts too.
+            session: Some(rise(start - 10_000)),
+        }];
+        let used = session_use(&source(dir.path()), OWN, start, start + 100, &rises).unwrap();
+        assert_eq!(used.output, 300);
+        assert_eq!(used.model, "claude-opus-5");
+        assert!(used.shared);
+        assert!((used.week_percent.unwrap() - 3.0).abs() < 1e-9);
+        assert!((used.session_percent.unwrap() - 1.2).abs() < 1e-9);
+
+        // Another account lost this quota, or nobody read it.
+        let none = session_use(&source(dir.path()), OWN, start, start + 100, &[]).unwrap();
+        assert_eq!((none.week_percent, none.shared), (None, false));
+    }
+
+    #[test]
+    fn a_conversation_that_cannot_be_read_has_no_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |session: &str| session_use(&source(dir.path()), session, 0, i64::MAX, &[]);
+        assert_eq!(read(OWN), None);
+        std::fs::write(dir.path().join(format!("{OWN}.jsonl")), "{}").unwrap();
+        assert_eq!(read(OWN), None);
+        assert_eq!(read("2807"), None);
+    }
+}

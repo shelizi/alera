@@ -698,6 +698,15 @@ mod tests {
         let target = manager.create("test/preflight").unwrap();
         assert_eq!(manager.preflight_remove(&target).unwrap(), target);
         assert!(target.is_dir());
+        fs::write(target.join("README"), "modified tracked data").unwrap();
+        assert_eq!(
+            manager.preflight_remove(&target).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            fs::read_to_string(target.join("README")).unwrap(),
+            "modified tracked data"
+        );
         fs::write(target.join("UNTRACKED"), "keep my data").unwrap();
         assert_eq!(
             manager.preflight_remove(&target).unwrap_err().kind(),

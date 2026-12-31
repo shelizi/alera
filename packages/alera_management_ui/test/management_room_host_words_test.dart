@@ -111,6 +111,10 @@ void main() {
       '已關閉「允許其他電腦派工」，但仍有 3 項派出的工作在執行。要停止還是保留？',
     );
     expect(
+      managementCloseQuestion(ctx, 'Create Bot "Helper"?'),
+      '要建立 Bot「Helper」嗎？',
+    );
+    expect(
       managementAsksToClose(
         'Laptop A was revoked while 2 dispatched tasks are still running. Stop them or keep them running?',
       ),

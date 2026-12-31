@@ -308,12 +308,20 @@ class _TerminalSurfaceState extends ConsumerState<TerminalSurface> {
             : null,
       );
     }
+    final view = widget.session.buildView(
+      autofocus: widget.autofocus,
+      onKeyEvent: _handleTerminalKey,
+    );
     return DecoratedBox(
       decoration: const BoxDecoration(color: AleraTokens.bg),
-      child: widget.session.buildView(
-        autofocus: widget.autofocus,
-        onKeyEvent: _handleTerminalKey,
-      ),
+      child: _hasProviderScope(context)
+          ? TerminalModelInset(
+              sessionId: widget.session.isRunning
+                  ? widget.session.terminalSessionId
+                  : null,
+              child: view,
+            )
+          : view,
     );
   }
 

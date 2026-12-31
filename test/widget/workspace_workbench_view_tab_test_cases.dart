@@ -515,6 +515,93 @@ void _registerWorkspaceWorkbenchViewTabTests() {
     expect(splitGroups, contains(const _SplitGroupAction('group-a', .right)));
   });
 
+  testWidgets('untitled tab rename dialog uses file labels', (tester) async {
+    final tabs = <WorkspaceTabRecord>[
+      _tab(
+        'scratch',
+        title: 'Untitled 1',
+        kind: WorkspaceTabKind.editor,
+        untitled: true,
+      ),
+    ];
+
+    await _pumpWorkbenchView(
+      tester,
+      tabs: tabs,
+      terminalRuntime: terminalRuntime,
+      layout: .single(
+        workspaceId: _workspaceId,
+        groupId: 'group-a',
+        tabIds: tabs.map((tab) => tab.id).toList(),
+      ),
+      createdTabs: createdTabs,
+      selectedTabs: selectedTabs,
+      closedTabs: closedTabs,
+      closedTabGroups: closedTabGroups,
+      renamedTabs: renamedTabs,
+      movedTabs: movedTabs,
+      splitGroups: splitGroups,
+      mergedGroups: mergedGroups,
+      updatedRatios: updatedRatios,
+    );
+
+    await _openTabContextMenu(tester, 'Untitled 1');
+    await tester.tap(find.text('Change Title'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rename File'), findsOneWidget);
+    expect(find.text('File name'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, 'notes');
+    await tester.tap(find.text('Change Title').last);
+    await tester.pumpAndSettle();
+
+    expect(renamedTabs, <String>['notes']);
+  });
+
+  testWidgets(
+    'a tab of a saved file does not call its title one of a terminal',
+    (tester) async {
+      final tabs = <WorkspaceTabRecord>[
+        _tab('readme', title: 'readme.txt', kind: WorkspaceTabKind.editor),
+      ];
+
+      await _pumpWorkbenchView(
+        tester,
+        tabs: tabs,
+        terminalRuntime: terminalRuntime,
+        layout: .single(
+          workspaceId: _workspaceId,
+          groupId: 'group-a',
+          tabIds: tabs.map((tab) => tab.id).toList(),
+        ),
+        createdTabs: createdTabs,
+        selectedTabs: selectedTabs,
+        closedTabs: closedTabs,
+        closedTabGroups: closedTabGroups,
+        renamedTabs: renamedTabs,
+        movedTabs: movedTabs,
+        splitGroups: splitGroups,
+        mergedGroups: mergedGroups,
+        updatedRatios: updatedRatios,
+      );
+
+      await _openTabContextMenu(tester, 'readme.txt');
+      await tester.tap(find.text('Change Title'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(TextField, 'Title'), findsOneWidget);
+      expect(find.text('Rename File'), findsNothing);
+      expect(find.text('Change Terminal Title'), findsNothing);
+
+      await tester.enterText(find.byType(TextField).last, 'notes');
+      await tester.tap(find.text('Change Title').last);
+      await tester.pumpAndSettle();
+
+      expect(renamedTabs, <String>['notes']);
+    },
+  );
+
   testWidgets('tab context menu routes split up, down, left, and close', (
     tester,
   ) async {
