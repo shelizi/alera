@@ -126,6 +126,40 @@ fn a_stopped_message_that_a_turn_of_the_program_overtakes_stays_stopped() {
 }
 
 #[test]
+fn no_turn_leaves_an_old_proposal_to_be_approved() {
+    let proposing = || {
+        let mut s = idle();
+        let settings = ManagementAction::Settings {
+            changes: Vec::new(),
+        };
+        let proposal = s.actions.propose("before", settings).unwrap();
+        (s, proposal["actionId"].as_str().unwrap().to_owned())
+    };
+    let status = |s: &State, id: &str| s.actions.status(id).unwrap()["status"].clone();
+    for start in ["asked", "waited", "own"] {
+        let (mut s, id) = proposing();
+        assert_eq!(status(&s, &id), "pendingApproval");
+        match start {
+            "asked" => {
+                s.held.push_back(held("next", None));
+                s.take_next_held();
+            }
+            "waited" => {
+                s.waiting.push_back(waiting("next", false));
+                s.next_turn();
+            }
+            _ => s.begin_own_turn(),
+        }
+        assert_eq!(status(&s, &id), "expired", "{start}");
+        let turn = s.turn.clone().unwrap();
+        // Neither as part of the new turn nor of the one that made it.
+        for turn in [turn.as_str(), "before"] {
+            assert!(s.actions.decide(&id, turn, true).is_err(), "{start}");
+        }
+    }
+}
+
+#[test]
 fn a_program_that_is_closing_begins_nothing() {
     let mut s = idle();
     s.phase = Phase::Stopping;

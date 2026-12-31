@@ -1,11 +1,12 @@
 //! The course of a turn: how it begins, whose it is and how it ends.
 //!
-//! | Begins with | Phase | Answers | Takes joins | As new input (1) | Open proposals |
-//! | --- | --- | --- | --- | --- | --- |
-//! | `Asked`: a message for an Agent that waits | queued | its message | yes | yes | dropped |
-//! | `Waited`: a message the program already had | running (2) | its message | unless a command | no (3) | kept |
-//! | `Own`: the program goes on by itself | running | nothing | yes | yes | kept |
+//! | Begins with | Phase | Answers | Takes joins | As new input (1) |
+//! | --- | --- | --- | --- | --- |
+//! | `Asked`: a message for an Agent that waits | queued | its message | yes | yes |
+//! | `Waited`: a message the program already had | running (2) | its message | unless a command | no (3) |
+//! | `Own`: the program goes on by itself | running | nothing | yes | yes |
 //!
+//! Every beginning expires the proposals nobody decided. Only the turn that made one can take the decision, so it would stay on screen with buttons that always fail.
 //! 1. Held words of the last answer are written out, the guess and suggestion are forgotten and the tool reviews cleared.
 //! 2. Cancelling when it was stopped while it waited.
 //! 3. Only the suggestion is forgotten. The end of the turn before cleared the tool reviews.
@@ -60,9 +61,7 @@ impl State {
                 self.prompted();
             }
         }
-        if start == Start::Asked {
-            self.actions.invalidate_pending();
-        }
+        self.actions.invalidate_pending();
         self.phase = if start == Start::Asked {
             Phase::Queued
         } else {
