@@ -361,8 +361,14 @@ Future<void> showWorkspaceTabContextMenu(
     case _TabMenuAction.changeTitle:
       final title = await showRenameDialog(
         context,
-        title: translations.translate('Change Terminal Title'),
-        labelText: translations.translate('Terminal Title'),
+        title: translations.translate(
+          tab.kind == WorkspaceTabKind.terminal
+              ? 'Change Terminal Title'
+              : 'Change Title',
+        ),
+        labelText: translations.translate(
+          tab.kind == WorkspaceTabKind.terminal ? 'Terminal Title' : 'Title',
+        ),
         initialValue: terminalSession?.displayTitle ?? _workspaceTabTitle(tab),
         confirmLabel: translations.translate('Change Title'),
       );
