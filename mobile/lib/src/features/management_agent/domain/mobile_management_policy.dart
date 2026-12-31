@@ -18,6 +18,15 @@ const mobileRemoteDispatchRequests = {
   'askLeadForPeerWork',
 };
 
+/// What work on another computer changed and named.
+const mobileRemoteResultsCapability = 'mobileRemoteResultsV1';
+const mobileRemoteResultRequests = {
+  'remoteResults',
+  'remoteResultDiff',
+  'fetchRemoteResult',
+  'readRemoteResult',
+};
+
 /// The access answer with what the connected Host can do, for the pages.
 ManagementJson mobileManagementAccessAt(
   ManagementJson access,
@@ -25,6 +34,7 @@ ManagementJson mobileManagementAccessAt(
 ) => {
   ...access,
   'remoteDispatch': capabilities.contains(mobileRemoteDispatchCapability),
+  'remoteResults': capabilities.contains(mobileRemoteResultsCapability),
 };
 
 /// Sent by a Host with [mobileManagementAccessEventsCapability] when access may
@@ -123,6 +133,10 @@ const mobileManagementControls = {
   'takeOverPeerWork',
   'handBackPeerWork',
   'askLeadForPeerWork',
+  'remoteResults',
+  'remoteResultDiff',
+  'fetchRemoteResult',
+  'readRemoteResult',
   'saveRoomLead',
   // It can start the Agent, so reading is not enough.
   'roomAgentModels',
@@ -158,6 +172,10 @@ bool mobileManagementAllows(ManagementJson? access, String method) {
   }
   if (mobileRemoteDispatchRequests.contains(method) &&
       access['remoteDispatch'] != true) {
+    return false;
+  }
+  if (mobileRemoteResultRequests.contains(method) &&
+      access['remoteResults'] != true) {
     return false;
   }
   return access['canControl'] == true &&

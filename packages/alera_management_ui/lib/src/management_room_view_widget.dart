@@ -36,6 +36,7 @@ class ManagementRoomView extends StatefulWidget {
     this.request,
     this.canControl = true,
     this.otherComputers = true,
+    this.remoteResults = true,
     this.canDecide = true,
     this.touch = false,
     this.localFiles,
@@ -67,6 +68,9 @@ class ManagementRoomView extends StatefulWidget {
   /// Whether work can be given to another computer here, and work of another
   /// one taken over.
   final bool otherComputers;
+
+  /// Whether the files of work on another computer may be asked for.
+  final bool remoteResults;
 
   /// Whether this is the computer. A phone decides only what the Host offers.
   final bool canDecide;

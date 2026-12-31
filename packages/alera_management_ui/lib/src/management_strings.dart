@@ -297,6 +297,12 @@ const managementStrings = <String, List<String>>{
         '另一台电脑的 Alera 还不能指定模型或思考程度。请在那边更新，或不要指定。',
         '相手のコンピューターの Alera はまだモデルや思考レベルを指定できません。そちらで更新するか、指定しないでください。',
       ],
+  'Alera on {name} cannot send files back yet. Update it there, then try again.':
+      [
+        '{name} 的 Alera 還不能傳回檔案。請在那台更新後重試。',
+        '{name} 的 Alera 还不能传回文件。请在那台更新后重试。',
+        '{name} の Alera はまだファイルを返せません。そちらで更新してから再試行してください。',
+      ],
   'Alera refused the request.': [
     'Alera 拒絕了這個要求。',
     'Alera 拒绝了这个请求。',
@@ -948,6 +954,7 @@ const managementStrings = <String, List<String>>{
   ],
   'File removed': ['檔案已清除', '文件已清除', 'ファイル削除済み'],
   'Files': ['檔案', '文件', 'ファイル'],
+  'Files Changed': ['變更的檔案', '变更的文件', '変更されたファイル'],
   'Files are on their way to that computer. Try again in a moment.': [
     '檔案正在傳到那台電腦，請稍後再試。',
     '文件正在传到那台电脑，请稍后再试。',
@@ -959,6 +966,11 @@ const managementStrings = <String, List<String>>{
     '別のコンピューターへのファイル送信にはまだ対応していません。',
   ],
   'Files could not be prepared.': ['無法準備檔案。', '无法准备文件。', 'ファイルを準備できませんでした。'],
+  'Files of more than 25 MB are not sent.': [
+    '超過 25 MB 的檔案不會傳送。',
+    '超过 25 MB 的文件不会发送。',
+    '25 MB を超えるファイルは送信されません。',
+  ],
   'Files with uncommitted changes in its worktree: {count}. They stay as they are.':
       [
         '它的 Worktree 有 {count} 個檔案的修改還沒提交，會保持原樣。',
@@ -994,10 +1006,21 @@ const managementStrings = <String, List<String>>{
     '以降に新規開始するセッションでもこの設定が使われます。',
   ],
   'Fuzzy Search': ['模糊搜尋', '模糊搜索', 'あいまい検索'],
+  'Get File': ['取回', '取回', '取得'],
+  'Get the file from the other computer first.': [
+    '請先從另一台電腦取回檔案。',
+    '请先从另一台电脑取回文件。',
+    '先にもう一方のコンピューターからファイルを取得してください。',
+  ],
   'Gets messages that name nobody': [
     '接收未指定對象的訊息',
     '接收未指定对象的消息',
     '宛先のないメッセージを受け取る',
+  ],
+  'Getting File ({percent}%)': [
+    '正在取回（{percent}%）',
+    '正在取回（{percent}%）',
+    '取得中（{percent}%）',
   ],
   'Git Graph': ['Git Graph', 'Git Graph', 'Git Graph'],
   'Git could not tell whether its worktree has open changes.': [
@@ -1747,6 +1770,7 @@ const managementStrings = <String, List<String>>{
   'Pinned': ['已釘選', '已置顶', 'ピン留め済み'],
   'Pinned Messages': ['釘選的訊息', '置顶的消息', 'ピン留めしたメッセージ'],
   'Pop Out': ['移到獨立視窗', '移到独立窗口', '別ウィンドウで表示'],
+  'Preview': ['預覽', '预览', 'プレビュー'],
   'Previous Match': ['上一個結果', '上一个结果', '前の一致'],
   'Previous Picture': ['上一張圖片', '上一张图片', '前の画像'],
   'Previous prompt outcome is unknown. Inspect the conversation before retrying.':
@@ -1854,6 +1878,12 @@ const managementStrings = <String, List<String>>{
     '回執超過顯示上限。',
     '回执超过显示上限。',
     'レシートが表示上限を超えています。',
+  ],
+  'Received': ['已取回', '已取回', '取得済み'],
+  'Received files from that computer already use 1 GB here.': [
+    '來自那台電腦的檔案在這裡已占用 1 GB。',
+    '来自那台电脑的文件在这里已占用 1 GB。',
+    'そのコンピューターから受け取ったファイルが、ここで 1 GB に達しています。',
   ],
   'Recommended': ['推薦', '推荐', 'おすすめ'],
   'Reconnecting': ['重新連線中', '重新连接中', '再接続中'],
@@ -2628,6 +2658,11 @@ const managementStrings = <String, List<String>>{
     '无法加载差异。',
     '差分を読み込めませんでした。',
   ],
+  'The file changed on the other computer. Refresh the list.': [
+    '另一台電腦上的檔案已變更。請重新整理清單。',
+    '另一台电脑上的文件已更改。请刷新列表。',
+    'もう一方のコンピューターでファイルが変更されました。一覧を更新してください。',
+  ],
   'The file changed where this belongs, so it was not applied.': [
     '要套用的位置已經變動，所以沒有套用。',
     '要应用的位置已经变动，所以没有应用。',
@@ -2640,7 +2675,23 @@ const managementStrings = <String, List<String>>{
   ],
   'The file could not be opened.': ['無法開啟這個檔案。', '无法打开这个文件。', 'ファイルを開けませんでした。'],
   'The file could not be read.': ['無法讀取檔案。', '无法读取文件。', 'ファイルを読み込めませんでした。'],
+  'The file could not be stored here.': [
+    '無法在這裡儲存檔案。',
+    '无法在这里保存文件。',
+    'ここにファイルを保存できませんでした。',
+  ],
+  'The file does not exist on the other computer any more.': [
+    '另一台電腦上已經沒有這個檔案。',
+    '另一台电脑上已经没有这个文件。',
+    'もう一方のコンピューターにこのファイルはもうありません。',
+  ],
+  'The file is empty.': ['檔案是空的。', '文件是空的。', 'ファイルは空です。'],
   'The file is no longer there.': ['檔案已經不在了。', '文件已经不在了。', 'ファイルはもうありません。'],
+  'The file is not inside the folder of this work.': [
+    '這個檔案不在這項工作的資料夾內。',
+    '这个文件不在这项工作的文件夹内。',
+    'このファイルはこの作業のフォルダー内にありません。',
+  ],
   'The file transfer is out of sync. Try again.': [
     '檔案傳送進度不一致，請再試一次。',
     '文件传输进度不一致，请重试。',
@@ -3254,6 +3305,11 @@ const managementStrings = <String, List<String>>{
     '然后登录。运行这个命令并按提示操作：{command}',
     '次にサインインします。このコマンドを実行し、画面の案内に従ってください：{command}',
   ],
+  'There are no files to show for this work yet.': [
+    '這項工作目前沒有可顯示的檔案。',
+    '这项工作目前没有可显示的文件。',
+    'この作業で表示できるファイルはまだありません。',
+  ],
   'There are no uncommitted changes.': [
     '沒有未提交的變更。',
     '没有未提交的更改。',
@@ -3486,6 +3542,12 @@ const managementStrings = <String, List<String>>{
     '这段对话已在另一个标签页打开。',
     'この会話はすでに別のタブで開かれています。',
   ],
+  'This file can run as a program, so it is not opened here. It can be found on the computer of this chat.':
+      [
+        '這個檔案可以當程式執行，因此不在這裡開啟。可以在這個聊天所在的電腦上找到它。',
+        '这个文件可以作为程序运行，因此不在这里打开。可以在这个聊天所在的电脑上找到它。',
+        'このファイルはプログラムとして実行できるため、ここでは開きません。このチャットのコンピューターで確認できます。',
+      ],
   'This file cannot be shown here.': [
     '無法在這裡顯示這個檔案。',
     '无法在这里显示这个文件。',
@@ -3515,6 +3577,16 @@ const managementStrings = <String, List<String>>{
     '這不是 {agent} 的模型名稱。',
     '这不是 {agent} 的模型名称。',
     'これは {agent} のモデル名ではありません。',
+  ],
+  'This may hold a secret, so it is neither shown nor sent.': [
+    '這個檔案可能含有機密，因此不顯示也不傳送。',
+    '这个文件可能含有机密，因此不显示也不发送。',
+    '機密情報を含む可能性があるため、表示も送信もしません。',
+  ],
+  'This may include changes of other Agents or of the user.': [
+    '可能包含其他 Agent 或使用者的修改。',
+    '可能包含其他 Agent 或用户的修改。',
+    '他の Agent やユーザーによる変更が含まれる場合があります。',
   ],
   'This message no longer exists. It was deleted or is too old to be kept.': [
     '這則訊息已不存在，可能已刪除，或因太舊而清除。',
@@ -4284,6 +4356,11 @@ const managementStrings = <String, List<String>>{
     '{name} 不是可以傳送的一般檔案。',
     '{name} 不是可以发送的普通文件。',
     '{name} は送信できる通常のファイルではありません。',
+  ],
+  '{name} is not connected. Try again when it is.': [
+    '{name} 未連線。連上後再試一次。',
+    '{name} 未连接。连接后再试一次。',
+    '{name} は接続されていません。接続されてから再試行してください。',
   ],
   '{name} looks like a secret file and was not sent.': [
     '{name} 看起來是機密檔案，沒有傳送。',

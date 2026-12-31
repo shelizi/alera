@@ -14,6 +14,7 @@ extension _PanelConversationView on _ManagementAgentPanelState {
         !_mobile ||
         widget.mobileAccess!['canControl'] == true &&
             widget.mobileAccess!['remoteDispatch'] == true,
+    remoteResults: !_mobile || widget.mobileAccess!['remoteResults'] == true,
     touch: _touch,
     localFiles: !_mobile,
     onOpenChat: _select,

@@ -13,6 +13,7 @@ import 'management_main_button.dart';
 import 'management_markdown.dart';
 import 'management_remote_hosts.dart';
 import 'management_peer_orders.dart';
+import 'management_remote_results_dialog.dart';
 import 'management_remote_work_widgets.dart';
 import 'management_room_question.dart';
 import 'management_room_sent.dart';
@@ -40,6 +41,10 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? discard,
   VoidCallback? accept,
   VoidCallback? stop,
+
+  /// The files of work on another computer, where work of this one has
+  /// "View Changes" below the card.
+  VoidCallback? changedFiles,
 
   /// Takes charge again of work someone on the other computer took over.
   VoidCallback? reclaim,
@@ -741,6 +746,7 @@ class ManagementRoomEntry extends StatelessWidget {
         if (_mine && !apart && (busy ?? delivery ?? takenBack) != null ||
             actions.accept != null ||
             open != null ||
+            actions.changedFiles != null ||
             buttons.isNotEmpty)
           Padding(
             padding: actions.accept == null
@@ -796,6 +802,14 @@ class ManagementRoomEntry extends StatelessWidget {
                             : ManagementColors.waiting,
                       ),
                     ),
+                  ),
+                if (actions.changedFiles case final show?)
+                  ManagementRemoteResultsButton(
+                    key: ValueKey(
+                      'management-remote-results-${message.assignmentId}',
+                    ),
+                    touch: touch,
+                    onPressed: show,
                   ),
                 for (final (label, action) in buttons)
                   TextButton(

@@ -178,6 +178,14 @@ impl ServerActor {
                     Box::pin(self.take_peer_request(peer, &kind, payload, reply)).await;
                 }
             }
+            ServerCommand::PeerResultRead {
+                peer,
+                command,
+                outcome,
+                reply,
+            } => {
+                Box::pin(self.end_peer_result(peer, &command, outcome, reply)).await;
+            }
             ServerCommand::PeerFileWritten { written, reply } => {
                 // Also stored when the other computer left in the meantime.
                 let _ = reply.send(Box::pin(self.end_peer_file(*written)).await);

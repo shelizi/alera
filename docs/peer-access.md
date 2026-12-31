@@ -174,6 +174,29 @@ A folder above a file may be a link or a junction, because projects often lie be
 
 Accepting and taking back are asked for one at a time: while the computer is being asked about that work, the request fails with `order_busy` and nothing was sent. What was asked is kept until its answer is noted. When Alera closed in between, the computer is first asked how the work stands. That happens in the background, so the card does not show a check and a new order is not refused because of it. While the computer stays away it is asked less and less often, from 15 seconds up to 10 minutes, and at once when something else reaches it or the Host starts again. A newer order replaces the kept one, and an older answer does not touch it. If it does not show what was asked, the card (`remote.stopProblem`) and a lead that asked are told that this is not certain. Nothing is sent again by itself. The apps show what is in `remote.stopProblem` as the last request that did not go through, and the sentence about not being certain as it is, never as a failed stop. Accept and **Take Back** cannot be pressed while `checking`.
 
+### Files Sent Back
+
+The computer that gave out a piece of work can look at what it changed and named, and copy single files. Nothing is sent until it is asked for. The feature is `peerResultsV1` in `peer.hello`; without it the request fails with `results_not_supported`.
+
+Between the Hosts: `peer.results {commandId}`, `peer.diff {commandId, resultId}` and `peer.fetch {commandId, resultId, offset, hash}`. The accepting Host checks the approval, the offered project, worktree and profile, and that the work is of this computer, for every request and again after reading the disk, so taking away the permission stops a transfer with the next part. It never takes a path. It makes the list again for each request from the changes stored with the reports and the files the reports name, and `resultId` changes with the content of the file. An entry has to lie in the worktree of the work or among the files received for it, after every link and junction. A file that looks like a secret is listed with `problem` `secret_file` and neither sent nor compared. Files above 25 MB are not sent. Each part is read only after the opened file was found, by its handle, at the very place that was checked.
+
+A file is a secret by its name, or by its content: it holds a key of a well known shape (a private key block, or an AWS, GitHub, GitLab, npm, Anthropic, OpenAI, Slack, Google or Stripe key), or it repeats a secret file of the worktree, as that was when the work began or is now. Repeating means the same content, one common line of 32 bytes or more, or at least two common lines that are half of the secret file. A difference is judged the same way. Only digests of those files are stored. Every entry and file has `runnable`, set for programs, scripts, shortcuts and documents with macros: an app offers only to show such a file in its folder and never opens it.
+
+This does not find everything. A value that was encoded, split or written into another line is not recognised, and neither is a secret file in `node_modules`, `target`, `build` and similar folders, one of more than 256 KB, or one that was moved before the first look at the worktree was done. A file with an ordinary name such as `config.json` is judged by its content only. A hard link inside the worktree to a file outside it cannot be told apart.
+
+For the apps (`managementAgent.` for the desktop, `mobile.management.` for phones, which need the capability `mobileRemoteResultsV1` and control access):
+
+- `remoteResults {assignmentId}` answers `{files, more, shared}`. Each file has `id`, `name`, `path`, `from` (`changed` or `named`), `size`, `added`, `removed`, `diff`, `problem` and `local`.
+- `remoteResultDiff {assignmentId, resultId}` answers `{diff, truncated}`.
+- `fetchRemoteResult {assignmentId, resultId, start}` starts copying and answers at once with `{state, receivedBytes, size, name, problem, path}`; `state` is `none`, `fetching`, `ready` or `failed`. `start: false` only asks. `path` is left out for phones.
+- `readRemoteResult {assignmentId, resultId, offset}` answers `{name, size, offset, data}` from the copy on this computer.
+
+`room.features` has `remoteResults`, and an entry of `remoteProjects` has `supportsResults`. A copy lies under `peer-results/` in the runtime folder, counts against 1 GB for each computer and is removed after seven days. A transfer goes on over new connections from where it stopped and is checked against the SHA-256 of the file. After a restart of the Host it goes on when it is asked for again.
+
+In the apps the newest card of such work has **Files Changed** among its buttons, only for a client that may control and a Host with `remoteResults`. It opens the list, over the whole screen where that is narrower than 600. A long folder loses its middle. A file is fetched with **Get File**; the computer of the chat then offers **Open** and **Show in Folder**, and only the latter for a `runnable` one. A phone or browser reads the copy with `readRemoteResult` and shows pictures and text, and previews nothing that is `runnable`. A failure says why, with **Retry**, or **Refresh** when the list is out of date.
+
+The lead uses `alera.get_assignment_changes` for work its Bot gave out: without `resultId` for the list, with it for the difference, and with `file` to copy the file here, which needs MCP auto approval.
+
 ## Test With Two Hosts
 
 `server/peer_access_interop_tests.rs` runs two Hosts with folders of their own against the real private server on this computer, without a keyring or a real account. Build the server with `cargo build` in `cloud/`, set `ALERA_TEST_CLOUD` to the program and run the ignored test `two_hosts_connect_only_as_far_as_the_accepting_one_allows`.

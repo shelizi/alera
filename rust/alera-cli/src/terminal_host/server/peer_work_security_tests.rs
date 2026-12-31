@@ -1063,3 +1063,47 @@ async fn closing_access_cancels_tasks_that_wait_for_files_whatever_is_kept() {
         assert!(actor.sessions.is_empty());
     }
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn results_stop_with_the_permission_also_while_being_read() {
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    let command = uuid::Uuid::new_v4().to_string();
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", body(&command, "hello"))
+        .await
+        .unwrap();
+    let asked = json!({"commandId":command});
+    for revoke in [false, true] {
+        let (reply, told) = tokio::sync::oneshot::channel();
+        actor
+            .take_peer_request(peer("key"), "peer.results", asked.clone(), reply)
+            .await;
+        let read = loop {
+            let command = commands.recv().await.unwrap();
+            if matches!(command, ServerCommand::PeerResultRead { .. }) {
+                break command;
+            }
+        };
+        if revoke {
+            let store = actor.runtime_store.clone();
+            store.revoke_peer_source("account", "source").await.unwrap();
+        }
+        Box::pin(actor.handle(read)).await;
+        match revoke {
+            false => assert_eq!(told.await.unwrap().unwrap()["files"], json!([])),
+            true => assert_eq!(told.await.unwrap(), Err("not_approved")),
+        }
+    }
+    let (reply, told) = tokio::sync::oneshot::channel();
+    actor
+        .take_peer_request(peer("key"), "peer.results", asked, reply)
+        .await;
+    assert_eq!(told.await.unwrap(), Err("not_approved"));
+    drain(actor).await;
+}

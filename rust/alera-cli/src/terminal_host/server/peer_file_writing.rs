@@ -147,6 +147,10 @@ impl ServerActor {
             self.answer_peer_models(peer, payload, reply).await;
             return;
         }
+        if super::peer_results::is_result_request(kind) {
+            self.answer_peer_results(peer, kind, payload, reply).await;
+            return;
+        }
         let (peer, payload, reply) = if kind == "peer.dispatch" {
             let Some(held) = self.hold_peer_dispatch(peer, payload, reply).await else {
                 return;

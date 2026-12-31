@@ -516,6 +516,8 @@ impl ServerActor {
                 "state":state,"problem":answer.and_then(state_problem),
                 "catalogAt":target.catalog_at,
                 "supportsAttachments":supports_attachments,
+                "supportsResults":target.features.iter()
+                    .any(|feature| feature == crate::terminal_host::peer_access::PEER_RESULTS_FEATURE),
                 "supportsModelChoice":target.features.iter()
                     .any(|feature| feature == PEER_MODEL_CHOICE_FEATURE),
                 "projects":catalog.get("projects").cloned().unwrap_or(json!([])),

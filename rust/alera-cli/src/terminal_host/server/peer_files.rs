@@ -3,6 +3,7 @@
 //! Another computer can write bytes into B's `peer-files` folder, so every
 //! ID, filename, path component, symlink/reparse point, secret-file rule,
 //! size limit, disk quota, and SHA-256 digest is checked here.
+use super::file_handle_place::{identity, identity_at, lies_at};
 use super::report_pictures::matches_image_magic;
 use super::room_mentioned_files::is_secret;
 use alera_core::runtime::prepare_private_runtime_directory;
@@ -282,17 +283,6 @@ fn open_write_no_follow(path: &Path, create: bool) -> io::Result<File> {
     options.open(path)
 }
 
-#[cfg(unix)]
-fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    before.dev() == after.dev() && before.ino() == after.ino()
-}
-
-#[cfg(not(unix))]
-fn same_file(_before: &fs::Metadata, _after: &fs::Metadata) -> bool {
-    true
-}
-
 fn canonical_root(runtime_dir: &Path, create: bool) -> Result<PathBuf, &'static str> {
     if create {
         prepare_private_runtime_directory(runtime_dir).map_err(|_| "storage_unavailable")?;
@@ -525,6 +515,7 @@ pub(super) fn write_peer_chunk_and_maybe_finalize(
         return Err("offset_mismatch");
     }
     let before = fs::symlink_metadata(&part_path).ok();
+    let before_id = before.as_ref().and_then(|_| identity_at(&part_path));
     let create = before.is_none();
     if create && fs::symlink_metadata(&final_path).is_ok() {
         return already_finished(&root, final_path, &chunk);
@@ -538,10 +529,8 @@ pub(super) fn write_peer_chunk_and_maybe_finalize(
     if is_reparse_or_symlink(&after) || !after.is_file() {
         return Err("invalid_storage_path");
     }
-    if let Some(before) = &before {
-        if !same_file(before, &after) {
-            return Err("invalid_storage_path");
-        }
+    if before.is_some() && (before_id.is_none() || before_id != identity(&file)) {
+        return Err("invalid_storage_path");
     }
     let canonical_part = dunce::canonicalize(&part_path).map_err(|_| "storage_unavailable")?;
     if !canonical_part.starts_with(&root) || !components_below_are_plain(&root, &canonical_part) {
@@ -745,8 +734,12 @@ fn open_verified_outgoing_file(
             return Err("invalid_path");
         }
         let file = open_read_no_follow(&canonical_path).map_err(|_| "file_missing")?;
+        // A folder above it may have become a link since it was checked.
+        if !lies_at(&file, &canonical_path) || identity(&file) != identity_at(&canonical_path) {
+            return Err("invalid_path");
+        }
         let after = file.metadata().map_err(|_| "file_missing")?;
-        if is_reparse_or_symlink(&after) || !after.is_file() || !same_file(&before, &after) {
+        if is_reparse_or_symlink(&after) || !after.is_file() {
             return Err("invalid_path");
         }
         return Ok((file, after.len(), canonical_path));
@@ -766,11 +759,35 @@ fn open_verified_outgoing_file(
         return Err("secret_file");
     }
     let file = open_read_no_follow(&canonical).map_err(|_| "file_missing")?;
+    // A folder above it may have become a link since it was checked.
+    if !lies_at(&file, &canonical) || identity(&file) != identity_at(&canonical) {
+        return Err("invalid_path");
+    }
     let after = file.metadata().map_err(|_| "file_missing")?;
-    if is_reparse_or_symlink(&after) || !after.is_file() || !same_file(&before, &after) {
+    if is_reparse_or_symlink(&after) || !after.is_file() {
         return Err("invalid_path");
     }
     Ok((file, after.len(), canonical))
+}
+
+/// The whole of a file that would be sent, checked like every part of it.
+pub(super) fn read_verified_file(
+    raw_name: &str,
+    path: &Path,
+    strip_root: Option<&Path>,
+) -> Result<Vec<u8>, &'static str> {
+    let (file, _, now) = open_verified_outgoing_file(raw_name, path, strip_root)?;
+    if now != path {
+        return Err("file_changed");
+    }
+    let mut content = Vec::new();
+    file.take(PEER_FILE_MAX_BYTES + 1)
+        .read_to_end(&mut content)
+        .map_err(|_| "read_failed")?;
+    if content.len() as u64 > PEER_FILE_MAX_BYTES {
+        return Err("file_too_large");
+    }
+    Ok(content)
 }
 
 /// Validates and hashes one outgoing file on A (no symlinks/reparse points,

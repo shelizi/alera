@@ -229,6 +229,7 @@ impl ServerActor {
             }
             WorkRequest::CheckAssignment { .. }
             | WorkRequest::Changes { .. }
+            | WorkRequest::RemoteResult { .. }
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }
             | WorkRequest::GetAgentModel { .. }

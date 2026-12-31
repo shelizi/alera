@@ -37,7 +37,7 @@ impl ServerActor {
     }
 
     /// The lead as work elsewhere keeps it, when it may act now.
-    async fn leading(
+    pub(super) async fn leading(
         &self,
         generation: &str,
         background: Option<String>,
@@ -75,7 +75,7 @@ impl ServerActor {
     }
 
     /// Work elsewhere that this Bot gave out. Never tells of that of others.
-    async fn own_remote_work(
+    pub(super) async fn own_remote_work(
         &self,
         generation: &str,
         id: &str,

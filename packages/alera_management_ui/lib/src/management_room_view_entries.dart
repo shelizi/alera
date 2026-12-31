@@ -17,6 +17,26 @@ extension _RoomViewEntries on _ManagementRoomViewState {
 
   /// On the newest card of a work, on one that lists changes, and where a Bot
   /// offers it.
+  /// Work on another computer has no worktree here. Its files are asked for.
+  VoidCallback? _remoteFiles(ManagementAssignment? work, bool newest) {
+    if (work == null ||
+        !newest ||
+        work.remote?.arrived != true ||
+        !widget.canControl ||
+        !widget.remoteResults ||
+        !_rooms.offers('remoteResults')) {
+      return null;
+    }
+    return () => unawaited(
+      showManagementRemoteResults(
+        context,
+        client: _rooms.client,
+        work: work,
+        touch: widget.touch,
+      ),
+    );
+  }
+
   Widget? _review(ManagementRoomMessage message, bool newest) {
     final open = widget.openReview;
     if (open == null || !_rooms.offers('review')) return null;
@@ -158,6 +178,7 @@ extension _RoomViewEntries on _ManagementRoomViewState {
       openChat: stuck && chat != null && widget.onOpenChat != null
           ? () => widget.onOpenChat!(chat)
           : null,
+      changedFiles: _remoteFiles(worker, newest),
       openWorker: open(worker ?? told ?? message.terminal),
       offersWorker:
           newest || message.terminal != null || _mine(message) && told != null,
