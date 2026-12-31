@@ -401,6 +401,8 @@ impl ServerActor {
                                         &inbox,
                                     )
                                     .await;
+                                    super::remote_room_work::tell_lead_of_failure(&store, &id)
+                                        .await;
                                 });
                                 break;
                             }

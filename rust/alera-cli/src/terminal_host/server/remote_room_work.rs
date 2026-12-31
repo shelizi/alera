@@ -128,7 +128,7 @@ struct Known {
 }
 
 /// Its lead does not look by itself. Ignored for work of the user.
-async fn tell_lead_of_failure(store: &RuntimeStore, command: &str) {
+pub(super) async fn tell_lead_of_failure(store: &RuntimeStore, command: &str) {
     let told = async {
         let message = store.room_message(command).await?;
         let failed = message.filter(|it| it.delivery == Some(RoomDelivery::Failed));

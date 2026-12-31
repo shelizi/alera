@@ -126,6 +126,9 @@ impl Courier {
             };
             tried.insert(next.id.clone());
             let sent = self.send(&next).await;
+            // Before the next one, which would wait there behind a message
+            // that was just given up.
+            self.withdraw().await;
             self.changed();
             match sent {
                 Sent::Done => {}
@@ -296,7 +299,6 @@ impl Courier {
             tracing::warn!("an unfinished message is not taken back: {error}");
         }
         self.refuse(message, attempt, &problem).await;
-        self.withdraw().await;
         Sent::Done
     }
 
