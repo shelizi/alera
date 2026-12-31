@@ -258,6 +258,25 @@ void main() {
       expect(repository.saved, isEmpty);
     });
 
+    for (final fails in [false, true]) {
+      test('native views are freed before the window goes, '
+          '${fails ? 'even if that fails' : 'which it waits for'}', () async {
+        final window = _FakeAppWindowController();
+        var freed = false;
+        await PlatformAppWindowCloseStrategy(
+          isLinux: false,
+          beforeDestroy: () async {
+            await Future.pause(const Duration(milliseconds: 1));
+            expect(window.destroyed, isFalse);
+            freed = true;
+            if (fails) throw StateError('no');
+          },
+        ).close(window);
+        expect(freed, isTrue);
+        expect(window.destroyed, isTrue);
+      });
+    }
+
     test(
       'Linux close flushes and exits without destroying the GTK window',
       () async {

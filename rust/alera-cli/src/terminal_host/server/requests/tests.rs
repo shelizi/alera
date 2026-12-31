@@ -795,3 +795,63 @@ fn soft_shutdown_busy_message_includes_agents() {
         .unwrap()
         .contains("1 active push subscription"));
 }
+
+#[tokio::test]
+async fn a_preview_tab_is_kept_only_with_something_a_browser_may_open() {
+    use crate::terminal_host::server::actor_test_harness::{local_client, test_actor};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, mut receiver) = crate::terminal_host::client::ClientHandle::test_channels();
+    let mut actor = test_actor(
+        &dir,
+        std::collections::HashMap::from([(1, local_client(handle))]),
+        std::collections::HashMap::new(),
+    )
+    .await;
+    let cases = [
+        (
+            serde_json::json!({"source":"file","value":"a/b.html"}),
+            true,
+        ),
+        (
+            serde_json::json!({"source":"url","value":"http://localhost:3000/","pinned":true}),
+            true,
+        ),
+        (
+            serde_json::json!({"source":"file","value":"../b.html"}),
+            false,
+        ),
+        (
+            serde_json::json!({"source":"url","value":"file:///b.html"}),
+            false,
+        ),
+        (serde_json::json!({}), false),
+    ];
+    for (id, (payload, kept)) in cases.into_iter().enumerate() {
+        let tab_id = format!("preview-{id}");
+        let now = chrono::Utc::now();
+        let tab = alera_core::runtime::WorkspaceTabRecord {
+            id: tab_id.clone(),
+            workspace_id: "workspace".into(),
+            kind: "webPreview".into(),
+            title: "Preview".into(),
+            created_at: now,
+            updated_at: now,
+            payload: payload.clone(),
+        };
+        let line = serde_json::json!({"id":id,"type":"tab.upsert","payload":tab});
+        actor.handle_line(1, line.to_string()).await;
+        let reply = loop {
+            let frame = receiver.recv().await.unwrap().as_json().unwrap();
+            if frame["id"] == id {
+                break frame;
+            }
+        };
+        assert_eq!(reply["ok"], kept, "{payload}: {reply}");
+        let stored = actor.runtime_store.find_workspace_tab(&tab_id).await;
+        assert_eq!(
+            stored.unwrap().map(|tab| tab.payload),
+            kept.then_some(payload)
+        );
+    }
+}

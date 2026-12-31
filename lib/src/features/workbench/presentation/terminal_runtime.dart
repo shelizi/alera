@@ -19,6 +19,7 @@ import 'package:alera/src/features/workbench/presentation/terminal_search_contro
 import 'package:alera/src/features/workbench/presentation/terminal_search_source.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_xterm_replica_terminal.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_xterm_worker.dart';
+import 'package:alera/src/features/workbench/presentation/web_preview_launchers.dart';
 import 'package:alera/src/features/settings/domain/terminal_theme_catalog.dart';
 import 'package:alera/src/features/workbench/domain/terminal_agent_prompt_injection.dart';
 import 'package:alera/src/features/workbench/domain/terminal_image_paste.dart';

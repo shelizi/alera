@@ -14,11 +14,13 @@ import 'management_code_highlight.dart';
 import 'management_message_links.dart';
 import 'management_selection.dart';
 import 'management_transcript_line.dart';
+import 'management_web_links.dart';
 
 /// Renders Agent-provided Markdown as local text and widgets only.
 /// No HTML execution, remote images, URL navigation or automatic commands.
 /// Only a link to a message of the group chat and the name of a file that the
-/// Host found can be opened.
+/// Host found can be opened, and a web page where [ManagementWebLinks] lets the
+/// user choose how.
 class ManagementMarkdown extends StatefulWidget {
   const ManagementMarkdown({
     super.key,
@@ -66,12 +68,25 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         )
       : null;
 
+  final _webLinks = <String, TapGestureRecognizer>{};
+
+  /// Null where nothing can open it.
+  TapGestureRecognizer? _browses(String address) =>
+      managementIsWebLink(address) && ManagementWebLinks.offeredTo(context)
+      ? _webLinks.putIfAbsent(
+          address,
+          () => TapGestureRecognizer()
+            ..onTapUp = (tap) =>
+                ManagementWebLinks.open(context, address, tap.globalPosition),
+        )
+      : null;
+
   final _files = ManagementFileLinkSpans();
 
   @override
   void dispose() {
     _files.dispose();
-    for (final link in _links.values) {
+    for (final link in [..._links.values, ..._webLinks.values]) {
       link.dispose();
     }
     super.dispose();
@@ -199,11 +214,20 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         style: next,
       );
     }
+    final label = node.textContent;
+    final browses = label.isEmpty ? null : _browses(href);
     return TextSpan(
       style: next,
       children: [
-        for (final child in node.children ?? const <md.Node>[])
-          _inline(child, next, depth + 1),
+        if (browses != null)
+          TextSpan(
+            text: label,
+            recognizer: browses,
+            mouseCursor: SystemMouseCursors.click,
+          )
+        else
+          for (final child in node.children ?? const <md.Node>[])
+            _inline(child, next, depth + 1),
         if (href.isNotEmpty)
           _files.span(
             ' ($href)',

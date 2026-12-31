@@ -12,6 +12,7 @@ part 'alera_localizations_peer_access.dart';
 part 'alera_localizations_merge_conflicts.dart';
 part 'alera_localizations_sidebar_reorder.dart';
 part 'alera_localizations_tab_menu.dart';
+part 'alera_localizations_web_preview.dart';
 part 'alera_localizations_workspace_removal.dart';
 part 'alera_localizations_ja_agents.dart';
 part 'alera_localizations_ja_parity_1.dart';
@@ -142,6 +143,7 @@ class AleraLocalizations {
         _traditionalChinese[source] ??
             _traditionalChineseSidebarReorder[source] ??
             _traditionalChineseTabMenu[source] ??
+            _traditionalChineseWebPreview[source] ??
             _traditionalChineseSettingsExtra[source] ??
             _traditionalChineseLeadSettings[source] ??
             _traditionalChinesePeerAccess[source] ??
@@ -151,6 +153,7 @@ class AleraLocalizations {
         _simplifiedChinese[source] ??
             _simplifiedChineseSidebarReorder[source] ??
             _simplifiedChineseTabMenu[source] ??
+            _simplifiedChineseWebPreview[source] ??
             _simplifiedChineseSettingsExtra[source] ??
             _simplifiedChineseLeadSettings[source] ??
             _simplifiedChinesePeerAccess[source] ??
@@ -160,6 +163,7 @@ class AleraLocalizations {
         _japanese[source] ??
             _japaneseSidebarReorder[source] ??
             _japaneseTabMenu[source] ??
+            _japaneseWebPreview[source] ??
             _japaneseSettingsExtra[source] ??
             _japaneseLeadSettings[source] ??
             _japanesePeerAccess[source] ??
@@ -336,6 +340,7 @@ class AleraLocalizations {
         return <String>{
           ..._traditionalChinese.keys,
           ..._traditionalChineseTabMenu.keys,
+          ..._traditionalChineseWebPreview.keys,
           ..._traditionalChineseSettingsExtra.keys,
           ..._traditionalChinesePeerAccess.keys,
         };
@@ -343,6 +348,7 @@ class AleraLocalizations {
         return <String>{
           ..._simplifiedChinese.keys,
           ..._simplifiedChineseTabMenu.keys,
+          ..._simplifiedChineseWebPreview.keys,
           ..._simplifiedChineseSettingsExtra.keys,
           ..._simplifiedChinesePeerAccess.keys,
         };
@@ -350,6 +356,7 @@ class AleraLocalizations {
         return <String>{
           ..._japanese.keys,
           ..._japaneseTabMenu.keys,
+          ..._japaneseWebPreview.keys,
           ..._japaneseSettingsExtra.keys,
           ..._japanesePeerAccess.keys,
         };

@@ -2,6 +2,7 @@ import 'package:alera/src/features/management_agent/application/management_agent
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
+import 'package:alera/src/features/management_agent/presentation/management_desktop_web_links.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
@@ -58,30 +59,32 @@ class ManagementDesktopPanel extends ConsumerWidget {
     final chats = ref.read(managementBotTabsProvider.notifier);
     final memory = chats.memory;
     final client = ManagementAgentClient(host.runtimeRequest);
-    return ManagementAgentPanel(
-      key: ObjectKey(host),
-      client: client,
-      memory: memory,
-      onClose: onClose,
-      expanded: expanded,
-      takesKeyboard: takesKeyboard,
-      onToggleSize: onToggleSize,
-      navigationTarget: navigationTarget,
-      window: window,
-      sessionsElsewhere: tabs.shown,
-      onShowElsewhere: (id) => _showInWorkArea(ref, id),
-      roomElsewhere: tabs.shown.contains(ManagementBotTab.roomId),
-      onChosen: chats.chooseInDock,
-      composerBuilder: composerBuilder,
-      platform: managementDesktopChatPlatform(
-        ref,
-        client,
-        openRoom: () {
-          chats.showRoom(memory.selectedRoom ?? '');
-          onContinueInWorkArea();
-          onShowRoom();
-        },
-        onWorkerShown: onOpenWorker,
+    return ManagementDesktopWebLinks(
+      child: ManagementAgentPanel(
+        key: ObjectKey(host),
+        client: client,
+        memory: memory,
+        onClose: onClose,
+        expanded: expanded,
+        takesKeyboard: takesKeyboard,
+        onToggleSize: onToggleSize,
+        navigationTarget: navigationTarget,
+        window: window,
+        sessionsElsewhere: tabs.shown,
+        onShowElsewhere: (id) => _showInWorkArea(ref, id),
+        roomElsewhere: tabs.shown.contains(ManagementBotTab.roomId),
+        onChosen: chats.chooseInDock,
+        composerBuilder: composerBuilder,
+        platform: managementDesktopChatPlatform(
+          ref,
+          client,
+          openRoom: () {
+            chats.showRoom(memory.selectedRoom ?? '');
+            onContinueInWorkArea();
+            onShowRoom();
+          },
+          onWorkerShown: onOpenWorker,
+        ),
       ),
     );
   }

@@ -48,6 +48,27 @@ void main() {
     expect(opened, ['0a-1']);
   });
 
+  testWidgets('a web page opens only where the app offers it', (tester) async {
+    const source =
+        'See [the **docs**](https://example.com/a), [mail](mailto:a@b.test) '
+        'and [bank](https://bank.test@evil.test/).';
+    await tester.pumpWidget(view(source));
+    final words = displayed(tester);
+
+    final opened = <String>[];
+    await tester.pumpWidget(
+      ManagementWebLinks(
+        onOpen: (address, _) => opened.add(address),
+        child: view(source),
+      ),
+    );
+    expect(displayed(tester), words);
+    await tester.tapOnText(find.textRange.ofSubstring('the docs'));
+    await tester.tapOnText(find.textRange.ofSubstring('mail').first);
+    await tester.tapOnText(find.textRange.ofSubstring('bank').first);
+    expect(opened, ['https://example.com/a']);
+  });
+
   test('local grammars preserve text and reject unsupported or oversized fences', () {
     const raw =
         'fn main() {\n  let name = "你好 😀";\n  // comment\n  println!("{}", name);\n}';

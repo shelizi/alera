@@ -7,6 +7,10 @@ import 'package:logging/logging.dart';
 final class PlatformAppWindowCloseStrategy({
   bool? isLinux,
   final Future<void> Function()? beforeLinuxExit,
+
+  /// Frees what must not outlive the engine on Windows and macOS.
+  final Future<void> Function()? beforeDestroy,
+  final Duration destroyGracePeriod = const Duration(seconds: 2),
   void Function(int)? exitProcess,
   final Duration linuxExitGracePeriod = const Duration(seconds: 1),
   Logger? logger,
@@ -25,6 +29,15 @@ final class PlatformAppWindowCloseStrategy({
   @override
   Future<void> close(AppWindowController window) async {
     if (!_isLinux) {
+      try {
+        await beforeDestroy?.call().timeout(destroyGracePeriod);
+      } catch (error, stackTrace) {
+        _logger.warning(
+          'failed to free native views before closing the window',
+          error,
+          stackTrace,
+        );
+      }
       await window.setPreventClose(false);
       await window.destroy();
       return;

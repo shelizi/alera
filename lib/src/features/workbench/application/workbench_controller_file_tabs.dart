@@ -55,6 +55,21 @@ mixin _WorkbenchControllerFileTabs
     preview: preview,
   );
 
+  Future<WorkspaceTabRecord> openWebPreviewTab({
+    required Workspace workspace,
+    required WebPreviewTarget target,
+    String? targetGroupId,
+  }) => _tabLayoutOwner.openWebPreviewTab(
+    workspace: workspace,
+    target: target,
+    targetGroupId: targetGroupId,
+  );
+
+  Future<WorkspaceTabRecord> retargetWebPreviewTab({
+    required String tabId,
+    required WebPreviewTarget target,
+  }) => _tabLayoutOwner.retargetWebPreviewTab(tabId: tabId, target: target);
+
   Future<WorkspaceTabRecord> openExternalFileTab({
     required Workspace workspace,
     required String absolutePath,

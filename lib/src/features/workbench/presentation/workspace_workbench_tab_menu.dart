@@ -86,6 +86,7 @@ Future<void> showWorkspaceTabContextMenu(
         WorkspaceTabKind.pdf => true,
         WorkspaceTabKind.gitDiff ||
         WorkspaceTabKind.gitHistory ||
+        WorkspaceTabKind.webPreview ||
         WorkspaceTabKind.terminal => false,
       };
   final fileSource = workspaceTabFileSource(workspace, tab);
