@@ -128,27 +128,26 @@ class _TerminalPathDragPointerState(
 /// Pastes paths into [session] after an OS or in-app drop.
 ///
 /// Paths inside the session's workspace are pasted relative to the workspace
-/// root; anything else keeps its absolute form.
-void handleTerminalPathDrop({
+/// root; anything else keeps its absolute form. [readShell] says how to quote
+/// them for this terminal. Nothing is submitted.
+Future<void> handleTerminalPathDrop({
   required TerminalSessionHandle session,
   required Iterable<String> paths,
-}) {
+  Future<TerminalPasteShell?> Function()? readShell,
+}) async {
   final workspacePath = session.workspacePath;
-  final text = formatPathsForTerminalPaste(
-    workspacePath == null
-        ? paths
-        : paths.map(
-            (path) =>
-                workspaceRelativePath(
-                  workspacePath: workspacePath,
-                  filePath: path,
-                ) ??
-                path,
-          ),
-  );
-  if (text.isEmpty) {
+  final dropped = <String>[
+    for (final path in paths)
+      if (workspacePath == null)
+        path
+      else
+        workspaceRelativePath(workspacePath: workspacePath, filePath: path) ??
+            path,
+  ];
+  if (formatPathsForTerminalPaste(dropped).isEmpty) {
     return;
   }
-  session.pasteText(text);
   session.requestFocus();
+  final shell = readShell == null ? null : await readShell();
+  session.pasteText(formatPathsForTerminalPaste(dropped, shell: shell));
 }

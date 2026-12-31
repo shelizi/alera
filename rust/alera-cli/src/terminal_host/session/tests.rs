@@ -66,6 +66,7 @@ pub(super) fn test_session() -> Session {
         verified_history_provider: None,
         recovered: false,
         agent_identity: Default::default(),
+        shell_family: None,
         working_directory: "/repo".to_string(),
         clients: HashSet::new(),
         view_leases: HashMap::new(),

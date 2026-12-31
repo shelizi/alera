@@ -417,6 +417,7 @@ mod tests {
             agent_updated_at: Some(updated.into()),
             agent_context: None,
             builtin_mcp_status: None,
+            shell_family: None,
         }
     }
 

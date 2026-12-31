@@ -46,6 +46,7 @@ impl Session {
             verified_history_provider: None,
             recovered: false,
             agent_identity: Default::default(),
+            shell_family: None,
             working_directory: checkpoint.working_directory,
             clients: HashSet::new(),
             view_leases: HashMap::new(),

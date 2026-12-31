@@ -8,6 +8,8 @@ import 'package:alera/src/features/keyboard/application/keybinding_resolver.dart
 import 'package:alera/src/features/keyboard/presentation/keyboard_command_dispatcher.dart';
 import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
+import 'package:alera/src/features/workbench/application/terminal_paste_shell_lookup.dart';
+import 'package:alera/src/features/workbench/domain/terminal_path_paste.dart';
 import 'package:alera/src/features/workbench/presentation/file_drop_hit_test.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_composer_drop_target.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_composer_workspace_file_opener.dart';
@@ -19,6 +21,7 @@ import 'package:alera/src/features/workbench/presentation/terminal_search_contro
 import 'package:alera/src/features/workbench/presentation/terminal_search_overlay.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_surface_toolbar.dart';
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
+import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -203,14 +206,18 @@ class _TerminalSurfaceState extends ConsumerState<TerminalSurface> {
           session: widget.session,
           paths: details.files.map((file) => file.path),
           globalPosition: details.globalPosition,
+          readShell: _readPasteShell,
         );
       },
       child: DragTarget<TerminalPathDragPayload>(
         onWillAcceptWithDetails: (_) => error == null,
         onAcceptWithDetails: (details) {
-          handleTerminalPathDrop(
-            session: widget.session,
-            paths: details.data.paths,
+          unawaited(
+            handleTerminalPathDrop(
+              session: widget.session,
+              paths: details.data.paths,
+              readShell: _readPasteShell,
+            ),
           );
         },
         builder: (context, _, _) => _buildSurfaceContent(
@@ -223,6 +230,22 @@ class _TerminalSurfaceState extends ConsumerState<TerminalSurface> {
         ),
       ),
     );
+  }
+
+  /// Asked at the drop, because an Agent can start or end at any time.
+  Future<TerminalPasteShell?> _readPasteShell() async {
+    final sessionId = widget.session.terminalSessionId;
+    if (sessionId == null) return null;
+    try {
+      final reply = await ref
+          .read(runtimeHostClientProvider)
+          .runtimeRequest('orchestration.terminals')
+          .timeout(const Duration(seconds: 2));
+      return decodeTerminalPasteShell(reply, sessionId);
+    } on Object {
+      // The path is still pasted, in the format without a shell.
+      return null;
+    }
   }
 
   Widget _buildSurfaceContent(

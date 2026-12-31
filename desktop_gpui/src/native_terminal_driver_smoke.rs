@@ -22,7 +22,7 @@ fn advance_mobile_driver_ui(
                     tab_id: "tab-driven".into(), running: true,
                     agent_type: None, agent_state: None, interrupted: false,
                     agent_state_started_at: None, agent_updated_at: None,
-                    agent_context: None, builtin_mcp_status: None, display_agent_type: None,
+                    agent_context: None, builtin_mcp_status: None, shell_family: None, display_agent_type: None,
                 }]);
                 view.select_terminal(DRIVEN.into(), cx);
                 let text = b"desktop output\r\n";

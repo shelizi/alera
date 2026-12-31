@@ -331,6 +331,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            shell_family: None,
             display_agent_type: None,
         };
         let pin = parse_pin_snapshot(&json!([item]), "ws").unwrap().remove(0);

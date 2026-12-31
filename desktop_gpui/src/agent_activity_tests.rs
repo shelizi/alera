@@ -26,6 +26,7 @@ fn session(tab: &str, state: AgentActivityState) -> TerminalSession {
             ..Default::default()
         }),
         builtin_mcp_status: None,
+        shell_family: None,
         display_agent_type: None,
     }
 }

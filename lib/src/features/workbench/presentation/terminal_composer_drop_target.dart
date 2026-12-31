@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:alera/src/features/workbench/domain/terminal_path_paste.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +28,7 @@ void handleTerminalFileDrop({
   required TerminalSessionHandle session,
   required Iterable<String> paths,
   required Offset globalPosition,
+  Future<TerminalPasteShell?> Function()? readShell,
 }) {
   final composer = session.composerController;
   final composerContext = composer.dropTargetKey.currentContext;
@@ -37,5 +41,11 @@ void handleTerminalFileDrop({
     composer.focusNode.requestFocus();
     return;
   }
-  handleTerminalPathDrop(session: session, paths: paths);
+  unawaited(
+    handleTerminalPathDrop(
+      session: session,
+      paths: paths,
+      readShell: readShell,
+    ),
+  );
 }

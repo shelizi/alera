@@ -1,6 +1,7 @@
 //! Project/Worktree Classic RuntimeStore context actions for the integrated
 //! GPUI Kit shell. All settings UI stays owned by native_settings_ui.rs.
 use super::*;
+use alera_core::process_shell::{powershell_single_quoted, quote_cmd_prompt_argument};
 use crate::native_worktree_removal_dialog_ui::RemovalTarget;
 use alera_gpui_desktop::runtime_catalog::{RuntimeCatalog, RuntimeWorkspace};
 use gpui_kit::component::menu::PopupMenu;
@@ -38,7 +39,9 @@ pub(super) struct SidebarRoomDrag {
     pub generation: u64,
 }
 
-fn sidebar_terminal_path_text(path: &Path, root: &Path) -> Option<String> {
+/// `shell` is the quoting of the terminal that receives the path. None keeps
+/// the Classic convention, for an unknown shell and for Agents.
+fn sidebar_terminal_path_text(path: &Path, root: &Path, shell: Option<&str>) -> Option<String> {
     let relative = path.strip_prefix(root).unwrap_or(path);
     let text = if relative.as_os_str().is_empty() {
         "."
@@ -49,15 +52,26 @@ fn sidebar_terminal_path_text(path: &Path, root: &Path) -> Option<String> {
         return None;
     }
     // Match Classic's path paste convention, including the separator.
-    if text.chars().any(char::is_whitespace) || text.contains('\'') {
-        Some(format!("'{}' ", text.replace('\'', "'\\''")))
-    } else {
-        Some(format!("{text} "))
-    }
+    let needs_quoting = |special: &str| text.chars().any(|c| c.is_whitespace() || special.contains(c));
+    let quoted = match shell {
+        Some("cmd") => needs_quoting("&|<>()^%,;=").then(|| quote_cmd_prompt_argument(text)),
+        Some("powershell") => needs_quoting(
+            "'\"$`&|;<>(){}[]#@,=!^%*?~\u{2018}\u{2019}\u{201A}\u{201B}\u{201C}\u{201D}\u{201E}",
+        )
+        .then(|| powershell_single_quoted(text)),
+        Some("posix") => needs_quoting("'\"\\$`&|;<>()[]{}*?!#^~")
+            .then(|| format!("'{}'", text.replace('\'', "'\\''"))),
+        _ => needs_quoting("'").then(|| format!("'{}'", text.replace('\'', "'\\''"))),
+    };
+    Some(format!("{} ", quoted.as_deref().unwrap_or(text)))
 }
 
 pub(super) fn terminal_paths_text(paths: &[PathBuf], root: &Path) -> String {
-    paths.iter().filter_map(|path| sidebar_terminal_path_text(path, root)).collect()
+    shell_paths_text(paths, root, None)
+}
+
+fn shell_paths_text(paths: &[PathBuf], root: &Path, shell: Option<&str>) -> String {
+    paths.iter().filter_map(|path| sidebar_terminal_path_text(path, root, shell)).collect()
 }
 
 #[cfg(test)]
@@ -68,16 +82,30 @@ mod sidebar_terminal_path_tests {
     #[test]
     fn worktree_path_drag_quotes_paths_and_uses_relative_paths_inside_workspace() {
         let root = Path::new("/repo/main");
-        assert_eq!(sidebar_terminal_path_text(root, root).as_deref(), Some(". "));
+        assert_eq!(sidebar_terminal_path_text(root, root, None).as_deref(), Some(". "));
         assert_eq!(
-            sidebar_terminal_path_text(Path::new("/repo/main/sub tree"), root).as_deref(),
+            sidebar_terminal_path_text(Path::new("/repo/main/sub tree"), root, None).as_deref(),
             Some("'sub tree' "),
         );
         assert_eq!(
-            sidebar_terminal_path_text(Path::new("/repo/other tree"), root).as_deref(),
+            sidebar_terminal_path_text(Path::new("/repo/other tree"), root, None).as_deref(),
             Some("'/repo/other tree' "),
         );
-        assert!(sidebar_terminal_path_text(Path::new("/repo/bad\npath"), root).is_none());
+        assert!(sidebar_terminal_path_text(Path::new("/repo/bad\npath"), root, None).is_none());
+    }
+
+    #[test]
+    fn a_dropped_path_is_quoted_for_the_shell_that_reads_it() {
+        let text = |path: &str, shell| {
+            sidebar_terminal_path_text(Path::new(path), Path::new(""), Some(shell)).unwrap()
+        };
+        assert_eq!(text("src/main.rs", "cmd"), "src/main.rs ");
+        assert_eq!(text("my file", "cmd"), "\"my file\" ");
+        assert_eq!(text("%OS%", "cmd"), "\"\"^%\"OS\"^%\"\" ");
+        assert_eq!(text("a$(x).txt", "powershell"), "'a$(x).txt' ");
+        assert_eq!(text("it's", "powershell"), "'it''s' ");
+        assert_eq!(text("a&b", "posix"), "'a&b' ");
+        assert_eq!(text("it's", "posix"), "'it'\\''s' ");
     }
 }
 
@@ -125,10 +153,8 @@ impl Workbench {
         if drag.generation != self.workspace_generation {
             return;
         }
-        let Some(text) = sidebar_terminal_path_text(&drag.path, self.model.root()) else {
-            return;
-        };
-        self.drop_terminal_text(text, pane, inner_split, window, cx);
+        let root = self.model.root().to_path_buf();
+        self.drop_terminal_paths(&[drag.path.clone()], &root, pane, inner_split, window, cx);
     }
 
     /// Explorer and Git rows type absolute paths, as Classic does.
@@ -140,12 +166,8 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let text = drag.paths(self.workspace_generation).iter()
-            .filter_map(|path| sidebar_terminal_path_text(path, Path::new("")))
-            .collect::<String>();
-        if !text.is_empty() {
-            self.drop_terminal_text(text, pane, inner_split, window, cx);
-        }
+        let paths = drag.paths(self.workspace_generation);
+        self.drop_terminal_paths(paths, Path::new(""), pane, inner_split, window, cx);
     }
 
     /// Files from the system file manager, relative inside the workspace.
@@ -157,20 +179,22 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let text = terminal_paths_text(paths, self.model.root());
-        if !text.is_empty() {
-            self.drop_terminal_text(text, pane, inner_split, window, cx);
-        }
+        let root = self.model.root().to_path_buf();
+        self.drop_terminal_paths(paths, &root, pane, inner_split, window, cx);
     }
 
-    fn drop_terminal_text(
+    fn drop_terminal_paths(
         &mut self,
-        text: String,
+        paths: &[PathBuf],
+        root: &Path,
         pane: PaneSlot,
         inner_split: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if terminal_paths_text(paths, root).is_empty() {
+            return;
+        }
         // Select and validate the actual Host tab under the drop before writing.
         let target = if inner_split {
             if self.mixed_panes.has_secondary() {
@@ -225,6 +249,11 @@ impl Workbench {
         {
             return;
         }
+        let shell = self.terminals.active().and_then(|tab| {
+            let session = self.terminals.sessions.iter().find(|session| session.handle == tab.handle)?;
+            session.path_shell()
+        });
+        let text = shell_paths_text(paths, root, shell);
         let result = self.terminals.active().map(|tab| terminal_clipboard_payload_on_screen(&tab.screen, &text));
         if let Some(Err(message)) = result.as_ref() {
             self.terminals.status = (*message).into();
