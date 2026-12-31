@@ -3508,4 +3508,16 @@ const managementStrings = <String, List<String>>{
         'Agent はターミナルで確認を待っています。何も送信されていません。',
       ],
   'Too many attachments.': ['附件數量過多。', '附件数量过多。', '添付ファイルが多すぎます。'],
+  'Conversation Handed Over to the Lead': [
+    '交給組長的對話',
+    '交给组长的对话',
+    'リーダーに引き継いだ会話',
+  ],
+  'What You Wrote There': ['你在那裡寫的話', '你在那里写的话', 'そこであなたが書いた内容'],
+  'Summary by the Agent, Not Verified': [
+    'Agent 寫的彙總，未經驗證',
+    'Agent 写的汇总，未经验证',
+    'Agent による要約（未検証）',
+  ],
+  'Show More': ['顯示更多', '显示更多', 'もっと見る'],
 };

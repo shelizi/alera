@@ -501,3 +501,19 @@ fn management_rooms_reads_inbound_remote_message_source() {
     })).unwrap();
     assert_eq!(message.from.as_deref(), Some("Studio"));
 }
+
+#[test]
+fn management_rooms_reads_a_conversation_handed_over() {
+    let mut value = json!({"sequence":1,"id":"m","author":"bot","authorName":"Slow start",
+        "text":"plain","handoff":{"managementSessionId":"chat","title":"Slow start",
+        "provider":"claude","botName":null,"projectName":"App","workspaceName":null,
+        "userWords":["Why?","Give it to the lead"],"summary":"The disk"}});
+    let handoff = RoomMessage::read(&value).unwrap().handoff.unwrap();
+    assert_eq!(handoff.chat_id, "chat");
+    assert_eq!(handoff.user_words, ["Why?", "Give it to the lead"]);
+    assert_eq!(handoff.project_name.as_deref(), Some("App"));
+    assert_eq!(handoff.workspace_name, None);
+    value["handoff"]["title"] = json!(null);
+    // The text says the same.
+    assert_eq!(RoomMessage::read(&value).unwrap().handoff, None);
+}

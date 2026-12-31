@@ -76,6 +76,8 @@ pub(super) struct NativeRooms {
     /// Which of several questions is on screen, by message. The page after the
     /// last one shows all answers.
     pub(super) question_pages: HashMap<String, usize>,
+    /// Long texts that are shown in full.
+    pub(super) full_texts: std::collections::HashSet<String>,
     pub lead_options: LeadOptions,
     /// None until the Host has answered.
     pub lead_agents: Option<Vec<String>>,
@@ -198,6 +200,7 @@ impl Default for NativeRooms {
             choices: HashMap::new(),
             own_answers: HashMap::new(),
             question_pages: HashMap::new(),
+            full_texts: std::collections::HashSet::new(),
             lead_options: LeadOptions::default(),
             lead_agents: None,
             error: None,

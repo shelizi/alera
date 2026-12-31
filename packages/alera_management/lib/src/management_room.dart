@@ -2,6 +2,7 @@ import 'management_file_link.dart';
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
+import 'management_handoff.dart';
 import 'management_lead_approval.dart';
 import 'management_lead_todo.dart';
 import 'management_remote_work.dart';
@@ -343,6 +344,7 @@ class ManagementRoomMessage {
     this.wakes,
     this.terminal,
     this.shows,
+    this.handoff,
     this.citations = const {},
     this.searchMatches = const [],
     this.from,
@@ -441,6 +443,7 @@ class ManagementRoomMessage {
         changes: ManagementRoomChanges.fromJson(json['changes']),
         terminal: _terminal(json['opensTerminal']),
         shows: ManagementReviewTarget.fromJson(json['showsWorktree']),
+        handoff: ManagementRoomHandoff.fromJson(json['handoff']),
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
@@ -599,6 +602,9 @@ class ManagementRoomMessage {
 
   /// A worktree it offers to look at.
   final ManagementReviewTarget? shows;
+
+  /// The conversation it hands over to the lead.
+  final ManagementRoomHandoff? handoff;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,

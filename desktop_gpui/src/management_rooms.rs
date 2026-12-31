@@ -407,8 +407,39 @@ pub struct RoomMessage {
     pub terminal: Option<(String, String)>,
     /// A worktree it offers to look at.
     pub shows: Option<ReviewTarget>,
+    /// The conversation it hands over to the lead.
+    pub handoff: Option<RoomHandoff>,
     /// The messages it refers to with links.
     pub citations: Vec<Citation>,
+}
+
+/// A conversation the user had handed over to the lead.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoomHandoff {
+    pub chat_id: String,
+    pub title: String,
+    pub provider: Option<String>,
+    pub project_name: Option<String>,
+    pub workspace_name: Option<String>,
+    /// What the user wrote there last, oldest first.
+    pub user_words: Vec<String>,
+    /// What its Agent wrote. Nobody checked it.
+    pub summary: String,
+}
+
+impl RoomHandoff {
+    fn read(value: &Value) -> Option<Self> {
+        let words = value["userWords"].as_array().into_iter().flatten();
+        Some(Self {
+            chat_id: known(value, "managementSessionId")?,
+            title: known(value, "title")?,
+            provider: known(value, "provider"),
+            project_name: known(value, "projectName"),
+            workspace_name: known(value, "workspaceName"),
+            user_words: words.filter_map(Value::as_str).map(str::to_owned).collect(),
+            summary: known(value, "summary")?,
+        })
+    }
 }
 
 /// What became of a message at one of the Bots it was for.
@@ -751,6 +782,7 @@ impl RoomMessage {
             terminal: known(&value["opensTerminal"], "workspaceId")
                 .zip(known(&value["opensTerminal"], "tabId")),
             shows: ReviewTarget::read(&value["showsWorktree"]),
+            handoff: RoomHandoff::read(&value["handoff"]),
             held: value["heldUntil"].is_string(),
             citations: value["citations"]
                 .as_array()
@@ -1226,6 +1258,7 @@ impl RoomDraft {
             wakes: None,
             terminal: None,
             shows: None,
+            handoff: None,
             citations: Vec::new(),
         }
     }

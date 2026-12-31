@@ -1948,6 +1948,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           touch: widget.touch,
           localFiles: widget.localFiles ?? !widget.touch,
           review: _review(message, look.newest),
+          onOpenHandedOver: widget.onOpenChat,
           current: look.newest,
           changes: switch (message.changes) {
             final changes? when _rooms.offers('changes') =>

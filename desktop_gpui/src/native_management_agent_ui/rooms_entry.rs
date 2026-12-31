@@ -241,6 +241,8 @@ impl NativeManagementPanel {
         // The words of the question are in its card.
         if let Some(asked) = &message.question {
             entry = entry.child(self.room_question(message, asked, false, cx));
+        } else if let Some(handoff) = &message.handoff {
+            entry = entry.child(self.handoff_card(message, handoff, cx));
         } else if !started && (!message.text.is_empty() || files.is_some() && mine) {
             entry = entry.child(self.room_words(message, cx));
         }
