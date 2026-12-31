@@ -10,56 +10,11 @@ import 'management_localizations.dart';
 import 'management_project_filter.dart';
 import 'management_room_board.dart';
 import 'management_room_message_line.dart';
+import 'management_room_search_controller.dart';
+import 'management_room_search_state.dart';
 import 'management_rooms_controller.dart';
 
-/// What was looked for, kept while the group chat is open.
-class ManagementRoomSearchState {
-  final text = TextEditingController();
-  final focus = FocusNode(debugLabel: 'management-room-search');
-  ManagementRoomSearchAuthor? author;
-
-  /// Null for all projects.
-  String? project;
-  _Time time = _Time.any;
-  DateTimeRange? dates;
-
-  /// What was found, for which question, and how far it was read.
-  List<ManagementRoomMessage>? found;
-  bool hasMore = false;
-  bool? fuzzy;
-  int? searchSnapshot;
-  int? nextSearchOffset;
-  bool searchLimited = false;
-  Object? asked;
-  double offset = 0;
-
-  /// The Host did not get to the older messages yet, but goes on when asked.
-  bool get unfinished => searchLimited && hasMore;
-
-  void focusAndSelectAll() {
-    focus.requestFocus();
-    text.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: text.text.length,
-    );
-  }
-
-  void dispose() {
-    focus.dispose();
-    text.dispose();
-  }
-}
-
-enum _Time {
-  any('Any Time'),
-  today('Today'),
-  week('Last 7 Days'),
-  month('Last 30 Days'),
-  dates('Choose Dates…');
-
-  _Time(this.label);
-  final String label;
-}
+export 'management_room_search_state.dart';
 
 /// Finds messages by their words, author, project and time, in place of the
 /// messages.
@@ -86,152 +41,43 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
   late final ScrollController _results = ScrollController(
     initialScrollOffset: _state.offset,
   )..addListener(() => _state.offset = _results.offset);
-  bool _failed = false;
-  bool _loading = false;
-
-  /// Only the answer to the last question counts.
-  int _request = 0;
-
-  /// The Host did not keep the choice between exact and fuzzy.
-  bool _fuzzyFailed = false;
-  Timer? _typing;
+  late final _search = ManagementRoomSearchController(widget.rooms, _state);
 
   ManagementRoomSearchState get _state => widget.state;
-  String get _text => _state.text.text.trim();
 
   @override
   void initState() {
     super.initState();
-    _state.fuzzy ??= widget.rooms.fuzzySearch;
-    // Whoever comes back from a result goes on with the others.
-    if (_state.found == null || _state.asked != _question) {
-      unawaited(_search());
-    }
+    _search
+      ..addListener(() => setState(() {}))
+      ..open();
+  }
+
+  @override
+  void didUpdateWidget(ManagementRoomSearch old) {
+    super.didUpdateWidget(old);
+    _search
+      ..rooms = widget.rooms
+      ..state = _state;
   }
 
   @override
   void dispose() {
-    _typing?.cancel();
+    _search.dispose();
     _results.dispose();
     super.dispose();
   }
 
-  (DateTime?, DateTime?) get _range {
-    final now = DateTime.now();
-    DateTime back(int days) => DateTime(now.year, now.month, now.day - days);
-    return switch (_state.time) {
-      _Time.any => (null, null),
-      _Time.today => (back(0), null),
-      _Time.week => (back(6), null),
-      _Time.month => (back(29), null),
-      // The last chosen day belongs to it.
-      _Time.dates => (
-        _state.dates?.start,
-        switch (_state.dates?.end) {
-          final end? => DateTime(end.year, end.month, end.day + 1),
-          null => null,
-        },
-      ),
-    };
+  /// The answer to a new question is read from its top.
+  Future<void> _show(Future<bool> answer) async {
+    if (await answer && _results.hasClients) _results.jumpTo(0);
   }
 
-  Object get _question => (
-    _text,
-    _state.author,
-    _state.project,
-    _range.$1,
-    _range.$2,
-    _state.fuzzy,
-  );
-
-  void _typed(String _) {
-    _typing?.cancel();
-    _typing = Timer(const Duration(milliseconds: 250), _search);
-    setState(() {});
-  }
-
-  Future<void> _search({bool more = false}) async {
-    _typing?.cancel();
-    final request = ++_request;
-    final (from, until) = _range;
-    // Without words there is nothing to misspell.
-    final fuzzy = _state.fuzzy == true && _text.isNotEmpty;
-    if (_text.isEmpty &&
-        _state.author == null &&
-        _state.project == null &&
-        from == null &&
-        until == null) {
-      setState(() {
-        _state
-          ..found = null
-          ..hasMore = false
-          ..searchLimited = false;
-        _failed = _loading = false;
-      });
-      return;
-    }
-    final before = more && !fuzzy ? _state.found?.firstOrNull?.sequence : null;
-    final question = _question;
-    setState(() => _loading = true);
-    ManagementRoomPage? page;
-    try {
-      page = await widget.rooms.client.searchRoomMessages(
-        text: _text,
-        author: _state.author,
-        projectId: _state.project,
-        from: from,
-        until: until,
-        before: before,
-        fuzzy: fuzzy,
-        searchSnapshot: more && fuzzy ? _state.searchSnapshot : null,
-        searchOffset: more && fuzzy ? _state.nextSearchOffset : null,
-      );
-    } catch (_) {
-      // Said below.
-    }
-    if (!mounted || request != _request) return;
-    setState(() {
-      _loading = false;
-      _failed = page == null;
-      if (page != null) {
-        _state
-          ..hasMore = page.hasMore
-          ..asked = question
-          ..searchSnapshot = page.searchSnapshot
-          ..nextSearchOffset = page.nextSearchOffset
-          ..searchLimited = page.searchLimited
-          ..found = [...page.messages, if (more) ...?_state.found];
-      } else if (!more) {
-        _state
-          ..found = null
-          ..hasMore = false
-          ..searchLimited = false;
-      }
-    });
-    if (!more && _results.hasClients) _results.jumpTo(0);
-  }
+  void _ask({bool more = false}) =>
+      unawaited(_show(_search.search(more: more)));
 
   Future<void> _setFuzzy(bool enabled) async {
-    final previous = _state.fuzzy == true;
-    if (previous == enabled) return;
-    setState(() {
-      _fuzzyFailed = false;
-      _state
-        ..fuzzy = enabled
-        ..searchSnapshot = null
-        ..nextSearchOffset = null;
-    });
-    try {
-      await widget.rooms.client.setRoomSearchFuzzy(enabled);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _state.fuzzy = previous;
-        _fuzzyFailed = true;
-      });
-      return;
-    }
-    if (mounted) await _search();
+    if (await _search.setFuzzy(enabled)) await _show(_search.search());
   }
 
   Widget _matchedText(BuildContext context, ManagementRoomMessage message) {
@@ -288,30 +134,29 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     );
   }
 
-  Widget _more(TextStyle? muted) => _loading
+  Widget _more(TextStyle? muted) => _search.loading
       ? ManagementText('Loading…', style: muted)
       : TextButton(
           key: const Key('management-room-search-more'),
-          onPressed: () => _search(more: true),
+          onPressed: () => _ask(more: true),
           child: ManagementText(
             _state.unfinished ? 'Search Older Messages' : 'Show Older',
           ),
         );
 
-  Future<void> _chooseTime(_Time time) async {
-    if (time == _Time.dates) {
+  Future<void> _chooseTime(ManagementRoomSearchTime time) async {
+    DateTimeRange? dates;
+    if (time == ManagementRoomSearchTime.dates) {
       final now = DateTime.now();
-      final dates = await showDateRangePicker(
+      dates = await showDateRangePicker(
         context: context,
         firstDate: DateTime(2020),
         lastDate: now,
         initialDateRange: _state.dates,
       );
       if (dates == null || !mounted) return;
-      _state.dates = dates;
     }
-    _state.time = time;
-    await _search();
+    await _show(_search.setTime(time, dates: dates));
   }
 
   @override
@@ -368,8 +213,8 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
               controller: _state.text,
               focusNode: _state.focus,
               textInputAction: TextInputAction.search,
-              onChanged: _typed,
-              onSubmitted: (_) => _search(),
+              onChanged: (_) => _search.typed(),
+              onSubmitted: (_) => _ask(),
               style: theme.textTheme.bodyMedium,
               decoration: InputDecoration(
                 isDense: true,
@@ -390,7 +235,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                   _state.author,
                   (author) {
                     _state.author = author;
-                    unawaited(_search());
+                    _ask();
                   },
                 ),
                 ManagementProjectFilter(
@@ -403,7 +248,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                   touch: widget.touch,
                   onChosen: (project) {
                     _state.project = project.isEmpty ? null : project;
-                    unawaited(_search());
+                    _ask();
                   },
                   child: _button(
                     Icons.tag,
@@ -411,17 +256,18 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                         managementText(context, 'All Projects'),
                   ),
                 ),
-                _filter<_Time>(
+                _filter<ManagementRoomSearchTime>(
                   'time',
                   Icons.schedule,
                   [
-                    for (final time in _Time.values)
+                    for (final time in ManagementRoomSearchTime.values)
                       (managementText(context, time.label), time),
                   ],
                   _state.time,
                   (time) => unawaited(_chooseTime(time)),
                   shown: switch (_state.dates) {
-                    final dates? when _state.time == _Time.dates =>
+                    final dates?
+                        when _state.time == ManagementRoomSearchTime.dates =>
                       '${local.formatShortMonthDay(dates.start)} - ${local.formatShortMonthDay(dates.end)}',
                     _ => null,
                   },
@@ -436,7 +282,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
               ],
             ),
           ),
-          if (_fuzzyFailed)
+          if (_search.fuzzyFailed)
             Padding(
               key: const Key('management-room-search-fuzzy-failed'),
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -465,9 +311,9 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           ManagementText(
-                            _loading
+                            _search.loading
                                 ? 'Loading…'
-                                : _failed
+                                : _search.failed
                                 ? 'The search did not work. Try again.'
                                 : found == null
                                 ? 'Write something or choose a filter.'
@@ -477,7 +323,9 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall,
                           ),
-                          if (found != null && _state.hasMore && !_loading)
+                          if (found != null &&
+                              _state.hasMore &&
+                              !_search.loading)
                             _more(muted),
                         ],
                       ),
@@ -488,7 +336,8 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                     controller: _results,
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                     itemCount:
-                        found.length + (_state.hasMore || _failed ? 1 : 0),
+                        found.length +
+                        (_state.hasMore || _search.failed ? 1 : 0),
                     separatorBuilder: (_, _) => const SizedBox(height: 4),
                     itemBuilder: (context, index) {
                       if (index == found.length) {
