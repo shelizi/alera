@@ -17,7 +17,8 @@ use crate::management_room_mcp::message_link;
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
     group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer,
-    RoomAnswerPostOptions, RoomChat, RoomDelivery, RoomDeliveryEvent, RoomMessage, RoomTargetKind,
+    RoomAnswerPostOptions, RoomChat, RoomDelivery, RoomDeliveryChange, RoomDeliveryEvent,
+    RoomMessage, RoomTargetKind,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -299,9 +300,9 @@ impl ServerActor {
                         } else {
                             self.settle_room_message(
                                 &message,
-                                RoomDelivery::Sending,
-                                RoomDelivery::Uncertain,
-                                "The Terminal closed while it was sent.",
+                                RoomDeliveryEvent::SendUnknown
+                                    .change()
+                                    .problem(Some("The Terminal closed while it was sent.")),
                             )
                             .await?;
                         }
@@ -784,14 +785,18 @@ impl ServerActor {
                 .map_or_else(|| error.to_string(), str::to_owned)
         });
         // A refused message was never sent, so the next look tries again.
-        let next = if sent.is_ok() { Answering } else { Queued };
+        let next = if sent.is_ok() {
+            RoomDeliveryEvent::BotTook
+        } else {
+            RoomDeliveryEvent::NotSent
+        };
         let problem = if continuing && sent.is_err() {
             message.problem.clone()
         } else {
             problem
         };
         store
-            .move_room_message(&message.id, Sending, next, problem.as_deref())
+            .change_room_delivery(&message.id, next.change().problem(problem.as_deref()))
             .await?;
         if sent.is_ok() && !command {
             store.mark_room_outline(chat, until).await?;
@@ -851,9 +856,9 @@ impl ServerActor {
                 return self
                     .settle_room_message(
                         message,
-                        RoomDelivery::Answering,
-                        RoomDelivery::Interrupted,
-                        "The Agent stopped before it finished.",
+                        RoomDeliveryEvent::TurnBroke
+                            .change()
+                            .problem(Some("The Agent stopped before it finished.")),
                     )
                     .await;
             }
@@ -944,7 +949,12 @@ impl ServerActor {
         }
         let Some(item) = store.bot_assignment(assignment).await? else {
             return self
-                .settle_room_message(message, Queued, Failed, "The worker is no longer there.")
+                .settle_room_message(
+                    message,
+                    RoomDeliveryEvent::Unreachable
+                        .change()
+                        .problem(Some("The worker is no longer there.")),
+                )
                 .await;
         };
         // Before its Terminal is opened again.
@@ -1056,7 +1066,10 @@ impl ServerActor {
                     return self.explain_room_message(message, why).await;
                 }
                 if store
-                    .move_room_message(&message.id, Queued, Sending, None)
+                    .change_room_delivery(
+                        &message.id,
+                        RoomDeliveryEvent::Taken.change().problem(None),
+                    )
                     .await?
                 {
                     self.type_to_room_worker(message, &item).await?;
@@ -1076,7 +1089,10 @@ impl ServerActor {
                     return self.explain_room_message(message, why).await;
                 }
                 if store
-                    .move_room_message(&message.id, Queued, Sending, None)
+                    .change_room_delivery(
+                        &message.id,
+                        RoomDeliveryEvent::Taken.change().problem(None),
+                    )
                     .await?
                 {
                     self.type_to_room_worker(message, &item).await?;
@@ -1110,7 +1126,7 @@ impl ServerActor {
                 }
             }
             if store
-                .move_room_message(&message.id, Queued, Sending, None)
+                .change_room_delivery(&message.id, RoomDeliveryEvent::Taken.change().problem(None))
                 .await?
             {
                 self.type_to_room_worker(message, &item).await?;
@@ -1126,7 +1142,7 @@ impl ServerActor {
             return self.explain_room_message(message, why).await;
         };
         if !store
-            .move_room_message(&message.id, Queued, Sending, None)
+            .change_room_delivery(&message.id, RoomDeliveryEvent::Taken.change().problem(None))
             .await?
         {
             return Ok(());
@@ -1140,7 +1156,12 @@ impl ServerActor {
         if let Outcome::Failed(refused) = &sent {
             let why = refused["message"].as_str().unwrap_or(BUSY_WORKER);
             return self
-                .settle_room_message(message, Sending, Queued, why)
+                .settle_room_message(
+                    message,
+                    RoomDeliveryEvent::NotSent
+                        .change()
+                        .problem(Some(why).filter(|why| !why.is_empty())),
+                )
                 .await;
         }
         self.notice_room(message.project_id.as_deref());
@@ -1311,15 +1332,18 @@ impl ServerActor {
             let Some(message) = self.runtime_store.room_message(id).await? else {
                 return Ok(());
             };
-            let (next, problem) = match &error {
-                None => (RoomDelivery::Delivered, ""),
+            let change = match &error {
+                None => RoomDeliveryEvent::Written.change().problem(None),
                 // Nothing was typed, so it can be tried again.
-                Some(error) if error.contains(NOT_TYPED) => (RoomDelivery::Queued, ""),
+                Some(error) if error.contains(NOT_TYPED) => {
+                    RoomDeliveryEvent::NotSent.change().problem(None)
+                }
                 // The write may have stopped in the middle.
-                Some(error) => (RoomDelivery::Uncertain, error.as_str()),
+                Some(error) => RoomDeliveryEvent::SendUnknown
+                    .change()
+                    .problem(Some(error.as_str()).filter(|error| !error.is_empty())),
             };
-            self.settle_room_message(&message, RoomDelivery::Sending, next, problem)
-                .await
+            self.settle_room_message(&message, change).await
         }
         .await;
         if let Err(error) = result {
@@ -1331,14 +1355,11 @@ impl ServerActor {
     pub(super) async fn settle_room_message(
         &self,
         message: &RoomMessage,
-        from: RoomDelivery,
-        to: RoomDelivery,
-        problem: &str,
+        change: RoomDeliveryChange<'_>,
     ) -> Result<()> {
-        let problem = Some(problem).filter(|problem| !problem.is_empty());
         if self
             .runtime_store
-            .move_room_message(&message.id, from, to, problem)
+            .change_room_delivery(&message.id, change)
             .await?
         {
             self.notice_room(message.project_id.as_deref());
@@ -1378,8 +1399,9 @@ impl ServerActor {
         {
             return Ok(());
         }
-        self.settle_room_message(message, state, state, problem)
-            .await
+        let change = RoomDeliveryEvent::Explained.change().seen(state);
+        let change = change.problem(Some(problem).filter(|problem| !problem.is_empty()));
+        self.settle_room_message(message, change).await
     }
 }
 

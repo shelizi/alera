@@ -3,7 +3,7 @@ use super::{ServerActor, ServerCommand};
 use crate::bot_worker::{self, WorkerRecord};
 use crate::management_agent::keeping::{survivor, Heard};
 use crate::management_bot_instructions::conversation_folder;
-use alera_core::runtime::{BotWake, RoomChat, RoomDelivery};
+use alera_core::runtime::{BotWake, RoomChat, RoomDelivery, RoomDeliveryEvent};
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 
@@ -47,7 +47,7 @@ impl ServerActor {
         &self,
         heard: &HashMap<String, Heard>,
     ) -> Result<()> {
-        use RoomDelivery::{Answering, Queued, Sending};
+        use RoomDelivery::{Answering, Sending};
         let store = &self.runtime_store;
         let chats = store.room_chats().await?;
         for message in store.open_room_messages().await? {
@@ -63,8 +63,9 @@ impl ServerActor {
             };
             // It ends as stopped, and is neither sent again nor waited for.
             if got.stopped.contains(&message.id) {
-                let to = RoomDelivery::Interrupted;
-                self.settle_room_message(&message, from, to, "").await?;
+                let change = RoomDeliveryEvent::HeardStopped.change().seen(from);
+                self.settle_room_message(&message, change.problem(None))
+                    .await?;
                 continue;
             }
             let arrived = !got.unsent.contains(&message.id)
@@ -74,10 +75,13 @@ impl ServerActor {
                         // Another chat took its place, and nothing reads this one.
                         None => continue,
                     });
-            let to = if arrived { Answering } else { Queued };
-            if from != to {
-                store.move_room_message(&message.id, from, to, None).await?;
-            }
+            let change = match arrived {
+                true if from == Answering => continue,
+                true => RoomDeliveryEvent::BotTook.change(),
+                false => RoomDeliveryEvent::HeardUnsent.change().seen(from),
+            };
+            let change = change.problem(None);
+            store.change_room_delivery(&message.id, change).await?;
         }
         Ok(())
     }

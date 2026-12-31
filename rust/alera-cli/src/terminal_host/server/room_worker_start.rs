@@ -547,9 +547,7 @@ impl ServerActor {
                 None => {
                     self.settle_room_message(
                         &message,
-                        RoomDelivery::Sending,
-                        RoomDelivery::Failed,
-                        GONE,
+                        RoomDeliveryEvent::SendFailed.change().problem(Some(GONE)),
                     )
                     .await
                 }
