@@ -19,6 +19,12 @@ const _tooMany = 'A message can go to at most 10 Bots.';
 const _noAgents = 'This Host cannot add Agents now. Choose someone else.';
 const _notThere = 'Those who are not on this Host were removed. Choose again.';
 
+const _retryFiles =
+    'This Host does not take files now. Write the message again without them.';
+const _retryBots =
+    'This Host sends to one Bot at a time. Write to each Bot on its own.';
+const _retryAgent = 'This Host cannot add Agents now. Write to someone else.';
+
 final _attach = find.byKey(const Key('management-room-attach'));
 final _removeFile = find.byTooltip('Remove Attachment');
 
@@ -274,4 +280,131 @@ void main() {
     expect(find.text(_notThere), findsOneWidget);
     await close(tester);
   });
+
+  Future<void> retry(WidgetTester tester) async {
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+  }
+
+  testWidgets('a retry does not leave the files behind', (tester) async {
+    final rooms = SeveralBots(features: const ['attachments']);
+    final post = rooms.host.answers['postRoomMessage']!;
+    var lost = true;
+    final tried = <ManagementJson>[];
+    rooms.host.answers['postRoomMessage'] = (request) {
+      tried.add(request);
+      if (lost) throw StateError('gone');
+      return post(request);
+    };
+    await _open(
+      tester,
+      rooms.panel(
+        pickFiles: () async => [ManagementAttachment.file(r'C:\work\plan.md')],
+      ),
+    );
+    await tester.tap(_attach);
+    await settle(tester);
+    await _write(tester, 'Read it');
+    await send(tester);
+    lost = false;
+    await _offers(tester, rooms, const []);
+    await retry(tester);
+    expect(tried, hasLength(1));
+    expect(find.text(_retryFiles), findsOneWidget);
+    await _offers(tester, rooms, const ['attachments']);
+    await retry(tester);
+    expect(tried.last['attachments'], tried.first['attachments']);
+    expect(tried, hasLength(2));
+    await close(tester);
+  });
+
+  testWidgets('a retry does not go to fewer Bots', (tester) async {
+    final rooms = SeveralBots();
+    var tried = 0;
+    rooms.host.answers['postRoomMessage'] = (request) {
+      tried++;
+      throw StateError('gone');
+    };
+    await _open(tester, rooms.panel());
+    await name(tester, '@Sco', 'Scout');
+    await name(tester, '@Wri', 'Writer');
+    await _write(tester, 'Hi');
+    await send(tester);
+    await _offers(tester, rooms, const []);
+    await retry(tester);
+    expect(tried, 1);
+    expect(find.text(_retryBots), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a retry does not add an Agent the Host cannot add', (
+    tester,
+  ) async {
+    final rooms = Agents()
+      ..host.memory.selectedRoom = ''
+      ..refuse = true;
+    await _open(tester, rooms.panel());
+    await _write(tester, 'Go on @tidy');
+    await settle(tester);
+    await tester.tap(find.text('Tidy the docs'));
+    await settle(tester);
+    await send(tester);
+    expect(rooms.followed, hasLength(1));
+    rooms.refuse = false;
+    await _offers(tester, rooms, const []);
+    await retry(tester);
+    expect(rooms.followed, hasLength(1));
+    expect(rooms.posted, isEmpty);
+    expect(find.text(_retryAgent), findsOneWidget);
+    await close(tester);
+  });
+
+  for (final (what, more, problem) in [
+    (
+      'files',
+      {
+        'attachments': [
+          {'name': 'plan.md', 'path': r'C:\work\plan.md', 'image': false},
+        ],
+      },
+      _retryFiles,
+    ),
+    (
+      'several Bots',
+      {
+        'targets': [
+          {'kind': 'bot', 'id': bot, 'name': 'Scout', 'delivery': 'failed'},
+          {'kind': 'bot', 'id': writer, 'name': 'Writer', 'delivery': 'failed'},
+        ],
+      },
+      _retryBots,
+    ),
+  ]) {
+    testWidgets('a stored message with $what is not retried there', (
+      tester,
+    ) async {
+      final rooms = SeveralBots(features: const []);
+      var tried = 0;
+      rooms.host.answers['retryRoomMessage'] = (_) {
+        tried++;
+        return {'saved': true};
+      };
+      rooms.say(
+        'Stored',
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'failed',
+          'target': {'kind': 'bot', 'id': bot, 'name': 'Scout'},
+          ...more,
+        },
+      );
+      await _open(tester, rooms.panel());
+      await tester.tap(find.text('Retry').first);
+      await settle(tester);
+      expect(tried, 0);
+      expect(find.text(problem), findsOneWidget);
+      await close(tester);
+    });
+  }
 }

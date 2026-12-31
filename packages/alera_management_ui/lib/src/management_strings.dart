@@ -3373,15 +3373,30 @@ const managementStrings = <String, List<String>>{
     '这个 Host 目前不能纳入 Agent。请改选其他对象。',
     'この Host は今 Agent を追加できません。別の宛先を選んでください。',
   ],
+  'This Host cannot add Agents now. Write to someone else.': [
+    '這個 Host 目前不能納入 Agent。請改發給其他對象。',
+    '这个 Host 目前不能纳入 Agent。请改发给其他对象。',
+    'この Host は今 Agent を追加できません。別の宛先に送ってください。',
+  ],
   'This Host does not take files now. Remove them to send only the text.': [
     '這個 Host 目前不收檔案。移除檔案後才能只送文字。',
     '这个 Host 目前不接收文件。移除文件后才能只发送文字。',
     'この Host は今ファイルを受け取れません。ファイルを削除すると文章だけ送れます。',
   ],
+  'This Host does not take files now. Write the message again without them.': [
+    '這個 Host 目前不收檔案。請不附檔案重新寫一則。',
+    '这个 Host 目前不接收文件。请不附文件重新写一条。',
+    'この Host は今ファイルを受け取れません。ファイルなしで書き直してください。',
+  ],
   'This Host sends to one Bot at a time. Keep only one.': [
     '這個 Host 一次只能發給一個 Bot。請只保留一個。',
     '这个 Host 一次只能发给一个 Bot。请只保留一个。',
     'この Host は一度に 1 つの Bot にしか送れません。1 つだけ残してください。',
+  ],
+  'This Host sends to one Bot at a time. Write to each Bot on its own.': [
+    '這個 Host 一次只能發給一個 Bot。請分開發給每個 Bot。',
+    '这个 Host 一次只能发给一个 Bot。请分开发给每个 Bot。',
+    'この Host は一度に 1 つの Bot にしか送れません。Bot ごとに送ってください。',
   ],
   'This Terminal was moved from another worktree. Close its tab instead.': [
     '這個終端機是從別的 Worktree 移過來的，請改為關閉它的分頁。',

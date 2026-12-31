@@ -1386,6 +1386,16 @@ class ManagementRoomsController extends ChangeNotifier {
 
   Future<void> _deliver(ManagementRoomOutgoing outgoing) async {
     final startIn = outgoing.startIn;
+    // Also one that waited while the Host was changed.
+    final leftOut = _leftOut(
+      files: outgoing.attachments.isNotEmpty,
+      several: outgoing.alsoTo.isNotEmpty,
+      adds: outgoing.join != null,
+    );
+    if (leftOut != null) {
+      outgoing.problem = leftOut;
+      return _notify();
+    }
     try {
       await _upload(outgoing);
     } catch (_) {
@@ -1666,11 +1676,39 @@ class ManagementRoomsController extends ChangeNotifier {
     return done;
   }
 
+  /// Why a message that was written before cannot be sent through this Host as
+  /// it is. Nothing of it is left out.
+  String? _leftOut({
+    required bool files,
+    required bool several,
+    required bool adds,
+  }) {
+    if (files && !offers('attachments')) {
+      return 'This Host does not take files now. Write the message again without them.';
+    }
+    if (several && !offers('severalBots')) {
+      return 'This Host sends to one Bot at a time. Write to each Bot on its own.';
+    }
+    if (adds && !offers('followAgents')) {
+      return 'This Host cannot add Agents now. Write to someone else.';
+    }
+    return null;
+  }
+
   Future<bool> retry(ManagementRoomMessage message) async {
     for (final outgoing in _outgoing) {
       if (outgoing.id != message.id) continue;
       if (outgoing.problem != null) _send(outgoing);
       return true;
+    }
+    final problem = _leftOut(
+      files: message.attachments.any((file) => !file.deleted),
+      several: message.targets.length > 1,
+      adds: false,
+    );
+    if (problem != null) {
+      report(problem);
+      return false;
     }
     final further = isFurtherRemoteMessage(message);
     final work = further ? message.target!.id : message.id;
