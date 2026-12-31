@@ -41,6 +41,13 @@ pub enum ServerCommand {
         payload: Value,
         reply: tokio::sync::oneshot::Sender<Result<Value, &'static str>>,
     },
+    /// What another computer asked to read was read beside the actor.
+    PeerResultRead {
+        peer: crate::terminal_host::peer_access::PeerIdentity,
+        command: String,
+        outcome: Result<Value, &'static str>,
+        reply: tokio::sync::oneshot::Sender<Result<Value, &'static str>>,
+    },
     PeerFileWritten {
         written: Box<super::peer_file_writing::PeerFileWritten>,
         reply: super::peer_file_writing::PeerReply,

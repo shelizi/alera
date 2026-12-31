@@ -183,6 +183,19 @@ impl RuntimeStore {
             .collect()
     }
 
+    /// ID and words of the reports of a piece of work, newest first.
+    pub async fn work_reports(
+        &self,
+        assignment: &str,
+        limit: i64,
+    ) -> Result<Vec<(String, String)>> {
+        Ok(sqlx::query_as("SELECT id,text FROM roomMessages WHERE assignmentId=? AND event='reported' ORDER BY sequence DESC LIMIT ?")
+            .bind(assignment)
+            .bind(limit)
+            .fetch_all(self.pool())
+            .await?)
+    }
+
     /// Only a path of the stored list can be read, never a file.
     pub async fn room_change_diff(
         &self,

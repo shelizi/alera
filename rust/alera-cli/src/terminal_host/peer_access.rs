@@ -22,6 +22,8 @@ pub(crate) const PEER_FILES_FEATURE: &str = "peerFilesV1";
 pub(crate) const PEER_LEAD_WORK_FEATURE: &str = "peerLeadWorkV1";
 /// A model and thinking level for new work, and `peer.models`.
 pub(crate) const PEER_MODEL_CHOICE_FEATURE: &str = "peerModelChoiceV1";
+/// `peer.results`, `peer.diff` and `peer.fetch`: what work changed and named.
+pub(crate) const PEER_RESULTS_FEATURE: &str = "peerResultsV1";
 const MAX_NAME: usize = 64;
 
 /// Who is at the other end. The encrypted connection proved it.

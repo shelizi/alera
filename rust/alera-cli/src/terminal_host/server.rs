@@ -222,6 +222,8 @@ mod peer_file_writing;
 mod peer_files;
 mod peer_lead_work;
 mod peer_model_choice;
+mod peer_result_list;
+mod peer_results;
 mod peer_startup;
 mod peer_work;
 mod pi_resume_checkpoint;
