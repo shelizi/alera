@@ -59,6 +59,22 @@ Use `-d linux` or `-d windows` on those platforms. Invoke each integration file 
 
 Shared packages under `packages/alera_configuration` each run dependency resolution from their lockfile, formatting, analysis and tests. Resolve both native plugin manifests independently without modifying Cargokit. The standalone runtime packager uses `dart pub get` from `tool/release/runtime_packager`; `dart tool/ci/verify_runtime_packager.dart` verifies all six archive variants with temporary inputs and a Dart-only dependency graph.
 
+## Test Selection In PR Checks
+
+The `plan` job reports which test files a change reaches, in its log, in the run summary and in the `test-selection` artifact. By default it only reports and every test still runs. It shows the choice for a push too, as if it were a pull request.
+
+To see whether the choice would have missed a failure, take a run with a failed test and compare:
+
+```bash
+gh run download <run> -n test-selection
+gh run view <run> --log-failed > failed.log
+dart tool/testing/ci_test_plan.dart missed --plan test-selection.json --job classic --log failed.log
+```
+
+Use `--job mobile` for the phone tests. A failed Rust test counts as missed when the plan says `rust: none`. After enough runs without a miss, set the repository variable `ALERA_TEST_SELECTION` to `enforce`. Remove it to run everything again.
+
+`dart tool/testing/ci_simulate.dart --count 50` shows offline what recent commits would have run, and `--merges` does so for merges. It reads the imports of today's files, so its amounts are estimates.
+
 ## Mobile Build Checks
 
 `Mobile Builds` validates changes to Flutter, mobile, and shared native dependencies on pull requests. It builds an Android release APK with the debug signing fallback, verifies its bundled native dependencies, and builds both an unsigned iOS device release and a debug simulator app on macOS. These checks use no distribution credentials and publish no applications. Desktop release compilation remains in the existing `Desktop Builds` workflow.

@@ -36,6 +36,63 @@ env:
   TEST_SHARDS: 4
 
 jobs:
+  # Says which tests a pull request reaches. It only reports, and everything
+  # still runs, until the repository variable ALERA_TEST_SELECTION is
+  # `enforce`. A push to main and a run started by hand always run everything,
+  # and so does a job whose choice is missing.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      classic: ${{ steps.choose.outputs.classic }}
+      classic_files: ${{ steps.choose.outputs.classic_files }}
+      mobile: ${{ steps.choose.outputs.mobile }}
+      mobile_files: ${{ steps.choose.outputs.mobile_files }}
+      rust: ${{ steps.choose.outputs.rust }}
+    steps:
+      # The merge commit of a pull request and its first parent, the base.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          submodules: false
+
+      - name: Setup Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.13.2
+
+      # The tool needs one package, not the Flutter workspace.
+      - name: Choose tests
+        id: choose
+        continue-on-error: true
+        env:
+          EVENT: ${{ github.event_name }}
+          MODE: ${{ vars.ALERA_TEST_SELECTION || 'compare' }}
+          BEFORE: ${{ inputs.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          BASE=HEAD^1
+          if [[ "$EVENT" != "pull_request" ]]; then
+            # Only compared with, never used to run less.
+            BASE="$BEFORE"
+            git fetch --depth=1 origin "$BASE" || true
+          fi
+          mkdir -p "$RUNNER_TEMP/selection"
+          printf 'name: selection\nenvironment:\n  sdk: ^3.13.0\ndependencies:\n  path: 1.9.1\n' \
+            > "$RUNNER_TEMP/selection/pubspec.yaml"
+          (cd "$RUNNER_TEMP/selection" && dart pub get)
+          dart --packages="$RUNNER_TEMP/selection/.dart_tool/package_config.json" \
+            tool/testing/ci_test_plan.dart plan --event "$EVENT" --mode "$MODE" \
+            --base "$BASE" --json "$RUNNER_TEMP/test-selection.json"
+
+      - name: Upload the choice
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-selection
+          path: ${{ runner.temp }}/test-selection.json
+          if-no-files-found: ignore
+
   # Runs once for the whole repository rather than per shard. None of these
   # commands build the Linux desktop app or run native asset build hooks, so
   # this job skips the desktop toolchain, Zig, native asset cache and preflight.
@@ -206,6 +263,8 @@ jobs:
 
   test:
     name: test ${{ matrix.name }}
+    needs: plan
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -237,9 +296,22 @@ jobs:
       # --total-shards/--shard-index: that flag slices the tests inside each
       # suite after loading it, so every shard would still compile every file.
       - name: Test
-        run: dart tool/ci/run_test_shard.dart --total ${{ env.TEST_SHARDS }} --index "${{ matrix.shard }}" --skip test/golden
+        if: needs.plan.outputs.classic != 'none'
+        env:
+          SELECTION: ${{ needs.plan.outputs.classic }}
+          SELECTED: ${{ needs.plan.outputs.classic_files }}
+        run: |
+          set -euo pipefail
+          only=()
+          if [[ "$SELECTION" == "selected" ]]; then
+            printf '%s\n' "$SELECTED" > "$RUNNER_TEMP/selected-tests.txt"
+            only=(--only "$RUNNER_TEMP/selected-tests.txt")
+          fi
+          dart tool/ci/run_test_shard.dart --total ${{ env.TEST_SHARDS }} --index "${{ matrix.shard }}" --skip test/golden "${only[@]}"
 
+      # Only a full run has the coverage that the gate expects.
       - name: Upload shard coverage
+        if: needs.plan.outputs.classic != 'none' && needs.plan.outputs.classic != 'selected'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-shard-${{ matrix.shard }}
@@ -249,7 +321,8 @@ jobs:
   # Only needs Dart: coverage_report.dart imports dart:io and nothing else, so
   # setting up Flutter here would cost more than the gate itself.
   coverage:
-    needs: test
+    needs: [plan, test]
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -262,6 +335,7 @@ jobs:
         uses: dart-lang/setup-dart@v1
 
       - name: Download shard coverage
+        if: needs.plan.outputs.classic != 'none' && needs.plan.outputs.classic != 'selected'
         uses: actions/download-artifact@v7
         with:
           pattern: coverage-shard-*
@@ -271,9 +345,12 @@ jobs:
       # --expect-inputs is what stops a lost shard artifact from quietly
       # shrinking the totals into a passing gate.
       - name: Coverage report
+        if: needs.plan.outputs.classic != 'none' && needs.plan.outputs.classic != 'selected'
         run: dart tool/quality/coverage_report.dart --input-dir coverage-shards --expect-inputs ${{ env.TEST_SHARDS }} --min-lines 100 --worst 25
 
   mobile:
+    needs: plan
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -304,7 +381,11 @@ jobs:
         run: flutter analyze
 
       - name: Test
-        run: flutter test
+        if: needs.plan.outputs.mobile != 'none'
+        env:
+          SELECTED: ${{ needs.plan.outputs.mobile_files }}
+        # The list is empty unless the plan narrowed this job.
+        run: flutter test $SELECTED
 
   # Clippy-driver and rustc do not share rustc artifacts, so a sequential
   # clippy-then-test job compiled the workspace twice (~6 min + ~7 min) while
@@ -314,6 +395,8 @@ jobs:
   # populate matching sccache keys.
   rust:
     name: rust ${{ matrix.name }}
+    needs: plan
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -336,12 +419,13 @@ jobs:
           submodules: false
 
       - name: Setup Rust checks
+        if: matrix.name != 'test' || needs.plan.outputs.rust != 'none'
         uses: ./.github/actions/setup-rust-checks
         with:
           check: ${{ matrix.name }}
 
       - name: Cache previous host binary
-        if: matrix.name == 'test'
+        if: matrix.name == 'test' && needs.plan.outputs.rust != 'none'
         uses: actions/cache@v6
         with:
           path: ~/.cache/alera/host-compatibility
@@ -351,7 +435,7 @@ jobs:
       # matrix. The script verifies the release tag's commit and builds its
       # locked source only when the pinned binary is missing from cache.
       - name: Previous host conformance
-        if: matrix.name == 'test'
+        if: matrix.name == 'test' && needs.plan.outputs.rust != 'none'
         run: bash tool/ci/host_compatibility.sh
 
       - name: Report sccache statistics

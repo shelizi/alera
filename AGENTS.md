@@ -95,6 +95,12 @@ When planning is needed, use a spec-driven development flow. Do not jump straigh
 - Avoid placing secrets, tokens, credentials, personal data, or destructive commands on the clipboard unless the user explicitly asks for it or the task clearly requires it.
 - If clipboard tooling is unavailable or unsafe in the current environment, provide the exact command or content for the user to copy manually.
 
+## Test Scope
+
+- While working on a branch, run `make test-changed`; it runs the tests that belong to the changes since `main`.
+- Run every test before merging into `main`, before switching the Runtime Host and before a release.
+- A report says which of the two was run.
+
 ## Git And Pull Requests
 
 - Use Conventional Commit style for commit messages.

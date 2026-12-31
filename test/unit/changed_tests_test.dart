@@ -52,6 +52,9 @@ const _repository = <String, String>{
   'rust/src/api/git.rs': '',
   'lib/src/rust/api/git.dart': '',
   'desktop_gpui/src/main.rs': '',
+  'desktop_gpui/src/bridge.rs': '',
+  'rust/alera-cli/src/native_rpc_bridge.rs':
+      'include_str!("../../../desktop_gpui/src/bridge.rs")',
 };
 
 TestPlan _select(
@@ -213,6 +216,13 @@ void main() {
     expect(_classic(plan), <String>[
       'test/unit/terminal_host_frames_test.dart',
     ]);
+  });
+
+  test('a GPUI source that the Host reads also runs those tests', () {
+    final read = _select(<String>['desktop_gpui/src/bridge.rs']);
+    expect(_host(read), contains('native_rpc_bridge'));
+    final other = _select(<String>['desktop_gpui/src/main.rs']);
+    expect(_host(other), isEmpty);
   });
 
   test('shortens the PATH only on Windows', () {

@@ -29,11 +29,15 @@ Future<void> main(List<String> args) async {
     return;
   }
   final files = selectShard(
-    collectTestFiles(parsed.roots, parsed.skips),
+    onlyListed(collectTestFiles(parsed.roots, parsed.skips), parsed.only),
     total: parsed.total,
     index: parsed.index,
   );
   // An empty list would make flutter test silently run everything instead.
+  if (files.isEmpty && parsed.only != null) {
+    stdout.writeln('Shard ${parsed.index} has none of the selected files.');
+    return;
+  }
   if (files.isEmpty) {
     stderr.writeln('Shard ${parsed.index} selected no test files.');
     exitCode = 1;
