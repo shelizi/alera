@@ -350,22 +350,38 @@ mod tests {
         // The file stays the same, like the shim of a package manager.
         let script = format!("@if exist \"{0}\" type \"{0}\"\r\n", ready.display());
         std::fs::write(&program, script).unwrap();
-        assert_eq!(version_of(&program, PROGRAM.minimum, Patience::Start, &path()), Told::Nonsense);
+        let path = path();
+        assert_eq!(
+            version_of(&program, PROGRAM.minimum, Patience::Start, &path),
+            Told::Nonsense,
+            "PATH={path:?}"
+        );
         std::fs::write(&ready, "codex 0.178.1").unwrap();
         let before = Instant::now();
-        let path = path();
         assert_eq!(
             version_of(&program, PROGRAM.minimum, Patience::Look, &path),
             Told::Nonsense,
             "PATH={path:?}"
         );
         assert!(before.elapsed() < Duration::from_secs(1));
-        assert_eq!(version_of(&program, PROGRAM.minimum, Patience::Start, &path()), Told::Version([0, 178, 1]));
+        assert_eq!(
+            version_of(&program, PROGRAM.minimum, Patience::Start, &path),
+            Told::Version([0, 178, 1]),
+            "PATH={path:?}"
+        );
         let newer = [0, 179, 0];
-        assert_eq!(version_of(&program, newer, Patience::Look, &path()), Told::Version([0, 178, 1]));
+        assert_eq!(
+            version_of(&program, newer, Patience::Look, &path),
+            Told::Version([0, 178, 1]),
+            "PATH={path:?}"
+        );
         // An update leaves the shim as it is.
         std::fs::write(&ready, "0.179.0").unwrap();
-        assert_eq!(version_of(&program, newer, Patience::Start, &path()), Told::Version(newer));
+        assert_eq!(
+            version_of(&program, newer, Patience::Start, &path),
+            Told::Version(newer),
+            "PATH={path:?}"
+        );
     }
 
     #[test]
