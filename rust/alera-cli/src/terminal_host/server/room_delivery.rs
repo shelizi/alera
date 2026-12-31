@@ -287,7 +287,9 @@ impl ServerActor {
                     let terminal_is_open = item
                         .as_ref()
                         .is_some_and(|item| self.runs_in_its_terminal(item));
-                    if !terminal_is_open {
+                    // Work of another computer is not given its task until its
+                    // Agent is ready for it. That is not a closed Terminal.
+                    if !terminal_is_open && !self.waits_for_peer_task(&target.id) {
                         if let Some(item) = item {
                             self.fail_room_worker_message(
                                 &message,
