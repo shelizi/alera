@@ -4057,4 +4057,9 @@ const managementStrings = <String, List<String>>{
         '还没完成 Alera 就关闭了，不确定这项工作是否会收回。请查看后再操作一次。',
         '完了前に Alera が終了したため、この作業が取り戻されるかは不明です。確認してもう一度依頼してください。',
       ],
+  'The other computer offers nothing to choose here.': [
+    '另一台電腦在這裡沒有可選的項目。',
+    '另一台电脑在这里没有可选的项目。',
+    '相手のコンピューターには選べる項目がありません。',
+  ],
 };

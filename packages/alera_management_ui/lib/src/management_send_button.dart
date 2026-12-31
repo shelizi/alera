@@ -32,7 +32,10 @@ class ManagementSendButton extends StatelessWidget {
         fixedSize: Size.square(size),
         minimumSize: Size.square(size),
         padding: EdgeInsets.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        // The circle stays its size, the finger gets more around it.
+        tapTargetSize: touch
+            ? MaterialTapTargetSize.padded
+            : MaterialTapTargetSize.shrinkWrap,
         backgroundColor: colors.onSurface,
         foregroundColor: colors.surface,
       ),

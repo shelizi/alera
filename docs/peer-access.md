@@ -77,7 +77,7 @@ Changes are recorded in the assignment transaction. The sending Host polls pendi
 
 The Host links a task to the group chat (`room_remote_store.rs`, `server/remote_room_work.rs`), so every app shows the same. The task has the ID of the message that asked for it, and the message is stored before it leaves.
 
-- `managementAgent.rooms` adds `room.peers` (`runtimeId`, `name`) when this computer may ask others, and `room.remoteProjects` (`projectId`, `runtimeId`, `hostName`, `name`) for the projects the chat has work of. Both are left out without any, and `peers` is never sent to a phone. An app MUST show no computer names and MUST NOT ask for `remoteProjects` while `peers` is missing.
+- `managementAgent.rooms` adds `room.peers` (`runtimeId`, `name`) when this computer may ask others, and `room.remoteProjects` (`projectId`, `runtimeId`, `hostName`, `name`) for the projects the chat has work of. Both are left out without any, and `peers` is sent only to a phone that may give work out. An app MUST show no computer names and MUST NOT ask for `remoteProjects` while `peers` is missing.
 - `managementAgent.remoteProjects` with `refresh` answers at once with `hosts`: `runtimeId`, `name`, `state`, `problem`, `catalogAt`, `projects` with their `worktrees`, and `profiles`. With `refresh: true` it also asks the computers, at most every 30 seconds each. Their state is `looking` until then, and a change of the group chat follows. A `problem` means that nothing can be chosen there, and the lists are what the computer offered last.
 - `managementAgent.startRemoteRoomWorker` takes `messageId`, `runtimeId`, `projectId`, `workspaceId`, `profileId` and `text`. The message comes back as `sending`. Later it is `delivered`, `uncertain` while the other computer has not confirmed it, or `failed` with a `problem`. Only a failed one can be sent again, with `managementAgent.retryRoomMessage` and the same ID.
 - `managementAgent.checkRemoteWork` with `assignmentId` asks the other computer now instead of at the next look, which comes about every 15 seconds. It never starts anything. An uncertain message becomes `failed`, and can be sent again, only when the other computer answers `not_found`. A phone may not ask.
@@ -123,7 +123,7 @@ A paired phone with full control, while the desktop allows phones to do more tha
 | Stop | `stopAssignment` | yes |
 | Take back | `takeBackRemoteWork` | not asked |
 
-A phone cannot dispatch to another computer or check on work there. Taking over, handing back and asking that lead to join happen on the computer that does the work, and the requests of a phone for them concern only work done by the Host the phone is paired with. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`.
+Such a phone also gives new work to another computer with `remoteProjects` and `startRemoteRoomWorker`, and on a phone connected to the computer that does the work, `takeOverPeerWork`, `handBackPeerWork` and `askLeadForPeerWork` do what they do there. The fields are those of the desktop. A Host names `peers` only to a phone that may use them. A phone cannot check on work on another computer, and permissions are approved only on the computer that does the work. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`.
 
 A phone names files by the ID of their upload, never by a path. Like those of the desktop app, they are read and hashed beside the server actor.
 
@@ -139,7 +139,7 @@ The desktop apps, phones and the web client ask in the same way. GPUI, the share
 - Buttons: `Cancel`, and by request `Send Anyway`, `Retry Anyway`, `Accept Anyway` or `Stop Anyway`. Confirming sends the same request again with `confirmed: true` and the same `messageId`. Cancel sends nothing and keeps the written text.
 - No confirmation is offered for sending a lead's message again, because it would be refused too. The app says to write it anew.
 - Stopping work on another computer is asked about before the first request as well.
-- **Take Back** is offered with `canTakeBack`, also on phones. **Take Over**, **Hand Back** and **Ask the Lead to Join** are only on the computer that does the work.
+- **Take Back** is offered with `canTakeBack`. **Take Over**, **Hand Back** and **Ask the Lead to Join** are offered on the computer that does the work and on a phone connected to it. A phone chooses the Agent and the worktree from a panel that comes from below, and shows the computer and the project in full above the send button. A model or a reasoning effort cannot be chosen for work on another computer on any app, because the request has no field for them.
 - The files of the work (`messageId` equal to the assignment ID, or none from an older Host) show on its card, and those of a later message below that message.
 
 - When someone on the other computer is in charge, `postRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` of the user fail with the error code `taken_over`. The GPUI bridge passes the code of a refusal as `errorCode` beside `reason`; an app that does not know the field ignores it. Ask the user, then send again with `confirmed: true`.

@@ -303,8 +303,12 @@ class ManagementRemoteChoice extends StatelessWidget {
     required this.hint,
     required this.tooltip,
     required this.onChosen,
+    this.touch = false,
   });
   final List<({String id, String name})> items;
+
+  /// A finger chooses from a panel that comes from below, and nothing is cut.
+  final bool touch;
 
   /// The name, or null while nothing is chosen.
   final String? chosen;
@@ -315,6 +319,23 @@ class ManagementRemoteChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: chosen == null ? theme.colorScheme.error : null,
+    );
+    final name = chosen ?? managementText(context, hint);
+    if (touch) {
+      return Tooltip(
+        message: managementText(context, tooltip),
+        child: InkWell(
+          onTap: () => _choose(context),
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+            child: Text(name, style: style),
+          ),
+        ),
+      );
+    }
     return PopupMenuButton<String>(
       tooltip: managementText(context, tooltip),
       enabled: items.isNotEmpty,
@@ -326,14 +347,59 @@ class ManagementRemoteChoice extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Text(
-          chosen ?? managementText(context, hint),
+          name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: chosen == null ? theme.colorScheme.error : null,
+          style: style,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _choose(BuildContext context) async {
+    final locale = managementLocale(context);
+    // The keyboard would leave no room for the panel.
+    FocusManager.instance.primaryFocus?.unfocus();
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => ManagementLocaleScope(
+        locale: locale,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheet).height * 0.8,
+          ),
+          child: SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: ManagementText(
+                    tooltip,
+                    style: Theme.of(sheet).textTheme.titleSmall,
+                  ),
+                ),
+                if (items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: ManagementText(
+                      'The other computer offers nothing to choose here.',
+                    ),
+                  ),
+                for (final item in items)
+                  ListTile(
+                    minTileHeight: 48,
+                    title: Text(item.name),
+                    onTap: () => Navigator.of(sheet).pop(item.id),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
+    if (id != null) onChosen(id);
   }
 }

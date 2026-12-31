@@ -237,6 +237,7 @@ class _Hosts {
   Future<void> show(
     WidgetTester tester, {
     bool touch = false,
+    double? width,
     Future<List<ManagementAttachment>> Function()? pickFiles,
   }) async {
     addTearDown(controller.dispose);
@@ -244,7 +245,7 @@ class _Hosts {
       MaterialApp(
         home: Scaffold(
           body: SizedBox(
-            width: touch ? 400 : 760,
+            width: width ?? (touch ? 400 : 760),
             height: 560,
             child: ManagementRoomView(
               controller: controller,
@@ -385,13 +386,84 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a phone never asks other computers', (tester) async {
-    final hosts = _Hosts(phone: true);
+  testWidgets('a phone names no computer of an older Host', (tester) async {
+    final hosts = _Hosts(phone: true, other: false);
     await hosts.show(tester, touch: true);
     await tester.enterText(input, 'Fix #');
     await settle(tester);
     expect(find.text('This Computer'), findsNothing);
     expect(hosts.asked, isEmpty);
+    await close(tester);
+  });
+
+  for (final width in const [320.0, 390.0]) {
+    testWidgets('a phone $width wide starts work on another computer', (
+      tester,
+    ) async {
+      final hosts = _Hosts(phone: true)
+        ..studio = {
+          ..._readyStudio(),
+          'profiles': [
+            {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+            {'id': 'codex', 'name': 'Codex', 'agentType': 'codex'},
+          ],
+        };
+      await hosts.show(tester, touch: true, width: width);
+      await tester.enterText(input, 'Fix the header #website');
+      await settle(tester);
+      await tester.tap(find.text('Studio / Website'));
+      await settle(tester);
+      expect(find.text('# Studio / Website'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('management-remote-agent')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      // Back closes the panel first and chooses nothing.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Choose an Agent'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('management-remote-agent')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Codex'));
+      await tester.pumpAndSettle();
+      expect(find.text('New: Codex'), findsOneWidget);
+      expect(tester.getSize(_send).height, greaterThanOrEqualTo(44));
+      await tester.tap(_send);
+      await settle(tester);
+      expect(hosts.sent.single['profileId'], 'codex');
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('a phone takes over work of another computer', (tester) async {
+    final hosts = _Hosts(phone: true, other: false);
+    hosts.work = [
+      {
+        ...hosts.rooms.work.single,
+        'state': 'running',
+        'from': 'Laptop',
+        'peerControl': {'owner': 'remoteLead', 'canTakeOver': true},
+      },
+    ];
+    hosts.rooms.say(
+      '',
+      more: {
+        'author': 'worker',
+        'authorId': worker,
+        'authorName': 'Codex',
+        'event': 'running',
+        'assignmentId': worker,
+        'from': 'Laptop',
+      },
+    );
+    await hosts.show(tester, touch: true);
+    expect(find.text('Ask the Lead to Join'), findsWidgets);
+    await tester.tap(find.text('Take Over').first);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-peer-confirm')));
+    await settle(tester);
+    expect(hosts.ordered.single.$1, 'takeOverPeerWork');
     await close(tester);
   });
 

@@ -260,7 +260,8 @@ class ManagementRoomEntry extends StatelessWidget {
   };
 
   /// Of work between two computers, whose buttons a phone has to hit.
-  bool get _betweenComputers => _remote || message.from != null;
+  bool get _betweenComputers =>
+      _remote || message.from != null || worker?.from != null;
 
   /// Nobody is asked while the computers are not connected.
   bool get _isAsked => switch (sent?.remote) {

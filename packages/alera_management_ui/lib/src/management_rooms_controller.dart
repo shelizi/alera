@@ -431,10 +431,9 @@ class ManagementRoomsController extends ChangeNotifier {
       managementRemoteRoom(room.projectId, room.hostName, room.name),
   ];
 
-  /// The other computers this one may send work to. Empty with one computer
-  /// only, and in an app that is not the computer itself.
-  List<ManagementRoomPeer> get peers =>
-      _client.isRemote ? const [] : _state?.peers ?? const [];
+  /// The other computers the Host may send work to. It names none to a phone
+  /// that may not, and an older Host never does.
+  List<ManagementRoomPeer> get peers => _state?.peers ?? const [];
 
   /// What they offer, once somebody looked for it.
   List<ManagementRemoteHost> get remoteHosts =>

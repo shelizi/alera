@@ -6073,5 +6073,6 @@
   "The last request did not go through: {reason}": ["上一個要求沒有成功：{reason}", "上一个请求没有成功：{reason}", "直前のリクエストは完了しませんでした：{reason}"],
   "The other computer is being asked about this work right now. Try again in a moment.": ["正在向另一台電腦確認這項工作，請稍後再試。", "正在向另一台电脑确认这项工作，请稍后再试。", "相手のコンピューターにこの作業を確認中です。しばらくしてからお試しください。"],
   "Alera closed before it was finished, so it is not certain whether this work will be accepted. Check it and ask again.": ["還沒完成 Alera 就關閉了，不確定這項工作是否會驗收。請查看後再操作一次。", "还没完成 Alera 就关闭了，不确定这项工作是否会验收。请查看后再操作一次。", "完了前に Alera が終了したため、この作業が受け入れられるかは不明です。確認してもう一度依頼してください。"],
-  "Alera closed before it was finished, so it is not certain whether this work will be taken back. Check it and ask again.": ["還沒完成 Alera 就關閉了，不確定這項工作是否會收回。請查看後再操作一次。", "还没完成 Alera 就关闭了，不确定这项工作是否会收回。请查看后再操作一次。", "完了前に Alera が終了したため、この作業が取り戻されるかは不明です。確認してもう一度依頼してください。"]
+  "Alera closed before it was finished, so it is not certain whether this work will be taken back. Check it and ask again.": ["還沒完成 Alera 就關閉了，不確定這項工作是否會收回。請查看後再操作一次。", "还没完成 Alera 就关闭了，不确定这项工作是否会收回。请查看后再操作一次。", "完了前に Alera が終了したため、この作業が取り戻されるかは不明です。確認してもう一度依頼してください。"],
+  "The other computer offers nothing to choose here.": ["另一台電腦在這裡沒有可選的項目。", "另一台电脑在这里没有可选的项目。", "相手のコンピューターには選べる項目がありません。"]
 }

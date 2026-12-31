@@ -1483,7 +1483,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ? _rooms.worker(message.target!.id)
         : null;
     final remote = managementIsRemoteProject(message.projectId);
-    final phone = _rooms.client.isRemote;
     // Work on another computer is what a further message is written to.
     final there = remote
         ? _rooms.worker(message.assignmentId ?? message.target?.id)
@@ -1615,15 +1614,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       reclaim: between?.remote?.canTakeBack ?? false
           ? () => unawaited(_takeBack(between!))
           : null,
-      takeOver: !phone && (peer?.canTakeOver ?? false)
+      takeOver: peer?.canTakeOver ?? false
           ? () => unawaited(_takeOver(between!))
           : null,
-      handBack: !phone && (peer?.canHandBack ?? false)
+      handBack: peer?.canHandBack ?? false
           ? () => unawaited(_rooms.handBackPeer(between!))
           : null,
       askLead:
-          !phone &&
-              peer != null &&
+          peer != null &&
               peer.owner != ManagementPeerOwner.hostLead &&
               (peer.canTakeOver || peer.canHandBack)
           ? () => unawaited(_askLeadToJoin(between!))
@@ -2488,16 +2486,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ),
   );
 
+  void _removeRemote() => setState(() {
+    _remote = null;
+    _offer();
+  });
+
   /// The worktree of a new Agent already names its project.
   Widget? _projectChoice(BuildContext context) {
     if (_remote case final remote?) {
       return Flexible(
         child: ManagementProjectTag(
           name: remote.place,
-          onRemove: () => setState(() {
-            _remote = null;
-            _offer();
-          }),
+          onRemove: _removeRemote,
         ),
       );
     }
@@ -2544,6 +2544,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 ],
                 selected: _selected,
                 touch: widget.touch,
+                // A computer, its project and why not, in full.
+                stacked: widget.touch && _rooms.peers.isNotEmpty,
                 unavailable: {
                   for (final (index, offer) in _offered.indexed)
                     if (offer.closed != null) index,
@@ -2765,40 +2767,39 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// The Agent and the worktree, as the other computer offers them.
   List<Widget> _remoteChoices(ManagementRemoteDraft remote) {
+    final touch = widget.touch;
     final host = _remoteHost;
     void choose(ManagementRemoteDraft next) => setState(() {
       _remote = next;
       _offer();
     });
     return [
-      Flexible(
-        child: ManagementRemoteChoice(
-          key: const Key('management-remote-agent'),
-          items: [
-            for (final agent
-                in host?.profiles ?? const <ManagementRemoteProfile>[])
-              (id: agent.id, name: agent.name),
-          ],
-          chosen: switch (remote.profile(host)) {
-            final agent? => managementText(context, 'New: {name}', {
-              'name': agent.name,
-            }),
-            null => null,
-          },
-          hint: 'Choose an Agent',
-          tooltip: 'Which Agent starts',
-          onChosen: (id) => choose(remote.choose(profileId: id)),
-        ),
+      ManagementRemoteChoice(
+        touch: touch,
+        key: const Key('management-remote-agent'),
+        items: [
+          for (final agent
+              in host?.profiles ?? const <ManagementRemoteProfile>[])
+            (id: agent.id, name: agent.name),
+        ],
+        chosen: switch (remote.profile(host)) {
+          final agent? => managementText(context, 'New: {name}', {
+            'name': agent.name,
+          }),
+          null => null,
+        },
+        hint: 'Choose an Agent',
+        tooltip: 'Which Agent starts',
+        onChosen: (id) => choose(remote.choose(profileId: id)),
       ),
-      Flexible(
-        child: ManagementRemoteChoice(
-          key: const Key('management-remote-worktree'),
-          items: remote.worktrees(host),
-          chosen: remote.worktree(host)?.name,
-          hint: 'Choose a Worktree',
-          tooltip: 'Where the Agent starts',
-          onChosen: (id) => choose(remote.choose(workspaceId: id)),
-        ),
+      ManagementRemoteChoice(
+        touch: touch,
+        key: const Key('management-remote-worktree'),
+        items: remote.worktrees(host),
+        chosen: remote.worktree(host)?.name,
+        hint: 'Choose a Worktree',
+        tooltip: 'Where the Agent starts',
+        onChosen: (id) => choose(remote.choose(workspaceId: id)),
       ),
     ];
   }
@@ -2820,6 +2821,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         target.id != _rooms.leadTarget?.id &&
         _draft.tag == null;
     final remote = _remote;
+    // A phone shows where it goes in full, on lines of its own.
+    final apartOnPhone = widget.touch && remote != null;
     final tellsWho =
         !widget.touch ||
         remote != null ||
@@ -2831,10 +2834,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final about = [
       if (!twoLines) ?attach,
       const SizedBox(width: 8),
-      if (remote != null)
+      if (apartOnPhone)
+        const Spacer()
+      else if (remote != null)
         Expanded(
           child: Row(
-            children: [..._remoteChoices(remote), ?_projectChoice(context)],
+            children: [
+              for (final choice in _remoteChoices(remote))
+                Flexible(child: choice),
+              ?_projectChoice(context),
+            ],
           ),
         )
       else if (!tellsWho) ...[
@@ -2926,7 +2935,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       ),
     );
     if (!twoLines) {
-      return Row(
+      final line = Row(
         children: [
           Expanded(child: Row(children: about)),
           ConstrainedBox(
@@ -2934,6 +2943,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             child: Row(mainAxisSize: MainAxisSize.min, children: answers),
           ),
           send,
+        ],
+      );
+      if (!apartOnPhone) return line;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Wrap(
+            spacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ..._remoteChoices(remote),
+              ManagementProjectTag(
+                name: remote.place,
+                touch: true,
+                onRemove: _removeRemote,
+              ),
+            ],
+          ),
+          line,
         ],
       );
     }
