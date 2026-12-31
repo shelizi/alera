@@ -6,6 +6,7 @@ import 'package:alera/src/features/agent_status/infra/agent_hook_endpoint_file.d
 import 'package:alera/src/features/agent_status/infra/agent_descriptor_strategies.dart';
 import 'package:alera/src/features/agent_status/infra/grok_portable_home_resolver.dart';
 import 'package:alera/src/shared/infra/files/posix_file_mode.dart';
+import 'package:alera_shared/powershell_quoting.dart';
 import 'package:path/path.dart' as p;
 
 part 'managed_agent_hook_descriptors.dart';
@@ -452,7 +453,8 @@ String _shQuote(String value) {
   return "'${value.replaceAll("'", "'\\''")}'";
 }
 
-String _powerShellSingleQuote(String value) => value.replaceAll("'", "''");
+String _powerShellSingleQuote(String value) =>
+    powerShellSingleQuoteEscaped(value);
 
 String _powerShellPath(String value) => "'${_powerShellSingleQuote(value)}'";
 

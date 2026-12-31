@@ -702,9 +702,9 @@ fn direct_windows_managed_command(script: &Path, agent: &str, event: &str) -> St
         .chars()
         .any(|c| matches!(c, '&' | '(' | ')' | '^' | '%' | '!' | '\'' | '$' | '\u{60}'))
     {
-        let ps_path = path.replace('\'', "''");
+        let ps_path = alera_core::process_shell::powershell_single_quoted(&path);
         return format!(
-            "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"& '{ps_path}' {agent} {event}\""
+            "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"& {ps_path} {agent} {event}\""
         );
     }
     format!("\"{path}\" {agent} {event}")

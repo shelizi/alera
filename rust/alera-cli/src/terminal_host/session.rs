@@ -41,6 +41,7 @@ pub(super) mod portable_checkpoint;
 mod pty_spawn;
 #[cfg(any(windows, unix))]
 pub(crate) mod pty_worker;
+mod shell_family;
 #[cfg(unix)]
 mod shell_tree_termination;
 mod termination;
@@ -195,6 +196,8 @@ pub struct Session {
     pub(crate) verified_history_provider: Option<String>,
     /// Launch metadata alone never authorizes input or lifecycle control.
     pub(crate) agent_identity: SessionAgentIdentity,
+    /// Quoting of the launched shell. Unknown for a process of an earlier Host.
+    pub(crate) shell_family: Option<&'static str>,
     /// The process of an earlier Host, still running, and not a new one.
     pub(crate) recovered: bool,
     pub working_directory: String,
@@ -463,6 +466,9 @@ impl Session {
             verified_history_provider: None,
             recovered,
             agent_identity: Default::default(),
+            shell_family: (!recovered)
+                .then(|| shell_family::launch_shell_family(launch))
+                .flatten(),
             working_directory: recovered_working_directory.unwrap_or(working_directory),
             clients: HashSet::new(),
             view_leases: HashMap::new(),

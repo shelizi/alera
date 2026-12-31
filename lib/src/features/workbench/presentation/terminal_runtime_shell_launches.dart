@@ -423,7 +423,7 @@ String _cmdQuote(String value) {
 }
 
 String _powerShellQuote(String value) {
-  return "'${value.replaceAll("'", "''")}'";
+  return powerShellSingleQuoted(value);
 }
 
 String _prependSetupCommand(String? existing, String setupCommand) {

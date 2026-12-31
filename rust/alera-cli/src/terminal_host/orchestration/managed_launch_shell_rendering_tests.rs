@@ -82,3 +82,50 @@ fn a_managed_amp_launch_keeps_its_prompt_off_the_command_line() {
         "'amp' '--mode' 'high'"
     );
 }
+
+#[test]
+fn a_curly_quote_does_not_end_a_powershell_argument() {
+    for quote in ['\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'] {
+        let launch = ManagedAgentLaunch {
+            executable: "codex".into(),
+            arguments: vec![format!("Fix it{quote}; Remove-Item x #")],
+        };
+        assert_eq!(
+            render_managed_launch(&launch, "powershell.exe"),
+            format!("'codex' 'Fix it{quote}{quote}; Remove-Item x #'")
+        );
+    }
+}
+
+#[test]
+fn a_typed_cmd_argument_is_never_expanded_or_left_open() {
+    for (value, expected) in [
+        ("plain text", r#""plain text""#),
+        ("%OS%", r#"""^%"OS"^%"""#),
+        ("a %% b", r#""a "^%^%" b""#),
+        (r#"say "%Q%""#, r#""say """^%"Q"^%"""""#),
+        (r"C:\dir\", r#""C:\dir\\""#),
+        (r"a\\", r#""a\\\\""#),
+        (r#"a\"b"#, r#""a\\""b""#),
+        (r"a\%", r#""a\\"^%"""#),
+        ("a!b ^ & | c", r#""a!b ^ & | c""#),
+    ] {
+        assert_eq!(quote_cmd_prompt_argument(value), expected, "{value}");
+    }
+}
+
+#[test]
+fn a_cmd_launch_written_into_a_script_keeps_the_batch_rule() {
+    let launch = ManagedAgentLaunch {
+        executable: "amp".to_string(),
+        arguments: vec!["50% done".to_string()],
+    };
+    assert_eq!(
+        render_managed_launch_for_script(&launch, "cmd.exe"),
+        "\"amp\" \"50% done\""
+    );
+    assert_eq!(
+        render_managed_launch(&launch, "cmd.exe"),
+        "\"amp\" \"50\"^%\" done\""
+    );
+}

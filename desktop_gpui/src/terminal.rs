@@ -350,9 +350,20 @@ pub struct TerminalSession {
     /// Host launch or process identity, for icons only. It can precede the
     /// first Hook, so it never authorizes navigation, input or notifications.
     pub display_agent_type: Option<String>,
+    /// Quoting of the launched shell; missing when the Host does not know it.
+    pub shell_family: Option<String>,
 }
 
 impl TerminalSession {
+    /// The shell quoting for a path dropped on this terminal. None while an
+    /// Agent reads the text, which keeps the format Agents already get.
+    pub fn path_shell(&self) -> Option<&str> {
+        if self.agent_type.is_some() || self.display_agent_type.is_some() {
+            return None;
+        }
+        self.shell_family.as_deref()
+    }
+
     /// The Agent to draw for this live PTY. Older Hosts only send agentType.
     pub fn display_agent(&self) -> Option<&str> {
         self.display_agent_type
@@ -533,6 +544,11 @@ pub fn parse_terminal_list(value: &Value) -> io::Result<Vec<TerminalSession>> {
                 .then(|| item.get("displayAgentType").and_then(Value::as_str))
                 .flatten()
                 .filter(|agent| !agent.trim().is_empty() && agent.len() <= 64)
+                .map(str::to_owned),
+            shell_family: running
+                .then(|| item.get("shellFamily").and_then(Value::as_str))
+                .flatten()
+                .filter(|family| matches!(*family, "cmd" | "powershell" | "posix"))
                 .map(str::to_owned),
             builtin_mcp_status: running
                 .then(|| item.get("builtinMcpStatus").and_then(Value::as_str))
@@ -1698,6 +1714,7 @@ mod test_fixtures {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            shell_family: None,
             display_agent_type: None,
         }
     }
@@ -1737,6 +1754,7 @@ mod tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            shell_family: None,
             display_agent_type: None,
         };
         assert!(expected.matches_running_identity(&expected));

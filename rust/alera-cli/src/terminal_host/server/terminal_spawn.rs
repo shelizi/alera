@@ -635,10 +635,16 @@ impl ServerActor {
             if let Some((mechanism, prompt)) = prompt_arguments {
                 append_initial_prompt_argument_for(mechanism, &mut launch.arguments, prompt);
             }
-            let command = crate::terminal_host::orchestration::managed_launch_shell_rendering::render_managed_launch(
-                &launch,
-                &default_launch.interactive_shell,
-            );
+            use crate::terminal_host::orchestration::managed_launch_shell_rendering as rendering;
+            let render = if matches!(
+                prompt_arguments,
+                Some((AgentInitialDeliveryMechanismV1::StdinScript, _))
+            ) {
+                rendering::render_managed_launch_for_script
+            } else {
+                rendering::render_managed_launch
+            };
+            let command = render(&launch, &default_launch.interactive_shell);
             // Direct installed Agents own the PTY's lifetime. Do not leave
             // an interactive wrapper shell alive after the provider exits.
             Some(if tab.payload["exitShellOnAgentExit"] == true {

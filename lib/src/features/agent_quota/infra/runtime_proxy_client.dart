@@ -6,6 +6,7 @@ import 'package:alera/src/features/remote_hosts/domain/ssh_target.dart';
 import 'package:alera/src/shared/infra/runtime/alera_cli_sidecar.dart';
 import 'package:alera/src/shared/infra/process/command_environment_resolver.dart';
 import 'package:alera/src/shared/infra/process/process_runner.dart';
+import 'package:alera_shared/powershell_quoting.dart';
 import 'package:path/path.dart' as p;
 import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
 
@@ -163,16 +164,16 @@ class RuntimeProxyClient({
             ? r'%LOCALAPPDATA%\Alera\runtime'
             : '~/.alera/runtime');
     if (target.runtimePlatform == 'windows' || target.platform == 'windows') {
-      final localAppDataSuffix = installDir
-          .substring(
-            installDir.startsWith(r'%LOCALAPPDATA%\')
-                ? r'%LOCALAPPDATA%'.length
-                : 0,
-          )
-          .replaceAll("'", "''");
+      final localAppDataSuffix = powerShellSingleQuoteEscaped(
+        installDir.substring(
+          installDir.startsWith(r'%LOCALAPPDATA%\')
+              ? r'%LOCALAPPDATA%'.length
+              : 0,
+        ),
+      );
       final installExpression = installDir.startsWith(r'%LOCALAPPDATA%\')
           ? "\$env:LOCALAPPDATA + '$localAppDataSuffix'"
-          : "'${installDir.replaceAll("'", "''")}'";
+          : powerShellSingleQuoted(installDir);
       return 'powershell -NoProfile -Command '
           '"& (Join-Path ($installExpression) '
           '\'current\\alera.exe\') runtime-proxy"';

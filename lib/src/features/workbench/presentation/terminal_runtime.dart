@@ -33,6 +33,7 @@ import 'package:alera/src/features/workbench/infra/terminal_host/terminal_host_c
 import 'package:alera/src/features/workbench/infra/terminal_clipboard.dart';
 import 'package:alera/src/shared/infra/files/path_identity.dart';
 import 'package:alera/src/shared/infra/uri/external_uri_launcher.dart';
+import 'package:alera_shared/powershell_quoting.dart';
 import 'package:alera_shared/terminal_tab_title.dart';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';

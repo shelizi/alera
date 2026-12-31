@@ -660,6 +660,7 @@ fn terminal_list_and_read_do_not_write_files_or_accept_stale_replies() {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            shell_family: None,
             display_agent_type: None,
         }],
     );
@@ -683,6 +684,7 @@ fn terminal_list_and_read_do_not_write_files_or_accept_stale_replies() {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            shell_family: None,
             display_agent_type: None,
         }],
     );

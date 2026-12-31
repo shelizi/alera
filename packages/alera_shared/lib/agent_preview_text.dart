@@ -1,14 +1,18 @@
 /// A prompt or message of an Agent as the plain text of a preview.
 ///
-/// A startup command that could not be pasted reaches the Agent with `<LF>`
-/// and `<TAB>` for its line breaks and tabs, and the Agent reports it that way.
+/// A startup command that could not be pasted reaches the Agent with ` ⏎ `
+/// for its line breaks, and the Agent reports it that way. Older Hosts wrote
+/// `<LF>` and `<TAB>`.
 /// Markdown marks are dropped because a preview does not render them. Code keeps
 /// what is between its marks.
 String agentPreviewText(String source) {
   final lines = <String>[];
   var fenced = false;
-  for (final raw
-      in source.replaceAll('<LF>', '\n').replaceAll('<TAB>', ' ').split('\n')) {
+  final broken = source
+      .replaceAll(' \u23CE ', '\n')
+      .replaceAll('<LF>', '\n')
+      .replaceAll('<TAB>', ' ');
+  for (final raw in broken.split('\n')) {
     if (raw.trimLeft().startsWith('```')) {
       fenced = !fenced;
       continue;

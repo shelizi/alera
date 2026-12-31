@@ -21,7 +21,7 @@ String? _canonicalClaudeStartupCommand({
   if (config == null || config.trim().isEmpty) return initialCommand;
   final shellName = p.basenameWithoutExtension(interactiveShell).toLowerCase();
   final quoted = switch (shellName) {
-    'pwsh' || 'powershell' => "'" + config.replaceAll("'", "''") + "'",
+    'pwsh' || 'powershell' => powerShellSingleQuoted(config),
     _ when Platform.isWindows => '"' + config.replaceAll('"', '\\"') + '"',
     _ => "'" + config.replaceAll("'", "'\\''") + "'",
   };

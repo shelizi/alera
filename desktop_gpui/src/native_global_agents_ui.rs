@@ -351,6 +351,7 @@ mod exact_history_resume_retry_tests {
             agent_updated_at: None,
             agent_context: None,
             builtin_mcp_status: None,
+            shell_family: None,
             display_agent_type: None,
         };
         assert!(verified_running_history_session(
@@ -631,6 +632,7 @@ mod gpui_dashboard_parity_tests {
             agent_updated_at: Some(updated.into()),
             agent_context: None,
             builtin_mcp_status: None,
+            shell_family: None,
             display_agent_type: None,
         }
     }

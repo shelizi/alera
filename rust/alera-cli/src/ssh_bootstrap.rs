@@ -1,3 +1,4 @@
+use alera_core::process_shell::powershell_single_quoted;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -500,7 +501,7 @@ if (-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) {{
 }}
 Write-Output $install
 "#,
-            install_dir = powershell_string(install_dir),
+            install_dir = powershell_single_quoted(install_dir),
         );
         let output = run_remote_command(target, platform, &script).await?;
         return output
@@ -549,7 +550,7 @@ async fn upload_runtime_artifact(
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path {staging_dir} | Out-Null
 "#,
-            staging_dir = powershell_string(&staging_dir),
+            staging_dir = powershell_single_quoted(&staging_dir),
         );
         run_remote_command(target, platform, &script).await?;
     } else {
@@ -639,8 +640,8 @@ $ErrorActionPreference = 'Stop'
 $current = Get-Content -Raw -Path {current_file}
 & (Join-Path $current 'alera.exe') runtime --runtime-dir {data_dir} --json status | Out-Null
 "#,
-        current_file = powershell_string(&current_file),
-        data_dir = powershell_string(&data_dir),
+        current_file = powershell_single_quoted(&current_file),
+        data_dir = powershell_single_quoted(&data_dir),
     )
 }
 
@@ -748,10 +749,10 @@ set "ALERA_RUNTIME_DIR=%~dp0..\data"
   throw
 }}
 "#,
-        install_dir = powershell_string(install_dir),
-        version_dir = powershell_string(&version_dir),
-        staging_archive = powershell_string(staging_archive),
-        entrypoint = powershell_string(entrypoint),
+        install_dir = powershell_single_quoted(install_dir),
+        version_dir = powershell_single_quoted(&version_dir),
+        staging_archive = powershell_single_quoted(staging_archive),
+        entrypoint = powershell_single_quoted(entrypoint),
     )
 }
 
@@ -928,10 +929,6 @@ fn windows_sftp_path(value: &str) -> String {
 
 pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
-
-pub(crate) fn powershell_string(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
 }
 
 pub(crate) fn powershell_encoded(script: &str) -> String {
