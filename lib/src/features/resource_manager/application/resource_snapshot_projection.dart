@@ -1,5 +1,6 @@
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/workbench/application/workspace_agent_status_projection.dart';
+import 'package:alera/src/features/command_terminal/domain/command_terminal_request.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/resource_manager/domain/machine_cpu_share.dart';
 import 'package:alera/src/features/resource_manager/domain/resource_snapshot.dart';
@@ -38,6 +39,11 @@ ResourceTree buildResourceTree({
   final sessionsByWorkspace = <String, List<ResourceSessionRow>>{};
   final orphans = <ResourceSessionRow>[];
   for (final session in snapshot.sessions) {
+    // The dialog that runs the command owns this terminal and ends it. No tab
+    // ever claims it, so it would look like an orphan while still in use.
+    if (isCommandTerminalWorkspaceId(session.workspaceId)) {
+      continue;
+    }
     final tab = tabsBySessionId[session.sessionId];
     final workspace = workspacesById[session.workspaceId];
     final remote = workspace != null && workspace.hostId != 'local';
