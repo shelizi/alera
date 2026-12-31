@@ -62,6 +62,8 @@ pub(super) enum DesktopWait {
     Short,
     Usual,
     Long,
+    /// Another computer is connected to and reads its worktree first.
+    RemoteRead,
     Usage,
     /// Runs the action the user decided about.
     Decision,
@@ -73,6 +75,7 @@ impl DesktopWait {
             Self::Short => 10,
             Self::Usual => 15,
             Self::Long => 60,
+            Self::RemoteRead => 100,
             Self::Usage => 90,
             Self::Decision => 180,
         })

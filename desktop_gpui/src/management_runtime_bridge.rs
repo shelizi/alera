@@ -262,8 +262,9 @@ impl RelayProcess {
             | "reopenRoomWorker" => {
                 Duration::from_secs(70)
             }
-            // Another computer is connected to and reads its worktree first.
-            "remoteAgentModels" | "remoteResults" | "remoteResultDiff" => Duration::from_secs(100),
+            "remoteAgentModels" => Duration::from_secs(100),
+            // Longer than the relay, which waits 100 seconds for these.
+            "remoteResults" | "remoteResultDiff" => Duration::from_secs(110),
             _ => Duration::from_secs(20),
         };
         match rx.recv_timeout(timeout) {

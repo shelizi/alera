@@ -22,6 +22,7 @@ dismissRoomQuestion	managementAgent.dismissRoomQuestion	15000	messageId,question
 ensureRoomLead	managementAgent.ensureRoomLead	15000	name,instructions,recheck	-
 events	managementAgent.events	15000	managementSessionId,generation,afterCursor,limit	managementSessionId,generation
 executionPlans	orchestration.nativeExecutionPlans	15000	workspace,includeStages,includeReview	workspace
+fetchRemoteResult	managementAgent.fetchRemoteResult	60000	assignmentId,resultId,start	-
 flushHistory	managementAgent.flushHistory	15000	managementSessionId	managementSessionId
 followRoomAgent	managementAgent.followRoomAgent	15000	workspaceId,tabId	-
 forkBotSession	managementAgent.forkBotSession	15000	sourceSessionId,managementSessionId,title,generation,cursor	managementSessionId
@@ -37,9 +38,12 @@ preferences	managementAgent.preferences	15000	-	-
 probeProvider	managementAgent.probeProvider	15000	provider,expectedRevision	-
 prompt	managementAgent.prompt	15000	managementSessionId,generation,text,attachments,projectId,meanwhile	managementSessionId,generation
 providers	managementAgent.providers	15000	-	-
+readRemoteResult	managementAgent.readRemoteResult	60000	assignmentId,resultId,offset	-
 recallRoomMessage	managementAgent.recallRoomMessage	15000	messageId	-
 remoteAgentModels	managementAgent.remoteAgentModels	60000	runtimeId,profileId	-
 remoteProjects	managementAgent.remoteProjects	15000	refresh	-
+remoteResultDiff	managementAgent.remoteResultDiff	100000	assignmentId,resultId	-
+remoteResults	managementAgent.remoteResults	100000	assignmentId	-
 reopenRoomWorker	managementAgent.reopenRoomWorker	60000	assignmentId	-
 resolveBotCreationQuestion	managementAgent.resolveBotCreationQuestion	15000	messageId,questionId,approved	-
 retryRoomMessage	managementAgent.retryRoomMessage	15000	messageId,confirmed	-

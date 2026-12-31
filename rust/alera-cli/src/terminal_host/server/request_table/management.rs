@@ -317,7 +317,7 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .needs("mobileRemoteResultsV1")
     .on_desktop()
-    .desktop_waits(Long),
+    .desktop_waits(RemoteRead),
     management(
         "mobile.management.remoteResults",
         MOBILE,
@@ -326,7 +326,7 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .needs("mobileRemoteResultsV1")
     .on_desktop()
-    .desktop_waits(Long),
+    .desktop_waits(RemoteRead),
     management(
         "mobile.management.resolveBotCreationQuestion",
         MOBILE_CONFLICT,
