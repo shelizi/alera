@@ -6,7 +6,7 @@ use crate::cli::{AgentQuotaAction, AgentQuotaCommand};
 use crate::runtime_host_client::RuntimeHostRpcClient;
 use crate::{print_error, print_value, runtime_dir, USAGE_EXIT_CODE};
 
-const QUOTA_DEADLINE_MS: u64 = 60_000;
+pub(crate) const QUOTA_DEADLINE_MS: u64 = 60_000;
 const USAGE_DEADLINE_MS: u64 = 90_000;
 const MAX_SNAPSHOTS: usize = 128;
 const PROVIDERS: &[&str] = &[
@@ -14,7 +14,21 @@ const PROVIDERS: &[&str] = &[
     "vibe",
 ];
 
-fn validate_quota_response(response: &Value) -> Result<(), &'static str> {
+/// One known provider, and an account only together with it.
+pub(crate) fn valid_quota_filter(provider: &Value, account_id: &Value) -> bool {
+    let provider_ok = provider.is_null()
+        || provider
+            .as_str()
+            .is_some_and(|provider| PROVIDERS.contains(&provider));
+    let account_ok = account_id.is_null()
+        || (!provider.is_null()
+            && account_id
+                .as_str()
+                .is_some_and(|account| !account.trim().is_empty() && account.len() <= 256));
+    provider_ok && account_ok
+}
+
+pub(crate) fn validate_quota_response(response: &Value) -> Result<(), &'static str> {
     match response.get("snapshots").and_then(Value::as_array) {
         Some(rows) if rows.len() <= MAX_SNAPSHOTS => Ok(()),
         _ => Err("Invalid or oversized Host quota response"),

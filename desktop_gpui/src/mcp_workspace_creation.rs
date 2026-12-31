@@ -254,7 +254,7 @@ impl RuntimeCliBridge {
         let response: Value = serde_json::from_slice(&bytes)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         let created = parse_created_workspace(&response, request)?;
-        let registered = self.list_registered_workspaces()?;
+        let registered = self.current_registered_workspaces()?;
         if !registered
             .iter()
             .any(|item| item.id == created.id && item.path == created.path)

@@ -928,7 +928,7 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let response = cx
                 .background_spawn(async move {
-                    let registered = bridge.list_registered_workspaces()?;
+                    let registered = bridge.current_registered_workspaces()?;
                     if !registered.iter().any(|ws| ws.id == source.workspace_id) {
                         return Err(std::io::Error::new(
                             std::io::ErrorKind::NotFound,
@@ -3037,7 +3037,7 @@ impl Workbench {
         cx.notify();
         cx.spawn(async move |view, cx| {
             let reply = cx.background_spawn(async move {
-                let fresh = match bridge.list_registered_workspaces() {
+                let fresh = match bridge.current_registered_workspaces() {
                     Ok(fresh) => fresh,
                     Err(_) => return GlobalAgentCreateReply::NotIssued(
                         "Host Workspace inventory unavailable; no Agent started",

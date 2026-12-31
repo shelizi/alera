@@ -790,13 +790,6 @@ impl RuntimeCliBridge {
         Ok(())
     }
 
-    /// List workspaces already registered with the running Host. Uses
-    /// --no-start only; a missing Host is an error, never an implicit start.
-    pub fn list_registered_workspaces(&self) -> io::Result<Vec<RegisteredHostWorkspace>> {
-        let response = self.terminal_json(&workspaces_verb())?;
-        parse_registered_workspaces(&response)
-    }
-
     /// Create one Host-owned terminal tab inside an already-registered
     /// workspace and return its session identity. The Host owns the PTY; this
     /// bridge only relays the explicit request through the existing CLI.

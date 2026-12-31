@@ -154,7 +154,7 @@ impl RuntimeCliBridge {
             ];
             self.start_runtime_host(&args)?;
         }
-        let registered = self.list_registered_workspaces()?;
+        let registered = self.current_registered_workspaces()?;
         let workspace_id = match select_registered_host_workspace(&active, &registered) {
             Ok(id) => id,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -244,7 +244,7 @@ impl RuntimeCliBridge {
             Err(error) => return Err(error),
         };
         // Project add may already have registered the main workspace.
-        match select_registered_host_workspace(root, &self.list_registered_workspaces()?) {
+        match select_registered_host_workspace(root, &self.current_registered_workspaces()?) {
             Ok(id) => return Ok(id),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -288,7 +288,7 @@ impl RuntimeCliBridge {
         validate_registration(root, &project_id, &response)?;
         // A successful CLI reply alone never authorizes PTY creation. Verify
         // the Host's authenticated inventory contains the exact pathname.
-        select_registered_host_workspace(root, &self.list_registered_workspaces()?)
+        select_registered_host_workspace(root, &self.current_registered_workspaces()?)
     }
 
     /// Use only fixed, internal management verbs. Never accept free-form

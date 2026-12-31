@@ -71,7 +71,7 @@ fn verify_saved_resource_target(
     target: &ResourceWorkspaceTarget,
     root: &Path,
 ) -> bool {
-    bridge.list_registered_workspaces().is_ok_and(|rows| target.matches_registered_root(root, &rows))
+    bridge.current_registered_workspaces().is_ok_and(|rows| target.matches_registered_root(root, &rows))
         && bridge.management_relay().request(
             "terminalClaims",
             serde_json::json!({"workspace":target.workspace,"tabId":target.tab,"sessionId":target.session}),
