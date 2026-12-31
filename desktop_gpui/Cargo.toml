@@ -123,6 +123,9 @@ raw-window-handle = "=0.6.2"
 # #[implement] generates direct windows_core references for COM vtables.
 windows-core = "=0.62.2"
 
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+wry = { version = "=0.58.3", default-features = false, features = ["os-webview"] }
+
 [build-dependencies]
 # Already pinned in Cargo.lock via GPUI's Windows backend. Embed Classic's
 # original .ico resource into the Native EXE for Explorer / taskbar / Alt+Tab.

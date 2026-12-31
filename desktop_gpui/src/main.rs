@@ -1,4 +1,4 @@
-//! Experimental Alera desktop shell powered by native GPUI (no Flutter/WebView).
+//! Experimental Alera desktop shell powered by native GPUI without Flutter.
 mod editor_ui;
 mod native_action_dialog_ui;
 mod native_agent_context_ui;

@@ -450,7 +450,8 @@ on the GPUI thread, which requires profiling before full-scale adoption.
   screen handling, ANSI RGB/indexed colored cells, cursor highlight,
   Text log fallback and explicit manual reconnection.
 - Reuses `alera-core::git::current_branch` for Git branch metadata.
-- No Flutter, Dart VM or WebView in this executable.
+- No Flutter or Dart VM. HTML previews use the system WebView2 runtime on
+  Windows and WKWebView on macOS; Linux opens previews in the default browser.
 - Read-only preview and terminal surfaces never write files; only explicit
   native editor **Save** may update its selected workspace text file.
 
