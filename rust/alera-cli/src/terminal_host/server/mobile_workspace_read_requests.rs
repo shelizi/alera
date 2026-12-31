@@ -56,9 +56,7 @@ pub(super) async fn read_mobile_workspace_image_preview(
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(store, payload).await?;
     let path = require_string_key(payload, "relativePath")?;
-    if path.len() > 4096 || path.contains('\\') ||
-        path.split('/').any(|p| p.is_empty() || p == "." || p == "..") ||
-        Path::new(&path).is_absolute() || payload.get("cwd").is_some() {
+    if !is_plain_preview_path(&path, payload, |c| c == '\\') {
         return Err(HostError::format("Invalid image preview path"));
     }
     let size = payload.get("sizeBytes").and_then(Value::as_u64)
@@ -101,9 +99,7 @@ pub(super) async fn read_mobile_workspace_media_preview(
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(store, payload).await?;
     let path = require_string_key(payload, "relativePath")?;
-    if path.len() > 4096 || path.chars().any(|c| c.is_control() || c == '\\' || c == ':') ||
-        path.split('/').any(|p| p.is_empty() || p == "." || p == "..") ||
-        Path::new(&path).is_absolute() || payload.get("cwd").is_some() {
+    if !is_plain_preview_path(&path, payload, |c| c.is_control() || c == '\\' || c == ':') {
         return Err(HostError::format("Invalid media preview path"));
     }
     let size = payload.get("sizeBytes").and_then(Value::as_u64)

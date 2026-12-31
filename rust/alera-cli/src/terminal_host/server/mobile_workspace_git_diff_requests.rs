@@ -112,12 +112,7 @@ pub(super) fn workspace_git_patch_scoped(
     area: Option<MobileGitDiffArea>,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
-    if path.as_os_str().is_empty()
-        || path
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-        || is_protected_workspace_path(path)
-    {
+    if !is_workspace_relative_file(path) {
         return Err(HostError::state("Workspace Git diff path is invalid."));
     }
     let requested = root.join(path);

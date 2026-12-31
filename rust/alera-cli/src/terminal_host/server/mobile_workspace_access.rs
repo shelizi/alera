@@ -2,6 +2,27 @@
 
 use super::*;
 
+/// A Git request names one file below the workspace root, outside its metadata.
+pub(super) fn is_workspace_relative_file(path: &Path) -> bool {
+    !path.as_os_str().is_empty()
+        && path.components().all(|part| matches!(part, Component::Normal(_)))
+        && !is_protected_workspace_path(path)
+}
+
+/// A preview path is already spelled plainly and brings no root of its own.
+/// Each preview says which characters it refuses.
+pub(super) fn is_plain_preview_path(
+    path: &str,
+    payload: &Value,
+    refused: impl Fn(char) -> bool,
+) -> bool {
+    path.len() <= 4096
+        && !path.chars().any(refused)
+        && !path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        && !Path::new(path).is_absolute()
+        && payload.get("cwd").is_none()
+}
+
 pub(super) fn open_mobile_git_repository(root: &Path) -> HostResult<Repository> {
     let repo = Repository::open(root)
         .map_err(|_| HostError::state("Workspace is not a Git repository."))?;

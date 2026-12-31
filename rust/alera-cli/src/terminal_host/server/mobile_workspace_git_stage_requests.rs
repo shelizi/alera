@@ -103,13 +103,7 @@ pub(super) fn apply_mobile_git_stage(root: &Path, repo: &Repository, index: &mut
 
 pub(super) fn mobile_git_stage_path(relative_path: &str) -> HostResult<&Path> {
     let path = Path::new(relative_path);
-    if relative_path.contains('\0')
-        || path.as_os_str().is_empty()
-        || path
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_)))
-        || is_protected_workspace_path(path)
-    {
+    if relative_path.contains('\0') || !is_workspace_relative_file(path) {
         return Err(HostError::state(
             "Git stage path must be one workspace-relative file.",
         ));
@@ -293,8 +287,7 @@ pub(super) fn workspace_reviewed_staged_patch(
     root: &Path, branch: &str, head: &str, index: &str, relative_path: &str,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
-    if path.as_os_str().is_empty() || path.components().any(|part| !matches!(part, Component::Normal(_)))
-        || is_protected_workspace_path(path) {
+    if !is_workspace_relative_file(path) {
         return Err(HostError::state("Staged patch requires one workspace-relative file."));
     }
     let observed = alera_core::git::staged_commit_snapshot(root)
