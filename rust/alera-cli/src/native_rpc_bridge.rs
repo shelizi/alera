@@ -1216,7 +1216,31 @@ mod tests {
     /// GPUI got "rejected by allowlist" for a menu whose Host side was ready.
     #[test]
     fn every_host_request_named_by_gpui_passes_the_allowlist() {
-        let gpui = include_str!("../../../desktop_gpui/src/runtime_bridge.rs");
+        // The bridge of GPUI is split by domain: a new file of it belongs here.
+        let gpui = concat!(
+            include_str!("../../../desktop_gpui/src/runtime_bridge.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_account_devices.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_agent_hooks.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_automations.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_catalog.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_desktop_settings.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_git_favorites.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_host_status.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_mobile.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_polled_reads.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_private_cloud.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_project_responses.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_projects.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_quota.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_settings_command.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_settings_responses.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_tabs.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_terminal_shapes.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_terminal_verbs.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_terminal_verbs_tests.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_workspaces.rs"),
+            include_str!("../../../desktop_gpui/src/runtime_bridge_worktrees.rs"),
+        );
         let host = concat!(
             include_str!("terminal_host/server/request_table/shared.rs"),
             include_str!("terminal_host/server/requests.rs")
