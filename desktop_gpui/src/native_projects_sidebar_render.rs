@@ -799,9 +799,6 @@ impl Workbench {
                                                     .selected(selected)
                                                     .accessibility_label(agent_caption.clone())
                                                     .cursor_pointer()
-                                                    .tooltip(move |window, cx| {
-                                                        native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)
-                                                    })
                                                     .child(div().w_full().min_w_0().flex().items_center().gap_2()
                                                     .id("agent-room-drag")
                                                     .when_some(agent_project, |row, project| row.on_drag(
@@ -841,6 +838,7 @@ impl Workbench {
                                                             tab_id.clone(), cx,
                                                         );
                                                     }));
+                                                let row = native_agent_context_ui::with_agent_tooltip(row, agent_tooltip);
                                                 let row = if has_title_menu {
                                                     row.context_menu(Self::kit_sidebar_agent_title_menu(
                                                         cx.entity().downgrade(), agent_title_menu.0, agent_title_menu.1, agent_title_menu.2,

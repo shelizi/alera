@@ -284,9 +284,8 @@ class const _WorkspaceTabChip({
             child: Row(
               mainAxisSize: .min,
               children: <Widget>[
-                Tooltip(
+                AleraScrollableTooltip(
                   message: tooltip,
-                  constraints: const BoxConstraints(maxWidth: 480),
                   child: _WorkspaceTabLeadingIcon(
                     tab: tab,
                     agentType: presentation?.agentType,
@@ -308,9 +307,8 @@ class const _WorkspaceTabChip({
                         ? 180
                         : _tabTitleMaxWidth(tab.kind),
                   ),
-                  child: Tooltip(
+                  child: AleraScrollableTooltip(
                     message: tooltip,
-                    constraints: const BoxConstraints(maxWidth: 480),
                     child: Text(
                       caption,
                       maxLines: 1,
@@ -329,9 +327,8 @@ class const _WorkspaceTabChip({
                 ),
                 const SizedBox(width: AleraTokens.space4),
                 if (externalPath != null) ...<Widget>[
-                  Tooltip(
+                  AleraScrollableTooltip(
                     message: tooltip,
-                    constraints: const BoxConstraints(maxWidth: 480),
                     child: const Icon(
                       AleraIcons.external,
                       key: Key('workspace-tab-outside-project'),

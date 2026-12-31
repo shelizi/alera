@@ -80,9 +80,8 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
               child: Row(
                 crossAxisAlignment: .center,
                 children: <Widget>[
-                  Tooltip(
+                  AleraScrollableTooltip(
                     message: tooltip,
-                    constraints: const BoxConstraints(maxWidth: 480),
                     child: switch (widget.displayKind) {
                       final kind? => WorkspaceAgentGroupGlyph(
                         kind: kind,
@@ -95,9 +94,8 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
                     },
                   ),
                   const SizedBox(width: AleraTokens.space6),
-                  Tooltip(
+                  AleraScrollableTooltip(
                     message: tooltip,
-                    constraints: const BoxConstraints(maxWidth: 480),
                     child: AgentIdentityIcon(
                       agentType: widget.agentType,
                       size: 13,
@@ -112,9 +110,8 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Tooltip(
+                        AleraScrollableTooltip(
                           message: tooltip,
-                          constraints: const BoxConstraints(maxWidth: 480),
                           child: TerminalPathDraggable<SidebarPlaceDragData>(
                             data: SidebarPlaceDragData(place: widget.place),
                             feedback: SidebarDragLabel(
@@ -142,9 +139,8 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
                         if (showTaskSummaries &&
                             progress.isNotEmpty) ...<Widget>[
                           const SizedBox(height: 3),
-                          Tooltip(
+                          AleraScrollableTooltip(
                             message: tooltip,
-                            constraints: const BoxConstraints(maxWidth: 480),
                             child: Text(
                               '最新回報：$progress',
                               maxLines: _expanded ? null : 2,
