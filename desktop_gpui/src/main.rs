@@ -34,6 +34,7 @@ mod native_git_graph_compare_ui;
 mod native_git_graph_history;
 mod native_git_graph_menu_ui;
 mod native_git_graph_operations_ui;
+mod native_source_branch_ui;
 mod native_git_graph_rows_ui;
 mod native_git_graph_sidebar_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
@@ -741,6 +742,7 @@ struct Workbench {
     worktree_create_input: Option<Entity<QuickOpenInput>>,
     worktree_create_root: Option<PathBuf>,
     worktree_create_from_existing: bool,
+    source_branches: native_source_branch_ui::SourceBranches,
     picking_workspace: bool,
     external_workspace_launch_busy: bool,
     quick_open: Option<Entity<QuickOpenInput>>,
@@ -2586,6 +2588,7 @@ impl Workbench {
             cx.notify();
             return;
         }
+        self.load_source_branches(project_root.clone(), cx);
         self.worktree_create_root = Some(project_root);
         self.worktree_create_from_existing = false;
         self.worktree_error = None;
@@ -2626,7 +2629,7 @@ impl Workbench {
         let source = if use_existing {
             WorkspaceBranch::Existing
         } else {
-            WorkspaceBranch::New
+            WorkspaceBranch::New { source: self.source_branches.chosen(cx) }
         };
         self.create_workspace_for_branch(root, branch, source, dialog, cx);
     }

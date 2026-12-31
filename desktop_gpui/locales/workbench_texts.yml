@@ -5766,3 +5766,39 @@ _version: 2
   zh-TW: "Git Graph 重新整理時遺失了已保留的歷史記錄"
   zh-CN: "Git Graph 刷新时丢失了已保留的历史记录"
   ja: "Git Graph の更新中に保持していた履歴が失われました"
+# native_source_branch_ui.rs and managed workspace creation
+"Search source branches":
+  en: "Search source branches"
+  zh-TW: "搜尋來源分支"
+  zh-CN: "搜索来源分支"
+  ja: "ソースブランチを検索"
+"Loading source branches":
+  en: "Loading source branches"
+  zh-TW: "正在載入來源分支"
+  zh-CN: "正在加载来源分支"
+  ja: "ソースブランチを読み込み中"
+"Source branch is required":
+  en: "Source branch is required"
+  zh-TW: "必須選擇來源分支"
+  zh-CN: "必须选择来源分支"
+  ja: "ソースブランチを選択してください"
+"Source Branch Is Required":
+  en: "Source Branch Is Required"
+  zh-TW: "必須選擇來源分支"
+  zh-CN: "必须选择来源分支"
+  ja: "ソースブランチを選択してください"
+"git worktree add failed":
+  en: "git worktree add failed"
+  zh-TW: "git worktree add 失敗"
+  zh-CN: "git worktree add 失败"
+  ja: "git worktree add に失敗しました"
+"Linked Workspaces Require a Git Repository Project":
+  en: "Linked Workspaces Require a Git Repository Project"
+  zh-TW: "連結的工作區需要 Git 儲存庫專案"
+  zh-CN: "链接的工作区需要 Git 仓库项目"
+  ja: "リンクされたワークスペースには Git リポジトリのプロジェクトが必要です"
+"Classic Host rejected managed workspace creation":
+  en: "Classic Host rejected managed workspace creation"
+  zh-TW: "Host 拒絕建立工作區，但沒有說明原因。"
+  zh-CN: "Host 拒绝创建工作区，但没有说明原因。"
+  ja: "Host はワークスペースの作成を拒否しましたが、理由は示されていません。"

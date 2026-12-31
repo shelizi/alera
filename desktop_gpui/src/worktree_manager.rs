@@ -160,6 +160,14 @@ impl WorktreeManager {
         self.create_at_ref(branch, "HEAD")
     }
 
+    /// A new branch that starts at a branch the user chose.
+    pub fn create_from(&self, branch: &str, source: &str) -> io::Result<PathBuf> {
+        if source.starts_with('-') {
+            return Err(invalid("This name is not valid in Git."));
+        }
+        self.create_at_ref(branch, source)
+    }
+
     /// Create one managed worktree and new local branch at an exact commit,
     /// leaving this worktree's HEAD, index and files untouched. Existing
     /// refs or target folders are never overwritten.
@@ -285,9 +293,10 @@ impl WorktreeManager {
         Ok(())
     }
 
-    /// Shared non-destructive safety gate for local and Host-managed removals.
-    /// Protect the primary/active worktree, out-of-tree paths and all changes.
-    pub fn preflight_remove(&self, target: &Path) -> io::Result<PathBuf> {
+    /// Non-destructive safety gate for local and Host-managed removals: a
+    /// registered linked checkout that is not in use and has no changes. Where
+    /// it may lie is judged by [`Self::preflight_remove`] or by the Host.
+    pub fn preflight_checkout(&self, target: &Path) -> io::Result<PathBuf> {
         let target = dunce::canonicalize(target)?;
         let entries = self.list()?;
         let primary = primary_worktree(&entries)?;
@@ -314,6 +323,20 @@ impl WorktreeManager {
                 ));
             }
         }
+        let clean = self.git_in(&target, &["status", "--porcelain", "--untracked-files=all"])?;
+        let count = clean.lines().filter(|line| !line.is_empty()).count();
+        if count > 0 {
+            return Err(forbidden(&format!("Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.")));
+        }
+        Ok(target)
+    }
+
+    /// The gate for removing without a Host, which owns nothing but the
+    /// repository's own .worktrees folder.
+    pub fn preflight_remove(&self, target: &Path) -> io::Result<PathBuf> {
+        let target = self.preflight_checkout(target)?;
+        let entries = self.list()?;
+        let primary = primary_worktree(&entries)?;
         let managed_raw = primary.join(".worktrees");
         match fs::symlink_metadata(&managed_raw) {
             Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
@@ -330,11 +353,6 @@ impl WorktreeManager {
             return Err(forbidden(
                 "Only worktrees in the managed .worktrees folder may be removed",
             ));
-        }
-        let clean = self.git_in(&target, &["status", "--porcelain", "--untracked-files=all"])?;
-        let count = clean.lines().filter(|line| !line.is_empty()).count();
-        if count > 0 {
-            return Err(forbidden(&format!("Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.")));
         }
         Ok(target)
     }
@@ -719,6 +737,42 @@ mod tests {
             manager.preflight_remove(manager.root()).unwrap_err().kind(),
             ErrorKind::PermissionDenied
         );
+    }
+
+    #[test]
+    fn the_host_judges_where_a_checkout_lies_but_not_its_other_protections() {
+        let (_dir, manager) = initialized_repo();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let target = elsewhere.path().join("default-location");
+        manager
+            .git_args(&[
+                OsStr::new("worktree"),
+                OsStr::new("add"),
+                OsStr::new("-b"),
+                OsStr::new("outside"),
+                target.as_os_str(),
+            ])
+            .unwrap();
+        let target = dunce::canonicalize(&target).unwrap();
+        assert_eq!(manager.preflight_checkout(&target).unwrap(), target);
+        assert!(manager.preflight_remove(&target).is_err());
+        fs::write(target.join("UNTRACKED"), "keep my data").unwrap();
+        assert!(manager.preflight_checkout(&target).is_err());
+        assert!(manager.preflight_checkout(manager.root()).is_err());
+        assert!(manager.preflight_checkout(elsewhere.path()).is_err());
+        assert!(target.join("UNTRACKED").exists());
+    }
+
+    #[test]
+    fn a_new_branch_starts_at_the_chosen_source() {
+        let (_dir, manager) = initialized_repo();
+        let repo = git2::Repository::open(manager.root()).unwrap();
+        let start = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("base", &start, false).unwrap();
+        let created = manager.create_from("from-base", "base").unwrap();
+        assert!(created.is_dir());
+        assert!(manager.create_from("other", "--force").is_err());
+        assert!(manager.create_from("other", "missing").is_err());
     }
 
     #[test]

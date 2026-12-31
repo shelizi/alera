@@ -11,6 +11,7 @@ impl RuntimeCliBridge {
         project_root: &Path,
         branch: &str,
         reuse_existing_branch: bool,
+        source_branch: Option<&str>,
     ) -> io::Result<PathBuf> {
         if project_id.is_empty()
             || project_id.starts_with('-')
@@ -32,18 +33,16 @@ impl RuntimeCliBridge {
             .arg("--json")
             .arg("--runtime-dir")
             .arg(&self.runtime_dir)
-            .arg("add")
-            .arg("--project-id")
-            .arg(project_id)
-            .arg("--branch")
-            .arg(branch);
-        if reuse_existing_branch {
-            command.arg("--reuse-existing-branch");
-        }
+            .args(workspace_add_arguments(
+                project_id,
+                branch,
+                reuse_existing_branch,
+                source_branch,
+            ));
         command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         let mut child = command.spawn()?;
         let stdout = child
             .stdout
@@ -55,20 +54,30 @@ impl RuntimeCliBridge {
             stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
             Ok(bytes)
         });
+        // Drained while waiting, so a long report cannot block the CLI.
+        let stderr = child.stderr.take();
+        let reasons = thread::spawn(move || -> Vec<u8> {
+            let mut bytes = Vec::new();
+            if let Some(mut stderr) = stderr {
+                let _ = stderr.by_ref().take(16 * 1024).read_to_end(&mut bytes);
+                let _ = io::copy(&mut stderr, &mut io::sink());
+            }
+            bytes
+        });
         let status = match wait_with_timeout(&mut child, Duration::from_secs(180)) {
             Ok(status) => status,
             Err(error) => {
                 let _ = reader.join();
+                let _ = reasons.join();
                 return Err(error);
             }
         };
         let bytes = reader
             .join()
             .map_err(|_| io::Error::other("Managed workspace output reader panicked"))??;
+        let reason = reasons.join().unwrap_or_default();
         if !status.success() {
-            return Err(io::Error::other(
-                "Classic Host rejected managed workspace creation",
-            ));
+            return Err(io::Error::other(creation_refusal(&reason)));
         }
         if bytes.len() as u64 > LIMIT {
             return Err(io::Error::new(
@@ -160,14 +169,14 @@ impl RuntimeCliBridge {
     ) -> io::Result<RemovalOutcome> {
         validate_catalog_identifier(workspace_id)?;
         let manager = crate::worktree_manager::WorktreeManager::discover(project_root)?;
-        // Require the exact managed checkout under primary/.worktrees, a clean
-        // status, and no locked/stale checkout, without deleting anything yet.
+        // Require a clean, linked, unlocked checkout without deleting anything
+        // yet. The Host alone judges whether it lies in storage Alera manages.
         let target = if continued && !manager.list()?.iter().any(|entry| entry.path == target) {
             // Git gave this folder up in an earlier attempt. Only the Host
             // knows whether it may finish the rest.
             target.to_path_buf()
         } else {
-            manager.preflight_remove(target)?
+            manager.preflight_checkout(target)?
         };
         // Never remove the checkout that hosts this UI or its CLI binary.
         for location in [
@@ -263,5 +272,74 @@ impl RuntimeCliBridge {
             )));
         }
         Ok(RemovalOutcome::Removed)
+    }
+}
+
+fn workspace_add_arguments(
+    project_id: &str,
+    branch: &str,
+    reuse_existing_branch: bool,
+    source_branch: Option<&str>,
+) -> Vec<String> {
+    let mut arguments: Vec<String> = ["add", "--project-id", project_id, "--branch", branch]
+        .map(str::to_owned)
+        .to_vec();
+    if reuse_existing_branch {
+        arguments.push("--reuse-existing-branch".to_owned());
+    } else if let Some(source) = source_branch {
+        // One token, so a source can never be read as another option.
+        arguments.push(format!("--source-branch={source}"));
+    }
+    arguments
+}
+
+/// The Host's own reason, which the window translates.
+fn creation_refusal(stderr: &[u8]) -> String {
+    match String::from_utf8_lossy(stderr).trim() {
+        "" => "Classic Host rejected managed workspace creation".to_owned(),
+        reason => reason.chars().take(1024).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_branch_names_its_source_and_an_existing_one_does_not() {
+        assert_eq!(
+            workspace_add_arguments("p", "topic", false, Some("origin/main")),
+            [
+                "add",
+                "--project-id",
+                "p",
+                "--branch",
+                "topic",
+                "--source-branch=origin/main"
+            ],
+        );
+        assert_eq!(
+            workspace_add_arguments("p", "topic", true, Some("main")),
+            [
+                "add",
+                "--project-id",
+                "p",
+                "--branch",
+                "topic",
+                "--reuse-existing-branch"
+            ],
+        );
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_reason_of_the_host() {
+        assert_eq!(
+            creation_refusal(b"Source Branch Is Required\n"),
+            "Source Branch Is Required"
+        );
+        assert_eq!(
+            creation_refusal(b" "),
+            "Classic Host rejected managed workspace creation"
+        );
     }
 }
