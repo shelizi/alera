@@ -658,6 +658,7 @@ const managementStrings = <String, List<String>>{
   'Copy ID': ['複製 ID', '复制 ID', 'ID をコピー'],
   'Copy code': ['複製程式碼', '复制代码', 'コードをコピー'],
   'Copy message': ['複製訊息', '复制消息', 'メッセージをコピー'],
+  'Copy source': ['複製原始碼', '复制源代码', 'ソースをコピー'],
   'Copy tool call ID': ['複製工具呼叫 ID', '复制工具调用 ID', 'ツール呼び出し ID をコピー'],
   'Could not change the Agent. Wait for its current reply, then try again.': [
     '無法更換 Agent。請等目前的回覆結束再試。',
@@ -815,6 +816,7 @@ const managementStrings = <String, List<String>>{
     '详细信息与本轮工具调用匹配。',
     '詳細はこのターンのツール呼び出しと一致しています。',
   ],
+  'Diagram': ['圖表', '图表', '図'],
   'Did Not Start': ['未能啟動', '未能启动', '起動失敗'],
   'Disabled': ['停用', '禁用', '無効'],
   'Discard': ['捨棄', '放弃', '破棄'],
@@ -833,6 +835,7 @@ const managementStrings = <String, List<String>>{
   'Don\'t': ['不要', '不要', 'しない'],
   'Done': ['完成', '完成', '完了'],
   'Download': ['下載', '下载', 'ダウンロード'],
+  'Drawing diagram...': ['正在繪製圖表...', '正在绘制图表...', '図を描画中...'],
   'Drop to start in {name}': [
     '放開以在 {name} 啟動',
     '松开以在 {name} 启动',
@@ -1658,6 +1661,7 @@ const managementStrings = <String, List<String>>{
         'ターミナルの確認、質問への回答、作業の承認は、{name} で Alera を開いて行ってください。',
       ],
   'Open Chat': ['開啟聊天', '打开聊天', 'チャットを開く'],
+  'Open Diagram': ['開啟圖表', '打开图表', '図を開く'],
   'Open On {name}': ['在 {name} 上開啟', '在 {name} 上打开', '{name} で開く'],
   'Open Terminal': ['開啟終端機', '打开终端', 'ターミナルを開く'],
   'Open With Default App': ['用預設程式開啟', '用默认程序打开', '既定のアプリで開く'],
@@ -2632,6 +2636,11 @@ const managementStrings = <String, List<String>>{
         'このチャットは Bot に表示されなくなります。この Bot 用に作られたものはアーカイブされます。',
       ],
   'The chat stayed busy.': ['聊天一直在忙。', '聊天一直在忙。', 'チャットが使用中のままでした。'],
+  'The computer cannot draw diagrams right now.': [
+    '電腦目前無法繪製圖表。',
+    '电脑目前无法绘制图表。',
+    '現在コンピューターで図を描画できません。',
+  ],
   'The computer is slow to answer. Trying again...': [
     '電腦回應較慢，正在重試…',
     '电脑响应较慢，正在重试…',
@@ -3546,6 +3555,16 @@ const managementStrings = <String, List<String>>{
     '這段對話已在另一個分頁開啟。',
     '这段对话已在另一个标签页打开。',
     'この会話はすでに別のタブで開かれています。',
+  ],
+  'This diagram could not be drawn.': [
+    '無法繪製這張圖。',
+    '无法绘制这张图。',
+    'この図を描画できませんでした。',
+  ],
+  'This diagram is too large to draw.': [
+    '這張圖太大，無法繪製。',
+    '这张图太大，无法绘制。',
+    'この図は大きすぎて描画できません。',
   ],
   'This file can run as a program, so it is not opened here. It can be found on the computer of this chat.':
       [

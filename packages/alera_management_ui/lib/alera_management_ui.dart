@@ -16,6 +16,7 @@ import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_diagrams.dart';
 import 'src/management_editor_context_card.dart';
 import 'src/management_chat_agent_picker.dart';
 import 'src/management_chat_cards.dart';
@@ -77,6 +78,8 @@ export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
 export 'src/management_transcript_line.dart' show ManagementSpinner;
 export 'src/management_web_links.dart' show ManagementWebLinks;
+export 'src/management_diagrams.dart'
+    show ManagementDiagramStore, ManagementDiagrams;
 export 'src/management_main_button.dart' show ManagementOpenAgentButton;
 export 'src/management_markdown.dart' show ManagementMarkdown;
 export 'src/management_localizations.dart'
@@ -159,6 +162,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   /// The newest message when the reader left the end.
   String? _leftAt;
+  late final _diagrams = ManagementDiagramStore(
+    (source) => widget.client.request('renderDiagram', {
+      'source': source,
+      'theme': 'dark',
+    }, const Duration(seconds: 30)),
+  );
   late final _files = ManagementFileAccess(
     platform: () => widget.platform,
     local: !_mobile,
@@ -745,7 +754,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
     final panel = ManagementEditorContextScope(
       source: widget.platform.editorContext,
-      child: files,
+      child: ManagementDiagrams(store: _diagrams, child: files),
     );
     // Also for texts that are marked one by one, and what they open.
     return DefaultSelectionStyle.merge(
