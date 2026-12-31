@@ -968,6 +968,7 @@ class _Conversations {
   String owner = '';
   Future<void> waitingReady = Future.value();
   Future<void> saving = Future.value();
+  int cleared = 0;
   String? wantedMessage;
 }
 
@@ -1040,9 +1041,12 @@ class ManagementSessionMemory {
     final kept = _conversations;
     kept.waitingStore = store;
     kept.owner = owner;
+    final cleared = kept.cleared;
     kept.waitingReady = () async {
       try {
         final restored = managementDecodeWaiting(owner, await store.load());
+        // Access went while they were read.
+        if (cleared != kept.cleared) return;
         final known = {for (final message in kept.roomOutgoing) message.id};
         kept.roomOutgoing.insertAll(0, [
           for (final message in restored)
@@ -1053,6 +1057,9 @@ class ManagementSessionMemory {
       }
     }();
   }
+
+  /// Leaves what was written down where it is, for a view that only goes away.
+  void stopKeepingWaiting() => _conversations.waitingStore = null;
 
   /// Until then messages of an earlier start may still turn up.
   Future<void> get waitingReady => _conversations.waitingReady;
@@ -1189,6 +1196,7 @@ class ManagementSessionMemory {
     _conversations.roomChoices.clear();
     // Whoever lost access must not have anything sent in their name later.
     _conversations.roomOutgoing.clear();
+    _conversations.cleared++;
     unawaited(saveWaiting());
     selectedId = null;
     sessionSummaries = const [];

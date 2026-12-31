@@ -94,7 +94,12 @@ ManagementDrafts managementDrafts(Ref ref, String runtimeId) {
   final drafts = ManagementDrafts(
     places: _PagePlaces(ref.read(pageStateStoreProvider), runtimeId),
   );
+  drafts.bots.keepWaitingIn(
+    _PageWaiting(ref.read(pageStateStoreProvider), runtimeId),
+    owner: runtimeId,
+  );
   ref
+    ..onDispose(drafts.bots.stopKeepingWaiting)
     ..onDispose(drafts.places.clear)
     ..onDispose(drafts.clear);
   ref.watch(pageStateStoreProvider).restore('messages/$runtimeId', (saved) {
@@ -305,4 +310,19 @@ class ManagementAccess extends _$ManagementAccess {
     }
     return result;
   }
+}
+
+/// Messages waiting for the Host, kept over a reload of the page. Signing out
+/// clears them with everything else that the page keeps.
+class _PageWaiting implements ManagementPlaceStore {
+  _PageWaiting(this._store, String runtimeId) : _key = 'waiting/$runtimeId';
+
+  final PageStateStore _store;
+  final String _key;
+
+  @override
+  String? load() => _store.restore(_key, (saved) => saved as String);
+
+  @override
+  void save(String value) => _store.write(_key, value);
 }

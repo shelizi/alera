@@ -122,6 +122,24 @@ void main() {
     await close(tester);
   });
 
+  test('losing access drops what waits, also while it is being read', () async {
+    final store = _Kept()
+      ..saved = managementEncodeWaiting('mine', [
+        ManagementRoomOutgoing(
+          id: 'a',
+          text: 'private',
+          projectId: '',
+          sentAt: DateTime(2027),
+        ),
+      ]);
+    final memory = ManagementSessionMemory()
+      ..keepWaitingIn(store, owner: 'mine')
+      ..clear();
+    await memory.saveWaiting();
+    expect(memory.roomOutgoing, isEmpty);
+    expect(store.saved, isNot(contains('private')));
+  });
+
   test('only messages for the same readers are joined', () {
     ManagementRoomOutgoing message(
       String id, {
