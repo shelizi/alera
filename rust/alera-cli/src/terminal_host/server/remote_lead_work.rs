@@ -113,43 +113,6 @@ impl ServerActor {
         })
     }
 
-    /// A phone accepts work on another computer, adds to it or confirms past a
-    /// takeover only when the user gave it out. It may still stop the work of
-    /// a lead, as long as nobody there is in charge.
-    pub(super) async fn check_phone_order(&self, method: &str, payload: &Value) -> HostResult<()> {
-        let store = &self.runtime_store;
-        let named = |key: &str| payload[key].as_str().map(str::to_owned);
-        let id = match method {
-            "acceptAssignment" => named("assignmentId"),
-            "stopAssignment" if payload["confirmed"] == true => named("assignmentId"),
-            "postRoomMessage" => self.posted_to_remote_work(payload).await?,
-            // A further message of that work, under its own ID.
-            "retryRoomMessage" => {
-                let id = named("messageId").unwrap_or_default();
-                match store.is_remote_message(&id).await.map_err(stored)? {
-                    true => store
-                        .room_message(&id)
-                        .await
-                        .map_err(stored)?
-                        .and_then(|message| message.target)
-                        .map(|target| target.id),
-                    false => None,
-                }
-            }
-            _ => None,
-        };
-        let Some(id) = id else {
-            return Ok(());
-        };
-        let work = store.remote_room_work(&id).await.map_err(stored)?;
-        if work.is_some_and(|work| work.bot_id.is_some()) {
-            return Err(HostError::state(
-                "A lead gave this work to another computer. Do this on the computer.",
-            ));
-        }
-        Ok(())
-    }
-
     pub(super) async fn post_remote_message(
         &mut self,
         by: By,

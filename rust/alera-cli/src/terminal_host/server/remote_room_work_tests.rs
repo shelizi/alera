@@ -822,8 +822,35 @@ async fn a_phone_that_was_never_approved_cannot_confirm_anything() {
 }
 
 #[tokio::test]
-async fn a_phone_leaves_the_work_of_a_lead_to_the_computer() {
+async fn a_phone_does_for_the_work_of_a_lead_what_the_computer_does() {
     let (_dir, mut actor, id) = taken_over_with_a_phone(true).await;
-    let refused = phone_accepts(&mut actor, &id, true).await.unwrap();
-    assert!(refused.contains("Do this on the computer"), "{refused}");
+    let refused = phone_accepts(&mut actor, &id, false).await.unwrap();
+    assert!(refused.contains("was taken over"), "{refused}");
+    assert_eq!(phone_accepts(&mut actor, &id, true).await, None);
+}
+
+#[tokio::test]
+async fn a_phone_takes_back_and_sends_again_like_the_computer() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let method = "mobile.management.takeBackRemoteWork";
+    let payload = json!({"assignmentId":id});
+    let taken = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    assert_eq!(taken.unwrap(), json!({"saved":true}));
+    // It is still on its way, which is what the computer would hear too.
+    let method = "mobile.management.retryRoomMessage";
+    let payload = json!({"messageId":id});
+    let again = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    let refused = again.unwrap_err().to_string();
+    assert!(refused.contains("no longer in that state"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_revoked_phone_cannot_take_work_back() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let store = actor.runtime_store.clone();
+    store.revoke_mobile_device("phone").await.unwrap();
+    let method = "mobile.management.takeBackRemoteWork";
+    let payload = json!({"assignmentId":id});
+    let taken = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    assert!(taken.is_err());
 }

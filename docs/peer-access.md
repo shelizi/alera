@@ -106,15 +106,16 @@ The asking Host stores a message before it leaves and sends the messages of a co
 
 ### For The Apps
 
-- `managementAgent.postRoomMessage`, `answerRoomQuestion`, `cancelRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` take work on another computer like work here. `managementAgent.takeBackRemoteWork` with `assignmentId` takes it back (desktop only). A message to another computer cannot be recalled.
+- `managementAgent.postRoomMessage`, `answerRoomQuestion`, `cancelRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` take work on another computer like work here. `managementAgent.takeBackRemoteWork` with `assignmentId` takes it back. A message to another computer cannot be recalled.
 
 #### Phones
 
-A paired phone with full control, while the desktop allows phones to do more than read, goes on with work on another computer like the desktop, for work the user gave out: `mobile.management.postRoomMessage`, `acceptAssignment` and `stopAssignment`. Each of them takes `confirmed`, which counts for work on another computer only. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`. For work a lead gave out, a phone cannot accept, send a further message, retry one or confirm; it can still stop it while nobody there is in charge. `answerRoomQuestion` and `retryRoomMessage` take no `confirmed`, and a phone cannot take work back.
+A paired phone with full control, while the desktop allows phones to do more than read, does with work on another computer what the desktop user can do in the group chat, whether the user or a lead for the user gave it out: `mobile.management.postRoomMessage`, `retryRoomMessage`, `answerRoomQuestion`, `cancelRoomMessage`, `acceptAssignment`, `stopAssignment` and `takeBackRemoteWork`. The rules are the same. `postRoomMessage`, `acceptAssignment` and `stopAssignment` take `confirmed` to go on after a takeover, as on the desktop. An answer to a question and taking back need none. A retried message keeps what it was sent with, so one written before a takeover is refused again on either device for as long as someone there is in charge. A device that was never approved or was revoked is refused, and an older phone never sends `confirmed`, so it keeps getting `taken_over`. Dispatching to another computer stays on the desktop.
 
 The confirmation on the phone is not built yet. What it needs:
 
-- It opens only after the Host refused one of the three requests with the code `taken_over`. Nothing is sent with `confirmed` before that, which also keeps an older Host, which refuses the unknown field, out of it. `inCharge` of the work (`hostUser` or `hostLead`) may label the card beforehand.
+- Taking back is offered for work whose `inCharge` is `hostUser` or `hostLead`, as on the desktop. A Host that does not have the request yet refuses it, and the screen shows that.
+- The confirmation opens only after the Host refused one of the three requests with the code `taken_over`. Nothing is sent with `confirmed` before that, which also keeps an older Host, which refuses the unknown field, out of it. `inCharge` of the work (`hostUser` or `hostLead`) may label the card beforehand.
 - Title: `Taken Over On Another Computer`.
 - Text: `This work was taken over on {computer}. Go on anyway?`
 - Buttons: `Cancel`, and by request `Send Anyway`, `Accept Anyway` or `Stop Anyway`. Confirming sends the same request again with `confirmed: true` and the same `messageId`. Cancel sends nothing and keeps the written text.

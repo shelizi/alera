@@ -566,6 +566,13 @@ pub(super) const REQUESTS: &[Request] = &[
     .of_session()
     .needs("mobileManagementAgentV1"),
     management(
+        "mobile.management.takeBackRemoteWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileManagementRoomsV1"),
+    management(
         "mobile.management.toolDetail",
         MOBILE,
         Read,

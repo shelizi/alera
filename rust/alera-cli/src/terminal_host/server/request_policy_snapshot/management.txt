@@ -68,6 +68,7 @@ stop	managementSessionId,generation	session	generation	Control,Review
 stopAssignment	assignmentId,confirmed	-	-	Control,Review
 stopRoomAnswer	botId	-	-	Control,Review
 switchAgent	managementSessionId,expectedRevision,provider	session	-	Control,Review
+takeBackRemoteWork	assignmentId	-	-	Control,Review
 toolDetail	managementSessionId,generation,toolCallId	session	generation	ReadOnly,Control,Review
 unfollowRoomAgent	assignmentId	-	-	Control,Review
 updateSession	managementSessionId,expectedRevision,title,pinned,archived	session	-	Control,Review
