@@ -1,8 +1,5 @@
-import 'package:flutter/foundation.dart';
-
 /// Keep the local branch picker independent of remote metadata failures.
 /// A current local checkout must remain visible even if discovery is stale.
-@visibleForTesting
 List<String> filterWorkspaceLocalBranches({
   required List<String> branches,
   required String currentBranch,
@@ -20,7 +17,6 @@ List<String> filterWorkspaceLocalBranches({
   }.toList()..sort());
 }
 
-@visibleForTesting
 List<WorkspaceBranchTreeRow> buildWorkspaceBranchTreeRows(
   List<String> branches, {
   String namespace = 'branch',
@@ -70,7 +66,6 @@ List<WorkspaceBranchTreeRow> buildWorkspaceBranchTreeRows(
   return rows;
 }
 
-@visibleForTesting
 class const WorkspaceBranchTreeRow({
   required this.segment,
   required this.fullPath,
