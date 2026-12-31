@@ -299,9 +299,7 @@ impl RuntimeCliBridge {
                 "GPUI permits only bounded allowlisted no-start terminal and history verbs",
             ));
         }
-        if !self.runtime_dir.join("host.json").is_file()
-            && !self.runtime_dir.join("runtime-host.json").is_file()
-        {
+        if !self.has_control_file() {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
                 "No existing runtime host control file",

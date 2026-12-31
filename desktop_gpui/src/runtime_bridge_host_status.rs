@@ -3,9 +3,7 @@ use super::*;
 
 impl RuntimeCliBridge {
     pub fn has_runtime_control_file(&self) -> bool {
-        ["host.json", "runtime-host.json"]
-            .iter()
-            .any(|name| self.runtime_dir.join(name).is_file())
+        self.has_control_file()
     }
 
     pub fn prepare_runtime_quit(&self, force_instance: Option<&str>) -> io::Result<Value> {

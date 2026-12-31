@@ -488,4 +488,16 @@ mod tests {
         assert!(!runtime.path().join("runtime-host.json").exists());
         assert!(!runtime.path().join("host.json").exists());
     }
+
+    #[test]
+    fn either_control_file_name_means_there_is_a_host() {
+        for name in ["host.json", "runtime-host.json"] {
+            let runtime = tempfile::tempdir().unwrap();
+            let bridge = RuntimeCliBridge::new(runtime.path().join("missing-cli"), runtime.path());
+            assert!(!bridge.has_control_file());
+            std::fs::write(runtime.path().join(name), "{}").unwrap();
+            assert!(bridge.has_control_file(), "{name}");
+            assert!(bridge.has_runtime_control_file(), "{name}");
+        }
+    }
 }

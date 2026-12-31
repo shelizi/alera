@@ -25,9 +25,7 @@ impl RuntimeCliBridge {
                 "Invalid quota filter",
             ));
         }
-        if !self.runtime_dir.join("host.json").is_file()
-            && !self.runtime_dir.join("runtime-host.json").is_file()
-        {
+        if !self.has_control_file() {
             return Err(io::Error::new(
                 ErrorKind::NotConnected,
                 "Classic Runtime Host is not running",
@@ -131,9 +129,7 @@ impl RuntimeCliBridge {
                 "Usage period must be 7, 30 or 90 days",
             ));
         }
-        if !self.runtime_dir.join("host.json").is_file()
-            && !self.runtime_dir.join("runtime-host.json").is_file()
-        {
+        if !self.has_control_file() {
             return Err(io::Error::new(
                 ErrorKind::NotConnected,
                 "Classic Runtime Host is not running",

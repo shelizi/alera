@@ -11,9 +11,7 @@ impl RuntimeCliBridge {
         args: &[OsString],
         input: Option<&[u8]>,
     ) -> io::Result<Value> {
-        if !self.runtime_dir.join("host.json").is_file()
-            && !self.runtime_dir.join("runtime-host.json").is_file()
-        {
+        if !self.has_control_file() {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
                 "Classic Runtime Host is not running",
