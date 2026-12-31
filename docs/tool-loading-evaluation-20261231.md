@@ -234,7 +234,7 @@ The `_meta` mark is documented for Claude Code. For Antigravity only a user repo
 
 - **First and second step:** in Alera 1.33. The server instructions say what the tools are for (`management_mcp_guide.rs`), and the search of the chat has shorter excerpts and one limit for the whole answer (`room_search_excerpts.rs`).
 - **Third step:** in Alera 1.34. The 13 longest descriptions lost background and repetition. Limits, conditions and rules such as "no automatic retries" stay, and a test in `management_tool_access.rs` holds them.
-- **Fourth step:** in Alera 1.34. The six parts come with an answer or a message (`management_lead_rules.rs`), and one line stays for each. An update about a worker ends with one sentence of 244 bytes instead of up to 1,170. What only that end said is now in `CHECK` and `NEWS`. See "Rules that come when they are needed" in `management-agent-acp.md`.
+- **Fourth step:** in Alera 1.34. The six parts come with an answer or a message (`management_lead_rules.rs`), and one line stays for each. An update about a worker ends with one sentence of 244 bytes instead of up to 1,170. What only that end said is now in `CHECK` and `NEWS`. See "Rules that come when they are needed" in `management-agent-group-chat.md`.
 
 Bytes of the tool list, computed as above. The numbers before are those of 1.33 with the first two steps and one more tool, so they differ from the table further up:
 

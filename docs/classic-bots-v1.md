@@ -36,7 +36,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 * A worker that reports shows **Accept**, because a report is not yet a checked result. The line above the message box lists the work that nobody accepted yet, and each entry leads to its card. Paired phones that may control Management Agent can accept too.
 * The lead keeps a Host-persisted **Lead Todo List** (up to 100 items, short single-line title up to 80 characters, optional expandable details up to 500 characters) separate from an Agent's in-memory plan, and can schedule countdown or cron reminders that arrive in the group chat.
 * Group chat messages can be searched (including fuzzy search when supported). **Dispatch Order** and **Lead Agent Order** configure quota-aware worker selection and lead failover, alongside worker limits, report format, and unchecked-report reminders. Detected model menus are available in order rows.
-* The lead can track multi-branch integrations with persistent merge batches (`alera.create_merge_batch`, `alera.add_merge_batch_branch`, `alera.record_merge_check`, `alera.get_merge_batch`, `alera.merge_batch_branch`); see [Merge Batches](management-agent-acp.md#merge-batches).
+* The lead can track multi-branch integrations with persistent merge batches (`alera.create_merge_batch`, `alera.add_merge_batch_branch`, `alera.record_merge_check`, `alera.get_merge_batch`, `alera.merge_batch_branch`); see [Merge Batches](management-agent-bots.md#merge-batches).
 * With a self-hosted server and approved peer computers under **Settings > Other Computers**, the group chat can dispatch user tasks and attachments (`peerFilesV1`, 25 MiB per file and 1 GiB per source; a group chat message allows up to 10 attachments, while the cross-host protocol allows up to 20) to another computer; see [Work From Other Computers](peer-access.md) for permissions and known limits.
 
 ## Purpose and memory
@@ -47,7 +47,7 @@ Bots saved by an earlier version, where the purpose was only a local note, ask o
 
 ## Starting and stopping
 
-There is nothing to start or stop. See the lifecycle section of `management-agent-acp.md`.
+There is nothing to start or stop. See the lifecycle section of `management-agent-lifecycle.md`.
 
 ## Dropping paths
 
