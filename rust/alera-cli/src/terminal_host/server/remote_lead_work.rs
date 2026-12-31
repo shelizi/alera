@@ -178,8 +178,9 @@ impl ServerActor {
             lead: by.0,
             body,
             message: NewRoomMessage {
+                // No row of `projects` stands for work on another computer:
+                // the page finds these messages by the work they go to.
                 id: post.message_id,
-                project_id: Some(work.project.clone()),
                 text: post.text,
                 reply_to: post.reply_to,
                 target: Some(remote_target_of(&work)),
@@ -215,7 +216,6 @@ impl ServerActor {
             "choices":answer.choices,"own":answer.own});
         let shown = NewRoomMessage {
             id: answer.message_id,
-            project_id: Some(work.project.clone()),
             reply_to: Some(answer.question_id),
             target: Some(remote_target_of(&work)),
             ..Default::default()

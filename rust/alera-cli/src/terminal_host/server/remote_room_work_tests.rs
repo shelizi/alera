@@ -851,7 +851,7 @@ async fn a_phone_takes_back_and_sends_again_like_the_computer() {
     assert_eq!(taken.unwrap(), json!({"saved":true}));
     // It is still on its way, which is what the computer would hear too.
     let method = "mobile.management.retryRoomMessage";
-    let payload = json!({"messageId":id});
+    let payload = json!({"messageId":id,"confirmed":true});
     let again = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
     let refused = again.unwrap_err().to_string();
     assert!(refused.contains("no longer in that state"), "{refused}");
