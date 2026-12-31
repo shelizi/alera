@@ -105,6 +105,7 @@ part 'src/management_panel_refresh.dart';
 part 'src/management_panel_rows_view.dart';
 part 'src/management_panel_selection.dart';
 part 'src/management_panel_session_actions.dart';
+part 'src/management_panel_settings.dart';
 part 'src/management_panel_state.dart';
 
 String _phaseLabel(String? phase) => switch (phase) {
@@ -546,47 +547,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _draftFocus.requestFocus();
   }
 
-  Future<void> _loadPreferences() =>
-      _settingsController.loadPreferences(loadAdapter: _loadAdapter);
-
   Widget _composer(Widget composer) =>
       widget.composerBuilder?.call(context, this, composer) ?? composer;
 
-  void _scheduleProbePoll() => _settingsController.scheduleProbePoll();
-
-  void _loadAdapter() {
-    final paths = managementJson(
-      managementJson(_preferences!['preferences'])['adapterPaths'],
-    );
-    _adapter.text = paths[_prefProvider]?.toString() ?? '';
-  }
-
-  Future<void> _save() => _settingsController.save(
-    adapterPath: _adapter.text,
-    loadAdapter: _loadAdapter,
-    closeSettings: () {
-      if (mounted) setState(() => _settings = false);
-    },
-  );
-
   void _prepareAgent() => _draftController.prepareAgent();
-
-  Widget _configuration() => ManagementChatSettings(
-    controller: _settingsController,
-    adapter: _adapter,
-    busy: _busy,
-    onProviderChanged: (id) => setState(() {
-      _prefProvider = id;
-      _loadAdapter();
-    }),
-    onAdapterEdited: () => setState(() {}),
-    onProbe: (id) =>
-        unawaited(_run(() => _settingsController.probeProvider(id))),
-    onRefreshProbe: () =>
-        unawaited(_run(_settingsController.refreshProviderSnapshot)),
-    onRefresh: () => unawaited(_run(_loadPreferences)),
-    onSave: () => unawaited(_run(_save)),
-  );
 
   bool get _canChangeAgent => canChangeManagementAgent(
     fresh: _fresh,
@@ -620,15 +584,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         run: _run,
         client: () => widget.client,
       );
-
-  Future<void> _loadAgents() async {
-    try {
-      await _loadPreferences();
-    } catch (_) {
-      // The Agent of this chat is still listed.
-    }
-    if (mounted) setState(() => _agentsLoaded = true);
-  }
 
   Future<void> _openPicker(BuildContext anchor, bool archived) =>
       showManagementAgentPicker(
