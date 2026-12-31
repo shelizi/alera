@@ -18,11 +18,10 @@ typedef MobileFilenameSearchBatch = ({
 /// list with the folder contents.
 class MobileWorkspaceFilenameSearchState {
   MobileWorkspaceFilenameSearchState({
-    required MobileWorkspaceFilenameCache cache,
-    required MobileFilenameScope Function() scope,
+    required this._cache,
+    required this._scope,
     this.typingDelay = const Duration(milliseconds: 180),
-  }) : _cache = cache,
-       _scope = scope;
+  });
 
   final MobileWorkspaceFilenameCache _cache;
   final MobileFilenameScope Function() _scope;

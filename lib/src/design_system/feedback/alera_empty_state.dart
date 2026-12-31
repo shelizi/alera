@@ -15,6 +15,7 @@ class const AleraEmptyState({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final title = this.title;
     final localizedTitle = title == null || title.trim().isEmpty
         ? title
         : context.tr(title);

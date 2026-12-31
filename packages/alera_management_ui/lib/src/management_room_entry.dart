@@ -99,6 +99,10 @@ class ManagementRoomEntry extends StatelessWidget {
   final ManagementRoomEntryActions actions;
   final ManagementAssignment? worker;
 
+  /// The work on another computer that was started from this message, while it
+  /// is not certain that it arrived there.
+  final ManagementAssignment? sent;
+
   /// The message this one replies to.
   final ManagementRoomMessage? answers;
 

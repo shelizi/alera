@@ -9,7 +9,8 @@ part of 'mobile_runtime_client.dart';
 /// the screen and came back. The host asks with `outputResyncRequired` and
 /// re-arms that ask every few milliseconds until the client answers, so the
 /// answer has to be idempotent per session.
-mixin MobileRuntimeTerminalOutputResync implements MobileTerminalOutputControl {
+mixin MobileRuntimeTerminalOutputResync on MobileRuntimeTerminalRequests
+    implements MobileTerminalOutputControl {
   final Map<String, Future<void>> _pendingOutputResyncs =
       <String, Future<void>>{};
 
@@ -26,15 +27,7 @@ mixin MobileRuntimeTerminalOutputResync implements MobileTerminalOutputControl {
   /// older Host never says so and sends all of it before the reply.
   final Set<String> _staleOutputs = <String>{};
 
-  Future<Map<String, Object?>> _requestMapAtReply(
-    String type,
-    Map<String, Object?> payload,
-    void Function(Map<String, Object?>) observer,
-  );
-
   void emitTerminalOutput(MobileTerminalOutputEvent event);
-
-  bool get isConnectionUsable;
 
   void handleOutputResyncRequired(Map<String, Object?> payload) {
     final sessionId = payload['sessionId'];
@@ -83,6 +76,7 @@ mixin MobileRuntimeTerminalOutputResync implements MobileTerminalOutputControl {
     }
   }
 
+  @override
   void _forgetOutputPause(String sessionId) {
     _pausedOutputs.remove(sessionId);
     _catchingUpOutputs.remove(sessionId);
@@ -98,6 +92,7 @@ mixin MobileRuntimeTerminalOutputResync implements MobileTerminalOutputControl {
     }
   }
 
+  @override
   void _forgetStaleOutput(String sessionId) => _staleOutputs.remove(sessionId);
 
   MobileTerminalOutputEvent _markCatchUp(MobileTerminalOutputEvent event) =>

@@ -1,0 +1,4 @@
+linter:
+  rules:
+    unnecessary_primary_constructor_body: true
+    unnecessary_const_in_enum_constructor: true
