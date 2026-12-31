@@ -90,7 +90,8 @@
 //! | it did nothing yet | sending | queued | `wait_remote_message` |
 //! | the deadline passed | queued | failed | `expire_remote_messages` |
 //! | the deadline passed | sending | uncertain | `expire_remote_messages` |
-//! | the work ended | queued, sending | failed | `end_messages` |
+//! | the work ended | queued | failed | `end_messages` |
+//! | the work ended | sending | uncertain | `end_messages` |
 //! | it says what became of the message | queued, sending, uncertain, failed | delivered, uncertain or failed | `take_in` |
 //! | any event of the work | sending, uncertain, failed | delivered, or answered for a report | `post_remote_event` |
 //! | a report of the work | delivered | answered | `post_remote_event` |

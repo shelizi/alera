@@ -229,8 +229,9 @@ async fn say(
 
 /// Messages nobody will read any more.
 async fn end_messages(connection: &mut SqliteConnection, command: &str) -> Result<()> {
-    // "The work ended", for all messages of the work at once.
-    sqlx::query("UPDATE roomMessages SET delivery='failed',problem=? WHERE delivery IN ('queued','sending') AND id IN (SELECT id FROM remoteMessages WHERE command=?)")
+    // "The work ended", for all messages of the work at once. One on its way
+    // may have been read, so it gets no reason that says otherwise.
+    sqlx::query("UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'failed' ELSE 'uncertain' END,problem=CASE delivery WHEN 'queued' THEN ? END WHERE delivery IN ('queued','sending') AND id IN (SELECT id FROM remoteMessages WHERE command=?)")
         .bind(ENDED)
         .bind(command)
         .execute(connection)
