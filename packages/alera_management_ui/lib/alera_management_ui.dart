@@ -2681,7 +2681,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         _draftFocus.requestFocus();
       }),
       onDeleteQueued: (index) =>
-          setState(() => _memory.queue(id).removeAt(index)),
+          setState(() {
+            widget.platform.editorContext?.forget(id);
+            _memory.queue(id).removeAt(index);
+          }),
       onClearQueue: () => setState(_memory.queue(id).clear),
       canResume: _canSubmitDraft,
       onResumeQueue: () => _resumeQueue(id),
