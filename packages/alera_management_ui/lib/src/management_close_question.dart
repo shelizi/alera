@@ -21,6 +21,27 @@ final _modelChange = RegExp(
   r'\((confirmed|sent, unconfirmed|saved for next start|failed: .+)\)\.$',
 );
 
+/// What the Host asks before it creates a Bot, and what it writes afterwards.
+/// Only the first line, because the purpose follows the question.
+final _botCreation = RegExp(
+  r'^(?:(Create Bot) "(.+)"\?|Bot "(.+)" was created\.'
+  r'|Bot creation for "(.+)" was cancelled\.)$',
+);
+
+String? _botCreationNotice(BuildContext context, String text) {
+  final first = text.split('\n').first;
+  final matched = _botCreation.firstMatch(first.trimRight());
+  if (matched == null) return null;
+  final source = matched[1] != null
+      ? 'Create Bot "{name}"?'
+      : matched[3] != null
+      ? 'Bot "{name}" was created.'
+      : 'Bot creation for "{name}" was cancelled.';
+  final name = matched[2] ?? matched[3] ?? matched[4];
+  return managementText(context, source, {'name': name}) +
+      text.substring(first.length);
+}
+
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
 String managementHostWords(BuildContext context, String text) {
@@ -90,6 +111,8 @@ bool managementAsksToClose(String text) =>
 
 /// The question in the language of the app. Anything else stays as it is.
 String managementCloseQuestion(BuildContext context, String text) {
+  final creation = _botCreationNotice(context, text);
+  if (creation != null) return creation;
   final peer = _peerStop.firstMatch(text);
   if (peer != null) {
     final turnedOff = peer[1] != null;
