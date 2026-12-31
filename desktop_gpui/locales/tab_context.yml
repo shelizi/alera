@@ -483,3 +483,18 @@ _version: 2
   zh-TW: "這些檔案有未儲存的變更："
   zh-CN: "这些文件有未保存的更改："
   ja: "保存していない変更があるファイル："
+"No Project Open":
+  en: "No Project Open"
+  zh-TW: "沒有開啟的專案"
+  zh-CN: "没有打开的项目"
+  ja: "開いているプロジェクトはありません"
+"Open a project to use its files, terminals, and Agents.":
+  en: "Open a project to use its files, terminals, and Agents."
+  zh-TW: "開啟專案後，就能使用它的檔案、終端機和 Agent。"
+  zh-CN: "打开项目后，就能使用它的文件、终端和 Agent。"
+  ja: "プロジェクトを開くと、ファイル、ターミナル、Agent を使えます。"
+"The project was removed, but this window still shows its folder. Open another project to leave it.":
+  en: "The project was removed, but this window still shows its folder. Open another project to leave it."
+  zh-TW: "專案已移除，但這個視窗仍顯示它的資料夾。請開啟其他專案。"
+  zh-CN: "项目已移除，但此窗口仍显示它的文件夹。请打开其他项目。"
+  ja: "プロジェクトは削除されましたが、このウィンドウにはまだそのフォルダーが表示されています。別のプロジェクトを開いてください。"

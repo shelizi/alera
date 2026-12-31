@@ -821,6 +821,11 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if let Some(reason) = is_active.then(|| self.removal_leave_refusal(cx)).flatten() {
+            self.model.set_info_status(reason);
+            cx.notify();
+            return;
+        }
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.model
                 .set_status("Classic Host unavailable; project registration unchanged");
@@ -833,27 +838,27 @@ impl Workbench {
             .filter(|(id, _)| id == &project_id)
             .map(|(_, impact)| impact.clone());
         let removed_paths = sidebar_project_workspace_paths(&self.project_tree_groups, &root);
-        let fallback = sidebar_project_removal_fallback(
-            &self.project_tree_groups,
-            &self.recent_workspaces,
-            &root,
-            is_active,
-        );
+        let shown = is_active.then(|| self.model.root().to_path_buf());
         self.worktree_busy = true;
         let generation = self.workspace_generation;
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {
                 if let Some(preview) = prior_preview {
                     bridge.remove_project_record(&project_id, &preview)?;
-                    Ok::<_, std::io::Error>(Ok(root))
+                    Ok::<_, std::io::Error>(Ok(()))
                 } else {
                     let impact = bridge.preview_project_removal(&project_id)?;
                     Ok(Err((project_id, impact)))
                 }
             }).await;
+            let removed = matches!(result, Ok(Ok(())));
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation { return; }
-                view.worktree_busy = false;
+                // A finished removal counts also after the window went elsewhere.
+                if view.workspace_generation == generation {
+                    view.worktree_busy = false;
+                } else if !removed {
+                    return;
+                }
                 match result {
                     Ok(Err((id, preview))) => {
                         view.model.set_status(format!(
@@ -863,7 +868,7 @@ impl Workbench {
                         ));
                         view.sidebar_project_remove_pending = Some((id, preview));
                     }
-                    Ok(Ok(root)) => {
+                    Ok(Ok(())) => {
                         let removal_dialog_open =
                             view.sidebar_options_modal_open && view.sidebar_project_remove_pending.is_some();
                         view.sidebar_project_remove_pending = None;
@@ -871,22 +876,7 @@ impl Workbench {
                             view.sidebar_options_modal_open = false;
                             let _ = dialog.update(cx, |_, window, cx| window.close_dialog(cx));
                         }
-                        if let Some(store) = &view.session_store {
-                            let _ = store.unsave_project(&root);
-                            for path in &removed_paths {
-                                let _ = store.forget_recent_workspace(path);
-                            }
-                        }
-                        view.saved_projects.retain(|path| path != &root);
-                        view.recent_workspaces
-                            .retain(|path| !removed_paths.contains(path));
                         view.model.set_status("Classic project registration removed; Git files/branches retained");
-                        view.refresh_project_tree(cx);
-                        if is_active {
-                            if let Some(fallback) = fallback.clone() {
-                                view.switch_workspace(fallback, cx);
-                            }
-                        }
                     }
                     Err(error) => {
                         view.sidebar_project_remove_pending = None;
@@ -895,6 +885,9 @@ impl Workbench {
                 }
                 cx.notify();
             }).ok();
+            if removed {
+                Self::finish_project_removal(&view, removed_paths, shown, cx).await;
+            }
         }).detach();
     }
 
@@ -1405,28 +1398,6 @@ fn sidebar_project_workspace_paths(
     paths
 }
 
-fn sidebar_project_removal_fallback(
-    groups: &[ProjectTreeGroup],
-    recent: &[PathBuf],
-    removed_root: &Path,
-    is_active: bool,
-) -> Option<PathBuf> {
-    if !is_active {
-        return None;
-    }
-    let removed_paths = sidebar_project_workspace_paths(groups, removed_root);
-    groups
-        .iter()
-        .find(|group| !removed_paths.contains(&group.root))
-        .map(|group| group.root.clone())
-        .or_else(|| {
-            recent
-                .iter()
-                .find(|path| !removed_paths.contains(path))
-                .cloned()
-        })
-}
-
 fn sidebar_worktree_removal_block_reason(
     is_primary: bool,
     busy: bool,
@@ -1440,16 +1411,6 @@ fn sidebar_worktree_removal_block_reason(
     }
 }
 
-fn active_worktree_removal_fallback(
-    current_root: &Path,
-    target: &Path,
-    project_root: &Path,
-) -> Option<PathBuf> {
-    current_root
-        .starts_with(target)
-        .then(|| project_root.to_path_buf())
-}
-
 #[cfg(test)]
 mod removal_policy_tests {
     use super::*;
@@ -1457,49 +1418,6 @@ mod removal_policy_tests {
     #[test]
     fn an_open_project_can_be_removed_when_no_other_worktree_operation_is_running() {
         assert_eq!(sidebar_project_removal_block_reason(true, false), None);
-    }
-
-    #[test]
-    fn removing_an_open_project_selects_another_project_or_recent_workspace() {
-        let group = |root: &str, is_active| ProjectTreeGroup {
-            root: PathBuf::from(root),
-            label: root.into(),
-            is_saved: false,
-            is_active,
-            worktrees: Vec::new(),
-            error: None,
-        };
-        let groups = [group("removed", true), group("next", false)];
-        assert_eq!(
-            sidebar_project_removal_fallback(
-                &groups,
-                &[PathBuf::from("recent")],
-                Path::new("removed"),
-                true,
-            ),
-            Some(PathBuf::from("next")),
-        );
-        let mut removed_group = group("removed", true);
-        removed_group.worktrees.push(
-            alera_gpui_desktop::worktree_manager::WorktreeEntry {
-                path: PathBuf::from("removed-worktree"),
-                branch: Some("feature".into()),
-                detached: false,
-                locked: false,
-                prunable: false,
-                is_primary: false,
-            },
-        );
-        let only_removed = [removed_group];
-        assert_eq!(
-            sidebar_project_removal_fallback(
-                &only_removed,
-                &[PathBuf::from("removed-worktree"), PathBuf::from("recent")],
-                Path::new("removed"),
-                true,
-            ),
-            Some(PathBuf::from("recent")),
-        );
     }
 
     #[test]
@@ -1511,14 +1429,8 @@ mod removal_policy_tests {
     }
 
     #[test]
-    fn an_open_non_primary_worktree_can_be_removed_and_returns_to_the_project_root() {
-        let root = PathBuf::from("repo");
-        let target = root.join(".worktrees").join("feature");
+    fn an_open_non_primary_worktree_can_be_removed() {
         assert_eq!(sidebar_worktree_removal_block_reason(false, false), None);
-        assert_eq!(
-            active_worktree_removal_fallback(&target, &target, &root),
-            Some(root),
-        );
     }
 
     #[test]

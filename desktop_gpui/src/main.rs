@@ -1970,6 +1970,7 @@ impl Workbench {
         let saved = self.saved_projects.clone();
         let recent = self.recent_workspaces.clone();
         let active = self.model.root().to_path_buf();
+        let no_project = self.no_project_open();
         let bridge = self.runtime_bridge.clone();
         let generation = self.workspace_generation;
         self.project_tree_request = self.project_tree_request.wrapping_add(1);
@@ -1996,13 +1997,16 @@ impl Workbench {
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default();
-                    let groups = collect_project_tree_with_snapshot(
+                    let mut groups = collect_project_tree_with_snapshot(
                         &saved,
                         &recent,
                         &registered,
                         &active,
                         &mut snapshot,
                     );
+                    if no_project {
+                        groups.retain(|group| group.root != active);
+                    }
                     (groups, runtime_result, order_result)
                 })
                 .await;
@@ -7622,6 +7626,7 @@ impl Workbench {
             kept.retain(|path| !unsaved_files.contains(path));
             kept.extend(unsaved_files);
         }
+        let from_no_project = self.no_project_open();
         let history = match forward {
             Some(true) => {
                 self.sidebar_forward.pop_back();
@@ -7636,7 +7641,9 @@ impl Workbench {
                 &mut self.sidebar_back
             }
         };
-        history.push_back(previous);
+        if !from_no_project {
+            history.push_back(previous);
+        }
         if history.len() > 128 {
             history.pop_front();
         }
@@ -9262,7 +9269,8 @@ impl Workbench {
             return;
         }
         self.initial_terminal_pending = false;
-        if self.terminal_create_flow.is_active()
+        if self.no_project_open()
+            || self.terminal_create_flow.is_active()
             || self.agent_launch_busy
             || self.agent_pending_tab.is_some()
             || self.global_agent_maximized
@@ -16941,6 +16949,8 @@ impl Render for Workbench {
                                 )
                                 .child(native_global_agents_ui::panel(self, cx))
                                 .into_any_element()
+                        } else if self.no_project_open() && self.workspace_cover().is_none() {
+                            self.render_no_project(cx).into_any_element()
                         } else {
                         let cover = self.workspace_cover();
                         let covered = cover.is_some();
@@ -18309,7 +18319,13 @@ fn main() {
         .as_ref()
         .and_then(|store| store.recent_workspaces().ok())
         .filter(|roots| !roots.is_empty())
-        .unwrap_or_else(|| vec![model.root().to_path_buf()]);
+        .unwrap_or_else(|| {
+            let root = model.root();
+            let no_project = session_store
+                .as_ref()
+                .is_some_and(|store| store.is_no_project_folder(root));
+            if no_project { Vec::new() } else { vec![root.to_path_buf()] }
+        });
     let saved_projects = session_store
         .as_ref()
         .and_then(|store| store.saved_projects().ok())

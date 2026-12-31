@@ -130,6 +130,7 @@ struct SavedGitFavorites {
     branches: Vec<String>,
 }
 
+const NO_PROJECT_FOLDER: &str = "no-project";
 const MAX_AGENT_TYPE_FILTER_ENTRIES: usize = 64;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -514,6 +515,21 @@ impl PreviewSessionStore {
         }
     }
 
+    /// An empty folder of our own that the window shows while no project is
+    /// open. It is never listed as a project or a recent workspace.
+    pub fn open_no_project_folder(&self) -> io::Result<PathBuf> {
+        let folder = self.state_dir.join(NO_PROJECT_FOLDER);
+        fs::create_dir_all(&folder)?;
+        dunce::canonicalize(folder)
+    }
+
+    pub fn is_no_project_folder(&self, path: &Path) -> bool {
+        // Asked on every frame, so the disk is only read for a likely name.
+        path.file_name().is_some_and(|name| name == NO_PROJECT_FOLDER)
+            && dunce::canonicalize(&self.state_dir)
+                .is_ok_and(|state| path.parent() == Some(state.as_path()))
+    }
+
     /// Location of isolated GPUI local state for optional editor recovery.
     pub fn state_dir(&self) -> &Path {
         &self.state_dir
@@ -581,7 +597,7 @@ impl PreviewSessionStore {
         let roots = match saved {
             Some(index) if index.version == VERSION => index.roots,
             Some(_) => return Ok(Vec::new()),
-            None => return Ok(self.last_workspace()?.into_iter().collect()),
+            None => self.last_workspace()?.into_iter().collect(),
         };
         let mut recent = Vec::new();
         for path in roots {
@@ -593,7 +609,11 @@ impl PreviewSessionStore {
             };
             // The canonical-path equality check prevents redirects through
             // replaced symlinks and stale directory aliases.
-            if canonical.is_dir() && canonical == path && !recent.contains(&canonical) {
+            if canonical.is_dir()
+                && canonical == path
+                && !recent.contains(&canonical)
+                && !self.is_no_project_folder(&canonical)
+            {
                 recent.push(canonical);
             }
         }
@@ -1635,6 +1655,28 @@ mod tests {
         reopened.save_collapsed_project_roots(&[]).unwrap();
         assert!(reopened.collapsed_project_roots().unwrap().is_empty());
         assert!(root.is_dir());
+    }
+
+    #[test]
+    fn the_folder_without_a_project_is_reopened_but_never_listed() {
+        let state = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let store = PreviewSessionStore::new(state.path());
+        let root = dunce::canonicalize(project.path()).unwrap();
+        let shown = WorkbenchModel::new(&root).unwrap();
+        store.save(&shown).unwrap();
+        let empty = store.open_no_project_folder().unwrap();
+        assert!(store.is_no_project_folder(&empty));
+        assert!(!store.is_no_project_folder(&root.join(NO_PROJECT_FOLDER)));
+
+        let without = store.switch_workspace(&shown, &empty).unwrap();
+        store.forget_recent_workspace(&root).unwrap();
+        store.save(&without).unwrap();
+        assert!(store.recent_workspaces().unwrap().is_empty());
+        assert_eq!(store.last_workspace().unwrap(), Some(empty));
+
+        store.switch_workspace(&without, &root).unwrap();
+        assert_eq!(store.recent_workspaces().unwrap(), [root]);
     }
 
     #[test]

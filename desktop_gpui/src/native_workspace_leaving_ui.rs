@@ -43,6 +43,29 @@ impl LeaveBlockers {
     }
 }
 
+/// Whether the sidebar would show `path` as a part of the removed project. A
+/// project of its own inside of it stays.
+fn belongs_to_removed(path: &Path, removed: &[PathBuf], kept: &[PathBuf]) -> bool {
+    let depth = |roots: &[PathBuf]| roots.iter()
+        .filter(|root| path.starts_with(root))
+        .map(|root| root.components().count())
+        .max();
+    depth(removed).is_some_and(|gone| depth(kept).is_none_or(|kept| kept < gone))
+}
+
+/// Where the window may go, the best first.
+fn workspaces_after_removal(
+    groups: &[ProjectTreeGroup],
+    recent: &[PathBuf],
+    removed: &[PathBuf],
+    kept: &[PathBuf],
+) -> Vec<PathBuf> {
+    groups.iter().map(|group| &group.root).chain(recent)
+        .filter(|path| !belongs_to_removed(path, removed, kept))
+        .cloned()
+        .collect()
+}
+
 impl Workbench {
     pub(super) fn workspace_leave_refusal(&self, leaves: bool, cx: &App) -> Option<String> {
         LeaveBlockers {
@@ -72,6 +95,100 @@ impl Workbench {
                 .err()
                 .map(|error| tr_message(self.settings_menu_locale, &error))
         })
+    }
+
+    /// The last project was removed and nothing was opened since.
+    pub(super) fn no_project_open(&self) -> bool {
+        self.session_store
+            .as_ref()
+            .is_some_and(|store| store.is_no_project_folder(self.model.root()))
+    }
+
+    pub(super) fn render_no_project(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let locale = self.settings_menu_locale;
+        div()
+            .size_full()
+            .bg(rgb(BG))
+            .p_4()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .child(icon(UiIcon::FolderOpen, 28.0, MUTED))
+            .child(div().text_center().child(tr(locale, "No Project Open")))
+            .child(div().text_center().text_sm().text_color(rgb(MUTED))
+                .child(tr(locale, "Open a project to use its files, terminals, and Agents.")))
+            .child(div().mt_2().child(
+                action_button("no-project-open", tr(locale, "Open Project"), true, false)
+                    .on_click(cx.listener(|view, _, _, cx| view.pick_workspace(cx))),
+            ))
+    }
+
+    /// Goes to another project, or to none, and only then forgets the removed
+    /// one: leaving a workspace lists it among the recent ones again.
+    pub(super) async fn finish_project_removal(
+        view: &gpui::WeakEntity<Self>,
+        removed: Vec<PathBuf>,
+        shown: Option<PathBuf>,
+        cx: &mut gpui::AsyncApp,
+    ) {
+        let targets = view.update(cx, |view, _| {
+            let kept = view.kept_project_paths(&removed);
+            let mut targets = workspaces_after_removal(
+                &view.project_tree_groups, &view.recent_workspaces, &removed, &kept,
+            );
+            targets.retain(|path| path.is_dir());
+            targets.truncate(1);
+            targets.extend(view.session_store.as_ref().and_then(|store| store.open_no_project_folder().ok()));
+            targets
+        }).unwrap_or_default();
+        if let Some(shown) = shown {
+            let mut left = Leaving::Failed;
+            for target in &targets {
+                left = Self::leave_after_removal(view, &shown, target, cx).await;
+                if left != Leaving::Failed {
+                    break;
+                }
+            }
+            if left == Leaving::Failed {
+                let _ = view.update(cx, |view, _| view.model.set_error_status(tr(
+                    view.settings_menu_locale,
+                    "The project was removed, but this window still shows its folder. Open another project to leave it.",
+                )));
+            }
+        }
+        let _ = view.update(cx, |view, cx| view.forget_removed_project(&removed, cx));
+    }
+
+    fn kept_project_paths(&self, removed: &[PathBuf]) -> Vec<PathBuf> {
+        self.project_tree_groups.iter()
+            .filter(|group| !removed.contains(&group.root))
+            .flat_map(|group| std::iter::once(&group.root)
+                .chain(group.worktrees.iter().map(|worktree| &worktree.path)))
+            .cloned()
+            .collect()
+    }
+
+    fn forget_removed_project(&mut self, removed: &[PathBuf], cx: &mut Context<Self>) {
+        let kept = self.kept_project_paths(removed);
+        let gone = |path: &PathBuf| belongs_to_removed(path, removed, &kept);
+        if let Some(store) = &self.session_store {
+            for path in store.saved_projects().unwrap_or_default().iter().filter(|path| gone(path)) {
+                let _ = store.unsave_project(path);
+            }
+            for path in store.recent_workspaces().unwrap_or_default().iter().filter(|path| gone(path)) {
+                let _ = store.forget_recent_workspace(path);
+            }
+        }
+        self.saved_projects.retain(|path| !gone(path));
+        self.recent_workspaces.retain(|path| !gone(path));
+        // Back would open it again.
+        self.sidebar_back.retain(|path| !gone(path));
+        self.sidebar_forward.retain(|path| !gone(path));
+        self.project_tree_groups.retain(|group| !gone(&group.root));
+        self.refresh_project_tree(cx);
+        cx.notify();
     }
 
     /// One try to go from the removed workspace to `next`.
@@ -133,6 +250,35 @@ mod tests {
                 assert_ne!(tr(locale, reason), reason);
             }
         }
+    }
+
+    #[test]
+    fn everything_the_sidebar_would_show_of_a_removed_project_is_forgotten() {
+        let path = |text: &str| PathBuf::from(text);
+        let removed = [path("repo"), path("elsewhere/feature")];
+        let kept = [path("repo/own"), path("next")];
+        for gone in ["repo", "repo/src", "elsewhere/feature"] {
+            assert!(belongs_to_removed(Path::new(gone), &removed, &kept), "{gone}");
+        }
+        for stays in ["repo/own", "repo/own/src", "next", "repository", "elsewhere"] {
+            assert!(!belongs_to_removed(Path::new(stays), &removed, &kept), "{stays}");
+        }
+    }
+
+    #[test]
+    fn the_window_goes_to_another_project_or_recent_workspace() {
+        let group = |root: &str| ProjectTreeGroup {
+            root: PathBuf::from(root), label: root.into(), is_saved: false,
+            is_active: false, worktrees: Vec::new(), error: None,
+        };
+        let removed = [PathBuf::from("removed"), PathBuf::from("removed-worktree")];
+        let recent = [PathBuf::from("removed-worktree"), PathBuf::from("recent")];
+        assert_eq!(
+            workspaces_after_removal(&[group("removed"), group("next")], &recent, &removed, &[PathBuf::from("next")]),
+            [PathBuf::from("next"), PathBuf::from("recent")],
+        );
+        assert_eq!(workspaces_after_removal(&[group("removed")], &recent, &removed, &[]), [PathBuf::from("recent")]);
+        assert!(workspaces_after_removal(&[group("removed")], &recent[..1], &removed, &[]).is_empty());
     }
 
     #[test]
