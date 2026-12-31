@@ -116,6 +116,8 @@ pub struct RemoteRoomWork {
     /// Chosen for its start. None is what the profile there says.
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// The other computer started it without having checked the model.
+    pub model_note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +135,7 @@ const WORK: &str = "SELECT w.*,
     COALESCE(a.outOfReach,0) AS outOfReach,
     json_extract(a.body,'$.model') AS model,
     json_extract(a.body,'$.effort') AS effort,
+    (SELECT json_extract(event,'$.detail.note') FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.kind')='model' ORDER BY seq DESC LIMIT 1) AS modelNote,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command ORDER BY seq DESC LIMIT 1) AS lastEvent,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.state')='reported' AND json_extract(event,'$.kind') IS NULL ORDER BY seq DESC LIMIT 1) AS lastReport,
     (SELECT id FROM roomMessages e WHERE e.assignmentId=w.command AND e.event='reported' ORDER BY sequence DESC LIMIT 1) AS reportMessageId
@@ -180,6 +183,7 @@ fn work(row: &SqliteRow) -> Result<RemoteRoomWork> {
         agent_type: row.try_get("agentType")?,
         model: some("model")?,
         effort: some("effort")?,
+        model_note: some("modelNote")?,
         title: row.try_get("title")?,
         created_at: row.try_get("createdAt")?,
         stopping: row.try_get("stopping")?,

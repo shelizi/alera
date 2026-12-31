@@ -242,6 +242,19 @@ async fn tell(
     Ok(())
 }
 
+impl RuntimeStore {
+    /// What the computer that gave out this work should know of the model it
+    /// named. It goes with the events, so a lost answer does not lose it.
+    pub async fn note_peer_model(&self, assignment: &str, note: &str) -> Result<()> {
+        let mut connection = self.pool().acquire().await?;
+        let controlled = control_in(&mut connection, assignment).await?;
+        if controlled.is_some() {
+            tell(&mut connection, assignment, "model", &json!({"note":note})).await?;
+        }
+        Ok(())
+    }
+}
+
 async fn control_in(
     connection: &mut SqliteConnection,
     assignment: &str,
