@@ -234,6 +234,11 @@ const appStrings = <String, List<String>>{
   'No archived workspaces': ['沒有封存的工作區', '没有已归档的工作区', 'アーカイブ済みワークスペースはありません'],
   'Host Details': ['主機詳細資訊', '主机详情', 'ホスト詳細'],
   'Rename Host': ['重新命名主機', '重命名主机', 'ホストの名前を変更'],
+  'This changes the name shown on all devices of this account.': [
+    '會改變這個帳號在所有裝置上看到的名稱。',
+    '会改变这个账号在所有设备上看到的名称。',
+    'このアカウントのすべてのデバイスに表示される名前が変わります。',
+  ],
   'Connection': ['連線', '连接', '接続'],
   'Runtime ID': ['Runtime ID', 'Runtime ID', 'Runtime ID'],
   'Unknown': ['未知', '未知', '不明'],

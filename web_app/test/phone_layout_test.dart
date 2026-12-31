@@ -5,6 +5,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_language.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/account/application/web_account_session.dart';
 import 'package:alera_web/src/features/automations/presentation/automations_page.dart';
 import 'package:alera_web/src/features/management/application/file_saver.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
@@ -129,6 +130,35 @@ class _Client extends FixtureClient {
       : super.noSuchMethod(invocation);
 }
 
+/// An account that records which devices it is asked to change.
+class _Account implements WebAccountSession {
+  final changes = <String>[];
+  String hostName = 'Studio PC';
+
+  /// Why the server changes nothing.
+  String? refusal;
+
+  @override
+  Future<void> changeDevice(
+    CloudDevice device,
+    CloudDeviceAction action, {
+    String value = '',
+  }) async {
+    changes.add('${action.name} ${device.id} $value');
+    if (refusal case final reason?) throw StateError(reason);
+    hostName = value;
+  }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+class _SignedIn(final WebAccountSession _session) extends WebAccountController {
+  @override
+  WebAccountSession? build() => _session;
+}
+
 class _AlertPort implements AgentAlertPort {
   @override
   bool isWatched = false;
@@ -174,8 +204,8 @@ void _testWorkbench(
   bool opened = true,
   bool chats = true,
 
-  /// Whether the server lists the devices of the account.
-  bool devices = false,
+  /// Whose devices the server lists. Null when it is too old for that.
+  _Account? account,
 }) => testWidgets(name, (tester) async {
   tester.view
     ..physicalSize = size
@@ -220,13 +250,15 @@ void _testWorkbench(
       fileSaverProvider.overrideWithValue((_, _) {}),
       onlineHostsProvider.overrideWith((_) async => [host]),
       agentQuotasProvider.overrideWithBuild((_, _) async => null),
+      if (account != null)
+        webAccountControllerProvider.overrideWith(() => _SignedIn(account)),
       accountDevicesProvider.overrideWith(
         (_) async => [
-          if (devices)
+          if (account != null)
             .new(
               id: fixtureHost,
               isHost: true,
-              name: 'Studio PC',
+              name: account.hostName,
               approved: true,
               online: true,
               lastIp: '192.0.2.7',
@@ -423,9 +455,54 @@ void main() {
           .text,
       'Studio PC',
     );
+    expect(
+      find.text('This changes the name shown on all devices of this account.'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Cancel'));
     await _settle(tester);
-  }, devices: true);
+  }, account: _Account());
+
+  for (final refusal in [null, 'The server refused.']) {
+    final account = _Account()..refusal = refusal;
+    _testWorkbench('a new name of the Host is sent, refused: $refusal', (
+      tester,
+      container,
+    ) async {
+      Future<void> choose(String entry) async {
+        await tester.tap(find.byTooltip('More Actions'));
+        await _settle(tester);
+        await tester.tap(find.text(entry));
+        await _settle(tester);
+      }
+
+      await choose('Rename Host');
+      final dialog = find.byType(AlertDialog);
+      await tester.enterText(
+        find.descendant(of: dialog, matching: find.byType(TextField)),
+        'Laptop',
+      );
+      await tester.tap(
+        find.descendant(of: dialog, matching: find.text('Rename')),
+      );
+      await _settle(tester);
+      expect(dialog, findsNothing);
+      expect(account.changes, ['rename $fixtureHost Laptop']);
+      expect(
+        find.text('The server refused.'),
+        refusal == null ? findsNothing : findsOneWidget,
+      );
+
+      await choose('Host Details');
+      expect(
+        find.descendant(
+          of: find.byType(HostDetailsDialog),
+          matching: find.text(refusal == null ? 'Laptop' : 'Studio PC'),
+        ),
+        findsOneWidget,
+      );
+    }, account: account);
+  }
 
   _testWorkbench('what the Host or the server cannot do is left out', (
     tester,

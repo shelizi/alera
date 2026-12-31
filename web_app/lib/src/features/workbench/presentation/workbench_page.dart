@@ -381,6 +381,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     final name = await askName(
       context,
       title: 'Rename Host',
+      message: 'This changes the name shown on all devices of this account.',
       current: device.name,
       // Matches the limit in `cloud/src/relay/devices.rs`.
       maxLength: 64,
