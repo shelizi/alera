@@ -269,11 +269,8 @@ impl State {
         s.phase = match (&s.turn, open.0) {
             (Some(_), true) if saved.cancelling => Phase::Cancelling,
             (Some(_), true) => Phase::Running,
-            (Some(turn), false) => {
-                // It was accepted, but the Agent never got it.
-                let lost = json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"});
-                s.push(lost);
-                s.finish_turn();
+            (Some(_), false) => {
+                s.lose_turn();
                 Phase::Ready
             }
             (None, _) => Phase::Ready,

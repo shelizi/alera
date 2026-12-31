@@ -1,4 +1,5 @@
 //! What the apps, the group chat and the tools of an Agent ask of a conversation.
+use super::turn_course::Start;
 use super::*;
 
 /// A deferred search is bound to the exact live turn that requested it.
@@ -216,13 +217,6 @@ impl ManagementAgent {
                 attached: attached.clone(),
             })
             .map_err(|_| ManagerError::Queue)?;
-        s.turn = Some(turn.clone());
-        s.turn_started = Some(tokio::time::Instant::now());
-        s.tool_reviews.clear();
-        s.end_reply(false, false);
-        s.prompted();
-        s.phase = Phase::Queued;
-        s.actions.invalidate_pending();
         let mut message = json!({"kind":"userPrompt","turnId":turn,"text":text});
         if !attached.is_empty() {
             message["attachments"] = attachments::listed(&attached);
@@ -237,12 +231,11 @@ impl ManagementAgent {
         if !wake.is_null() {
             message["wake"] = wake;
         }
-        s.answers = room_message.map(str::to_owned);
-        s.alone = false;
         if let Some(id) = room_message {
             message["message"] = json!(id);
         }
-        s.push(message);
+        let room_message = room_message.map(str::to_owned);
+        s.start_turn(Start::Asked, turn.clone(), room_message, message);
         Ok(json!({"accepted":true,"turnId":turn}))
     }
 
@@ -274,8 +267,7 @@ impl ManagementAgent {
                 turn: turn.to_owned(),
             })
             .map_err(|_| ManagerError::Queue)?;
-        s.phase = Phase::Cancelling;
-        s.actions.invalidate_pending();
+        s.stop_turn();
         Ok(json!({"accepted":true}))
     }
 

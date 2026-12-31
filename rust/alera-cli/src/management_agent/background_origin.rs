@@ -35,7 +35,7 @@ pub(super) struct BackgroundOrigin {
 impl BackgroundOrigin {
     /// The Agent was told this, at the beginning of a turn or within one.
     pub(super) fn told(&mut self, event: &Value) {
-        let private = event["origin"].is_null() || event["private"] == true;
+        let private = super::turn_course::stays_in_chat(event);
         let begins = event["joined"] != true;
         self.private_turn = private && (begins || self.private_turn);
     }

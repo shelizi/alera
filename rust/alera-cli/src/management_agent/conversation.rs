@@ -261,20 +261,6 @@ impl State {
         Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
     }
 
-    pub(super) fn finish_turn(&mut self) {
-        if self.phase == Phase::Cancelling || self.phase == Phase::Stopping {
-            self.actions.invalidate_pending();
-        }
-        if self.phase != Phase::Stopping {
-            self.phase = Phase::Ready;
-        }
-        self.turn = None;
-        self.stop_now = false;
-        self.background.turn_ended();
-        self.pending.clear();
-        self.tool_reviews.clear();
-    }
-
     pub(super) fn queued_permission_choice(
         &self,
         turn: &str,
