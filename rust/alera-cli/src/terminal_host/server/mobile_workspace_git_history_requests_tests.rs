@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn mobile_git_branch_history_and_diff_are_scoped_to_actual_refs() {
     use super::{
-        MobileGitBranchScope, workspace_git_compare_scoped, workspace_git_history_scoped,
-        workspace_git_revision_patch_scoped,
+        workspace_git_compare_scoped, workspace_git_history_scoped,
+        workspace_git_revision_patch_scoped, MobileGitBranchScope,
     };
     use serde_json::Value;
     let directory = tempfile::tempdir().unwrap();
@@ -72,8 +72,7 @@ fn mobile_git_branch_history_and_diff_are_scoped_to_actual_refs() {
     assert_eq!(all["refs"].as_array().unwrap().len(), 3);
     assert!(!all["refs"].to_string().contains("origin/HEAD"));
     assert_eq!(all["truncated"], false);
-    let recent =
-        workspace_git_history_scoped(&root, 1, MobileGitBranchScope::All, &[]).unwrap();
+    let recent = workspace_git_history_scoped(&root, 1, MobileGitBranchScope::All, &[]).unwrap();
     assert_eq!(recent["truncated"], true);
     assert_eq!(ids(&recent).len(), 1);
     let local_history =
@@ -107,31 +106,40 @@ fn mobile_git_branch_history_and_diff_are_scoped_to_actual_refs() {
         repo.reference(&format!("refs/heads/alias/{n:03}"), base, true, "test")
             .unwrap();
     }
-    let favorite_names = vec!["feature/local".into(), "feature/local".into(),
-        "alias/007".into(), "origin/feature/remote".into(), "missing".into()];
-    let aliases = workspace_git_history_scoped(&root, 100, MobileGitBranchScope::All, &favorite_names).unwrap();
+    let favorite_names = vec![
+        "feature/local".into(),
+        "feature/local".into(),
+        "alias/007".into(),
+        "origin/feature/remote".into(),
+        "missing".into(),
+    ];
+    let aliases =
+        workspace_git_history_scoped(&root, 100, MobileGitBranchScope::All, &favorite_names)
+            .unwrap();
     let alias_ids = ids(&aliases);
     assert_eq!(alias_ids.len(), 3);
     assert_eq!(alias_ids.last().unwrap(), &base.to_string());
     assert!(alias_ids.contains(&local.to_string()) && alias_ids.contains(&remote.to_string()));
     let rows = aliases["refs"].as_array().unwrap();
     assert_eq!(rows.len(), 131);
-    let favorites = rows.iter().filter(|row| row["favorite"] == true)
-        .map(|row| row["name"].as_str().unwrap()).collect::<std::collections::HashSet<_>>();
-    assert_eq!(favorites, std::collections::HashSet::from(["feature/local", "alias/007"]));
-    let favorites = workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Favorites, &favorite_names).unwrap();
+    let favorites = rows
+        .iter()
+        .filter(|row| row["favorite"] == true)
+        .map(|row| row["name"].as_str().unwrap())
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(
+        favorites,
+        std::collections::HashSet::from(["feature/local", "alias/007"])
+    );
+    let favorites =
+        workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Favorites, &favorite_names)
+            .unwrap();
     assert_eq!(ids(&favorites), vec![local.to_string(), base.to_string()]);
     assert_eq!(favorites["refs"].as_array().unwrap().len(), 2);
-    assert!(
-        workspace_git_compare(&root, Some(&base.to_string()), &remote.to_string()).is_err()
-    );
-    let comparison = workspace_git_compare_scoped(
-        &root,
-        Some(&local.to_string()),
-        &remote.to_string(),
-        true,
-    )
-    .unwrap();
+    assert!(workspace_git_compare(&root, Some(&base.to_string()), &remote.to_string()).is_err());
+    let comparison =
+        workspace_git_compare_scoped(&root, Some(&local.to_string()), &remote.to_string(), true)
+            .unwrap();
     assert_eq!(comparison["includeBranches"], true);
     assert_eq!(comparison["items"][0]["relativePath"], "notes.txt");
     let patch = workspace_git_revision_patch_scoped(
@@ -147,45 +155,75 @@ fn mobile_git_branch_history_and_diff_are_scoped_to_actual_refs() {
     assert!(patch["patch"].as_str().unwrap().contains("+remote"));
     assert!(workspace_git_compare_scoped(&root, None, &hidden.to_string(), true).is_err());
     assert!(workspace_git_compare_scoped(&root, None, "refs/tags/hidden", true).is_err());
-    assert!(
-        workspace_git_revision_patch_scoped(
-            &root,
-            None,
-            &hidden.to_string(),
-            "notes.txt",
-            false,
-            true
-        )
-        .is_err()
-    );
+    assert!(workspace_git_revision_patch_scoped(
+        &root,
+        None,
+        &hidden.to_string(),
+        "notes.txt",
+        false,
+        true
+    )
+    .is_err());
     // Only an explicitly reviewed exact tag unlocks tag-only history and
     // comparisons. The original branch-scoped requests remain unchanged.
-    let tag = json!({"name":"hidden","objectOid":hidden.to_string(),"commitOid":hidden.to_string()});
-    use super::{MobileGitHistoryPage, workspace_git_history_page};
+    let tag =
+        json!({"name":"hidden","objectOid":hidden.to_string(),"commitOid":hidden.to_string()});
+    use super::{workspace_git_history_page, MobileGitHistoryPage};
     let selected = MobileGitHistoryPage::from_payload(
-        &json!({"paged":true,"selectedTag":tag}), MobileGitBranchScope::All
-    ).unwrap();
-    let tag_history = workspace_git_history_page(&root, 1, MobileGitBranchScope::All, &[], &selected).unwrap();
+        &json!({"paged":true,"selectedTag":tag}),
+        MobileGitBranchScope::All,
+    )
+    .unwrap();
+    let tag_history =
+        workspace_git_history_page(&root, 1, MobileGitBranchScope::All, &[], &selected).unwrap();
     assert_eq!(ids(&tag_history), vec![hidden.to_string()]);
     assert_eq!(tag_history["selectedTag"], tag);
     assert_eq!(tag_history["refs"][0]["name"], "tag: hidden");
     let parsed_tag = selected.selected_tag.as_ref().unwrap();
-    let comparison = super::workspace_git_compare_with_tag(&root,None,&hidden.to_string(),false,Some(parsed_tag)).unwrap();
-    assert_eq!(comparison["selectedTag"],tag);
-    let patch = super::workspace_git_revision_patch_with_tag(&root,None,&hidden.to_string(),"notes.txt",false,false,Some(parsed_tag)).unwrap();
+    let comparison = super::workspace_git_compare_with_tag(
+        &root,
+        None,
+        &hidden.to_string(),
+        false,
+        Some(parsed_tag),
+    )
+    .unwrap();
+    assert_eq!(comparison["selectedTag"], tag);
+    let patch = super::workspace_git_revision_patch_with_tag(
+        &root,
+        None,
+        &hidden.to_string(),
+        "notes.txt",
+        false,
+        false,
+        Some(parsed_tag),
+    )
+    .unwrap();
     assert!(patch["patch"].as_str().unwrap().contains("+tag"));
-    assert!(MobileGitHistoryPage::from_payload(&json!({"paged":true,"selectedTag":tag,"selectedBranch":{"name":"main","remote":false}}),MobileGitBranchScope::All).is_err());
-    repo.reference("refs/tags/hidden",base,true,"moved").unwrap();
-    assert!(workspace_git_history_page(&root, 100, MobileGitBranchScope::All, &[], &selected).is_err());
-    assert!(super::workspace_git_compare_with_tag(&root,None,&hidden.to_string(),false,Some(parsed_tag)).is_err());
+    assert!(MobileGitHistoryPage::from_payload(
+        &json!({"paged":true,"selectedTag":tag,"selectedBranch":{"name":"main","remote":false}}),
+        MobileGitBranchScope::All
+    )
+    .is_err());
+    repo.reference("refs/tags/hidden", base, true, "moved")
+        .unwrap();
     assert!(
-        MobileGitBranchScope::from_payload(&json!({"branchScope":"refs/heads/main"})).is_err()
+        workspace_git_history_page(&root, 100, MobileGitBranchScope::All, &[], &selected).is_err()
     );
+    assert!(super::workspace_git_compare_with_tag(
+        &root,
+        None,
+        &hidden.to_string(),
+        false,
+        Some(parsed_tag)
+    )
+    .is_err());
+    assert!(MobileGitBranchScope::from_payload(&json!({"branchScope":"refs/heads/main"})).is_err());
 }
 
 #[test]
 fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
-    use super::{MobileGitBranchScope, MobileGitHistoryPage, workspace_git_history_page};
+    use super::{workspace_git_history_page, MobileGitBranchScope, MobileGitHistoryPage};
     let directory = tempfile::tempdir().unwrap();
     let repo = git2::Repository::init(directory.path()).unwrap();
     let root = dunce::canonicalize(directory.path()).unwrap();
@@ -241,7 +279,8 @@ fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
         let verify = MobileGitHistoryPage::from_payload(
             &json!({"paged":true,"selectedBranch":selection,"knownSnapshot":page["snapshot"]}),
             scope,
-        ).unwrap();
+        )
+        .unwrap();
         let confirmed = workspace_git_history_page(&root, 60, scope, &[], &verify).unwrap();
         assert_eq!(confirmed["unchanged"], true);
         assert_eq!(confirmed["snapshot"], page["snapshot"]);
@@ -252,24 +291,31 @@ fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
     let verify = MobileGitHistoryPage::from_payload(
         &json!({"paged":true,"selectedBranch":selection,"knownSnapshot":last["snapshot"]}),
         scope,
-    ).unwrap();
+    )
+    .unwrap();
     let mut bad_proof = last["snapshot"].clone();
     bad_proof["fingerprint"] = json!("0".repeat(64));
     let wrong_proof = MobileGitHistoryPage::from_payload(
         &json!({"paged":true,"selectedBranch":selection,"knownSnapshot":bad_proof}),
         scope,
-    ).unwrap();
+    )
+    .unwrap();
     let fallback = workspace_git_history_page(&root, 60, scope, &[], &wrong_proof).unwrap();
     assert!(fallback["unchanged"].is_null());
     assert_eq!(fallback["commits"], first["commits"]);
     assert!(MobileGitHistoryPage::from_payload(
-        &json!({"paged":true,"cursor":first["nextCursor"],"knownSnapshot":last["snapshot"]}), scope
-    ).is_err());
+        &json!({"paged":true,"cursor":first["nextCursor"],"knownSnapshot":last["snapshot"]}),
+        scope
+    )
+    .is_err());
     bad_proof["count"] = json!(1001);
     assert!(MobileGitHistoryPage::from_payload(
-        &json!({"paged":true,"knownSnapshot":bad_proof}), scope
-    ).is_err());
-    let before_bytes = serde_json::to_vec(&first).unwrap().len() + serde_json::to_vec(&last).unwrap().len();
+        &json!({"paged":true,"knownSnapshot":bad_proof}),
+        scope
+    )
+    .is_err());
+    let before_bytes =
+        serde_json::to_vec(&first).unwrap().len() + serde_json::to_vec(&last).unwrap().len();
     let confirmed = workspace_git_history_page(&root, 60, scope, &[], &verify).unwrap();
     let after_bytes = serde_json::to_vec(&confirmed).unwrap().len();
     eprintln!("History 105 commits: full pages {before_bytes} bytes; conditional confirmation {after_bytes} bytes");
@@ -277,17 +323,21 @@ fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
     // Negotiate delta separately, preserving compatibility with the old
     // unchanged-only snapshot path above.
     let delta_first = MobileGitHistoryPage::from_payload(
-        &json!({"paged":true,"historyDeltaV1":true,"selectedBranch":selection}), scope
-    ).unwrap();
+        &json!({"paged":true,"historyDeltaV1":true,"selectedBranch":selection}),
+        scope,
+    )
+    .unwrap();
     let first_delta = workspace_git_history_page(&root, 60, scope, &[], &delta_first).unwrap();
     let delta_next = MobileGitHistoryPage::from_payload(
         &json!({"paged":true,"historyDeltaV1":true,"selectedBranch":selection,"cursor":first_delta["nextCursor"]}), scope
     ).unwrap();
     let last_delta = workspace_git_history_page(&root, 100, scope, &[], &delta_next).unwrap();
     assert_eq!(last_delta["snapshot"], last["snapshot"]);
-    let delta_refresh = |proof: &serde_json::Value| MobileGitHistoryPage::from_payload(
+    let delta_refresh = |proof: &serde_json::Value| {
+        MobileGitHistoryPage::from_payload(
         &json!({"paged":true,"historyDeltaV1":true,"selectedBranch":selection,"knownSnapshot":proof}), scope
-    ).unwrap();
+    ).unwrap()
+    };
     let changed = repo
         .commit(
             None,
@@ -304,8 +354,18 @@ fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
     assert!(refreshed["unchanged"].is_null());
     assert_eq!(refreshed["commits"].as_array().unwrap().len(), 60);
     assert_eq!(refreshed["commits"][0]["id"], changed.to_string());
-    assert_ne!(refreshed["snapshot"]["rootsFingerprint"], last["snapshot"]["rootsFingerprint"]);
-    let updated = workspace_git_history_page(&root, 60, scope, &[], &delta_refresh(&last_delta["snapshot"])).unwrap();
+    assert_ne!(
+        refreshed["snapshot"]["rootsFingerprint"],
+        last["snapshot"]["rootsFingerprint"]
+    );
+    let updated = workspace_git_history_page(
+        &root,
+        60,
+        scope,
+        &[],
+        &delta_refresh(&last_delta["snapshot"]),
+    )
+    .unwrap();
     assert_eq!(updated["snapshot"]["count"], 106);
     assert_eq!(updated["truncated"], false);
     assert!(updated["nextCursor"].is_null());
@@ -313,12 +373,19 @@ fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
     let edits = updated["historyDelta"]["rows"].as_array().unwrap();
     assert_eq!(edits.len(), 2);
     assert_eq!(edits[0]["id"], changed.to_string());
-    assert_eq!(edits[1], json!([0,105]));
+    assert_eq!(edits[1], json!([0, 105]));
     assert_eq!(updated["historyDelta"]["base"], last_delta["snapshot"]);
-    let partial = workspace_git_history_page(&root, 60, scope, &[], &delta_refresh(&first_delta["snapshot"])).unwrap();
+    let partial = workspace_git_history_page(
+        &root,
+        60,
+        scope,
+        &[],
+        &delta_refresh(&first_delta["snapshot"]),
+    )
+    .unwrap();
     assert_eq!(partial["snapshot"]["count"], 61);
     assert_eq!(partial["nextCursor"]["offset"], 61);
-    assert_eq!(partial["historyDelta"]["rows"][1], json!([0,60]));
+    assert_eq!(partial["historyDelta"]["rows"][1], json!([0, 60]));
     let partial_next = MobileGitHistoryPage::from_payload(
         &json!({"paged":true,"historyDeltaV1":true,"selectedBranch":selection,"cursor":partial["nextCursor"]}), scope
     ).unwrap();
@@ -334,14 +401,22 @@ fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
     assert!(fallback["historyDelta"].is_null());
     assert_eq!(fallback["commits"], refreshed["commits"]);
     // Rewind removes the newly added tip without exposing it in the result.
-    repo.reference("refs/remotes/origin/topic", tip, true, "rewind").unwrap();
-    let rewound = workspace_git_history_page(&root, 60, scope, &[], &delta_refresh(&updated["snapshot"])).unwrap();
+    repo.reference("refs/remotes/origin/topic", tip, true, "rewind")
+        .unwrap();
+    let rewound =
+        workspace_git_history_page(&root, 60, scope, &[], &delta_refresh(&updated["snapshot"]))
+            .unwrap();
     assert_eq!(rewound["snapshot"], last_delta["snapshot"]);
-    assert_eq!(rewound["historyDelta"]["rows"], json!([[1,105]]));
+    assert_eq!(rewound["historyDelta"]["rows"], json!([[1, 105]]));
     // A disjoint rewrite falls back to a fresh first page, not stale data.
-    let disjoint = repo.commit(None, &sig, &sig, "new root", &tree, &[]).unwrap();
-    repo.reference("refs/remotes/origin/topic", disjoint, true, "rewrite").unwrap();
-    let rewritten = workspace_git_history_page(&root, 60, scope, &[], &delta_refresh(&rewound["snapshot"])).unwrap();
+    let disjoint = repo
+        .commit(None, &sig, &sig, "new root", &tree, &[])
+        .unwrap();
+    repo.reference("refs/remotes/origin/topic", disjoint, true, "rewrite")
+        .unwrap();
+    let rewritten =
+        workspace_git_history_page(&root, 60, scope, &[], &delta_refresh(&rewound["snapshot"]))
+            .unwrap();
     assert!(rewritten["historyDelta"].is_null());
     assert_eq!(rewritten["commits"].as_array().unwrap().len(), 1);
     assert_eq!(rewritten["commits"][0]["id"], disjoint.to_string());
@@ -352,16 +427,13 @@ fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
     )
     .unwrap();
     assert!(workspace_git_history_page(&root, 60, scope, &[], &wrong).is_err());
+    assert!(MobileGitHistoryPage::from_payload(
+        &json!({"paged":true,"cursor":{"offset":1000,"fingerprint":"a".repeat(64)}}),
+        scope
+    )
+    .is_err());
     assert!(
-        MobileGitHistoryPage::from_payload(
-            &json!({"paged":true,"cursor":{"offset":1000,"fingerprint":"a".repeat(64)}}),
-            scope
-        )
-        .is_err()
-    );
-    assert!(
-        MobileGitHistoryPage::from_payload(&json!({"selectedBranch":selection}), scope)
-            .is_err()
+        MobileGitHistoryPage::from_payload(&json!({"selectedBranch":selection}), scope).is_err()
     );
 }
 

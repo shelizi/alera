@@ -32,7 +32,10 @@ pub(super) async fn read_mobile_workspace_file(
     .await
 }
 
-pub(super) async fn read_mobile_prompt_attachment(runtime_dir: PathBuf, payload: &Value) -> HostResult<Value> {
+pub(super) async fn read_mobile_prompt_attachment(
+    runtime_dir: PathBuf,
+    payload: &Value,
+) -> HostResult<Value> {
     let requested_path = require_string_key(payload, "path")?;
     let offset = payload.get("offset").and_then(Value::as_u64).unwrap_or(0);
     let length = payload

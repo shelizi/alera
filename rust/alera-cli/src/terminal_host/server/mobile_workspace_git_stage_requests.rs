@@ -21,42 +21,87 @@ pub(super) async fn update_mobile_workspace_git_stage(
     .await
 }
 
-pub(super) async fn update_mobile_workspace_git_stage_batch(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+pub(super) async fn update_mobile_workspace_git_stage_batch(
+    store: &RuntimeStore,
+    payload: &Value,
+) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(store, payload).await?;
-    if workspace.status != alera_core::runtime::WorkspaceStatus::Active || workspace.archived_at.is_some() {
+    if workspace.status != alera_core::runtime::WorkspaceStatus::Active
+        || workspace.archived_at.is_some()
+    {
         return Err(HostError::state("Select an active workspace"));
     }
-    let stage = payload.get("stage").and_then(Value::as_bool).ok_or_else(|| HostError::format("Missing staging action"))?;
-    let raw = payload.get("relativePaths").and_then(Value::as_array).ok_or_else(|| HostError::format("Missing file selection"))?;
+    let stage = payload
+        .get("stage")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| HostError::format("Missing staging action"))?;
+    let raw = payload
+        .get("relativePaths")
+        .and_then(Value::as_array)
+        .ok_or_else(|| HostError::format("Missing file selection"))?;
     if raw.is_empty() || raw.len() > MAX_MOBILE_GIT_STATUS_ITEMS {
         return Err(HostError::format("Select 1 to 200 visible changed files"));
     }
-    let paths = raw.iter().map(|value| value.as_str().filter(|path| !path.is_empty() && path.len() <= 4096)
-        .map(str::to_owned).ok_or_else(|| HostError::format("Invalid file selection")))
+    let paths = raw
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .filter(|path| !path.is_empty() && path.len() <= 4096)
+                .map(str::to_owned)
+                .ok_or_else(|| HostError::format("Invalid file selection"))
+        })
         .collect::<HostResult<Vec<_>>>()?;
     let roots = known_workspace_paths(store).await?;
     spawn_blocking_workspace("Batch Git staging", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
         mutate_mobile_git_stage_batch(root.canonical_path(), &paths, stage)?;
         Ok(json!({"workspaceId":workspace.id,"relativePaths":paths,"staged":stage}))
-    }).await
+    })
+    .await
 }
 
-pub(super) fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> HostResult<Value> {
+pub(super) fn mutate_mobile_git_stage(
+    root: &Path,
+    relative_path: &str,
+    stage: bool,
+) -> HostResult<Value> {
     mutate_mobile_git_stage_batch(root, &[relative_path.to_owned()], stage)?;
     Ok(json!({"relativePath":relative_path,"staged":stage}))
 }
 
-pub(super) fn mutate_mobile_git_stage_batch(root: &Path, paths: &[String], stage: bool) -> HostResult<()> {
+pub(super) fn mutate_mobile_git_stage_batch(
+    root: &Path,
+    paths: &[String],
+    stage: bool,
+) -> HostResult<()> {
     let repo = open_mobile_git_repository(root)?;
-    let mut index = repo.index().map_err(|error| HostError::state(format!("Git index failed: {error}")))?;
-    index.read(true).map_err(|_| HostError::state("Git index unavailable"))?;
+    let mut index = repo
+        .index()
+        .map_err(|error| HostError::state(format!("Git index failed: {error}")))?;
+    index
+        .read(true)
+        .map_err(|_| HostError::state("Git index unavailable"))?;
     // Work in a single in-memory index and persist only after every file has
     // been validated. Compare the original index entries against a fresh read
     // before writing, to detect intervening external staging.
-    let original = index.iter().map(|entry| (entry.path,entry.id,entry.mode,entry.flags,entry.flags_extended)).collect::<Vec<_>>();
+    let original = index
+        .iter()
+        .map(|entry| {
+            (
+                entry.path,
+                entry.id,
+                entry.mode,
+                entry.flags,
+                entry.flags_extended,
+            )
+        })
+        .collect::<Vec<_>>();
     let observed_head = repo.head();
-    let head = observed_head.as_ref().ok().map(|head| (head.name().ok().map(str::to_owned),head.target()));
+    let head = observed_head
+        .as_ref()
+        .ok()
+        .map(|head| (head.name().ok().map(str::to_owned), head.target()));
     // Build the immutable HEAD index once, from the same observation that
     // the final HEAD/index guard checks. Stage never needs this baseline.
     let mut head_index = if stage || paths.is_empty() {
@@ -76,13 +121,38 @@ pub(super) fn mutate_mobile_git_stage_batch(root: &Path, paths: &[String], stage
         .collect::<HostResult<Vec<_>>>()?;
     apply_mobile_git_changes(&mut index, &changes, head_index.as_mut(), stage)?;
     let fresh = open_mobile_git_repository(root)?;
-    let mut current = fresh.index().map_err(|_| HostError::state("Git index unavailable"))?;
-    current.read(true).map_err(|_| HostError::state("Git index unavailable"))?;
-    let entries = current.iter().map(|entry| (entry.path,entry.id,entry.mode,entry.flags,entry.flags_extended)).collect::<Vec<_>>();
-    if entries != original || fresh.head().ok().map(|head| (head.name().ok().map(str::to_owned),head.target())) != head {
-        return Err(HostError::state("HEAD or index changed; refresh before staging"));
+    let mut current = fresh
+        .index()
+        .map_err(|_| HostError::state("Git index unavailable"))?;
+    current
+        .read(true)
+        .map_err(|_| HostError::state("Git index unavailable"))?;
+    let entries = current
+        .iter()
+        .map(|entry| {
+            (
+                entry.path,
+                entry.id,
+                entry.mode,
+                entry.flags,
+                entry.flags_extended,
+            )
+        })
+        .collect::<Vec<_>>();
+    if entries != original
+        || fresh
+            .head()
+            .ok()
+            .map(|head| (head.name().ok().map(str::to_owned), head.target()))
+            != head
+    {
+        return Err(HostError::state(
+            "HEAD or index changed; refresh before staging",
+        ));
     }
-    index.write().map_err(|error| HostError::state(format!("Git index write failed: {error}")))?;
+    index
+        .write()
+        .map_err(|error| HostError::state(format!("Git index write failed: {error}")))?;
     Ok(())
 }
 
@@ -101,9 +171,16 @@ pub(super) fn mobile_git_head_index<'repo>(
         .map_err(error)
 }
 
-pub(super) fn apply_mobile_git_stage(root: &Path, repo: &Repository, index: &mut Index, relative_path: &str, stage: bool) -> HostResult<()> {
+pub(super) fn apply_mobile_git_stage(
+    root: &Path,
+    repo: &Repository,
+    index: &mut Index,
+    relative_path: &str,
+    stage: bool,
+) -> HostResult<()> {
     let path = mobile_git_stage_path(relative_path)?;
-    let status = repo.status_file(path)
+    let status = repo
+        .status_file(path)
         .map_err(|_| HostError::state("Git stage path is not a changed file."))?;
     let change = mobile_git_stage_change(root, index, relative_path, stage, status)?;
     let mut head_index = if stage {
@@ -135,15 +212,21 @@ pub(super) fn mobile_git_stage_path(relative_path: &str) -> HostResult<&Path> {
     Ok(path)
 }
 
-pub(super) fn mobile_git_stage_statuses(repo: &Repository, paths: &[String]) -> HostResult<Vec<Status>> {
+pub(super) fn mobile_git_stage_statuses(
+    repo: &Repository,
+    paths: &[String],
+) -> HostResult<Vec<Status>> {
     // Preserve the single-file path and avoid constructing a status list for
     // the common one-row operation.
     let not_changed = || HostError::state("Git stage path is not a changed file.");
     if paths.len() <= 1 {
-        return paths.iter().map(|raw| {
-            let path = mobile_git_stage_path(raw)?;
-            repo.status_file(path).map_err(|_| not_changed())
-        }).collect();
+        return paths
+            .iter()
+            .map(|raw| {
+                let path = mobile_git_stage_path(raw)?;
+                repo.status_file(path).map_err(|_| not_changed())
+            })
+            .collect();
     }
     let mut requested = std::collections::HashSet::with_capacity(paths.len());
     let mut exact = Vec::with_capacity(paths.len());
@@ -157,16 +240,19 @@ pub(super) fn mobile_git_stage_statuses(repo: &Repository, paths: &[String]) -> 
     for raw in paths {
         let path = mobile_git_stage_path(raw)?;
         // libgit2 pathspecs are repository-relative with forward slashes.
-        let name = path.components()
+        let name = path
+            .components()
             .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect::<Vec<_>>().join("/");
+            .collect::<Vec<_>>()
+            .join("/");
         if !requested.insert(name.clone()) {
             return Err(HostError::format("Duplicate staged file selection"));
         }
         options.pathspec(name.as_str());
         exact.push(name);
     }
-    let statuses = repo.statuses(Some(&mut options))
+    let statuses = repo
+        .statuses(Some(&mut options))
         .map_err(|error| HostError::state(format!("Git status failed: {error}")))?;
     let mut observed = std::collections::HashMap::with_capacity(exact.len());
     for entry in statuses.iter() {
@@ -176,7 +262,10 @@ pub(super) fn mobile_git_stage_statuses(repo: &Repository, paths: &[String]) -> 
             return Err(not_changed());
         }
     }
-    exact.iter().map(|path| observed.get(path.as_str()).copied().ok_or_else(not_changed)).collect()
+    exact
+        .iter()
+        .map(|path| observed.get(path.as_str()).copied().ok_or_else(not_changed))
+        .collect()
 }
 
 /// The checks of one path. Nothing is changed until the whole selection passed.
@@ -230,11 +319,17 @@ pub(super) fn mobile_git_stage_change(
 }
 
 pub(super) async fn mobile_reviewed_git_commit(
-    store: &RuntimeStore, operation: MobileWorkspaceFileOperation, payload: &Value,
+    store: &RuntimeStore,
+    operation: MobileWorkspaceFileOperation,
+    payload: &Value,
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(store, payload).await?;
-    if workspace.status != alera_core::runtime::WorkspaceStatus::Active || workspace.archived_at.is_some() {
-        return Err(HostError::state("Select an active workspace before committing."));
+    if workspace.status != alera_core::runtime::WorkspaceStatus::Active
+        || workspace.archived_at.is_some()
+    {
+        return Err(HostError::state(
+            "Select an active workspace before committing.",
+        ));
     }
     let roots = known_workspace_paths(store).await?;
     let path = workspace.path.clone();
@@ -242,7 +337,8 @@ pub(super) async fn mobile_reviewed_git_commit(
         let root = open_validated_mobile_workspace_root(&path, roots)?;
         open_mobile_git_repository(root.canonical_path())?;
         Ok(root.canonical_path().to_path_buf())
-    }).await?;
+    })
+    .await?;
     let workspace_id = workspace.id;
     if operation == MobileWorkspaceFileOperation::WorkspaceGitCommitPreview {
         return spawn_blocking_workspace("Staged commit preview", move || {
@@ -251,14 +347,21 @@ pub(super) async fn mobile_reviewed_git_commit(
             Ok(json!({"workspaceId": workspace_id, "branch":preview.branch,
                 "headOid":preview.head_oid,"indexTreeOid":preview.index_tree_oid,
                 "stagedFiles":preview.staged_files,"paths":preview.paths}))
-        }).await;
+        })
+        .await;
     }
     let branch = require_string_key(payload, "expectedBranch")?;
     let head = require_string_key(payload, "expectedHeadOid")?;
     let index = require_string_key(payload, "expectedIndexTreeOid")?;
-    if branch.is_empty() || branch.len() > 255 ||
-        [&head,&index].iter().any(|id| id.len()!=40 || !id.bytes().all(|byte| byte.is_ascii_hexdigit())) {
-        return Err(HostError::format("An exact reviewed branch, HEAD and index tree are required."));
+    if branch.is_empty()
+        || branch.len() > 255
+        || [&head, &index]
+            .iter()
+            .any(|id| id.len() != 40 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return Err(HostError::format(
+            "An exact reviewed branch, HEAD and index tree are required.",
+        ));
     }
     if operation == MobileWorkspaceFileOperation::WorkspaceGitCommitPatch {
         let path = require_string_key(payload, "relativePath")?;
@@ -266,17 +369,22 @@ pub(super) async fn mobile_reviewed_git_commit(
             let mut result = workspace_reviewed_staged_patch(&root, &branch, &head, &index, &path)?;
             result["workspaceId"] = json!(workspace_id);
             Ok(result)
-        }).await;
+        })
+        .await;
     }
     if operation == MobileWorkspaceFileOperation::WorkspaceGitCommitMessage {
-        let settings = store.effective_ai_assist_settings().await
+        let settings = store
+            .effective_ai_assist_settings()
+            .await
             .map_err(|_| HostError::state("AI Assist settings unavailable"))?;
         // Reuse Native's isolated Codex/Claude read-only runner. A retained
         // control stream keeps the generation alive until its bounded timeout.
         let (controller, keepalive) = tokio::io::duplex(1);
         let mut result = crate::ai_commit_commands::generate_reviewed_commit_message(
             settings, &root, &branch, &head, &index, controller,
-        ).await.map_err(|error| HostError::state(error.to_string()))?;
+        )
+        .await
+        .map_err(|error| HostError::state(error.to_string()))?;
         drop(keepalive);
         result["workspaceId"] = json!(workspace_id);
         return Ok(result);
@@ -285,39 +393,59 @@ pub(super) async fn mobile_reviewed_git_commit(
     spawn_blocking_workspace("Reviewed Git commit", move || {
         let oid = alera_core::git::commit_reviewed_staged(&root, &branch, &head, &index, &message)
             .map_err(|error| HostError::state(error.to_string()))?;
-        Ok(json!({"workspaceId":workspace_id,"branch":branch,"parentOid":head,
-            "indexTreeOid":index,"commitOid":oid}))
-    }).await
+        Ok(
+            json!({"workspaceId":workspace_id,"branch":branch,"parentOid":head,
+            "indexTreeOid":index,"commitOid":oid}),
+        )
+    })
+    .await
 }
 
 pub(super) fn workspace_reviewed_staged_patch(
-    root: &Path, branch: &str, head: &str, index: &str, relative_path: &str,
+    root: &Path,
+    branch: &str,
+    head: &str,
+    index: &str,
+    relative_path: &str,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
     if !is_workspace_relative_file(path) {
-        return Err(HostError::state("Staged patch requires one workspace-relative file."));
+        return Err(HostError::state(
+            "Staged patch requires one workspace-relative file.",
+        ));
     }
     let observed = alera_core::git::staged_commit_snapshot(root)
         .map_err(|error| HostError::state(error.to_string()))?;
     if observed.branch != branch || observed.head_oid != head || observed.index_tree_oid != index {
-        return Err(HostError::state("Staged changes or HEAD changed. Refresh the review."));
+        return Err(HostError::state(
+            "Staged changes or HEAD changed. Refresh the review.",
+        ));
     }
     let repo = open_mobile_git_repository(root)?;
-    let base = repo.find_commit(Oid::from_str(head).map_err(|_| HostError::format("Invalid HEAD"))?)
-        .and_then(|commit| commit.tree()).map_err(|_| HostError::state("Reviewed HEAD unavailable"))?;
-    let target = repo.find_tree(Oid::from_str(index).map_err(|_| HostError::format("Invalid index tree"))?)
+    let base = repo
+        .find_commit(Oid::from_str(head).map_err(|_| HostError::format("Invalid HEAD"))?)
+        .and_then(|commit| commit.tree())
+        .map_err(|_| HostError::state("Reviewed HEAD unavailable"))?;
+    let target = repo
+        .find_tree(Oid::from_str(index).map_err(|_| HostError::format("Invalid index tree"))?)
         .map_err(|_| HostError::state("Reviewed index tree unavailable"))?;
     let mut options = mobile_git_diff_options(relative_path, false);
-    let diff = repo.diff_tree_to_tree(Some(&base), Some(&target), Some(&mut options))
+    let diff = repo
+        .diff_tree_to_tree(Some(&base), Some(&target), Some(&mut options))
         .map_err(|error| HostError::state(format!("Staged diff failed: {error}")))?;
     validate_mobile_full_context_deltas(&diff, path, true)?;
     if diff.deltas().len() == 0 {
-        return Err(HostError::state("File has no changes in the reviewed staged tree."));
+        return Err(HostError::state(
+            "File has no changes in the reviewed staged tree.",
+        ));
     }
-    let (bytes, truncated) = mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |_| true)
-        .map_err(|error| HostError::state(format!("Staged patch failed: {error}")))?;
-    Ok(json!({"branch":branch,"headOid":head,"indexTreeOid":index,"relativePath":relative_path,
-        "patch":String::from_utf8_lossy(&bytes),"truncated":truncated}))
+    let (bytes, truncated) =
+        mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |_| true)
+            .map_err(|error| HostError::state(format!("Staged patch failed: {error}")))?;
+    Ok(
+        json!({"branch":branch,"headOid":head,"indexTreeOid":index,"relativePath":relative_path,
+        "patch":String::from_utf8_lossy(&bytes),"truncated":truncated}),
+    )
 }
 
 #[cfg(test)]

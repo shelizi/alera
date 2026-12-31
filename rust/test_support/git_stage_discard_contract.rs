@@ -44,7 +44,10 @@ pub fn stage_paths() -> Vec<&'static str> {
 
 pub fn run_stage_unstage_batch_contract(mut mutate: impl FnMut(&Path, &[String], bool)) {
     let fixture = stage_fixture();
-    let paths = stage_paths().into_iter().map(str::to_owned).collect::<Vec<_>>();
+    let paths = stage_paths()
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
     mutate(&fixture.root, &paths, true);
     assert_staged(&fixture);
 
@@ -82,7 +85,10 @@ pub fn run_unborn_stage_unstage_contract(mut mutate: impl FnMut(&Path, &str, boo
     };
 
     mutate(&fixture.root, NEW_PATH, true);
-    assert_eq!(indexed_bytes(&fixture.repo, NEW_PATH), Some(NEW_BYTES.to_vec()));
+    assert_eq!(
+        indexed_bytes(&fixture.repo, NEW_PATH),
+        Some(NEW_BYTES.to_vec())
+    );
     assert_eq!(indexed_bytes(&fixture.repo, IGNORED_PATH), None);
     mutate(&fixture.root, NEW_PATH, false);
     assert_index_matches_unborn(&fixture.repo);
@@ -94,14 +100,26 @@ pub fn run_unborn_stage_unstage_contract(mut mutate: impl FnMut(&Path, &str, boo
 }
 
 pub fn assert_staged(fixture: &Fixture) {
-    assert_eq!(indexed_bytes(&fixture.repo, MODIFIED_PATH), Some(INDEXED_BYTES.to_vec()));
+    assert_eq!(
+        indexed_bytes(&fixture.repo, MODIFIED_PATH),
+        Some(INDEXED_BYTES.to_vec())
+    );
     assert_eq!(indexed_bytes(&fixture.repo, DELETED_PATH), None);
-    assert_eq!(indexed_bytes(&fixture.repo, NEW_PATH), Some(NEW_BYTES.to_vec()));
+    assert_eq!(
+        indexed_bytes(&fixture.repo, NEW_PATH),
+        Some(NEW_BYTES.to_vec())
+    );
     assert_eq!(indexed_bytes(&fixture.repo, IGNORED_PATH), None);
-    assert_eq!(fs::read(fixture.root.join(MODIFIED_PATH)).unwrap(), INDEXED_BYTES);
+    assert_eq!(
+        fs::read(fixture.root.join(MODIFIED_PATH)).unwrap(),
+        INDEXED_BYTES
+    );
     assert!(!fixture.root.join(DELETED_PATH).exists());
     assert_eq!(fs::read(fixture.root.join(NEW_PATH)).unwrap(), NEW_BYTES);
-    assert_eq!(fs::read(fixture.root.join(IGNORED_PATH)).unwrap(), b"ignored user data\r\n");
+    assert_eq!(
+        fs::read(fixture.root.join(IGNORED_PATH)).unwrap(),
+        b"ignored user data\r\n"
+    );
 }
 
 pub fn add_later_worktree_edit(fixture: &Fixture) {
@@ -110,10 +128,16 @@ pub fn add_later_worktree_edit(fixture: &Fixture) {
 
 pub fn assert_unstaged(fixture: &Fixture) {
     assert_index_matches_head(&fixture.repo);
-    assert_eq!(fs::read(fixture.root.join(MODIFIED_PATH)).unwrap(), LATER_BYTES);
+    assert_eq!(
+        fs::read(fixture.root.join(MODIFIED_PATH)).unwrap(),
+        LATER_BYTES
+    );
     assert!(!fixture.root.join(DELETED_PATH).exists());
     assert_eq!(fs::read(fixture.root.join(NEW_PATH)).unwrap(), NEW_BYTES);
-    assert_eq!(fs::read(fixture.root.join(IGNORED_PATH)).unwrap(), b"ignored user data\r\n");
+    assert_eq!(
+        fs::read(fixture.root.join(IGNORED_PATH)).unwrap(),
+        b"ignored user data\r\n"
+    );
 }
 
 pub const DISCARD_PATH: &str = "discard space 中文.txt";
@@ -145,10 +169,22 @@ pub fn discard_fixture() -> Fixture {
 }
 
 pub fn assert_discarded_from_index(fixture: &Fixture) {
-    assert_eq!(indexed_bytes(&fixture.repo, DISCARD_PATH), Some(STAGED_BYTES.to_vec()));
-    assert_eq!(fs::read(fixture.root.join(DISCARD_PATH)).unwrap(), STAGED_BYTES);
-    assert_eq!(fs::read(fixture.root.join("untouched.txt")).unwrap(), b"unselected\r\n");
-    assert_eq!(fs::read(fixture.root.join("keep-untracked.txt")).unwrap(), b"untracked sentinel\n");
+    assert_eq!(
+        indexed_bytes(&fixture.repo, DISCARD_PATH),
+        Some(STAGED_BYTES.to_vec())
+    );
+    assert_eq!(
+        fs::read(fixture.root.join(DISCARD_PATH)).unwrap(),
+        STAGED_BYTES
+    );
+    assert_eq!(
+        fs::read(fixture.root.join("untouched.txt")).unwrap(),
+        b"unselected\r\n"
+    );
+    assert_eq!(
+        fs::read(fixture.root.join("keep-untracked.txt")).unwrap(),
+        b"untracked sentinel\n"
+    );
 }
 
 pub fn run_tracked_discard_contract(mut discard: impl FnMut(&Path, &str)) {
@@ -277,10 +313,22 @@ fn set_gitlink(repo: &Repository, path: &str, target: git2::Oid) {
 }
 
 fn configure(repo: &Repository) {
-    repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
-    repo.config().unwrap().set_bool("core.filemode", false).unwrap();
-    repo.config().unwrap().set_str("user.name", "Contract Test").unwrap();
-    repo.config().unwrap().set_str("user.email", "contract@example.invalid").unwrap();
+    repo.config()
+        .unwrap()
+        .set_bool("core.autocrlf", false)
+        .unwrap();
+    repo.config()
+        .unwrap()
+        .set_bool("core.filemode", false)
+        .unwrap();
+    repo.config()
+        .unwrap()
+        .set_str("user.name", "Contract Test")
+        .unwrap();
+    repo.config()
+        .unwrap()
+        .set_str("user.email", "contract@example.invalid")
+        .unwrap();
 }
 
 fn commit_paths(repo: &Repository, paths: &[&str]) {
@@ -298,15 +346,24 @@ fn commit_index(repo: &Repository) {
     let author = Signature::now("Contract Test", "contract@example.invalid").unwrap();
     let parent = repo.head().ok().map(|head| head.peel_to_commit().unwrap());
     let parents = parent.iter().collect::<Vec<_>>();
-    repo.commit(Some("HEAD"), &author, &author, "contract commit", &tree, &parents)
-        .unwrap();
+    repo.commit(
+        Some("HEAD"),
+        &author,
+        &author,
+        "contract commit",
+        &tree,
+        &parents,
+    )
+    .unwrap();
 }
 
 fn indexed_bytes(repo: &Repository, path: &str) -> Option<Vec<u8>> {
     let mut index = repo.index().ok()?;
     index.read(true).ok()?;
     let entry = index.get_path(Path::new(path), 0)?;
-    repo.find_blob(entry.id).ok().map(|blob| blob.content().to_vec())
+    repo.find_blob(entry.id)
+        .ok()
+        .map(|blob| blob.content().to_vec())
 }
 
 fn assert_index_matches_head(repo: &Repository) {

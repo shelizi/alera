@@ -72,28 +72,44 @@ pub(super) struct MobileGitSelectedTag {
 }
 
 pub(super) fn mobile_git_selected_tag(payload: &Value) -> HostResult<Option<MobileGitSelectedTag>> {
-    let tag: Option<MobileGitSelectedTag> = payload.get("selectedTag")
+    let tag: Option<MobileGitSelectedTag> = payload
+        .get("selectedTag")
         .map(|value| serde_json::from_value(value.clone()))
-        .transpose().map_err(|_| HostError::format("Invalid selected Git tag"))?;
+        .transpose()
+        .map_err(|_| HostError::format("Invalid selected Git tag"))?;
     if let Some(tag) = &tag {
-        if tag.name.is_empty() || tag.name.len() > 255 || tag.name.starts_with('-') ||
-            tag.name.trim() != tag.name ||
-            !git2::Reference::is_valid_name(&format!("refs/tags/{}",tag.name)) ||
-            [&tag.object_oid,&tag.commit_oid].iter().any(|id| id.len() != 40 ||
-                !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+        if tag.name.is_empty()
+            || tag.name.len() > 255
+            || tag.name.starts_with('-')
+            || tag.name.trim() != tag.name
+            || !git2::Reference::is_valid_name(&format!("refs/tags/{}", tag.name))
+            || [&tag.object_oid, &tag.commit_oid].iter().any(|id| {
+                id.len() != 40
+                    || !id
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+        {
             return Err(HostError::format("Invalid selected Git tag"));
         }
     }
     Ok(tag)
 }
 
-pub(super) fn resolve_mobile_git_tag(repo: &Repository, tag: &MobileGitSelectedTag) -> HostResult<Oid> {
-    let reference = repo.find_reference(&format!("refs/tags/{}", tag.name))
+pub(super) fn resolve_mobile_git_tag(
+    repo: &Repository,
+    tag: &MobileGitSelectedTag,
+) -> HostResult<Oid> {
+    let reference = repo
+        .find_reference(&format!("refs/tags/{}", tag.name))
         .map_err(|_| HostError::state("Selected tag changed; refresh tags"))?;
-    let object = Oid::from_str(&tag.object_oid).map_err(|_| HostError::format("Invalid tag object"))?;
-    let expected = Oid::from_str(&tag.commit_oid).map_err(|_| HostError::format("Invalid tag commit"))?;
-    if reference.target() != Some(object) ||
-        reference.peel_to_commit().map(|commit| commit.id()).ok() != Some(expected) {
+    let object =
+        Oid::from_str(&tag.object_oid).map_err(|_| HostError::format("Invalid tag object"))?;
+    let expected =
+        Oid::from_str(&tag.commit_oid).map_err(|_| HostError::format("Invalid tag commit"))?;
+    if reference.target() != Some(object)
+        || reference.peel_to_commit().map(|commit| commit.id()).ok() != Some(expected)
+    {
         return Err(HostError::state("Selected tag changed; refresh tags"));
     }
     Ok(expected)
@@ -123,16 +139,30 @@ pub(super) struct MobileGitHistorySnapshot {
 impl MobileGitHistorySnapshot {
     pub(super) fn valid(&self) -> bool {
         (1..=MAX_MOBILE_GIT_HISTORY_TOTAL).contains(&self.count)
-            && [&self.roots_fingerprint, &self.fingerprint].iter().all(|hash|
-                hash.len() == 64 && hash.bytes().all(|byte|
-                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+            && [&self.roots_fingerprint, &self.fingerprint]
+                .iter()
+                .all(|hash| {
+                    hash.len() == 64
+                        && hash
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                })
     }
 
-    pub(super) fn new(roots_fingerprint: String, prefix: &Sha256, count: usize, truncated: bool) -> Self {
+    pub(super) fn new(
+        roots_fingerprint: String,
+        prefix: &Sha256,
+        count: usize,
+        truncated: bool,
+    ) -> Self {
         let mut digest = prefix.clone();
         digest.update(b"mobile-git-history-snapshot-v1");
         digest.update([u8::from(truncated)]);
-        Self { count, roots_fingerprint, fingerprint: hex::encode(digest.finalize()) }
+        Self {
+            count,
+            roots_fingerprint,
+            fingerprint: hex::encode(digest.finalize()),
+        }
     }
 }
 
@@ -179,14 +209,22 @@ impl MobileGitHistoryPage {
             return Err(HostError::format("Invalid selected Git branch."));
         }
         let selected_tag = mobile_git_selected_tag(payload)?;
-        if selected_tag.is_some() && (!enabled || scope != MobileGitBranchScope::All || selected_branch.is_some()) {
-            return Err(HostError::format("Tag history requires a paged, exclusive tag selection"));
+        if selected_tag.is_some()
+            && (!enabled || scope != MobileGitBranchScope::All || selected_branch.is_some())
+        {
+            return Err(HostError::format(
+                "Tag history requires a paged, exclusive tag selection",
+            ));
         }
-        let known_snapshot: Option<MobileGitHistorySnapshot> = payload.get("knownSnapshot")
+        let known_snapshot: Option<MobileGitHistorySnapshot> = payload
+            .get("knownSnapshot")
             .map(|value| serde_json::from_value(value.clone()))
-            .transpose().map_err(|_| HostError::format("Invalid Git history snapshot"))?;
-        if known_snapshot.as_ref().is_some_and(|snapshot|
-            !enabled || cursor.is_some() || !snapshot.valid()) {
+            .transpose()
+            .map_err(|_| HostError::format("Invalid Git history snapshot"))?;
+        if known_snapshot
+            .as_ref()
+            .is_some_and(|snapshot| !enabled || cursor.is_some() || !snapshot.valid())
+        {
             return Err(HostError::format("Invalid Git history snapshot"));
         }
         // Resolve only against the same bounded direct branch inventory used
@@ -196,13 +234,19 @@ impl MobileGitHistoryPage {
         // the exact current local/remote branch and ordinary scope identity.
         let saved_branch_ref = match payload.get("savedBranchRef") {
             None => None,
-            Some(Value::String(name)) if enabled
-                && scope == MobileGitBranchScope::All
-                && cursor.is_none()
-                && selected_branch.is_none() && selected_tag.is_none()
-                && !name.is_empty() && name != "HEAD"
-                && name.len() <= 1037
-                && !name.chars().any(char::is_control) => Some(name.clone()),
+            Some(Value::String(name))
+                if enabled
+                    && scope == MobileGitBranchScope::All
+                    && cursor.is_none()
+                    && selected_branch.is_none()
+                    && selected_tag.is_none()
+                    && !name.is_empty()
+                    && name != "HEAD"
+                    && name.len() <= 1037
+                    && !name.chars().any(char::is_control) =>
+            {
+                Some(name.clone())
+            }
             _ => return Err(HostError::format("Invalid saved Git branch selection")),
         };
         let delta_enabled = match payload.get("historyDeltaV1") {
@@ -235,12 +279,18 @@ pub(super) fn resolve_mobile_git_saved_branch(
 ) -> HostResult<MobileGitSelectedBranch> {
     let mut matches = refs.iter().filter(|reference| {
         reference.name == saved
-            || saved.strip_prefix(if reference.remote { "refs/remotes/" } else { "refs/heads/" })
-                == Some(reference.name.as_str())
+            || saved.strip_prefix(if reference.remote {
+                "refs/remotes/"
+            } else {
+                "refs/heads/"
+            }) == Some(reference.name.as_str())
     });
-    let reference = matches.next()
+    let reference = matches
+        .next()
         .filter(|_| matches.next().is_none())
-        .ok_or_else(|| HostError::state("Saved Git branch is missing or ambiguous. Refresh branch selection."))?;
+        .ok_or_else(|| {
+            HostError::state("Saved Git branch is missing or ambiguous. Refresh branch selection.")
+        })?;
     Ok(MobileGitSelectedBranch {
         name: reference.name.clone(),
         remote: reference.remote,
@@ -335,7 +385,8 @@ pub(super) async fn read_mobile_workspace_git_history(
     }
     let scope = MobileGitBranchScope::from_payload(payload)?;
     let mut page = MobileGitHistoryPage::from_payload(payload, scope)?;
-    page.workspace_identity = Some(json!([workspace.id,workspace.project_id,workspace.instance_id]).to_string());
+    page.workspace_identity =
+        Some(json!([workspace.id, workspace.project_id, workspace.instance_id]).to_string());
     let favorites: Vec<String> = if scope == MobileGitBranchScope::Favorites {
         runtime_store
             .git_favorite_branches_for_workspace(&workspace.path)
@@ -355,10 +406,17 @@ pub(super) async fn read_mobile_workspace_git_history(
     let roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     spawn_blocking_workspace("Workspace Git history", move || {
         let root = open_mobile_git_read_root(&workspace.path, roots)?;
-        let repo=open_mobile_git_repository(root.canonical_path())?;
-        let mut result=workspace_git_history_page_in_repository(&repo, root.canonical_path(), limit, scope, &favorites, &page)?;
-        result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
-        result["checkoutSupported"]=json!(true);
+        let repo = open_mobile_git_repository(root.canonical_path())?;
+        let mut result = workspace_git_history_page_in_repository(
+            &repo,
+            root.canonical_path(),
+            limit,
+            scope,
+            &favorites,
+            &page,
+        )?;
+        result["detachedHead"] = json!(repo.head_detached().unwrap_or(false));
+        result["checkoutSupported"] = json!(true);
         Ok(result)
     })
     .await
@@ -411,7 +469,11 @@ pub(super) fn workspace_git_history_page_in_repository(
         .map_err(|_| HostError::state("Workspace has no Git commits."))?;
     let branch = reference.shorthand().unwrap_or("HEAD").to_string();
     let mut peels = mobile_workspace_git_ref_scan::CommitPeels::default();
-    let tag_tip = page.selected_tag.as_ref().map(|tag| resolve_mobile_git_tag(repo, tag)).transpose()?;
+    let tag_tip = page
+        .selected_tag
+        .as_ref()
+        .map(|tag| resolve_mobile_git_tag(repo, tag))
+        .transpose()?;
     let refs = if scope == MobileGitBranchScope::Head || tag_tip.is_some() {
         Vec::new()
     } else {
@@ -454,21 +516,32 @@ pub(super) fn workspace_git_history_page_in_repository(
             "Selected Git branch no longer exists. Refresh branch selection.",
         ));
     }
-    let include_head = page.selected_branch.is_none() && tag_tip.is_none()
+    let include_head = page.selected_branch.is_none()
+        && tag_tip.is_none()
         && matches!(
             scope,
             MobileGitBranchScope::Head | MobileGitBranchScope::All
         );
     let head_oid = if include_head {
-        Some(peels.peel(&reference)
-            .map_err(|error| HostError::state(format!("Git HEAD failed: {error}")))?)
+        Some(
+            peels
+                .peel(&reference)
+                .map_err(|error| HostError::state(format!("Git HEAD failed: {error}")))?,
+        )
     } else {
         None
     };
     let mut response = json!({"branch":branch, "branchScope":scope.as_str(),
         "commits":[], "truncated":false});
     let mut fingerprint = mobile_workspace_git_history_identity::populate(
-        &mut response, root, scope, head_oid, &selected, &favorites, page)?;
+        &mut response,
+        root,
+        scope,
+        head_oid,
+        &selected,
+        &favorites,
+        page,
+    )?;
     if selected.is_empty() && !include_head && tag_tip.is_none() {
         if page.cursor.is_some() {
             return Err(HostError::state(
@@ -494,17 +567,30 @@ pub(super) fn workspace_git_history_page_in_repository(
         "branch": page.selected_branch.as_ref().map(|branch| json!({"name":branch.name,"remote":branch.remote})),
         "tag": page.selected_tag,
     }).to_string());
-    let known = page.known_snapshot.as_ref().filter(|snapshot|
-        snapshot_eligible && snapshot.roots_fingerprint == roots_fingerprint);
-    let previous = delta_scope.as_ref().zip(page.known_snapshot.as_ref())
+    let known = page
+        .known_snapshot
+        .as_ref()
+        .filter(|snapshot| snapshot_eligible && snapshot.roots_fingerprint == roots_fingerprint);
+    let previous = delta_scope
+        .as_ref()
+        .zip(page.known_snapshot.as_ref())
         .filter(|(_, proof)| proof.roots_fingerprint != roots_fingerprint)
         .and_then(|(key, proof)| mobile_workspace_git_history_delta::get(key, proof));
-    let target = previous.as_ref().map_or(0, |ids|
-        (ids.len() + limit).min(MAX_MOBILE_GIT_HISTORY_TOTAL) + 1);
-    let required = (offset + limit + 1).max(known.map_or(0, |snapshot| snapshot.count + 1)).max(target);
+    let target = previous.as_ref().map_or(0, |ids| {
+        (ids.len() + limit).min(MAX_MOBILE_GIT_HISTORY_TOTAL) + 1
+    });
+    let required = (offset + limit + 1)
+        .max(known.map_or(0, |snapshot| snapshot.count + 1))
+        .max(target);
     let cache_key = snapshot_eligible.then(|| roots_digest.into());
-    let make_walk = || mobile_workspace_git_history_cache::build_walk(
-        repo, head_oid, selected.iter().map(|reference| reference.oid), tag_tip);
+    let make_walk = || {
+        mobile_workspace_git_history_cache::build_walk(
+            repo,
+            head_oid,
+            selected.iter().map(|reference| reference.oid),
+            tag_tip,
+        )
+    };
     // Only a single branch/HEAD root admits a linear proof. The cache
     // eligibility check excludes shallow/grafted/replacement histories.
     let single_root = if snapshot_eligible && tag_tip.is_none() {
@@ -513,17 +599,31 @@ pub(super) fn workspace_git_history_page_in_repository(
             (None, [reference]) => Some(reference.oid),
             _ => None,
         }
-    } else { None };
+    } else {
+        None
+    };
     let ids = match (cache_key, single_root) {
         // Prove current history from Git, then reuse the fresh traversal for
         // later pages. Never use an old cached prefix as a fresh receipt.
-        (Some(key), Some(tip)) if known.is_some() || previous.is_some() =>
-            mobile_workspace_git_history_cache::revalidate_single_root_history_ids(key, required, repo, tip)?,
-        (Some(key), None) if known.is_some() || previous.is_some() =>
-            mobile_workspace_git_history_cache::revalidate_history_ids(key, required, make_walk)?,
-        (Some(key), Some(tip)) if offset == 0 =>
-            mobile_workspace_git_history_cache::single_root_first_page_ids(key, required, repo, tip)?,
-        _ => mobile_workspace_git_history_cache::history_ids(cache_key, required, offset > 0, make_walk)?,
+        (Some(key), Some(tip)) if known.is_some() || previous.is_some() => {
+            mobile_workspace_git_history_cache::revalidate_single_root_history_ids(
+                key, required, repo, tip,
+            )?
+        }
+        (Some(key), None) if known.is_some() || previous.is_some() => {
+            mobile_workspace_git_history_cache::revalidate_history_ids(key, required, make_walk)?
+        }
+        (Some(key), Some(tip)) if offset == 0 => {
+            mobile_workspace_git_history_cache::single_root_first_page_ids(
+                key, required, repo, tip,
+            )?
+        }
+        _ => mobile_workspace_git_history_cache::history_ids(
+            cache_key,
+            required,
+            offset > 0,
+            make_walk,
+        )?,
     };
     if let Some(known) = known {
         if ids.len() >= known.count {
@@ -532,10 +632,19 @@ pub(super) fn workspace_git_history_page_in_repository(
                 prefix.update(id.as_bytes());
             }
             let truncated = ids.len() > known.count;
-            let current = MobileGitHistorySnapshot::new(roots_fingerprint.clone(), &prefix, known.count, truncated);
+            let current = MobileGitHistorySnapshot::new(
+                roots_fingerprint.clone(),
+                &prefix,
+                known.count,
+                truncated,
+            );
             if &current == known {
                 if let Some(key) = &delta_scope {
-                    mobile_workspace_git_history_delta::remember(key, &current, &ids[..known.count]);
+                    mobile_workspace_git_history_delta::remember(
+                        key,
+                        &current,
+                        &ids[..known.count],
+                    );
                 }
                 response["snapshot"] = json!(current);
                 response["unchanged"] = json!(true);
@@ -552,21 +661,33 @@ pub(super) fn workspace_git_history_page_in_repository(
         if let Some((count, edits)) = mobile_workspace_git_history_delta::plan(old, &ids, limit) {
             let truncated = ids.len() > count;
             let mut prefix = fingerprint.clone();
-            for id in &ids[..count] { prefix.update(id.as_bytes()); }
-            let proof = MobileGitHistorySnapshot::new(roots_fingerprint.clone(), &prefix, count, truncated);
+            for id in &ids[..count] {
+                prefix.update(id.as_bytes());
+            }
+            let proof =
+                MobileGitHistorySnapshot::new(roots_fingerprint.clone(), &prefix, count, truncated);
             let mut rows = Vec::with_capacity(edits.len());
             for edit in edits {
                 rows.push(match edit {
-                    mobile_workspace_git_history_delta::Edit::Reuse(start, len) => json!([start,len]),
-                    mobile_workspace_git_history_delta::Edit::New(id) => mobile_git_history_commit(repo, id, true)?,
+                    mobile_workspace_git_history_delta::Edit::Reuse(start, len) => {
+                        json!([start, len])
+                    }
+                    mobile_workspace_git_history_delta::Edit::New(id) => {
+                        mobile_git_history_commit(repo, id, true)?
+                    }
                 });
             }
-            let order = mobile_workspace_git_history_delta::order_fingerprint(&proof, truncated, &ids[..count]);
+            let order = mobile_workspace_git_history_delta::order_fingerprint(
+                &proof,
+                truncated,
+                &ids[..count],
+            );
             response["historyDelta"] = json!({"base":base,"rows":rows,"orderFingerprint":order});
             response["snapshot"] = json!(proof);
             response["truncated"] = json!(truncated);
             if truncated && count < MAX_MOBILE_GIT_HISTORY_TOTAL {
-                response["nextCursor"] = json!({"offset":count,"fingerprint":hex::encode(prefix.finalize())});
+                response["nextCursor"] =
+                    json!({"offset":count,"fingerprint":hex::encode(prefix.finalize())});
             }
             if let Some(key) = &delta_scope {
                 mobile_workspace_git_history_delta::remember(key, &proof, &ids[..count]);
@@ -575,7 +696,9 @@ pub(super) fn workspace_git_history_page_in_repository(
         }
     }
     if ids.len() < offset {
-        return Err(HostError::state("Git history changed. Refresh before loading more."));
+        return Err(HostError::state(
+            "Git history changed. Refresh before loading more.",
+        ));
     }
     for id in &ids[..offset] {
         fingerprint.update(id.as_bytes());
@@ -593,13 +716,18 @@ pub(super) fn workspace_git_history_page_in_repository(
         if page.enabled {
             fingerprint.update(id.as_bytes());
         }
-        commits.push(mobile_git_history_commit(repo, id, page.enabled || scope != MobileGitBranchScope::Head)?);
+        commits.push(mobile_git_history_commit(
+            repo,
+            id,
+            page.enabled || scope != MobileGitBranchScope::Head,
+        )?);
     }
     let loaded = offset + commits.len();
     response["commits"] = Value::Array(commits);
     response["truncated"] = json!(truncated);
     if snapshot_eligible && loaded > 0 {
-        let proof = MobileGitHistorySnapshot::new(roots_fingerprint, &fingerprint, loaded, truncated);
+        let proof =
+            MobileGitHistorySnapshot::new(roots_fingerprint, &fingerprint, loaded, truncated);
         if let Some(key) = &delta_scope {
             mobile_workspace_git_history_delta::remember(key, &proof, &ids[..loaded]);
         }
@@ -612,11 +740,18 @@ pub(super) fn workspace_git_history_page_in_repository(
     Ok(response)
 }
 
-pub(super) fn mobile_git_history_commit(repo: &Repository, id: Oid, graph: bool) -> HostResult<Value> {
-    let commit = repo.find_commit(id)
+pub(super) fn mobile_git_history_commit(
+    repo: &Repository,
+    id: Oid,
+    graph: bool,
+) -> HostResult<Value> {
+    let commit = repo
+        .find_commit(id)
         .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
     if graph && commit.parent_count() > MAX_MOBILE_GIT_GRAPH_PARENTS {
-        return Err(HostError::state("Git merge exceeds the mobile 64-parent topology limit."));
+        return Err(HostError::state(
+            "Git merge exceeds the mobile 64-parent topology limit.",
+        ));
     }
     Ok(json!({
         "id": id.to_string(),

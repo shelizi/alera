@@ -34,7 +34,10 @@ pub fn detach_worktree_directory_links(root: &Path) -> io::Result<()> {
     if !metadata.is_dir() {
         return Err(at_path(
             root,
-            io::Error::new(io::ErrorKind::NotADirectory, "worktree root is not a directory"),
+            io::Error::new(
+                io::ErrorKind::NotADirectory,
+                "worktree root is not a directory",
+            ),
         ));
     }
     visit_directory(root)
@@ -130,7 +133,9 @@ fn is_ignored_directory_junction(repo: &Repository, relative_path: &str) -> bool
             "{}/",
             relative_path.replace('\\', "/").trim_end_matches('/')
         );
-        return repo.status_should_ignore(std::path::Path::new(&directory_path)).unwrap_or(false);
+        return repo
+            .status_should_ignore(std::path::Path::new(&directory_path))
+            .unwrap_or(false);
     }
     #[cfg(not(windows))]
     {
@@ -156,17 +161,21 @@ fn is_junction(path: &Path) -> bool {
 fn reparse_tag(path: &Path) -> io::Result<u32> {
     use std::iter::once;
     use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        FileAttributeTagInfo, GetFileInformationByHandleEx, OPEN_EXISTING,
+        CreateFileW, FileAttributeTagInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_TAG_INFO,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
-    use windows::core::PCWSTR;
 
     const FILE_READ_ATTRIBUTES: u32 = 0x0080;
 
-    let wide = path.as_os_str().encode_wide().chain(once(0)).collect::<Vec<_>>();
+    let wide = path
+        .as_os_str()
+        .encode_wide()
+        .chain(once(0))
+        .collect::<Vec<_>>();
     let handle = unsafe {
         CreateFileW(
             PCWSTR(wide.as_ptr()),
@@ -238,7 +247,11 @@ mod tests {
 
         assert!(is_ignored_junction(&repo, "ignored-link", Status::WT_NEW));
         assert!(!is_ignored_junction(&repo, "visible-link", Status::WT_NEW));
-        assert!(!is_ignored_junction(&repo, "ignored-link", Status::WT_MODIFIED));
+        assert!(!is_ignored_junction(
+            &repo,
+            "ignored-link",
+            Status::WT_MODIFIED
+        ));
         assert!(!is_ignored_junction(
             &repo,
             "ignored-link",
@@ -263,7 +276,11 @@ mod tests {
         let linked = std::os::windows::fs::symlink_dir(target.path(), &symlink);
         if linked.is_ok() {
             let _symlink = DirectoryLinkGuard(symlink);
-            assert!(!is_ignored_junction(&repo, "ignored-symlink", Status::WT_NEW));
+            assert!(!is_ignored_junction(
+                &repo,
+                "ignored-symlink",
+                Status::WT_NEW
+            ));
         }
     }
 }

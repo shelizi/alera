@@ -2,7 +2,9 @@
 
 use super::*;
 
-pub(super) fn filename_cursor_error(error: mobile_workspace_filename_cursor::FilenameCursorError) -> HostError {
+pub(super) fn filename_cursor_error(
+    error: mobile_workspace_filename_cursor::FilenameCursorError,
+) -> HostError {
     use mobile_workspace_filename_cursor::FilenameCursorError;
     match error {
         FilenameCursorError::Workspace(error) => workspace_file_error(error),

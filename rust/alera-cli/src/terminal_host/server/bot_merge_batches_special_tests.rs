@@ -1,11 +1,8 @@
 use super::*;
 use git2::{build::CheckoutBuilder, Signature};
-use std::{
-    fs,
-    path::Path,
-};
 #[cfg(windows)]
 use std::path::PathBuf;
+use std::{fs, path::Path};
 use tempfile::TempDir;
 
 const LINK_TARGET: &str = "child/marker.txt";
@@ -54,10 +51,7 @@ fn clean_checkout_reports_pending_paths_and_omitted_count() {
     }
 
     let error = clean_checkout(&repo).unwrap_err();
-    assert!(
-        error.contains("base.txt"),
-        "missing modified path: {error}"
-    );
+    assert!(error.contains("base.txt"), "missing modified path: {error}");
     assert!(
         error.contains("untracked-0.txt"),
         "missing first path: {error}"
@@ -70,7 +64,10 @@ fn clean_checkout_reports_pending_paths_and_omitted_count() {
         !error.contains("untracked-4.txt"),
         "path list was not capped: {error}"
     );
-    assert!(error.contains("and 3 more"), "missing omitted count: {error}");
+    assert!(
+        error.contains("and 3 more"),
+        "missing omitted count: {error}"
+    );
 }
 
 fn make_submodule_repo() -> (TempDir, Oid) {
@@ -483,13 +480,8 @@ fn merge_rejects_paths_that_would_write_through_a_junction() {
     fs::write(target.path().join("marker.txt"), "outside content\n").unwrap();
     let _junction = create_junction(&repo.workdir().unwrap().join("build"), target.path());
     let head = repo.head().unwrap().peel_to_commit().unwrap().id();
-    let source = create_branch_with_nested_file(
-        &repo,
-        "feature/through-link",
-        head,
-        "build",
-        "marker.txt",
-    );
+    let source =
+        create_branch_with_nested_file(&repo, "feature/through-link", head, "build", "marker.txt");
     let integration_before = integration_tip(&repo);
 
     let error = merge_checked(

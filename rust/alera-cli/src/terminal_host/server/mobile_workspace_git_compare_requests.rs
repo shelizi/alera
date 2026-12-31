@@ -17,8 +17,11 @@ pub(super) async fn read_mobile_workspace_git_comparison(
     spawn_blocking_workspace("Workspace Git commit comparison", move || {
         let root = open_mobile_git_read_root(&workspace.path, roots)?;
         workspace_git_compare_with_tag(
-            root.canonical_path(), base_commit.as_deref(), &target_commit,
-            include_branches, selected_tag.as_ref(),
+            root.canonical_path(),
+            base_commit.as_deref(),
+            &target_commit,
+            include_branches,
+            selected_tag.as_ref(),
         )
     })
     .await
@@ -39,8 +42,13 @@ pub(super) async fn read_mobile_workspace_git_revision_patch(
     spawn_blocking_workspace("Workspace Git revision patch", move || {
         let root = open_mobile_git_read_root(&workspace.path, roots)?;
         workspace_git_revision_patch_with_tag(
-            root.canonical_path(), base_commit.as_deref(), &target_commit,
-            &relative_path, full_context, include_branches, selected_tag.as_ref(),
+            root.canonical_path(),
+            base_commit.as_deref(),
+            &target_commit,
+            &relative_path,
+            full_context,
+            include_branches,
+            selected_tag.as_ref(),
         )
     })
     .await
@@ -111,11 +119,22 @@ pub(super) fn workspace_git_revision_patch_with_context(
 
 #[cfg(test)]
 pub(super) fn workspace_git_revision_patch_scoped(
-    root: &Path, base_commit: Option<&str>, target_commit: &str, relative_path: &str,
-    full_context: bool, include_branches: bool,
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    relative_path: &str,
+    full_context: bool,
+    include_branches: bool,
 ) -> HostResult<Value> {
-    workspace_git_revision_patch_with_tag(root, base_commit, target_commit, relative_path,
-        full_context, include_branches, None)
+    workspace_git_revision_patch_with_tag(
+        root,
+        base_commit,
+        target_commit,
+        relative_path,
+        full_context,
+        include_branches,
+        None,
+    )
 }
 
 pub(super) fn workspace_git_revision_patch_with_tag(
@@ -133,19 +152,34 @@ pub(super) fn workspace_git_revision_patch_with_tag(
     }
     let repo = open_mobile_git_repository(root)?;
     let mut branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
-    if let Some(tag) = selected_tag { branch_tips.push(resolve_mobile_git_tag(&repo, tag)?); }
+    if let Some(tag) = selected_tag {
+        branch_tips.push(resolve_mobile_git_tag(&repo, tag)?);
+    }
     let target = checked_mobile_git_commit(&repo, target_commit, &branch_tips)?;
     let base = base_commit
         .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
-    workspace_git_revision_patch_for_commits(&repo, base, target, base_commit, relative_path,
-        full_context, include_branches, selected_tag)
+    workspace_git_revision_patch_for_commits(
+        &repo,
+        base,
+        target,
+        base_commit,
+        relative_path,
+        full_context,
+        include_branches,
+        selected_tag,
+    )
 }
 
 pub(super) fn workspace_git_revision_patch_for_commits(
-    repo: &Repository, base: Option<git2::Commit<'_>>, target: git2::Commit<'_>,
-    base_commit: Option<&str>, relative_path: &str, full_context: bool,
-    include_branches: bool, selected_tag: Option<&MobileGitSelectedTag>,
+    repo: &Repository,
+    base: Option<git2::Commit<'_>>,
+    target: git2::Commit<'_>,
+    base_commit: Option<&str>,
+    relative_path: &str,
+    full_context: bool,
+    include_branches: bool,
+    selected_tag: Option<&MobileGitSelectedTag>,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
     let base_tree = base
@@ -169,10 +203,11 @@ pub(super) fn workspace_git_revision_patch_for_commits(
             "File has no changes between selected commits.",
         ));
     }
-    let (patch, truncated) = mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |delta| {
-        delta.old_file().path() == Some(path) || delta.new_file().path() == Some(path)
-    })
-    .map_err(|error| HostError::state(format!("Git revision patch failed: {error}")))?;
+    let (patch, truncated) =
+        mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |delta| {
+            delta.old_file().path() == Some(path) || delta.new_file().path() == Some(path)
+        })
+        .map_err(|error| HostError::state(format!("Git revision patch failed: {error}")))?;
     Ok(json!({
         "baseCommit": base_commit,
         "targetCommit": target.id().to_string(),
@@ -212,27 +247,46 @@ pub(super) fn workspace_git_compare(
 
 #[cfg(test)]
 pub(super) fn workspace_git_compare_scoped(
-    root: &Path, base_commit: Option<&str>, target_commit: &str, include_branches: bool,
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    include_branches: bool,
 ) -> HostResult<Value> {
     workspace_git_compare_with_tag(root, base_commit, target_commit, include_branches, None)
 }
 pub(super) fn workspace_git_compare_with_tag(
-    root: &Path, base_commit: Option<&str>, target_commit: &str,
-    include_branches: bool, selected_tag: Option<&MobileGitSelectedTag>,
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    include_branches: bool,
+    selected_tag: Option<&MobileGitSelectedTag>,
 ) -> HostResult<Value> {
     let repo = open_mobile_git_repository(root)?;
     let mut branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
-    if let Some(tag) = selected_tag { branch_tips.push(resolve_mobile_git_tag(&repo, tag)?); }
+    if let Some(tag) = selected_tag {
+        branch_tips.push(resolve_mobile_git_tag(&repo, tag)?);
+    }
     let target = checked_mobile_git_commit(&repo, target_commit, &branch_tips)?;
     let base = base_commit
         .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
-    workspace_git_compare_for_commits(&repo, base, target, base_commit, include_branches, selected_tag)
+    workspace_git_compare_for_commits(
+        &repo,
+        base,
+        target,
+        base_commit,
+        include_branches,
+        selected_tag,
+    )
 }
 
 pub(super) fn workspace_git_compare_for_commits(
-    repo: &Repository, base: Option<git2::Commit<'_>>, target: git2::Commit<'_>,
-    base_commit: Option<&str>, include_branches: bool, selected_tag: Option<&MobileGitSelectedTag>,
+    repo: &Repository,
+    base: Option<git2::Commit<'_>>,
+    target: git2::Commit<'_>,
+    base_commit: Option<&str>,
+    include_branches: bool,
+    selected_tag: Option<&MobileGitSelectedTag>,
 ) -> HostResult<Value> {
     let base_tree = base
         .as_ref()

@@ -920,7 +920,10 @@ async fn files_of_the_work_and_of_a_later_message_name_their_message() {
     // It is still told as a message of that computer's project.
     let page = call(&mut actor, "roomMessages", json!({})).await.unwrap();
     let shown = page["messages"].as_array().unwrap();
-    let shown = shown.iter().find(|it| it["id"] == message.as_str()).unwrap();
+    let shown = shown
+        .iter()
+        .find(|it| it["id"] == message.as_str())
+        .unwrap();
     assert!(shown["projectId"].as_str().unwrap().starts_with("peer:"));
     // Over the wire its files are read beside the actor, for a paired phone only.
     let mut again = payload.clone();

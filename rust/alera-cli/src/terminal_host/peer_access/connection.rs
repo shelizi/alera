@@ -373,8 +373,11 @@ impl PeerConnection {
     pub(crate) async fn close(self) {
         match self.socket {
             Link::Relay(mut socket) => {
-                let _ = tokio::time::timeout(Duration::from_secs(2), WebSocketStream::close(&mut socket, None))
-                    .await;
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    WebSocketStream::close(&mut socket, None),
+                )
+                .await;
             }
             #[cfg(test)]
             Link::Fake(_) => {}

@@ -84,9 +84,14 @@ pub(super) async fn read_mobile_workspace_diff(
     let known_roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     spawn_blocking_workspace("Workspace Git diff", move || {
         let root = open_mobile_git_read_root(&workspace.path, known_roots)?;
-        let result = workspace_git_patch_scoped(root.canonical_path(), &requested_path, full_context, area)?;
-        snapshot.response(json!({"workspaceId":workspace.id,"projectId":workspace.project_id,
-            "instanceId":workspace.instance_id}), root.canonical_path(), result)
+        let result =
+            workspace_git_patch_scoped(root.canonical_path(), &requested_path, full_context, area)?;
+        snapshot.response(
+            json!({"workspaceId":workspace.id,"projectId":workspace.project_id,
+            "instanceId":workspace.instance_id}),
+            root.canonical_path(),
+            result,
+        )
     })
     .await
 }
@@ -150,11 +155,16 @@ pub(super) fn workspace_git_patch_in_repository(
     // Preserve the original HEAD-to-worktree request for older phones.
     let tree = match area {
         None | Some(MobileGitDiffArea::Staged) => match repo.head() {
-            Ok(head) => Some(head.peel_to_tree().map_err(|_| {
-                HostError::state("Workspace has no Git HEAD to compare.")
-            })?),
-            Err(error) if area == Some(MobileGitDiffArea::Staged)
-                && error.code() == git2::ErrorCode::UnbornBranch => None,
+            Ok(head) => Some(
+                head.peel_to_tree()
+                    .map_err(|_| HostError::state("Workspace has no Git HEAD to compare."))?,
+            ),
+            Err(error)
+                if area == Some(MobileGitDiffArea::Staged)
+                    && error.code() == git2::ErrorCode::UnbornBranch =>
+            {
+                None
+            }
             Err(_) => return Err(HostError::state("Workspace has no Git HEAD to compare.")),
         },
         _ => None,
@@ -164,9 +174,7 @@ pub(super) fn workspace_git_patch_in_repository(
         Some(MobileGitDiffArea::Staged) => {
             repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut options))
         }
-        Some(MobileGitDiffArea::Unstaged) => {
-            repo.diff_index_to_workdir(None, Some(&mut options))
-        }
+        Some(MobileGitDiffArea::Unstaged) => repo.diff_index_to_workdir(None, Some(&mut options)),
         Some(MobileGitDiffArea::Untracked) => {
             options.include_untracked(true).show_untracked_content(true);
             repo.diff_index_to_workdir(None, Some(&mut options))
@@ -174,10 +182,11 @@ pub(super) fn workspace_git_patch_in_repository(
     }
     .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
     validate_mobile_full_context_deltas(&diff, path, full_context || area.is_some())?;
-    let (patch, truncated) = mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |delta| {
-        area != Some(MobileGitDiffArea::Untracked) || delta.status() == git2::Delta::Untracked
-    })
-    .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
+    let (patch, truncated) =
+        mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |delta| {
+            area != Some(MobileGitDiffArea::Untracked) || delta.status() == git2::Delta::Untracked
+        })
+        .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
     let mut response = json!({
         "relativePath": relative_path,
         "patch": String::from_utf8_lossy(&patch),

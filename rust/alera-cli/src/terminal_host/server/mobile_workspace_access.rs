@@ -5,7 +5,9 @@ use super::*;
 /// A Git request names one file below the workspace root, outside its metadata.
 pub(super) fn is_workspace_relative_file(path: &Path) -> bool {
     !path.as_os_str().is_empty()
-        && path.components().all(|part| matches!(part, Component::Normal(_)))
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
         && !is_protected_workspace_path(path)
 }
 
@@ -18,7 +20,9 @@ pub(super) fn is_plain_preview_path(
 ) -> bool {
     path.len() <= 4096
         && !path.chars().any(refused)
-        && !path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        && !path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
         && !Path::new(path).is_absolute()
         && payload.get("cwd").is_none()
 }
@@ -118,10 +122,16 @@ pub(super) async fn known_mobile_git_read_roots(
 
 /// Resolve a regular file under the same pinned workspace boundary as Explorer properties.
 pub(in crate::terminal_host::server) async fn validate_mobile_desktop_file(
-    store: &RuntimeStore, workspace_id: &str, relative_path: &str, include_hidden: bool,
+    store: &RuntimeStore,
+    workspace_id: &str,
+    relative_path: &str,
+    include_hidden: bool,
 ) -> HostResult<Workspace> {
-    let workspace = workspace_for_mobile_file_request(store, &json!({"workspaceId":workspace_id})).await?;
-    if workspace.status != alera_core::runtime::WorkspaceStatus::Active || workspace.archived_at.is_some() {
+    let workspace =
+        workspace_for_mobile_file_request(store, &json!({"workspaceId":workspace_id})).await?;
+    if workspace.status != alera_core::runtime::WorkspaceStatus::Active
+        || workspace.archived_at.is_some()
+    {
         return Err(HostError::state("Select an active workspace"));
     }
     let roots = known_workspace_paths(store).await?;
@@ -130,10 +140,17 @@ pub(in crate::terminal_host::server) async fn validate_mobile_desktop_file(
     spawn_blocking_workspace("Desktop navigation file validation", move || {
         let root = open_validated_mobile_workspace_root(&root_path, roots.clone())?;
         mobile_workspace_directory_relocate::check_registered_boundaries(&root, &roots, &path, "")?;
-        alera_core::workspace_files::inspect_workspace_entry_details(&root, &path, false, include_hidden, false)
-            .map_err(workspace_file_error)?;
+        alera_core::workspace_files::inspect_workspace_entry_details(
+            &root,
+            &path,
+            false,
+            include_hidden,
+            false,
+        )
+        .map_err(workspace_file_error)?;
         Ok(())
-    }).await?;
+    })
+    .await?;
     Ok(workspace)
 }
 
@@ -206,7 +223,10 @@ pub(super) fn open_validated_mobile_workspace_root(
     Ok(candidate_root)
 }
 
-pub(super) fn validated_mobile_workspace_root(candidate: &Path, roots: Vec<PathBuf>) -> HostResult<String> {
+pub(super) fn validated_mobile_workspace_root(
+    candidate: &Path,
+    roots: Vec<PathBuf>,
+) -> HostResult<String> {
     let root = roots
         .into_iter()
         .filter(|root| candidate.starts_with(root))
@@ -221,7 +241,9 @@ pub(super) fn validated_mobile_workspace_root(candidate: &Path, roots: Vec<PathB
     Ok(candidate.to_string_lossy().into_owned())
 }
 
-pub(super) fn workspace_file_error(error: alera_core::workspace_files::WorkspaceFileError) -> HostError {
+pub(super) fn workspace_file_error(
+    error: alera_core::workspace_files::WorkspaceFileError,
+) -> HostError {
     HostError::state(error.to_string())
 }
 
@@ -230,8 +252,8 @@ pub(super) fn workspace_file_error(error: alera_core::workspace_files::Workspace
 mod platform_tests;
 
 #[cfg(test)]
-#[path = "mobile_workspace_access_tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "mobile_workspace_path_check_tests.rs"]
 mod path_check_tests;
+#[cfg(test)]
+#[path = "mobile_workspace_access_tests.rs"]
+mod tests;

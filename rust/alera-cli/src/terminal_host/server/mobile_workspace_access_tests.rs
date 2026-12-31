@@ -47,8 +47,12 @@ fn mobile_git_status_registered_root_fast_path_preserves_boundaries() {
             }
         }
     }
-    eprintln!("Git status root validation ({} registered paths, 8 iterations): legacy {:?}, exact {:?}",
-        roots.len(), legacy / 8, fast / 8);
+    eprintln!(
+        "Git status root validation ({} registered paths, 8 iterations): legacy {:?}, exact {:?}",
+        roots.len(),
+        legacy / 8,
+        fast / 8
+    );
 }
 
 #[test]
@@ -57,15 +61,12 @@ fn mobile_roots_reject_protected_workspace_metadata() {
     let metadata = workspace.path().join(".git");
     std::fs::create_dir(&metadata).unwrap();
 
-    let error =
-        validated_mobile_workspace_root(&metadata, vec![workspace.path().to_path_buf()])
-            .unwrap_err();
+    let error = validated_mobile_workspace_root(&metadata, vec![workspace.path().to_path_buf()])
+        .unwrap_err();
 
-    assert!(
-        error
-            .wire_message()
-            .contains("protected workspace metadata")
-    );
+    assert!(error
+        .wire_message()
+        .contains("protected workspace metadata"));
 }
 
 #[test]

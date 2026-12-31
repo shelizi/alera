@@ -7,18 +7,22 @@ pub(super) async fn create_mobile_workspace_directory(
     payload: &Value,
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
-    let directory = payload.get("relativeDirectory").and_then(Value::as_str)
+    let directory = payload
+        .get("relativeDirectory")
+        .and_then(Value::as_str)
         .ok_or_else(|| HostError::format("Relative directory must be a string"))?
         .to_owned();
     let name = require_string_key(payload, "name")?;
     if directory.len() > 4096 || name.len() > 255 {
-        return Err(HostError::format("Directory path or name exceeds the limit"));
+        return Err(HostError::format(
+            "Directory path or name exceeds the limit",
+        ));
     }
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Create workspace directory", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        let path = create_workspace_directory_from_root(&root, &directory, &name)
-            .map_err(|error| {
+        let path =
+            create_workspace_directory_from_root(&root, &directory, &name).map_err(|error| {
                 if error.kind == WorkspaceFileErrorKind::Conflict {
                     HostError::conflict(
                         "mobile_workspace_directory_exists",

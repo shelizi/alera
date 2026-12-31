@@ -269,14 +269,7 @@ mod tests {
         let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
         let parent = repo.head().unwrap().peel_to_commit().unwrap();
         let who = Signature::now("Worker", "worker@example.com").unwrap();
-        repo.commit(
-            Some("HEAD"),
-            &who,
-            &who,
-            "delete file",
-            &tree,
-            &[&parent],
-        )
+        repo.commit(Some("HEAD"), &who, &who, "delete file", &tree, &[&parent])
             .unwrap();
 
         let found = work_since(root.to_str().unwrap(), &before).unwrap();
