@@ -2016,6 +2016,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Searching…': ['搜尋中…', '搜索中…', '検索中…'],
   'Seconds': ['秒', '秒', '秒'],
+  'Seen by the lead': ['組長已看過', '组长已看过', 'リーダー確認済み'],
   'Select Model': ['選擇模型', '选择模型', 'モデルを選択'],
   'Select Text': ['選取文字', '选择文字', 'テキストを選択'],
   'Selected Text': ['選取文字', '选中文字', '選択テキスト'],

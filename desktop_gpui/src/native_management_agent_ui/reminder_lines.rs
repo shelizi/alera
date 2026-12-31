@@ -92,6 +92,15 @@ pub(super) fn reminder_title(locale: UiLocale, reminder: Option<&Reminder>) -> S
     )
 }
 
+/// What stands behind a turn the Agent said nothing about. A report or a reply
+/// is only known to be seen, not to be all right.
+pub(super) fn quiet_note(reminder: Option<&Reminder>) -> &'static str {
+    match reminder {
+        Some(reminder) if !reminder.routine() => "Seen by the lead",
+        _ => "Nothing to report",
+    }
+}
+
 /// What reports something or needs somebody stands out; a mere reminder is
 /// faint. `quiet` is the note of a turn that had nothing to tell.
 pub(super) fn reminder_line(
@@ -112,7 +121,7 @@ pub(super) fn reminder_line(
         icon: Some((kind.map_or(UiIcon::Bell, icon_of), color)),
         label: reminder_title(locale, reminder),
         note: quiet.map(|elapsed| {
-            let mut note = management_tr(locale, "Nothing to report");
+            let mut note = management_tr(locale, quiet_note(reminder));
             if let Some(ms) = elapsed {
                 note = format!("{note} · {}", duration_text(ms));
             }

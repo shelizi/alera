@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/src/management_reminder_lines.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -54,6 +55,18 @@ Todo: Open lead todos
     final item = reminder.items.single;
     expect((item.kind, item.agent, item.remaining), ('quota', 'codex', '25%'));
     expect(reminder.routine, isTrue);
+  });
+
+  test('a quiet report is only seen, a quiet reminder has nothing', () {
+    ManagementReminder of(String kind) => ManagementReminder.read({
+      'items': [
+        {'kind': kind},
+      ],
+    }, '')!;
+    expect(managementQuietNote(of('report')), 'Seen by the lead');
+    expect(managementQuietNote(of('reply')), 'Seen by the lead');
+    expect(managementQuietNote(of('timer')), 'Nothing to report');
+    expect(managementQuietNote(null), 'Nothing to report');
   });
 
   test('other words stay unknown', () {

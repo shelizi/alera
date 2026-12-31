@@ -96,6 +96,13 @@ String managementReminderTitle(
   });
 }
 
+/// What stands behind a turn the Agent said nothing about. A report or a
+/// reply is only known to be seen, not to be all right.
+String managementQuietNote(ManagementReminder? reminder) =>
+    reminder == null || reminder.routine
+    ? 'Nothing to report'
+    : 'Seen by the lead';
+
 /// The line of a message of Alera. What reports something or needs somebody
 /// stands out; a mere reminder is faint.
 class ManagementReminderLine extends StatelessWidget {
@@ -126,7 +133,7 @@ class ManagementReminderLine extends StatelessWidget {
       trailing: !quiet
           ? null
           : [
-              managementText(context, 'Nothing to report'),
+              managementText(context, managementQuietNote(reminder)),
               if (elapsed case final elapsed?) managementDuration(elapsed),
             ].join(' · '),
       icon: kind == null ? Icons.notifications_none : _icon(kind),

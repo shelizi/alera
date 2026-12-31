@@ -304,3 +304,17 @@ fn quiet_reminders_share_one_line_until_it_is_opened() {
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[2].kind, RowKind::Reminder);
 }
+
+#[test]
+fn a_quiet_report_is_only_seen_and_a_quiet_reminder_has_nothing() {
+    use super::super::reminder_lines::quiet_note;
+    use alera_gpui_desktop::management_reminder::Reminder;
+
+    let of = |kind: &str| {
+        Reminder::read(&serde_json::json!({"items":[{"kind":kind}]}), "").expect("known kind")
+    };
+    assert_eq!(quiet_note(Some(&of("report"))), "Seen by the lead");
+    assert_eq!(quiet_note(Some(&of("reply"))), "Seen by the lead");
+    assert_eq!(quiet_note(Some(&of("timer"))), "Nothing to report");
+    assert_eq!(quiet_note(None), "Nothing to report");
+}
