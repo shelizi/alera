@@ -231,7 +231,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                     360,
                     MediaQuery.sizeOf(context).height * 0.4,
                   ),
-                  (false, true) => 96,
+                  (false, true) => 88,
                   // The composer needs its place on a small phone too.
                   (false, false) =>
                     widget.touch

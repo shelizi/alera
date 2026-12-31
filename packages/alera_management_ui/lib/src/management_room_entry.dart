@@ -291,7 +291,13 @@ class ManagementRoomEntry extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _entry(context, constraints.maxWidth),
+  );
+
+  // Nothing in the card may build from its own constraints: a card of the user
+  // is as wide as its words, which only intrinsic sizes can tell.
+  Widget _entry(BuildContext context, double width) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final muted = theme.textTheme.bodySmall?.copyWith(
@@ -472,6 +478,11 @@ class ManagementRoomEntry extends StatelessWidget {
     ];
     // Everything about a message stands on its own ground, and in the same
     // order for everyone: who and when, the words, then what became of it.
+    final card = kind.decoration(colors, marked: marked);
+    // The most the card can give its rows.
+    final rowWidth =
+        width * (_mine ? _mineShare : 1) -
+        (card == null ? 0 : ManagementEntryKind.padding.horizontal);
     final openAgent = onFold == null || actions.openWorker == null
         ? null
         : (bool labelled) => ManagementOpenAgentButton(
@@ -492,40 +503,39 @@ class ManagementRoomEntry extends StatelessWidget {
             state: delivery,
             busy: busy,
             openAgent: openAgent,
+            width: rowWidth,
             onOpen: onFold!,
           )
         else
           ConstrainedBox(
             constraints: ManagementEntryKind.heading(touch),
-            child: LayoutBuilder(
-              builder: (context, size) => Row(
-                children: [
-                  Expanded(child: Row(children: heading)),
-                  const SizedBox(width: 8),
-                  // Gives way in a very narrow card, unlike the buttons.
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 150),
-                    child: Text(
-                      when,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: muted,
-                    ),
+            child: Row(
+              children: [
+                Expanded(child: Row(children: heading)),
+                const SizedBox(width: 8),
+                // Gives way in a very narrow card, unlike the buttons.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 150),
+                  child: Text(
+                    when,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
                   ),
-                  const SizedBox(width: 4),
-                  ...tools,
-                  ?openAgent?.call(
-                    size.maxWidth >= ManagementRoomSentLine.labelledFrom,
+                ),
+                const SizedBox(width: 4),
+                ...tools,
+                ?openAgent?.call(
+                  rowWidth >= ManagementRoomSentLine.labelledFrom,
+                ),
+                if (onFold case final fold?)
+                  managementFoldButton(
+                    context,
+                    open: true,
+                    touch: touch,
+                    tap: fold,
                   ),
-                  if (onFold case final fold?)
-                    managementFoldButton(
-                      context,
-                      open: true,
-                      touch: touch,
-                      tap: fold,
-                    ),
-                ],
-              ),
+              ],
             ),
           ),
         if (!folded) ...[
@@ -812,7 +822,6 @@ class ManagementRoomEntry extends StatelessWidget {
           ),
       ],
     );
-    final card = kind.decoration(colors, marked: marked);
     final ground = AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       padding: card == null ? EdgeInsets.zero : ManagementEntryKind.padding,
@@ -828,17 +837,17 @@ class ManagementRoomEntry extends StatelessWidget {
     );
     if (!_mine) return ground;
     // As wide as its words, at the side of the user.
-    return LayoutBuilder(
-      builder: (context, constraints) => Align(
-        alignment: Alignment.centerRight,
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.85),
-          child: IntrinsicWidth(child: ground),
-        ),
+    return Align(
+      alignment: Alignment.centerRight,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width * _mineShare),
+        child: IntrinsicWidth(child: ground),
       ),
     );
   }
+
+  static const _mineShare = 0.85;
 
   static String? _takenBackLabel(ManagementRoomTakeBack? state) =>
       switch (state) {

@@ -285,8 +285,10 @@ class Rooms {
     home: Scaffold(
       body: SizedBox(
         width: width ?? (expanded ? 760 : 400),
-        // Without a lead, the line about it takes some of the height.
-        height: height ?? (phone ? 580 : 560),
+        // Without a lead, the line about it takes some of the height. The send
+        // button of a phone takes 48 px for the finger, so the chat of a phone
+        // gets 8 px more than a computer needs for the same rows.
+        height: height ?? (phone ? 588 : 560),
         child: ManagementAgentPanel(
           client: host.client,
           memory: host.memory,

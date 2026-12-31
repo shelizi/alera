@@ -24,16 +24,24 @@ class ManagementHostLabel extends StatelessWidget {
         border: Border.all(color: colors.outlineVariant),
         borderRadius: BorderRadius.circular(6),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 4,
+      // Not a Row: a crowded heading may leave less than the icon needs, which
+      // is then cut instead of overflowing.
+      child: Stack(
         children: [
-          Icon(
-            Icons.computer_outlined,
-            size: 12,
-            color: colors.onSurfaceVariant,
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: Icon(
+                Icons.computer_outlined,
+                size: 12,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
           ),
-          Flexible(
+          Padding(
+            padding: const EdgeInsets.only(left: 16),
             child: Text(
               from
                   ? managementText(context, 'From {name}', {'name': name})

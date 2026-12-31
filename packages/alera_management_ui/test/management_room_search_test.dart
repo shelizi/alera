@@ -193,6 +193,11 @@ void main() {
   testWidgets('a result leads to its message, and the search is kept', (
     tester,
   ) async {
+    // The usual surface of 600 px would cut the taller panel of the phone.
+    tester.view
+      ..physicalSize = const Size(800, 700)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     for (final phone in [false, true]) {
       final rooms = _Searched()
         ..say('Plan the release')
@@ -201,7 +206,9 @@ void main() {
         tester,
         rooms,
         width: phone ? 320 : 760,
-        height: phone ? 600 : 560,
+        // The note that no Agent is ready and the send button of a phone take
+        // 88 px, without which the jump button lies on the found message.
+        height: phone ? 688 : 560,
         phone: phone,
       );
       await tester.tap(_button);

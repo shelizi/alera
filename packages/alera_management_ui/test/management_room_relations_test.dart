@@ -351,7 +351,8 @@ void main() {
   testWidgets('a card answer is shown in its question, not as a second row', (
     tester,
   ) async {
-    final rooms = Rooms()..unread = 1;
+    // Both are behind what was read: an own answer never counts as unread.
+    final rooms = Rooms()..unread = 2;
     rooms.say(
       'Which database?',
       id: 'asked-card',

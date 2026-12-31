@@ -64,6 +64,7 @@ class ManagementRoomSentLine extends StatelessWidget {
     this.state,
     this.busy,
     this.openAgent,
+    required this.width,
   });
   final ManagementRoomMessage message;
   final String when;
@@ -74,6 +75,10 @@ class ManagementRoomSentLine extends StatelessWidget {
   /// Shown instead of [state] while the Agent works on it.
   final ManagementBusyMark? busy;
   final Widget Function(bool labelled)? openAgent;
+
+  /// The most the card can give this line. It is not measured here, see the
+  /// entry that holds it.
+  final double width;
 
   /// Narrower than this, the words would push out what became of the message.
   static const labelledFrom = 560.0;
@@ -90,90 +95,88 @@ class ManagementRoomSentLine extends StatelessWidget {
         .split('\n')
         .map((line) => line.trim())
         .firstWhere((line) => line.isNotEmpty, orElse: () => '');
-    return LayoutBuilder(
-      builder: (context, whole) => Row(
-        children: [
-          Expanded(
-            child: Tooltip(
-              message: managementText(context, 'Show Message'),
-              waitDuration: const Duration(milliseconds: 600),
-              child: InkWell(
-                key: ValueKey('management-sent-${message.id}'),
-                onTap: onOpen,
-                borderRadius: BorderRadius.circular(6),
-                child: ConstrainedBox(
-                  constraints: ManagementEntryKind.heading(touch),
-                  child: LayoutBuilder(
-                    builder: (context, size) => Row(
-                      children: [
-                        Icon(
-                          Icons.subdirectory_arrow_right,
-                          size: 14,
-                          color: tint ?? colors.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          flex: 2,
-                          child: Text(
-                            message.target!.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            start,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: muted,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (busy case final busy?)
-                          if (size.maxWidth < 480)
-                            ManagementBusyMark(
-                              waits: busy.waits,
-                              since: busy.since,
-                              brief: true,
-                              touch: touch,
-                            )
-                          else
-                            Flexible(flex: 2, child: busy)
-                        else if (state case final state?) ...[
-                          if (tint != null) ...[
-                            Icon(Icons.error_outline, size: 12, color: tint),
-                            const SizedBox(width: 4),
-                          ],
-                          Flexible(
-                            flex: 2,
-                            child: ManagementText(
-                              state,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: muted?.copyWith(color: tint),
-                            ),
-                          ),
-                        ],
-                        // How long it runs says more where there is room for one.
-                        if (busy == null || size.maxWidth >= 480) ...[
-                          const SizedBox(width: 8),
-                          Text(when, style: muted),
-                        ],
-                      ],
+    // What the two buttons leave of it.
+    final room = width - 4 - (touch ? 88 : 56);
+    return Row(
+      children: [
+        Expanded(
+          child: Tooltip(
+            message: managementText(context, 'Show Message'),
+            waitDuration: const Duration(milliseconds: 600),
+            child: InkWell(
+              key: ValueKey('management-sent-${message.id}'),
+              onTap: onOpen,
+              borderRadius: BorderRadius.circular(6),
+              child: ConstrainedBox(
+                constraints: ManagementEntryKind.heading(touch),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.subdirectory_arrow_right,
+                      size: 14,
+                      color: tint ?? colors.onSurfaceVariant,
                     ),
-                  ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      flex: 2,
+                      child: Text(
+                        message.target!.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        start,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (busy case final busy?)
+                      if (room < 480)
+                        ManagementBusyMark(
+                          waits: busy.waits,
+                          since: busy.since,
+                          brief: true,
+                          touch: touch,
+                        )
+                      else
+                        Flexible(flex: 2, child: busy)
+                    else if (state case final state?) ...[
+                      if (tint != null) ...[
+                        Icon(Icons.error_outline, size: 12, color: tint),
+                        const SizedBox(width: 4),
+                      ],
+                      Flexible(
+                        flex: 2,
+                        child: ManagementText(
+                          state,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: muted?.copyWith(color: tint),
+                        ),
+                      ),
+                    ],
+                    // How long it runs says more where there is room for one.
+                    if (busy == null || room >= 480) ...[
+                      const SizedBox(width: 8),
+                      Text(when, style: muted),
+                    ],
+                  ],
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 4),
-          ?openAgent?.call(whole.maxWidth >= labelledFrom),
-          managementFoldButton(context, open: false, touch: touch, tap: onOpen),
-        ],
-      ),
+        ),
+        const SizedBox(width: 4),
+        ?openAgent?.call(width >= labelledFrom),
+        managementFoldButton(context, open: false, touch: touch, tap: onOpen),
+      ],
     );
   }
 }
