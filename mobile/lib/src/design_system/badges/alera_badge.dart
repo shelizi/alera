@@ -1,4 +1,6 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_management_ui/alera_shared_surfaces.dart'
+    show AleraBadgeSurface;
 import 'package:flutter/material.dart';
 
 /// Small pill label used to tag a row.
@@ -10,22 +12,15 @@ class const AleraBadge({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return AleraBadgeSurface(
+      label: label,
       padding: const EdgeInsets.symmetric(
         horizontal: AleraTokens.space6,
         vertical: AleraTokens.space2,
       ),
-      decoration: BoxDecoration(
-        color: color ?? AleraTokens.accentSubtle,
-        borderRadius: BorderRadius.circular(AleraTokens.radiusPill),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: .ellipsis,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: foregroundColor ?? AleraTokens.foregroundMuted),
-      ),
+      backgroundColor: color ?? AleraTokens.accentSubtle,
+      foregroundColor: foregroundColor ?? AleraTokens.foregroundMuted,
+      borderRadius: AleraTokens.radiusPill,
     );
   }
 }

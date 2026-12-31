@@ -1,9 +1,10 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
+import 'package:alera_management_ui/alera_shared_surfaces.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/theme/alera_tokens.dart';
 
-class AleraMessageEditor extends StatefulWidget {
+class AleraMessageEditor extends StatelessWidget {
   const AleraMessageEditor({
     super.key,
     required this.text,
@@ -11,115 +12,39 @@ class AleraMessageEditor extends StatefulWidget {
     this.restartsHistory = false,
     this.attachmentCount = 0,
   });
+
   final String text;
   final Future<String?> Function(String text) onSave;
   final bool restartsHistory;
   final int attachmentCount;
-  @override
-  State<AleraMessageEditor> createState() => _AleraMessageEditorState();
-}
-
-class _AleraMessageEditorState extends State<AleraMessageEditor> {
-  late final _input = TextEditingController(text: widget.text);
-  bool _saving = false;
-  String? _error;
-  @override
-  void dispose() {
-    _input.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (_saving ||
-        (_input.text.trim().isEmpty && widget.attachmentCount == 0)) {
-      return;
-    }
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final error = await widget.onSave(_input.text);
-      if (!mounted) return;
-      if (error == null) {
-        Navigator.of(context).pop();
-        return;
-      }
-      setState(() => _error = error);
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error =
-              'The message could not be saved. Your edit is still here.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: AlertDialog(
-      title: Text(context.tr('Edit Message')),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _input,
-              autofocus: true,
-              enabled: !_saving,
-              minLines: 3,
-              maxLines: 8,
-              decoration: InputDecoration(labelText: context.tr('Message')),
-            ),
-            if (widget.attachmentCount > 0)
-              Text(
-                context.tr(
-                  '${widget.attachmentCount} attached ${widget.attachmentCount == 1 ? 'item' : 'items'} will be preserved.',
-                ),
-              ),
-            if (widget.restartsHistory)
-              Padding(
-                padding: const EdgeInsets.only(top: AleraTokens.space12),
-                child: Text(
-                  context.tr(
-                    'Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused.',
-                  ),
-                ),
-              ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: AleraTokens.space8),
-                child: Text(
-                  context.tr(_error!),
-                  style: TextStyle(color: AleraTokens.error),
-                ),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: Text(context.tr('Cancel')),
-        ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: Text(
-            context.tr(
-              _saving
-                  ? 'Saving'
-                  : widget.restartsHistory
-                  ? 'Save And Restart'
-                  : 'Save Message',
-            ),
-          ),
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => AleraMessageEditorSurface(
+    text: text,
+    onSave: onSave,
+    title: context.tr('Edit Message'),
+    messageLabel: context.tr('Message'),
+    cancelLabel: context.tr('Cancel'),
+    savingLabel: context.tr('Saving'),
+    saveMessageLabel: context.tr('Save Message'),
+    saveAndRestartLabel: context.tr('Save And Restart'),
+    textResolver: (context, value) => context.tr(value),
+    saveErrorMessage:
+        'The message could not be saved. Your edit is still here.',
+    errorColor: AleraTokens.error,
+    restartNoticeSpacing: AleraTokens.space12,
+    errorSpacing: AleraTokens.space8,
+    attachmentCount: attachmentCount,
+    attachmentNotice: attachmentCount > 0
+        ? context.tr(
+            '$attachmentCount attached ${attachmentCount == 1 ? 'item' : 'items'} will be preserved.',
+          )
+        : null,
+    restartNotice: restartsHistory
+        ? context.tr(
+            'Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused.',
+          )
+        : null,
+    restartsHistory: restartsHistory,
   );
 }

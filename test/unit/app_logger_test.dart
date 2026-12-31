@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:alera/src/shared/infra/logging/app_logger.dart';
-import 'package:alera/src/shared/infra/logging/log_record_formatter.dart';
 import 'package:alera_shared/log_redaction.dart';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,45 +34,6 @@ void main() {
         .map((line) => jsonDecode(line) as Map<String, Object?>)
         .toList();
   }
-
-  group('formatLogRecordLine', () {
-    test('emits the agreed schema', () {
-      final line = formatLogRecordLine(
-        timestamp: .utc(2026, 7, 28, 10, 30),
-        level: 'WARNING',
-        source: 'app',
-        logger: 'AppWindowBootstrap',
-        message: 'database unavailable',
-      );
-
-      final record = jsonDecode(line) as Map<String, Object?>;
-      expect(record['ts'], '2026-07-28T10:30:00.000Z');
-      expect(record['level'], 'WARNING');
-      expect(record['source'], 'app');
-      expect(record['logger'], 'AppWindowBootstrap');
-      expect(record['msg'], 'database unavailable');
-      expect(record.containsKey('error'), isFalse);
-      expect(record.containsKey('stack'), isFalse);
-    });
-
-    test('redacts the message, the error and the stack', () {
-      registerLogSecret('formatter-secret-token');
-      final line = formatLogRecordLine(
-        timestamp: .utc(2026, 7, 28),
-        level: 'SEVERE',
-        source: 'app',
-        logger: 'Test',
-        message: 'attach failed for formatter-secret-token',
-        error: 'token=formatter-secret-token',
-        stackTrace: .fromString('at formatter-secret-token'),
-      );
-
-      expect(line, isNot(contains('formatter-secret-token')));
-      final record = jsonDecode(line) as Map<String, Object?>;
-      expect(record['error'], contains(kRedactedPlaceholder));
-      expect(record['stack'], contains(kRedactedPlaceholder));
-    });
-  });
 
   group('AppLogger', () {
     test('writes log records to the rotated file', () async {

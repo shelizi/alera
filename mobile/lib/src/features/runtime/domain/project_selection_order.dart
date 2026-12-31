@@ -1,21 +1,21 @@
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_shared/selection_order.dart';
 
 List<ProjectSummary> sortProjectsForSelection(
   Iterable<ProjectSummary> projects,
 ) {
-  return <ProjectSummary>[...projects]..sort(compareProjectsForSelection);
+  return sortByNameThenId(
+    projects,
+    nameOf: (project) => project.name,
+    idOf: (project) => project.id,
+  );
 }
 
 int compareProjectsForSelection(ProjectSummary left, ProjectSummary right) {
-  final normalizedOrder = left.name.toLowerCase().compareTo(
-    right.name.toLowerCase(),
+  return compareByNameThenId(
+    left,
+    right,
+    nameOf: (project) => project.name,
+    idOf: (project) => project.id,
   );
-  if (normalizedOrder != 0) {
-    return normalizedOrder;
-  }
-  final nameOrder = left.name.compareTo(right.name);
-  if (nameOrder != 0) {
-    return nameOrder;
-  }
-  return left.id.compareTo(right.id);
 }
