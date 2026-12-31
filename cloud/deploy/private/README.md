@@ -321,10 +321,16 @@ TLS certificate or client source allowlist is correct. Check them separately.
 
 The proxy can serve the web app of `web_app/` from the same origin as the API, behind the same source allowlist. It is off by default: without the overlay below, every path outside the API is a 404. Read "Security limits" in `web_app/readme.md` first. The page needs HTTPS in the browser, which both options above provide, and Chrome 133, Firefox 130, Safari 17 or later.
 
-Build the app on a machine with Flutter, from the same revision as the server image, and copy the contents of `build/web` to `private-web/` beside the Compose files. The files hold no secrets and must be readable by UID 65532.
+Build the app on a machine with Flutter, from the same revision as the server image, and copy the contents of `build/web` to `private-web/` beside the Compose files. The files hold no secrets and must be readable by UID 65532. Set `version` to the version you deploy. The parameters are what Settings shows as Version and how an open page notices a newer build; "Build for a server" in `web_app/readme.md` explains them and has the PowerShell form.
 
 ```sh
-(cd ../web_app && flutter build web --release --no-web-resources-cdn)
+version=1.33.0
+built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+(cd ../web_app && flutter build web --release --no-web-resources-cdn \
+  --build-name="$version" --build-number="$built" \
+  --dart-define=ALERA_WEB_VERSION="$version" \
+  --dart-define=ALERA_WEB_COMMIT="$(git rev-parse HEAD)" \
+  --dart-define=ALERA_WEB_BUILD_TIME="$built")
 mkdir -p private-web
 cp -R ../web_app/build/web/. private-web/
 chmod -R a+rX private-web
@@ -339,7 +345,7 @@ docker compose --env-file .env.private -f docker-compose.private.yml -f docker-c
 
 Rebuild the proxy image when you update an older installation, because the routes and headers are baked into it. Open the configured HTTPS address, sign in with a local account, and approve the browser in the Alera desktop app of the same account, as described below.
 
-To update the app, copy a new build over `private-web/` and reload the page. Browsers revalidate every file, so no cache needs clearing. Remove the overlay and recreate the proxy to turn the browser client off.
+To update the app, copy a new build, made with the parameters above, over `private-web/` and reload the page. Settings > Version shows which build a page is and says when the server has another one. Browsers revalidate every file, so no cache needs clearing. Remove the overlay and recreate the proxy to turn the browser client off.
 
 With Option A the existing proxy must forward every path, not only `/v1`, must not replace the `Content-Security-Policy` header, and must not log `Sec-WebSocket-Protocol`, which carries a browser's single-use relay grant. Set `Strict-Transport-Security` there; only the Option B gateway sends it itself. A browser then refuses plain HTTP for that hostname for one year.
 
