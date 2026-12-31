@@ -9,6 +9,7 @@ import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_file_links.dart';
 import 'management_handoff_card.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
@@ -97,6 +98,8 @@ class ManagementRoomEntry extends StatelessWidget {
     this.answers,
     this.choices,
     this.ownAnswers = false,
+    this.answerWaits = false,
+    this.onCancelAnswer,
     this.projectName,
     this.told,
     this.addedTo,
@@ -135,6 +138,10 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// Whether the Host takes an answer in own words.
   final bool ownAnswers;
+
+  /// Whether the answer to its question waits for the Host.
+  final bool answerWaits;
+  final VoidCallback? onCancelAnswer;
 
   /// Whether this is what [worker] reported last. Only this can be accepted,
   /// and only this tells whether it was.
@@ -308,6 +315,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   // Nothing in the card may build from its own constraints: a card of the user
   // is as wide as its words, which only intrinsic sizes can tell.
+  /// Not handed to the Host yet, so it can still be changed here.
+  bool get _waits => message.outbound.state == 'waiting';
+
   Widget _entry(BuildContext context, double width) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -335,7 +345,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
-      ('Change and Send Again', actions.again),
+      (_waits ? 'Edit' : 'Change and Send Again', actions.again),
       ('Discard', actions.discard),
     ].where((button) => button.$2 != null);
     // The label turns into a sign of life while someone works on it.
@@ -360,6 +370,9 @@ class ManagementRoomEntry extends StatelessWidget {
         : sent != null && !_isAsked
         ? 'State Unknown'
         : switch (message.outbound.state) {
+            'waiting' => 'Waiting for Connection',
+            'unconfirmed' => 'Checking Once the Connection Is Back',
+            'notAllowed' => 'Not Sent, No Permission',
             'arrivalUnknown' => 'It Is Not Known Whether It Arrived',
             'askingPeer' => 'Asking the Other Computer…',
             _ => _deliveryLabel(message.delivery),
@@ -502,6 +515,7 @@ class ManagementRoomEntry extends StatelessWidget {
             labelled: labelled,
             onPressed: actions.openWorker,
           );
+    final offline = ManagementLinkScope.offlineOf(context);
     final entry = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -632,6 +646,8 @@ class ManagementRoomEntry extends StatelessWidget {
               asked: asked,
               choices: choices ?? ManagementRoomChoices(asked.items.length),
               ownAnswers: ownAnswers,
+              waiting: answerWaits,
+              onCancelWaiting: onCancelAnswer,
               onAnswer: actions.answer,
               onResolveBotCreation: actions.resolveBotCreation,
               onDismiss: actions.dismiss,
@@ -787,13 +803,13 @@ class ManagementRoomEntry extends StatelessWidget {
                     icon: Icons.check,
                     color: ManagementColors.done,
                     touch: touch,
-                    onPressed: accepting || _asking ? null : accept,
+                    onPressed: offline || accepting || _asking ? null : accept,
                   )
                 else if (actions.accept case final accept?)
                   (worker?.leadCheck == null
                       ? ManagementMainButton.accept
                       : ManagementMainButton.askLead)(
-                    onPressed: accepting ? null : accept,
+                    onPressed: offline || accepting ? null : accept,
                     touch: touch,
                     busy: accepting,
                   ),
@@ -838,7 +854,12 @@ class ManagementRoomEntry extends StatelessWidget {
                       textStyle: theme.textTheme.labelMedium,
                     ),
                     onPressed:
-                        label == 'Taking Back…' ||
+                        // Only what stays on this computer works offline.
+                        offline &&
+                                !_waits &&
+                                action != actions.openChat &&
+                                action != actions.discard ||
+                            label == 'Taking Back…' ||
                             _asking && action == actions.reclaim
                         ? null
                         : action,

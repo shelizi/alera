@@ -107,7 +107,7 @@ extension _RoomViewNavigation on _ManagementRoomViewState {
       rooms: _rooms,
       memory: widget.memory,
       messageId: id,
-      canControl: widget.canControl,
+      canControl: _mayWrite,
       canDecide: widget.canDecide,
       touch: widget.touch,
       localFiles: widget.localFiles ?? !widget.touch,
@@ -119,7 +119,7 @@ extension _RoomViewNavigation on _ManagementRoomViewState {
       },
       // A message further up is answered in its place.
       reply: (message) {
-        if (!widget.canControl || _rooms.message(message.id) == null) {
+        if (!_mayWrite || _rooms.message(message.id) == null) {
           return null;
         }
         final target = _replyTarget(message);

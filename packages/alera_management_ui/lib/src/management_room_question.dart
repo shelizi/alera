@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'management_close_question.dart';
 import 'management_bot_labels.dart';
 import 'management_colors.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_room_card.dart';
@@ -28,6 +29,8 @@ class ManagementRoomQuestionCard extends StatefulWidget {
     this.onShowAnswer,
     this.cardAnswer,
     this.touch = false,
+    this.waiting = false,
+    this.onCancelWaiting,
   });
   final ManagementRoomQuestions asked;
 
@@ -53,6 +56,10 @@ class ManagementRoomQuestionCard extends StatefulWidget {
   /// content is already shown above; this keeps its time and message actions.
   final Widget? cardAnswer;
   final bool touch;
+
+  /// Whether its answer is stored and leaves once the Host is reached.
+  final bool waiting;
+  final VoidCallback? onCancelWaiting;
 
   @override
   State<ManagementRoomQuestionCard> createState() =>
@@ -172,7 +179,11 @@ class _ManagementRoomQuestionCardState
     final canAnswer = botCreation == null
         ? widget.onAnswer != null
         : canResolveBotCreation;
-    final open = asked.open && canAnswer && !_sending;
+    final offline = ManagementLinkScope.offlineOf(context);
+    final waiting = widget.waiting && asked.open;
+    // Agreeing to an action is never stored for later.
+    final held = offline && managementNeedsHostNow(asked);
+    final open = asked.open && canAnswer && !_sending && !waiting;
     final paged = _count > 1;
     final reviews = paged && (!asked.open || _page >= _count);
     final confirms = asked.isConfirmation;
@@ -182,12 +193,12 @@ class _ManagementRoomQuestionCardState
         ? ManagementConfirmButtons(
             sending: _sending,
             touch: widget.touch,
-            onAgree: open
+            onAgree: open && !held
                 ? botCreation == null
                       ? () => _decide(0)
                       : () => _resolveBotCreation(true)
                 : null,
-            onRefuse: open
+            onRefuse: open && !held
                 ? botCreation == null
                       ? () => _decide(1)
                       : () => _resolveBotCreation(false)
@@ -209,11 +220,15 @@ class _ManagementRoomQuestionCardState
           )
         : ManagementMainButton(
             key: const Key('management-room-answer'),
-            label: _sending ? 'Sending…' : 'Send Answer',
+            label: waiting && offline
+                ? 'Waiting for Connection'
+                : _sending || waiting
+                ? 'Sending…'
+                : 'Send Answer',
             icon: Icons.arrow_upward,
             color: ManagementColors.mine,
             touch: widget.touch,
-            onPressed: open && _complete ? _send : null,
+            onPressed: open && _complete && !held ? _send : null,
           );
     return ManagementRoomCard(
       tint: _answered ? ManagementColors.done : null,
@@ -263,6 +278,14 @@ class _ManagementRoomQuestionCardState
                 style: muted,
               ),
             ),
+          if (asked.open && canAnswer && held)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: ManagementText(
+                'Connect to the host to confirm this.',
+                style: muted,
+              ),
+            ),
           if (button != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -278,8 +301,20 @@ class _ManagementRoomQuestionCardState
                       'Back',
                       () => setState(() => widget.choices.other[0] = false),
                     ),
-                  if (widget.onDismiss != null && botCreation == null)
-                    _quiet('management-room-dismiss', 'Not Needed', _dismiss),
+                  if (waiting && offline && widget.onCancelWaiting != null)
+                    _quiet(
+                      'management-room-cancel-answer',
+                      'Cancel',
+                      widget.onCancelWaiting!,
+                    ),
+                  if (widget.onDismiss != null &&
+                      botCreation == null &&
+                      !waiting)
+                    _quiet(
+                      'management-room-dismiss',
+                      'Not Needed',
+                      offline ? null : _dismiss,
+                    ),
                 ],
               ),
             ),
@@ -288,17 +323,18 @@ class _ManagementRoomQuestionCardState
     );
   }
 
-  Widget _quiet(String key, String label, VoidCallback onPressed) => TextButton(
-    key: Key(key),
-    style: TextButton.styleFrom(
-      minimumSize: Size(0, widget.touch ? 44 : 32),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-    ),
-    onPressed: _sending ? null : onPressed,
-    child: ManagementText(label),
-  );
+  Widget _quiet(String key, String label, VoidCallback? onPressed) =>
+      TextButton(
+        key: Key(key),
+        style: TextButton.styleFrom(
+          minimumSize: Size(0, widget.touch ? 44 : 32),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+        onPressed: _sending ? null : onPressed,
+        child: ManagementText(label),
+      );
 
   List<Widget> _question(
     BuildContext context,

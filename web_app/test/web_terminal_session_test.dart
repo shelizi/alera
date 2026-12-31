@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -153,6 +154,25 @@ void main() {
     }
     await Future<void>.delayed(const Duration(milliseconds: 30));
     expect(client.written.join(), 'ab中');
+  });
+
+  test('tells the update about a line that was not sent', () async {
+    final work = PageWork();
+    final session = WebTerminalSession(
+      client: _FakeTerminalClient(),
+      tabId: 'tab',
+      work: work,
+    );
+    await session.attach();
+    expect(work.busy, isFalse);
+    session.terminal.textInput('l');
+    expect(work.busy, isTrue);
+    expect(work.wouldLose, isFalse);
+    session.terminal.textInput('\r');
+    expect(work.busy, isFalse);
+    session.terminal.textInput('s');
+    session.dispose();
+    expect(work.busy, isFalse);
   });
 
   test('a rejected write surfaces as a failure', () async {

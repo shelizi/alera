@@ -197,20 +197,6 @@ String? shownChat(Ref ref, String runtimeId) {
   return tabs.fileId == null ? tabs.chat : null;
 }
 
-/// Lets a reload bring back what was written and not sent in the open chats.
-void keepMessagesForReload(ProviderContainer container, String runtimeId) {
-  final drafts = managementDraftsProvider(runtimeId);
-  if (!container.exists(drafts)) return;
-  container
-      .read(pageStateStoreProvider)
-      .write(
-        'messages/$runtimeId',
-        container
-            .read(drafts)
-            .textsOf(container.read(openChatsProvider(runtimeId)).visited),
-      );
-}
-
 extension BotOfChat on ManagementBotsController {
   ManagementBot? botOf(String? chat) =>
       bots.where((bot) => bot.sessionIds.contains(chat)).firstOrNull;

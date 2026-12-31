@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/management/application/management_access.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_session.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
@@ -18,6 +19,12 @@ import 'package:flutter_test/flutter_test.dart';
 /// Keeps text, as a browser does.
 class _Tab implements PageStateStore {
   final values = <String, String>{};
+
+  @override
+  bool keep(String key, Object value) {
+    write(key, value);
+    return true;
+  }
 
   @override
   Object? read(String key) => switch (values[key]) {
@@ -111,7 +118,7 @@ void main() {
     before.read(managementDraftsProvider('host')).bots
       ..roomDraft = 'to all'
       ..saveDraft('chat', 'to one');
-    keepMessagesForReload(before, 'host');
+    before.read(pageWorkProvider).keepForReload();
     await before.pump();
 
     final after = load();

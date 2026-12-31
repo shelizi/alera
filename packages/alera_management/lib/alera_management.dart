@@ -23,4 +23,5 @@ export 'src/management_room_agent.dart';
 export 'src/management_room_tools.dart';
 export 'src/management_room_updates.dart';
 export 'src/terminal_model_menu.dart';
+export 'src/management_waiting.dart';
 export 'src/workspace_parent_selection_order.dart';

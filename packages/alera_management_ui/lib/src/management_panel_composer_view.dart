@@ -90,6 +90,7 @@ extension _PanelComposerView on _ManagementAgentPanelState {
         archived: archived,
         touch: _touch,
         canControl: _canControl,
+        offline: !widget.connected,
         hasPickFiles: widget.platform.pickFiles != null,
         onPickFiles: widget.platform.pickFiles == null
             ? null

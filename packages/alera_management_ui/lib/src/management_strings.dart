@@ -821,6 +821,68 @@ const managementStrings = <String, List<String>>{
   'Disabled': ['停用', '禁用', '無効'],
   'Discard': ['捨棄', '放弃', '破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
+  'Offline. It is sent once the connection is back.': [
+    '離線，送出後會在恢復連線時自動送出',
+    '离线，发送后会在恢复连接时自动发出',
+    'オフラインです。再接続すると自動で送信します',
+  ],
+  'Offline. Starting an Agent waits for the connection.': [
+    '離線，開新 Agent 要等恢復連線',
+    '离线，启动新 Agent 要等恢复连接',
+    'オフラインです。Agent の開始は再接続後に行えます',
+  ],
+  'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
+  'The files of this message could not be kept. Retry sends it without them.': [
+    '這則訊息的檔案沒有留下來。按重試會不帶檔案送出。',
+    '这条消息的文件没有保留下来。按重试会不带文件发送。',
+    'このメッセージのファイルは保存できませんでした。再試行するとファイルなしで送信します。',
+  ],
+  'No room to keep the files of waiting messages. A reload loses them.': [
+    '沒有空間保存等待中訊息的檔案，重新載入後會遺失。',
+    '没有空间保存等待中消息的文件，重新加载后会丢失。',
+    '送信待ちのファイルを保存する容量がありません。再読み込みすると失われます。',
+  ],
+  'The question was already answered. Your answer was not sent.': [
+    '這個問題已經回答過了，你的回答沒有送出。',
+    '这个问题已经回答过了，你的回答没有发送。',
+    'この質問はすでに回答されています。回答は送信されませんでした。',
+  ],
+  'The question was withdrawn. Your answer was not sent.': [
+    '這個問題已經撤回，你的回答沒有送出。',
+    '这个问题已经撤回，你的回答没有发送。',
+    'この質問は取り下げられました。回答は送信されませんでした。',
+  ],
+  'The question was replaced by a new one. Your answer was not sent.': [
+    '這個問題已經換成新的，你的回答沒有送出。',
+    '这个问题已经换成新的，你的回答没有发送。',
+    'この質問は新しいものに置き換えられました。回答は送信されませんでした。',
+  ],
+  'The question is closed. Your answer was not sent.': [
+    '這個問題已經結束，你的回答沒有送出。',
+    '这个问题已经结束，你的回答没有发送。',
+    'この質問は終了しています。回答は送信されませんでした。',
+  ],
+  'Connect to the host to confirm this.': [
+    '連上主機後才能確認。',
+    '连接主机后才能确认。',
+    '確認するにはホストに接続してください。',
+  ],
+  'Connect to the host to answer this approval.': [
+    '連上主機後才能回覆這個核准要求。',
+    '连接主机后才能回复这个批准请求。',
+    'この承認に答えるにはホストに接続してください。',
+  ],
+  'Checking Once the Connection Is Back': [
+    '恢復連線後核對是否送達',
+    '恢复连接后核对是否送达',
+    '再接続後に到着を確認します',
+  ],
+  'Not Sent, No Permission': ['沒有權限，未送出', '没有权限，未发送', '権限がないため未送信'],
+  'Offline. You can send after reconnecting.': [
+    '離線，恢復連線後可以送出',
+    '离线，恢复连接后可以发送',
+    'オフラインです。再接続すると送信できます',
+  ],
   'Disconnected · cached history only': [
     '已斷線 · 僅顯示快取歷史',
     '已断开 · 仅显示缓存历史',

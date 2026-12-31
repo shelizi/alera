@@ -34,6 +34,17 @@ class BrowserPageState implements PageStateStore {
   }
 
   @override
+  bool keep(String key, Object value) {
+    try {
+      // Replaces the earlier one only when it fits.
+      _storage.setItem('$_prefix$key', jsonEncode(value));
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
   void clear() {
     final keys = [
       for (var index = 0; index < _storage.length; index++)

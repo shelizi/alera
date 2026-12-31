@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -124,6 +125,9 @@ class CommitMessage extends _$CommitMessage {
     final key = 'commit/$runtimeId/$workspaceId';
     listenSelf(
       (_, message) => store.write(key, message.isEmpty ? null : message),
+    );
+    ref.onDispose(
+      ref.read(pageWorkProvider).watch(() => state.isNotEmpty, lost: false),
     );
     return store.restore(key, (message) => message as String) ?? '';
   }

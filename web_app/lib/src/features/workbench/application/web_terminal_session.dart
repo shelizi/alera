@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_output_pacer.dart';
+import 'package:alera_web/src/features/workbench/domain/typed_line.dart';
 import 'package:flutter/foundation.dart';
 import 'package:xterm2/xterm.dart';
 
@@ -12,6 +14,7 @@ enum WebTerminalPhase { attaching, ready, failed }
 class WebTerminalSession({
   required final MobileTerminalClient _client,
   required final String tabId,
+  final PageWork? _work,
 }) {
   static const _scrollbackLines = 10000;
   static const _resizeDelay = Duration(milliseconds: 80);
@@ -65,6 +68,15 @@ class WebTerminalSession({
   /// Whether the emulator is reading output, so that what it says is an answer
   /// to a program and not a key.
   bool _reading = false;
+
+  /// A line typed here and not sent. It stays on the Host, but a reload would
+  /// take the page away in the middle of it.
+  bool _lineTyped = false;
+
+  late final void Function()? _unwatch = _work?.watch(
+    () => _lineTyped,
+    lost: false,
+  );
 
   String? get sessionId => _sessionId;
 
@@ -258,7 +270,11 @@ class WebTerminalSession({
   void _send(String data) {
     final sessionId = _sessionId;
     if (sessionId == null || !_attached) return;
-    if (!_reading && !_isMouseReport(data)) _pacer.keyPressed();
+    if (!_reading && !_isMouseReport(data)) {
+      _pacer.keyPressed();
+      _unwatch;
+      _lineTyped = lineTyped(_lineTyped, data);
+    }
     _writes = _writes
         .then((_) => _client.writeTerminal(sessionId, utf8.encode(data)))
         .catchError(_failNow());
@@ -300,6 +316,7 @@ class WebTerminalSession({
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _unwatch?.call();
     _letGo();
     phase.dispose();
     catchingUp.dispose();

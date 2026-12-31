@@ -3,6 +3,7 @@ import 'package:alera/src/features/management_agent/application/management_agent
 import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -120,6 +121,28 @@ void main() {
     expect(runner.reply, List.generate(300, (n) => '$n;').join());
   });
 
+  // What the box really sends carries the editor, which the history sets
+  // apart from the words of the message.
+  test('the answer to a request with an editor context is shown', () async {
+    final sent = managementWithEditorContext(
+      'words',
+      ManagementEditorContext(
+        tabId: 'tab',
+        path: 'a.dart',
+        ask: managementEditAsk('1a2b3c4d'),
+      ),
+      maxBytes: 65536,
+    );
+    expect(ManagementMessage.fromUser(sent).text, isNot(contains('1a2b3c4d')));
+    final host = _Host(savedPerPoll: 1000);
+    final runner = host.ask(sent: sent);
+    while (runner.busy) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(runner.error, isNull);
+    expect(runner.reply, List.generate(300, (n) => '$n;').join());
+  });
+
   testWidgets('a turn that is never saved is told, not shown in part', (
     tester,
   ) async {
@@ -143,7 +166,7 @@ class _Host {
   var saved = 0;
   var phase = 'ready';
 
-  EditorAssistRunner ask() =>
+  EditorAssistRunner ask({String sent = 'words'}) =>
       EditorAssistRunner(
         client: ManagementAgentClient(_call),
         workspaceId: 'workspace',
@@ -153,7 +176,7 @@ class _Host {
           tabId: 'tab',
           words: 'words',
           choice: (provider: null, model: null, thinking: null, once: false),
-          compose: (_) => 'words',
+          compose: (_) => sent,
           forget: (_) {},
         ),
       );

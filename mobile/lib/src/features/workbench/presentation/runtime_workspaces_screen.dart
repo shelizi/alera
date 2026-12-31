@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_offline_list_notice.dart';
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/navigation/last_opened_location.dart';
@@ -407,10 +408,15 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
         (listData.source == null
             ? data is AsyncData && !data.isLoading
             : identical(source, listData.source));
-    final showList =
-        sameSource && !data.hasError && !prefs.hasError && viewPrefs != null;
+    // What was loaded stays readable while the Host is unreachable. It is
+    // verified again, and can be acted on, once the current connection has
+    // answered.
+    final showList = listData != null && viewPrefs != null;
+    final unreachable = data.hasError || prefs.hasError || clientState.hasError;
     final verified =
         showList &&
+        sameSource &&
+        !unreachable &&
         data is AsyncData &&
         !data.isLoading &&
         prefs is AsyncData &&
@@ -491,12 +497,13 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
       body: SafeArea(
         child: showList
             ? _WorkspaceListBody(
-                key: ValueKey((host.id, source)),
+                key: ValueKey(host.id),
                 hostId: host.id,
                 data: listData,
                 prefs: viewPrefs,
                 query: _query,
                 verified: verified,
+                unreachable: unreachable,
               )
             : Column(
                 children: [
@@ -741,6 +748,7 @@ class const _WorkspaceListBody({
   required final MobileViewPrefs prefs,
   required final TextEditingController query,
   required final bool verified,
+  required final bool unreachable,
 }) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -783,7 +791,11 @@ class const _WorkspaceListBody({
           RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(workspaceListControllerProvider(hostId));
-              await ref.read(workspaceListControllerProvider(hostId).future);
+              try {
+                await ref.read(workspaceListControllerProvider(hostId).future);
+              } on Object {
+                // The line about the connection says it.
+              }
             },
             child: CustomScrollView(
               controller: scroll,
@@ -967,7 +979,14 @@ class const _WorkspaceListBody({
               ],
             ),
           ),
-          if (!verified)
+          if (unreachable)
+            const Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: MobileOfflineListNotice(),
+            )
+          else if (!verified)
             const Positioned(
               top: 0,
               left: 0,

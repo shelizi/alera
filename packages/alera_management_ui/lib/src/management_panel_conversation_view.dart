@@ -8,6 +8,8 @@ extension _PanelConversationView on _ManagementAgentPanelState {
     memory: _memory,
     request: widget.groupRequest,
     canControl: _canControl,
+    mayWrite: _mayWrite,
+    offline: !widget.connected,
     canDecide: !_mobile,
     // A phone needs full control and a Host that says it takes these.
     otherComputers:
@@ -46,6 +48,34 @@ extension _PanelConversationView on _ManagementAgentPanelState {
     };
   }
 
+  /// An answer given in a dialog of a chat that follows no group chat would
+  /// otherwise wait until one is opened.
+  Future<void> _sendWaitingAnswers() async {
+    if (_flushing) return;
+    _flushing = true;
+    await _memory.waitingReady;
+    if (mounted &&
+        _rooms == null &&
+        _peeking == null &&
+        widget.connected &&
+        _mayWrite &&
+        _memory.roomAnswers.isNotEmpty) {
+      final rooms =
+          ManagementRoomsController(widget.client, const Stream.empty())
+            ..keepOutgoing(
+              _memory.roomOutgoing,
+              answers: _memory.roomAnswers,
+              kept: _memory.saveWaiting,
+            );
+      final notice = await rooms.flushAnswers();
+      rooms.dispose();
+      if (mounted && notice != null) {
+        setState(() => _error = managementText(context, notice));
+      }
+    }
+    _flushing = false;
+  }
+
   /// Shows it above the chat. A phone follows no group chat here, so it reads
   /// the message by itself.
   Future<void> _peekRoomMessage(String id, ValueChanged<String> jump) async {
@@ -53,19 +83,31 @@ extension _PanelConversationView on _ManagementAgentPanelState {
         ? ManagementRoomsController(widget.client, const Stream.empty())
         : null;
     final open = widget.platform.openWorker;
+    if (own != null) {
+      _peeking = own
+        ..keepOutgoing(
+          _memory.roomOutgoing,
+          answers: _memory.roomAnswers,
+          kept: _memory.saveWaiting,
+          ready: _memory.waitingReady,
+        )
+        ..hold(offline: !widget.connected, forbidden: !_mayWrite);
+    }
     await showManagementRoomPeek(
       context,
       rooms: _rooms ?? own!,
       memory: _memory,
       messageId: id,
-      canControl: _canControl,
+      canControl: _mayWrite,
       canDecide: !_mobile,
       touch: _touch,
       localFiles: !_mobile,
       openWorker: open == null ? null : (item) => unawaited(open(item)),
       onJump: jump,
     );
+    if (identical(_peeking, own)) _peeking = null;
     own?.dispose();
+    if (own != null && mounted) unawaited(_sendWaitingAnswers());
   }
 
   Widget _conversation({bool inlineSessionSelector = false}) =>
@@ -126,14 +168,14 @@ extension _PanelConversationView on _ManagementAgentPanelState {
       messages,
       openTurns: _openTurns,
       workers: {...workers.keys},
-      live: _working && _fresh,
+      live: _working && _shown,
     );
     final sent = _memory.outgoing(id);
     final outgoing = sent != null && !sent.arrivedIn(messages) ? sent : null;
-    final actions = _fresh && _canReview
+    final actions = _shown && _mayReview
         ? _reviewRows(_status['actions'])
         : <ManagementJson>[];
-    final permissions = _fresh && _canReview
+    final permissions = _shown && _mayReview
         ? _reviewRows(_status['permissions'])
         : <ManagementJson>[];
     final turn = _turn;
@@ -145,7 +187,7 @@ extension _PanelConversationView on _ManagementAgentPanelState {
         !workers.containsKey(action['actionId']) &&
         !told.contains(action['actionId']) &&
         (complete || turn != null && action['turnId'] == turn);
-    final savedReceipts = _fresh
+    final savedReceipts = _shown
         ? _reviewRows(_view['recentActionReceipts'])
               .where(
                 (saved) =>
@@ -162,7 +204,7 @@ extension _PanelConversationView on _ManagementAgentPanelState {
     final waitingForPerson =
         permissions.any((row) => row['submitted'] != true) ||
         actions.any((row) => row['status'] == 'pendingApproval') ||
-        !_canReview && (_status['pendingApprovals'] as int? ?? 0) > 0;
+        !_mayReview && (_status['pendingApprovals'] as int? ?? 0) > 0;
     final waitingActions = actions.where(
       (row) => row['status'] == 'pendingApproval',
     );
@@ -774,6 +816,7 @@ extension _PanelConversationView on _ManagementAgentPanelState {
                           configPending: _configPending,
                           configChangeError:
                               _status['configChangeError'] as String?,
+                          offline: _mayWrite && !widget.connected,
                           footer: _composerFooter(scope, archived),
                         ),
                       ),

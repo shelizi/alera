@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
 
 /// The terminals shown last, over all workspaces of one connection, so that
@@ -7,7 +8,10 @@ import 'package:alera_web/src/features/workbench/application/web_terminal_sessio
 /// Only the screen is kept. The Host sends nothing for it, because output that
 /// nobody sees would slow the page down, and because a terminal that stays
 /// attached would keep the desktop at the width of a phone.
-class KeptTerminals({required final MobileTerminalClient _client}) {
+class KeptTerminals({
+  required final MobileTerminalClient _client,
+  final PageWork? work,
+}) {
   static const limit = 5;
 
   /// By tab, the one left longest ago first.
@@ -19,7 +23,7 @@ class KeptTerminals({required final MobileTerminalClient _client}) {
   WebTerminalSession take(String tabId) {
     final session =
         _kept.remove(tabId)?.session ??
-        WebTerminalSession(client: _client, tabId: tabId);
+        WebTerminalSession(client: _client, tabId: tabId, work: work);
     session.attach().ignore();
     return session;
   }

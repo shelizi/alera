@@ -1,6 +1,5 @@
 import 'management_agent_client.dart';
 import 'management_room.dart';
-import 'management_session_cache.dart';
 
 /// Progress metadata for a file transferred between two Hosts.
 class ManagementRemoteFile {

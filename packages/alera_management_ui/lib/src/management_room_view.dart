@@ -11,11 +11,13 @@ import 'management_agent_type_filter.dart';
 import 'management_attachments.dart';
 import 'management_cache_time.dart';
 import 'management_check_settings.dart';
+import 'management_chat_composer.dart';
 import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_lead_help.dart';
 import 'management_next_message.dart';
@@ -184,6 +186,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     super.didUpdateWidget(old);
     if (old.request != widget.request) _openWanted();
     if (old.canControl != widget.canControl ||
+        old.mayWrite != widget.mayWrite ||
         old.canDecide != widget.canDecide ||
         old.touch != widget.touch ||
         (old.onOpenChat == null) != (widget.onOpenChat == null) ||
@@ -238,10 +241,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     });
   }
 
-  bool get _takesFiles => widget.canControl && _rooms.offers('attachments');
+  /// What stays on screen while the Host is unreachable.
+  bool get _mayWrite => widget.mayWrite ?? widget.canControl;
+
+  bool get _takesFiles => _mayWrite && _rooms.offers('attachments');
 
   @override
-  bool get editable => widget.canControl && !widget.touch;
+  bool get editable => _mayWrite && !widget.touch;
 
   @override
   void edit(TextEditingValue Function(TextEditingValue draft) change) {
@@ -251,11 +257,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   @override
-  bool get attachable => editable && _takesFiles;
+  bool get attachable => editable && widget.canControl && _takesFiles;
 
   @override
   void attach(List<ManagementAttachment> files) {
-    if (!mounted || !_takesFiles) return;
+    if (!mounted || !widget.canControl || !_takesFiles) return;
     _files.add(files);
     if (!widget.touch) _focus.requestFocus();
   }
@@ -290,7 +296,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   void _enter() {
     _shown = _rooms.project;
-    _rooms.keepOutgoing(widget.memory.roomOutgoing);
+    _rooms.keepOutgoing(
+      widget.memory.roomOutgoing,
+      answers: widget.memory.roomAnswers,
+      kept: widget.memory.saveWaiting,
+      ready: widget.memory.waitingReady,
+    );
     // It may have missed something while nobody looked.
     if (_rooms.loaded) _rooms.refresh();
     final text = widget.memory.roomDraft;
@@ -302,7 +313,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    if (!widget.touch && widget.canControl) _focus.requestFocus();
+    if (!widget.touch && _mayWrite) _focus.requestFocus();
   }
 
   void _changed() {
@@ -388,7 +399,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _Panel.agents => ManagementRoomAgentsPanel(
         agents: _rooms.openAgents,
         touch: widget.touch,
-        canControl: widget.canControl,
+        canControl: _mayWrite,
         project: _rooms.showsAll ? null : _rooms.project,
         worktree: _rooms.worktree,
         agentIcon: widget.agentIcon,
@@ -412,8 +423,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             pins: pins,
             touch: widget.touch,
             onOpen: (pin) => unawaited(_goTo(pin.id)),
-            onUnpin: widget.canControl
-                ? (pin) => unawaited(_rooms.pin(pin.id, pinned: false))
+            onUnpin: _mayWrite
+                ? (pin) {
+                    if (widget.canControl) {
+                      unawaited(_rooms.pin(pin.id, pinned: false));
+                    }
+                  }
                 : null,
           ),
         // An open list of work takes its room from the messages, and no more
@@ -463,7 +478,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                               agents: _rooms.openAgents,
                               items: otherRunning,
                               touch: widget.touch,
-                              canControl: widget.canControl,
+                              canControl: _mayWrite,
                               agentIcon: widget.agentIcon,
                             ),
                       hasOtherAgents: otherRunning.isNotEmpty,
@@ -474,8 +489,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       leadTodoRows: _rooms.todos.isEmpty
                           ? null
                           : _todoRows(context),
-                      askLead: widget.canControl
-                          ? (item) => unawaited(_rooms.finish(item))
+                      askLead: _mayWrite
+                          ? (item) {
+                              if (widget.canControl) {
+                                unawaited(_rooms.finish(item));
+                              }
+                            }
                           : null,
                       isAsking: _rooms.isAccepting,
                       touch: widget.touch,
@@ -512,6 +531,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               ],
             ),
           ),
+        if (_rooms.answerNotice case final notice?)
+          Padding(
+            key: const Key('management-room-answer-notice'),
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ManagementText(
+                    notice,
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _rooms.forgetAnswerNotice,
+                  tooltip: managementText(context, 'Close'),
+                  icon: const Icon(Icons.close, size: 16),
+                ),
+              ],
+            ),
+          ),
         // A list or a search needs the room on a small screen.
         if (problem != null &&
             problem == _rooms.error &&
@@ -542,7 +581,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               style: theme.textTheme.bodySmall,
             ),
           ),
-        if (widget.canControl)
+        if (_mayWrite)
           // Without a key, a line that appears above would take its place and
           // the text field would start anew.
           KeyedSubtree(

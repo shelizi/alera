@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 
@@ -203,7 +205,17 @@ const _unanswered = [
   'Too many pending runtime requests.',
   'Mobile runtime client closed.',
   'Mobile runtime client is disposed.',
+  'The relay transport is not connected.',
 ];
+
+/// What a failed request is told as: without an answer of the Host, or with
+/// [error] as it is. A timeout keeps its type, which is looked for by itself.
+Object mobileManagementFailure(Object error) =>
+    error is! TimeoutException &&
+        error is! ManagementUnanswered &&
+        mobileManagementUnanswered(error)
+    ? ManagementUnanswered(error is StateError ? error.message : '$error')
+    : error;
 
 /// The Host lists the Agents it can start. An older one lists all it supports
 /// and refuses the others when they are used.

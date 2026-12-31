@@ -367,11 +367,13 @@ class EditorAssistRunner extends ChangeNotifier {
   /// Where the message of this request is.
   int _askedAt(String text, List<ManagementMessage> messages) {
     final tag = RegExp(r'alera-edit:[A-Za-z0-9-]+').stringMatch(text);
-    return messages.lastIndexWhere(
-      (message) =>
-          message.kind == 'user' &&
-          (tag == null ? message.text == text : message.text.contains(tag)),
-    );
+    return messages.lastIndexWhere((message) {
+      if (message.kind != 'user') return false;
+      // The words of a message are set apart from its editor context, which
+      // holds the tag.
+      final sent = message.sent ?? message.text;
+      return tag == null ? sent == text : sent.contains(tag);
+    });
   }
 
   /// What the Agent said to [text], not to what was typed in the chat after it.

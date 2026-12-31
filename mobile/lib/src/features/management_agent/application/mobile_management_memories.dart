@@ -10,10 +10,13 @@ part 'mobile_management_memories.g.dart';
 /// Unsent text, attachments and queued messages of each paired Host. They
 /// outlive the pages of the Host, so going back does not discard them.
 class MobileManagementMemories {
-  MobileManagementMemories({this.placesOf});
+  MobileManagementMemories({this.placesOf, this.waitingOf});
 
   /// Keeps the places in some chats over a restart. Null keeps them until then.
   final MobileManagementPlaces Function(String chats)? placesOf;
+
+  /// Keeps the messages that wait for the Host over a restart of the app.
+  final MobileManagementPlaces Function(String chats)? waitingOf;
 
   /// Conversations shown in a sheet right now. The page of the Host below it
   /// shows the same ones, and gives way so that only one of them writes.
@@ -40,6 +43,13 @@ class MobileManagementMemories {
         known.agent.places.keepIn(placesOf('$hostId.agent'));
         known.bots.places.keepIn(placesOf('$hostId.bots'));
       }
+      if (waitingOf case final waitingOf?) {
+        known.agent.keepWaitingIn(
+          waitingOf('$hostId.agent'),
+          owner: '$identity',
+        );
+        known.bots.keepWaitingIn(waitingOf('$hostId.bots'), owner: '$identity');
+      }
     }
     return (agent: known.agent, bots: known.bots);
   }
@@ -49,10 +59,10 @@ class MobileManagementMemories {
     known?.clear();
     known?.agent.places.clear();
     known?.bots.places.clear();
-    if (placesOf case final placesOf?) {
+    for (final kept in [placesOf, waitingOf].nonNulls) {
       for (final chats in ['$hostId.agent', '$hostId.bots']) {
         // Without them there is nothing to remove.
-        unawaited(placesOf(chats).remove().catchError((Object _) {}));
+        unawaited(kept(chats).remove().catchError((Object _) {}));
       }
     }
   }
@@ -77,4 +87,7 @@ class _HostMemory {
 
 @Riverpod(keepAlive: true)
 MobileManagementMemories mobileManagementMemories(Ref ref) =>
-    MobileManagementMemories(placesOf: MobileManagementPlaces.new);
+    MobileManagementMemories(
+      placesOf: MobileManagementPlaces.new,
+      waitingOf: MobileManagementPlaces.waiting,
+    );

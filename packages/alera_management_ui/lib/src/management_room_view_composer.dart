@@ -295,6 +295,12 @@ extension _RoomViewComposer on _ManagementRoomViewState {
                       ),
                     ),
                   ),
+                if (widget.offline && _mayWrite)
+                  ManagementOfflineSendNote(
+                    text: _needsHost
+                        ? 'Offline. Starting an Agent waits for the connection.'
+                        : 'Offline. It is sent once the connection is back.',
+                  ),
                 LayoutBuilder(
                   builder: (context, size) => _footer(context, size.maxWidth),
                 ),
@@ -329,7 +335,7 @@ extension _RoomViewComposer on _ManagementRoomViewState {
       _takesFiles;
 
   void _takeFiles(Future<List<ManagementAttachment>> Function() choose) {
-    if (_takesFiles) unawaited(_files.pick(choose));
+    if (widget.canControl && _takesFiles) unawaited(_files.pick(choose));
   }
 
   Widget _pasteMenu(BuildContext context, EditableTextState field) =>
@@ -356,7 +362,7 @@ extension _RoomViewComposer on _ManagementRoomViewState {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
-      onPressed: () => unawaited(_files.pick(pick)),
+      onPressed: widget.canControl ? () => unawaited(_files.pick(pick)) : null,
       icon: const Icon(Icons.add),
     );
   }

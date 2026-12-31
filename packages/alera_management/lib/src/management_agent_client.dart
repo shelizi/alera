@@ -23,6 +23,13 @@ abstract interface class ManagementCodedFailure implements Exception {
   String get message;
 }
 
+/// The Host gave no answer: the request never left, or the link was lost or
+/// changed under it. It says nothing about what the Host thinks of it, which
+/// every app's connection tells apart from a refusal by throwing this.
+class ManagementUnanswered extends StateError {
+  ManagementUnanswered(super.message);
+}
+
 /// Thin, explicitly addressed RPC adapter. It never infers a management
 /// target from a selected project, tab, other device or cached generation.
 class ManagementAgentClient {

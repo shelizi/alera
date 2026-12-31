@@ -64,7 +64,7 @@ final class CommitMessageProvider
   }
 }
 
-String _$commitMessageHash() => r'7935e536cbb9c7ed9567955769422df99118a0f0';
+String _$commitMessageHash() => r'ff286faf6ebff53ba7359ef604c1206d04f7e7f0';
 
 /// The message being written, kept while other workspaces are shown and across
 /// a reload.

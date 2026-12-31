@@ -110,12 +110,14 @@ extension _PanelRowsView on _ManagementAgentPanelState {
     items: items,
     openReports: _openReports,
     canOpen: widget.platform.openWorker != null,
-    canControl: _canControl,
+    canControl: _mayWrite,
     toggleRow: _toggleRow,
     onOpen: (item) =>
         () => unawaited(_openWorker(item)),
     onReply: _replyAbout,
-    onStop: (item) => unawaited(_work!.stop(item)),
+    onStop: (item) {
+      if (_canControl) unawaited(_work!.stop(item));
+    },
   );
 
   Future<void> _openWorker(ManagementAssignment item) async {
@@ -205,7 +207,7 @@ extension _PanelRowsView on _ManagementAgentPanelState {
         context,
         sessionId: id,
         sending: _memory.outgoing(id) != null,
-        live: _working && _fresh,
+        live: _working && _shown,
         phase: _phase,
         waitingForPerson: waitingForPerson,
         messages: _cache?.messages ?? const <ManagementMessage>[],
