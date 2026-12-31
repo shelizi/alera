@@ -117,8 +117,7 @@ extension _PanelSelection on _ManagementAgentPanelState {
     _place.remember();
     _stopEditing();
     setState(() {
-      _finding = false;
-      _found = null;
+      _finder.reset();
       _place.stopShowing();
       _toolDetails.clear();
       _place.railCurrent.value = null;

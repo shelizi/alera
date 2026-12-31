@@ -13,6 +13,7 @@ import 'src/management_colors.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
 import 'src/management_chat_find.dart';
+import 'src/management_chat_finder.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
@@ -198,10 +199,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (_pickerOpen) _pickerChanges.value++;
   }
 
-  bool _finding = false;
-  final _find = TextEditingController();
-  final _findFocus = FocusNode();
-  String? _found;
+  late final _finder = ManagementChatFinder(
+    messages: () => _cache?.messages ?? const [],
+    hasEarlier: () => _cache?.hasOlder == true && !_cache!.localLimit,
+    position: () => _cache?.beforeSequence,
+    canRead: () => _canRead,
+    loadEarlier: _loadOlder,
+    show: _showMessage,
+    changed: () {
+      if (mounted) setState(() {});
+    },
+    alive: () => mounted,
+  );
 
   List<ManagementTranscriptRow> _rows = const [];
   final _tailVersion = ValueNotifier<int>(0);
@@ -374,7 +383,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _draft
       ..addListener(_rememberDraft)
       ..addListener(_suggest);
-    _find.addListener(_findChanged);
     _draftFocus.addListener(_prepareAgent);
     if (widget.navigationTarget != null || widget.takesKeyboard) {
       _focusComposer();
@@ -490,8 +498,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ..saveProject(id, editing.aside.project);
     }
     _suggestions.dispose();
-    _find.dispose();
-    _findFocus.dispose();
+    _finder.dispose();
     _chatFocus.dispose();
     _rooms?.dispose();
     _tailVersion.dispose();
@@ -530,22 +537,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   }
 
   void _suggest() => _draftController.suggest();
-
-  void _findChanged() {
-    if (!_finding) return;
-    final matches = managementFindMatches(
-      _cache?.messages ?? const [],
-      _find.text,
-    );
-    if (!matches.contains(_found)) {
-      _found = matches.lastOrNull;
-      if (_found != null) _showMessage(_found!);
-    }
-    setState(() {});
-    unawaited(_findEarlier());
-  }
-
-  bool _findingEarlier = false;
 
   @override
   void edit(TextEditingValue Function(TextEditingValue draft) change) {

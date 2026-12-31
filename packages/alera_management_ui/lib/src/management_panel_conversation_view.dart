@@ -274,8 +274,8 @@ extension _PanelConversationView on _ManagementAgentPanelState {
     _place.rowKeys = [
       for (var i = 0; i < historyRows.length; i++) historyKey(i),
     ];
-    final matches = _finding
-        ? managementFindMatches(messages, _find.text)
+    final matches = _finder.isOpen
+        ? managementFindMatches(messages, _finder.text.text)
         : const <String>[];
     final tasks = managementTasks(_status['plan']);
     final rail = [
@@ -408,13 +408,13 @@ extension _PanelConversationView on _ManagementAgentPanelState {
               id: historyKey(index),
               anchors: _place.anchors,
               marked:
-                  _found != null &&
+                  _finder.current != null &&
                   row.kind != ManagementRowKind.turn &&
                   row.kind != ManagementRowKind.changes &&
                   row.kind != ManagementRowKind.workers &&
                   messages
                       .getRange(row.start, row.end)
-                      .any((message) => message.key == _found),
+                      .any((message) => message.key == _finder.current),
               child: child,
             ),
           ),
@@ -517,7 +517,7 @@ extension _PanelConversationView on _ManagementAgentPanelState {
             keyboard.isAltPressed) {
           return KeyEventResult.ignored;
         }
-        _openFind();
+        _finder.open();
         return KeyEventResult.handled;
       },
       child: Listener(
@@ -657,23 +657,27 @@ extension _PanelConversationView on _ManagementAgentPanelState {
                         ),
                       ),
                     ],
-                    if (_finding)
+                    if (_finder.isOpen)
                       Positioned(
                         right: _single ? 48 : 12,
                         top: 8,
                         child: ManagementFindBar(
-                          controller: _find,
-                          focusNode: _findFocus,
+                          controller: _finder.text,
+                          focusNode: _finder.focus,
                           count: matches.length,
-                          current: _found == null
+                          current: _finder.current == null
                               ? null
                               : matches
-                                    .indexOf(_found!)
+                                    .indexOf(_finder.current!)
                                     .clamp(0, matches.length),
                           loading:
-                              _findingEarlier && _find.text.trim().isNotEmpty,
-                          onStep: _stepFind,
-                          onClose: _closeFind,
+                              _finder.readingEarlier &&
+                              _finder.text.text.trim().isNotEmpty,
+                          onStep: _finder.step,
+                          onClose: () {
+                            _finder.close();
+                            if (!_touch) _draftFocus.requestFocus();
+                          },
                         ),
                       ),
                   ],
