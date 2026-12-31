@@ -256,7 +256,8 @@ async fn an_uncertain_message_is_not_sent_again_here() {
     put(&store, &message, "sending").await;
     store.settle_interrupted_room_messages().await.unwrap();
     assert_eq!(now(&store, &message).await, Uncertain);
-    let taken = store.send_room_message_to(&message, &id(12));
+    let unused = id(12);
+    let taken = store.send_room_message_to(&message, &unused);
     assert!(!taken.await.unwrap());
     let retried = store.move_room_message(&message, Failed, Queued, None);
     assert!(!retried.await.unwrap());
@@ -269,7 +270,8 @@ async fn a_message_the_user_stopped_is_not_sent_again() {
     let work = reach(&store, 1, 1, &[State::Running]).await;
     let message = say(&store, 1, (RoomTargetKind::Assignment, work.id.clone())).await;
     store.stop_bot_work(&work.id, start()).await.unwrap();
-    let taken = store.send_room_message_to(&message, &id(12));
+    let unused = id(12);
+    let taken = store.send_room_message_to(&message, &unused);
     assert!(!taken.await.unwrap());
     store.settle_interrupted_room_messages().await.unwrap();
     assert_eq!(now(&store, &message).await, Cancelled);
@@ -350,7 +352,8 @@ async fn what_was_on_its_way_when_work_stopped_is_not_sent_again() {
     let message = say(&store, 1, (RoomTargetKind::Assignment, work.id.clone())).await;
     put(&store, &message, "sending").await;
     store.stop_bot_work(&work.id, start()).await.unwrap();
-    let taken = store.send_room_message_to(&message, &id(12));
+    let unused = id(12);
+    let taken = store.send_room_message_to(&message, &unused);
     assert!(!taken.await.unwrap());
     let retried = store.change_room_delivery(&message, RoomDeliveryEvent::Retried.change());
     assert!(!retried.await.unwrap());
