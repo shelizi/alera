@@ -44,10 +44,11 @@ final class WorkbenchWorkspaceCreationCoordinator {
     required Project project,
     required bool initializeTabs,
     String? parentWorkspaceId,
+    bool Function()? shouldSelect,
   }) async {
     final result = await _createWorkspace();
     _reconcileWorkspace(project, result.workspace);
-    if (initializeTabs) {
+    if (initializeTabs && (shouldSelect?.call() ?? true)) {
       await _selectWorkspace(project, result.workspace);
       await _openDeferredSetupTab(result);
     }

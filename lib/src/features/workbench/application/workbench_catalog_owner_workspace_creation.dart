@@ -12,6 +12,7 @@ extension WorkbenchCatalogOwnerWorkspaceCreation on WorkbenchCatalogOwner {
     bool reuseExistingBranch = false,
     String? name,
     String? parentWorkspaceId,
+    bool Function()? shouldSelect,
   }) {
     return _createWorkspace(
       project: project,
@@ -21,6 +22,7 @@ extension WorkbenchCatalogOwnerWorkspaceCreation on WorkbenchCatalogOwner {
       name: name,
       parentWorkspaceId: parentWorkspaceId,
       initializeTabs: true,
+      shouldSelect: shouldSelect,
     );
   }
 
@@ -54,6 +56,7 @@ extension WorkbenchCatalogOwnerWorkspaceCreation on WorkbenchCatalogOwner {
     required bool initializeTabs,
     String? name,
     String? parentWorkspaceId,
+    bool Function()? shouldSelect,
   }) async {
     try {
       final completed =
@@ -83,6 +86,7 @@ extension WorkbenchCatalogOwnerWorkspaceCreation on WorkbenchCatalogOwner {
           ).run(
             project: project,
             initializeTabs: initializeTabs,
+            shouldSelect: shouldSelect,
             parentWorkspaceId: parentWorkspaceId,
           );
       _host.emitState(_host.readState().copyWith(error: null));

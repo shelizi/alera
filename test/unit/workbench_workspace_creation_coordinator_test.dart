@@ -99,6 +99,30 @@ void main() {
     expect(events, <String>['create']);
   });
 
+  test('creation still reconciles when the window declines selection', () async {
+    final events = <String>[];
+    final result = _result();
+    final coordinator = WorkbenchWorkspaceCreationCoordinator(
+      createWorkspace: () async => result,
+      reconcileWorkspace: (_, __) => events.add('reconcile'),
+      selectWorkspace: (_, __) async => events.add('select'),
+      openDeferredSetupTab: (_) async => events.add('setup'),
+      attachParent: ({required result, parentWorkspaceId}) async {
+        events.add('parent');
+        return result;
+      },
+    );
+
+    final created = await coordinator.run(
+      project: _project(),
+      initializeTabs: true,
+      shouldSelect: () => false,
+    );
+
+    expect(created, same(result));
+    expect(events, <String>['reconcile', 'parent']);
+  });
+
   test(
     'selection failure stops setup and parent attachment and propagates',
     () async {

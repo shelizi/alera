@@ -23,7 +23,8 @@ list the Alera catalog, which includes non-Git workspaces and cannot be
 reconstructed from `git worktree list` alone. `alera.focus_workspace`
 continues to switch to an existing Workspace without relocating the caller
 PTY. `alera.create_workspace` creates a new managed Git Workspace using the
-same Workbench creation, setup and selection flow as the UI. The Project
+same Workbench creation flow as the UI. The receiving window selects the
+new Workspace only while it is showing the caller's Workspace. The Project
 defaults to the calling Agent's Project unless an explicit registered
 `projectId` is supplied. Creation requires `sourceBranch` and
 `newBranchName` and a real Host-issued Agent capability. The request is

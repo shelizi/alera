@@ -145,6 +145,50 @@ class _McpStubEditorWorkbenchController
   }
 }
 
+class _McpCreationWorkbenchController extends _ShellTestWorkbenchController {
+  _McpCreationWorkbenchController(super.state);
+
+  final finishCreating = Completer<void>();
+  String? get selection => state.activeWorkspaceId;
+  bool creationStarted = false;
+
+  @override
+  Future<WorkspaceCreationResult> createWorkspace({
+    required Project project,
+    required String sourceBranch,
+    required String newBranchName,
+    bool reuseExistingBranch = false,
+    String? name,
+    String? parentWorkspaceId,
+    bool Function()? shouldSelect,
+  }) async {
+    creationStarted = true;
+    await finishCreating.future;
+    final now = DateTime.utc(2027, 1, 1);
+    final created = Workspace(
+      id: 'created-workspace',
+      projectId: project.id,
+      name: newBranchName,
+      path: p.join(project.repoPath, 'created'),
+      branch: newBranchName,
+      createdAt: now,
+      updatedAt: now,
+      kind: .linked,
+      status: .active,
+    );
+    state = state.copyWith(
+      workspacesByProject: {
+        ...state.workspacesByProject,
+        project.id: [...state.workspacesFor(project.id), created],
+      },
+    );
+    if (shouldSelect?.call() ?? true) {
+      await selectWorkspace(project: project, workspace: created);
+    }
+    return WorkspaceCreationResult(workspace: created, setupReport: .empty);
+  }
+}
+
 class _McpCapturingEditorSessionRegistry extends EditorSessionRegistry {
   final List<({String tabId, WorkspaceEditorRevealTarget target})> requests =
       [];
@@ -161,6 +205,67 @@ class _McpCapturingEditorSessionRegistry extends EditorSessionRegistry {
 }
 
 void _registerAleraShellMcpNavigationTests() {
+  for (final selection in ['caller', 'other', 'welcome', 'changed']) {
+    testWidgets('MCP workspace creation from $selection acknowledges the new ID', (
+      tester,
+    ) async {
+      final original = _stackedWorkbenchState();
+      final caller = original.activeWorkspace!;
+      final project = original.projects.firstWhere(
+        (project) => project.id == caller.projectId,
+      );
+      final other = caller.copyWith(id: 'other-workspace');
+      final state = original.copyWith(
+        activeWorkspaceId: switch (selection) {
+          'other' => other.id,
+          'welcome' => null,
+          _ => caller.id,
+        },
+        workspacesByProject: {
+          ...original.workspacesByProject,
+          project.id: [...original.workspacesFor(project.id), other],
+        },
+      );
+      final host = _McpNavigationRuntimeHost();
+      addTearDown(host.dispose);
+      final controller = _McpCreationWorkbenchController(state);
+      await _pumpShell(
+        tester,
+        state: state,
+        controller: controller,
+        mcpRuntimeHostClient: host,
+      );
+      host.emitNavigation(
+        id: 'create',
+        windowId: host.windowId!,
+        workspaceId: caller.id,
+        action: 'create_workspace',
+        arguments: {
+          'projectId': project.id,
+          'sourceBranch': 'main',
+          'newBranchName': 'created',
+        },
+      );
+      await tester.pump();
+      expect(controller.creationStarted, isTrue);
+      if (selection == 'changed') {
+        await controller.selectWorkspace(project: project, workspace: other);
+      }
+      final beforeCompletion = controller.selection;
+      controller.finishCreating.complete();
+      await tester.pump();
+      final completion = host.completion('create');
+      expect(completion?['applied'], true);
+      expect(completion?['createdWorkspaceId'], 'created-workspace');
+      expect(
+        controller.selection,
+        selection == 'caller' ? 'created-workspace' : beforeCompletion,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+  }
+
   testWidgets('MCP UI retries transient registration without a new event', (
     tester,
   ) async {

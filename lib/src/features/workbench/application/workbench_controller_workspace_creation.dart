@@ -27,6 +27,7 @@ mixin _WorkbenchControllerWorkspaceCreation
     bool reuseExistingBranch = false,
     String? name,
     String? parentWorkspaceId,
+    bool Function()? shouldSelect,
   }) => _catalogOwner.createWorkspace(
     project: project,
     sourceBranch: sourceBranch,
@@ -34,6 +35,7 @@ mixin _WorkbenchControllerWorkspaceCreation
     reuseExistingBranch: reuseExistingBranch,
     name: name,
     parentWorkspaceId: parentWorkspaceId,
+    shouldSelect: shouldSelect,
   );
 
   /// Creates the workspace record for the From Prompt flow without opening a

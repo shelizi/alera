@@ -1,6 +1,7 @@
 //! Real Workbench switches between two workspaces with unsaved buffers and
 //! unfinished terminal creates. No Runtime Host or user state is contacted.
 use super::*;
+use alera_gpui_desktop::terminal::RegisteredHostWorkspace;
 
 fn require(ok: bool, message: impl Into<String>) -> Result<(), String> {
     if ok { Ok(()) } else { Err(message.into()) }
@@ -36,6 +37,28 @@ fn switch(root: &Path, scratch: &Path, entity: &Entity<Workbench>, cx: &mut App)
         view.session_store = Some(store.clone());
         view.switch_workspace(other.clone(), cx);
         require(view.model.root() == other, "could not open the second workspace")?;
+
+        view.mcp_host_workspaces = vec![
+            RegisteredHostWorkspace {
+                id: "first".into(),
+                path: root.clone(),
+            },
+            RegisteredHostWorkspace {
+                id: "second".into(),
+                path: other.clone(),
+            },
+        ];
+        require(
+            !view.shows_mcp_workspace("first") && view.shows_mcp_workspace("second"),
+            "MCP creation should only select from the caller's displayed workspace",
+        )?;
+        view.global_agent_maximized = true;
+        require(
+            !view.shows_mcp_workspace("second"),
+            "MCP creation should leave the maximized Agent view in place",
+        )?;
+        view.global_agent_maximized = false;
+        view.mcp_host_workspaces.clear();
 
         view.open_restored_file(&other, &edited, cx).map_err(text)?;
         let editor = view.editor.clone().ok_or("editor missing")?;

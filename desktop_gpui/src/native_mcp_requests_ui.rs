@@ -404,9 +404,17 @@ impl Workbench {
         self.load_git_history(Some(command), cx);
     }
 
-    /// Use the existing Host-owned managed Workspace workflow. Only one
-    /// request at a time, and no success receipt until both the Host's new
-    /// registered Workspace and this actual Native Workbench selection agree.
+    pub(super) fn shows_mcp_workspace(&self, workspace_id: &str) -> bool {
+        !self.bot_chat_visible()
+            && !self.global_agent_maximized
+            && self.mcp_host_workspaces.iter().any(|workspace| {
+                workspace.id == workspace_id
+                    && dunce::canonicalize(&workspace.path)
+                        .is_ok_and(|path| path == self.model.root())
+            })
+    }
+
+    /// Use the Host-owned workflow and only select from the caller's view.
     fn start_native_mcp_workspace_create(
         &mut self,
         command: NativeMcpUiCommand,
@@ -415,16 +423,19 @@ impl Workbench {
         // The Host already verified the caller. The last-used window can be
         // showing a different Workspace, or none, when it receives creation.
         let request = HostManagedWorkspaceRequest::from_host_arguments(&command.arguments);
-        let cannot_switch = self.workspace_leave_refusal(true, cx).is_some();
+        let select = self.shows_mcp_workspace(&command.workspace_id);
+        let blocked = self.mcp_workspace_create_busy
+            || self.worktree_busy
+            || (select && self.workspace_leave_refusal(true, cx).is_some());
         let Some(bridge) = self.runtime_bridge.clone() else {
             if let Some(mcp) = self.mcp_ui_bridge.as_mut() {
                 let _ = mcp.complete(&command.request_id, false, None, Some("ui_not_ready"));
             }
             return;
         };
-        if request.is_err() || cannot_switch {
+        if request.is_err() || blocked {
             if let Some(mcp) = self.mcp_ui_bridge.as_mut() {
-                let code = if cannot_switch {
+                let code = if blocked {
                     "ui_not_ready"
                 } else {
                     "workspace_create_failed"
@@ -438,27 +449,33 @@ impl Workbench {
         self.mcp_workspace_create_request = self.mcp_workspace_create_request.wrapping_add(1);
         let ticket = self.mcp_workspace_create_request;
         let generation = self.workspace_generation;
-        self.model
-            .set_status("Creating Host-managed Workspace for MCP Agent…");
+        if select {
+            self.model
+                .set_status("Creating Host-managed Workspace for MCP Agent…");
+        }
         cx.notify();
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move { bridge.create_mcp_workspace(&request) }).await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.mcp_workspace_create_request != ticket {
+                if view.mcp_workspace_create_request != ticket {
                     return;
                 }
                 view.mcp_workspace_create_busy = false;
+                let select = select
+                    && view.workspace_generation == generation
+                    && view.shows_mcp_workspace(&command.workspace_id);
                 match result {
                     Ok(created) => {
-                        // The switch can still be refused, so never report
-                        // success from the creation alone.
-                        view.switch_workspace(created.path.clone(), cx);
-                        let visible = view.model.root() == created.path;
-                        if visible {
+                        if select {
+                            view.switch_workspace(created.path.clone(), cx);
+                        } else {
+                            view.refresh_mcp_host_workspaces(cx);
+                        }
+                        if !select || view.model.root() == created.path {
                             if let Some(mcp) = view.mcp_ui_bridge.as_mut() {
                                 if mcp.complete_workspace(&command.request_id, &created.id).is_err() {
-                                    view.model.set_status("Created Workspace is open but MCP Host completion failed; inspect Host state before retrying");
-                                } else {
+                                    view.model.set_status("MCP: could not acknowledge Host UI request");
+                                } else if select {
                                     view.model.set_status("Host-managed MCP Workspace created and selected");
                                 }
                             }

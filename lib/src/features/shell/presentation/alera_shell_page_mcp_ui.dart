@@ -421,7 +421,11 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
     }
     try {
       final controller = ref.read(workbenchControllerProvider.notifier);
-      var projects = ref.read(workbenchControllerProvider).projects;
+      final before = ref.read(workbenchControllerProvider);
+      final callerId = command['workspaceId'];
+      final showCreated =
+          callerId is String && before.activeWorkspaceId == callerId;
+      var projects = before.projects;
       if (!projects.any((project) => project.id == projectId)) {
         // The authorized Project may not have reached this window's watcher.
         await controller.refreshProjectCatalog();
@@ -434,6 +438,7 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
       }
       // Existing Workbench workflow owns Git worktree creation, the catalog,
       // initial tabs and deferred setup. Do not recreate it in the MCP bridge.
+      var selectionRequested = false;
       final result = await controller.createWorkspace(
         project: matching.single,
         sourceBranch: source,
@@ -441,11 +446,20 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
         reuseExistingBranch: args['reuseExistingBranch'] == true,
         name: args['name'] as String?,
         parentWorkspaceId: args['parentWorkspaceId'] as String?,
+        shouldSelect: () {
+          selectionRequested =
+              showCreated &&
+              mounted &&
+              ref.read(workbenchControllerProvider).activeWorkspaceId ==
+                  callerId;
+          return selectionRequested;
+        },
       );
       if (!mounted) throw const _McpUiFailure('ui_not_ready');
       final current = ref.read(workbenchControllerProvider);
       if (result.workspace.projectId != projectId ||
-          current.activeWorkspaceId != result.workspace.id ||
+          (selectionRequested &&
+              current.activeWorkspaceId != result.workspace.id) ||
           !result.workspace.isActive ||
           result.workspace.isArchived ||
           !(current.workspacesByProject[projectId] ?? const <Workspace>[]).any(

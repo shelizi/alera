@@ -192,6 +192,7 @@ class DialogLaunchersTestController(final WorkbenchState _seed)
     bool reuseExistingBranch = false,
     String? name,
     String? parentWorkspaceId,
+    bool Function()? shouldSelect,
   }) async {
     if (createWorkspaceError case final Exception error) {
       throw error;

@@ -236,6 +236,7 @@ class GitHistorySurfaceTestWorkbenchController extends WorkbenchController {
     bool reuseExistingBranch = false,
     String? name,
     String? parentWorkspaceId,
+    bool Function()? shouldSelect,
   }) async {
     worktrees.add((
       project: project,
