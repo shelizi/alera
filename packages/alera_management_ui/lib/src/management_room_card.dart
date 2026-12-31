@@ -6,8 +6,11 @@ import 'management_transcript_line.dart';
 /// The frame of everything the group chat asks or shows apart from plain
 /// words, so all of it looks the same.
 class ManagementRoomCard extends StatelessWidget {
-  const ManagementRoomCard({super.key, required this.child});
+  const ManagementRoomCard({super.key, required this.child, this.tint});
   final Widget child;
+
+  /// Set once it is settled, so it differs from what still waits.
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -16,7 +19,12 @@ class ManagementRoomCard extends StatelessWidget {
     constraints: const BoxConstraints(maxWidth: 560),
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+      color: tint?.withValues(alpha: 0.06),
+      border: Border.all(
+        color:
+            tint?.withValues(alpha: 0.4) ??
+            Theme.of(context).colorScheme.outlineVariant,
+      ),
     ),
     child: child,
   );

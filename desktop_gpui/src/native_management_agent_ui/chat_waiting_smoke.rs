@@ -12,7 +12,7 @@ use alera_gpui_desktop::{
     management_rooms::{read_rooms, RoomPage, RoomState},
 };
 
-pub(crate) const STEPS: usize = 20;
+pub(crate) const STEPS: usize = 21;
 const LEAD: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const CHAT: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OWN: &str = "先合併，明天再推送";
@@ -169,6 +169,38 @@ fn cards() -> Vec<Value> {
         confirm("late", "發佈 1.4.0？", ended("notNeeded")),
         confirm("gone", "推送 feat/login？", ended("withdrawn")),
         confirm("ship", "把 main 推送到 GitHub？", json!({})),
+    ]
+}
+
+/// Every other way in which a card is settled.
+fn answered() -> Vec<Value> {
+    let many = json!({"id":"many","author":"bot","authorId":LEAD,"authorName":"組長","text":"?",
+        "projectId":"p","workspaceId":"w","question":{"open":false,"answers":[[0],[0,1]],
+        "own":[null,"手動檢查"],"items":[
+            {"question":"要用哪一個資料庫？","options":[{"label":"SQLite"},{"label":"Postgres"}]},
+            {"question":"要跑哪些測試？","multiple":true,"options":[{"label":"單元"},{"label":"視窗"}]}]}});
+    let mut pick = of_agent();
+    pick["id"] = json!("pick");
+    pick["question"]["open"] = json!(false);
+    pick["question"]["answers"] = json!([[1]]);
+    vec![
+        confirm(
+            "no",
+            "刪除舊的分支？",
+            json!({"open":false,"answers":[[1]]}),
+        ),
+        confirm(
+            "words",
+            "發佈 1.4.0？",
+            json!({"open":false,"answers":[[]],"own":[OWN]}),
+        ),
+        many,
+        pick,
+        confirm(
+            "again",
+            "推送 feat/login？",
+            json!({"open":false,"ended":{"how":"replaced"}}),
+        ),
     ]
 }
 
@@ -417,6 +449,13 @@ fn run(
             if room.read(cx).rooms.busy {
                 return Ok(false);
             }
+            look(room, state(Vec::new(), json!([])), answered(), cx);
+        }
+        18 => {
+            if !shows("chat:choice:pick:0:1") || !shows("chat:choice:again:0:0") {
+                return Ok(false);
+            }
+            capture_window(window, "waiting-gpui-answered");
             // An older Host knows neither the questions nor who waits.
             let workers = vec![worker(
                 "d",
@@ -430,7 +469,7 @@ fn run(
             old["lead"]["approval"] = json!({"id":"k","title":"執行 cargo test"});
             look(room, old, cards(), cx);
         }
-        18 => {
+        19 => {
             let lead = format!("list:row:lead:{LEAD}");
             if !shows(&lead) || !shows("chat:agree:ship") {
                 return Ok(false);

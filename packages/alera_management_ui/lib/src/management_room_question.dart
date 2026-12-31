@@ -9,7 +9,7 @@ import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_room_card.dart';
 import 'management_room_confirm.dart';
-import 'management_room_waiting.dart';
+import 'management_room_question_status.dart';
 import 'management_transcript_line.dart';
 
 /// Questions with choices in the group chat. Several are shown one at a time,
@@ -64,6 +64,7 @@ class _ManagementRoomQuestionCardState
 
   List<Set<int>> get _chosen => widget.choices.chosen;
   int get _page => widget.choices.page;
+  bool get _answered => !widget.asked.open && widget.asked.answers != null;
   int get _count => widget.asked.items.length;
   bool get _complete =>
       Iterable<int>.generate(_count).every((at) => _isAnswered(at));
@@ -206,9 +207,14 @@ class _ManagementRoomQuestionCardState
             onPressed: open && _complete ? _send : null,
           );
     return ManagementRoomCard(
+      tint: _answered ? ManagementColors.done : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!asked.open) ...[
+            ManagementQuestionStatus(asked),
+            const SizedBox(height: 8),
+          ],
           // Above the question, which stays in view while this is folded.
           if (asked.details case final details?)
             ManagementRoomCardNote(details, touch: widget.touch),
@@ -225,7 +231,7 @@ class _ManagementRoomQuestionCardState
             for (var at = 0; at < _count; at++) _answer(context, at, muted),
           ] else if (_count > 0)
             ..._question(context, paged ? _page : 0, muted, open),
-          if (botCreation != null && !canResolveBotCreation)
+          if (asked.open && botCreation != null && !canResolveBotCreation)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: ManagementText(
@@ -252,11 +258,6 @@ class _ManagementRoomQuestionCardState
                     _quiet('management-room-dismiss', 'Not Needed', _dismiss),
                 ],
               ),
-            )
-          else if (!asked.open && asked.answers == null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: ManagementQuestionEnded(asked.ended),
             ),
         ],
       ),
@@ -286,6 +287,17 @@ class _ManagementRoomQuestionCardState
     final bot = widget.asked.botCreation;
     // Buttons take the place of the two choices.
     final asks = affects != null && widget.asked.open;
+    // They stay in their place when it is settled.
+    final settled = affects != null && !widget.asked.open
+        ? Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: ManagementConfirmAnswer(
+              options: item.options,
+              chosen: widget.asked.answers?[at] ?? const {},
+              touch: widget.touch,
+            ),
+          )
+        : null;
     if (bot != null) {
       final model = bot.model ?? managementText(context, 'Agent Default');
       final effort = bot.effort ?? managementText(context, 'Agent Default');
@@ -321,6 +333,7 @@ class _ManagementRoomQuestionCardState
           const ManagementText('Bot Created.')
         else if (answers?.contains(1) == true)
           const ManagementText('Bot Creation Cancelled.'),
+        ?settled,
       ];
     }
     return [
@@ -342,8 +355,9 @@ class _ManagementRoomQuestionCardState
           style: muted,
         ),
       const SizedBox(height: 4),
+      ?settled,
       for (final (option, choice)
-          in asks && widget.onAnswer != null
+          in settled != null || asks && widget.onAnswer != null
               ? const <(int, ManagementRoomOption)>[]
               : item.options.indexed)
         _option(context, at, option, choice, muted, open),
@@ -368,8 +382,12 @@ class _ManagementRoomQuestionCardState
           key: ValueKey('management-room-other-$at'),
           multiple: widget.asked.items[at].multiple,
           marked: own != null,
-          label: managementText(context, 'Other'),
-          description: widget.asked.open ? '' : own ?? '',
+          label: widget.asked.open
+              ? managementText(context, 'Other')
+              : own ?? '',
+          description: widget.asked.open
+              ? ''
+              : managementText(context, 'Your Own Answer'),
           muted: muted,
           onTap: open ? () => _chooseOther(at) : null,
         ),
@@ -470,6 +488,14 @@ class _ManagementRoomQuestionCardState
     final marked = (asked.answers?[at] ?? _chosen[at]).toList()..sort();
     final own = _own(at);
     final missing = own != null && own.isEmpty;
+    final given = Text(
+      [
+        for (final option in marked)
+          if (option < item.options.length) item.options[option].label,
+        if (own != null) '${managementText(context, 'Other')}: $own',
+      ].join(', '),
+      style: managementBody(context).copyWith(fontWeight: FontWeight.w600),
+    );
     return InkWell(
       key: ValueKey('management-room-answer-$at'),
       onTap: asked.open && !_sending ? () => _show(at) : null,
@@ -481,16 +507,23 @@ class _ManagementRoomQuestionCardState
           children: [
             Text(item.question, style: muted),
             if (!missing && (marked.isNotEmpty || own != null))
-              Text(
-                [
-                  for (final option in marked)
-                    if (option < item.options.length)
-                      item.options[option].label,
-                  if (own != null) '${managementText(context, 'Other')}: $own',
-                ].join(', '),
-                style: managementBody(context)
-                    .copyWith(fontWeight: FontWeight.w600),
-              )
+              _answered
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 6,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.check_circle,
+                            size: 16,
+                            color: ManagementColors.mine,
+                          ),
+                        ),
+                        Expanded(child: given),
+                      ],
+                    )
+                  : given
             else if (asked.open)
               ManagementText(
                 missing
@@ -521,7 +554,7 @@ class _ManagementRoomQuestionCardState
     final marked =
         widget.asked.answers?[question].contains(option) ??
         widget.asked.open && _chosen[question].contains(option);
-    final shownChoice = _choice(
+    return _choice(
       context,
       key: ValueKey('management-room-choice-$question-$option'),
       multiple: item.multiple,
@@ -531,10 +564,6 @@ class _ManagementRoomQuestionCardState
       muted: muted,
       onTap: open ? () => _choose(question, option) : null,
     );
-    // Nobody chose anything, so the choices must not look as if they work.
-    return !widget.asked.open && widget.asked.answers == null
-        ? Opacity(opacity: 0.45, child: shownChoice)
-        : shownChoice;
   }
 
   Widget _choice(
@@ -548,15 +577,23 @@ class _ManagementRoomQuestionCardState
     required VoidCallback? onTap,
   }) {
     final colors = Theme.of(context).colorScheme;
-    return Semantics(
+    final settled = !widget.asked.open;
+    final body = managementBody(context);
+    final row = Semantics(
       checked: marked,
       inMutuallyExclusiveGroup: !multiple,
       child: InkWell(
         key: key,
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
-        child: Padding(
+        child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: settled && marked
+              ? BoxDecoration(
+                  color: ManagementColors.mine.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                )
+              : null,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -564,7 +601,9 @@ class _ManagementRoomQuestionCardState
                 multiple
                     ? (marked ? Icons.check_box : Icons.check_box_outline_blank)
                     : (marked
-                          ? Icons.radio_button_checked
+                          ? settled
+                                ? Icons.check_circle
+                                : Icons.radio_button_checked
                           : Icons.radio_button_unchecked),
                 size: 18,
                 color: marked ? ManagementColors.mine : colors.onSurfaceVariant,
@@ -574,7 +613,12 @@ class _ManagementRoomQuestionCardState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(label, style: managementBody(context)),
+                    Text(
+                      label,
+                      style: settled && marked
+                          ? body.copyWith(fontWeight: FontWeight.w600)
+                          : body,
+                    ),
                     if (description.isNotEmpty) Text(description, style: muted),
                   ],
                 ),
@@ -584,5 +628,7 @@ class _ManagementRoomQuestionCardState
         ),
       ),
     );
+    // What was not chosen must not look as if it could still be.
+    return settled && !marked ? Opacity(opacity: 0.45, child: row) : row;
   }
 }

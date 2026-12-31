@@ -2717,6 +2717,7 @@ const managementStrings = <String, List<String>>{
     '{name} が取り下げました：{reason}',
   ],
   'Marked as not needed': ['已標為不用處理', '已标为无需处理', '対応不要にしました'],
+  'You answered': ['你已回答', '你已回答', '回答しました'],
   'Asked again in a newer message': ['已改用較新的問題', '已改用较新的问题', '新しい質問に置き換えられました'],
   'Not needed. Go on without this decision, or end the work.': [
     '不用處理。請不必等這個決定，繼續做或結束工作。',

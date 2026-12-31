@@ -129,8 +129,59 @@ impl NativeManagementPanel {
         row
     }
 
+    /// The two buttons of a confirmation once nobody can press them any more,
+    /// so the card keeps its look. The chosen one is filled and has the tick.
+    pub(super) fn confirm_answer(&self, card: &QuestionCard, cx: &gpui::App) -> gpui::Div {
+        let row = div().flex().flex_wrap().items_center().gap_2();
+        let options = card.asked.items.iter().flat_map(|item| &item.options);
+        row.children(options.enumerate().map(|(at, (label, _))| {
+            let key = card.key(&format!("settled-{at}"));
+            let chosen = card.chosen.first().is_some_and(|set| set.contains(&at));
+            let button = if chosen {
+                main_button(key, self.t(label), UiIcon::Check, AGENT_WORKING, false, cx)
+            } else {
+                let button = Button::new(key).outline().label(self.t(label));
+                button.disabled(true).h(px(28.))
+            };
+            let place = if card.listed { "list" } else { "chat" };
+            let mark = spot(format!("{place}:choice:{}:0:{at}", card.message.id));
+            let place = div().relative().flex_shrink_0();
+            place.child(button).children(mark)
+        }))
+    }
+
+    /// The first line of a question that takes no answer any more: that the
+    /// user answered it, or why nobody has to. Each has a sign of its own, so
+    /// they differ without their colors.
+    pub(super) fn question_status(&self, asked: &RoomQuestions) -> gpui::Div {
+        let answered = asked.answers.is_some();
+        let glyph = match &asked.ended {
+            _ if answered => UiIcon::Success,
+            Some(RoomQuestionEnd::Withdrawn { .. }) => UiIcon::Reset,
+            Some(RoomQuestionEnd::NotNeeded) => UiIcon::Blocked,
+            Some(RoomQuestionEnd::Replaced) => UiIcon::Refresh,
+            None => UiIcon::Secure,
+        };
+        let color = if answered { AGENT_DONE } else { MUTED };
+        let words = match answered {
+            true => self.t("You answered"),
+            false => self.question_end(asked),
+        };
+        div()
+            .flex()
+            .items_start()
+            .gap(px(6.))
+            .text_xs()
+            .text_color(rgb(color))
+            .when(answered, |line| {
+                line.font_weight(gpui::FontWeight::SEMIBOLD)
+            })
+            .child(div().flex_shrink_0().child(icon(glyph, 14., color)))
+            .child(div().flex_1().min_w_0().child(words))
+    }
+
     /// Why a question was closed without an answer.
-    pub(super) fn question_end(&self, asked: &RoomQuestions) -> String {
+    fn question_end(&self, asked: &RoomQuestions) -> String {
         match &asked.ended {
             Some(RoomQuestionEnd::Withdrawn {
                 by: Some(by),

@@ -1,4 +1,5 @@
 //! A question with choices in the group chat.
+use super::rooms_choice_mark::{choice_ground, choice_mark};
 use super::rooms_close_question::{asks_to_close, close_question};
 use super::rooms_confirm::QuestionCard;
 use super::rooms_handoff::{card_title, room_card};
@@ -212,10 +213,14 @@ impl NativeManagementPanel {
         let id = message.id.clone();
         let answer =
             match (labels.is_empty() || missing, asked.open) {
-                (false, _) => Some(
+                (false, open) => Some(
                     div()
+                        .flex()
+                        .items_start()
+                        .gap(px(6.))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(labels.join(", ")),
+                        .when(!open, |row| row.child(choice_mark(true, false, false)))
+                        .child(div().flex_1().min_w_0().child(labels.join(", "))),
                 ),
                 (true, true) => Some(div().text_color(rgb(AGENT_WAITING)).child(self.t(
                     if missing {
@@ -261,9 +266,16 @@ impl NativeManagementPanel {
         let own = self.own_answers(&message.id, asked, cx);
         let muted = || div().text_xs().text_color(rgb(MUTED));
         let confirms = asked.is_confirmation();
-        let unanswered = !asked.open && asked.answers.is_none();
+        let answered = !asked.open && asked.answers.is_some();
         let place = if listed { "list" } else { "chat" };
         let mut card = room_card();
+        if answered {
+            let done = gpui::Hsla::from(rgb(AGENT_DONE));
+            card = card.bg(done.opacity(0.06)).border_color(done.opacity(0.4));
+        }
+        if !asked.open {
+            card = card.child(self.question_status(asked));
+        }
         // Above the question, which stays in view while this is folded.
         if let Some(details) = &asked.details {
             let part = format!("{place}-details");
@@ -287,6 +299,15 @@ impl NativeManagementPanel {
                 card = card.child(self.question_answer(message, asked, &chosen, &own, at, cx));
             }
         }
+        let parts = QuestionCard {
+            message,
+            asked,
+            chosen: &chosen,
+            own: &own,
+            listed,
+        };
+        // They stay in their place when it is settled.
+        let settled = (confirms && !asked.open).then(|| self.confirm_answer(&parts, cx));
         if let Some(bot) = asked.bot_creation.as_ref() {
             let value = |label, value: &str| self.tf(label, &[("value", value)]);
             let default = self.t("Agent Default");
@@ -317,7 +338,9 @@ impl NativeManagementPanel {
                     card = card.child(self.t("Bot Creation Cancelled."));
                 }
             }
+            card = card.children(settled);
         } else {
+            let mut settled = settled;
             for (at, item) in asked.items.iter().enumerate() {
                 if reviews || at != page {
                     continue;
@@ -351,6 +374,11 @@ impl NativeManagementPanel {
                     card = card.children(field);
                     continue;
                 }
+                if let Some(settled) = settled.take() {
+                    let own = self.own_answer(message, asked, at, own.get(at), listed, cx);
+                    card = card.child(settled).children(own);
+                    continue;
+                }
                 if asked.open {
                     card = card.child(muted().child(self.t(if item.multiple {
                         "Choose one or more"
@@ -362,14 +390,15 @@ impl NativeManagementPanel {
                     let marked = chosen
                         .get(at)
                         .is_some_and(|marked| marked.contains(&option));
-                    let mark = choice_mark(marked, item.multiple);
+                    let mark = choice_mark(marked, item.multiple, asked.open);
                     let id = message.id.clone();
                     let spot = spot(format!("{place}:choice:{id}:{at}:{option}"));
                     card = card.child(
                         div()
                             .relative()
                             .children(spot)
-                            .when(unanswered, |row| row.opacity(0.5))
+                            // It must not look as if it could still be chosen.
+                            .when(!asked.open && !marked, |row| row.opacity(0.5))
                             .id(gpui::SharedString::from(format!(
                                 "room-choice-{id}-{at}-{option}"
                             )))
@@ -379,13 +408,19 @@ impl NativeManagementPanel {
                             .px_2()
                             .py_1()
                             .rounded_md()
-                            .when(marked, |row| row.bg(rgb(ELEVATED)))
+                            .when(marked, |row| row.bg(choice_ground(asked.open)))
                             .child(mark)
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(div().child(shown(label)))
+                                    .child(
+                                        div()
+                                            .when(marked && !asked.open, |words| {
+                                                words.font_weight(gpui::FontWeight::SEMIBOLD)
+                                            })
+                                            .child(shown(label)),
+                                    )
                                     .when(!description.is_empty(), |text| {
                                         text.child(muted().child(shown(description)))
                                     }),
@@ -404,16 +439,7 @@ impl NativeManagementPanel {
         }
         if asked.open {
             let next = (paged && !reviews).then_some(page + 1);
-            let parts = QuestionCard {
-                message,
-                asked,
-                chosen: &chosen,
-                own: &own,
-                listed,
-            };
             card = card.child(self.question_buttons(&parts, next, page, cx));
-        } else if unanswered {
-            card = card.child(muted().child(self.question_end(asked)));
         }
         card.into_any_element()
     }
@@ -450,28 +476,4 @@ mod tests {
         );
         assert_eq!(bot_avatar_name("custom"), "custom");
     }
-}
-
-/// A dot for one choice and a tick for several, as in a form.
-pub(super) fn choice_mark(marked: bool, multiple: bool) -> gpui::Div {
-    div()
-        .flex_shrink_0()
-        .mt(px(3.))
-        .size(px(14.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .border_1()
-        .border_color(rgb(if marked { AGENT_WORKING } else { BORDER_ACTIVE }))
-        .map(|mark| {
-            if multiple {
-                mark.rounded(px(3.)).when(marked, |mark| {
-                    mark.child(icon(UiIcon::Check, 10., AGENT_WORKING))
-                })
-            } else {
-                mark.rounded_full().when(marked, |mark| {
-                    mark.child(div().size(px(6.)).rounded_full().bg(rgb(AGENT_WORKING)))
-                })
-            }
-        })
 }

@@ -1,8 +1,56 @@
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
+
+ButtonStyle _refuseStyle(bool touch) => OutlinedButton.styleFrom(
+  minimumSize: Size(0, touch ? 44 : 32),
+  padding: EdgeInsets.symmetric(horizontal: touch ? 16 : 12),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
+/// The same two buttons once nobody can press them any more, so the card keeps
+/// its look. The one in [chosen] is filled and has the tick.
+class ManagementConfirmAnswer extends StatelessWidget {
+  const ManagementConfirmAnswer({
+    super.key,
+    required this.options,
+    required this.chosen,
+    this.touch = false,
+  });
+  final List<ManagementRoomOption> options;
+  final Set<int> chosen;
+  final bool touch;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final (at, option) in options.indexed)
+        Semantics(
+          key: ValueKey('management-room-choice-0-$at'),
+          checked: chosen.contains(at),
+          inMutuallyExclusiveGroup: true,
+          child: chosen.contains(at)
+              ? ManagementMainButton(
+                  label: option.label,
+                  icon: Icons.check,
+                  color: ManagementColors.mine,
+                  touch: touch,
+                  onPressed: null,
+                )
+              : OutlinedButton(
+                  style: _refuseStyle(touch),
+                  onPressed: null,
+                  child: ManagementText(option.label),
+                ),
+        ),
+    ],
+  );
+}
 
 /// Each of the first two sends its answer at once.
 class ManagementConfirmButtons extends StatelessWidget {
@@ -41,11 +89,7 @@ class ManagementConfirmButtons extends StatelessWidget {
         ),
         OutlinedButton(
           key: const Key('management-room-refuse'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: height,
-            padding: padding,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
+          style: _refuseStyle(touch),
           onPressed: onRefuse,
           child: const ManagementText("Don't"),
         ),

@@ -104,6 +104,7 @@ mod rooms_board;
 mod rooms_bots_smoke;
 mod rooms_changes;
 mod rooms_checks;
+mod rooms_choice_mark;
 mod rooms_close_question;
 mod rooms_confirm;
 mod rooms_drops;

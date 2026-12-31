@@ -1,7 +1,7 @@
 //! The last choice of every question in the group chat, where the user writes
 //! an own answer. The app adds it, so an Agent does not have to offer it.
+use super::rooms_choice_mark::{choice_ground, choice_mark};
 use super::rooms_close_question::asks_to_close;
-use super::rooms_question_view::choice_mark;
 use super::rooms_waiting::spot;
 use super::*;
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
@@ -136,15 +136,20 @@ impl NativeManagementPanel {
             .rounded_md()
             .relative()
             .children(mark)
-            .when(text.is_some(), |row| row.bg(rgb(ELEVATED)))
-            .child(choice_mark(text.is_some(), asked.items[at].multiple))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(self.t("Other"))
-                    .children(sent.map(|sent| muted().child(sent))),
-            )
+            .when(text.is_some(), |row| row.bg(choice_ground(asked.open)))
+            .child(choice_mark(
+                text.is_some(),
+                asked.items[at].multiple,
+                asked.open,
+            ))
+            .child(div().flex_1().min_w_0().map(|words| {
+                match sent {
+                    Some(sent) => words
+                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(sent))
+                        .child(muted().child(self.t("Your Own Answer"))),
+                    None => words.child(self.t("Other")),
+                }
+            }))
             .when(asked.open, |row| {
                 row.cursor_pointer()
                     .hover(|style| style.bg(rgb(ELEVATED)))

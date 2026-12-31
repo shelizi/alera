@@ -190,31 +190,3 @@ class _Line extends StatelessWidget {
         : Tooltip(message: managementText(context, hint), child: line);
   }
 }
-
-/// Why nobody has to answer a question any more.
-class ManagementQuestionEnded extends StatelessWidget {
-  const ManagementQuestionEnded(this.ended, {super.key});
-  final ManagementRoomQuestionEnded? ended;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final by = ended?.by ?? '';
-    final reason = ended?.reason ?? '';
-    final words = switch (ended?.how) {
-      ManagementRoomQuestionEnd.withdrawn when by.isEmpty =>
-        'Withdrawn: {reason}',
-      ManagementRoomQuestionEnd.withdrawn => 'Withdrawn by {name}: {reason}',
-      ManagementRoomQuestionEnd.notNeeded => 'Marked as not needed',
-      ManagementRoomQuestionEnd.replaced => 'Asked again in a newer message',
-      null => 'This question is closed.',
-    };
-    return ManagementText(
-      words,
-      values: {'name': by, 'reason': reason},
-      style: theme.textTheme.bodySmall?.copyWith(
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
-    );
-  }
-}
