@@ -16,6 +16,7 @@ pub(super) struct AssistRequest {
     pub(super) edit_id: Option<String>,
     /// A model chosen in the box, for this request only.
     pub(super) model: Option<String>,
+    pub(super) restore_draft: Box<dyn FnOnce(&mut App)>,
 }
 
 pub(super) struct Running {
@@ -140,6 +141,7 @@ impl AssistSession {
         let (relay, bridge, memory) =
             (self.relay.clone(), self.bridge.clone(), self.memory.clone());
         let (workspace_id, title) = (self.workspace_id.clone(), self.title.clone());
+        let mut restore_draft = Some(request.restore_draft);
         std::thread::spawn(move || {
             let (choice, instructions) = configured_choice(&bridge, request.model);
             let mut context = request.context;
@@ -169,7 +171,9 @@ impl AssistSession {
             while let Ok(event) = received.recv().await {
                 let done = matches!(event, Event::Done(_));
                 if session
-                    .update(cx, |session, cx| session.take(event, &tab_id, cx))
+                    .update(cx, |session, cx| {
+                        session.take(event, &tab_id, &mut restore_draft, cx)
+                    })
                     .is_err()
                     || done
                 {
@@ -180,7 +184,13 @@ impl AssistSession {
         .detach();
     }
 
-    fn take(&mut self, event: Event, tab_id: &str, cx: &mut Context<Self>) {
+    fn take(
+        &mut self,
+        event: Event,
+        tab_id: &str,
+        restore_draft: &mut Option<Box<dyn FnOnce(&mut App)>>,
+        cx: &mut Context<Self>,
+    ) {
         let cancelled = self
             .running
             .as_ref()
@@ -201,6 +211,12 @@ impl AssistSession {
             Event::Done(result) => {
                 let outcome = match result {
                     Ok(reply) if !cancelled => AssistOutcome::Reply(reply),
+                    Err(AssistFailure::MissingManagementAgent) if !cancelled => {
+                        if let Some(restore) = restore_draft.take() {
+                            restore(cx);
+                        }
+                        AssistOutcome::Failed("Choose a management Agent.".into())
+                    }
                     // Also when stopping the turn failed. What waits goes on.
                     Err(AssistFailure::Said(error)) => AssistOutcome::Failed(error),
                     _ => AssistOutcome::Stopped,

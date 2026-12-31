@@ -114,7 +114,8 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
   }
 
   void _submit() {
-    final words = _words.text.trim();
+    final draft = _words.value;
+    final words = draft.text.trim();
     // An input method that still composes keeps its Enter.
     if (words.isEmpty || !_words.value.composing.isCollapsed) return;
     _asked
@@ -128,9 +129,10 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
       AiAssistOperation.editorAssist,
     );
     _discard();
+    final tabId = widget.tabId;
     widget.runner.ask(
       EditorAssistRequest(
-        tabId: widget.tabId,
+        tabId: tabId,
         words: words,
         choice: _choice,
         compose: (key) => widget.source.composeWith(
@@ -141,6 +143,11 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
           instructions: instructions,
         ),
         forget: widget.source.forget,
+        restoreDraft: () {
+          if (mounted && widget.tabId == tabId && _words.text.isEmpty) {
+            _words.value = draft;
+          }
+        },
       ),
     );
     setState(() {

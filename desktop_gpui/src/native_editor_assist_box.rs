@@ -211,7 +211,8 @@ impl AssistBox {
         if !input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
             return;
         }
-        let words = input.read(cx).query().trim().to_owned();
+        let draft = input.read(cx).query().to_owned();
+        let words = draft.trim().to_owned();
         if words.is_empty() {
             return;
         }
@@ -235,6 +236,7 @@ impl AssistBox {
             (Some(context), Some(edit_id))
         });
         self.discard(cx);
+        let draft_input = input.downgrade();
         let request = AssistRequest {
             tab_id: self.tab_id.clone(),
             instance,
@@ -242,6 +244,13 @@ impl AssistBox {
             context,
             edit_id,
             model: self.model.take(),
+            restore_draft: Box::new(move |cx| {
+                let _ = draft_input.update(cx, |input, cx| {
+                    if input.query().is_empty() {
+                        input.set_query(&draft, cx);
+                    }
+                });
+            }),
         };
         (self.recall, self.models_open, self.left_out, self.secret) = (0, false, false, false);
         self.session

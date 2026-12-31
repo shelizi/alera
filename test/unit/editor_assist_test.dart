@@ -29,6 +29,37 @@ void main() {
     expect(sent(), 'full');
   });
 
+  testWidgets('a missing management agent restores the submitted draft', (
+    tester,
+  ) async {
+    final runner = EditorAssistRunner(
+      client: ManagementAgentClient((method, _, _) async {
+        return switch (method.split('.').last) {
+          'sessions' => {'items': <Object?>[]},
+          'preferences' => <String, Object?>{},
+          _ => throw TestFailure('Unexpected request $method'),
+        };
+      }),
+      workspaceId: 'workspace',
+      abandoned: () => false,
+    );
+    addTearDown(runner.dispose);
+    var restored = false;
+    runner.ask(
+      EditorAssistRequest(
+        tabId: 'tab',
+        words: 'words',
+        choice: (provider: null, model: null, thinking: null, once: false),
+        compose: (_) => throw TestFailure('No Agent can receive the draft'),
+        forget: (_) {},
+        restoreDraft: () => restored = true,
+      ),
+    );
+    await tester.pump();
+    expect(restored, isTrue);
+    expect(runner.error, 'Choose a management Agent.');
+  });
+
   test('a turn that cannot be stopped does not hold up what waits', () async {
     var phase = 'ready';
     var turns = 0;

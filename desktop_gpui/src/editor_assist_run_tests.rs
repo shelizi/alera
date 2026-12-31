@@ -7,6 +7,30 @@ fn record(workspace: &str) -> Value {
 }
 
 #[test]
+fn a_missing_management_agent_rejects_the_draft_before_sending() {
+    let relay = |method: &str, _: Value| match method {
+        "sessions" => Ok(json!({"items":[]})),
+        "preferences" => Ok(json!({})),
+        _ => panic!("unexpected request {method}"),
+    };
+    let job = AssistJob {
+        workspace_id: "w".into(),
+        title: "t".into(),
+        words: "words".into(),
+        context: None,
+        choice: AssistChoice::default(),
+    };
+    let result = run_assist(
+        &relay,
+        job,
+        &AssistMemory::default(),
+        &AtomicBool::new(false),
+        &|_| {},
+    );
+    assert!(matches!(result, Err(AssistFailure::MissingManagementAgent)));
+}
+
+#[test]
 fn a_working_conversation_is_archived_after_it_stopped() {
     let calls = RefCell::new(Vec::new());
     let polls = Cell::new(0);

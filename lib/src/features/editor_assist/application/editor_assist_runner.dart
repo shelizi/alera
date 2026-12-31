@@ -21,6 +21,7 @@ class EditorAssistRequest {
     required this.choice,
     required this.compose,
     required this.forget,
+    this.restoreDraft,
   });
 
   final String tabId;
@@ -31,6 +32,11 @@ class EditorAssistRequest {
   /// the key under which the receiver keeps what it gets.
   final String Function(String key) compose;
   final void Function(String key) forget;
+  final VoidCallback? restoreDraft;
+}
+
+class _MissingManagementAgent extends StateError {
+  _MissingManagementAgent() : super('Choose a management Agent.');
 }
 
 /// The requests of the prompt box of one worktree, one at a time, all in the
@@ -182,6 +188,7 @@ class EditorAssistRunner extends ChangeNotifier {
       replyTabId = request.tabId;
     } catch (failure) {
       if (run != _run) return;
+      if (failure is _MissingManagementAgent) request.restoreDraft?.call();
       error = failure is StateError ? failure.message : '$failure';
     }
     current = null;
@@ -240,7 +247,7 @@ class EditorAssistRunner extends ChangeNotifier {
           ? managementJson(answer['preferences'])
           : answer;
       final provider = wanted ?? preferences['defaultProvider'] as String?;
-      if (provider == null) throw StateError('Choose a management Agent.');
+      if (provider == null) throw _MissingManagementAgent();
       check();
       await client.createSession(
         id: id,

@@ -69,6 +69,7 @@ pub enum AssistProgress {
 
 pub enum AssistFailure {
     Cancelled,
+    MissingManagementAgent,
     /// An English source string of the app, or what the Host said.
     Said(String),
 }
@@ -281,7 +282,7 @@ impl Run<'_> {
             let provider = wanted
                 .clone()
                 .or_else(|| preferences["defaultProvider"].as_str().map(str::to_owned))
-                .ok_or_else(|| AssistFailure::Said("Choose a management Agent.".into()))?;
+                .ok_or(AssistFailure::MissingManagementAgent)?;
             self.check()?;
             self.call(
                 "createSession",
