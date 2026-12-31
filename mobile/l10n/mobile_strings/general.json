@@ -1,0 +1,1432 @@
+{
+  "(No commit message)": [
+    "（無 Commit 訊息）",
+    "（无提交消息）",
+    "（コミットメッセージなし）"
+  ],
+  "(empty tree)": [
+    "（空白樹）",
+    "（空树）",
+    "（空のツリー）"
+  ],
+  ", ": [
+    "、",
+    "、",
+    "、"
+  ],
+  "AI Dictation": [
+    "AI 語音輸入",
+    "AI 语音输入",
+    "AI 音声入力"
+  ],
+  "Action Required": [
+    "需要處理",
+    "需要处理",
+    "対応が必要"
+  ],
+  "Actions for {name}": [
+    "{name} 的操作",
+    "{name} 的操作",
+    "{name} の操作"
+  ],
+  "Active": [
+    "作用中",
+    "活动中",
+    "アクティブ"
+  ],
+  "Added": [
+    "新增",
+    "新增",
+    "追加"
+  ],
+  "Added at": [
+    "新增時間",
+    "添加时间",
+    "追加日時"
+  ],
+  "Agent Profile": [
+    "Agent Profile",
+    "Agent 配置文件",
+    "Agent プロファイル"
+  ],
+  "Agent default": [
+    "Agent 預設值",
+    "代理默认值",
+    "エージェントの既定値"
+  ],
+  "Agents": [
+    "Agents",
+    "Agents",
+    "エージェント"
+  ],
+  "Alera Accounts": [
+    "Alera 帳號",
+    "Alera 账号",
+    "Alera アカウント"
+  ],
+  "All": [
+    "全部",
+    "全部",
+    "すべて"
+  ],
+  "Annotated": [
+    "附註",
+    "附注",
+    "注釈付き"
+  ],
+  "Annotated tag": [
+    "附註 Tag",
+    "附注标签",
+    "注釈付きタグ"
+  ],
+  "Apply": [
+    "套用",
+    "应用",
+    "適用"
+  ],
+  "Attachment": [
+    "附件",
+    "附件",
+    "添付ファイル"
+  ],
+  "Author\nDate": [
+    "作者\n日期",
+    "作者\n日期",
+    "作成者\n日付"
+  ],
+  "Author: {author}": [
+    "作者：{author}",
+    "作者：{author}",
+    "作成者: {author}"
+  ],
+  "Auto": [
+    "自動",
+    "自动",
+    "自動"
+  ],
+  "Automations": [
+    "自動化",
+    "自动化",
+    "自動化"
+  ],
+  "Background Notifications": [
+    "背景通知",
+    "后台通知",
+    "バックグラウンド通知"
+  ],
+  "Base": [
+    "基準",
+    "基准",
+    "共通祖先"
+  ],
+  "Blocked": [
+    "受阻",
+    "受阻",
+    "ブロック中"
+  ],
+  "Browse Files": [
+    "瀏覽檔案",
+    "浏览文件",
+    "ファイルを参照"
+  ],
+  "Browser": [
+    "瀏覽器",
+    "浏览器",
+    "ブラウザー"
+  ],
+  "Cancel": [
+    "取消",
+    "取消",
+    "キャンセル"
+  ],
+  "Cancel review": [
+    "取消檢查",
+    "取消检查",
+    "確認をキャンセル"
+  ],
+  "Cancelled": [
+    "已取消",
+    "已取消",
+    "キャンセル済み"
+  ],
+  "Cannot compare commits: {error}": [
+    "無法比較 Commit：{error}",
+    "无法比较提交：{error}",
+    "コミットを比較できません：{error}"
+  ],
+  "Changes": [
+    "異動",
+    "变更",
+    "変更"
+  ],
+  "Changes Requested": [
+    "要求修改",
+    "要求修改",
+    "変更要求"
+  ],
+  "Check Delivery": [
+    "確認是否已送達",
+    "确认是否已送达",
+    "配信状況を確認"
+  ],
+  "Checkout": [
+    "簽出",
+    "检出",
+    "チェックアウト"
+  ],
+  "Checkout commit (Detached HEAD)": [
+    "簽出至 Commit（分離 HEAD）",
+    "Checkout 至 Commit（分离 HEAD）",
+    "コミットをチェックアウト（分離 HEAD）"
+  ],
+  "Choose Folder": [
+    "選擇資料夾",
+    "选择文件夹",
+    "フォルダーを選択"
+  ],
+  "Clear": [
+    "清除",
+    "清除",
+    "クリア"
+  ],
+  "Clear selection": [
+    "清除選取",
+    "清除选择",
+    "選択を解除"
+  ],
+  "Close": [
+    "關閉",
+    "关闭",
+    "閉じる"
+  ],
+  "Close Terminal": [
+    "關閉終端機",
+    "关闭终端",
+    "ターミナルを閉じる"
+  ],
+  "Close workspace panel": [
+    "關閉工作區面板",
+    "关闭工作区面板",
+    "ワークスペースパネルを閉じる"
+  ],
+  "Closed": [
+    "已關閉",
+    "已关闭",
+    "クローズ"
+  ],
+  "Collapse Queue": [
+    "收合佇列",
+    "收起队列",
+    "キューを折りたたむ"
+  ],
+  "Commented": [
+    "已留言",
+    "已评论",
+    "コメント済み"
+  ],
+  "Commit message": [
+    "Commit 訊息",
+    "提交消息",
+    "コミットメッセージ"
+  ],
+  "Commit: {id}": [
+    "Commit：{id}",
+    "提交：{id}",
+    "コミット：{id}"
+  ],
+  "Compare With Branch": [
+    "與分支比較",
+    "与分支比较",
+    "ブランチと比較"
+  ],
+  "Completed": [
+    "已完成",
+    "已完成",
+    "完了"
+  ],
+  "Configuration Sync": [
+    "設定同步",
+    "设置同步",
+    "設定の同期"
+  ],
+  "Confirm": [
+    "確認",
+    "确认",
+    "確認"
+  ],
+  "Conflicting": [
+    "有衝突",
+    "有冲突",
+    "競合あり"
+  ],
+  "Connecting to Host…": [
+    "正在連線至主機…",
+    "正在连接到主机…",
+    "ホストに接続中…"
+  ],
+  "Connection failed": [
+    "連線失敗",
+    "连接失败",
+    "接続に失敗しました"
+  ],
+  "Continue": [
+    "繼續",
+    "继续",
+    "続行"
+  ],
+  "Copied": [
+    "已複製",
+    "已复制",
+    "コピー"
+  ],
+  "Could not load projects. Check the host connection and retry.": [
+    "無法載入專案。請檢查主機連線後重試。",
+    "无法加载项目。请检查主机连接后重试。",
+    "プロジェクトを読み込めませんでした。ホストへの接続を確認して再試行してください。"
+  ],
+  "Could not open agent: {error}": [
+    "無法開啟 Agent：{error}",
+    "无法打开 Agent：{error}",
+    "Agent を開けません: {error}"
+  ],
+  "Could not save project setup. Check the host connection and retry.": [
+    "無法儲存專案設定。請檢查主機連線後重試。",
+    "无法保存项目设置。请检查主机连接后重试。",
+    "プロジェクト設定を保存できませんでした。ホストへの接続を確認して再試行してください。"
+  ],
+  "Could not use the repository project file. Check the host connection and retry.": [
+    "無法套用儲存庫專案檔。請檢查主機連線後重試。",
+    "无法应用仓库项目文件。请检查主机连接后重试。",
+    "リポジトリのプロジェクトファイルを使用できませんでした。ホストへの接続を確認して再試行してください。"
+  ],
+  "Create": [
+    "建立",
+    "创建",
+    "作成"
+  ],
+  "Create branch": [
+    "建立分支",
+    "创建分支",
+    "ブランチを作成"
+  ],
+  "Create tag": [
+    "建立 Tag",
+    "创建标签",
+    "タグを作成"
+  ],
+  "Create worktree": [
+    "建立 Worktree",
+    "创建工作树",
+    "ワークツリーを作成"
+  ],
+  "Current": [
+    "目前",
+    "当前",
+    "現在"
+  ],
+  "Current HEAD": [
+    "目前 HEAD",
+    "当前 HEAD",
+    "現在の HEAD"
+  ],
+  "Current branch": [
+    "目前分支",
+    "当前分支",
+    "現在のブランチ"
+  ],
+  "Current branch: {branch}": [
+    "目前分支：{branch}",
+    "当前分支：{branch}",
+    "現在のブランチ: {branch}"
+  ],
+  "Delete": [
+    "刪除",
+    "删除",
+    "削除"
+  ],
+  "Delete local tag": [
+    "刪除本機 Tag",
+    "删除本地标签",
+    "ローカルタグを削除"
+  ],
+  "Delete local tag?": [
+    "刪除本機 Tag？",
+    "删除本地标签？",
+    "ローカルタグを削除しますか？"
+  ],
+  "Delete merged branch": [
+    "刪除已合併的分支",
+    "删除已合并的分支",
+    "マージ済みブランチを削除"
+  ],
+  "Description": [
+    "描述",
+    "描述",
+    "説明"
+  ],
+  "Detached HEAD": [
+    "分離 HEAD",
+    "分离 HEAD",
+    "分離 HEAD"
+  ],
+  "Discard": [
+    "捨棄",
+    "放弃",
+    "破棄"
+  ],
+  "Dismissed": [
+    "已撤銷",
+    "已撤销",
+    "却下済み"
+  ],
+  "Done": [
+    "完成",
+    "完成",
+    "完了"
+  ],
+  "Download": [
+    "下載",
+    "下载",
+    "ダウンロード"
+  ],
+  "Drop commit": [
+    "移除 Commit",
+    "移除 Commit",
+    "コミットを削除"
+  ],
+  "Edit": [
+    "編輯",
+    "编辑",
+    "編集"
+  ],
+  "Edit Message": [
+    "編輯訊息",
+    "编辑消息",
+    "メッセージを編集"
+  ],
+  "Edit working file": [
+    "編輯工作檔案",
+    "编辑工作文件",
+    "作業ファイルを編集"
+  ],
+  "Editor": [
+    "編輯器",
+    "编辑器",
+    "エディター"
+  ],
+  "Error": [
+    "錯誤",
+    "错误",
+    "エラー"
+  ],
+  "Exit selection": [
+    "離開選取模式",
+    "退出选择模式",
+    "選択モードを終了"
+  ],
+  "Expand Queue": [
+    "展開佇列",
+    "展开队列",
+    "キューを展開"
+  ],
+  "Expected": [
+    "預期中",
+    "预期中",
+    "待機中"
+  ],
+  "Export": [
+    "匯出",
+    "导出",
+    "書き出す"
+  ],
+  "Failure": [
+    "失敗",
+    "失败",
+    "失敗"
+  ],
+  "Favorite branches": [
+    "收藏分支",
+    "收藏分支",
+    "お気に入りのブランチ"
+  ],
+  "Favorites": [
+    "收藏",
+    "收藏",
+    "お気に入り"
+  ],
+  "File history / blame": [
+    "檔案歷史／逐行歸屬",
+    "文件历史／逐行归属",
+    "ファイル履歴／行の変更履歴"
+  ],
+  "Files": [
+    "檔案",
+    "文件",
+    "ファイル"
+  ],
+  "Firebase configuration is missing": [
+    "缺少 Firebase 設定",
+    "缺少 Firebase 设置",
+    "Firebase の設定がありません"
+  ],
+  "First 2,000 commits only.": [
+    "僅顯示前 2,000 筆 Commit。",
+    "仅显示前 2,000 笔提交。",
+    "先頭の 2,000 コミットのみ表示します。"
+  ],
+  "From {path}": [
+    "原始路徑：{path}",
+    "原始路径：{path}",
+    "元のパス: {path}"
+  ],
+  "Generate": [
+    "產生",
+    "生成",
+    "生成"
+  ],
+  "Git Stash": [
+    "Git Stash",
+    "Git Stash",
+    "Git Stash"
+  ],
+  "Git history": [
+    "Git 歷史",
+    "Git 历史",
+    "Git 履歴"
+  ],
+  "Git integration": [
+    "Git 整合",
+    "Git 整合",
+    "Git 統合"
+  ],
+  "Git tags": [
+    "Git Tag",
+    "Git 标签",
+    "Git タグ"
+  ],
+  "Go": [
+    "前往",
+    "转到",
+    "移動"
+  ],
+  "Group Chat": [
+    "群組聊天室",
+    "群组聊天室",
+    "グループチャット"
+  ],
+  "HEAD": [
+    "HEAD",
+    "HEAD",
+    "HEAD"
+  ],
+  "History": [
+    "歷程",
+    "历史",
+    "履歴"
+  ],
+  "History was replaced, but the correction was not accepted. Retry keeps the corrected history.": [
+    "對話記錄已取代，但修正訊息未被接受。重試時會保留已修正的記錄。",
+    "对话历史已替换，但更正消息未被接受。重试时会保留已更正的历史。",
+    "履歴は置き換えられましたが、修正メッセージは受け付けられませんでした。再試行しても修正後の履歴は保持されます。"
+  ],
+  "Host Settings": [
+    "主機設定",
+    "主机设置",
+    "ホスト設定"
+  ],
+  "Host connection changed. Refresh branches.": [
+    "主機連線已變更。請重新整理分支。",
+    "主机连接已变化。请刷新分支。",
+    "ホスト接続が変わりました。ブランチを更新してください。"
+  ],
+  "Hosts": [
+    "主機",
+    "主机",
+    "ホスト"
+  ],
+  "IP": [
+    "IP",
+    "IP",
+    "IP"
+  ],
+  "In Progress": [
+    "進行中",
+    "进行中",
+    "進行中"
+  ],
+  "Installed Agents": [
+    "已安裝的 Agent",
+    "已安装的 Agent",
+    "インストール済み Agent"
+  ],
+  "Keep editing": [
+    "繼續編輯",
+    "继续编辑",
+    "編集を続ける"
+  ],
+  "Large text: plain": [
+    "大型文字：純文字",
+    "大型文本：纯文本",
+    "大きなテキスト: プレーン"
+  ],
+  "Last connected": [
+    "最後連線",
+    "最后连接",
+    "最終接続"
+  ],
+  "Lightweight": [
+    "輕量",
+    "轻量",
+    "軽量"
+  ],
+  "Ln {line}, Col {column} · {count} lines": [
+    "第 {line} 行，第 {column} 欄 · {count} 行",
+    "第 {line} 行，第 {column} 列 · {count} 行",
+    "{line} 行 {column} 列 · {count} 行"
+  ],
+  "Load more commits": [
+    "載入更多 Commit",
+    "加载更多提交",
+    "さらにコミットを読み込む"
+  ],
+  "Load more lines": [
+    "載入更多行",
+    "加载更多行",
+    "さらに行を読み込む"
+  ],
+  "Local": [
+    "本機",
+    "本地",
+    "ローカル"
+  ],
+  "Local branches": [
+    "本機分支",
+    "本地分支",
+    "ローカルブランチ"
+  ],
+  "Local branches · Read-only": [
+    "本機分支 · 唯讀",
+    "本地分支 · 只读",
+    "ローカルブランチ · 読み取り専用"
+  ],
+  "Match case": [
+    "區分大小寫",
+    "区分大小写",
+    "大文字と小文字を区別"
+  ],
+  "Match {index} / {total}": [
+    "符合項目 {index} / {total}",
+    "匹配项 {index} / {total}",
+    "一致 {index} / {total}"
+  ],
+  "Media": [
+    "媒體",
+    "媒体",
+    "メディア"
+  ],
+  "Merge": [
+    "合併",
+    "合并",
+    "マージ"
+  ],
+  "Merge commit": [
+    "合併 Commit",
+    "合并提交",
+    "コミットをマージ"
+  ],
+  "Mergeable": [
+    "可合併",
+    "可合并",
+    "マージ可能"
+  ],
+  "Message": [
+    "訊息",
+    "消息",
+    "メッセージ"
+  ],
+  "Message Actions": [
+    "訊息操作",
+    "消息操作",
+    "メッセージ操作"
+  ],
+  "Modified": [
+    "修改",
+    "修改",
+    "変更"
+  ],
+  "More files to search": [
+    "還有檔案待搜尋",
+    "还有文件待搜索",
+    "未検索のファイルがあります"
+  ],
+  "Name": [
+    "名稱",
+    "名称",
+    "名前"
+  ],
+  "Neutral": [
+    "中立",
+    "中立",
+    "中立"
+  ],
+  "New Agent": [
+    "新增 Agent",
+    "新建 Agent",
+    "新規 Agent"
+  ],
+  "Next match": [
+    "下一個符合項目",
+    "下一个匹配项",
+    "次の一致"
+  ],
+  "No Agent CLIs detected on this Host": [
+    "此主機未偵測到 Agent CLI",
+    "此主机未检测到 Agent CLI",
+    "このホストで Agent CLI が検出されませんでした"
+  ],
+  "No Agents match the selected types": [
+    "沒有符合所選 Agent 類型的項目",
+    "没有符合所选 Agent 类型的项目",
+    "選択した Agent の種類に一致する項目はありません"
+  ],
+  "No changes": [
+    "沒有異動",
+    "没有变更",
+    "変更なし"
+  ],
+  "No description.": [
+    "沒有描述。",
+    "没有描述。",
+    "説明はありません。"
+  ],
+  "No file changes between commits": [
+    "兩筆 Commit 之間沒有檔案變更",
+    "两次提交之间没有文件更改",
+    "コミット間にファイルの変更はありません"
+  ],
+  "No matching changed files": [
+    "沒有符合的異動檔案",
+    "没有匹配的变更文件",
+    "一致する変更ファイルがありません"
+  ],
+  "No matching output": [
+    "沒有符合的輸出",
+    "没有匹配的输出",
+    "一致する出力がありません"
+  ],
+  "No matching tags": [
+    "沒有相符的 Tag",
+    "没有相符的标签",
+    "一致するタグはありません"
+  ],
+  "No projects": [
+    "沒有專案",
+    "没有项目",
+    "プロジェクトがありません"
+  ],
+  "No results": [
+    "沒有結果",
+    "没有结果",
+    "結果がありません"
+  ],
+  "No subfolders": [
+    "沒有子資料夾",
+    "没有子文件夹",
+    "サブフォルダーがありません"
+  ],
+  "No workspaces": [
+    "沒有工作區",
+    "没有工作区",
+    "ワークスペースがありません"
+  ],
+  "Non-commit object": [
+    "非 Commit 物件",
+    "非提交对象",
+    "コミット以外のオブジェクト"
+  ],
+  "None": [
+    "無",
+    "无",
+    "なし"
+  ],
+  "Notification permission is off": [
+    "通知權限已關閉",
+    "通知权限已关闭",
+    "通知権限がオフです"
+  ],
+  "Online": [
+    "在線",
+    "在线",
+    "オンライン"
+  ],
+  "Open": [
+    "開啟中",
+    "打开中",
+    "オープン"
+  ],
+  "Open Agent in This Worktree": [
+    "在此 Worktree 開啟 Agent",
+    "在此 Worktree 打开 Agent",
+    "この Worktree で Agent を開く"
+  ],
+  "Open Another Branch": [
+    "開啟其他分支",
+    "打开其他分支",
+    "別のブランチを開く"
+  ],
+  "Open Workspace": [
+    "開啟工作區",
+    "打开工作区",
+    "ワークスペースを開く"
+  ],
+  "Open file": [
+    "開啟檔案",
+    "打开文件",
+    "ファイルを開く"
+  ],
+  "Open in desktop editor": [
+    "在桌面編輯器開啟",
+    "在桌面编辑器中打开",
+    "デスクトップエディターで開く"
+  ],
+  "Open in new worktree": [
+    "在新 Worktree 開啟",
+    "在新工作树打开",
+    "新しいワークツリーで開く"
+  ],
+  "Ours": [
+    "我方",
+    "我方",
+    "自分側"
+  ],
+  "Paste": [
+    "貼上",
+    "粘贴",
+    "貼り付け"
+  ],
+  "Pause": [
+    "暫停",
+    "暂停",
+    "一時停止"
+  ],
+  "Pause Queue": [
+    "暫停佇列",
+    "暂停队列",
+    "キューを一時停止"
+  ],
+  "Pending": [
+    "等待中",
+    "等待中",
+    "保留中"
+  ],
+  "Pinned": [
+    "已釘選",
+    "已置顶",
+    "ピン留め"
+  ],
+  "Previous match": [
+    "上一個符合項目",
+    "上一个匹配项",
+    "前の一致"
+  ],
+  "Project": [
+    "專案",
+    "项目",
+    "プロジェクト"
+  ],
+  "Projects": [
+    "專案",
+    "项目",
+    "プロジェクト"
+  ],
+  "Pull Requests": [
+    "Pull Request",
+    "Pull Request",
+    "プルリクエスト"
+  ],
+  "Push tag": [
+    "Push Tag",
+    "推送标签",
+    "タグをプッシュ"
+  ],
+  "Queued": [
+    "已排入佇列",
+    "已排队",
+    "キュー済み"
+  ],
+  "Quota Hosts": [
+    "額度主機",
+    "额度主机",
+    "クォータ対象ホスト"
+  ],
+  "Quotas": [
+    "額度",
+    "额度",
+    "クォータ"
+  ],
+  "Read only": [
+    "唯讀",
+    "只读",
+    "読み取り専用"
+  ],
+  "Refresh": [
+    "重新整理",
+    "刷新",
+    "更新"
+  ],
+  "Refresh branches": [
+    "重新整理分支",
+    "刷新分支",
+    "ブランチを更新"
+  ],
+  "Remote": [
+    "遠端",
+    "远程",
+    "リモート"
+  ],
+  "Remote Sync": [
+    "遠端同步",
+    "远程同步",
+    "リモート同期"
+  ],
+  "Remote branches": [
+    "遠端分支",
+    "远程分支",
+    "リモートブランチ"
+  ],
+  "Remote tracking": [
+    "遠端追蹤",
+    "远程跟踪",
+    "リモート追跡"
+  ],
+  "Remove": [
+    "移除",
+    "移除",
+    "削除"
+  ],
+  "Remove Queued Message": [
+    "移除排隊訊息",
+    "移除排队消息",
+    "キューからメッセージを削除"
+  ],
+  "Removed": [
+    "刪除",
+    "删除",
+    "削除"
+  ],
+  "Rename": [
+    "重新命名",
+    "重命名",
+    "名前の変更"
+  ],
+  "Rename Host": [
+    "重新命名主機",
+    "重命名主机",
+    "ホストの名前を変更"
+  ],
+  "Rename branch": [
+    "重新命名分支",
+    "重命名分支",
+    "ブランチ名を変更"
+  ],
+  "Replace": [
+    "取代",
+    "替换",
+    "置換"
+  ],
+  "Replacing the conversation history.": [
+    "正在取代對話記錄。",
+    "正在替换对话历史记录。",
+    "会話履歴を置き換えています。"
+  ],
+  "Repository scope changed. Return to Source Control.": [
+    "儲存庫範圍已變更，請返回來源控制。",
+    "仓库范围已更改，请返回源代码管理。",
+    "リポジトリの範囲が変更されました。ソース管理に戻ってください。"
+  ],
+  "Restore": [
+    "還原",
+    "还原",
+    "復元"
+  ],
+  "Resume": [
+    "繼續",
+    "继续",
+    "再開"
+  ],
+  "Resume Queue": [
+    "恢復佇列",
+    "恢复队列",
+    "キューを再開"
+  ],
+  "Retry": [
+    "重試",
+    "重试",
+    "再試行"
+  ],
+  "Retry Correction": [
+    "重試修正",
+    "重试更正",
+    "修正を再試行"
+  ],
+  "Return to search for fresh results.": [
+    "請返回搜尋以取得最新結果。",
+    "请返回搜索以获取最新结果。",
+    "検索に戻って最新の結果を取得してください。"
+  ],
+  "Reveal in desktop Explorer": [
+    "在桌面檔案總管顯示",
+    "在桌面资源管理器中显示",
+    "デスクトップのエクスプローラーに表示"
+  ],
+  "Review": [
+    "確認",
+    "确认",
+    "確認"
+  ],
+  "Save": [
+    "儲存",
+    "保存",
+    "保存"
+  ],
+  "Save And Restart": [
+    "儲存並重新開始",
+    "保存并重新开始",
+    "保存して再開"
+  ],
+  "Save Message": [
+    "儲存訊息",
+    "保存消息",
+    "メッセージを保存"
+  ],
+  "Saved Agent Profiles": [
+    "已儲存的 Agent Profile",
+    "已保存的 Agent 配置文件",
+    "保存済み Agent プロファイル"
+  ],
+  "Saving": [
+    "儲存中",
+    "保存中",
+    "保存中"
+  ],
+  "Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused.": [
+    "儲存後會停止目前回合，並以此訊息取代它及後續所有回覆。已執行的檔案操作與動作不會復原。排隊中的訊息會繼續暫停。",
+    "保存后会停止当前回合，并用此消息替换它及后续所有回复。已经执行的文件操作和动作不会撤销。队列中的消息会保持暂停。",
+    "保存すると現在のターンを停止し、このメッセージとそれ以降の応答を置き換えます。実行済みのファイル操作やアクションは元に戻りません。キュー内のメッセージは一時停止のままです。"
+  ],
+  "Search": [
+    "搜尋",
+    "搜索",
+    "検索"
+  ],
+  "Search Agents or Profiles": [
+    "搜尋 Agent 或 Profile",
+    "搜索 Agent 或配置文件",
+    "Agent またはプロファイルを検索"
+  ],
+  "Search Projects": [
+    "搜尋專案",
+    "搜索项目",
+    "プロジェクトを検索"
+  ],
+  "Search Workspaces": [
+    "搜尋工作區",
+    "搜索工作区",
+    "ワークスペースを検索"
+  ],
+  "Search history": [
+    "搜尋紀錄",
+    "搜索记录",
+    "検索履歴"
+  ],
+  "Search in workspace": [
+    "在工作區搜尋",
+    "在工作区搜索",
+    "ワークスペース内を検索"
+  ],
+  "Search limit reached; refine your query.": [
+    "已達搜尋上限，請縮小搜尋範圍。",
+    "已达搜索上限，请缩小搜索范围。",
+    "検索上限に達しました。検索条件を絞り込んでください。"
+  ],
+  "Search local branches": [
+    "搜尋本機分支",
+    "搜索本地分支",
+    "ローカルブランチを検索"
+  ],
+  "Searching…": [
+    "搜尋中…",
+    "搜索中…",
+    "検索中…"
+  ],
+  "Select": [
+    "選取",
+    "选择",
+    "選択"
+  ],
+  "Select Project": [
+    "選擇專案",
+    "选择项目",
+    "プロジェクトを選択"
+  ],
+  "Select visible": [
+    "選取可見項目",
+    "选择可见项",
+    "表示中の項目を選択"
+  ],
+  "Selected: {target}": [
+    "已選：{target}",
+    "已选：{target}",
+    "選択中：{target}"
+  ],
+  "Sending the corrected message. The queue remains paused.": [
+    "正在傳送修正後的訊息，佇列會繼續暫停。",
+    "正在发送更正后的消息，队列会保持暂停。",
+    "修正したメッセージを送信しています。キューは一時停止のままです。"
+  ],
+  "Settings": [
+    "設定",
+    "设置",
+    "設定"
+  ],
+  "Settings unavailable": [
+    "無法取得設定",
+    "无法获取设置",
+    "設定を取得できません"
+  ],
+  "Setup": [
+    "前置作業",
+    "前置操作",
+    "事前準備"
+  ],
+  "Show full file": [
+    "顯示完整檔案",
+    "显示完整文件",
+    "ファイル全体を表示"
+  ],
+  "Show patch context": [
+    "顯示 Patch 上下文",
+    "显示 Patch 上下文",
+    "パッチのコンテキストを表示"
+  ],
+  "Showing cached diff · Updating…": [
+    "顯示快取差異 · 更新中…",
+    "显示缓存差异 · 更新中…",
+    "キャッシュされた差分を表示 · 更新中…"
+  ],
+  "Skipped": [
+    "已略過",
+    "已跳过",
+    "スキップ済み"
+  ],
+  "Source Branch": [
+    "來源分支",
+    "来源分支",
+    "元のブランチ"
+  ],
+  "Source Control": [
+    "原始碼控制",
+    "源代码管理",
+    "ソース管理"
+  ],
+  "Stage": [
+    "暫存",
+    "暂存",
+    "ステージ"
+  ],
+  "Staged": [
+    "已暫存",
+    "已暂存",
+    "ステージ済み"
+  ],
+  "Stop {agent} in {workspace} and close its terminal? Unsaved terminal work may be lost.": [
+    "停止 {workspace} 中的 {agent} 並關閉終端機？未儲存的終端機工作可能遺失。",
+    "停止 {workspace} 中的 {agent} 并关闭终端？未保存的终端工作可能丢失。",
+    "{workspace} の {agent} を停止してターミナルを閉じますか？未保存の作業は失われる可能性があります。"
+  ],
+  "Success": [
+    "成功",
+    "成功",
+    "成功"
+  ],
+  "Switch": [
+    "切換",
+    "切换",
+    "切り替え"
+  ],
+  "Switch Branch in Place": [
+    "就地切換分支",
+    "在原工作树切换分支",
+    "同じワークツリーで切り替え"
+  ],
+  "Tab": [
+    "分頁",
+    "标签页",
+    "タブ"
+  ],
+  "Tag name": [
+    "Tag 名稱",
+    "标签名称",
+    "タグ名"
+  ],
+  "Tags": [
+    "標籤",
+    "标签",
+    "タグ"
+  ],
+  "Target: {name}": [
+    "目標：{name}",
+    "目标：{name}",
+    "対象：{name}"
+  ],
+  "Terminal": [
+    "終端機",
+    "终端",
+    "ターミナル"
+  ],
+  "Terminal Quick Keys": [
+    "終端機快速鍵",
+    "终端快捷键",
+    "ターミナルのクイックキー"
+  ],
+  "The message could not be edited.": [
+    "無法編輯訊息。",
+    "无法编辑消息。",
+    "メッセージを編集できませんでした。"
+  ],
+  "The message could not be saved. Your edit is still here.": [
+    "無法儲存訊息，編輯內容仍保留在此。",
+    "无法保存消息，编辑内容仍保留在此。",
+    "メッセージを保存できませんでした。編集内容はここに残っています。"
+  ],
+  "The operation result is uncertain. Check delivery before retrying; it will not be resent automatically.": [
+    "操作結果不確定。請先確認訊息是否送達再重試；系統不會自動重送。",
+    "操作结果不确定。请先确认消息是否送达再重试；系统不会自动重发。",
+    "操作結果が不明です。再試行する前に配信状況を確認してください。自動再送はされません。"
+  ],
+  "Theirs": [
+    "對方",
+    "对方",
+    "相手側"
+  ],
+  "This Device": [
+    "此裝置",
+    "此设备",
+    "この端末"
+  ],
+  "Timed Out": [
+    "逾時",
+    "超时",
+    "タイムアウト"
+  ],
+  "Try Again": [
+    "重試",
+    "重试",
+    "再試行"
+  ],
+  "Unavailable": [
+    "無法連線",
+    "无法连接",
+    "接続できません"
+  ],
+  "Unknown": [
+    "未知",
+    "未知",
+    "不明"
+  ],
+  "Unknown Author": [
+    "未知作者",
+    "未知作者",
+    "作成者不明"
+  ],
+  "Unknown author": [
+    "作者不詳",
+    "未知作者",
+    "作成者不明"
+  ],
+  "Unsaved changes will be lost.": [
+    "未儲存的異動將遺失。",
+    "未保存的更改将丢失。",
+    "未保存の変更は失われます。"
+  ],
+  "Unstaged": [
+    "未暫存",
+    "未暂存",
+    "未ステージ"
+  ],
+  "Untracked": [
+    "未追蹤",
+    "未跟踪",
+    "未追跡"
+  ],
+  "View File History": [
+    "檢視檔案歷程",
+    "查看文件历史",
+    "ファイル履歴を表示"
+  ],
+  "Waiting for Codex to confirm the active turn stopped.": [
+    "正在等待 Codex 確認目前回合已停止。",
+    "正在等待 Codex 确认当前回合已停止。",
+    "Codex が現在のターンの停止を確認するまで待っています。"
+  ],
+  "Working": [
+    "執行中",
+    "运行中",
+    "実行中"
+  ],
+  "Workspace": [
+    "工作區",
+    "工作区",
+    "ワークスペース"
+  ],
+  "Workspaces": [
+    "工作區",
+    "工作区",
+    "ワークスペース"
+  ],
+  "Worktree created with setup warnings.": [
+    "Worktree 已建立，設定時出現警告。",
+    "工作树已创建，设置时出现警告。",
+    "ワークツリーを作成しました。設定時に警告がありました。"
+  ],
+  "ZIP": [
+    "ZIP",
+    "ZIP",
+    "ZIP"
+  ],
+  "added": [
+    "已新增",
+    "已新增",
+    "追加"
+  ],
+  "after": [
+    "變更後",
+    "变更后",
+    "変更後"
+  ],
+  "before": [
+    "變更前",
+    "变更前",
+    "変更前"
+  ],
+  "bounded scan; more sessions may exist": [
+    "有限掃描；可能還有其他 Session",
+    "有限扫描；可能还有其他 Session",
+    "スキャン上限あり。他のセッションが存在する可能性があります"
+  ],
+  "changes": [
+    "異動",
+    "变更",
+    "変更"
+  ],
+  "critical": [
+    "嚴重",
+    "严重",
+    "重大"
+  ],
+  "deleted": [
+    "已刪除",
+    "已删除",
+    "削除"
+  ],
+  "modified": [
+    "已修改",
+    "已修改",
+    "変更"
+  ],
+  "more results available": [
+    "還有更多結果",
+    "还有更多结果",
+    "さらに結果があります"
+  ],
+  "recent cache": [
+    "近期快取",
+    "最近缓存",
+    "最近のキャッシュ"
+  ],
+  "renamed": [
+    "已重新命名",
+    "已重命名",
+    "名前変更"
+  ],
+  "searching workspace": [
+    "正在搜尋工作區",
+    "正在搜索工作区",
+    "ワークスペースを検索中"
+  ],
+  "staged": [
+    "已暫存",
+    "已暂存",
+    "ステージ済み"
+  ],
+  "unstaged": [
+    "未暫存",
+    "未暂存",
+    "未ステージ"
+  ],
+  "untracked": [
+    "未追蹤",
+    "未跟踪",
+    "未追跡"
+  ],
+  "{action}?": [
+    "{action}？",
+    "{action}？",
+    "{action}しますか？"
+  ],
+  "{count} attachment will be preserved.": [
+    "會保留 {count} 個附件。",
+    "将保留 {count} 个附件。",
+    "添付ファイル {count} 件を保持します。"
+  ],
+  "{count} attachments will be preserved.": [
+    "會保留 {count} 個附件。",
+    "将保留 {count} 个附件。",
+    "添付ファイル {count} 件を保持します。"
+  ],
+  "{count} changed files": [
+    "{count} 個檔案變更",
+    "{count} 个文件变更",
+    "変更ファイル {count} 件"
+  ],
+  "{count} matches omitted (empty or over 512 UTF-16 units)": [
+    "省略 {count} 筆符合（空白或超過 512 個 UTF-16 單位）",
+    "省略 {count} 条匹配（为空或超过 512 个 UTF-16 单元）",
+    "{count} 件の一致を省略（空または UTF-16 で 512 単位超）"
+  ],
+  "{count} queued": [
+    "{count} 則待傳送",
+    "{count} 条待发送",
+    "待機中 {count} 件"
+  ],
+  "{count} queued · Paused": [
+    "{count} 則待傳送 · 已暫停",
+    "{count} 条待发送 · 已暂停",
+    "待機中 {count} 件 · 一時停止"
+  ],
+  "{count} selectable": [
+    "{count} 個可選取",
+    "{count} 个可选择",
+    "{count} 件選択可能"
+  ],
+  "{count} selected": [
+    "已選取 {count} 個",
+    "已选择 {count} 个",
+    "{count} 件選択"
+  ],
+  "{hours}h Ago": [
+    "{hours} 小時前",
+    "{hours} 小时前",
+    "{hours} 時間前"
+  ],
+  "{minutes}m Ago": [
+    "{minutes} 分鐘前",
+    "{minutes} 分钟前",
+    "{minutes} 分前"
+  ],
+  "{saved} saved · {conflicts} conflicts · {unconfirmed} unconfirmed · {notAttempted} not attempted.": [
+    "{saved} 個已儲存 · {conflicts} 個衝突 · {unconfirmed} 個未確認 · {notAttempted} 個未處理。",
+    "{saved} 个已保存 · {conflicts} 个冲突 · {unconfirmed} 个未确认 · {notAttempted} 个未执行。",
+    "保存済み {saved} 件 · 競合 {conflicts} 件 · 未確認 {unconfirmed} 件 · 未実行 {notAttempted} 件。"
+  ]
+}

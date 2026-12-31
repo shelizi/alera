@@ -1,0 +1,1202 @@
+{
+  "A missing receipt does not prove the Agent was never opened.": [
+    "缺少回執不代表 Agent 未曾開啟。",
+    "缺少回执不代表 Agent 从未打开。",
+    "受領確認がないことは、Agent が開かれなかったことを意味しません。"
+  ],
+  "Add": [
+    "新增",
+    "添加",
+    "追加"
+  ],
+  "Add Attachment": [
+    "新增附件",
+    "添加附件",
+    "添付ファイルを追加"
+  ],
+  "Add Custom Key": [
+    "新增自訂按鍵",
+    "添加自定义按键",
+    "カスタムキーを追加"
+  ],
+  "Agent open is already in progress.": [
+    "Agent 正在開啟中。",
+    "Agent 正在打开中。",
+    "Agent を起動中です。"
+  ],
+  "Agent open not confirmed. Retry the same request.": [
+    "Agent 開啟尚未確認，請重試相同請求。",
+    "Agent 打开尚未确认，请重试相同请求。",
+    "Agent の起動は未確認です。同じリクエストを再試行してください。"
+  ],
+  "All workspace tabs": [
+    "所有工作區分頁",
+    "所有工作区标签页",
+    "すべてのワークスペースタブ"
+  ],
+  "Alternate screen": [
+    "替代畫面",
+    "备用屏幕",
+    "代替画面"
+  ],
+  "An Agent open is pending in this worktree. Open the workspace to review it.": [
+    "此 Worktree 已有待確認的 Agent 開啟請求。請開啟該工作區檢視。",
+    "此 Worktree 已有待确认的 Agent 打开请求。请打开该工作区查看。",
+    "この Worktree には確認待ちの Agent 起動リクエストがあります。ワークスペースを開いて確認してください。"
+  ],
+  "Apply display settings": [
+    "套用顯示設定",
+    "应用显示设置",
+    "表示設定を適用"
+  ],
+  "Applying may resize the current PTY and reflow scrollback. It will not restart the process or change desktop preferences.": [
+    "套用可能調整目前 PTY 大小及重新排列捲動歷程，不會重新啟動程序或修改桌面偏好。",
+    "应用可能调整当前 PTY 大小及重新排列滚动历史，不会重启进程或修改桌面偏好。",
+    "適用すると現在の PTY サイズやスクロールバックの折り返しが変わる場合があります。プロセスの再起動やデスクトップ設定の変更は行いません。"
+  ],
+  "Attachment could not be added": [
+    "無法新增附件",
+    "无法添加附件",
+    "添付ファイルを追加できませんでした"
+  ],
+  "Blinking cursor": [
+    "游標閃爍",
+    "光标闪烁",
+    "カーソルを点滅"
+  ],
+  "Cached preview · switching terminal": [
+    "快取預覽 · 正在切換終端機",
+    "缓存预览 · 正在切换终端",
+    "キャッシュプレビュー · ターミナルを切り替え中"
+  ],
+  "Cached preview · verifying terminal": [
+    "快取預覽 · 正在驗證終端機",
+    "缓存预览 · 正在验证终端",
+    "キャッシュプレビュー · ターミナルを確認中"
+  ],
+  "Cached terminal preview · read-only": [
+    "終端機快取預覽 · 唯讀",
+    "终端缓存预览 · 只读",
+    "ターミナルのキャッシュプレビュー · 読み取り専用"
+  ],
+  "Captured line {line}": [
+    "擷取第 {line} 行",
+    "捕获第 {line} 行",
+    "取得した {line} 行"
+  ],
+  "Captured line {line} · {preview}": [
+    "擷取第 {line} 行 · {preview}",
+    "捕获第 {line} 行 · {preview}",
+    "取得した {line} 行 · {preview}"
+  ],
+  "Captured result · refreshed on request. Location is verified again before jumping.": [
+    "擷取結果 · 依要求重新整理。跳轉前再次驗證位置。",
+    "捕获结果 · 按需刷新。跳转前再次验证位置。",
+    "取得済み結果 · 要求時に更新。移動前に位置を再確認します。"
+  ],
+  "Changes stay in this tab. Return to the terminal to send.": [
+    "異動保留於此分頁。返回終端機即可傳送。",
+    "更改保留在此标签页。返回终端即可发送。",
+    "変更はこのタブに保持されます。ターミナルに戻って送信してください。"
+  ],
+  "Character": [
+    "字元",
+    "字符",
+    "文字"
+  ],
+  "Character Below": [
+    "下方輸入字元",
+    "下方输入字符",
+    "下の文字を入力"
+  ],
+  "Characters": [
+    "字元",
+    "字符",
+    "文字"
+  ],
+  "Check Agent receipt again": [
+    "再次檢查 Agent 回執",
+    "再次检查 Agent 回执",
+    "Agent の受領確認を再確認"
+  ],
+  "Check the host connection and retry.": [
+    "請檢查主機連線後重試。",
+    "请检查主机连接后重试。",
+    "ホストへの接続を確認して再試行してください。"
+  ],
+  "Checking Host Agents…": [
+    "正在檢查主機 Agent…",
+    "正在检查主机 Agent…",
+    "ホストの Agent を確認中…"
+  ],
+  "Checking original Agent tab…": [
+    "正在檢查原始 Agent 分頁…",
+    "正在检查原始 Agent 标签页…",
+    "元の Agent タブを確認中…"
+  ],
+  "Checking workspace tabs…": [
+    "正在檢查工作區分頁…",
+    "正在检查工作区标签页…",
+    "ワークスペースのタブを確認中…"
+  ],
+  "Choose a key": [
+    "選擇按鍵",
+    "选择按键",
+    "キーを選択"
+  ],
+  "Choose another terminal above.": [
+    "請從上方選擇另一個終端機。",
+    "请从上方选择另一个终端。",
+    "上から別のターミナルを選択してください。"
+  ],
+  "Clear history filter": [
+    "清除紀錄篩選",
+    "清除记录筛选",
+    "履歴フィルターを解除"
+  ],
+  "Clear sent history": [
+    "清除傳送紀錄",
+    "清除发送记录",
+    "送信履歴を消去"
+  ],
+  "Clear sent history?": [
+    "清除傳送紀錄？",
+    "清除发送记录？",
+    "送信履歴を消去しますか？"
+  ],
+  "Clear tab filter": [
+    "清除分頁篩選",
+    "清除标签页筛选",
+    "タブフィルターを解除"
+  ],
+  "Clear terminal query": [
+    "清除終端機搜尋",
+    "清除终端搜索",
+    "ターミナル検索をクリア"
+  ],
+  "Clear terminal selection": [
+    "清除終端機選取",
+    "清除终端选择",
+    "ターミナルの選択を解除"
+  ],
+  "Clipboard has no text": [
+    "剪貼簿沒有文字",
+    "剪贴板没有文本",
+    "クリップボードにテキストがありません"
+  ],
+  "Close Agent search": [
+    "關閉 Agent 搜尋",
+    "关闭 Agent 搜索",
+    "Agent 検索を閉じる"
+  ],
+  "Close Others": [
+    "關閉其他分頁",
+    "关闭其他标签页",
+    "他のタブを閉じる"
+  ],
+  "Close Tab": [
+    "關閉分頁",
+    "关闭标签页",
+    "タブを閉じる"
+  ],
+  "Close Tabs to the Right": [
+    "關閉右側分頁",
+    "关闭右侧标签页",
+    "右側のタブを閉じる"
+  ],
+  "Close other tabs?": [
+    "關閉其他分頁？",
+    "关闭其他标签页？",
+    "他のタブを閉じますか？"
+  ],
+  "Close tabs to the right?": [
+    "關閉右側分頁？",
+    "关闭右侧标签页？",
+    "右側のタブを閉じますか？"
+  ],
+  "Close {count} tabs": [
+    "關閉 {count} 個分頁",
+    "关闭 {count} 个标签页",
+    "{count} 個のタブを閉じる"
+  ],
+  "Close {title} in {project} / {workspace}?": [
+    "要關閉 {project} / {workspace} 中的 {title} 嗎？",
+    "要关闭 {project} / {workspace} 中的 {title} 吗？",
+    "{project} / {workspace} の {title} を閉じますか？"
+  ],
+  "Closed {count} of {total}. {reason} Review before retrying.": [
+    "已關閉 {total} 個中的 {count} 個。{reason} 請檢查後再試。",
+    "已关闭 {total} 个中的 {count} 个。{reason} 请检查后重试。",
+    "{total} 件中 {count} 件を閉じました。{reason} 確認してから再試行してください。"
+  ],
+  "Closed {count} tabs · {kept} kept": [
+    "已關閉 {count} 個分頁 · 保留 {kept} 個",
+    "已关闭 {count} 个标签页 · 保留 {kept} 个",
+    "{count} 個のタブを閉じました · {kept} 件保持"
+  ],
+  "Closes are sequential. If the list changes or a reply is not confirmed, remaining closes stop.": [
+    "依序關閉分頁。若清單變更或回覆未確認，將停止剩餘關閉操作。",
+    "依次关闭标签页。若列表更改或回复未确认，将停止剩余关闭操作。",
+    "順番に閉じます。一覧が変更された場合、または応答が未確認の場合、残りの操作は停止します。"
+  ],
+  "Closing reviewed tabs…": [
+    "正在關閉已確認的分頁…",
+    "正在关闭已确认的标签页…",
+    "確認済みのタブを閉じています…"
+  ],
+  "Compact margins": [
+    "精簡邊距",
+    "紧凑边距",
+    "余白を狭くする"
+  ],
+  "Confirmed by the Host. No new Agent will be launched.": [
+    "已由主機確認，不會啟動新的 Agent。",
+    "已由主机确认，不会启动新的 Agent。",
+    "ホストで確認済みです。新しい Agent は起動しません。"
+  ],
+  "Copy draft": [
+    "複製草稿",
+    "复制草稿",
+    "下書きをコピー"
+  ],
+  "Copy file path": [
+    "複製檔案路徑",
+    "复制文件路径",
+    "ファイルパスをコピー"
+  ],
+  "Copy located match": [
+    "複製定位的符合項目",
+    "复制定位的匹配项",
+    "移動先の一致をコピー"
+  ],
+  "Copy output match": [
+    "複製輸出符合項目",
+    "复制输出匹配项",
+    "出力の一致をコピー"
+  ],
+  "Copy tab title": [
+    "複製分頁標題",
+    "复制标签页标题",
+    "タブタイトルをコピー"
+  ],
+  "Copy terminal selection": [
+    "複製終端機選取內容",
+    "复制终端选中内容",
+    "ターミナルの選択範囲をコピー"
+  ],
+  "Could not browse files: {error}": [
+    "無法瀏覽檔案：{error}",
+    "无法浏览文件：{error}",
+    "ファイルを参照できません: {error}"
+  ],
+  "Could not change title: {error}": [
+    "無法變更標題：{error}",
+    "无法更改标题：{error}",
+    "タイトルを変更できませんでした: {error}"
+  ],
+  "Could not check original Agent tab": [
+    "無法確認原始 Agent 分頁",
+    "无法确认原始 Agent 标签页",
+    "元の Agent タブを確認できませんでした"
+  ],
+  "Could not close tab. Check the host connection and retry.": [
+    "無法關閉分頁。請檢查主機連線後重試。",
+    "无法关闭标签页。请检查主机连接后重试。",
+    "タブを閉じられませんでした。ホストへの接続を確認して再試行してください。"
+  ],
+  "Could not close tab: {error}": [
+    "無法關閉分頁：{error}",
+    "无法关闭标签页：{error}",
+    "タブを閉じられません: {error}"
+  ],
+  "Could not confirm pin: {error}": [
+    "無法確認釘選：{error}",
+    "无法确认置顶：{error}",
+    "ピン留めを確認できません: {error}"
+  ],
+  "Could not copy": [
+    "無法複製",
+    "无法复制",
+    "コピーできませんでした"
+  ],
+  "Could not copy match": [
+    "無法複製符合項目",
+    "无法复制匹配项",
+    "一致をコピーできませんでした"
+  ],
+  "Could not copy terminal text": [
+    "無法複製終端機文字",
+    "无法复制终端文本",
+    "ターミナルのテキストをコピーできませんでした"
+  ],
+  "Could not create tab. Check the Host connection and local recovery storage.": [
+    "無法建立分頁，請檢查主機連線及本機復原儲存。",
+    "无法创建标签页，请检查主机连接及本地恢复存储。",
+    "タブを作成できませんでした。ホスト接続とローカル復元ストレージを確認してください。"
+  ],
+  "Could not generate title: {error}": [
+    "無法產生標題：{error}",
+    "无法生成标题：{error}",
+    "タイトルを生成できません: {error}"
+  ],
+  "Could not load Host Agents": [
+    "無法載入主機 Agent",
+    "无法加载主机 Agent",
+    "ホストの Agent を読み込めませんでした"
+  ],
+  "Could not load complete terminal history for search.": [
+    "無法載入完整終端機歷程以搜尋。",
+    "无法加载完整终端历史以搜索。",
+    "検索用の完全なターミナル履歴を読み込めませんでした。"
+  ],
+  "Could not load earlier terminal history. Scroll to retry.": [
+    "無法載入較早的終端機歷程，捲動以重試。",
+    "无法加载较早的终端历史，滚动以重试。",
+    "以前のターミナル履歴を読み込めませんでした。スクロールして再試行してください。"
+  ],
+  "Could not load terminals": [
+    "無法載入終端機",
+    "无法加载终端",
+    "ターミナルを読み込めませんでした"
+  ],
+  "Could not open file: {error}": [
+    "無法開啟檔案：{error}",
+    "无法打开文件：{error}",
+    "ファイルを開けませんでした：{error}"
+  ],
+  "Could not open terminal. Check the host connection and retry.": [
+    "無法開啟終端機。請檢查主機連線後重試。",
+    "无法打开终端。请检查主机连接后重试。",
+    "ターミナルを開けませんでした。ホストへの接続を確認して再試行してください。"
+  ],
+  "Could not paste clipboard": [
+    "無法貼上剪貼簿內容",
+    "无法粘贴剪贴板内容",
+    "クリップボードを貼り付けられませんでした"
+  ],
+  "Could not rename tab: {error}": [
+    "無法重新命名分頁：{error}",
+    "无法重命名标签页：{error}",
+    "タブ名を変更できません: {error}"
+  ],
+  "Could not save display settings. Try again.": [
+    "無法儲存顯示設定，請重試。",
+    "无法保存显示设置，请重试。",
+    "表示設定を保存できませんでした。再試行してください。"
+  ],
+  "Custom Key": [
+    "自訂按鍵",
+    "自定义按键",
+    "カスタムキー"
+  ],
+  "Decrease font size": [
+    "縮小字型",
+    "缩小字体",
+    "フォントサイズを小さくする"
+  ],
+  "Delete Custom Key": [
+    "刪除自訂按鍵",
+    "删除自定义按键",
+    "カスタムキーを削除"
+  ],
+  "Desktop took back the terminal": [
+    "桌面端已收回終端機",
+    "桌面端已收回终端",
+    "デスクトップがターミナルを取り戻しました"
+  ],
+  "Desktop-only": [
+    "僅桌面端",
+    "仅桌面端",
+    "デスクトップのみ"
+  ],
+  "Discard & leave": [
+    "捨棄並離開",
+    "放弃并离开",
+    "破棄して移動"
+  ],
+  "Discard all unsaved file edits when leaving this workspace. You can copy them first.": [
+    "離開此工作區時捨棄所有未儲存的檔案編輯。可先複製草稿。",
+    "离开此工作区时放弃所有未保存的文件编辑。可先复制草稿。",
+    "このワークスペースを離れると未保存の編集はすべて破棄されます。事前にコピーできます。"
+  ],
+  "Discard pending request": [
+    "捨棄待確認請求",
+    "放弃待确认请求",
+    "確認待ちリクエストを破棄"
+  ],
+  "Discard pending request?": [
+    "捨棄待確認請求？",
+    "放弃待确认请求？",
+    "確認待ちリクエストを破棄しますか？"
+  ],
+  "Display preferences unavailable": [
+    "無法取得顯示偏好",
+    "无法获取显示偏好",
+    "表示設定を利用できません"
+  ],
+  "Draft copied": [
+    "已複製草稿",
+    "已复制草稿",
+    "下書きをコピーしました"
+  ],
+  "Drafts stay in memory while this workspace screen is open. Copy a draft if its desktop tab was closed or retargeted.": [
+    "此工作區畫面開啟時草稿保留於記憶體。若桌面分頁已關閉或變更目標，請複製草稿。",
+    "此工作区界面打开时草稿保留在内存中。若桌面标签页已关闭或更改目标，请复制草稿。",
+    "この画面が開いている間、下書きはメモリに保持されます。デスクトップ側のタブが閉じられたり対象が変更された場合はコピーしてください。"
+  ],
+  "Earlier terminal history could not be restored.": [
+    "無法還原較早的終端機歷程。",
+    "无法恢复较早的终端历史。",
+    "以前のターミナル履歴を復元できませんでした。"
+  ],
+  "Edit terminal draft": [
+    "編輯終端機草稿",
+    "编辑终端草稿",
+    "ターミナルの下書きを編集"
+  ],
+  "Elapsed: {seconds}s": [
+    "已經過：{seconds} 秒",
+    "已用时：{seconds} 秒",
+    "経過: {seconds} 秒"
+  ],
+  "Enter reading mode": [
+    "進入閱讀模式",
+    "进入阅读模式",
+    "閲覧モードに入る"
+  ],
+  "Exit": [
+    "離開",
+    "退出",
+    "終了"
+  ],
+  "Expand composer": [
+    "展開輸入框",
+    "展开输入框",
+    "入力欄を展開"
+  ],
+  "External, untitled and special editor tabs are not available on mobile.": [
+    "手機版不支援外部、未命名或特殊編輯器分頁。",
+    "手机版不支持外部、未命名或特殊编辑器标签页。",
+    "モバイルでは外部、無題、特殊なエディタータブは利用できません。"
+  ],
+  "File upload failed.": [
+    "檔案上傳失敗。",
+    "文件上传失败。",
+    "ファイルのアップロードに失敗しました。"
+  ],
+  "Filter sent inputs": [
+    "篩選已傳送輸入",
+    "筛选已发送输入",
+    "送信済み入力を絞り込み"
+  ],
+  "Find Existing Tab": [
+    "尋找既有分頁",
+    "查找现有标签页",
+    "既存のタブを探す"
+  ],
+  "Find a tab": [
+    "尋找分頁",
+    "查找标签页",
+    "タブを検索"
+  ],
+  "Find in terminal": [
+    "在終端機中搜尋",
+    "在终端中搜索",
+    "ターミナル内を検索"
+  ],
+  "Finish reviewing the recording before reading mode": [
+    "請先完成錄製內容檢視再進入閱讀模式",
+    "请先完成录制内容查看再进入阅读模式",
+    "閲覧モードに入る前に記録の確認を完了してください"
+  ],
+  "Font size · {size}": [
+    "字型大小 · {size}",
+    "字体大小 · {size}",
+    "フォントサイズ · {size}"
+  ],
+  "Generate Title": [
+    "產生標題",
+    "生成标题",
+    "タイトルを生成"
+  ],
+  "Generating title...": [
+    "正在產生標題…",
+    "正在生成标题…",
+    "タイトルを生成中…"
+  ],
+  "Git": [
+    "Git",
+    "Git",
+    "Git"
+  ],
+  "Git Diff": [
+    "Git 差異",
+    "Git 差异",
+    "Git 差分"
+  ],
+  "Git History": [
+    "Git 歷程",
+    "Git 历史",
+    "Git 履歴"
+  ],
+  "Image upload failed.": [
+    "圖片上傳失敗。",
+    "图片上传失败。",
+    "画像のアップロードに失敗しました。"
+  ],
+  "Increase font size": [
+    "放大字型",
+    "放大字体",
+    "フォントサイズを大きくする"
+  ],
+  "Insert": [
+    "插入",
+    "插入",
+    "挿入"
+  ],
+  "Invalid or unsupported Markdown tab.": [
+    "無效或不支援的 Markdown 分頁。",
+    "无效或不支持的 Markdown 标签页。",
+    "無効または未対応の Markdown タブです。"
+  ],
+  "Keep {name}. Close the following {count} shared Host tabs. Running terminal and Agent processes will stop.": [
+    "保留 {name}。關閉下列 {count} 個共用主機分頁。執行中的終端機與 Agent 程序將停止。",
+    "保留 {name}。关闭下列 {count} 个共享主机标签页。运行中的终端与 Agent 进程将停止。",
+    "{name} を保持し、以下の {count} 個の共有ホストタブを閉じます。実行中のターミナルと Agent プロセスは停止します。"
+  ],
+  "Keys go directly to the terminal": [
+    "按鍵直接傳送至終端機",
+    "按键直接发送至终端",
+    "キー入力はターミナルに直接送信されます"
+  ],
+  "Last close unconfirmed.": [
+    "最後一個關閉操作尚未確認。",
+    "最后一个关闭操作尚未确认。",
+    "最後の終了操作は未確認です。"
+  ],
+  "Latest output": [
+    "最新輸出",
+    "最新输出",
+    "最新の出力"
+  ],
+  "Leave with unsaved files?": [
+    "離開且捨棄未儲存檔案？",
+    "离开并放弃未保存文件？",
+    "未保存ファイルを残して移動しますか？"
+  ],
+  "Line spacing · {size}": [
+    "行距 · {size}",
+    "行距 · {size}",
+    "行間 · {size}"
+  ],
+  "Loading tabs…": [
+    "正在載入分頁…",
+    "正在加载标签页…",
+    "タブを読み込み中…"
+  ],
+  "Markdown": [
+    "Markdown",
+    "Markdown",
+    "Markdown"
+  ],
+  "Match copied": [
+    "已複製符合項目",
+    "已复制匹配项",
+    "一致をコピーしました"
+  ],
+  "More terminal keys": [
+    "更多終端機按鍵",
+    "更多终端按键",
+    "その他のターミナルキー"
+  ],
+  "New Tab": [
+    "新增分頁",
+    "新建标签页",
+    "新規タブ"
+  ],
+  "New Terminal": [
+    "新增終端機",
+    "新建终端",
+    "新規ターミナル"
+  ],
+  "Next output match": [
+    "下一筆輸出符合項目",
+    "下一条输出匹配项",
+    "次の出力一致"
+  ],
+  "No active worktrees available.": [
+    "沒有可用的使用中 Worktree。",
+    "没有可用的活跃 Worktree。",
+    "利用可能なアクティブな Worktree がありません。"
+  ],
+  "No confirmed Agent tab found": [
+    "找不到已確認的 Agent 分頁",
+    "找不到已确认的 Agent 标签页",
+    "確認済み Agent タブが見つかりません"
+  ],
+  "No confirmed sent inputs": [
+    "沒有已確認的傳送輸入",
+    "没有已确认的发送输入",
+    "確認済みの送信入力がありません"
+  ],
+  "No matching Agents or Profiles": [
+    "沒有符合的 Agent 或 Profile",
+    "没有匹配的 Agent 或配置文件",
+    "一致する Agent またはプロファイルがありません"
+  ],
+  "No matching inputs": [
+    "沒有符合的輸入",
+    "没有匹配的输入",
+    "一致する入力がありません"
+  ],
+  "No matching tabs": [
+    "沒有符合的分頁",
+    "没有匹配的标签页",
+    "一致するタブがありません"
+  ],
+  "No matching terminals": [
+    "找不到符合的終端機",
+    "没有匹配的终端",
+    "一致するターミナルがありません"
+  ],
+  "No tabs yet": [
+    "尚無分頁",
+    "尚无标签页",
+    "タブがありません"
+  ],
+  "On this phone · applies to all terminals": [
+    "在此手機 · 套用至所有終端機",
+    "在此手机 · 应用于所有终端",
+    "この端末 · 全ターミナルに適用"
+  ],
+  "Open Tab": [
+    "開啟分頁",
+    "打开标签页",
+    "タブを開く"
+  ],
+  "Open existing Agent tab": [
+    "開啟既有 Agent 分頁",
+    "打开现有 Agent 标签页",
+    "既存の Agent タブを開く"
+  ],
+  "Open verified saved Tab": [
+    "開啟已驗證的已儲存分頁",
+    "打开已验证的已保存标签页",
+    "確認済みの保存済みタブを開く"
+  ],
+  "Open workspace panel": [
+    "開啟工作區面板",
+    "打开工作区面板",
+    "ワークスペースパネルを開く"
+  ],
+  "Opening the terminal may resume its stopped provider process. Continue only if you want to open the original saved Tab.": [
+    "開啟終端機可能會重新啟動已停止的 Provider 程序。只有在確定要開啟原始儲存分頁時才繼續。",
+    "打开终端可能会重新启动已停止的提供方进程。确定要打开原保存标签页时再继续。",
+    "ターミナルを開くと停止中のプロバイダープロセスが再開される場合があります。保存済みタブを開く場合のみ続行してください。"
+  ],
+  "Other Terminals": [
+    "其他終端機",
+    "其他终端",
+    "その他のターミナル"
+  ],
+  "Output changed or was evicted. Search again.": [
+    "輸出已變更或移出快取，請重新搜尋。",
+    "输出已更改或移出缓存，请重新搜索。",
+    "出力が変更されたかキャッシュから削除されました。再検索してください。"
+  ],
+  "Output unavailable, concealed, or selection too large": [
+    "輸出無法取得、已隱藏或選取範圍過大",
+    "输出不可用、已隐藏或选择范围过大",
+    "出力が利用不可、非表示、または選択範囲が大きすぎます"
+  ],
+  "PDF": [
+    "PDF",
+    "PDF",
+    "PDF"
+  ],
+  "Pending Agent: {name}": [
+    "待確認的 Agent：{name}",
+    "待确认的 Agent：{name}",
+    "確認待ち Agent: {name}"
+  ],
+  "Pick A Key": [
+    "選擇按鍵",
+    "选择按键",
+    "キーを選択"
+  ],
+  "Pin Tab": [
+    "釘選分頁",
+    "置顶标签页",
+    "タブをピン留め"
+  ],
+  "Pinned Tab": [
+    "已釘選分頁",
+    "已置顶标签页",
+    "ピン留め済みタブ"
+  ],
+  "Previous output match": [
+    "上一筆輸出符合項目",
+    "上一条输出匹配项",
+    "前の出力一致"
+  ],
+  "Previous send not confirmed": [
+    "上次傳送尚未確認",
+    "上次发送尚未确认",
+    "前回の送信は未確認です"
+  ],
+  "Reading mode": [
+    "閱讀模式",
+    "阅读模式",
+    "閲覧モード"
+  ],
+  "Reconnect": [
+    "重新連線",
+    "重新连接",
+    "再接続"
+  ],
+  "Reconnecting terminal": [
+    "正在重新連線終端機",
+    "正在重新连接终端",
+    "ターミナルに再接続中"
+  ],
+  "Refresh Agent list": [
+    "重新整理 Agent 清單",
+    "刷新 Agent 列表",
+    "Agent 一覧を更新"
+  ],
+  "Refresh Terminal": [
+    "重新整理終端機",
+    "刷新终端",
+    "ターミナルを更新"
+  ],
+  "Refresh terminals": [
+    "重新整理終端機",
+    "刷新终端",
+    "ターミナルを更新"
+  ],
+  "Refreshing Terminal": [
+    "正在重新整理終端機",
+    "正在刷新终端",
+    "ターミナルを更新中"
+  ],
+  "Regenerate Title": [
+    "重新產生標題",
+    "重新生成标题",
+    "タイトルを再生成"
+  ],
+  "Remove history entry": [
+    "移除紀錄",
+    "移除记录",
+    "履歴項目を削除"
+  ],
+  "Rename Tab": [
+    "重新命名分頁",
+    "重命名标签页",
+    "タブ名を変更"
+  ],
+  "Reset To Defaults": [
+    "重設為預設值",
+    "重置为默认值",
+    "既定値に戻す"
+  ],
+  "Reset terminal display": [
+    "重設終端機顯示",
+    "重置终端显示",
+    "ターミナル表示をリセット"
+  ],
+  "Restart Terminal": [
+    "重新啟動終端機",
+    "重启终端",
+    "ターミナルを再起動"
+  ],
+  "Restart Terminal?": [
+    "重新啟動終端機？",
+    "重启终端？",
+    "ターミナルを再起動しますか？"
+  ],
+  "Restarting terminal": [
+    "正在重新啟動終端機",
+    "正在重启终端",
+    "ターミナルを再起動中"
+  ],
+  "Restoring terminal": [
+    "正在還原終端機",
+    "正在恢复终端",
+    "ターミナルを復元中"
+  ],
+  "Result limit reached. Refine the query for more matches.": [
+    "已達結果上限，請縮小搜尋範圍以取得更多符合項目。",
+    "已达结果上限，请缩小搜索范围以获取更多匹配项。",
+    "結果の上限に達しました。検索条件を絞り込んでください。"
+  ],
+  "Retry Agent open": [
+    "重試開啟 Agent",
+    "重试打开 Agent",
+    "Agent の起動を再試行"
+  ],
+  "Retry unconfirmed Agent open?": [
+    "重試尚未確認的 Agent 開啟操作？",
+    "重试尚未确认的 Agent 打开操作？",
+    "未確認の Agent 起動を再試行しますか？"
+  ],
+  "Saving…": [
+    "儲存中…",
+    "保存中…",
+    "保存中…"
+  ],
+  "Scrollback and screen": [
+    "捲動歷程及畫面",
+    "滚动历史及屏幕",
+    "スクロールバックと画面"
+  ],
+  "Search Agents": [
+    "搜尋 Agent",
+    "搜索 Agent",
+    "Agent を検索"
+  ],
+  "Search Terminal": [
+    "搜尋終端機",
+    "搜索终端",
+    "ターミナルを検索"
+  ],
+  "Search registered tabs only. Private provider history is not included.": [
+    "只搜尋已登錄的分頁，不包含私人 Provider 歷史記錄。",
+    "仅搜索已注册的标签页，不包含私有提供方历史记录。",
+    "登録済みのタブのみ検索します。プロバイダーの非公開履歴は含まれません。"
+  ],
+  "Search terminal output": [
+    "搜尋終端機輸出",
+    "搜索终端输出",
+    "ターミナル出力を検索"
+  ],
+  "Search title, agent, project, workspace": [
+    "搜尋標題、Agent、專案或工作區",
+    "搜索标题、代理、项目或工作区",
+    "タイトル、エージェント、プロジェクト、ワークスペースを検索"
+  ],
+  "Searching loaded output…": [
+    "正在搜尋已載入輸出…",
+    "正在搜索已加载输出…",
+    "読み込み済み出力を検索中…"
+  ],
+  "Send": [
+    "傳送",
+    "发送",
+    "送信"
+  ],
+  "Send With Enter": [
+    "傳送並按 Enter",
+    "发送并按 Enter",
+    "Enter 付きで送信"
+  ],
+  "Send Without Enter": [
+    "傳送但不按 Enter",
+    "发送但不按 Enter",
+    "Enter なしで送信"
+  ],
+  "Send again": [
+    "再次傳送",
+    "再次发送",
+    "再送信"
+  ],
+  "Send not confirmed · review terminal": [
+    "傳送尚未確認 · 請檢查終端機",
+    "发送尚未确认 · 请检查终端",
+    "送信未確認 · ターミナルを確認"
+  ],
+  "Send terminal shortcut": [
+    "傳送終端機快捷鍵",
+    "发送终端快捷键",
+    "ターミナルショートカットを送信"
+  ],
+  "Send {key}": [
+    "傳送 {key}",
+    "发送 {key}",
+    "{key} を送信"
+  ],
+  "Sending": [
+    "傳送中",
+    "发送中",
+    "送信中"
+  ],
+  "Sent history": [
+    "傳送紀錄",
+    "发送记录",
+    "送信履歴"
+  ],
+  "Shortcut not confirmed. Review the terminal before retrying.": [
+    "快捷鍵尚未確認，請檢查終端機後再試。",
+    "快捷键尚未确认，请检查终端后重试。",
+    "ショートカットは未確認です。再試行前にターミナルを確認してください。"
+  ],
+  "Show in terminal": [
+    "在終端機顯示",
+    "在终端中显示",
+    "ターミナルに表示"
+  ],
+  "Showing only the verified historical Tab. Opening is a separate action.": [
+    "目前只顯示已驗證的歷史分頁。開啟分頁需另行操作。",
+    "目前仅显示已验证的历史标签页。打开标签页需要另行操作。",
+    "確認済みの履歴タブのみ表示しています。開く操作は別途必要です。"
+  ],
+  "Source control unavailable": [
+    "無法使用版本控制",
+    "无法使用版本控制",
+    "ソース管理を利用できません"
+  ],
+  "Special Key": [
+    "特殊按鍵",
+    "特殊按键",
+    "特殊キー"
+  ],
+  "Special keys": [
+    "特殊按鍵",
+    "特殊按键",
+    "特殊キー"
+  ],
+  "Starting terminal": [
+    "正在啟動終端機",
+    "正在启动终端",
+    "ターミナルを起動中"
+  ],
+  "Switch To Compose Input": [
+    "切換至草稿輸入",
+    "切换至草稿输入",
+    "下書き入力に切り替え"
+  ],
+  "Switch To Direct Input": [
+    "切換至直接輸入",
+    "切换至直接输入",
+    "直接入力に切り替え"
+  ],
+  "Switching terminal": [
+    "正在切換終端機",
+    "正在切换终端",
+    "ターミナルを切り替え中"
+  ],
+  "Tab Actions": [
+    "分頁操作",
+    "标签页操作",
+    "タブの操作"
+  ],
+  "Tab Title": [
+    "分頁標題",
+    "标签页标题",
+    "タブタイトル"
+  ],
+  "Tab changed. Open the list again.": [
+    "分頁已變更，請重新開啟清單。",
+    "标签页已更改，请重新打开列表。",
+    "タブが変更されました。一覧を開き直してください。"
+  ],
+  "Tab list changed or connection unavailable.": [
+    "分頁清單已變更或連線無法使用。",
+    "标签页列表已更改或连接不可用。",
+    "タブ一覧が変更されたか接続できません。"
+  ],
+  "Tab list unavailable": [
+    "無法取得分頁清單",
+    "无法获取标签页列表",
+    "タブ一覧を利用できません"
+  ],
+  "Tabs": [
+    "分頁",
+    "标签页",
+    "タブ"
+  ],
+  "Tap to retry history": [
+    "點一下重試載入歷史",
+    "点击重试加载历史",
+    "タップして履歴の読み込みを再試行"
+  ],
+  "Terminal display": [
+    "終端機顯示",
+    "终端显示",
+    "ターミナル表示"
+  ],
+  "Terminal display settings": [
+    "終端機顯示設定",
+    "终端显示设置",
+    "ターミナル表示設定"
+  ],
+  "Terminal key not confirmed": [
+    "終端機按鍵尚未確認",
+    "终端按键尚未确认",
+    "ターミナルキー入力は未確認です"
+  ],
+  "Terminal output stopped": [
+    "終端機輸出已停止",
+    "终端输出已停止",
+    "ターミナル出力が停止しました"
+  ],
+  "Terminal text copied": [
+    "已複製終端機文字",
+    "已复制终端文本",
+    "ターミナルのテキストをコピーしました"
+  ],
+  "Terminal unavailable": [
+    "終端機無法使用",
+    "终端不可用",
+    "ターミナルを利用できません"
+  ],
+  "The Host may already have opened this tab. Check the original request before starting another.": [
+    "主機可能已開啟此分頁。啟動另一個之前請先確認原始請求。",
+    "主机可能已打开此标签页。启动另一个之前请先确认原始请求。",
+    "ホストはすでにこのタブを開いている可能性があります。新規起動前に元のリクエストを確認してください。"
+  ],
+  "The original Host receipt may have expired or been removed. Retrying can create another Agent if the old receipt is gone. Check existing tabs first.": [
+    "原始主機回執可能已過期或移除。若舊回執已不存在，重試可能建立另一個 Agent。請先檢查既有分頁。",
+    "原始主机回执可能已过期或移除。若旧回执已不存在，重试可能创建另一个 Agent。请先检查现有标签页。",
+    "元のホスト受領確認が期限切れまたは削除されている可能性があります。再試行で別の Agent が作成される場合があります。先に既存のタブを確認してください。"
+  ],
+  "The previous input may already have reached the terminal. Check the output before sending again.": [
+    "上次輸入可能已送達終端機。再次傳送前請先檢查輸出。",
+    "上次输入可能已送达终端。再次发送前请先检查输出。",
+    "前回の入力はすでにターミナルに届いている可能性があります。再送信前に出力を確認してください。"
+  ],
+  "This does not close any Agent the Host may already have opened. Check the existing tabs before starting a new Agent.": [
+    "這不會關閉主機可能已開啟的 Agent。啟動新 Agent 前請檢查既有分頁。",
+    "这不会关闭主机可能已打开的 Agent。启动新 Agent 前请检查现有标签页。",
+    "ホストですでに開かれた Agent は閉じません。新しい Agent を起動する前に既存のタブを確認してください。"
+  ],
+  "This removes local history for this tab. It does not change terminal output or shell history.": [
+    "僅移除此分頁的本機紀錄，不會變更終端機輸出或 Shell 歷史。",
+    "仅移除此标签页的本地记录，不会更改终端输出或 Shell 历史。",
+    "このタブのローカル履歴のみ削除します。ターミナル出力やシェル履歴は変更されません。"
+  ],
+  "This tab only · in memory · accepted inputs with Enter. Tap to edit, not execute. Inputs may contain secrets.": [
+    "僅此分頁 · 記憶體內 · 已接受的 Enter 輸入。點選以編輯，不會執行。輸入可能包含機敏資訊。",
+    "仅此标签页 · 内存中 · 已接受的 Enter 输入。点击编辑，不会执行。输入可能包含敏感信息。",
+    "このタブのみ · メモリ内 · Enter 付きの受理済み入力。タップで編集し、実行はしません。入力には機密情報が含まれる場合があります。"
+  ],
+  "This will stop the current process tree and start a new shell. Terminal history will be preserved.": [
+    "這會停止目前的程序樹並啟動新的 Shell。終端機歷程將保留。",
+    "这会停止当前进程树并启动新的 Shell。终端历史将保留。",
+    "現在のプロセスツリーを停止し、新しいシェルを起動します。ターミナル履歴は保持されます。"
+  ],
+  "Type a command": [
+    "輸入指令",
+    "输入命令",
+    "コマンドを入力"
+  ],
+  "Type a long command or prompt": [
+    "輸入長指令或提示詞",
+    "输入长命令或提示词",
+    "長いコマンドまたはプロンプトを入力"
+  ],
+  "Unpin Tab": [
+    "取消釘選分頁",
+    "取消置顶标签页",
+    "タブのピン留めを解除"
+  ],
+  "Unsaved file edits": [
+    "未儲存的檔案編輯",
+    "未保存的文件编辑",
+    "未保存のファイル編集"
+  ],
+  "Unsaved or pending input": [
+    "未儲存或待確認輸入",
+    "未保存或待确认输入",
+    "未保存または確認待ちの入力"
+  ],
+  "Update the Host for Agent tabs": [
+    "請更新主機以使用 Agent 分頁",
+    "请更新主机以使用 Agent 标签页",
+    "Agent タブを使用するにはホストを更新してください"
+  ],
+  "Use Automatic Title": [
+    "使用自動標題",
+    "使用自动标题",
+    "自動タイトルを使用"
+  ],
+  "Use more of the available width": [
+    "充分利用可用寬度",
+    "充分利用可用宽度",
+    "表示幅を広く使います"
+  ],
+  "Use sent input": [
+    "使用已傳送輸入",
+    "使用已发送输入",
+    "送信済み入力を使用"
+  ],
+  "View Agent Context": [
+    "檢視 Agent 上下文",
+    "查看 Agent 上下文",
+    "Agent コンテキストを表示"
+  ],
+  "View this preview on your computer.": [
+    "請在電腦上查看這個預覽。",
+    "请在电脑上查看此预览。",
+    "このプレビューはパソコンで表示してください。"
+  ],
+  "Wait for terminal history to finish restoring": [
+    "請等待終端機歷程還原完成",
+    "请等待终端历史恢复完成",
+    "ターミナル履歴の復元完了をお待ちください"
+  ],
+  "Wait for the file save to finish.": [
+    "請等待檔案儲存完成。",
+    "请等待文件保存完成。",
+    "ファイルの保存完了をお待ちください。"
+  ],
+  "Web Preview": [
+    "網頁預覽",
+    "网页预览",
+    "Web プレビュー"
+  ],
+  "Workspace files unavailable": [
+    "工作區檔案無法使用",
+    "工作区文件不可用",
+    "ワークスペースファイルを利用できません"
+  ],
+  "Workspace search unavailable": [
+    "工作區搜尋無法使用",
+    "工作区搜索不可用",
+    "ワークスペース検索を利用できません"
+  ],
+  "Workspace tabs": [
+    "工作區分頁",
+    "工作区标签页",
+    "ワークスペースのタブ"
+  ],
+  "Your current draft is not empty. Replace it or insert the history at the cursor? Nothing will be sent.": [
+    "目前草稿不為空。要取代草稿或在游標處插入歷史輸入？不會傳送任何內容。",
+    "当前草稿不为空。要替换草稿或在光标处插入历史输入？不会发送任何内容。",
+    "現在の下書きは空ではありません。置き換えるかカーソル位置に履歴を挿入しますか？何も送信されません。"
+  ],
+  "{count} characters": [
+    "{count} 個字元",
+    "{count} 个字符",
+    "{count} 文字"
+  ],
+  "{count} chars": [
+    "{count} 個字元",
+    "{count} 个字符",
+    "{count} 文字"
+  ],
+  "{count} eligible · {kept} kept": [
+    "{count} 個可操作 · 保留 {kept} 個",
+    "{count} 个可操作 · 保留 {kept} 个",
+    "{count} 件対象 · {kept} 件保持"
+  ],
+  "{count} excluded · pins, unsent work, transferred or unsupported tabs are kept. Editors are kept because desktop unsaved edits cannot be verified.": [
+    "排除 {count} 個 · 保留釘選、未傳送工作、已移轉或不支援的分頁。無法確認桌面未儲存編輯，因此保留編輯器。",
+    "排除 {count} 个 · 保留置顶、未发送工作、已转移或不支持的标签页。无法确认桌面未保存编辑，因此保留编辑器。",
+    "{count} 件除外 · ピン留め、未送信作業、移譲済みまたは未対応タブを保持します。デスクトップの未保存編集を検証できないためエディターも保持します。"
+  ],
+  "{count} workspaces could not be checked. Pull to refresh.": [
+    "有 {count} 個工作區無法檢查。下拉即可重新整理。",
+    "有 {count} 个工作区无法检查。下拉即可刷新。",
+    "{count} 件のワークスペースを確認できませんでした。下に引いて更新してください。"
+  ],
+  "{scope} · {count} loaded rows": [
+    "{scope} · 已載入 {count} 行",
+    "{scope} · 已加载 {count} 行",
+    "{scope} · {count} 行読み込み済み"
+  ],
+  "{visible} of {total} tabs": [
+    "{total} 個分頁中顯示 {visible} 個",
+    "{total} 个标签页中显示 {visible} 个",
+    "{total} タブ中 {visible} 件"
+  ]
+}

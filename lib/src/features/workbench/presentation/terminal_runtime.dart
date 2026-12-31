@@ -26,7 +26,6 @@ import 'package:alera/src/features/workbench/domain/terminal_image_paste.dart';
 import 'package:alera/src/features/workbench/domain/terminal_mode_reset.dart';
 import 'package:alera/src/features/workbench/domain/terminal_osc52_clipboard.dart';
 import 'package:alera/src/features/workbench/domain/terminal_submit_payload.dart';
-import 'package:alera/src/features/workbench/domain/terminal_tab_title.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/infra/terminal_shell_startup_preparer.dart';
@@ -34,6 +33,7 @@ import 'package:alera/src/features/workbench/infra/terminal_host/terminal_host_c
 import 'package:alera/src/features/workbench/infra/terminal_clipboard.dart';
 import 'package:alera/src/shared/infra/files/path_identity.dart';
 import 'package:alera/src/shared/infra/uri/external_uri_launcher.dart';
+import 'package:alera_shared/terminal_tab_title.dart';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';

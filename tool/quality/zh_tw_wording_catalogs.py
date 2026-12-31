@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCALIZATION_ROOT = ROOT / "lib" / "src" / "app" / "localization"
-MOBILE_STRINGS = ROOT / "mobile" / "lib" / "src" / "app" / "localization" / "mobile_strings.dart"
+MOBILE_STRINGS = ROOT / "mobile" / "l10n" / "mobile_strings"
 WEB_LOCALIZATION_ROOT = ROOT / "web_app" / "lib" / "src" / "app" / "localization"
 GPUI_LOCALE_ROOT = ROOT / "desktop_gpui" / "locales"
 GPUI_SETTINGS_OVERRIDES = GPUI_LOCALE_ROOT / "settings_overrides.json"
@@ -183,16 +183,16 @@ def _surface_from_dart_arrays(path: Path) -> dict[str, str]:
     return result
 
 
-def _management_translations() -> dict[str, str]:
+def _json_translations(folder: Path, label: str) -> dict[str, str]:
     catalog: dict[str, list[str]] = {}
 
     def add(pairs: list[tuple[str, list[str]]]) -> None:
         for source, values in pairs:
             if source in catalog:
-                raise CatalogError(f"Management string {source!r} appears twice")
+                raise CatalogError(f"{label} string {source!r} appears twice")
             catalog[source] = values
 
-    for path in sorted(MANAGEMENT_STRINGS.glob("*.json")):
+    for path in sorted(folder.glob("*.json")):
         json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=add)
     return {source: values[0] for source, values in catalog.items() if values}
 
@@ -252,10 +252,10 @@ def _gpui_translations() -> dict[str, str]:
 
 
 def load_catalogs() -> dict[str, dict[str, str]]:
-    management = _management_translations()
+    management = _json_translations(MANAGEMENT_STRINGS, "Management")
     own_catalogs = {
         "classic": _classic_translations(),
-        "mobile": _surface_from_dart_arrays(MOBILE_STRINGS),
+        "mobile": _json_translations(MOBILE_STRINGS, "Mobile"),
         "web": {},
         "gpui": _gpui_translations(),
     }

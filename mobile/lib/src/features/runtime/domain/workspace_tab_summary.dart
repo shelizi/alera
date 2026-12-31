@@ -3,6 +3,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
+import 'package:alera_shared/terminal_tab_title.dart';
 
 class const WorkspaceTabSummary({
   required final String id,
@@ -84,10 +85,10 @@ class const WorkspaceTabSummary({
       return title;
     }
     final automaticTitle = runtimeTitle?.trim() ?? '';
-    if (automaticTitle.isEmpty || automaticTitle == 'Terminal') {
-      return title;
-    }
-    return automaticTitle;
+    final shown = automaticTitle.isEmpty || automaticTitle == 'Terminal'
+        ? title
+        : automaticTitle;
+    return isTerminal ? shownTerminalTitle(shown) : shown;
   }
 
   /// The PTY session handle for terminal tabs; the runtime falls back to the

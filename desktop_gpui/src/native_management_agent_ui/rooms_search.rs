@@ -1,7 +1,10 @@
 //! Earlier messages by their words, author, project and time, in place of the
 //! messages.
 use super::{
-    rooms_board::RoomPanel, rooms_close_question::host_words, rooms_projects::ProjectList, *,
+    rooms_board::RoomPanel,
+    rooms_close_question::{host_words, own_answer_search},
+    rooms_projects::ProjectList,
+    *,
 };
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
@@ -36,6 +39,8 @@ fn room_search_runs(
     text: &str,
     matches: &[(usize, usize)],
 ) -> (String, Vec<std::ops::Range<usize>>) {
+    // Before the text is cut at the matches, which may split the stored words.
+    let (text, matches) = own_answer_search(locale, text, matches);
     let visible = text.trim();
     let leading_bytes = text.len() - text.trim_start().len();
     let leading_chars = text[..leading_bytes].chars().count();

@@ -235,7 +235,12 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
   }
 
   Widget _matchedText(BuildContext context, ManagementRoomMessage message) {
-    final text = message.text.trim();
+    final shown = managementOwnAnswerSearch(
+      context,
+      message.text,
+      message.searchMatches,
+    );
+    final text = shown.text.trim();
     final style = Theme.of(context).textTheme.bodyMedium;
     if (message.searchMatches.isEmpty || text.isEmpty) {
       return Text(
@@ -245,13 +250,14 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
         style: style,
       );
     }
-    final leading = message.text.indexOf(text);
-    final leadingRunes = message.text.substring(0, leading).runes.length;
+    final leading = shown.text.indexOf(text);
+    final leadingRunes = shown.text.substring(0, leading).runes.length;
     final runes = text.runes.toList(growable: false);
     final spans = <TextSpan>[];
     var cursor = 0;
-    for (final (start, end) in message.searchMatches) {
-      final from = (start - leadingRunes).clamp(0, runes.length);
+    for (final (start, end) in shown.matches) {
+      // Two places inside one replaced word are the same place.
+      final from = (start - leadingRunes).clamp(cursor, runes.length);
       final until = (end - leadingRunes).clamp(from, runes.length);
       if (from > cursor) {
         spans.add(

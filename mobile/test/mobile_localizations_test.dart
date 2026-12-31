@@ -3,6 +3,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.da
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_view_sheet.dart';
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:alera_mobile/src/app/alera_mobile_app.dart';
@@ -182,6 +183,18 @@ void main() {
     final placeholder = RegExp(r'\{([a-zA-Z][a-zA-Z0-9]*)\}');
     List<String> names(String value) =>
         placeholder.allMatches(value).map((m) => m.group(1)!).toList()..sort();
+    final canonical = <String, dynamic>{};
+    for (final file in Directory(
+      'l10n/mobile_strings',
+    ).listSync().whereType<File>()) {
+      final entries =
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      for (final entry in entries.entries) {
+        expect(canonical, isNot(contains(entry.key)), reason: file.path);
+        canonical[entry.key] = entry.value;
+      }
+    }
+    expect(mobileStrings, canonical);
     expect(mobileStrings.length, greaterThan(150));
     for (final entry in mobileStrings.entries) {
       expect(entry.value, hasLength(3), reason: entry.key);

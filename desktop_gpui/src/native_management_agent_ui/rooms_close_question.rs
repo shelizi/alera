@@ -76,21 +76,53 @@ fn bot_creation_notice(locale: UiLocale, text: &str) -> Option<String> {
 /// The words of the user, with what the Host stored before an own answer to a
 /// question card in the own language. The Agent reads the stored words.
 pub(super) fn own_answer_words(locale: UiLocale, text: &str) -> String {
+    own_answer_search(locale, text, &[]).0
+}
+
+/// [`own_answer_words`] with the places a search found, counted in characters,
+/// moved along. A place inside what was replaced marks the whole word.
+pub(super) fn own_answer_search(
+    locale: UiLocale,
+    text: &str,
+    matches: &[(usize, usize)],
+) -> (String, Vec<(usize, usize)>) {
     const STORED: &str = "Other (typed by the user): ";
+    let word = management_tr(locale, "Other").to_string();
     let mut shown = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(STORED) {
-        shown.push_str(&rest[..at]);
-        if matches!(shown.chars().last(), None | Some(' ' | '\n')) {
-            shown.push_str(&management_tr(locale, "Other"));
+    let mut starts = Vec::new();
+    let mut copied = 0;
+    for (at, _) in text.match_indices(STORED) {
+        if matches!(text[..at].chars().last(), None | Some(' ' | '\n')) {
+            shown.push_str(&text[copied..at]);
+            shown.push_str(&word);
             shown.push_str(": ");
-        } else {
-            shown.push_str(STORED);
+            copied = at + STORED.len();
+            starts.push(text[..at].chars().count());
         }
-        rest = &rest[at + STORED.len()..];
     }
-    shown.push_str(rest);
-    shown
+    shown.push_str(&text[copied..]);
+    let stored = STORED.chars().count();
+    let word = word.chars().count();
+    let moved = |place: usize, end: bool| {
+        let mut shifted = place;
+        for (index, start) in starts.iter().enumerate() {
+            if place <= *start {
+                break;
+            }
+            if place < start + stored {
+                // Each replacement before this one is `word + 2` long.
+                let before = start + index * (word + 2) - index * stored;
+                return before + if end { word } else { 0 };
+            }
+            shifted = shifted + word + 2 - stored;
+        }
+        shifted
+    };
+    let matches = matches
+        .iter()
+        .map(|(start, end)| (moved(*start, false), moved(*end, true)))
+        .collect();
+    (shown, matches)
 }
 
 /// What the Host wrote into a message, in the language of the app. The words
@@ -260,6 +292,18 @@ mod tests {
         );
         let cited = "it says 'Other (typed by the user): '";
         assert_eq!(shown(cited), cited);
+
+        // Before, inside and after what is replaced.
+        let (text, places) = own_answer_search(
+            UiLocale::TraditionalChinese,
+            "Which? Other (typed by the user): DuckDB",
+            &[(0, 5), (23, 27), (34, 40)],
+        );
+        let marked: Vec<String> = places
+            .iter()
+            .map(|(start, end)| text.chars().take(*end).skip(*start).collect())
+            .collect();
+        assert_eq!(marked, ["Which", "其他", "DuckDB"]);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart'
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera_shared/agent_preview_text.dart';
+import 'package:alera_shared/terminal_tab_title.dart';
 
 enum MobileAgentFeedGroup(final String label) {
   needsYou('Needs You'),
@@ -97,7 +98,7 @@ List<MobileAgentFeedRow> projectMobileAgentFeed({
         : null;
     if (finished && (entry?.cleared ?? false)) continue;
     final reported = status.lastAssistantMessage?.trim() ?? '';
-    final title = known?.title.trim() ?? '';
+    final title = shownTerminalTitle(known?.title.trim() ?? '');
     rows.add(
       MobileAgentFeedRow(
         group: group,
@@ -134,7 +135,7 @@ List<MobileAgentFeedRow> projectMobileAgentFeed({
         title: entry.title.trim().isEmpty
             ? canonicalAgentDisplayNames[canonicalAgentId(entry.agentType)] ??
                   entry.agentType
-            : entry.title,
+            : shownTerminalTitle(entry.title),
         text: agentPreviewText(entry.preview),
         at: entry.finishedAt,
         unread: entry.unread,

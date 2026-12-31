@@ -1,6 +1,15 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _japaneseShell = <String, String>{
+  'No Git projects yet': 'Git プロジェクトはまだありません',
+  'Loading source branches': 'ソースブランチを読み込んでいます',
+  'Search existing branches': '既存のブランチを検索',
+  'Search source branches': 'ソースブランチを検索',
+  'e.g. main': '例: main',
+  'e.g. feature/terminal-tabs': '例: feature/terminal-tabs',
+  'Existing branch is required': '既存のブランチを選択してください',
+  'Source branch is required': 'ソースブランチを選択してください',
+  'New branch name is required': '新しいブランチ名を入力してください',
   'Bots': 'Bots',
   'Loading Bots…': 'Bot を読み込み中…',
   'New Bot': 'Bot を追加',

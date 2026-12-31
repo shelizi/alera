@@ -9,7 +9,7 @@ Mobile now resolves English, Traditional Chinese, Simplified Chinese and Japanes
 - Hosted PR list/detail/CI/preview, binding and native diff entry, comment compose, tasks, pagination, and location entry. Provider titles, paths, branch names, bodies, and log/RPC data remain unchanged.
 - Existing shared Management Agent labels use the app-selected locale.
 
-The mobile translation catalog is `mobile/lib/src/app/localization/mobile_strings.dart`, an authored English source-template map with ordered zh-TW, zh-CN and ja-JP values, mirroring the shared management dictionary convention. `MobileText` and `mobileText` translate only explicit UI templates; insert user/provider values once through named placeholders. Missing translations intentionally fall back to the English source. The mobile localization tests check nonempty four-language entries, placeholder parity, and literal localization calls on the migrated screens. They do not imply complete coverage of every app screen.
+The mobile translation catalog is authored in the topic files of `mobile/l10n/mobile_strings/`, English source templates with ordered zh-TW, zh-CN and ja-JP values, mirroring the shared management dictionary convention. `mobile/lib/src/app/localization/mobile_strings.dart` is generated from them; `mobile/l10n/readme.md` says how to add a sentence. `MobileText` and `mobileText` translate only explicit UI templates; insert user/provider values once through named placeholders. Missing translations intentionally fall back to the English source. The mobile localization tests check nonempty four-language entries, placeholder parity, and literal localization calls on the migrated screens. They do not imply complete coverage of every app screen.
 
 ## Automation detail and policy
 

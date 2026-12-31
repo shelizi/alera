@@ -1,0 +1,577 @@
+{
+  "Agent Conversation ID": [
+    "Agent 對話 ID",
+    "Agent 会话 ID",
+    "Agent 会話 ID"
+  ],
+  "All States": [
+    "所有狀態",
+    "所有状态",
+    "すべての状態"
+  ],
+  "Approve Exact Revision": [
+    "只核准此版本",
+    "仅批准此版本",
+    "このリビジョンのみ承認"
+  ],
+  "Approve Revision": [
+    "核准此版本",
+    "批准此版本",
+    "このリビジョンを承認"
+  ],
+  "Audit": [
+    "稽核紀錄",
+    "审计记录",
+    "監査ログ"
+  ],
+  "Audited Draft Test": [
+    "測試草稿並留下稽核紀錄",
+    "测试草稿并保留审计记录",
+    "下書きテストを実行して監査ログに記録"
+  ],
+  "Automation Tags": [
+    "自動化標籤",
+    "自动化标签",
+    "自動化のタグ"
+  ],
+  "Automation Templates": [
+    "自動化範本",
+    "自动化模板",
+    "自動化テンプレート"
+  ],
+  "Automation action failed: {details}": [
+    "自動化操作失敗：{details}",
+    "自动化操作失败：{details}",
+    "自動化の操作に失敗しました: {details}"
+  ],
+  "Automation catalog imported as drafts": [
+    "已將自動化清單匯入為草稿",
+    "已将自动化列表导入为草稿",
+    "自動化カタログを下書きとしてインポートしました"
+  ],
+  "Automation created": [
+    "已建立自動化",
+    "已创建自动化",
+    "自動化を作成しました"
+  ],
+  "Cancel Active": [
+    "取消執行中的作業",
+    "取消正在运行的任务",
+    "実行中の処理をキャンセル"
+  ],
+  "Cancel Active Runs": [
+    "取消執行中的作業",
+    "取消正在运行的任务",
+    "進行中の実行をキャンセル"
+  ],
+  "Catalog JSON must be an object.": [
+    "清單 JSON 必須是物件。",
+    "列表 JSON 必须是对象。",
+    "カタログの JSON はオブジェクトである必要があります。"
+  ],
+  "Changed": [
+    "已變更",
+    "已变更",
+    "変更済み"
+  ],
+  "Choose what to do with active runs.": [
+    "選擇如何處理執行中的作業。",
+    "选择如何处理正在运行的任务。",
+    "実行中の処理をどう扱うか選択してください。"
+  ],
+  "Circuit Failure Threshold": [
+    "觸發熔斷的失敗次數",
+    "触发熔断的失败次数",
+    "サーキット遮断までの失敗回数"
+  ],
+  "Circuit Open (Seconds)": [
+    "熔斷暫停時間（秒）",
+    "熔断暂停时间（秒）",
+    "サーキットの遮断時間（秒）"
+  ],
+  "Cleanup": [
+    "清理",
+    "清理",
+    "後片付け"
+  ],
+  "Clone": [
+    "複製",
+    "克隆",
+    "複製"
+  ],
+  "Continue Active": [
+    "讓執行中的作業繼續",
+    "让正在运行的任务继续",
+    "実行中の処理を続行"
+  ],
+  "Could not create automation: {details}": [
+    "無法建立自動化：{details}",
+    "无法创建自动化：{details}",
+    "自動化を作成できませんでした: {details}"
+  ],
+  "Could not export automations: {details}": [
+    "無法匯出自動化：{details}",
+    "无法导出自动化：{details}",
+    "自動化をエクスポートできませんでした: {details}"
+  ],
+  "Could not import automations: {details}": [
+    "無法匯入自動化：{details}",
+    "无法导入自动化：{details}",
+    "自動化をインポートできませんでした: {details}"
+  ],
+  "Could not load automations: {details}": [
+    "無法載入自動化：{details}",
+    "无法加载自动化：{details}",
+    "自動化を読み込めませんでした: {details}"
+  ],
+  "Could not open automation: {details}": [
+    "無法開啟自動化：{details}",
+    "无法打开自动化：{details}",
+    "自動化を開けませんでした: {details}"
+  ],
+  "Draft": [
+    "草稿",
+    "草稿",
+    "ドラフト"
+  ],
+  "Edit Automation": [
+    "編輯自動化",
+    "编辑自动化",
+    "自動化を編集"
+  ],
+  "Effective Automation Policy": [
+    "生效的自動化政策",
+    "生效的自动化策略",
+    "適用中の自動化ポリシー"
+  ],
+  "Effective Policy": [
+    "生效的政策",
+    "生效的策略",
+    "適用中のポリシー"
+  ],
+  "End At (Optional ISO-8601 UTC)": [
+    "結束時間（選填，ISO-8601 UTC）",
+    "结束时间（可选，ISO-8601 UTC）",
+    "終了日時（任意、ISO-8601 UTC）"
+  ],
+  "Every key must map to an existing local id.": [
+    "每個鍵都必須對應至現有的本機 ID。",
+    "每个键都必须映射到现有的本地 ID。",
+    "各キーを既存のローカル ID に対応付けてください。"
+  ],
+  "Existing Tab": [
+    "現有分頁",
+    "现有标签页",
+    "既存のタブ"
+  ],
+  "Extend Waiting Run": [
+    "延長等待時間",
+    "延长等待时间",
+    "待機時間を延長"
+  ],
+  "Five-field Cron": [
+    "五欄 Cron 表達式",
+    "五字段 Cron 表达式",
+    "5 フィールドの Cron 式"
+  ],
+  "Force Parallel": [
+    "強制並行",
+    "强制并行",
+    "強制的に並行実行"
+  ],
+  "Fresh Tab": [
+    "新分頁",
+    "新标签页",
+    "新規タブ"
+  ],
+  "Heartbeat Interval (Seconds)": [
+    "心跳間隔（秒）",
+    "心跳间隔（秒）",
+    "ハートビート間隔（秒）"
+  ],
+  "IANA Timezone": [
+    "IANA 時區",
+    "IANA 时区",
+    "IANA タイムゾーン"
+  ],
+  "Import": [
+    "匯入",
+    "导入",
+    "インポート"
+  ],
+  "Import Automations": [
+    "匯入自動化",
+    "导入自动化",
+    "自動化をインポート"
+  ],
+  "Inactivity Timeout (Seconds)": [
+    "閒置逾時（秒）",
+    "空闲超时（秒）",
+    "無操作タイムアウト（秒）"
+  ],
+  "Include Trash": [
+    "包含垃圾桶",
+    "包含回收站",
+    "ゴミ箱も表示"
+  ],
+  "Local Approval Granted": [
+    "已授予本機核准",
+    "已授予本地批准",
+    "ローカル承認済み"
+  ],
+  "Managed Workspace": [
+    "受管理的工作區",
+    "受管理的工作区",
+    "管理対象ワークスペース"
+  ],
+  "Map Imported Targets": [
+    "對應匯入的目標",
+    "映射导入的目标",
+    "インポート対象を対応付ける"
+  ],
+  "Maximum Scheduled Runs (Optional)": [
+    "最多排程執行次數（選填）",
+    "最多计划运行次数（可选）",
+    "スケジュール実行回数の上限（任意）"
+  ],
+  "May Activate Or Edit Active": [
+    "可啟用或編輯使用中的自動化",
+    "可启用或编辑已启用的自动化",
+    "有効化と有効な自動化の編集を許可"
+  ],
+  "May Execute": [
+    "允許執行",
+    "允许运行",
+    "実行を許可"
+  ],
+  "Misfire": [
+    "錯過排程時",
+    "错过计划时",
+    "スケジュールを逃した場合"
+  ],
+  "Misfire Grace (Seconds)": [
+    "錯過排程的寬限時間（秒）",
+    "错过计划的宽限时间（秒）",
+    "スケジュール遅延の許容時間（秒）"
+  ],
+  "Name, slug, prompt, and target values are required.": [
+    "必須提供名稱、代稱、提示詞及目標。",
+    "必须提供名称、标识符、提示词和目标。",
+    "名前、スラッグ、プロンプト、対象を指定してください。"
+  ],
+  "New Automation": [
+    "新增自動化",
+    "新建自动化",
+    "自動化を追加"
+  ],
+  "No automations are configured on this host.": [
+    "這台主機尚未設定任何自動化。",
+    "此主机尚未配置任何自动化。",
+    "このホストには自動化が設定されていません。"
+  ],
+  "No target profile or project policy is available.": [
+    "沒有可用的目標 Profile 或專案政策。",
+    "没有可用的目标配置文件或项目策略。",
+    "対象プロファイルまたはプロジェクトのポリシーがありません。"
+  ],
+  "No templates are saved.": [
+    "尚未儲存任何範本。",
+    "尚未保存任何模板。",
+    "保存済みのテンプレートはありません。"
+  ],
+  "Notify On Success": [
+    "成功時通知",
+    "成功时通知",
+    "成功時に通知"
+  ],
+  "On Success": [
+    "成功時",
+    "成功时",
+    "成功時"
+  ],
+  "One Time": [
+    "單次",
+    "单次",
+    "一度のみ"
+  ],
+  "Overlap": [
+    "執行重疊時",
+    "运行重叠时",
+    "実行が重複した場合"
+  ],
+  "Parallel": [
+    "並行",
+    "并行",
+    "並行実行"
+  ],
+  "Pause Automation": [
+    "暫停自動化",
+    "暂停自动化",
+    "自動化を一時停止"
+  ],
+  "Paused": [
+    "已暫停",
+    "已暂停",
+    "一時停止中"
+  ],
+  "Policies": [
+    "政策",
+    "策略",
+    "ポリシー"
+  ],
+  "Precheck Command (Optional)": [
+    "預檢指令（選填）",
+    "预检命令（可选）",
+    "事前チェックコマンド（任意）"
+  ],
+  "Precheck Timeout (Seconds)": [
+    "預檢逾時（秒）",
+    "预检超时（秒）",
+    "事前チェックのタイムアウト（秒）"
+  ],
+  "Preserve": [
+    "保留",
+    "保留",
+    "保持"
+  ],
+  "Profile Id": [
+    "Profile ID",
+    "配置文件 ID",
+    "プロファイル ID"
+  ],
+  "Project (Optional)": [
+    "專案（選填）",
+    "项目（可选）",
+    "プロジェクト（任意）"
+  ],
+  "Project Id": [
+    "專案 ID",
+    "项目 ID",
+    "プロジェクト ID"
+  ],
+  "Prompt Preview": [
+    "提示詞預覽",
+    "提示词预览",
+    "プロンプトのプレビュー"
+  ],
+  "Prompt Template": [
+    "提示詞範本",
+    "提示词模板",
+    "プロンプトテンプレート"
+  ],
+  "Prompt template contains an unmatched closing delimiter.": [
+    "提示詞範本有未配對的結束符號。",
+    "提示词模板中有未配对的结束分隔符。",
+    "プロンプトテンプレートに対応する開始記号のない終了記号があります。"
+  ],
+  "Prompt template contains an unterminated variable.": [
+    "提示詞範本中的變數未閉合。",
+    "提示词模板中的变量未闭合。",
+    "プロンプトテンプレートに閉じられていない変数があります。"
+  ],
+  "Queue": [
+    "加入佇列",
+    "加入队列",
+    "キューに追加"
+  ],
+  "Queue Cap (Maximum 10)": [
+    "佇列容量（最多 10）",
+    "队列容量（最多 10）",
+    "キューの上限（最大 10）"
+  ],
+  "Recurring": [
+    "週期性",
+    "周期性",
+    "繰り返し"
+  ],
+  "Remap must be a JSON object.": [
+    "對應資料必須是 JSON 物件。",
+    "映射数据必须是 JSON 对象。",
+    "対応データは JSON オブジェクトである必要があります。"
+  ],
+  "Restrictive Local Approval": [
+    "限制本機核准",
+    "限制本地批准",
+    "ローカル承認を制限"
+  ],
+  "Resume Waiting Run": [
+    "繼續等待中的執行",
+    "继续等待中的运行",
+    "待機中の実行を再開"
+  ],
+  "Retry Attempts (Maximum 3)": [
+    "重試次數（最多 3）",
+    "重试次数（最多 3）",
+    "再試行回数（最大 3）"
+  ],
+  "Retry Backoff (Seconds)": [
+    "重試等待時間（秒）",
+    "重试等待时间（秒）",
+    "再試行までの待機時間（秒）"
+  ],
+  "Run": [
+    "執行",
+    "运行",
+    "実行"
+  ],
+  "Run At (ISO-8601 UTC)": [
+    "執行時間（ISO-8601 UTC）",
+    "运行时间（ISO-8601 UTC）",
+    "実行日時（ISO-8601 UTC）"
+  ],
+  "Run Latest Once": [
+    "只執行最新的一次",
+    "只运行最新的一次",
+    "最新の実行のみ 1 回実行"
+  ],
+  "Run Now": [
+    "立即執行",
+    "立即运行",
+    "今すぐ実行"
+  ],
+  "Run Precheck": [
+    "先執行預檢",
+    "先运行预检",
+    "事前チェックを実行"
+  ],
+  "Runs": [
+    "執行紀錄",
+    "运行记录",
+    "実行履歴"
+  ],
+  "Save Automation": [
+    "儲存自動化",
+    "保存自动化",
+    "自動化を保存"
+  ],
+  "Save Policy": [
+    "儲存政策",
+    "保存策略",
+    "ポリシーを保存"
+  ],
+  "Schedule": [
+    "排程",
+    "计划",
+    "スケジュール"
+  ],
+  "Skip": [
+    "略過",
+    "跳过",
+    "スキップ"
+  ],
+  "Slug": [
+    "代稱",
+    "标识符",
+    "スラッグ"
+  ],
+  "Source Key To Local Id JSON": [
+    "來源鍵對應本機 ID 的 JSON",
+    "源键到本地 ID 的 JSON 映射",
+    "ソースキーとローカル ID の対応を示す JSON"
+  ],
+  "Start At (Optional ISO-8601 UTC)": [
+    "開始時間（選填，ISO-8601 UTC）",
+    "开始时间（可选，ISO-8601 UTC）",
+    "開始日時（任意、ISO-8601 UTC）"
+  ],
+  "State": [
+    "狀態",
+    "状态",
+    "状態"
+  ],
+  "Tag IDs": [
+    "標籤 ID",
+    "标签 ID",
+    "タグ ID"
+  ],
+  "Tag Id": [
+    "標籤 ID",
+    "标签 ID",
+    "タグ ID"
+  ],
+  "Tag Ids (Comma-separated)": [
+    "標籤 ID（以逗號分隔）",
+    "标签 ID（用逗号分隔）",
+    "タグ ID（コンマ区切り）"
+  ],
+  "Target": [
+    "執行目標",
+    "运行目标",
+    "実行対象"
+  ],
+  "Template": [
+    "範本",
+    "模板",
+    "テンプレート"
+  ],
+  "Templates": [
+    "範本",
+    "模板",
+    "テンプレート"
+  ],
+  "The existing tab requires workspace, tab, and conversation IDs.": [
+    "現有分頁需要工作區、分頁及對話 ID。",
+    "现有标签页需要工作区、标签页及会话 ID。",
+    "既存のタブにはワークスペース、タブ、会話の各 ID が必要です。"
+  ],
+  "The run target identity is missing.": [
+    "缺少此次執行的目標識別資料。",
+    "缺少此次运行的目标标识信息。",
+    "実行対象の識別情報がありません。"
+  ],
+  "Timeline": [
+    "時間軸",
+    "时间线",
+    "タイムライン"
+  ],
+  "Trash": [
+    "移至垃圾桶",
+    "移至回收站",
+    "ゴミ箱に移動"
+  ],
+  "Trashed": [
+    "已移至垃圾桶",
+    "已移至回收站",
+    "ゴミ箱に移動済み"
+  ],
+  "Unknown prompt variable: {variables}": [
+    "未知的提示詞變數：{variables}",
+    "未知的提示词变量：{variables}",
+    "不明なプロンプト変数: {variables}"
+  ],
+  "Upcoming": [
+    "即將執行",
+    "即将执行",
+    "実行予定"
+  ],
+  "Update the runtime to manage automations from mobile.": [
+    "請更新 Runtime，才能在手機上管理自動化。",
+    "请更新 Runtime，以便在手机上管理自动化。",
+    "スマートフォンで自動化を管理するにはランタイムを更新してください。"
+  ],
+  "Use comma-separated existing tag IDs.": [
+    "請用逗號分隔現有的標籤 ID。",
+    "请用逗号分隔现有的标签 ID。",
+    "既存のタグ ID をコンマで区切って入力してください。"
+  ],
+  "Versioned JSON Catalog": [
+    "含版本的 JSON 清單",
+    "带版本的 JSON 列表",
+    "バージョン付き JSON カタログ"
+  ],
+  "Wait": [
+    "等待",
+    "等待",
+    "待機"
+  ],
+  "Workspace Name Template": [
+    "工作區名稱範本",
+    "工作区名称模板",
+    "ワークスペース名テンプレート"
+  ],
+  "{id} (Current)": [
+    "{id}（目前）",
+    "{id}（当前）",
+    "{id}（現在）"
+  ]
+}

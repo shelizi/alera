@@ -675,6 +675,15 @@ String? _translateDynamicJapanese(String source) {
   if (restartFailed != null) {
     return 'Alera を再起動できませんでした: ${restartFailed.group(1)}';
   }
+  final workspaceBranch = RegExp(
+    r'^Branch "(.+)" (does not exist|already exists)$',
+  ).firstMatch(source);
+  if (workspaceBranch != null) {
+    final state = workspaceBranch.group(2) == 'does not exist'
+        ? '」は存在しません'
+        : '」はすでに存在します';
+    return 'ブランチ「${workspaceBranch.group(1)}$state';
+  }
   final desktopUpdateUnavailable = RegExp(
     r'^Desktop updates are not available on (.+)\.$',
   ).firstMatch(source);

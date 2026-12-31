@@ -1,6 +1,15 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _traditionalChineseShell = <String, String>{
+  'No Git projects yet': '尚無 Git 專案',
+  'Loading source branches': '正在載入來源分支',
+  'Search existing branches': '搜尋現有分支',
+  'Search source branches': '搜尋來源分支',
+  'e.g. main': '例如 main',
+  'e.g. feature/terminal-tabs': '例如 feature/terminal-tabs',
+  'Existing branch is required': '必須選擇現有分支',
+  'Source branch is required': '必須選擇來源分支',
+  'New branch name is required': '必須輸入新分支名稱',
   'Bots': 'Bots',
   'Loading Bots…': '正在讀取 Bots…',
   'New Bot': '新增 Bot',
