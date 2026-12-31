@@ -222,6 +222,7 @@ impl ServerActor {
                 return Err(HostError::state("Send this again on the computer."));
             }
         }
+        self.check_phone_order(method, payload).await?;
         if method == "actionDecision" {
             // Exact named generation and one-time turn/action receipt are
             // verified by the same desktop owner. No replacement payload.

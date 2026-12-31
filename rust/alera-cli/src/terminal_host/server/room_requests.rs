@@ -540,6 +540,13 @@ impl ServerActor {
         self.show_stored_message(id).await
     }
 
+    pub(super) async fn posted_to_remote_work(
+        &self,
+        payload: &Value,
+    ) -> HostResult<Option<String>> {
+        self.remote_work_asked(&parse(payload)?).await
+    }
+
     /// The work on another computer this message is for, if it is for one.
     async fn remote_work_asked(&self, request: &Post) -> HostResult<Option<String>> {
         let target = match &request.target {
