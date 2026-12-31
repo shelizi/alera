@@ -157,6 +157,8 @@ mod native_workbench_search_render;
 mod native_workbench_shortcuts;
 mod native_workbench_terminal_render;
 mod workbench_idle_timers;
+#[cfg(test)]
+mod workbench_sources;
 mod native_workbench_window_setup;
 mod native_workspace_directory_ui;
 mod native_workspace_leaving_ui;

@@ -1044,7 +1044,7 @@ mod tests {
     #[test]
     fn sidebar_uses_shared_virtual_projection_for_all_loaded_commits() {
         let sidebar=include_str!("native_git_graph_sidebar_ui.rs");
-        let main=include_str!("main.rs");
+        let main=crate::workbench_sources::WORKBENCH_SOURCE;
         let center=include_str!("native_git_graph_center_ui.rs");
         assert!(sidebar.contains("v_virtual_list("));
         assert!(center.contains("projection.viewport(range)"));

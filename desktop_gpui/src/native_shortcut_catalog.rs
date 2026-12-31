@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn shortcut_startup_preserves_registration_order_and_smoke_window_defaults() {
         let startup = include_str!("native_workbench_window_setup.rs");
-        let entry = include_str!("main.rs");
+        let entry = crate::workbench_sources::WORKBENCH_SOURCE;
         let init = entry.find("native_workbench_window_setup::initialize_application(cx, startup_started)").unwrap();
         let options = entry.find("native_workbench_window_setup::initial_window_options(").unwrap();
         let open = entry.find("let (_handle, _view) = gpui_kit::open_window(").unwrap();
@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn advertised_bindings_exist_in_real_registration_sources() {
         let sources = [
-            include_str!("main.rs"),
+            crate::workbench_sources::WORKBENCH_SOURCE,
             include_str!("native_workbench_window_setup.rs"),
             include_str!("native_workbench_shortcuts.rs"),
             include_str!("editor_ui.rs"),

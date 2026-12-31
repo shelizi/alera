@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn nothing_starts_or_is_made_without_a_project() {
-        let main = include_str!("main.rs");
+        let main = crate::workbench_sources::WORKBENCH_SOURCE;
         let explorer = include_str!("native_explorer_files_ui.rs");
         for (source, entrance) in [
             (main, "fn create_host_terminal_targeted_inner("),

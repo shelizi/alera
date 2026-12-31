@@ -538,7 +538,7 @@ mod task_summary_toggle_tests {
 
     #[test]
     fn agent_sidebar_and_tab_title_and_icon_share_wrapped_tooltip() {
-        let source = include_str!("main.rs");
+        let source = crate::workbench_sources::WORKBENCH_SOURCE;
         let tab = source.split_once("fn render_mixed_tab_chip(").expect("tab renderer").1
             .split_once("fn sync_mixed_tabs(").expect("next tab function").0;
         let tab = tab
