@@ -82,6 +82,7 @@ mod room_attachment_store;
 mod room_change_store;
 mod room_copy_store;
 mod room_delivery_states;
+mod room_delivery_states_tests;
 mod room_handoff_store;
 mod room_notice_store;
 mod room_outline_store;
