@@ -68,7 +68,9 @@ pub struct AgentHookSettingsSnapshot {
     pub switches: HashMap<String, bool>,
 }
 
-pub(super) fn parse_versioned_agent_hook_settings(response: &Value) -> io::Result<AgentHookSettingsSnapshot> {
+pub(super) fn parse_versioned_agent_hook_settings(
+    response: &Value,
+) -> io::Result<AgentHookSettingsSnapshot> {
     let fields = response.as_object().ok_or_else(|| {
         io::Error::new(
             ErrorKind::InvalidData,
@@ -119,7 +121,9 @@ pub(super) fn parse_versioned_agent_hook_settings(response: &Value) -> io::Resul
     })
 }
 
-pub(super) fn parse_agent_hook_settings_snapshot(response: &Value) -> io::Result<HashMap<String, bool>> {
+pub(super) fn parse_agent_hook_settings_snapshot(
+    response: &Value,
+) -> io::Result<HashMap<String, bool>> {
     Ok(parse_versioned_agent_hook_settings(response)?.switches)
 }
 

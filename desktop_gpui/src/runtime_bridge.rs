@@ -107,9 +107,11 @@ mod projects;
 #[path = "runtime_bridge_host_status.rs"]
 mod host_status;
 
-use terminal_shapes::{is_create_agent_terminal_args, is_create_terminal_args, is_resize_terminal_args};
 pub use agent_hooks::AgentHookSettingsSnapshot;
 use agent_hooks::{parse_agent_hook_settings_snapshot, parse_versioned_agent_hook_settings};
+use terminal_shapes::{
+    is_create_agent_terminal_args, is_create_terminal_args, is_resize_terminal_args,
+};
 
 const MAX_RESPONSE_BYTES: u64 = 128 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
