@@ -71,7 +71,7 @@ async fn an_idle_agent_takes_a_message_after_the_host_was_replaced() {
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     let mut typed = session.capture_test_input();
     let idle = look(&mut fixture).await;
-    fixture.actor.restore_idle_agents(idle).await;
+    fixture.actor.restore_reconnected_agents(idle).await;
     let seen = fixture
         .actor
         .agent_presence
@@ -131,7 +131,7 @@ async fn what_changed_during_the_look_counts_more() {
     let idle = look(&mut fixture).await;
     assert_eq!(idle.len(), 1);
     hook(&mut fixture, "claude", NATIVE, "UserPromptSubmit", "").await;
-    fixture.actor.restore_idle_agents(idle).await;
+    fixture.actor.restore_reconnected_agents(idle).await;
     let state = |fixture: &Fixture| {
         let seen = fixture.actor.agent_presence.get("recipient");
         seen.map(|seen| seen.state)
@@ -145,7 +145,7 @@ async fn what_changed_during_the_look_counts_more() {
     assert_eq!(idle.len(), 1);
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     session.agent_identity.detected = None;
-    fixture.actor.restore_idle_agents(idle).await;
+    fixture.actor.restore_reconnected_agents(idle).await;
     assert_eq!(state(&fixture), None);
 }
 
@@ -334,4 +334,89 @@ async fn send_now_reaches_an_agent_whose_status_is_unknown() {
     let (text, _) = typed().unwrap();
     let text = String::from_utf8(text).unwrap();
     assert!(text.contains("Go on") && !text.contains('\x03'));
+}
+
+const WORKS: &str = "\x1b[2J\x1b[H\u{273d} Compacting conversation\u{2026} (4s)\r\n\r\n\u{276f}\r\n\r\n  auto mode on (shift+tab to cycle) \u{b7} esc to interrupt";
+const IDLE: &str = "\x1b[2J\x1b[H\u{276f}\r\n\r\n  auto mode on (shift+tab to cycle)";
+
+fn show(fixture: &mut Fixture, screen: &str) {
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.append_output(screen.as_bytes());
+}
+
+fn seen(fixture: &Fixture) -> Option<AgentPresenceState> {
+    let seen = fixture.actor.agent_presence.get("recipient");
+    seen.map(|seen| seen.state)
+}
+
+/// Shortening a conversation runs no Hook for minutes.
+#[tokio::test]
+async fn an_agent_whose_screen_shows_work_is_known_to_work() {
+    let mut fixture = finished("claude", "Stop", "Done").await;
+    hook(&mut fixture, "claude", NATIVE, "UserPromptSubmit", "").await;
+    take_over(&mut fixture, Some("claude"));
+    assert!(look(&mut fixture).await.is_empty());
+    assert_eq!(seen(&fixture), None);
+
+    // The size of the Terminal, and so its screen, can be known later.
+    show(&mut fixture, WORKS);
+    let found = look(&mut fixture).await;
+    assert_eq!(found.len(), 1);
+    fixture.actor.restore_reconnected_agents(found).await;
+    assert_eq!(seen(&fixture), Some(AgentPresenceState::Working));
+    can_be_told(&fixture).await.unwrap();
+
+    // The status is not always on the screen, and nothing proves an end.
+    show(&mut fixture, IDLE);
+    assert!(look(&mut fixture).await.is_empty());
+    assert_eq!(seen(&fixture), Some(AgentPresenceState::Working));
+
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Really done").await;
+    let store = fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment(WORKER).await.unwrap().unwrap();
+    assert_eq!(item.report.as_deref(), Some("Really done"));
+    // From here on its Hooks tell everything.
+    show(&mut fixture, WORKS);
+    assert!(look(&mut fixture).await.is_empty());
+    assert_eq!(seen(&fixture), Some(AgentPresenceState::Done));
+}
+
+/// A command of the user can shorten the conversation of an idle Agent.
+#[tokio::test]
+async fn work_without_a_turn_ends_with_the_screen() {
+    let mut fixture = finished("claude", "Stop", "Done").await;
+    let store = fixture.actor.runtime_store.clone();
+    let account = fixture.dir.path().join("account");
+    let folder = account.join("projects").join("-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut settings = store.agent_quota_settings().await.unwrap();
+    settings.claude_profiles = vec![alera_core::runtime::RuntimeClaudeQuotaProfile {
+        alias: "Test".into(),
+        profile: account.to_string_lossy().into_owned(),
+        show_in_usage: true,
+        usage_display_name: None,
+    }];
+    store.set_agent_quota_settings(settings).await.unwrap();
+    let ends = |ago: i64| {
+        let at = (Utc::now() - chrono::Duration::seconds(ago)).to_rfc3339();
+        let line = json!({"type":"assistant","timestamp":at,
+            "message":{"stop_reason":"end_turn","content":[]}});
+        std::fs::write(folder.join(format!("{NATIVE}.jsonl")), format!("{line}\n")).unwrap();
+    };
+    ends(300);
+    take_over(&mut fixture, Some("claude"));
+    show(&mut fixture, WORKS);
+    let found = look(&mut fixture).await;
+    fixture.actor.restore_reconnected_agents(found).await;
+    assert_eq!(seen(&fixture), Some(AgentPresenceState::Working));
+
+    // A Hook that tells the end may still come.
+    show(&mut fixture, IDLE);
+    ends(0);
+    assert!(look(&mut fixture).await.is_empty());
+    ends(300);
+    let found = look(&mut fixture).await;
+    assert_eq!(found.len(), 1);
+    fixture.actor.restore_reconnected_agents(found).await;
+    assert_eq!(seen(&fixture), Some(AgentPresenceState::Done));
 }

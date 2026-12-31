@@ -580,7 +580,7 @@ fn match_idle_composer(agent: &str, screen: &vt100::Screen, cols: u16) -> Option
     match_composer(agent, screen, cols, false).map(|(bounds, _)| bounds)
 }
 
-fn incomplete_paint(raw: &str) -> bool {
+pub(super) fn incomplete_paint(raw: &str) -> bool {
     static PARTIAL: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?\z").unwrap());
     PARTIAL.is_match(raw)
@@ -709,10 +709,13 @@ fn is_rule_row(screen: &vt100::Screen, row: u16, cols: u16) -> bool {
     screen
         .rows(0, cols)
         .nth(usize::from(row))
-        .is_some_and(|line| {
-            let trimmed = line.trim();
-            trimmed.chars().count() >= 20 && trimmed.chars().all(|ch| ch == '─')
-        })
+        .is_some_and(|line| is_rule(&line))
+}
+
+/// One of the lines Agents draw around their input.
+pub(super) fn is_rule(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.chars().count() >= 20 && trimmed.chars().all(|ch| ch == '─')
 }
 
 fn is_muted_placeholder_cell(cell: &vt100::Cell) -> bool {
