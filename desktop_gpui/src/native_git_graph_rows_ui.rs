@@ -692,7 +692,11 @@ impl Workbench {
         }else{subject};
         let overflow=overflow_menu.map(|menu|{
             let button=Button::new(("git-center-ref-overflow",index)).small().ghost().w(px(REF_OVERFLOW_WIDTH)).h(px(22.)).p_0().flex_shrink_0()
-                .label(format!("+{hidden_labels}")).tooltip(tr(self.settings_menu_locale,"References")).dropdown_menu(menu);
+                .label(format!("+{hidden_labels}")).tooltip(tr(self.settings_menu_locale,"References")).dropdown_menu(menu)
+                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                    view.native_popup_menu_open = *open;
+                    cx.notify();
+                }));
             #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
             if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){
                 return crate::native_git_graph_workbench_smoke::probe_graph_overflow(oid.clone(),hidden_labels,button);

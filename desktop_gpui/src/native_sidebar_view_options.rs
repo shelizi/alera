@@ -342,7 +342,11 @@ impl Workbench {
                         }));
                     }
                     menu.min_w(px(160.0))
-                }),
+                })
+                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                    view.native_popup_menu_open = *open;
+                    cx.notify();
+                })),
             )
             .into_any_element()
     }

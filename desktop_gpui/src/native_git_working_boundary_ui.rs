@@ -71,7 +71,11 @@ impl Workbench {
         let menu=self.boundary_menu(request,cx);
         let dropdown=menu.clone();
         row.when(sidebar,|row|row.child(Button::new((row_id,1usize)).ghost().compact().w(px(30.)).h(px(26.)).p_0().flex_shrink_0()
-                .tooltip(tr(locale,"Commit Actions")).child(icon(UiIcon::More,16.,MUTED)).dropdown_menu(dropdown)))
+                .tooltip(tr(locale,"Commit Actions")).child(icon(UiIcon::More,16.,MUTED)).dropdown_menu(dropdown)
+                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                    view.native_popup_menu_open = *open;
+                    cx.notify();
+                }))))
             .hover(|style|style.bg(rgb(ELEVATED)))
             .context_menu(menu).into_any_element()
     }
@@ -97,7 +101,11 @@ impl Workbench {
             .child(div().flex_1().min_w_0().flex().items_center().gap_2()
                 .child(div().min_w_0().truncate().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale,"Uncommitted Changes")))
                 .child(div().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child(counts.summary(locale))))
-            .when(!read_only,|row|row.child(Button::new(menu_id).icon(IconName::Ellipsis).small().ghost().tooltip(tr(locale,"Commit Actions")).dropdown_menu(dropdown)))
+            .when(!read_only,|row|row.child(Button::new(menu_id).icon(IconName::Ellipsis).small().ghost().tooltip(tr(locale,"Commit Actions")).dropdown_menu(dropdown)
+                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                    view.native_popup_menu_open = *open;
+                    cx.notify();
+                }))))
             .on_click(cx.listener(move |view,_,_,cx|{
                 if view.workspace_generation==generation && view.git_history_request==request && !view.git_loading {
                     view.right_sidebar_view=RightSidebarView::Git;

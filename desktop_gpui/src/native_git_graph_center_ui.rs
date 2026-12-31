@@ -296,6 +296,7 @@ impl Workbench {
             .trigger(trigger)
             .w(px(width)).p_0().overflow_hidden()
             .on_open_change(cx.listener(move |view, next: &bool, window, cx| {
+                view.native_popup_menu_open = *next;
                 if *next {
                     if generation != view.workspace_generation
                         || window.has_active_dialog(cx)
@@ -820,7 +821,11 @@ impl Workbench {
                         ).compact().h(px(32.)).flex_shrink_0().tooltip(tr(locale, "Merged Branch Visibility"))
                             .dropdown_menu(Self::kit_git_center_merged_visibility_menu(
                                 cx.entity().downgrade(), merged_mode, graph_generation, locale,
-                            )))
+                            ))
+                            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                                view.native_popup_menu_open = *open;
+                                cx.notify();
+                            })))
                         .when(merged_mode != GitMergedBranchVisibility::ShowAll, |bar| {
                             let target_label = if merged_target_missing { tr(locale, "Target Missing") }
                                 else if merged_target_off_page { tr(locale, "Target Not Loaded") }
@@ -831,7 +836,11 @@ impl Workbench {
                                 .dropdown_menu(Self::kit_git_center_merged_target_menu(
                                     cx.entity().downgrade(), branch_source.clone(), current_branch_for_merge,
                                     merged_target.clone(), graph_generation, locale,
-                                )))
+                                ))
+                                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                                    view.native_popup_menu_open = *open;
+                                    cx.notify();
+                                })))
                         })
                     })))
                     .child({

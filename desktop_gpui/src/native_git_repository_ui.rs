@@ -351,6 +351,10 @@ impl Workbench {
                             if view.workspace_generation == generation { view.pick_git_repository(&root, cx); }
                         });
                     }))
+            }))
+            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                view.native_popup_menu_open = *open;
+                cx.notify();
             }));
         let row = div().px_2().py_1().flex().items_center().gap_1().border_b_1().border_color(rgb(BORDER)).flex_shrink_0()
             .child(selector)

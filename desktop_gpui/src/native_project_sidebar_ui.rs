@@ -952,6 +952,7 @@ impl Workbench {
         git_project: bool,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, _, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let locale = ui_locale(cx);
             let project_remove_busy = owner
                 .upgrade()
@@ -1048,6 +1049,7 @@ impl Workbench {
         is_primary: bool,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, window, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let locale = ui_locale(cx);
             let action_item = |label: &str, action| {
                 sidebar_workspace_action_item(tr(locale, label), &owner, action)

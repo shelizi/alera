@@ -658,7 +658,11 @@ pub(super) fn feed(
                     );
                 }
                 menu
-            }),
+            })
+            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                view.native_popup_menu_open = *open;
+                cx.notify();
+            })),
         )
         .child(
             native_components::choice_button(
@@ -903,9 +907,16 @@ fn feed_row(
                 }),
         )
         .child(
-            icon_button(id("more"), UiIcon::More, tr(locale, "More Actions"), false).dropdown_menu(
-                Workbench::agent_feed_menu(cx.entity().downgrade(), row.clone(), locale),
-            ),
+            icon_button(id("more"), UiIcon::More, tr(locale, "More Actions"), false)
+                .dropdown_menu(Workbench::agent_feed_menu(
+                    cx.entity().downgrade(),
+                    row.clone(),
+                    locale,
+                ))
+                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                    view.native_popup_menu_open = *open;
+                    cx.notify();
+                })),
         )
         .into_any_element()
 }

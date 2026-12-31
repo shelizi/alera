@@ -331,7 +331,11 @@ impl Workbench {
                         }
                     }
                     menu
-                }))
+                })
+                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                    view.native_popup_menu_open = *open;
+                    cx.notify();
+                })))
             .into_any_element()
     }
 
