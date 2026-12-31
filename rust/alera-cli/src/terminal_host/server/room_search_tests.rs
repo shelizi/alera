@@ -195,6 +195,70 @@ async fn pinned_messages_stay_at_the_top() {
 }
 
 #[tokio::test]
+async fn a_bot_gets_every_match_once_in_answers_of_limited_size() {
+    let mut fixture = working("codex").await;
+    fixture.actor.rooms.enabled = true;
+    let mut links = Vec::new();
+    for n in 0..40 {
+        let text = format!("{}needle {n}{}", "前".repeat(600), "後".repeat(600));
+        let message = post(&mut fixture, &text, json!({"note":true})).await;
+        let id = message.unwrap()["id"].clone();
+        links.push(json!(format!("alera-message:{}", id.as_str().unwrap())));
+    }
+    links.reverse();
+    // The user took one back, which must not stop the search either.
+    let taken = links.remove(7);
+    sqlx::query(
+        "INSERT INTO roomRecalls (messageId, delivery, askedAt) VALUES (?, 'cancelled', '')",
+    )
+    .bind(taken.as_str().unwrap().strip_prefix("alera-message:"))
+    .execute(fixture.actor.runtime_store.pool())
+    .await
+    .unwrap();
+
+    for limit in [3, 5, 6, 50] {
+        let mut request = json!({"text":"needle","limit":limit});
+        let mut seen = Vec::new();
+        let mut answers = 0;
+        loop {
+            let found = tool(&mut fixture, "alera.search_room_messages", request.clone()).await;
+            let found = found.unwrap();
+            assert!(found.to_string().len() <= 16 * 1024);
+            let items = found["items"].as_array().unwrap();
+            let most = if items.len() > 5 { 300 } else { 1000 };
+            for item in items {
+                let text = item["text"].as_str().unwrap();
+                assert!(text.contains("needle") && text.chars().count() <= 1000);
+                assert!(items.len() <= 5 || text.chars().count() <= most);
+                assert!(text.starts_with("[...]") && text.ends_with("[...]"));
+                assert_eq!(item["truncated"], true);
+                seen.push(item["link"].clone());
+            }
+            answers += 1;
+            assert!(answers <= 40);
+            if found["nextCursor"].is_null() {
+                break;
+            }
+            request["cursor"] = found["nextCursor"].clone();
+        }
+        assert_eq!(seen, links, "limit {limit}");
+        assert!(answers > 1);
+    }
+    // The search of the user on the screen shows whole messages as before.
+    let shown = call(
+        &mut fixture,
+        "searchRoomMessages",
+        json!({"text":"needle","limit":6}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(texts(&shown).len(), 6);
+    assert!(texts(&shown)
+        .iter()
+        .all(|text| !text.starts_with("[...]") && text.contains("needle")));
+}
+
+#[tokio::test]
 async fn a_bot_searches_the_group_chat() {
     let mut fixture = working("codex").await;
     fixture.actor.rooms.enabled = true;
@@ -211,9 +275,13 @@ async fn a_bot_searches_the_group_chat() {
         .unwrap();
     assert_eq!(found["contentTrust"], "unverified");
     let newest = &found["items"][0];
-    assert_eq!(newest["messageId"], ids[2]);
-    let link = format!("alera-message:{}", ids[2].as_str().unwrap());
-    assert_eq!(newest["link"], link);
+    let link = |id: &Value| format!("alera-message:{}", id.as_str().unwrap());
+    assert_eq!(newest["link"], link(&ids[2]));
+    // The link has the ID already, and nothing empty is sent.
+    for left_out in ["messageId", "event", "assignmentId", "replyTo"] {
+        assert!(newest.get(left_out).is_none(), "{left_out}");
+    }
+    assert!(found["items"][1].get("truncated").is_none());
     assert_eq!(
         (
             &newest["projectName"],
@@ -227,7 +295,7 @@ async fn a_bot_searches_the_group_chat() {
     let next = json!({"text":"release","author":"user","limit":2,"cursor":found["nextCursor"]});
     let next = find(next).await.unwrap();
     assert_eq!(next["items"].as_array().unwrap().len(), 1);
-    assert_eq!(next["items"][0]["messageId"], ids[0]);
+    assert_eq!(next["items"][0]["link"], link(&ids[0]));
     assert!(next["nextCursor"].is_null());
     let elsewhere = json!({"text":"release","projectId":"other"});
     assert_eq!(find(elsewhere).await.unwrap()["items"], json!([]));
