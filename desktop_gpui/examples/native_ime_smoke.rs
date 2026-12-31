@@ -5,6 +5,8 @@ extern crate gpui_kit as gpui;
 #[path = "../src/win_ime.rs"]
 #[allow(dead_code)]
 mod win_ime;
+#[path = "../src/native_ui_language.rs"]
+mod native_ui_language;
 #[path = "../src/quick_open_ui.rs"]
 #[allow(dead_code)]
 mod quick_open_ui;

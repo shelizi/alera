@@ -64,10 +64,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Updated 30 seconds ago'), findsOneWidget);
+    // The age is read from the real clock, which pump does not move.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 1)),
+    );
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Updated 31 seconds ago'), findsOneWidget);
 
     await mouse.moveTo(const Offset(10, 10));
+    // One frame for the exit delay and one for the card to fade out.
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Updated 31 seconds ago'), findsNothing);
   });

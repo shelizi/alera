@@ -5761,3 +5761,8 @@ _version: 2
   zh-TW: "請先完成其他 Worktree 操作"
   zh-CN: "请先完成其他 Worktree 操作"
   ja: "先に他の Worktree の操作を完了してください"
+"Git Graph refresh lost its retained history":
+  en: "Git Graph refresh lost its retained history"
+  zh-TW: "Git Graph 重新整理時遺失了已保留的歷史記錄"
+  zh-CN: "Git Graph 刷新时丢失了已保留的历史记录"
+  ja: "Git Graph の更新中に保持していた履歴が失われました"

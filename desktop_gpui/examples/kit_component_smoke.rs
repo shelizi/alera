@@ -18,6 +18,8 @@ mod native_file_icons;
 mod native_ui_icons;
 #[path = "../src/native_ui_theme.rs"]
 mod native_ui_theme;
+#[path = "../src/native_ui_language.rs"]
+mod native_ui_language;
 #[path = "../src/quick_open_ui.rs"]
 mod quick_open_ui;
 #[path = "../src/win_ime.rs"]
@@ -115,6 +117,8 @@ impl GitVirtualFixture {
                 relative: format!("src/file-{index:05}.rs").into(),
                 label: "M",
                 area,
+                previous: None,
+                submodule: None,
             }))
             .collect();
         Self {
@@ -153,7 +157,7 @@ impl SidebarVirtualFixture {
                 section_header: if index == 0 { Some("Pinned".into()) } else if index == 6 { Some("Others".into()) } else { None },
             }).collect();
             let visible: Vec<_> = visible_worktree_rows(workspaces, &Default::default()).collect();
-            append_sidebar_virtual_group(&mut self.rows, group, self.collapsed.contains(&group), false, &visible, |_| SidebarAgentLayout {
+            append_sidebar_virtual_group(&mut self.rows, group, self.collapsed.contains(&group), false, &visible, &[], |_| SidebarAgentLayout {
                 summaries: vec![false, true, false], icons_per_line: None, detailed_rows: true,
             });
         }
@@ -408,7 +412,7 @@ impl Render for Harness {
                                 requested.borrow_mut().push((center, index));
                                 let expected = snapshot.clone();
                                 let owner = cx.entity().downgrade();
-                                native_compared_file_ui::compared_file_row(index, &snapshot.files[index], false, center,
+                                native_compared_file_ui::compared_file_row(Default::default(), index, &snapshot.files[index], false, center, true,
                                     move |action, _, cx| {
                                         let _ = owner.update(cx, |view, cx| {
                                             if let Some(fixture) = view.compared_files.as_mut() {
@@ -608,6 +612,7 @@ impl Render for Harness {
                                     GitSidebarEntry::Section { key, .. } => format!("{key:?}"),
                                     GitSidebarEntry::Folder { key, .. } => key.1.display().to_string(),
                                     GitSidebarEntry::File { change, .. } => format!("{:?} {}", change.area, change.relative.display()),
+                                    _ => String::new(),
                                 };
                                 let stage_count = match &entry {
                                     GitSidebarEntry::Section { key, .. } => section_actions(&changes, *key).stage.len(),

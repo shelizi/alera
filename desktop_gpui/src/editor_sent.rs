@@ -71,6 +71,7 @@ mod tests {
 
     fn context() -> EditorChatContext {
         EditorChatContext {
+            v: 1,
             tab_id: "tab".into(),
             path: "a.rs".into(),
             content: "fn main() {}".into(),

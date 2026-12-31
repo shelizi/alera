@@ -1,5 +1,16 @@
 //! Native, hidden-window acceptance for the production VT row and auto-fit probe.
 extern crate gpui_kit as gpui;
+#[path = "../src/native_render_metrics.rs"]
+mod native_render_metrics;
+// The grid only raises the signal; no Workbench waits for it here.
+mod workbench_idle_timers {
+    #[derive(Default)]
+    pub(super) struct IdleWakeSignal;
+
+    impl IdleWakeSignal {
+        pub(super) fn raise(&self) {}
+    }
+}
 #[path = "../src/native_terminal_grid_ui.rs"]
 mod native_terminal_grid_ui;
 

@@ -14,6 +14,8 @@ mod native_file_icons;
 mod native_git_compare_viewport;
 #[path = "../src/native_ui_theme.rs"]
 mod native_ui_theme;
+#[path = "../src/native_ui_language.rs"]
+mod native_ui_language;
 #[path = "../src/quick_open_ui.rs"]
 mod quick_open_ui;
 #[path = "../src/win_ime.rs"]
@@ -264,7 +266,7 @@ impl Render for Harness {
             range.filter_map(|index| {
                 let file = snapshot.files.get(index)?;
                 let weak = weak.clone();
-                Some(compared_file_row(index, file, selected == index, true, move |action, _, cx| {
+                Some(compared_file_row(UiLocale::default(), index, file, selected == index, true, true, move |action, _, cx| {
                     let _ = weak.update(cx, |this, cx| match action {
                         ComparedFileAction::Preview => this.select_file(index, cx),
                         ComparedFileAction::Original => this.original_requests += 1,

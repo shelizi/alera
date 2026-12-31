@@ -11,6 +11,7 @@ import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_surface.dart';
+import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -99,9 +100,24 @@ void main() {
   testWidgets('status menu pins favorites and graph marks the same branch', (
     tester,
   ) async {
-    final backend = gitHistoryBranchBackend()
-      ..sourceBranches = ['aaa', 'feature/auth/login', 'zzz']
-      ..headBranch = 'aaa';
+    final backend =
+        gitHistoryBackend(<GitHistoryItem>[
+            gitHistoryCommit(
+              'abc123',
+              parents: <String>[],
+              subject: 'Feature Commit',
+              references: const <GitHistoryItemRef>[
+                GitHistoryItemRef(
+                  id: 'refs/heads/feature/auth/login',
+                  name: 'feature/auth/login',
+                  revision: 'abc123',
+                  category: GitHistoryRefCategory.branches,
+                ),
+              ],
+            ),
+          ])
+          ..sourceBranches = ['aaa', 'feature/auth/login', 'zzz']
+          ..headBranch = 'aaa';
     final repository = GitHistoryFakeWorkbenchRepository()
       ..tabs.add(gitHistoryTab());
     final now = DateTime.utc(2026, 10, 10);
@@ -334,7 +350,9 @@ void main() {
       tester
           .widget<AleraIconButton>(
             find.byKey(
-              const ValueKey('git-history-ref-favorite:refs/heads/feature'),
+              const ValueKey(
+                'git-history-ref-favorite:refs/heads/feature/auth/login',
+              ),
             ),
           )
           .icon,

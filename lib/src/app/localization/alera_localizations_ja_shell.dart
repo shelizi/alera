@@ -345,6 +345,8 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Rebase': 'Rebase',
   'File saved': 'ファイルを保存しました',
   'Ask AI': 'AI に質問',
+  'Ask about the file or describe a change next to the cursor.':
+      'カーソルの横で、ファイルについて質問するか変更内容を伝えます。',
   'Editor Assistant': 'エディターアシスタント',
   'Go to Definition': '定義に移動',
   'Find References': '参照を検索',

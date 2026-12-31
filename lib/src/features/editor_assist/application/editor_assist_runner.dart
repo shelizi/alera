@@ -95,9 +95,9 @@ class EditorAssistRunner extends ChangeNotifier {
 
   /// Stops the running request and goes on with the next one.
   Future<void> cancelCurrent() async {
-    final turn = _stop();
-    await turn;
-    await _next();
+    await _stop();
+    // The next turn may run for long, and stopping is done now.
+    unawaited(_next());
   }
 
   /// A tab that was closed takes its requests with it.

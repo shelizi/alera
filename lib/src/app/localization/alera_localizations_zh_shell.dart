@@ -345,6 +345,8 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Rebase': 'Rebase',
   'File saved': '檔案已儲存',
   'Ask AI': '詢問 AI',
+  'Ask about the file or describe a change next to the cursor.':
+      '在游標旁詢問這個檔案或描述要做的修改。',
   'Editor Assistant': '編輯助手',
   'Go to Definition': '跳至定義',
   'Find References': '尋找引用',

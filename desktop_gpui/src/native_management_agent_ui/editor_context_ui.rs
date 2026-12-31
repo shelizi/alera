@@ -6,7 +6,7 @@ use crate::native_chat_file_ui::ChatFileLink;
 use alera_gpui_desktop::{
     editor_chat_context::{split_editor_context, EditorChatContext},
     editor_sent::SentText,
-    workbench_panes::WorkbenchTabIdentity,
+    workbench_tabs::WorkbenchTabIdentity,
 };
 use std::path::PathBuf;
 

@@ -293,3 +293,10 @@
 # Asked of the Agent with the message, not shown.
 @editor_assist.rs
 @editor_chat_context.rs
+
+# Phrases of Host reminders that are read to build the card, not shown.
+@management_reminder.rs
+
+# Words the Host stores, matched here to show them in the own language.
+"Other (typed by the user): "
+"Alera closed before it was finished"

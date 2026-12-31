@@ -32,6 +32,7 @@ void main() {
         'Agent Titles',
         'Agent Work Reports',
         'Speech Messages',
+        'Editor Assistant',
       ],
     );
     for (final type in AgentType.values) {

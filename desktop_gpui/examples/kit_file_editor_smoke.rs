@@ -1,5 +1,15 @@
 //! Native acceptance of the production NativeEditor / Kit integration.
 extern crate gpui_kit as gpui;
+// Ctrl+I needs the whole Workbench, which this window lacks.
+mod native_editor_assist {
+    pub(crate) struct AssistBox;
+
+    impl gpui::Render for AssistBox {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+            gpui::Empty
+        }
+    }
+}
 #[path = "../src/editor_ui.rs"]
 mod editor_ui;
 #[path = "../src/native_components.rs"]
@@ -10,6 +20,8 @@ mod native_ui_icons;
 mod native_file_icons;
 #[path = "../src/native_ui_theme.rs"]
 mod native_ui_theme;
+#[path = "../src/native_ui_language.rs"]
+mod native_ui_language;
 #[path = "../src/quick_open_ui.rs"]
 mod quick_open_ui;
 #[path = "../src/win_ime.rs"]
@@ -118,7 +130,7 @@ fn step(index: usize, model: &Entity<Harness>, window: &mut Window, cx: &mut App
             check(!left.update(cx, |editor, cx| editor.save(cx)), "save blocked during IME composition")?;
             let instance = left.read(cx).active_tab_instance().unwrap();
             check(!left.read(cx).can_receive_tab(cx) && !left.read(cx).can_transfer_tab(instance, cx)
-                && left.read(cx).switch_allowed(cx).is_err() && left.read(cx).has_unsaved_changes(cx),
+                && left.read(cx).keep_unsaved_for_switch(cx).is_err() && left.read(cx).has_unsaved_changes(cx),
                 "composition blocks transfer and workspace mutations")?;
             check(left.update(cx, |editor, cx| editor.open_scratch(file.parent().unwrap(), cx)).is_err()
                 && left.read(cx).active_tab_instance() == Some(instance), "composition blocks opening a different tab")?;

@@ -21,7 +21,7 @@ impl RoomOutbound {
         })
     }
 
-    fn of(message: &RoomMessage) -> Self {
+    pub(super) fn of(message: &RoomMessage) -> Self {
         let delivery = message.delivery.as_deref();
         let remote = message.project_id.starts_with("peer:");
         let further = remote
