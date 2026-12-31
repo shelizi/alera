@@ -183,6 +183,7 @@ mod bot_worker_tracking_tests;
 mod bot_worker_watch;
 #[cfg(test)]
 mod bot_worker_watch_tests;
+mod branch_favorites_tool;
 mod checkpoint_timer;
 mod claude_interrupt;
 mod client_accept_loop;
@@ -272,7 +273,6 @@ mod management_action_requests;
 mod management_agent_requests;
 mod management_bot_requests;
 mod management_branch_requests;
-mod branch_favorites_tool;
 mod management_change_notices;
 mod management_history_requests;
 mod management_lookups;
