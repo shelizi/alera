@@ -11,6 +11,7 @@ import 'management_remote_hosts.dart';
 import 'management_room_agents_controller.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_history.dart';
+import 'management_room_pinning.dart';
 import 'management_room_todos.dart';
 import 'management_suggestions.dart';
 
@@ -628,15 +629,13 @@ class ManagementRoomsController extends ChangeNotifier {
   bool isPinned(String message) =>
       _state?.pins.any((pin) => pin.id == message) ?? false;
 
-  Future<bool> pin(String message, {required bool pinned}) => _act(
-    () async {
-      await client.pinRoomMessage(message, pinned: pinned);
-      await _loadRooms();
-    },
-    pinned
-        ? 'The message could not be pinned. Try again.'
-        : 'The message could not be unpinned. Try again.',
+  late final _pinning = ManagementRoomPinning(
+    client: () => client,
+    act: _act,
+    reload: _loadRooms,
   );
+  Future<bool> pin(String message, {required bool pinned}) =>
+      _pinning.pin(message, pinned: pinned);
 
   /// Those the Host still tells about, whether or not they can be written to.
   List<ManagementAssignment> get workers {
