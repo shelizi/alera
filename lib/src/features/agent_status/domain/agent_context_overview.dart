@@ -14,6 +14,14 @@ class AgentContextMilestone {
   final String summary;
   // Preserve the exact Host timestamp, including sub-microsecond precision.
   final String sourceAt;
+
+  /// English name of the kind, translated where it is drawn.
+  String get label => switch (kind) {
+    'goal' => 'Goal',
+    'instruction' => 'Follow-up',
+    'report' => 'Agent report',
+    _ => 'Update',
+  };
   String get reportAt =>
       sourceAt.isNotEmpty ? sourceAt : at.toUtc().toIso8601String();
 

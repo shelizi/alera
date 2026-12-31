@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/workbench/application/global_agent_history_retry.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
@@ -38,8 +39,11 @@ class _GlobalAgentHistoryPanelState
 
   /// Only verified Host-backed Tab identities can be offered for navigation.
   final Map<String, ({String workspaceId, String tabId})> _locatedTabs = {};
+
+  /// English text or template, translated where it is drawn.
   String _feedback =
       'Search is off until you explicitly enable local indexing.';
+  Map<String, String> _feedbackValues = const {};
   List<Map<String, Object?>> _hits = const [];
 
   @override
@@ -130,9 +134,11 @@ class _GlobalAgentHistoryPanelState
       final truncated = result['scanTruncated'] == true;
       setState(() {
         _hits = hits;
-        _feedback =
-            '${hits.length} preview-only match(es) found.'
-            '${truncated ? ' Scan budget reached; results may be incomplete.' : ''}';
+        _feedbackValues = {'count': '${hits.length}'};
+        _feedback = truncated
+            ? '{count} preview-only match(es) found. '
+                  'Scan budget reached; results may be incomplete.'
+            : '{count} preview-only match(es) found.';
       });
     } catch (_) {
       if (!mounted) return;
@@ -232,8 +238,9 @@ class _GlobalAgentHistoryPanelState
         } else {
           _locatedTabs.remove(sourceKey);
         }
+        _feedbackValues = {'tab': tabId ?? '', 'worktree': workspace};
         _feedback = found
-            ? 'Existing Tab $tabId found in Worktree $workspace. '
+            ? 'Existing Tab {tab} found in Worktree {worktree}. '
                   'Select Open verified Tab to navigate; no Agent was started.'
             : reply['found'] == false
             ? 'No verified existing Tab found. You can explicitly Resume '
@@ -356,11 +363,12 @@ class _GlobalAgentHistoryPanelState
       );
       setState(() {
         _armedResumeKey = identity;
+        _feedbackValues = {'provider': provider, 'account': account};
         _feedback = previousOutcomeUnknown
             ? 'Previous Resume acknowledgement was unconfirmed. Inspect Live '
                   'Agents first; then confirm this SAME result again to resend '
                   'the ORIGINAL request ID. No duplicate Agent is created.'
-            : 'Alera will select the configured $provider account "$account" '
+            : 'Alera will select the configured {provider} account "{account}" '
                   'and verify this Session again. Confirm exact Resume on '
                   'the SAME result to create a Tab. No old prompt is replayed; '
                   'the provider may reject an incompatible login.';
@@ -395,12 +403,13 @@ class _GlobalAgentHistoryPanelState
       final tab = reply['tab'];
       final tabId = tab is Map ? tab['id']?.toString() : null;
       if (tabId != null) _resumeMutations.acknowledge(resumeIdentity);
-      setState(
-        () => _feedback = tabId == null
+      setState(() {
+        _feedbackValues = {'tab': tabId ?? ''};
+        _feedback = tabId == null
             ? 'Host reply did not confirm a Tab. Inspect Live Agents.'
-            : 'Exact Resume Tab $tabId created. Open it from Live Agents. '
-                  'Do not retry while the CLI login or PTY is connecting.',
-      );
+            : 'Exact Resume Tab {tab} created. Open it from Live Agents. '
+                  'Do not retry while the CLI login or PTY is connecting.';
+      });
     } catch (_) {
       if (!mounted) return;
       setState(
@@ -419,19 +428,21 @@ class _GlobalAgentHistoryPanelState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Clear local history index?'),
-        content: const Text(
-          'This removes only the private local search cache. '
-          'Claude and Codex source conversations will not be changed.',
+        title: Text(context.tr('Clear local history index?')),
+        content: Text(
+          context.tr(
+            'This removes only the private local search cache. '
+            'Claude and Codex source conversations will not be changed.',
+          ),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.tr('Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Clear index'),
+            child: Text(context.tr('Clear index')),
           ),
         ],
       ),
@@ -440,7 +451,7 @@ class _GlobalAgentHistoryPanelState
   }
 
   Widget _providerChip(String? value, String label) => ChoiceChip(
-    label: Text(label),
+    label: Text(context.tr(label)),
     selected: _provider == value,
     onSelected: _busy
         ? null
@@ -465,8 +476,8 @@ class _GlobalAgentHistoryPanelState
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           prefixIcon: const Icon(Icons.manage_search),
-          labelText: 'Search historical Claude / Codex Sessions',
-          hintText: 'Search by task, code, goal or progress',
+          labelText: context.tr('Search historical Claude / Codex Sessions'),
+          hintText: context.tr('Search by task, code, goal or progress'),
           counterText: '',
           isDense: true,
           border: const OutlineInputBorder(),
@@ -475,7 +486,7 @@ class _GlobalAgentHistoryPanelState
             builder: (_, value, _) => value.text.isEmpty
                 ? const Icon(Icons.keyboard_return_outlined, size: 18)
                 : IconButton(
-                    tooltip: 'Clear search text',
+                    tooltip: context.tr('Clear search text'),
                     icon: const Icon(Icons.close),
                     onPressed: _busy ? null : () => _query.clear(),
                   ),
@@ -487,7 +498,7 @@ class _GlobalAgentHistoryPanelState
       final button = FilledButton.icon(
         onPressed: _busy || !_consented ? null : _searchHistory,
         icon: const Icon(Icons.search),
-        label: const Text('Search History'),
+        label: Text(context.tr('Search History')),
       );
       if (constraints.maxWidth < 620) {
         return Column(
@@ -515,7 +526,7 @@ class _GlobalAgentHistoryPanelState
           enabled: !_busy,
           maxLength: 256,
           decoration: InputDecoration(
-            labelText: label,
+            labelText: context.tr(label),
             counterText: '',
             isDense: true,
             border: const OutlineInputBorder(),
@@ -552,7 +563,7 @@ class _GlobalAgentHistoryPanelState
                       });
                     },
               icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
-              label: const Text('Reset filters'),
+              label: Text(context.tr('Reset filters')),
             ),
           ],
         ),
@@ -573,7 +584,7 @@ class _GlobalAgentHistoryPanelState
     final goal = field('goal');
     final progress = field('progress');
     final title = field('title').trim().isEmpty
-        ? 'Untitled Agent Session'
+        ? context.tr('Untitled Agent Session')
         : field('title');
     final muted = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: AleraTokens.foregroundMuted);
@@ -585,7 +596,13 @@ class _GlobalAgentHistoryPanelState
       field('providerSessionId'),
       _resumeProfile.text.trim(),
     ]);
-    final matchField = hit['matchField']?.toString() ?? 'history';
+    final matchField = context.tr(switch (hit['matchField']) {
+      'title' => 'Title',
+      'goal' => 'Goal',
+      'progress' => 'Progress',
+      'milestone' => 'Milestone',
+      _ => 'History',
+    });
 
     return Container(
       key: ValueKey<String>('history-result-$sourceKey'),
@@ -620,15 +637,17 @@ class _GlobalAgentHistoryPanelState
                 ),
               ),
               if (located)
-                const Tooltip(
-                  message: 'The original Host Tab was found and verified',
-                  child: Icon(Icons.verified_outlined, size: 19),
+                Tooltip(
+                  message: context.tr(
+                    'The original Host Tab was found and verified',
+                  ),
+                  child: const Icon(Icons.verified_outlined, size: 19),
                 ),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            '${field('provider').toUpperCase()} · ${field('providerAccountId').isEmpty ? 'Unknown account' : field('providerAccountId')}',
+            '${field('provider').toUpperCase()} · ${field('providerAccountId').isEmpty ? context.tr('Unknown account') : field('providerAccountId')}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: muted,
@@ -655,8 +674,11 @@ class _GlobalAgentHistoryPanelState
           const SizedBox(height: 7),
           Text(
             canLocate
-                ? 'Matched: $matchField · Preview only (no Agent started)'
-                : 'Preview only · Exact source account unavailable',
+                ? context.trTemplate(
+                    'Matched: {field} · Preview only (no Agent started)',
+                    {'field': matchField},
+                  )
+                : context.tr('Preview only · Exact source account unavailable'),
             style: muted,
           ),
           if (canLocate) ...<Widget>[
@@ -672,7 +694,7 @@ class _GlobalAgentHistoryPanelState
                         ? null
                         : () => _locateExisting(hit),
                     icon: const Icon(Icons.find_in_page_outlined, size: 18),
-                    label: const Text('Find existing Tab'),
+                    label: Text(context.tr('Find existing Tab')),
                   )
                 else
                   FilledButton.icon(
@@ -680,7 +702,7 @@ class _GlobalAgentHistoryPanelState
                         ? null
                         : () => _openLocatedExisting(hit),
                     icon: const Icon(Icons.open_in_new, size: 18),
-                    label: const Text('Open verified Tab'),
+                    label: Text(context.tr('Open verified Tab')),
                   ),
                 TextButton.icon(
                   onPressed: _busy || !_consented
@@ -694,7 +716,9 @@ class _GlobalAgentHistoryPanelState
                     expanded ? Icons.keyboard_arrow_up : Icons.history_outlined,
                     size: 18,
                   ),
-                  label: Text(expanded ? 'Hide Resume' : 'Resume Session…'),
+                  label: Text(
+                    context.tr(expanded ? 'Hide Resume' : 'Resume Session…'),
+                  ),
                 ),
               ],
             ),
@@ -710,19 +734,23 @@ class _GlobalAgentHistoryPanelState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    const Text(
-                      'Resume creates a new Tab only after identity verification. '
-                      'Find an existing Tab first to avoid duplicates.',
+                    Text(
+                      context.tr(
+                        'Resume creates a new Tab only after identity verification. '
+                        'Find an existing Tab first to avoid duplicates.',
+                      ),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _resumeProfile,
                       enabled: !_busy,
-                      decoration: const InputDecoration(
-                        labelText: 'Official Claude / Codex Profile ID',
-                        hintText: 'Exact Profile ID from Settings',
+                      decoration: InputDecoration(
+                        labelText: context.tr(
+                          'Official Claude / Codex Profile ID',
+                        ),
+                        hintText: context.tr('Exact Profile ID from Settings'),
                         isDense: true,
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
                       ),
                       onChanged: (_) => setState(() => _armedResumeKey = null),
                     ),
@@ -735,9 +763,11 @@ class _GlobalAgentHistoryPanelState
                             : () => _resumeExact(hit),
                         icon: const Icon(Icons.play_arrow_outlined, size: 18),
                         label: Text(
-                          _armedResumeKey == resumeKey
-                              ? 'Confirm exact Resume'
-                              : 'Resume exact Session…',
+                          context.tr(
+                            _armedResumeKey == resumeKey
+                                ? 'Confirm exact Resume'
+                                : 'Resume exact Session…',
+                          ),
                         ),
                       ),
                     ),
@@ -783,8 +813,10 @@ class _GlobalAgentHistoryPanelState
               ),
               label: Text(
                 activeFilters == 0
-                    ? 'Advanced filters'
-                    : 'Advanced filters ($activeFilters)',
+                    ? context.tr('Advanced filters')
+                    : context.trTemplate('Advanced filters ({count})', {
+                        'count': '$activeFilters',
+                      }),
               ),
             ),
           ],
@@ -809,31 +841,38 @@ class _GlobalAgentHistoryPanelState
                     _locatedTabs.clear();
                   }
                 }),
-          title: const Text(
-            'Allow local indexing of limited user-message previews',
+          title: Text(
+            context.tr('Allow local indexing of limited user-message previews'),
           ),
-          subtitle: const Text(
-            'Opt in per view · private local SQLite (not encrypted) · no cloud upload',
+          subtitle: Text(
+            context.tr(
+              'Opt in per view · private local SQLite (not encrypted) · no cloud upload',
+            ),
             maxLines: 2,
           ),
         ),
         if (_busy) const LinearProgressIndicator(minHeight: 2),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(_feedback, style: muted),
+          child: Text(
+            context.trTemplate(_feedback, _feedbackValues),
+            style: muted,
+          ),
         ),
         Row(
           children: <Widget>[
             Expanded(
               child: Text(
-                '${_hits.length} history results',
+                context.trTemplate('{count} history results', {
+                  'count': '${_hits.length}',
+                }),
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
             TextButton.icon(
               onPressed: _busy ? null : _confirmClearCache,
               icon: const Icon(Icons.delete_outline, size: 18),
-              label: const Text('Clear local index'),
+              label: Text(context.tr('Clear local index')),
             ),
           ],
         ),
@@ -847,9 +886,11 @@ class _GlobalAgentHistoryPanelState
                       const Icon(Icons.history_toggle_off_outlined, size: 34),
                       const SizedBox(height: 12),
                       Text(
-                        !_consented
-                            ? 'Enable local preview indexing to search history.'
-                            : 'Search to find a past Claude or Codex Session.',
+                        context.tr(
+                          !_consented
+                              ? 'Enable local preview indexing to search history.'
+                              : 'Search to find a past Claude or Codex Session.',
+                        ),
                         textAlign: TextAlign.center,
                         style: muted,
                       ),

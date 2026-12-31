@@ -122,7 +122,7 @@ class const HomeQuotasSection({
             ),
           ),
         _HomeQuotaErrorCard(
-          message: error.toString(),
+          message: mobileText(context, error.toString()),
           onRetry: () => ref
               .read(agentQuotaControllerProvider(host.id).notifier)
               .refresh(),

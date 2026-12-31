@@ -5289,6 +5289,21 @@
     "头像：{value}",
     "アバター：{value}"
   ],
+  "Create Bot \"{name}\"?": [
+    "要建立 Bot「{name}」嗎？",
+    "要创建 Bot“{name}”吗？",
+    "Bot「{name}」を作成しますか？"
+  ],
+  "Bot \"{name}\" was created.": [
+    "已建立 Bot「{name}」。",
+    "已创建 Bot“{name}”。",
+    "Bot「{name}」を作成しました。"
+  ],
+  "Bot creation for \"{name}\" was cancelled.": [
+    "已取消建立 Bot「{name}」。",
+    "已取消创建 Bot“{name}”。",
+    "Bot「{name}」の作成を取り消しました。"
+  ],
   "Bot Created.": [
     "Bot 已建立。",
     "Bot 已创建。",
@@ -5817,21 +5832,6 @@
   "Bot": ["機器人", "机器人", "ボット"],
   "Bug": ["錯誤", "错误", "バグ"],
   "Chart": ["圖表", "图表", "チャート"],
-  "Create Bot \"{name}\"?": [
-    "要建立 Bot「{name}」嗎？",
-    "要创建 Bot「{name}」吗？",
-    "Bot「{name}」を作成しますか？"
-  ],
-  "Bot \"{name}\" was created.": [
-    "已建立 Bot「{name}」。",
-    "已创建 Bot「{name}」。",
-    "Bot「{name}」を作成しました。"
-  ],
-  "Bot creation for \"{name}\" was cancelled.": [
-    "已取消建立 Bot「{name}」。",
-    "已取消创建 Bot「{name}」。",
-    "Bot「{name}」の作成をキャンセルしました。"
-  ],
   "Docs": ["文件", "文档", "ドキュメント"],
   "Idea": ["點子", "点子", "アイデア"],
   "Owl": ["貓頭鷹", "猫头鹰", "フクロウ"],

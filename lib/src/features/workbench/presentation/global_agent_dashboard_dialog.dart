@@ -52,7 +52,7 @@ Future<void> showAgentInspectorModal(BuildContext context, Widget inspector) =>
     showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Close Agent inspector',
+      barrierLabel: context.tr('Close Agent inspector'),
       barrierColor: Colors.black54,
       transitionDuration: Duration.zero,
       pageBuilder: (_, _, _) => inspector,
@@ -677,7 +677,7 @@ class _GlobalAgentDashboardPageState
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      section.group.label,
+                      context.tr(section.group.label),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
@@ -878,10 +878,15 @@ class _GlobalAgentDashboardPageState
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Tooltip(
-                                message:
-                                    '${rows.length} of ${all.length} Agent sessions',
+                                message: context.trTemplate(
+                                  '{shown} of {total} Agent sessions',
+                                  {
+                                    'shown': '${rows.length}',
+                                    'total': '${all.length}',
+                                  },
+                                ),
                                 child: Text(
-                                  'Agents',
+                                  context.tr('Agents'),
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                               ),
@@ -897,7 +902,7 @@ class _GlobalAgentDashboardPageState
                                         Icons.search,
                                         size: 16,
                                       ),
-                                      hintText: 'Search Agents',
+                                      hintText: context.tr('Search Agents'),
                                       isDense: true,
                                       contentPadding:
                                           const EdgeInsets.symmetric(
@@ -906,7 +911,9 @@ class _GlobalAgentDashboardPageState
                                       suffixIcon: _query.isEmpty
                                           ? null
                                           : IconButton(
-                                              tooltip: 'Clear search',
+                                              tooltip: context.tr(
+                                                'Clear search',
+                                              ),
                                               icon: const Icon(
                                                 Icons.close,
                                                 size: 14,
@@ -924,13 +931,18 @@ class _GlobalAgentDashboardPageState
                               const SizedBox(width: 4),
                               if (!_historyMode && !feedMode) ...[
                                 Tooltip(
-                                  message: 'Waiting / blocked Agents requiring review (not inferred approval)',
+                                  message: context.tr(
+                                    'Waiting / blocked Agents requiring review (not inferred approval)',
+                                  ),
                                   child: FilterChip(
                                     visualDensity: VisualDensity.compact,
                                     showCheckmark: false,
                                     selected: _needsReviewOnly,
                                     label: Text(
-                                      'Needs You ($needsReviewCount)',
+                                      context.trTemplate(
+                                        'Needs You ({count})',
+                                        {'count': '$needsReviewCount'},
+                                      ),
                                     ),
                                     onSelected: (selected) => setState(() {
                                       _needsReviewOnly = selected;
@@ -945,9 +957,11 @@ class _GlobalAgentDashboardPageState
                                 if (_hiddenCards.isNotEmpty || _showHidden) ...[
                                   const SizedBox(width: 4),
                                   Tooltip(
-                                    message: _showHidden
-                                        ? 'Show visible only'
-                                        : 'Show hidden cards',
+                                    message: context.tr(
+                                      _showHidden
+                                          ? 'Show visible only'
+                                          : 'Show hidden cards',
+                                    ),
                                     child: FilterChip(
                                       visualDensity: VisualDensity.compact,
                                       showCheckmark: false,
@@ -997,9 +1011,11 @@ class _GlobalAgentDashboardPageState
                                 ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
-                                tooltip: _historyMode
-                                    ? 'Live Agents'
-                                    : 'History Search',
+                                tooltip: context.tr(
+                                  _historyMode
+                                      ? 'Live Agents'
+                                      : 'History Search',
+                                ),
                                 icon: Icon(
                                   _historyMode
                                       ? Icons.view_kanban_outlined
@@ -1022,10 +1038,10 @@ class _GlobalAgentDashboardPageState
                     ),
                     onPressed: _launch,
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Agent'),
+                    label: Text(context.tr('Agent')),
                   ),
                   IconButton(
-                    tooltip: 'Close',
+                    tooltip: context.tr('Close'),
                     visualDensity: VisualDensity.compact,
                     onPressed: () => ref
                         .read(globalAgentDashboardNavigationProvider.notifier)
@@ -1041,7 +1057,7 @@ class _GlobalAgentDashboardPageState
                 if (_sendFeedback != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AleraTokens.space8),
-                    child: Text(_sendFeedback!, style: muted),
+                    child: Text(context.tr(_sendFeedback!), style: muted),
                   ),
                 Expanded(
                   child: AgentFeedPanel(query: _query, typeFilter: typeFilter),
@@ -1060,7 +1076,9 @@ class _GlobalAgentDashboardPageState
                 ],
                 if (_target != null) ...[
                   Text(
-                    'Target: ${_target!.workspaceId} / ${_target!.tabId}',
+                    context.trTemplate('Target: {target}', {
+                      'target': '${_target!.workspaceId} / ${_target!.tabId}',
+                    }),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: muted,
@@ -1075,8 +1093,10 @@ class _GlobalAgentDashboardPageState
                           maxLines: 2,
                           minLines: 1,
                           maxLength: 4000,
-                          decoration: const InputDecoration(
-                            hintText: 'Send an instruction to this Agent without opening its Tab',
+                          decoration: InputDecoration(
+                            hintText: context.tr(
+                              'Send an instruction to this Agent without opening its Tab',
+                            ),
                             isDense: true,
                           ),
                         ),
@@ -1084,7 +1104,7 @@ class _GlobalAgentDashboardPageState
                       const SizedBox(width: 8),
                       FilledButton(
                         onPressed: _sending ? null : _submitToAgent,
-                        child: const Text('Send'),
+                        child: Text(context.tr('Send')),
                       ),
                     ],
                   ),
@@ -1093,7 +1113,7 @@ class _GlobalAgentDashboardPageState
                 if (_sendFeedback != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(_sendFeedback!, style: muted),
+                    child: Text(context.tr(_sendFeedback!), style: muted),
                   ),
                 Expanded(
                   child: rows.isEmpty
@@ -1108,9 +1128,11 @@ class _GlobalAgentDashboardPageState
                               )
                             : Center(
                                 child: Text(
-                                  all.isEmpty
-                                      ? 'No verified live Agent sessions in registered workspaces.'
-                                      : 'No matching live Agent sessions.',
+                                  context.tr(
+                                    all.isEmpty
+                                        ? 'No verified live Agent sessions in registered workspaces.'
+                                        : 'No matching live Agent sessions.',
+                                  ),
                                   style: muted,
                                 ),
                               )
@@ -1141,6 +1163,9 @@ class _GlobalAgentDashboardPageState
         );
     final armedInterrupt = armed(false);
     final armedTerminate = armed(true);
+    final state = context.tr(
+      GlobalAgentDashboardGroup.forStatus(row.status).label,
+    );
     final muted = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: AleraTokens.foregroundMuted);
     return Material(
@@ -1179,9 +1204,9 @@ class _GlobalAgentDashboardPageState
                       ),
                     ),
                     IconButton(
-                      tooltip: row.tab.isPinned
-                          ? 'Unpin Agent'
-                          : 'Pin Agent to top',
+                      tooltip: context.tr(
+                        row.tab.isPinned ? 'Unpin Agent' : 'Pin Agent to top',
+                      ),
                       icon: Icon(
                         row.tab.isPinned
                             ? Icons.push_pin
@@ -1194,7 +1219,7 @@ class _GlobalAgentDashboardPageState
                           : () => _togglePinned(row),
                     ),
                     IconButton(
-                      tooltip: 'Inspect live Agent',
+                      tooltip: context.tr('Inspect live Agent'),
                       icon: const Icon(Icons.open_in_full, size: 17),
                       visualDensity: VisualDensity.compact,
                       onPressed: _openingInspector ? null : () => _inspect(row),
@@ -1205,13 +1230,15 @@ class _GlobalAgentDashboardPageState
                   children: [
                     Expanded(
                       child: Text(
-                        '${row.status.agentType.key} · ${row.status.state.key}',
+                        '${row.status.agentType.key} · $state',
                         style: muted,
                       ),
                     ),
                     if (done)
                       Text(
-                        doneUnread ? '● Unread' : 'Read',
+                        doneUnread
+                            ? '● ${context.tr('Unread')}'
+                            : context.tr('Read'),
                         style: muted?.copyWith(
                           color: doneUnread
                               ? AleraTokens.success
@@ -1223,7 +1250,13 @@ class _GlobalAgentDashboardPageState
                 if (row.needsReview) ...[
                   const SizedBox(height: AleraTokens.space4),
                   Text(
-                    'Needs review · ${row.status.state.key} · last reported ${row.status.updatedAt.toLocal()}',
+                    context.trTemplate(
+                      'Needs review · {state} · last reported {time}',
+                      {
+                        'state': state,
+                        'time': '${row.status.updatedAt.toLocal()}',
+                      },
+                    ),
                     style: muted,
                   ),
                 ],
@@ -1253,7 +1286,11 @@ class _GlobalAgentDashboardPageState
                     icon: Icon(
                       expanded ? Icons.expand_less : Icons.expand_more,
                     ),
-                    label: Text('Timeline (${row.timeline.length})'),
+                    label: Text(
+                      context.trTemplate('Timeline ({count})', {
+                        'count': '${row.timeline.length}',
+                      }),
+                    ),
                   ),
                   if (expanded)
                     for (final event in row.timeline)
@@ -1263,7 +1300,7 @@ class _GlobalAgentDashboardPageState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${event.kind} · ${event.at.toLocal()}',
+                              '${context.tr(event.label)} · ${event.at.toLocal()}',
                               style: muted,
                             ),
                             Text(
@@ -1281,7 +1318,7 @@ class _GlobalAgentDashboardPageState
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     IconButton(
-                      tooltip: 'Steer',
+                      tooltip: context.tr('Steer'),
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.edit_note, size: 19),
                       onPressed: () => setState(() {
@@ -1290,13 +1327,13 @@ class _GlobalAgentDashboardPageState
                       }),
                     ),
                     IconButton(
-                      tooltip: 'Open Agent',
+                      tooltip: context.tr('Open Agent'),
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.open_in_new, size: 18),
                       onPressed: () => _focus(row),
                     ),
                     PopupMenuButton<String>(
-                      tooltip: 'More actions',
+                      tooltip: context.tr('More actions'),
                       icon: const Icon(Icons.more_horiz, size: 20),
                       onSelected: (action) {
                         switch (action) {
@@ -1322,7 +1359,9 @@ class _GlobalAgentDashboardPageState
                           PopupMenuItem(
                             value: 'read',
                             child: Text(
-                              doneUnread ? 'Mark as read' : 'Mark as unread',
+                              context.tr(
+                                doneUnread ? 'Mark as read' : 'Mark as unread',
+                              ),
                             ),
                           ),
                         if (row.status.agentType.key == 'claude' ||
@@ -1330,26 +1369,28 @@ class _GlobalAgentDashboardPageState
                           PopupMenuItem(
                             value: 'history',
                             enabled: !_historicalBusy,
-                            child: const Text('Original conversation'),
+                            child: Text(context.tr('Original conversation')),
                           ),
                         PopupMenuItem(
                           value: 'hide',
                           child: Text(
-                            _hiddenCards.contains(identity)
-                                ? 'Show card'
-                                : 'Hide (keeps running)',
+                            context.tr(
+                              _hiddenCards.contains(identity)
+                                  ? 'Show card'
+                                  : 'Hide (keeps running)',
+                            ),
                           ),
                         ),
                         const PopupMenuDivider(),
                         PopupMenuItem(
                           value: 'interrupt',
                           enabled: !_controlling && !_sending,
-                          child: const Text('Interrupt'),
+                          child: Text(context.tr('Interrupt')),
                         ),
                         PopupMenuItem(
                           value: 'terminate',
                           enabled: !_controlling && !_sending,
-                          child: const Text('Terminate'),
+                          child: Text(context.tr('Terminate')),
                         ),
                       ],
                     ),
@@ -1364,14 +1405,16 @@ class _GlobalAgentDashboardPageState
                               ? null
                               : () => _controlAgent(row, armedTerminate),
                           child: Text(
-                            armedTerminate
-                                ? 'Confirm terminate'
-                                : 'Confirm interrupt',
+                            context.tr(
+                              armedTerminate
+                                  ? 'Confirm terminate'
+                                  : 'Confirm interrupt',
+                            ),
                           ),
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Cancel confirmation',
+                        tooltip: context.tr('Cancel confirmation'),
                         icon: const Icon(Icons.close, size: 18),
                         onPressed: () => setState(() {
                           _armedControl = null;
@@ -1386,20 +1429,22 @@ class _GlobalAgentDashboardPageState
                     children: [
                       const Icon(Icons.history, size: 16),
                       const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Original Claude/Codex conversation · read only',
+                          context.tr(
+                            'Original Claude/Codex conversation · read only',
+                          ),
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Close original conversation',
+                        tooltip: context.tr('Close original conversation'),
                         onPressed: () => setState(_closeHistoricalMessages),
                         icon: const Icon(Icons.close, size: 18),
                       ),
                     ],
                   ),
                   if (_historicalStatus != null)
-                    Text(_historicalStatus!, style: muted),
+                    Text(context.tr(_historicalStatus!), style: muted),
                   if (_historicalBusy)
                     const LinearProgressIndicator(minHeight: 2),
                   if (_historicalMessages.isNotEmpty)
@@ -1415,7 +1460,9 @@ class _GlobalAgentDashboardPageState
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  message.role == 'user' ? 'You' : 'Agent',
+                                  context.tr(
+                                    message.role == 'user' ? 'You' : 'Agent',
+                                  ),
                                   style: Theme.of(context)
                                       .textTheme
                                       .labelMedium,
@@ -1435,7 +1482,9 @@ class _GlobalAgentDashboardPageState
                           ? null
                           : () => _readHistoricalMessages(row, older: true),
                       icon: const Icon(Icons.expand_less),
-                      label: const Text('Load older conversation messages'),
+                      label: Text(
+                        context.tr('Load older conversation messages'),
+                      ),
                     ),
                 ],
               ],

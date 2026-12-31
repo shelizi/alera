@@ -3027,6 +3027,21 @@ const managementStrings = <String, List<String>>{
   'Model: {value}': ['模型：{value}', '模型：{value}', 'モデル：{value}'],
   'Thinking Level: {value}': ['思考程度：{value}', '思考程度：{value}', '思考レベル：{value}'],
   'Avatar: {value}': ['頭像：{value}', '头像：{value}', 'アバター：{value}'],
+  'Create Bot "{name}"?': [
+    '要建立 Bot「{name}」嗎？',
+    '要创建 Bot“{name}”吗？',
+    'Bot「{name}」を作成しますか？',
+  ],
+  'Bot "{name}" was created.': [
+    '已建立 Bot「{name}」。',
+    '已创建 Bot“{name}”。',
+    'Bot「{name}」を作成しました。',
+  ],
+  'Bot creation for "{name}" was cancelled.': [
+    '已取消建立 Bot「{name}」。',
+    '已取消创建 Bot“{name}”。',
+    'Bot「{name}」の作成を取り消しました。',
+  ],
   'Bot Created.': ['Bot 已建立。', 'Bot 已创建。', 'Bot を作成しました。'],
   'Bot Creation Cancelled.': ['已取消建立 Bot。', '已取消创建 Bot。', 'Bot の作成をキャンセルしました。'],
   'A user with room control must confirm this Bot setup.': [
@@ -3517,21 +3532,6 @@ const managementStrings = <String, List<String>>{
   'Bot': ['機器人', '机器人', 'ボット'],
   'Bug': ['錯誤', '错误', 'バグ'],
   'Chart': ['圖表', '图表', 'チャート'],
-  'Create Bot "{name}"?': [
-    '要建立 Bot「{name}」嗎？',
-    '要创建 Bot「{name}」吗？',
-    'Bot「{name}」を作成しますか？',
-  ],
-  'Bot "{name}" was created.': [
-    '已建立 Bot「{name}」。',
-    '已创建 Bot「{name}」。',
-    'Bot「{name}」を作成しました。',
-  ],
-  'Bot creation for "{name}" was cancelled.': [
-    '已取消建立 Bot「{name}」。',
-    '已取消创建 Bot「{name}」。',
-    'Bot「{name}」の作成をキャンセルしました。',
-  ],
   'Docs': ['文件', '文档', 'ドキュメント'],
   'Idea': ['點子', '点子', 'アイデア'],
   'Owl': ['貓頭鷹', '猫头鹰', 'フクロウ'],

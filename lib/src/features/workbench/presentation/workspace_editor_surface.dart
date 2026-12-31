@@ -359,7 +359,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
             .catchError((Object error) {
               if (mounted) {
                 _showToast(
-                  'Scratch conflict recovery failed: $error',
+                  context.trTemplate(
+                    'Scratch conflict recovery failed: {error}',
+                    {'error': '$error'},
+                  ),
                   tone: .error,
                 );
               }
@@ -419,7 +422,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     } catch (error) {
       if (mounted && widget.tab.id == tabId) {
         _showToast(
-          'Scratch conflict could not be resolved: $error',
+          context.trTemplate(
+            'Scratch conflict could not be resolved: {error}',
+            {'error': '$error'},
+          ),
           tone: .error,
         );
       }
@@ -998,10 +1004,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     final tabId = widget.tab.id;
     _draftWriteTimer = Timer(const Duration(seconds: 2), () {
       unawaited(
-        _writeScratchDraft(tabId, _controller.text).catchError(
-          (Object error) =>
-              _showToast('Draft autosave failed: $error', tone: .error),
-        ),
+        _writeScratchDraft(
+          tabId,
+          _controller.text,
+        ).catchError(_showDraftWriteError),
       );
     });
   }
@@ -1011,9 +1017,18 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _draftWriteTimer?.cancel();
     _draftWriteTimer = null;
     unawaited(
-      _writeScratchDraft(tabId, _controller.text).catchError((Object error) {
-        if (mounted) _showToast('Draft autosave failed: $error', tone: .error);
-      }),
+      _writeScratchDraft(
+        tabId,
+        _controller.text,
+      ).catchError(_showDraftWriteError),
+    );
+  }
+
+  void _showDraftWriteError(Object error) {
+    if (!mounted) return;
+    _showToast(
+      context.trTemplate('Draft autosave failed: {error}', {'error': '$error'}),
+      tone: .error,
     );
   }
 

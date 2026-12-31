@@ -1193,7 +1193,7 @@ class const _ConnectionError({
         context,
         updateRequired ? 'Update required' : 'Connection failed',
       ),
-      message: error.toString(),
+      message: mobileText(context, error.toString()),
       icon: updateRequired ? AleraIcons.systemUpdate : AleraIcons.cloudOff,
       action: FilledButton.icon(
         onPressed: onRetry,
