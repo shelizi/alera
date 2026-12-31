@@ -378,13 +378,16 @@ fn waiting(row: &SqliteRow) -> Result<RemoteMessage> {
     })
 }
 
+/// The options chosen of each question, and the own words.
+type AnswerChoices<'a> = (&'a [Vec<usize>], &'a [Option<String>]);
+
 impl RuntimeStore {
     /// Stores a message or an answer before anything leaves this computer.
     /// `choices` are those of an answer, whose message names the question.
     pub async fn add_remote_message(
         &self,
         new: NewRemoteMessage,
-        choices: Option<(&[Vec<usize>], &[Option<String>])>,
+        choices: Option<AnswerChoices<'_>>,
         now: DateTime<Utc>,
     ) -> Result<(RoomMessage, bool)> {
         let mut tx = self.begin_write().await?;
@@ -395,9 +398,9 @@ impl RuntimeStore {
                     .bind(&id)
                     .fetch_optional(&mut *tx)
                     .await?;
-            let same = saved.is_some_and(|(command, body)| {
-                command == new.command && body == new.body.to_string()
-            });
+            let wanted = new.body.to_string();
+            let same =
+                saved.is_some_and(|(command, body)| command == new.command && body == wanted);
             ensure!(same, "The message ID is already used");
             return Ok((known, false));
         }

@@ -2,7 +2,7 @@ use super::*;
 use git2::IndexEntry;
 
 #[path = "../../test_support/git_stage_discard_contract.rs"]
-mod shared_stage_discard_contract;
+pub(super) mod shared_stage_discard_contract;
 
 #[test]
 fn git_stage_unstage_commit_and_state_follow_index() {

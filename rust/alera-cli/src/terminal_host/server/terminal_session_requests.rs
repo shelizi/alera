@@ -232,13 +232,14 @@ impl ServerActor {
             &snapshot,
             previous_cursor,
             &self.history,
-            move |instance_id,event| forward_pty_event(&inbox, &reader_id, instance_id,event),
+            move |instance_id, event| forward_pty_event(&inbox, &reader_id, instance_id, event),
         )
         .await?;
         let mut restored = restored;
-        restored.agent_identity.declared = super::terminal_startup_commands::tab_agent_type(&stored)
-            .and_then(alera_core::agent_descriptor::canonical_agent_id)
-            .map(str::to_owned);
+        restored.agent_identity.declared =
+            super::terminal_startup_commands::tab_agent_type(&stored)
+                .and_then(alera_core::agent_descriptor::canonical_agent_id)
+                .map(str::to_owned);
         restored.agent_identity.unheard = true;
         self.sessions.insert(session_id.to_owned(), restored);
         // Its Agent may be idle, and then reports nothing by itself.
@@ -299,7 +300,15 @@ impl ServerActor {
             ));
         }
         self.note_terminal_human_takeover(client_id, &tab_id).await;
-        self.attach_running_terminal(client_id, &session_id, Some(lease), resume_cursor, None, None).await
+        self.attach_running_terminal(
+            client_id,
+            &session_id,
+            Some(lease),
+            resume_cursor,
+            None,
+            None,
+        )
+        .await
     }
 
     /// Classic Flutter and Native GPUI share one durable automation takeover
@@ -401,7 +410,7 @@ impl ServerActor {
         }
         let raw_bytes = self.raw_snapshot_bytes(client_id);
         let session = self.sessions.get_mut(session_id).expect("live PTY checked");
-        session.release_portable_history(client_id,view_lease_id,false);
+        session.release_portable_history(client_id, view_lease_id, false);
         session.attach(client_id);
         if let Some(view) = view_lease_id {
             session.register_view_lease(client_id, view);
@@ -415,7 +424,9 @@ impl ServerActor {
         // A completed complex snapshot is already verified and bounded;
         // do not scan the entire raw recording again on a warm attach.
         if snapshot_mode == Some("portablePagedV1") {
-            if let Some(checkpoint) = session.mobile_portable_checkpoint(client_id,view_lease_id,restore_bytes) {
+            if let Some(checkpoint) =
+                session.mobile_portable_checkpoint(client_id, view_lease_id, restore_bytes)
+            {
                 return Ok(checkpoint);
             }
         }
@@ -497,21 +508,49 @@ impl ServerActor {
     /// Private desktop-created terminal recovery state overrides an old
     /// client's default shell on fresh spawn/restart only. Resolve before
     /// teardown; a live attachment never requires the executable on disk.
-    async fn apply_saved_desktop_shell(&self, stored:Option<&WorkspaceTabRecord>, workspace_id:&str, launch:&mut TerminalHostLaunch)->HostResult<()> {
-        let Some(tab)=stored else{return Ok(());};
-        let Some(value)=tab.payload.get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY) else{return Ok(());};
-        if tab.kind!="terminal" || tab.workspace_id!=workspace_id {
+    async fn apply_saved_desktop_shell(
+        &self,
+        stored: Option<&WorkspaceTabRecord>,
+        workspace_id: &str,
+        launch: &mut TerminalHostLaunch,
+    ) -> HostResult<()> {
+        let Some(tab) = stored else {
+            return Ok(());
+        };
+        let Some(value) = tab
+            .payload
+            .get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY)
+        else {
+            return Ok(());
+        };
+        if tab.kind != "terminal" || tab.workspace_id != workspace_id {
             return Err(HostError::state("Saved desktop shell owner mismatch"));
         }
-        let executable=value.as_str().ok_or_else(||HostError::state("Invalid saved desktop shell"))?.to_owned();
-        let workspace=self.runtime_store.find_workspace(workspace_id).await.map_err(|error|HostError::state(error.to_string()))?
-            .ok_or_else(||HostError::state("Saved desktop shell workspace is missing"))?;
-        let selected=tokio::task::spawn_blocking(move ||
-            alera_core::windows_terminal_shell::restore_windows_terminal_shell(&executable,std::path::Path::new(&workspace.path)))
-            .await.map_err(|error|HostError::state(error.to_string()))?
-            .map_err(|error|HostError::state(error.to_string()))?;
-        launch.shell=selected.executable.to_str().ok_or_else(||HostError::state("Saved shell path is not UTF-8"))?.to_owned();
-        launch.arguments=selected.arguments;
+        let executable = value
+            .as_str()
+            .ok_or_else(|| HostError::state("Invalid saved desktop shell"))?
+            .to_owned();
+        let workspace = self
+            .runtime_store
+            .find_workspace(workspace_id)
+            .await
+            .map_err(|error| HostError::state(error.to_string()))?
+            .ok_or_else(|| HostError::state("Saved desktop shell workspace is missing"))?;
+        let selected = tokio::task::spawn_blocking(move || {
+            alera_core::windows_terminal_shell::restore_windows_terminal_shell(
+                &executable,
+                std::path::Path::new(&workspace.path),
+            )
+        })
+        .await
+        .map_err(|error| HostError::state(error.to_string()))?
+        .map_err(|error| HostError::state(error.to_string()))?;
+        launch.shell = selected
+            .executable
+            .to_str()
+            .ok_or_else(|| HostError::state("Saved shell path is not UTF-8"))?
+            .to_owned();
+        launch.arguments = selected.arguments;
         Ok(())
     }
 
@@ -525,10 +564,15 @@ impl ServerActor {
         let tab_id = require_string(payload, "tabId")?;
         let working_directory = require_string(payload, "workingDirectory")?;
         let resume_cursor = payload.get("resumeCursor").and_then(Value::as_u64);
-        let snapshot_mode = payload.get("snapshotMode").and_then(Value::as_str)
-            .filter(|mode| matches!(*mode, "pagedRawV1" | "linePagedV1" | "portablePagedV1")
-                && self.is_mobile_client(client_id) && resume_cursor.is_none()
-                && payload.get("snapshotPrefix").is_none());
+        let snapshot_mode = payload
+            .get("snapshotMode")
+            .and_then(Value::as_str)
+            .filter(|mode| {
+                matches!(*mode, "pagedRawV1" | "linePagedV1" | "portablePagedV1")
+                    && self.is_mobile_client(client_id)
+                    && resume_cursor.is_none()
+                    && payload.get("snapshotPrefix").is_none()
+            });
         let view_lease_id = payload.get("viewLeaseId").and_then(Value::as_str);
         if payload.get("viewLeaseId").is_some()
             && !view_lease_id.is_some_and(|id| !id.trim().is_empty() && id.len() <= 128)
@@ -539,8 +583,10 @@ impl ServerActor {
         }
         self.verify_terminal_attachment_owner(&session_id, &workspace_id, &tab_id)
             .await?;
-        let stored_tab=TerminalAttachPersistence::new(&self.runtime_store).find_tab(&tab_id).await?;
-        if let Some(tab)=stored_tab.as_ref() {
+        let stored_tab = TerminalAttachPersistence::new(&self.runtime_store)
+            .find_tab(&tab_id)
+            .await?;
+        if let Some(tab) = stored_tab.as_ref() {
             if tab.payload["lastTerminalTabTransfer"].is_object() && view_lease_id.is_none() {
                 return Err(HostError::state(
                     "Transferred Terminal requires a per-window viewLeaseId; this older client cannot safely attach.",
@@ -566,14 +612,16 @@ impl ServerActor {
         if self.sessions.contains_key(&session_id) {
             let running = self.sessions.get(&session_id).is_some_and(Session::running);
             if running {
-                return self.attach_running_terminal(
-                    client_id,
-                    &session_id,
-                    view_lease_id,
-                    resume_cursor,
-                    payload.get("snapshotPrefix"),
-                    snapshot_mode,
-                ).await;
+                return self
+                    .attach_running_terminal(
+                        client_id,
+                        &session_id,
+                        view_lease_id,
+                        resume_cursor,
+                        payload.get("snapshotPrefix"),
+                        snapshot_mode,
+                    )
+                    .await;
             }
         }
         // Do not remint a shell if an authenticated worker outlived Host.
@@ -594,71 +642,84 @@ impl ServerActor {
                     &working_directory,
                 )
                 .await?
-            {
-                if !terminal_session_snapshot_matches(
+                && !terminal_session_snapshot_matches(
                     session_before_validation.as_ref(),
                     self.sessions.get(&session_id),
-                ) {
-                    let current = self.sessions.get(&session_id);
-                    if current.is_some_and(|session| {
-                        session.running()
-                            && session.workspace_id == workspace_id
-                            && session.tab_id == tab_id
-                    }) {
-                        self.verify_terminal_attachment_owner(
-                            &session_id,
-                            &workspace_id,
-                            &tab_id,
-                        )
+                )
+            {
+                let current = self.sessions.get(&session_id);
+                if current.is_some_and(|session| {
+                    session.running()
+                        && session.workspace_id == workspace_id
+                        && session.tab_id == tab_id
+                }) {
+                    self.verify_terminal_attachment_owner(&session_id, &workspace_id, &tab_id)
                         .await?;
-                        return self
-                            .attach_running_terminal(
-                                client_id,
-                                &session_id,
-                                view_lease_id,
-                                resume_cursor,
-                                payload.get("snapshotPrefix"),
-                                snapshot_mode,
-                            )
-                            .await;
-                    }
-                    return Err(HostError::state(
+                    return self
+                        .attach_running_terminal(
+                            client_id,
+                            &session_id,
+                            view_lease_id,
+                            resume_cursor,
+                            payload.get("snapshotPrefix"),
+                            snapshot_mode,
+                        )
+                        .await;
+                }
+                return Err(HostError::state(
                         "Terminal session changed while validating its launch directory; no new process was started.",
                     ));
-                }
             }
         }
         if let Some(tab) = stored_tab.as_ref().filter(|tab| {
-            tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
+            tab.kind == "terminal"
+                && tab.payload["spawnOnCreate"] == true
                 && tab.payload["lastTerminalTabTransfer"].is_null()
-                && tab.workspace_id == workspace_id && terminal_session_id(tab) == session_id
+                && tab.workspace_id == workspace_id
+                && terminal_session_id(tab) == session_id
                 && uses_exact_local_terminal_recovery(tab)
         }) {
             // The Host can outlive the app/view. Reattach a live Worker or
             // verify the original conversation, never use caller fallback.
             self.ensure_spawn_on_create_terminal(tab).await?;
-            return self.attach_running_terminal(
-                client_id, &session_id, view_lease_id, resume_cursor,
-                payload.get("snapshotPrefix"), snapshot_mode,
-            ).await;
+            return self
+                .attach_running_terminal(
+                    client_id,
+                    &session_id,
+                    view_lease_id,
+                    resume_cursor,
+                    payload.get("snapshotPrefix"),
+                    snapshot_mode,
+                )
+                .await;
         }
         // Recover a verified existing Worker without minting a replacement.
-        if recoverable && !self.sessions.contains_key(&session_id)
-            && stored_tab.as_ref().is_some_and(|tab|tab.payload.get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY).is_some()) {
-            self.recover_only_existing_worker_for_observation(&session_id,&workspace_id,&tab_id).await?;
-            return self.attach_running_terminal(
-                client_id,
-                &session_id,
-                view_lease_id,
-                resume_cursor,
-                payload.get("snapshotPrefix"),
-                snapshot_mode,
-            ).await;
+        if recoverable
+            && !self.sessions.contains_key(&session_id)
+            && stored_tab.as_ref().is_some_and(|tab| {
+                tab.payload
+                    .get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY)
+                    .is_some()
+            })
+        {
+            self.recover_only_existing_worker_for_observation(&session_id, &workspace_id, &tab_id)
+                .await?;
+            return self
+                .attach_running_terminal(
+                    client_id,
+                    &session_id,
+                    view_lease_id,
+                    resume_cursor,
+                    payload.get("snapshotPrefix"),
+                    snapshot_mode,
+                )
+                .await;
         }
         let mut launch = TerminalHostLaunch::from_json(&Value::Object(
             require_object(payload.get("launch"), "launch")?.clone(),
         ))?;
-        self.apply_saved_desktop_shell(stored_tab.as_ref(),&workspace_id,&mut launch).await?;
+        self.apply_saved_desktop_shell(stored_tab.as_ref(), &workspace_id, &mut launch)
+            .await?;
         let (initial_scrollback, initial_output_stream_bytes) = self
             .take_terminal_restart_state(&session_id, &workspace_id, &tab_id, max_bytes)
             .await;
@@ -720,8 +781,10 @@ impl ServerActor {
         // original project cannot destroy the still-running PTY.
         // A transferred PTY cannot be replaced by an unaudited new process
         // generation while its original transfer receipt is still authoritative.
-        let stored_tab=TerminalAttachPersistence::new(&self.runtime_store).find_tab(&tab_id).await?;
-        if let Some(stored)=stored_tab.as_ref() {
+        let stored_tab = TerminalAttachPersistence::new(&self.runtime_store)
+            .find_tab(&tab_id)
+            .await?;
+        if let Some(stored) = stored_tab.as_ref() {
             if stored.payload["lastTerminalTabTransfer"].is_object() {
                 return Err(HostError::state(
                     "Transferred Terminal cannot restart until its original PTY generation is authoritatively resolved. The existing process was preserved.",
@@ -749,8 +812,10 @@ impl ServerActor {
         }
         if !self.sessions.get(&session_id).is_some_and(Session::running)
             && stored_tab.as_ref().is_some_and(|tab| {
-                tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
-                    && tab.workspace_id == workspace_id && terminal_session_id(tab) == session_id
+                tab.kind == "terminal"
+                    && tab.payload["spawnOnCreate"] == true
+                    && tab.workspace_id == workspace_id
+                    && terminal_session_id(tab) == session_id
                     && uses_exact_local_terminal_recovery(tab)
             })
         {
@@ -761,7 +826,8 @@ impl ServerActor {
         let mut launch = TerminalHostLaunch::from_json(&Value::Object(
             require_object(payload.get("launch"), "launch")?.clone(),
         ))?;
-        self.apply_saved_desktop_shell(stored_tab.as_ref(),&workspace_id,&mut launch).await?;
+        self.apply_saved_desktop_shell(stored_tab.as_ref(), &workspace_id, &mut launch)
+            .await?;
         let cols = int_or(payload, "cols", 80) as u16;
         let rows = int_or(payload, "rows", 24) as u16;
 
@@ -846,8 +912,8 @@ mod tests {
     use crate::terminal_host::session::Session;
 
     use super::{
-        TerminalAttachPersistence, TerminalSessionSnapshot,
         canonicalize_moved_terminal_directories, terminal_session_snapshot_matches,
+        TerminalAttachPersistence, TerminalSessionSnapshot,
     };
 
     fn automation_run(id: &str) -> AutomationRun {

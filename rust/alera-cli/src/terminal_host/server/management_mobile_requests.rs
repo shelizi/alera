@@ -648,7 +648,7 @@ mod tests {
     #[tokio::test]
     async fn management_mobile_lists_only_agents_that_can_start() {
         let dir = tempfile::tempdir().unwrap();
-        let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+        let actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
         let program = |provider: ManagementProvider| {
             dir.path().join(format!(
                 "{}{}",

@@ -721,10 +721,8 @@ impl Claude {
                     self.awaited.insert(task.to_owned(), call.to_owned());
                 }
             }
-            (Some("task_notification"), Some(task)) => {
-                if self.awaited.remove(task).is_none() {
-                    self.tell(out, json!({"state":"back","task":task}));
-                }
+            (Some("task_notification"), Some(task)) if self.awaited.remove(task).is_none() => {
+                self.tell(out, json!({"state":"back","task":task}));
             }
             _ => {}
         }

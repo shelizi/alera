@@ -198,7 +198,7 @@ fn writes_chunks_verifies_sha256_and_checks_image_magic_bytes() {
 #[test]
 fn rejects_empty_oversized_and_bad_id_inputs() {
     let dir = temp_dir("peer-files-limit-");
-    let assignment = uuid::Uuid::new_v4().to_string();
+    let _assignment = uuid::Uuid::new_v4().to_string();
     let message = uuid::Uuid::new_v4().to_string();
     let file_id = uuid::Uuid::new_v4().to_string();
     assert_eq!(

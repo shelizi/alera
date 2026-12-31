@@ -26,9 +26,11 @@ use super::{ClientKind, ServerActor, ServerCommand};
 
 pub(super) const AGENT_QUOTA_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
+type SharedFetch = Arc<OnceCell<Result<Value, String>>>;
+
 #[derive(Clone, Default)]
 pub(super) struct AgentQuotaFetchCoalescer {
-    in_flight: Arc<Mutex<HashMap<[u8; 32], Arc<OnceCell<Result<Value, String>>>>>>,
+    in_flight: Arc<Mutex<HashMap<[u8; 32], SharedFetch>>>,
 }
 
 impl AgentQuotaFetchCoalescer {

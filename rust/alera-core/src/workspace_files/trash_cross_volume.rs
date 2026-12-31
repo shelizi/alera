@@ -67,7 +67,7 @@ fn verify_plain(file: &fs::File, is_directory: bool) -> Result<(), WorkspaceFile
         if length == 0 || length % 2 != 0 { return Err(invalid("Invalid stream name")); }
         let end = offset.checked_add(24 + length).ok_or_else(|| invalid("Invalid stream length"))?;
         let stream = bytes.get(offset + 24..end).ok_or_else(|| invalid("Invalid stream information"))?;
-        let name = String::from_utf16(&stream.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect::<Vec<_>>())
+        let name = String::from_utf16(&stream.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect::<Vec<_>>())
             .map_err(|_| invalid("Invalid stream name"))?;
         if name != "::$DATA" && !(is_directory && name == "::$INDEX_ALLOCATION") {
             return Err(unsupported("Named alternate data streams are not supported by cross-volume recovery; source retained"));

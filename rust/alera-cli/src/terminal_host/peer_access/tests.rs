@@ -358,14 +358,14 @@ fn names_of_another_computer_cannot_hide_text() {
         .unwrap()
     };
     let shown = catalog("one", " web\u{202e}site\u{200b}\n ")
-        .from_other()
+        .cleaned_from_other()
         .unwrap();
     assert_eq!(shown, catalog("one", "website"));
     let other = "\u{7db2}\u{7ad9} & Co.";
     assert_eq!(
-        catalog("one", other).from_other(),
+        catalog("one", other).cleaned_from_other(),
         Some(catalog("one", other))
     );
-    assert_eq!(catalog("one\u{202e}", "website").from_other(), None);
-    assert_eq!(catalog("one", &"x".repeat(257)).from_other(), None);
+    assert_eq!(catalog("one\u{202e}", "website").cleaned_from_other(), None);
+    assert_eq!(catalog("one", &"x".repeat(257)).cleaned_from_other(), None);
 }

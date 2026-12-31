@@ -1,7 +1,6 @@
 use super::*;
 
-#[path = "../../../../test_support/git_stage_discard_contract.rs"]
-mod shared_stage_discard_contract;
+use super::super::mobile_workspace_git_discard::shared_stage_discard_contract;
 
 #[test]
 fn mobile_git_stage_is_exact_file_and_unstage_preserves_working_copy() {

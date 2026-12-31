@@ -279,9 +279,11 @@ impl PeerConnection {
     }
 
     async fn exchange(&mut self, kind: &str, payload: Value) -> Result<Value, PeerError> {
+        #[cfg(not(test))]
+        let Link::Relay(socket) = &mut self.socket;
+        #[cfg(test)]
         let socket = match &mut self.socket {
             Link::Relay(socket) => socket,
-            #[cfg(test)]
             Link::Fake(answers) => return answers(kind, payload),
         };
         let id = self.next;
@@ -366,7 +368,7 @@ impl PeerConnection {
         let answer = self.request("peer.catalog", json!({})).await?;
         serde_json::from_value(answer)
             .ok()
-            .and_then(Catalog::from_other)
+            .and_then(Catalog::cleaned_from_other)
             .ok_or(PeerError::InvalidAnswer)
     }
 

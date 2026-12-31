@@ -34,6 +34,7 @@ pub(super) struct HeldPrompt {
 }
 
 impl HeldPrompt {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         turn: String,
         text: String,

@@ -109,7 +109,7 @@ mod workspace_start;
 mod worktree_copy;
 mod worktree_include;
 mod worktree_setup;
-#[cfg(test)]
+#[cfg(all(test, feature = "isolated-host-conformance"))]
 mod test_environment;
 mod worktree_setup_script;
 use std::future::Future;

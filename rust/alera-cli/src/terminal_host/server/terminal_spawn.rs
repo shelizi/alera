@@ -215,7 +215,7 @@ impl ServerActor {
                 && spawns_on_create(&tab)
                 && !self
                     .sessions
-                    .get(&terminal_session_id(&stored))
+                    .get(&terminal_session_id(stored))
                     .is_some_and(Session::running)
             {
                 return Err(HostError::state(
@@ -335,7 +335,7 @@ impl ServerActor {
                 .find_workspace_tab(&tab.id)
                 .await
                 .map_err(|error| HostError::state(error.to_string()))?;
-            if !same_spawn_on_create_target(&tab, current_tab.as_ref(), &session_id, &original) {
+            if !same_spawn_on_create_target(tab, current_tab.as_ref(), &session_id, &original) {
                 return Err(HostError::state(
                     "Moved Terminal metadata changed during launch-directory validation; no new process was started.",
                 ));

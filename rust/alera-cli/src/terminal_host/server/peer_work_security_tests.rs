@@ -10,6 +10,7 @@ use crate::terminal_host::peer_access::PeerIdentity;
 use crate::terminal_host::server::peer_file_writing::PeerFileStep;
 #[cfg(feature = "isolated-host-conformance")]
 use crate::terminal_host::server::{ServerActor, ServerCommand};
+#[cfg(feature = "isolated-host-conformance")]
 use serde_json::json;
 #[cfg(feature = "isolated-host-conformance")]
 use serde_json::Value;

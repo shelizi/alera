@@ -1165,6 +1165,7 @@ impl ManagementAgent {
         self.prompt_from(generation, text, attached, origin, None, None, Value::Null)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn prompt_from(
         &self,
         generation: &str,

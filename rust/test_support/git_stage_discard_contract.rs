@@ -261,6 +261,8 @@ pub fn run_submodule_unstage_contract(mut unstage: impl FnMut(&Path, &str)) {
 }
 
 /// Unstaging a conflicted path is refused and changes nothing.
+// Only the requests of a phone run this one.
+#[allow(dead_code)]
 pub fn run_conflict_unstage_contract(mut unstage: impl FnMut(&Path, &str) -> bool) {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().to_path_buf();

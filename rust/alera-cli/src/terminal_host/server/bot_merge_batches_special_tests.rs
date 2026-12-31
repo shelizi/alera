@@ -415,8 +415,7 @@ fn merge_rejects_changed_special_entries_without_touching_the_worktree() {
             Vec::new(),
             Vec::new(),
         )
-        .err()
-        .expect("a merge that changes a special Git entry must be rejected");
+        .expect_err("a merge that changes a special Git entry must be rejected");
         assert!(error.contains(path), "missing changed path in: {error}");
         assert_eq!(integration_tip(&repo), integration_before);
         assert_eq!(worktree_snapshot(&repo), worktree_before);

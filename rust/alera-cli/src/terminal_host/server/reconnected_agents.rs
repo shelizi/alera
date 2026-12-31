@@ -59,7 +59,7 @@ struct Candidate {
 }
 
 /// An Agent that waits at its prompt, or that works.
-pub(super) struct Reconnected {
+pub(crate) struct Reconnected {
     session: String,
     instance: u64,
     agent: &'static str,

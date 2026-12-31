@@ -108,7 +108,7 @@ pub(crate) struct CatalogProfile {
 impl Catalog {
     /// What another computer sent is stored and shown, so nothing in its names
     /// may hide or reorder text.
-    pub(crate) fn from_other(mut self) -> Option<Self> {
+    pub(crate) fn cleaned_from_other(mut self) -> Option<Self> {
         if !self.is_reasonable() {
             return None;
         }

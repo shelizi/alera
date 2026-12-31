@@ -64,7 +64,7 @@ pub fn is_filesystem_link(path: &Path, metadata: &fs::Metadata) -> io::Result<bo
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
             return Ok(metadata.file_type().is_symlink());
         }
-        return reparse_tag(path).map(is_name_surrogate_reparse_tag);
+        reparse_tag(path).map(is_name_surrogate_reparse_tag)
     }
     #[cfg(not(windows))]
     {
@@ -108,7 +108,7 @@ pub fn is_directory_junction(repo: &Repository, relative_path: &str) -> bool {
         let Some(workdir) = repo.workdir() else {
             return false;
         };
-        return is_junction(&workdir.join(relative));
+        is_junction(&workdir.join(relative))
     }
     #[cfg(not(windows))]
     {
@@ -133,9 +133,8 @@ fn is_ignored_directory_junction(repo: &Repository, relative_path: &str) -> bool
             "{}/",
             relative_path.replace('\\', "/").trim_end_matches('/')
         );
-        return repo
-            .status_should_ignore(std::path::Path::new(&directory_path))
-            .unwrap_or(false);
+        repo.status_should_ignore(std::path::Path::new(&directory_path))
+            .unwrap_or(false)
     }
     #[cfg(not(windows))]
     {

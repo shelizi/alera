@@ -90,10 +90,7 @@ impl ServerActor {
             id: lead.id.clone(),
             name: lead.name.clone(),
         };
-        let owner = bots
-            .bots
-            .iter()
-            .find(|bot| bot.session_ids.iter().any(|id| *id == chat));
+        let owner = bots.bots.iter().find(|bot| bot.session_ids.contains(&chat));
         let bot_name = owner.map(|bot| bot.name.clone());
 
         let (turn, words) = self.words_of_the_user(&chat).await?;

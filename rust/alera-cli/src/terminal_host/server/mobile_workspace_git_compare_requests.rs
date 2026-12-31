@@ -171,6 +171,7 @@ pub(super) fn workspace_git_revision_patch_with_tag(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn workspace_git_revision_patch_for_commits(
     repo: &Repository,
     base: Option<git2::Commit<'_>>,

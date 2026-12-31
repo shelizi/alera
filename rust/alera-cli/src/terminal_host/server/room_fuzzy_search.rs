@@ -61,9 +61,9 @@ impl Word {
         };
         let allowed = match chars.len() {
             2.. if chars.iter().all(is_cjk) => 1,
-            0..=2 => 0,
             3..=5 => 1,
-            _ => 2,
+            6.. => 2,
+            _ => 0,
         };
         let pieces = chars
             .chunks(chars.len().div_ceil(allowed + 1).max(1))

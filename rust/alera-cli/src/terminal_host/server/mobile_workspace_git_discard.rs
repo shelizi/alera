@@ -18,7 +18,7 @@ use std::path::{Component, Path, PathBuf};
 
 #[cfg(test)]
 #[path = "../../../../test_support/git_stage_discard_contract.rs"]
-mod shared_stage_discard_contract;
+pub(super) mod shared_stage_discard_contract;
 
 // The standard per-worktree Git index lock excludes competing Git writers
 // between the final review and replacement. Never remove an existing lock.

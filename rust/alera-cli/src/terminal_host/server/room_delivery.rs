@@ -1255,9 +1255,7 @@ impl ServerActor {
     /// Guards the legacy `Stopped` bypass against menus and confirmed drafts
     /// while leaving unrecognizable screens allowed to send.
     fn stopped_worker_screen_wait_reason(&self, session: &str) -> Option<&'static str> {
-        let Some(live) = self.sessions.get(session) else {
-            return None;
-        };
+        let live = self.sessions.get(session)?;
         let Ok(raw) = live.recent_screen_tail(None) else {
             return None;
         };

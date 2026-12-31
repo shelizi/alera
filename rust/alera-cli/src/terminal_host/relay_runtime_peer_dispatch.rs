@@ -3,6 +3,7 @@ use super::client_budget::{FrameReservation, RELAY_ASSEMBLY_BYTES, RELAY_REQUEST
 use crate::terminal_host::client::{ClientFrame, ClientHandle};
 use crate::terminal_host::relay_send_window::RelaySendWindow;
 use std::sync::Arc;
+#[cfg(test)]
 use std::time::Duration;
 use tokio::sync::{
     mpsc::{Receiver, Sender},
@@ -515,8 +516,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_full_relay_request_queue_stops_further_reads() {
-        let (requests, mut request_receiver) =
-            tokio::sync::mpsc::channel(HOST_REQUEST_QUEUE_CAPACITY);
+        let (requests, request_receiver) = tokio::sync::mpsc::channel(HOST_REQUEST_QUEUE_CAPACITY);
         let byte_budget = Arc::new(Semaphore::new(HOST_REQUEST_QUEUE_PERMITS_BYTES));
         for index in 0..HOST_REQUEST_QUEUE_CAPACITY {
             queue_host_request(

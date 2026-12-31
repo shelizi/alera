@@ -1,7 +1,6 @@
 use super::*;
 
-#[path = "../../test_support/git_stage_discard_contract.rs"]
-mod shared_stage_discard_contract;
+use super::git_stage_tests::shared_stage_discard_contract;
 
 #[test]
 fn git_discard_treats_selected_pathspec_characters_as_literals() {
