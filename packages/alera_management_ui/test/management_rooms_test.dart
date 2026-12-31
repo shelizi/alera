@@ -431,15 +431,22 @@ void main() {
     there = true;
     // What a Bot told it is one line, which has the way to it too.
     expect(find.text('To: Codex'), findsNothing);
-    await tester.tap(find.byIcon(Icons.open_in_new));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is ManagementOpenAgentButton && widget.line,
+      ),
+    );
     await settle(tester);
     expect(find.textContaining('The Terminal of this worker'), findsNothing);
     await tester.tap(find.text('Check again'));
     await tester.pump();
     await tester.tap(find.text('To: Codex').first);
     // Buttons stay at the newest report and at an own message.
-    expect(find.text('Open Agent'), findsNWidgets(2));
-    await tester.tap(find.text('Open Agent').last);
+    final buttons = find.byWidgetPredicate(
+      (widget) => widget is ManagementOpenAgentButton && !widget.line,
+    );
+    expect(buttons, findsNWidgets(2));
+    await tester.tap(buttons.last);
     await settle(tester);
     expect(opened, ['tab', 'tab', 'tab', 'tab']);
     await close(tester);

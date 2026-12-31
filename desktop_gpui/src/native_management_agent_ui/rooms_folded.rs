@@ -1,8 +1,33 @@
 //! What a Bot tells an Agent, as one quiet line until somebody wants to read it.
 use super::{
-    center_tabs::BotChatEvent, rooms_view::first_line, transcript_view::column, *,
+    center_tabs::BotChatEvent,
+    rooms_view::{first_line, LINK},
+    transcript_view::column,
+    *,
 };
 use alera_gpui_desktop::{management_bot_schedules::local_time, management_rooms::RoomMessage};
+
+/// The way to the Terminal of a worker, which stands out from the buttons beside
+/// it. Without `ground` it does not rival an answer that has none either, and
+/// without `labelled` only the icon shows.
+pub(super) fn open_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    ground: bool,
+    labelled: bool,
+) -> gpui_kit::component::button::Button {
+    let label: gpui::SharedString = label.into();
+    let button = gpui_kit::component::button::Button::new(id)
+        .ghost()
+        .xsmall()
+        .flex_shrink_0()
+        .child(icon(UiIcon::External, 12., LINK));
+    let button = if ground { button.bg(gpui::rgba((LINK << 8) | 0x29)) } else { button };
+    match labelled {
+        true => button.child(div().text_color(rgb(LINK)).child(label)),
+        false => button.tooltip(label),
+    }
+}
 
 impl NativeManagementPanel {
     pub(super) fn is_folded(&self, message: &RoomMessage) -> bool {
@@ -59,8 +84,8 @@ impl NativeManagementPanel {
                 .child(self.t(label))
         });
         let open = self.worker_link(message).map(|(workspace, tab)| {
-            icon_button(part("open"), UiIcon::External, self.t("Open Agent"), false)
-                .xsmall()
+            let labelled = !self.rooms.narrow.get();
+            open_button(part("open"), self.t("Open Agent"), false, labelled)
                 .on_click(cx.listener(move |_, _, _, cx| {
                     // The line below it would open as well.
                     cx.stop_propagation();
