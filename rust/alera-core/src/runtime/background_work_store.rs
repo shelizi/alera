@@ -17,7 +17,7 @@ use chrono::{DateTime, Duration, Utc};
 pub struct HeldTurn<'a> {
     pub tasks: &'a [BackgroundTask],
     pub until: DateTime<Utc>,
-    /// Messages its Agent has not read yet.
+    /// The IDs of messages this turn did not answer for certain.
     pub waiting: &'a [String],
 }
 
@@ -74,8 +74,8 @@ impl RuntimeStore {
     }
 
     /// Keeps the work running and posts what the Agent said as a step of it.
-    /// `waiting` is what this turn did not answer for certain. False when the
-    /// work is not under way.
+    /// `waiting` are the IDs of messages this turn did not answer for certain.
+    /// False when the work is not under way.
     pub async fn hold_bot_report(
         &self,
         id: &str,

@@ -6,7 +6,7 @@
 //! Worktree. Never follow arbitrary Hook paths or expose tool/reasoning data.
 use std::path::{Path, PathBuf};
 
-use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
+use alera_core::runtime::{DeliveredMessage, RuntimeStore, WorkspaceStatus};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -138,12 +138,12 @@ pub(super) async fn first_message(store: &RuntimeStore, event: &AgentHookEvent) 
     message_of(read, store, event).await
 }
 
-/// Those of the `sent` messages that the turn which ends here did not answer for
-/// certain. None of them when the transcript of the Agent cannot be read.
+/// The IDs of the `sent` messages that the turn which ends here did not answer
+/// for certain. None of them when the transcript of the Agent cannot be read.
 pub(super) async fn unanswered(
     store: &RuntimeStore,
     event: &AgentHookEvent,
-    sent: Vec<(String, DateTime<Utc>)>,
+    sent: &[DeliveredMessage],
 ) -> Vec<String> {
     match message_of(super::turn_inputs::read, store, event).await {
         Some(inputs) => inputs.unanswered(sent),

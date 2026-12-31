@@ -112,7 +112,7 @@ async fn a_report_leaves_open_what_it_does_not_answer() {
     let (_dir, store) = room().await;
     let work = reach(&store, 1, 1, &[State::Running]).await;
     let mut sent = Vec::new();
-    for (n, text) in [(1, "Say  OK"), (2, "Fix the\nbuild")] {
+    for (n, text) in [(1, "OK"), (2, "Say OK when the\nbuild is fixed")] {
         let target = Some((RoomTargetKind::Assignment, work.id.clone()));
         let ask = say(n, text, target);
         let ask = store.post_room_message(ask, start()).await.unwrap();
@@ -125,9 +125,9 @@ async fn a_report_leaves_open_what_it_does_not_answer() {
         }
         sent.push(ask.id);
     }
-    let open = store.unanswered_assignment_messages(&work.id).await;
-    let open: Vec<_> = open.unwrap().into_iter().map(|(text, _)| text).collect();
-    assert_eq!(open, ["Say  OK", "Fix the\nbuild"]);
+    let open = store.delivered_assignment_messages(&work.id).await;
+    let open: Vec<_> = open.unwrap().into_iter().map(|sent| sent.id).collect();
+    assert_eq!(open, sent);
     let report = |text: &str| BotAssignmentEvent::Reported {
         report: Some(text.into()),
     };
@@ -136,7 +136,7 @@ async fn a_report_leaves_open_what_it_does_not_answer() {
         async move { store.room_message(&id).await.unwrap().unwrap().delivery }
     };
 
-    let left = Unanswered::Texts(&open[1..]);
+    let left = Unanswered::Messages(&open[1..]);
     store
         .advance_leaving_unanswered(&work.id, report("OK"), left, start())
         .await
@@ -154,7 +154,7 @@ async fn a_report_leaves_open_what_it_does_not_answer() {
 
     for (unanswered, now) in [
         (Unanswered::All, RoomDelivery::Delivered),
-        (Unanswered::Texts(&[]), RoomDelivery::Answered),
+        (Unanswered::Messages(&[]), RoomDelivery::Answered),
     ] {
         store
             .advance_bot_assignment(&work.id, BotAssignmentEvent::Resumed, start())

@@ -21,6 +21,9 @@ pub(super) fn check_message(id: &str, text: &str, files: &[RoomAttachment]) -> H
     check_text(id, "files").map(|_| String::new())
 }
 
+/// Stands between a message and the paths of its files.
+pub(super) const FILES_FOLLOW: &str = "Attached files:";
+
 /// What is typed into the Terminal of a worker.
 pub(super) fn with_files(text: &str, files: &[RoomAttachment]) -> String {
     if files.is_empty() {
@@ -30,7 +33,7 @@ pub(super) fn with_files(text: &str, files: &[RoomAttachment]) -> String {
     if !all.is_empty() {
         all.push_str("\n\n");
     }
-    all.push_str("Attached files:");
+    all.push_str(FILES_FOLLOW);
     for file in files {
         all.push_str(&format!("\n- {}", file.path));
     }

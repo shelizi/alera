@@ -372,7 +372,7 @@ pub(super) async fn advance(
     event: BotAssignmentEvent,
     now: DateTime<Utc>,
 ) -> Result<(BotAssignment, bool)> {
-    advance_leaving(connection, id, event, Unanswered::Texts(&[]), now).await
+    advance_leaving(connection, id, event, Unanswered::Messages(&[]), now).await
 }
 
 async fn advance_leaving(
@@ -566,7 +566,7 @@ impl RuntimeStore {
         event: BotAssignmentEvent,
         now: DateTime<Utc>,
     ) -> Result<(BotAssignment, bool)> {
-        let answered = Unanswered::Texts(&[]);
+        let answered = Unanswered::Messages(&[]);
         self.advance_leaving_unanswered(id, event, answered, now)
             .await
     }

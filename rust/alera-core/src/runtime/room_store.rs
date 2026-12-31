@@ -469,10 +469,18 @@ struct Answered {
 /// that the Agent answered them.
 #[derive(Clone, Copy, Debug)]
 pub enum Unanswered<'a> {
-    /// Those with these texts.
-    Texts(&'a [String]),
+    /// Those with these IDs.
+    Messages(&'a [String]),
     /// No turn ended just now.
     All,
+}
+
+/// A message its Agent got but did not answer for certain.
+#[derive(Clone, Debug)]
+pub struct DeliveredMessage {
+    pub id: String,
+    pub text: String,
+    pub created_at: DateTime<Utc>,
 }
 
 async fn answer_delivered(
@@ -480,19 +488,16 @@ async fn answer_delivered(
     assignment: &str,
     unanswered: Unanswered<'_>,
 ) -> Result<Answered> {
-    let Unanswered::Texts(waiting) = unanswered else {
+    let Unanswered::Messages(open) = unanswered else {
         return Ok(Answered::default());
     };
-    let plain = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let waiting: Vec<_> = waiting.iter().map(|text| plain(text)).collect();
-    let delivered: Vec<(String, String, String)> = sqlx::query_as("SELECT id,author,text FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
+    let delivered: Vec<(String, String)> = sqlx::query_as("SELECT id,author FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
         .bind(assignment)
         .fetch_all(&mut *connection)
         .await?;
     let mut answered = Answered::default();
-    for (id, author, text) in delivered {
-        let text = plain(&text);
-        if !text.is_empty() && waiting.iter().any(|waits| waits.contains(&text)) {
+    for (id, author) in delivered {
+        if open.contains(&id) {
             continue;
         }
         sqlx::query("UPDATE roomMessages SET delivery='answered' WHERE id=?")
@@ -540,7 +545,7 @@ pub(super) async fn post_progress(
         // Without words nothing was answered yet.
         return Ok(());
     }
-    let answered = answer_delivered(connection, asked, Unanswered::Texts(waiting)).await?;
+    let answered = answer_delivered(connection, asked, Unanswered::Messages(waiting)).await?;
     // They may already be there, read from the transcript of this turn.
     let last: Option<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND event IS NULL ORDER BY sequence DESC LIMIT 1")
         .bind(&item.id).fetch_optional(&mut *connection).await?;
@@ -922,19 +927,22 @@ impl RuntimeStore {
             .fetch_all(self.pool()).await?.iter().map(message).collect()
     }
 
-    /// The text of each message its Agent got but has not answered, and when it
-    /// was written.
-    pub async fn unanswered_assignment_messages(
+    /// The oldest first.
+    pub async fn delivered_assignment_messages(
         &self,
         assignment: &str,
-    ) -> Result<Vec<(String, DateTime<Utc>)>> {
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT text,createdAt FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
+    ) -> Result<Vec<DeliveredMessage>> {
+        let rows: Vec<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
             .bind(assignment)
             .fetch_all(self.pool())
             .await?;
         Ok(rows
             .into_iter()
-            .map(|(text, at)| (text, parse_timestamp(&at)))
+            .map(|(id, text, at)| DeliveredMessage {
+                id,
+                text,
+                created_at: parse_timestamp(&at),
+            })
             .collect())
     }
 

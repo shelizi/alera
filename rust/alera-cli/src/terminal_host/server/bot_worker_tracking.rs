@@ -40,7 +40,7 @@ pub(super) struct WorkerStatus<'a> {
     pub questions: Option<Vec<RoomQuestion>>,
     /// The ID and the kind of what still runs at the end of the turn.
     pub background: Vec<(String, String)>,
-    /// Messages it got that the end of this turn does not answer for certain.
+    /// The IDs of messages the end of this turn does not answer for certain.
     pub waiting: Vec<String>,
     /// The turn ended with an error of the provider. The user did not end it.
     pub failed: bool,
@@ -76,14 +76,14 @@ impl ServerActor {
         let store = &self.runtime_store;
         let sent = async {
             match self.bot_worker(&event.terminal_session_id).await? {
-                Some(item) => store.unanswered_assignment_messages(&item.id).await,
+                Some(item) => store.delivered_assignment_messages(&item.id).await,
                 None => Ok(Vec::new()),
             }
         };
         match sent.await {
             // Most turns end without a message, and then no file is read.
             Ok(sent) if sent.is_empty() => Vec::new(),
-            Ok(sent) => super::agent_context_transcript::unanswered(store, event, sent).await,
+            Ok(sent) => super::agent_context_transcript::unanswered(store, event, &sent).await,
             Err(error) => {
                 tracing::warn!("the messages to a worker were not looked for: {error}");
                 Vec::new()
@@ -187,7 +187,7 @@ impl ServerActor {
             }
             AgentPresenceState::Done => return Ok(()),
         };
-        let unanswered = Unanswered::Texts(&status.waiting);
+        let unanswered = Unanswered::Messages(&status.waiting);
         let (now_at, new) = store
             .advance_leaving_unanswered(&item.id, event, unanswered, now)
             .await?;

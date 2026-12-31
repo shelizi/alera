@@ -2,6 +2,7 @@
 //! end of a turn does not answer everything its Terminal got: a message can
 //! still wait, or be read together with another one that was typed at the same
 //! time, and then a short reply says nothing about which one it answers.
+use alera_core::runtime::DeliveredMessage;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::{
@@ -10,7 +11,7 @@ use std::{
     path::Path,
 };
 
-use crate::agent_status::holds_message;
+use super::room_attachments::FILES_FOLLOW;
 
 const MAX_SCAN: u64 = 1024 * 1024;
 
@@ -23,33 +24,96 @@ enum Step {
     Stopped,
 }
 
-#[derive(Debug, Default, PartialEq)]
+/// Something the Agent read.
+#[derive(Debug)]
+struct Input {
+    text: String,
+    at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug)]
 pub(super) struct TurnInputs {
-    /// Not read yet.
-    waiting: Vec<String>,
+    /// Not read yet, for an Agent that notes that.
+    waiting: Option<Vec<String>>,
     /// Read at once, and answered with nothing but words.
     together: Vec<String>,
-    /// All that was read since then. None when the Agent notes what waits.
-    read: Option<(DateTime<Utc>, Vec<String>)>,
+    read: Vec<Input>,
+    /// When the part of the transcript that was looked at begins.
+    since: Option<DateTime<Utc>>,
 }
 
 impl TurnInputs {
-    /// Those of the `sent` messages that this turn does not answer for certain.
-    pub(super) fn unanswered(&self, sent: Vec<(String, DateTime<Utc>)>) -> Vec<String> {
-        let holds = |all: &[String], text: &str| all.iter().any(|told| holds_message(told, text));
-        let open = |(text, at): &(String, DateTime<Utc>)| {
-            holds(&self.waiting, text)
-                || holds(&self.together, text)
-                || self.read.as_ref().is_some_and(|(since, read)| {
-                    // An older one can have been read before what is known.
-                    since <= at && !text.trim().is_empty() && !holds(read, text)
-                })
+    /// The IDs of those that this turn does not answer for certain. `sent` has
+    /// the oldest first.
+    pub(super) fn unanswered(&self, sent: &[DeliveredMessage]) -> Vec<String> {
+        let unread = self.unread(sent);
+        let open = |message: &&DeliveredMessage| {
+            let told = |text: &String| is_message(text, &message.text);
+            unread.contains(&message.id.as_str()) || self.together.iter().any(told)
         };
-        sent.into_iter()
-            .filter(open)
-            .map(|(text, _)| text)
-            .collect()
+        let open = sent.iter().filter(open);
+        open.map(|message| message.id.clone()).collect()
     }
+
+    /// Each input is one message, so the same words can be sent twice.
+    fn unread<'a>(&self, sent: &'a [DeliveredMessage]) -> Vec<&'a str> {
+        let mut unread: Vec<&'a str> = Vec::new();
+        if let Some(waiting) = &self.waiting {
+            // What was sent last is read last.
+            for text in waiting.iter().rev() {
+                let mut newest = sent.iter().rev();
+                let waits = newest.find(|message| {
+                    is_message(text, &message.text) && !unread.contains(&message.id.as_str())
+                });
+                unread.extend(waits.map(|message| message.id.as_str()));
+            }
+            return unread;
+        }
+        let mut used = vec![false; self.read.len()];
+        for message in sent {
+            // An older one can have been read before what is known.
+            let known = self.since.is_some_and(|since| since <= message.created_at);
+            if !known || message.text.trim().is_empty() {
+                continue;
+            }
+            let read = self.read.iter().enumerate().position(|(at, input)| {
+                !used[at]
+                    && input.at >= Some(message.created_at)
+                    && is_message(&input.text, &message.text)
+            });
+            match read {
+                Some(at) => used[at] = true,
+                None => unread.push(message.id.as_str()),
+            }
+        }
+        unread
+    }
+}
+
+/// Whether what an Agent read is this message and not only holds its words.
+fn is_message(told: &str, message: &str) -> bool {
+    let plain = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut told = told.trim();
+    // Claude Code puts a long paste between two marks.
+    if let Some((_, pasted)) = told
+        .strip_prefix("<pasted_content")
+        .and_then(|rest| rest.split_once('>'))
+    {
+        told = pasted
+            .rsplit_once("</pasted_content")
+            .map_or(pasted, |(text, _)| text);
+    }
+    let (told, message) = (plain(told), plain(message));
+    let Some(more) = told.strip_prefix(&message).filter(|_| !message.is_empty()) else {
+        return false;
+    };
+    // What Alera itself adds below a message.
+    let added = more.trim_start();
+    more.is_empty()
+        || (added.len() < more.len()
+            && [FILES_FOLLOW, "[Alera] "]
+                .iter()
+                .any(|own| added.starts_with(own)))
 }
 
 /// The words of a message, which some programs split into parts.
@@ -111,12 +175,13 @@ fn codex_step(record: &Value) -> Option<Step> {
 
 /// What was told at once and got nothing but a reply. More than a reply settles
 /// it, and so does the same message when it is told again by itself.
-fn told_together(steps: &[Step]) -> Vec<String> {
+fn told_together<'a>(steps: impl Iterator<Item = &'a Step>) -> Vec<String> {
+    // The turn that ends now has a reply, even one that is not written yet.
+    static END: [Step; 2] = [Step::Said, Step::Stopped];
     let mut open: Vec<&String> = Vec::new();
     let mut told: Vec<&String> = Vec::new();
     let (mut said, mut worked) = (false, false);
-    // The turn that ends now has a reply, even one that is not written yet.
-    for step in steps.iter().chain([&Step::Said, &Step::Stopped]) {
+    for step in steps.chain(&END) {
         if matches!(step, Step::Told(_) | Step::Stopped) && (said || worked) {
             open.retain(|text| !told.contains(text));
             if told.len() > 1 && !worked {
@@ -152,7 +217,7 @@ pub(super) fn read(
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
     file.take(MAX_SCAN).read_to_end(&mut bytes)?;
-    let mut since = None;
+    let (mut since, mut now) = (None, None);
     let mut steps = Vec::new();
     for line in bytes.split(|byte| *byte == b'\n') {
         // The first line may be half a line, which does not parse.
@@ -161,27 +226,29 @@ pub(super) fn read(
         };
         let at = record["timestamp"].as_str();
         let at = at.and_then(|at| DateTime::parse_from_rfc3339(at).ok());
-        since = since.or(at.map(|at| at.with_timezone(&Utc)));
-        steps.extend(step_of(&record));
+        let at = at.map(|at| at.with_timezone(&Utc));
+        since = since.or(at);
+        // Claude Code notes when something was typed, not when it was read.
+        now = now.max(at);
+        steps.extend(step_of(&record).map(|step| (now, step)));
     }
-    let together = told_together(&steps);
-    if provider == "claude" {
-        let queue = super::agent_waiting_prompts::read(path, provider, native)?;
-        return Ok(Some(TurnInputs {
-            waiting: queue.unwrap_or_default().waiting,
-            together,
-            read: None,
-        }));
-    }
-    let told = steps.into_iter().filter_map(|step| match step {
-        Step::Told(text) => Some(text),
+    let together = told_together(steps.iter().map(|(_, step)| step));
+    let waiting = match provider {
+        "claude" => {
+            let queue = super::agent_waiting_prompts::read(path, provider, native)?;
+            Some(queue.unwrap_or_default().waiting)
+        }
+        _ => None,
+    };
+    let read = steps.into_iter().filter_map(|(at, step)| match step {
+        Step::Told(text) => Some(Input { text, at }),
         _ => None,
     });
-    let told = told.collect();
     Ok(Some(TurnInputs {
-        waiting: Vec::new(),
+        waiting,
         together,
-        read: since.map(|since| (since, told)),
+        read: read.collect(),
+        since,
     }))
 }
 
@@ -198,16 +265,59 @@ mod tests {
             .with_timezone(&Utc)
     }
 
-    /// What stays open of a message with the text `Do the work`.
-    fn left(provider: &str, records: &[Value], sent_at: &str) -> bool {
+    fn sent(id: &str, text: &str, time: &str) -> DeliveredMessage {
+        DeliveredMessage {
+            id: id.into(),
+            text: text.into(),
+            created_at: at(time),
+        }
+    }
+
+    fn inputs(provider: &str, records: &[Value]) -> TurnInputs {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.jsonl");
         let lines: Vec<_> = records.iter().map(Value::to_string).collect();
         std::fs::write(&path, lines.join("\n")).unwrap();
-        let inputs = read(&path, provider, "a").unwrap().unwrap();
-        let open = inputs.unanswered(vec![("Do the work".into(), at(sent_at))]);
-        assert!(open.is_empty() || open == ["Do the work"]);
-        !open.is_empty()
+        read(&path, provider, "a").unwrap().unwrap()
+    }
+
+    /// Whether a message with the text `Do the work` stays open.
+    fn left(provider: &str, records: &[Value], sent_at: &str) -> bool {
+        let work = [sent("work", "Do the work", sent_at)];
+        !inputs(provider, records).unanswered(&work).is_empty()
+    }
+
+    #[test]
+    fn a_message_is_not_what_only_holds_its_words() {
+        for told in [
+            "OK",
+            " OK\n",
+            "OK\n\nAttached files:\n- a.png",
+            "OK\n\n[Alera] Be short.",
+            "<pasted_content id=\"7\">\nOK\n</pasted_content id=\"7\">",
+        ] {
+            assert!(is_message(told, "OK"), "{told}");
+        }
+        for told in ["Say OK", "OK then", "OKAttached files:", "ok", ""] {
+            assert!(!is_message(told, "OK"), "{told}");
+        }
+        assert!(!is_message("OK", "") && !is_message("", ""));
+    }
+
+    #[test]
+    fn the_same_words_can_be_sent_twice() {
+        let queue = |operation: &str, text: &str| {
+            json!({"type":"queue-operation","operation":operation,"sessionId":"a",
+                "content":text})
+        };
+        let both = [sent("first", "OK", START), sent("second", "OK", START)];
+        let waits = [user("OK"), queue("enqueue", "OK")];
+        assert_eq!(inputs("claude", &waits).unanswered(&both), ["second"]);
+        let long = [user("OK"), queue("enqueue", "Say OK when it works")];
+        assert!(inputs("claude", &long).unanswered(&both).is_empty());
+        let told = json!({"type":"event_msg","timestamp":START,
+            "payload":{"type":"user_message","message":"OK"}});
+        assert_eq!(inputs("codex", &[told]).unanswered(&both), ["second"]);
     }
 
     fn user(text: &str) -> Value {
@@ -302,9 +412,9 @@ mod tests {
 
     #[test]
     fn codex_answers_only_what_it_noted() {
-        let event =
-            |payload: Value| json!({"type":"event_msg","timestamp":START,"payload":payload});
-        let began = event(json!({"type":"task_started"}));
+        let event = |payload: Value| json!({"type":"event_msg","timestamp":"2026-12-31T01:57:00Z","payload":payload});
+        let began = json!({"type":"event_msg","timestamp":START,
+            "payload":{"type":"task_started"}});
         let told = |text: &str| {
             event(json!({"type":"item_completed",
                 "item":{"type":"UserMessage","content":[{"type":"text","text":text}]}}))
