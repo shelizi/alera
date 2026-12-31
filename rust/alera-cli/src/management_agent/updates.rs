@@ -106,6 +106,8 @@ impl State {
                 }
                 return None;
             }
+            // The transport took those that matter.
+            Some(crate::management_native::OWN_TURN) => return None,
             Some("agent_message_chunk") => self.hear_reply(update)?,
             Some("user_message_chunk") => {
                 self.end_reply(replay, false);

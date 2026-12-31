@@ -1597,6 +1597,11 @@ const managementStrings = <String, List<String>>{
     '消息已在发送中。',
     'メッセージはすでに送信中です。',
   ],
+  'Stopped before the Agent read it.': [
+    '已停止，Agent 還沒讀到這則訊息。',
+    '已停止，Agent 还没读到这条消息。',
+    'エージェントが読む前に停止しました。',
+  ],
   'The Bot waits for your answer in its chat.': [
     'Bot 正在它的對話中等你回覆。',
     'Bot 正在它的对话中等你回复。',
@@ -3534,6 +3539,18 @@ const managementStrings = <String, List<String>>{
         'Agent はターミナルで確認を待っています。何も送信されていません。',
       ],
   'Too many attachments.': ['附件數量過多。', '附件数量过多。', '添付ファイルが多すぎます。'],
+  'Conversation Handed Over to the Lead': [
+    '交給組長的對話',
+    '交给组长的对话',
+    'リーダーに引き継いだ会話',
+  ],
+  'What You Wrote There': ['你在那裡寫的話', '你在那里写的话', 'そこであなたが書いた内容'],
+  'Summary by the Agent, Not Verified': [
+    'Agent 寫的彙總，未經驗證',
+    'Agent 写的汇总，未经验证',
+    'Agent による要約（未検証）',
+  ],
+  'Show More': ['顯示更多', '显示更多', 'もっと見る'],
   'Bot': ['機器人', '机器人', 'ボット'],
   'Bug': ['錯誤', '错误', 'バグ'],
   'Chart': ['圖表', '图表', 'チャート'],

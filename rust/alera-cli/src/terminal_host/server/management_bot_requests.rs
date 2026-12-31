@@ -339,6 +339,7 @@ impl ServerActor {
                 bot_creation: Some(proposal.clone()),
             }),
             replaces: None,
+            details: None,
         };
         let id = self
             .runtime_store

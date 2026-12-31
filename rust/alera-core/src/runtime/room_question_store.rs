@@ -6,6 +6,7 @@ use super::{
     bot_lead_work_store::works_of,
     management_bot_store::{bots_in, save_bots, ManagementBot, MAX_MANAGEMENT_BOTS},
     room_notice_store::{note, RoomNoticeKind},
+    room_question_details_store::{check_details, keep_details, with_details},
     room_question_end_store::{
         replace_earlier, replace_of_work, RoomAsk, RoomConfirm, RoomQuestionEnded,
     },
@@ -34,6 +35,7 @@ const MAX_OWN_CHARS: usize = 2000;
 /// closed without one was answered in words or is no longer asked. `own` holds
 /// what the user wrote for each question instead of or besides a choice.
 /// `ended` says why nobody has to answer it, and `toldAt` when its Bot heard.
+/// `details` explains it in the same card, above the question.
 pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQuestions (
     messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
     assignmentId TEXT,
@@ -43,10 +45,11 @@ pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQue
     own TEXT,
     confirm TEXT,
     ended TEXT,
-    toldAt TEXT
+    toldAt TEXT,
+    details TEXT
 );";
 /// Columns that came later, for a database from before.
-pub(super) const ROOM_QUESTION_COLUMNS: &[&str] = &["own", "confirm", "ended", "toldAt"];
+pub(super) const ROOM_QUESTION_COLUMNS: &[&str] = &["own", "confirm", "ended", "toldAt", "details"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -68,6 +71,8 @@ pub struct RoomOption {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomQuestions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<String>,
     pub items: Vec<RoomQuestion>,
     pub answers: Option<Vec<Vec<usize>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -105,6 +110,7 @@ pub fn check_room_questions(items: &[RoomQuestion]) -> Result<()> {
 
 pub fn check_room_ask(ask: &RoomAsk) -> Result<()> {
     check_room_questions(&ask.items)?;
+    check_details(ask.details.as_deref())?;
     let fits = |text: &str| {
         let allowed = |c: char| !c.is_control() || c == '\n';
         !text.trim().is_empty()
@@ -212,6 +218,7 @@ pub(super) async fn close(
 
 pub(super) fn questions(row: &SqliteRow) -> Result<RoomQuestions> {
     Ok(RoomQuestions {
+        details: row.try_get("details")?,
         items: serde_json::from_str(&row.try_get::<String, _>("questions")?)?,
         answers: row
             .try_get::<Option<String>, _>("answers")?
@@ -235,7 +242,7 @@ pub(super) fn questions(row: &SqliteRow) -> Result<RoomQuestions> {
 
 async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option<RoomQuestions>> {
     sqlx::query(
-        "SELECT questions,answers,own,confirm,ended,closedAt FROM roomQuestions WHERE messageId=?",
+        "SELECT questions,answers,own,confirm,ended,closedAt,details FROM roomQuestions WHERE messageId=?",
     )
     .bind(message)
     .fetch_optional(connection)
@@ -317,23 +324,25 @@ pub(super) async fn close_of_work(
 async fn ask_of_work(
     connection: &mut SqliteConnection,
     item: &BotAssignment,
-    items: &[RoomQuestion],
-    confirm: Option<&RoomConfirm>,
+    ask: &RoomAsk,
     now: DateTime<Utc>,
 ) -> Result<Option<String>> {
+    let (items, confirm) = (ask.items.as_slice(), ask.confirm.as_ref());
+    let details = ask.details.as_deref();
     replace_of_work(connection, &item.id, now).await?;
     let origin = origin_of(connection, &item.id).await?;
     let id = insert_step(
         connection,
         item,
         None,
-        &written(items, confirm),
+        &with_details(details, written(items, confirm)),
         origin,
         now,
     )
     .await?;
     if let Some(id) = &id {
         keep(connection, id, Some(&item.id), items, confirm).await?;
+        keep_details(connection, id, details).await?;
     }
     Ok(id)
 }
@@ -378,13 +387,15 @@ impl RuntimeStore {
             let item = assignment_in(&mut tx, work)
                 .await?
                 .context("Assignment not found")?;
-            let id = ask_of_work(&mut tx, &item, items, confirm, now).await?;
+            let id = ask_of_work(&mut tx, &item, ask, now).await?;
             tx.commit().await?;
             return id.context("The project of this work was removed");
         }
-        let text = written(items, confirm);
+        let details = ask.details.as_deref();
+        let text = with_details(details, written(items, confirm));
         let (id, project) = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
         keep(&mut tx, &id, None, items, confirm).await?;
+        keep_details(&mut tx, &id, details).await?;
         let named = ask.replaces.as_deref();
         replace_earlier(&mut tx, &chat.bot_id, &id, named, now).await?;
         prune(&mut tx, project.as_deref()).await?;
@@ -412,7 +423,11 @@ impl RuntimeStore {
             return Ok(false);
         }
         // The project may be gone while its worker still asks.
-        let added = ask_of_work(&mut tx, item, items, None, now).await?;
+        let ask = RoomAsk {
+            items: items.to_vec(),
+            ..Default::default()
+        };
+        let added = ask_of_work(&mut tx, item, &ask, now).await?;
         tx.commit().await?;
         Ok(added.is_some())
     }

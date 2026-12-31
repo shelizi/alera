@@ -1,5 +1,6 @@
 //! Tools a Bot steers its workers with: what it sent, what is done, what
 //! changed, what was said, and how Alera itself is.
+use crate::management_handoff_mcp::{self as handoff, HandToLead, HandedOverChat};
 use crate::management_room_mcp::{self as room, RoomLookup};
 use alera_core::{
     management_acp::ManagementProvider,
@@ -34,6 +35,7 @@ pub(crate) fn hands_work_on(name: &str) -> bool {
     matches!(
         name,
         ASSIGN_BOT
+            | handoff::HAND
             | "alera.propose_worker"
             | "alera.message_worker"
             | "alera.propose_agent_message"
@@ -112,6 +114,8 @@ pub(crate) enum WorkRequest {
     ReadRoomMessage {
         message_id: String,
     },
+    HandToLead(HandToLead),
+    ReadHandedOver(HandedOverChat),
     RenameWork {
         assignment_id: String,
         title: String,
@@ -235,6 +239,7 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"workspaceId":name(),"tabId":name(),"handle":name(),"screenId":{"type":"string","minLength":16,"maxLength":16,"pattern":"^[0-9a-f]{16}$"},"keys":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1,"maxLength":16}},"reason":{"type":"string","minLength":1,"maxLength":200}}),
             &["workspaceId","tabId","handle","screenId","keys","reason"],false),
     ];
+    tools.extend(handoff::catalog());
     tools.extend(crate::management_lead_tools_mcp::catalog());
     tools
 }
@@ -257,6 +262,8 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
         room::SEARCH => room::NAMES,
         room::READ => &["message"],
+        handoff::HAND => handoff::HAND_NAMES,
+        handoff::READ => handoff::READ_NAMES,
         CREATE_MERGE_BATCH => &["title", "projectId"],
         LIST_MERGE_BATCHES => &[],
         ADD_MERGE_BRANCH => &[
@@ -417,6 +424,8 @@ impl WorkRequest {
                         .map_err(|_| "Expected the link or the ID of one message")?,
                 }
             }
+            handoff::HAND => Self::HandToLead(HandToLead::parse(args)?),
+            handoff::READ => Self::ReadHandedOver(HandedOverChat::parse(args)?),
             RENAME => Self::RenameWork {
                 assignment_id: assignment_id()?,
                 title: exact("title")
@@ -854,6 +863,7 @@ mod tests {
             SEND_KEYS,
             room::SEARCH,
             room::READ,
+            handoff::READ,
             "alera.get_context",
             "alera.read_tab",
             "alera.search_tabs",

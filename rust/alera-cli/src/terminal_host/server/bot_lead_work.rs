@@ -153,6 +153,21 @@ impl ServerActor {
         }
     }
 
+    /// A turn the program began by itself does not say what it is about, so it
+    /// may belong to work the lead has not accepted yet.
+    async fn may_go_on_with_lead_work(&self, chat: &str) -> HostResult<bool> {
+        if !self.management_agent.is_on_its_own(chat) {
+            return Ok(false);
+        }
+        let store = &self.runtime_store;
+        let bots = store.management_bots().await.map_err(stored)?;
+        let mut bots = bots.bots.iter();
+        let Some(bot) = bots.find(|bot| bot.own_session_ids.iter().any(|own| own == chat)) else {
+            return Ok(false);
+        };
+        store.has_open_bot_work(&bot.id).await.map_err(stored)
+    }
+
     /// Refuses a tool that would hand work of the lead on. Without certainty
     /// about the turn nothing is handed on either.
     pub(super) async fn check_handing_on(
@@ -177,6 +192,9 @@ impl ServerActor {
         };
         match self.lead_work_in_turn(&chat).await.map_err(stored)? {
             Some(_) => Err(HostError::state(NO_HANDING_ON)),
+            None if self.may_go_on_with_lead_work(&chat).await? => {
+                Err(HostError::state(NO_HANDING_ON))
+            }
             None => Ok(()),
         }
     }
@@ -205,7 +223,14 @@ impl ServerActor {
         let worker = item.worker_bot_id.as_deref().unwrap_or_default();
         let chat = self.chat_of_room_bot(worker).await?;
         let mut works = None;
+        let mut unread = Vec::new();
         if let Some(chat) = chat {
+            for (turn, message) in self.management_agent.waiting_messages(&chat) {
+                let about = self.lead_work_of(&message).await.map_err(stored)?;
+                if about.is_some_and(|about| about.id == item.id) {
+                    unread.push((chat.clone(), turn));
+                }
+            }
             let now = self.lead_work_in_turn(&chat).await.map_err(stored)?;
             works = now.filter(|now| now.id == item.id).map(|_| chat);
         }
@@ -214,6 +239,10 @@ impl ServerActor {
             .stop_bot_work(&item.id, Utc::now())
             .await
             .map_err(stored)?;
+        // The Agent has these already, but must not begin with them.
+        for (chat, turn) in unread {
+            self.management_agent.withdraw(&chat, &turn);
+        }
         if let Some(chat) = works {
             self.management_agent.stop_answer(&chat);
         }

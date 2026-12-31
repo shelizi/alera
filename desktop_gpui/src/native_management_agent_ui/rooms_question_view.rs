@@ -1,6 +1,7 @@
 //! A question with choices in the group chat.
 use super::rooms_close_question::{asks_to_close, close_question};
 use super::rooms_confirm::QuestionCard;
+use super::rooms_handoff::{card_title, room_card};
 use super::rooms_own_answer::{all_answered, fits, is_answered, NOT_WRITTEN};
 use super::{rooms_waiting::spot, *};
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
@@ -261,16 +262,13 @@ impl NativeManagementPanel {
         let muted = || div().text_xs().text_color(rgb(MUTED));
         let confirms = asked.is_confirmation();
         let unanswered = !asked.open && asked.answers.is_none();
-        let mut card = div()
-            .ml(px(20.))
-            .max_w(px(560.))
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(rgb(BORDER));
+        let place = if listed { "list" } else { "chat" };
+        let mut card = room_card();
+        // Above the question, which stays in view while this is folded.
+        if let Some(details) = &asked.details {
+            let part = format!("{place}-details");
+            card = card.child(self.card_note(&message.id, &part, details, cx));
+        }
         let paged = asked.items.len() > 1;
         let page = match self.rooms.question_pages.get(&message.id) {
             Some(page) if paged => (*page).min(asked.items.len()),
@@ -295,11 +293,7 @@ impl NativeManagementPanel {
             let model = bot.model.as_deref().unwrap_or(&default);
             let effort = bot.effort.as_deref().unwrap_or(&default);
             card = card
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(self.t("Bot Setup Preview")),
-                )
+                .child(card_title().child(self.t("Bot Setup Preview")))
                 .child(value("Name: {value}", &bot.name))
                 .child(value(
                     if bot.purpose.is_empty() {
@@ -333,10 +327,10 @@ impl NativeManagementPanel {
                 let shown = |text: &String| if hosts { self.t(text) } else { text.clone() };
                 let words = close_question(self.locale, &item.question);
                 card = card.child(match message.file_links.is_empty() {
-                    true => div().child(words),
+                    true => card_title().child(words),
                     false => {
                         let key = format!("room-question-words-{}-{at}", message.id);
-                        div().child(self.words_with_files(
+                        card_title().child(self.words_with_files(
                             key,
                             words,
                             None,
@@ -347,7 +341,8 @@ impl NativeManagementPanel {
                 });
                 if let Some(affects) = asked.affects.as_ref().filter(|_| confirms) {
                     let affects = self.tf("Affects: {text}", &[("text", affects)]);
-                    card = card.child(muted().child(affects));
+                    let part = format!("{place}-affects");
+                    card = card.child(self.card_note(&message.id, &part, &affects, cx));
                 }
                 if confirms && asked.open {
                     // Buttons take the place of the two choices.
@@ -369,7 +364,6 @@ impl NativeManagementPanel {
                         .is_some_and(|marked| marked.contains(&option));
                     let mark = choice_mark(marked, item.multiple);
                     let id = message.id.clone();
-                    let place = if listed { "list" } else { "chat" };
                     let spot = spot(format!("{place}:choice:{id}:{at}:{option}"));
                     card = card.child(
                         div()

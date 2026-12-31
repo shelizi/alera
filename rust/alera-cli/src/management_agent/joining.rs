@@ -79,7 +79,7 @@ impl HeldPrompt {
 /// A message the program has, or is about to get, but did not read yet.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Waiting {
-    turn: String,
+    pub(super) turn: String,
     text: String,
     /// Of the group chat. Empty for what the user wrote in this chat itself.
     pub(super) message: String,
@@ -87,10 +87,38 @@ pub(super) struct Waiting {
     files: Value,
     #[serde(default)]
     project: Value,
+    /// Its event, when the history has it already because a turn of the
+    /// program itself came first (`own_turns`).
+    #[serde(default)]
+    pub(super) told: Value,
+    #[serde(default)]
+    pub(super) alone: bool,
+    /// Stopped before the program read it. It ends as soon as its turn comes.
+    #[serde(default)]
+    pub(super) cancelled: bool,
 }
 
 impl Waiting {
+    /// A message that began a turn and has to wait after all.
+    pub(super) fn again(turn: String, answers: Option<String>, told: Value, alone: bool) -> Self {
+        Self {
+            turn,
+            text: String::new(),
+            message: answers.unwrap_or_default(),
+            files: Value::Null,
+            project: Value::Null,
+            told,
+            alone,
+            cancelled: false,
+        }
+    }
+
     fn event(&self, turn: Option<&str>) -> Value {
+        if self.told.is_object() {
+            let mut event = super::own_turns::resumed(&self.told);
+            event["turnId"] = json!(turn);
+            return event;
+        }
         let mut event = json!({"kind":"userPrompt","turnId":turn,"text":self.text});
         if !self.message.is_empty() {
             event["origin"] = json!("room");
@@ -141,7 +169,7 @@ impl State {
         let waiting = self
             .waiting
             .iter()
-            .filter(|waiting| waiting.message.is_empty())
+            .filter(|waiting| waiting.message.is_empty() && waiting.told.is_null())
             .map(|waiting| {
                 json!({"id":waiting.turn,"text":waiting.text,"attachments":waiting.files,
                     "project":waiting.project})
@@ -194,11 +222,12 @@ impl State {
 
     pub(super) fn follow_words(&mut self, event: &Value) {
         const MAX_WORDS: usize = 64 * 1024;
-        if event["kind"] == "userPrompt" {
+        if event["kind"] == "userPrompt" || event["kind"] == super::own_turns::RESUMED {
             self.reads = Some(event.clone());
             if event["joined"] != true {
                 self.began = Some(event.clone());
             }
+            self.background.told(event);
             self.words.clear();
             self.tool = None;
         }
@@ -225,6 +254,9 @@ impl State {
             let mut event = read.event(self.turn.as_deref());
             event["joined"] = json!(true);
             self.push(event);
+            if read.cancelled {
+                self.stop_what_began();
+            }
         }
     }
 
@@ -242,9 +274,21 @@ impl State {
         self.push(next.event(Some(&next.turn)));
         self.forget_suggestion();
         self.turn = Some(next.turn);
+        self.alone = next.alone;
         self.answers = Some(next.message).filter(|message| !message.is_empty());
         self.turn_started = Some(tokio::time::Instant::now());
         self.phase = Phase::Running;
+        if next.cancelled {
+            self.stop_what_began();
+        }
+    }
+
+    fn stop_what_began(&mut self) {
+        if self.phase == Phase::Running {
+            self.phase = Phase::Cancelling;
+            self.stop_now = true;
+            self.actions.invalidate_pending();
+        }
     }
 }
 
@@ -252,7 +296,9 @@ impl ManagementAgent {
     #[cfg(test)]
     pub(crate) fn test_connect_native(&self, generation: &str) {
         let run = self.exact(generation).unwrap();
-        state(&run.shared).connection = Some(ManagementConnection::Native);
+        let mut run = state(&run.shared);
+        run.connection = Some(ManagementConnection::Native);
+        run.echoes = true;
     }
 
     /// The Agent reads the oldest waiting message in its running turn.
@@ -307,7 +353,7 @@ impl ManagementAgent {
     /// Whether a turn that Alera began was running and ends now.
     pub(crate) fn stop_answer(&self, id: &str) -> bool {
         // The user began a turn that has no origin.
-        let ours = self.reads(id).is_some_and(|read| read["origin"].is_string());
+        let ours = self.reads_for_room(id).is_some();
         let Some(run) = self.named.get(id).filter(|_| ours) else {
             return false;
         };
@@ -320,8 +366,11 @@ impl ManagementAgent {
 
     /// What it says and does right now in a turn that Alera began.
     pub(crate) fn live_words(&self, id: &str) -> Option<(String, Option<String>)> {
-        self.reads(id)?["origin"].as_str()?;
+        self.reads_for_room(id)?;
         let run = state(&self.named.get(id)?.shared);
+        if run.is_unsure() {
+            return Some((String::new(), None));
+        }
         Some((run.words.clone(), run.tool.clone()))
     }
 
@@ -331,6 +380,21 @@ impl ManagementAgent {
         let run = state(&run.shared);
         let reads = run.reads.clone();
         reads.filter(|_| run.turn.is_some())
+    }
+
+    /// What it was told since its program started, as far as that is still in
+    /// memory, oldest first, with the generation the cursors belong to.
+    pub(crate) fn recent_prompts(&self, id: &str) -> Option<(String, Vec<(u64, Value)>)> {
+        let run = state(&self.named.get(id)?.shared);
+        let prompts = run.events.iter();
+        // A turn of its own that is over says nothing about the one that runs.
+        let now = json!(run.turn);
+        let prompts = prompts.filter(|event| {
+            event.value["kind"] == "userPrompt"
+                && (event.value["background"] != true || event.value["turnId"] == now)
+        });
+        let prompts = prompts.map(|event| (event.cursor, event.value.clone()));
+        Some((run.generation.clone(), prompts.collect()))
     }
 
     /// The message that began the turn it works on.
@@ -420,6 +484,9 @@ impl ManagementAgent {
                 false => listed(&attached),
             },
             project: project.map_or(Value::Null, |project| project.event()),
+            told: Value::Null,
+            alone: false,
+            cancelled: false,
         });
         Ok(turn)
     }

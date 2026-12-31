@@ -486,7 +486,8 @@ fn claude_text_is_not_repeated_and_helpers_stay_silent() {
                 "cacheReadInputTokens":99}}})
     };
     let out = program(&mut claude, result(json!(["other"])));
-    assert_eq!(out.to_client.len(), 1);
+    assert_eq!(out.to_client.len(), 2);
+    assert_eq!(own_turn(&out), ["ended"]);
     let out = program(&mut claude, result(json!([message])));
     let usage = &out.to_client[0]["params"]["update"];
     assert_eq!((&usage["used"], &usage["size"]), (&json!(42), &json!(200)));
@@ -763,6 +764,226 @@ fn codex_reads_messages_while_it_works_or_starts_again() {
     let out = program(&mut codex, begun);
     assert_eq!(out.to_agent[0]["params"]["expectedTurnId"], "v");
     assert_eq!(out.to_agent[0]["params"]["input"][0]["text"], "Last");
+}
+
+fn own_turn(out: &Outbox) -> Vec<&str> {
+    let updates = out.to_client.iter().map(|m| &m["params"]["update"]);
+    let own = updates.filter(|update| update["sessionUpdate"] == OWN_TURN);
+    own.filter_map(|update| update["state"].as_str()).collect()
+}
+
+/// A Claude that ended its first turn and said before that it read the message.
+fn claude_after_a_turn() -> claude::Claude {
+    let (mut claude, first) = claude_turn();
+    program(
+        &mut claude,
+        json!({"type":"user","isReplay":true,"uuid":first}),
+    );
+    let out = program(&mut claude, says("First"));
+    assert!(own_turn(&out).is_empty());
+    let done = json!({"type":"result","subtype":"success","user_message_uuids":[first]});
+    assert_eq!(reasons(&program(&mut claude, done)), [(9, "end_turn")]);
+    claude
+}
+
+fn says(text: &str) -> Value {
+    json!({"type":"assistant","parent_tool_use_id":null,
+        "message":{"id":text,"content":[{"type":"text","text":text}]}})
+}
+
+fn back() -> Value {
+    json!({"type":"result","subtype":"success","result":"Red",
+        "origin":{"kind":"task-notification"}})
+}
+
+#[test]
+fn claude_uses_only_the_tools_of_alera_when_a_subagent_came_back() {
+    let mut claude = claude_after_a_turn();
+    let mut helper = says("Looking");
+    helper["parent_tool_use_id"] = json!("x");
+    assert!(own_turn(&program(&mut claude, helper)).is_empty());
+    let (name, input) = (
+        "mcp__alera-management__alera_list_projects",
+        json!({"limit":1}),
+    );
+    // Nobody works yet, so not even these are asked for.
+    let early = program(&mut claude, asks("e", name, &input, Value::Null));
+    assert!(early.to_client.is_empty() && early.to_agent.len() == 1);
+
+    let told = program(&mut claude, uses("t", name, &input));
+    assert_eq!(own_turn(&told), ["began"]);
+    let out = program(&mut claude, asks("t", name, &input, Value::Null));
+    let allowed = reviewed(&told.to_client[1..], &out.to_client[0]).1;
+    assert_eq!(allowed.as_deref(), Some("allow"));
+    let out = host(&mut claude, selects("t", "allow"));
+    assert_eq!(out.to_agent[0]["response"]["response"]["behavior"], "allow");
+    for other in ["Bash", "Write", "mcp__other__alera_list_projects"] {
+        program(&mut claude, uses(other, other, &input));
+        let out = program(&mut claude, asks(other, other, &input, Value::Null));
+        assert!(out.to_client.is_empty(), "{other}");
+        assert_eq!(out.to_agent[0]["response"]["response"]["behavior"], "deny");
+    }
+    assert!(own_turn(&program(&mut claude, says("Red"))).is_empty());
+    let out = program(&mut claude, back());
+    assert_eq!(own_turn(&out), ["ended"]);
+    assert_eq!(texts(&out), "");
+
+    // The user can stop such a turn as well.
+    program(&mut claude, says("Again"));
+    let out = host(&mut claude, json!({"method":"session/cancel"}));
+    assert_eq!(out.to_agent[0]["request"]["subtype"], "interrupt");
+    let out = program(&mut claude, back());
+    let ended = &out.to_client.last().unwrap()["params"]["update"];
+    assert_eq!(ended["stopReason"], "cancelled");
+}
+
+#[test]
+fn claude_answers_a_message_after_the_turn_it_began_by_itself() {
+    let seen = |id: &Value| json!({"type":"user","isReplay":true,"uuid":id});
+    let done = |id: &Value| json!({"type":"result","subtype":"success","user_message_uuids":[id]});
+    // Sent before the program said a word, and while it was speaking.
+    for early in [true, false] {
+        let mut claude = claude_after_a_turn();
+        if !early {
+            assert_eq!(own_turn(&program(&mut claude, says("Red"))), ["began"]);
+        }
+        let sent = host(&mut claude, asked(10, "And this?")).to_agent[0]["uuid"].clone();
+        let out = program(&mut claude, says("Really"));
+        assert_eq!(own_turn(&out).len(), usize::from(early));
+        let out = program(&mut claude, back());
+        assert_eq!(own_turn(&out), ["ended"]);
+        assert!(reasons(&out).is_empty());
+        assert!(program(&mut claude, seen(&sent)).to_client.is_empty());
+        assert!(own_turn(&program(&mut claude, says("Yes"))).is_empty());
+        let out = program(&mut claude, done(&sent));
+        assert_eq!(reasons(&out), [(10, "end_turn")]);
+    }
+    // Read within that turn.
+    let mut claude = claude_after_a_turn();
+    program(&mut claude, says("Red"));
+    let sent = host(&mut claude, asked(10, "And this?")).to_agent[0]["uuid"].clone();
+    assert_eq!(reasons(&program(&mut claude, seen(&sent))), [(10, JOINED)]);
+    let out = program(&mut claude, done(&sent));
+    assert_eq!((own_turn(&out), reasons(&out)), (vec!["ended"], vec![]));
+}
+
+#[test]
+fn claude_keeps_the_message_an_earlier_host_began_during_such_a_turn() {
+    let mut claude = claude_after_a_turn();
+    program(&mut claude, says("Red"));
+    let sent = host(&mut claude, asked(10, "And this?")).to_agent[0]["uuid"].clone();
+    // An earlier Host made the message the turn, and knew none of the rest.
+    let mut saved = claude.save();
+    let mut turn = saved["waiting"].as_array_mut().unwrap().remove(0);
+    for field in ["read", "heard", "command", "stop_when_read", "withdrawn"] {
+        turn.as_object_mut().unwrap().remove(field);
+    }
+    saved["turn"] = turn;
+    for field in ["own", "echoes", "awaited", "returned"] {
+        saved.as_object_mut().unwrap().remove(field);
+    }
+    assert_eq!(saved["on_its_own"], true);
+    let mut claude: claude::Claude = serde_json::from_value(saved).unwrap();
+    claude.restored();
+    let out = program(&mut claude, back());
+    assert_eq!((own_turn(&out), reasons(&out)), (vec!["ended"], vec![]));
+    let read = json!({"type":"user","isReplay":true,"uuid":sent});
+    program(&mut claude, read);
+    assert!(own_turn(&program(&mut claude, says("Yes"))).is_empty());
+    let done = json!({"type":"result","subtype":"success","user_message_uuids":[sent]});
+    assert_eq!(reasons(&program(&mut claude, done)), [(10, "end_turn")]);
+    // The next one is answered in its turn as well.
+    let sent = host(&mut claude, asked(11, "More?")).to_agent[0]["uuid"].clone();
+    let done = json!({"type":"result","subtype":"success","user_message_uuids":[sent]});
+    assert_eq!(reasons(&program(&mut claude, done)), [(11, "end_turn")]);
+}
+
+#[test]
+fn claude_does_not_carry_out_what_was_stopped_while_it_waited() {
+    let stop = |method: &str| json!({"method":method,"params":{"requestId":10}});
+    let seen = |id: &Value| json!({"type":"user","isReplay":true,"uuid":id});
+    let subtype = |out: &Outbox| out.to_agent[0]["request"]["subtype"].clone();
+    for method in ["session/cancel", WITHDRAW] {
+        for given_back in [true, false] {
+            let mut claude = claude_after_a_turn();
+            program(&mut claude, says("Red"));
+            let sent = host(&mut claude, asked(10, "Delete it")).to_agent[0]["uuid"].clone();
+            let out = host(&mut claude, stop(method));
+            assert_eq!(out.to_agent.len(), 1);
+            assert_eq!(subtype(&out), "cancel_async_message");
+            assert_eq!(out.to_agent[0]["request"]["message_uuid"], sent);
+            let answer = agreed(&out, json!({"cancelled":given_back}));
+            assert!(program(&mut claude, answer).to_client.is_empty());
+            // The turn of its own is not touched by it.
+            let out = program(&mut claude, back());
+            let mut updates = out.to_client.iter().map(|m| &m["params"]["update"]);
+            let ended = updates.find(|update| update["state"] == "ended").unwrap();
+            assert_eq!(ended["stopReason"], "end_turn");
+            if given_back {
+                assert_eq!(reasons(&out), [(10, "cancelled")]);
+                continue;
+            }
+            assert!(reasons(&out).is_empty());
+            let out = program(&mut claude, seen(&sent));
+            assert_eq!(subtype(&out), "interrupt");
+            let result = json!({"type":"result","subtype":"error_during_execution",
+                "user_message_uuids":[sent]});
+            let out = program(&mut claude, result);
+            assert_eq!(reasons(&out), [(10, "cancelled")]);
+        }
+    }
+    // Read within that turn already, so that turn has to end.
+    let mut claude = claude_after_a_turn();
+    program(&mut claude, says("Red"));
+    let sent = host(&mut claude, asked(10, "Delete it")).to_agent[0]["uuid"].clone();
+    host(&mut claude, stop(WITHDRAW));
+    let out = program(&mut claude, seen(&sent));
+    assert_eq!(reasons(&out), [(10, JOINED)]);
+    assert_eq!(subtype(&out), "interrupt");
+}
+
+#[test]
+fn claude_ends_such_a_turn_in_versions_that_name_one_message() {
+    let mut claude = claude_after_a_turn();
+    program(&mut claude, says("Red"));
+    let sent = host(&mut claude, asked(10, "And this?")).to_agent[0]["uuid"].clone();
+    let done = json!({"type":"result","subtype":"success","user_message_uuid":sent});
+    let out = program(&mut claude, done);
+    assert_eq!(own_turn(&out), ["ended"]);
+    assert_eq!(reasons(&out), [(10, JOINED)]);
+}
+
+#[test]
+fn claude_tells_what_it_leaves_running_and_what_comes_back() {
+    let task = |kind: &str, id: &str, call: &str| json!({"type":"system","subtype":kind,"task_id":id,"tool_use_id":call});
+    let result = |call: &str| {
+        json!({"type":"user","parent_tool_use_id":null,"message":{"content":[
+            {"type":"tool_result","tool_use_id":call,"content":"ok"}]}})
+    };
+    let (mut claude, first) = claude_turn();
+    let seen = json!({"type":"user","isReplay":true,"uuid":first});
+    assert_eq!(own_turn(&program(&mut claude, seen)), ["echoes"]);
+    // Its call waits for this one, so it never comes back by itself.
+    program(&mut claude, uses("c", "Agent", &json!({})));
+    let out = program(&mut claude, task("task_started", "waited", "c"));
+    assert!(out.to_client.is_empty());
+    let out = program(&mut claude, task("task_notification", "waited", "c"));
+    assert!(own_turn(&out).is_empty());
+    assert!(own_turn(&program(&mut claude, result("c"))).is_empty());
+
+    program(&mut claude, uses("d", "Agent", &json!({})));
+    program(&mut claude, task("task_started", "fork", "d"));
+    let out = program(&mut claude, result("d"));
+    assert_eq!(own_turn(&out), ["left"]);
+    let left = &out.to_client.last().unwrap()["params"]["update"];
+    assert_eq!(left["task"], "fork");
+    // What a subagent starts is not its own.
+    let out = program(&mut claude, task("task_started", "nested", "x"));
+    assert!(out.to_client.is_empty());
+    let done = json!({"type":"result","subtype":"success","user_message_uuids":[first]});
+    program(&mut claude, done);
+    let out = program(&mut claude, task("task_notification", "fork", "d"));
+    assert_eq!(own_turn(&out), ["back"]);
 }
 
 #[test]

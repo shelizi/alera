@@ -111,6 +111,7 @@ mod rooms_entry;
 mod rooms_file_links;
 mod rooms_folded;
 mod rooms_kept;
+mod rooms_handoff;
 mod rooms_kinds;
 mod rooms_lead;
 mod rooms_lead_help;

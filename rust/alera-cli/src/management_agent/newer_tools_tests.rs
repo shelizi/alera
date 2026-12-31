@@ -28,6 +28,52 @@ fn only_a_bot_with_other_tools_needs_new_ones() {
     assert!(!s.exchanges_tools());
 }
 
+#[test]
+fn each_kind_of_conversation_has_tools_of_its_own_and_keeps_them() {
+    let mut s = older();
+    s.renewed(ToolsNow::New);
+    for _ in 0..3 {
+        assert!(!s.has_older_tools(), "a plain one is not renewed again");
+    }
+    s.tools.caller = Caller::RoomLead;
+    assert!(s.has_older_tools());
+    // It stopped being the lead while the server of the lead started.
+    s.tools.offered = Some(current(Caller::RoomLead));
+    s.tools.caller = Caller::RoomBot;
+    s.renewed(ToolsNow::New);
+    assert!(s.has_older_tools() && s.tools.offered.is_none());
+}
+
+#[tokio::test]
+async fn a_chat_that_became_the_lead_is_offered_its_tools_once() {
+    let (commands, mut sent) = mpsc::channel(4);
+    let mut s = older();
+    s.renewed(ToolsNow::New);
+    s.tools.asked = true;
+    let run = Run {
+        shared: Arc::new(Mutex::new(s)),
+        commands,
+        task: tokio::spawn(std::future::pending()),
+        persistence: None,
+    };
+    let shared = run.shared.clone();
+    let agent = ManagementAgent {
+        named: std::collections::BTreeMap::from([("chat".to_owned(), run)]),
+        ..Default::default()
+    };
+    agent.set_tool_caller("chat", Caller::Plain);
+    assert!(sent.try_recv().is_err(), "nothing changed");
+    agent.set_tool_caller("chat", Caller::RoomLead);
+    agent.set_tool_caller("chat", Caller::RoomLead);
+    assert!(matches!(sent.try_recv(), Ok(Command::ExchangeTools)));
+    assert!(sent.try_recv().is_err());
+    assert!(!state(&shared).tools.asked);
+    // Back again before anything was exchanged.
+    agent.set_tool_caller("chat", Caller::Plain);
+    assert!(sent.try_recv().is_err());
+    assert_eq!(agent.tool_caller("chat"), Caller::Plain);
+}
+
 #[tokio::test]
 async fn newer_tools_are_offered_once_and_a_bot_without_any_is_closed_when_idle() {
     let root = tempfile::tempdir().unwrap();
@@ -52,7 +98,7 @@ async fn newer_tools_are_offered_once_and_a_bot_without_any_is_closed_when_idle(
                 "session/new" => json!({"sessionId":"s"}),
                 _ => {
                     let servers = &asked["params"]["mcpServers"];
-                    assert_eq!(servers[0]["env"][3]["value"], current());
+                    assert_eq!(servers[0]["env"][3]["value"], current(Caller::Plain));
                     json!({"tools":null})
                 }
             };

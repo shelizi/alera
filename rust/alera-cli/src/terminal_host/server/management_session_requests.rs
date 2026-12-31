@@ -423,6 +423,7 @@ impl ServerActor {
                 let cwd = conversation_folder(&self.runtime_dir, id);
                 let inbox = self.inbox.clone();
                 self.wire_management_session_listener();
+                self.tell_tool_caller(id).await;
                 let result = self.management_agent.start_named(
                     &record,
                     self.runtime_store.clone(),

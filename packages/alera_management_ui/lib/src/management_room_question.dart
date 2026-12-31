@@ -7,6 +7,7 @@ import 'management_bot_labels.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
+import 'management_room_card.dart';
 import 'management_room_confirm.dart';
 import 'management_room_waiting.dart';
 import 'management_transcript_line.dart';
@@ -204,17 +205,13 @@ class _ManagementRoomQuestionCardState
             touch: widget.touch,
             onPressed: open && _complete ? _send : null,
           );
-    return Container(
-      margin: const EdgeInsets.only(left: 20, top: 4),
-      padding: const EdgeInsets.all(12),
-      constraints: const BoxConstraints(maxWidth: 560),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+    return ManagementRoomCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Above the question, which stays in view while this is folded.
+          if (asked.details case final details?)
+            ManagementRoomCardNote(details, touch: widget.touch),
           if (paged && asked.open) ...[
             _tabs(context),
             const SizedBox(height: 8),
@@ -296,7 +293,7 @@ class _ManagementRoomQuestionCardState
       return [
         ManagementText(
           'Bot Setup Preview',
-          style: Theme.of(context).textTheme.titleSmall,
+          style: managementRoomCardTitle(context),
         ),
         ManagementText('Name: {value}', values: {'value': bot.name}),
         ManagementText(
@@ -329,9 +326,16 @@ class _ManagementRoomQuestionCardState
     return [
       Text(
         managementCloseQuestion(context, item.question),
-        style: managementBody(context),
+        style: managementRoomCardTitle(context),
       ),
-      if (affects != null) ManagementConfirmAffects(affects),
+      if (affects != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: ManagementRoomCardNote(
+            managementText(context, 'Affects: {text}', {'text': affects}),
+            touch: widget.touch,
+          ),
+        ),
       if (widget.asked.open && !asks)
         ManagementText(
           item.multiple ? 'Choose one or more' : 'Choose one',

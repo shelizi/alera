@@ -4,27 +4,6 @@ import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 
-/// What an answer changes, below the words of a confirmation.
-class ManagementConfirmAffects extends StatelessWidget {
-  const ManagementConfirmAffects(this.affects, {super.key});
-  final String affects;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: ManagementText(
-        'Affects: {text}',
-        values: {'text': affects},
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
-  }
-}
-
 /// Each of the first two sends its answer at once.
 class ManagementConfirmButtons extends StatelessWidget {
   const ManagementConfirmButtons({
