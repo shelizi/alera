@@ -14,6 +14,32 @@ pub(super) struct RemovalTarget {
     pub path: PathBuf,
 }
 
+const SHOWN_UNSAVED: usize = 8;
+
+/// The question is only left out where nothing unsaved goes with the folder.
+fn needs_question(confirm: bool, unsaved: &[String]) -> bool {
+    confirm || !unsaved.is_empty()
+}
+
+fn unsaved_lines(unsaved: &[String], locale: UiLocale) -> Vec<String> {
+    let mut lines: Vec<String> = unsaved.iter().take(SHOWN_UNSAVED)
+        .map(|name| if name == "Untitled" { tr(locale, "Untitled") } else { name.clone() })
+        .collect();
+    if unsaved.len() > SHOWN_UNSAVED {
+        lines.push(tr(locale, "{count} more")
+            .replace("{count}", &(unsaved.len() - SHOWN_UNSAVED).to_string()));
+    }
+    lines
+}
+
+/// The files whose text exists only in Alera.
+pub(super) fn unsaved_list(unsaved: &[String], locale: UiLocale) -> Option<gpui::Div> {
+    (!unsaved.is_empty()).then(|| div().min_w_0().flex().flex_col().gap_1().text_sm()
+        .child(div().text_color(rgb(AGENT_WAITING)).child(tr(locale, "Files with unsaved changes:")))
+        .children(unsaved_lines(unsaved, locale).into_iter()
+            .map(|line| div().min_w_0().truncate().child(line))))
+}
+
 fn unmerged_message(unmerged: &UnmergedBranch, locale: UiLocale) -> String {
     match unmerged.commits {
         Some(count) => tr(locale, "Commits of branch \"{branch}\" that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.")
@@ -35,7 +61,9 @@ impl Workbench {
             return;
         }
         // Without the question there is no choice either, so the branch stays.
-        if !self.native_settings.confirm_workspace_removal {
+        let folder = dunce::canonicalize(&target.path).unwrap_or_else(|_| target.path.clone());
+        let unsaved = self.unsaved_below(&folder, cx);
+        if !needs_question(self.native_settings.confirm_workspace_removal, &unsaved) {
             self.begin_registered_worktree_removal(target, None, window, cx);
             return;
         }
@@ -51,7 +79,7 @@ impl Workbench {
             let _ = view.update_in(cx, |view, window, cx| {
                 // A second click while the first one was still reading.
                 if !window.has_active_dialog(cx) {
-                    view.confirm_worktree_removal(target, name, branch, offered, window, cx);
+                    view.confirm_worktree_removal(target, name, branch, offered, unsaved, window, cx);
                 }
             });
         }).detach();
@@ -63,6 +91,7 @@ impl Workbench {
         name: String,
         branch: Option<String>,
         offered: bool,
+        unsaved: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -90,6 +119,7 @@ impl Workbench {
                 .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2().text_sm()
                     .child(message.clone())
+                    .children(unsaved_list(&unsaved, locale))
                     .when(choice, |body| body.child(
                         div().pt_1().text_color(rgb(TEXT)).child(
                             Checkbox::new("worktree-removal-delete-branch")
@@ -148,6 +178,21 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsaved_files_are_asked_about_and_named_even_without_the_setting() {
+        let unsaved: Vec<String> = (0..10).map(|index| format!("src/{index}.rs")).collect();
+        assert!(needs_question(false, &unsaved[..1]));
+        assert!(needs_question(true, &[]));
+        assert!(!needs_question(false, &[]));
+        for locale in UiLocale::ALL {
+            let lines = unsaved_lines(&unsaved, locale);
+            assert_eq!(lines.len(), SHOWN_UNSAVED + 1);
+            assert_eq!(lines[0], "src/0.rs");
+            assert!(lines[SHOWN_UNSAVED].contains('2'), "{lines:?}");
+            assert_eq!(unsaved_lines(&unsaved[..2], locale).len(), 2);
+        }
+    }
 
     #[test]
     fn the_second_question_names_the_branch_and_its_commits() {

@@ -19,6 +19,22 @@ impl Workbench {
         Ok(files)
     }
 
+    /// Names of everything unsaved that goes away with `folder`: in open tabs
+    /// and in the drafts of a workspace that was left before.
+    pub(super) fn unsaved_below(&self, folder: &Path, cx: &App) -> Vec<String> {
+        let mut names = self.draft_store()
+            .map(|store| store.unsaved_below(folder))
+            .unwrap_or_default();
+        if self.model.root().starts_with(folder) {
+            for editor in self.all_editor_owners() {
+                names.extend(editor.read(cx).unsaved_names(folder));
+            }
+        }
+        names.sort();
+        names.dedup();
+        names
+    }
+
     pub(super) fn open_restored_file(
         &mut self,
         root: &Path,

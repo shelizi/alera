@@ -17,6 +17,14 @@ pub(super) fn new_identity() -> String {
     )
 }
 
+/// Below the folder without it, elsewhere the whole path.
+pub(crate) fn shown_file_name(folder: &Path, file: &Path) -> String {
+    file.strip_prefix(folder)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 fn valid_identity(id: &str) -> bool {
     crate::editor::valid_scratch_identity(id)
 }
@@ -167,6 +175,38 @@ impl EditorDraftStore {
         Ok(document)
     }
 
+    /// Names of everything unsaved that is kept for files and notes below
+    /// `folder`, also from an earlier run. An unreadable record has no name to
+    /// show, so it is passed over.
+    pub fn unsaved_below(&self, folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&self.directory)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+            .filter_map(|path| {
+                let file = fs::File::open(path).ok()?;
+                if file.metadata().ok()?.len() > MAX_DRAFT_BYTES {
+                    return None;
+                }
+                let saved: SavedDraft = serde_json::from_reader(io::BufReader::new(file)).ok()?;
+                (saved.path.starts_with(folder) && saved.unsaved != saved.disk_original)
+                    .then(|| shown_file_name(folder, &saved.path))
+            })
+            .collect();
+        names.extend(
+            self.restore_scratch(folder)
+                .unwrap_or_default()
+                .iter()
+                .filter(|note| note.is_dirty())
+                .map(|note| note.scratch_title().unwrap_or("Untitled").to_owned()),
+        );
+        names.sort();
+        names.dedup();
+        names
+    }
+
     /// Discover unsaved scratch buffers for exactly this canonical workspace.
     /// All records are validated before returning; failures leave disk untouched.
     /// Text is local plaintext, subject to the editor byte and 24 draft limits.
@@ -221,6 +261,33 @@ impl EditorDraftStore {
 mod tests {
     use super::*;
     use crate::editor_session::{CloseEffect, EditorSession};
+
+    #[test]
+    fn everything_unsaved_below_a_folder_is_named_also_after_a_restart() {
+        let project = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(project.path()).unwrap();
+        let worktree = root.join("feature");
+        fs::create_dir_all(worktree.join("src")).unwrap();
+        for (folder, name) in [(&worktree, "src/main.rs"), (&worktree, "clean.txt"), (&root, "other.txt")] {
+            fs::write(folder.join(name), "disk").unwrap();
+        }
+        let store = EditorDraftStore::new(state.path());
+        for (folder, name) in [(&worktree, "src/main.rs"), (&root, "other.txt")] {
+            let mut doc = EditorDocument::open(folder, folder.join(name)).unwrap();
+            doc.replace(None, " more").unwrap();
+            store.persist(&doc).unwrap();
+        }
+        let mut note = EditorDocument::scratch(&worktree).unwrap();
+        note.replace(None, "remember").unwrap();
+        note.scratch_title = Some("Ideas".into());
+        store.persist(&note).unwrap();
+        fs::write(state.path().join("editor-drafts").join("draft-broken.json"), "{").unwrap();
+
+        let restarted = EditorDraftStore::new(state.path());
+        assert_eq!(restarted.unsaved_below(&worktree), ["Ideas", "src/main.rs"]);
+        assert!(restarted.unsaved_below(&root.join("elsewhere")).is_empty());
+    }
 
     #[test]
     fn classic_tab_identity_and_title_survive_local_scratch_recovery() {
