@@ -54,8 +54,12 @@ class WebPreviewFiles({required final String workspacePath}) {
   static bool _isPagePart(String path) {
     final type = webPreviewMimeType(path);
     return const {'text/css', 'text/javascript'}.contains(type) ||
-        const {'image', 'font', 'audio', 'video'}
-            .contains(type.split('/').first);
+        const {
+          'image',
+          'font',
+          'audio',
+          'video',
+        }.contains(type.split('/').first);
   }
 
   static bool _showsHidden(List<String> folder, List<String> path) {
