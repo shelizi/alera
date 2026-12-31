@@ -344,7 +344,8 @@ async fn only_a_dispatch_without_an_agent_can_end_and_release_its_space() {
         .await
         .unwrap();
     assert_eq!(end().await.unwrap(), Some((assignment, message.clone())));
-    assert_eq!(message_state().await, Some(RoomDelivery::Failed));
+    // A start that was refused takes its message along, and ending keeps it gone.
+    assert!(store.room_message(&message).await.unwrap().is_none());
     assert_eq!(store.peer_source_reserved_bytes(source).await.unwrap(), 0);
     let ended = store.peer_pending_dispatch(source, &cmd).await.unwrap();
     assert_eq!(ended.unwrap().state, "failed");

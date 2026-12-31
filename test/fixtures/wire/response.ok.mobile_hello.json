@@ -11,6 +11,7 @@
       "mobileManagementRoomsV1",
       "mobileRemoteDispatchV1",
       "mobileRemoteResultsV1",
+      "chatDiagramsV1",
       "configurationSyncV1",
       "relayAuthorizationRenewalV1",
       "runtimeStore",
