@@ -964,6 +964,7 @@ class _Conversations {
   List<ManagementAttachment> roomAttachments = const [];
   final roomChoices = <String, ManagementRoomChoices>{};
   final roomOutgoing = <ManagementRoomOutgoing>[];
+  final roomAnswers = <String, ManagementWaitingAnswer>{};
   ManagementPlaceStore? waitingStore;
   String owner = '';
   Future<void> waitingReady = Future.value();
@@ -1021,10 +1022,21 @@ class ManagementSessionMemory {
 
   /// What is chosen for a question of the group chat and not sent yet.
   ManagementRoomChoices roomChoices(String message, int questions) =>
-      _conversations.roomChoices.putIfAbsent(
-        message,
-        () => ManagementRoomChoices(questions),
-      );
+      _conversations.roomChoices.putIfAbsent(message, () {
+        final choices = ManagementRoomChoices(questions);
+        // An answer that waits shows what was chosen, also after a restart.
+        if (_conversations.roomAnswers[message] case final waiting?
+            when waiting.choices.length == questions) {
+          for (var at = 0; at < questions; at++) {
+            choices.chosen[at].addAll(waiting.choices[at]);
+            if (waiting.own.elementAtOrNull(at) case final own?) {
+              choices.other[at] = true;
+              choices.own[at] = own;
+            }
+          }
+        }
+        return choices;
+      });
   void forgetRoomChoices(String message) =>
       _conversations.roomChoices.remove(message);
   List<ManagementAttachment> get roomAttachments =>
@@ -1035,6 +1047,10 @@ class ManagementSessionMemory {
   /// Sent in the group chat and not confirmed. It outlives the view.
   List<ManagementRoomOutgoing> get roomOutgoing => _conversations.roomOutgoing;
 
+  /// Answers that wait for the Host, by question. They outlive the view.
+  Map<String, ManagementWaitingAnswer> get roomAnswers =>
+      _conversations.roomAnswers;
+
   /// Keeps [roomOutgoing] over a restart. What [owner] did not write is not
   /// brought back, so nobody gets the messages of another account or pairing.
   void keepWaitingIn(ManagementPlaceStore store, {required String owner}) {
@@ -1044,7 +1060,9 @@ class ManagementSessionMemory {
     final cleared = kept.cleared;
     kept.waitingReady = () async {
       try {
-        final restored = managementDecodeWaiting(owner, await store.load());
+        final saved = await store.load();
+        final restored = managementDecodeWaiting(owner, saved);
+        final answers = managementDecodeWaitingAnswers(owner, saved);
         // Access went while they were read.
         if (cleared != kept.cleared) return;
         final known = {for (final message in kept.roomOutgoing) message.id};
@@ -1052,6 +1070,11 @@ class ManagementSessionMemory {
           for (final message in restored)
             if (!known.contains(message.id)) message,
         ]);
+        for (final answer in answers) {
+          kept.roomAnswers.putIfAbsent(answer.questionId, () => answer);
+          // Built before they were read, it would show nothing chosen.
+          kept.roomChoices.remove(answer.questionId);
+        }
       } on Object {
         // Nothing waits then.
       }
@@ -1073,7 +1096,11 @@ class ManagementSessionMemory {
       await kept.waitingReady;
       try {
         await store.save(
-          managementEncodeWaiting(kept.owner, kept.roomOutgoing),
+          managementEncodeWaiting(
+            kept.owner,
+            kept.roomOutgoing,
+            kept.roomAnswers.values,
+          ),
         );
       } on Object {
         // It stays in memory and goes out unless the app is closed.
@@ -1196,6 +1223,7 @@ class ManagementSessionMemory {
     _conversations.roomChoices.clear();
     // Whoever lost access must not have anything sent in their name later.
     _conversations.roomOutgoing.clear();
+    _conversations.roomAnswers.clear();
     _conversations.cleared++;
     unawaited(saveWaiting());
     selectedId = null;

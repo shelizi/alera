@@ -1,3 +1,5 @@
+import 'management_close_question.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -500,10 +502,15 @@ class ManagementRoomsController extends ChangeNotifier {
   /// what an earlier start left is there.
   void keepOutgoing(
     List<ManagementRoomOutgoing> outgoing, {
+    Map<String, ManagementWaitingAnswer>? answers,
     Future<void> Function()? kept,
     Future<void>? ready,
   }) {
     _writeDown = kept;
+    if (answers != null && !identical(answers, _answers)) {
+      answers.addAll(_answers);
+      _answers = answers;
+    }
     if (!identical(outgoing, _outgoing)) {
       outgoing.addAll(_outgoing);
       _outgoing = outgoing;
@@ -526,6 +533,28 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<void> Function()? _writeDown;
   bool _offline = false;
   bool _forbidden = false;
+  bool get offline => _offline;
+
+  Map<String, ManagementWaitingAnswer> _answers = {};
+
+  /// Whether the answer to a question waits for the Host or is on its way.
+  bool answerWaits(String question) => _answers.containsKey(question);
+
+  /// Takes back an answer that has not left, so it can be changed.
+  void cancelAnswer(String question) {
+    if (_answers.remove(question) == null) return;
+    _keepWaiting();
+    _notify();
+  }
+
+  /// Why an answer that waited was not sent after all.
+  String? get answerNotice => _answerNotice;
+  String? _answerNotice;
+
+  void forgetAnswerNotice() {
+    _answerNotice = null;
+    _notify();
+  }
 
   /// Those in [_line] or on their way now.
   final _sending = <String>{};
@@ -552,7 +581,17 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Host may already have, with the same ID, then the rest, joined where the
   /// readers are the same.
   void _sendWaiting() {
-    if (_disposed || _offline || _forbidden || _state == null) return;
+    if (_disposed || _offline || _forbidden) return;
+    for (final answer in [..._answers.values]) {
+      if (_sending.add(answer.id)) {
+        _line = _line.then(
+          (_) =>
+              _sendAnswer(answer)
+                  .whenComplete(() => _sending.remove(answer.id)),
+        );
+      }
+    }
+    if (_state == null) return;
     final next = <ManagementRoomOutgoing>[];
     var together = <ManagementRoomOutgoing>[];
     void join() {
@@ -1666,20 +1705,97 @@ class ManagementRoomsController extends ChangeNotifier {
     if (_error == failed.error) _error = null;
   }
 
+  /// False while it has not reached the Host. Offline it waits and then leaves
+  /// by itself, unless it agrees to an action, which needs the Host now.
   Future<bool> answer(
     ManagementRoomMessage message,
     List<List<int>> choices, [
     List<String?> own = const [],
-  ]) => _act(
-    () => client.answerRoomQuestion(
+  ]) async {
+    final ManagementWaitingAnswer answer = (
       id: const Uuid().v4(),
       questionId: message.id,
       choices: choices,
       own: own,
-    ),
-    'The answer could not be sent. The question may be closed.',
-    reasons: true,
-  );
+    );
+    final queues = !managementNeedsHostNow(message.question);
+    if (queues && (_offline || _forbidden)) {
+      if (_forbidden) return false;
+      _answers[message.id] = answer;
+      _keepWaiting();
+      _notify();
+      return false;
+    }
+    return _act(
+      () async {
+        try {
+          await _postAnswer(answer);
+        } catch (error) {
+          // The link went on the way. It is asked about again later.
+          if (queues && _offline && managementHostReason(error) == null) {
+            _answers[message.id] = answer;
+            _keepWaiting();
+          }
+          rethrow;
+        }
+      },
+      'The answer could not be sent. The question may be closed.',
+      reasons: true,
+    );
+  }
+
+  Future<void> _postAnswer(ManagementWaitingAnswer answer) =>
+      client.answerRoomQuestion(
+        id: answer.id,
+        questionId: answer.questionId,
+        choices: answer.choices,
+        own: answer.own,
+      );
+
+  /// Looks first whether the question is still asked: it may have been
+  /// answered, withdrawn or replaced meanwhile.
+  Future<void> _sendAnswer(ManagementWaitingAnswer answer) async {
+    final question = answer.questionId;
+    if (_disposed || _offline || _forbidden) return;
+    if (_answers[question]?.id != answer.id) return;
+    String? notice;
+    try {
+      final asked = showsRelations ? (await look(question))?.question : null;
+      if (showsRelations && (asked == null || !asked.open)) {
+        // It arrived before, and only the reply was lost.
+        if (asked?.answeredBy?.id != answer.id) {
+          notice = switch (asked == null
+              ? ManagementRoomQuestionState.closed
+              : ManagementRoomQuestionState.of(asked)) {
+            ManagementRoomQuestionState.answered =>
+              'The question was already answered. Your answer was not sent.',
+            ManagementRoomQuestionState.withdrawn =>
+              'The question was withdrawn. Your answer was not sent.',
+            ManagementRoomQuestionState.replaced => 'The question was replaced by a new one. Your answer was not sent.',
+            _ => 'The question is closed. Your answer was not sent.',
+          };
+        }
+      } else {
+        // Taken back while it was looked up.
+        if (_answers[question]?.id != answer.id) return;
+        await _postAnswer(answer);
+      }
+    } catch (error) {
+      // Without a word of the Host it stays and is tried after the next
+      // reconnect.
+      notice = managementHostReason(error);
+      if (notice == null) return;
+    }
+    if (_disposed) return;
+    _answers.remove(question);
+    if (notice != null) {
+      _answerNotice = notice;
+      onLost?.call();
+    }
+    _keepWaiting();
+    refresh();
+    _notify();
+  }
 
   /// Everything that waits for the user, whatever project is shown.
   List<ManagementRoomMessage> get questions => _state?.questions ?? const [];

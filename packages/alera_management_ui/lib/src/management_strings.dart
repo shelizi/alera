@@ -819,6 +819,36 @@ const managementStrings = <String, List<String>>{
     'オフラインです。Agent の開始は再接続後に行えます',
   ],
   'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
+  'The question was already answered. Your answer was not sent.': [
+    '這個問題已經回答過了，你的回答沒有送出。',
+    '这个问题已经回答过了，你的回答没有发送。',
+    'この質問はすでに回答されています。回答は送信されませんでした。',
+  ],
+  'The question was withdrawn. Your answer was not sent.': [
+    '這個問題已經撤回，你的回答沒有送出。',
+    '这个问题已经撤回，你的回答没有发送。',
+    'この質問は取り下げられました。回答は送信されませんでした。',
+  ],
+  'The question was replaced by a new one. Your answer was not sent.': [
+    '這個問題已經換成新的，你的回答沒有送出。',
+    '这个问题已经换成新的，你的回答没有发送。',
+    'この質問は新しいものに置き換えられました。回答は送信されませんでした。',
+  ],
+  'The question is closed. Your answer was not sent.': [
+    '這個問題已經結束，你的回答沒有送出。',
+    '这个问题已经结束，你的回答没有发送。',
+    'この質問は終了しています。回答は送信されませんでした。',
+  ],
+  'Connect to the host to confirm this.': [
+    '連上主機後才能確認。',
+    '连接主机后才能确认。',
+    '確認するにはホストに接続してください。',
+  ],
+  'Connect to the host to answer this approval.': [
+    '連上主機後才能回覆這個核准要求。',
+    '连接主机后才能回复这个批准请求。',
+    'この承認に答えるにはホストに接続してください。',
+  ],
   'Checking Once the Connection Is Back': [
     '恢復連線後核對是否送達',
     '恢复连接后核对是否送达',

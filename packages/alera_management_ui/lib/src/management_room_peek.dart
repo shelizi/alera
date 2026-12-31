@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'management_file_access.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_message_links.dart';
 import 'management_room_changes_card.dart';
@@ -100,6 +102,9 @@ class ManagementRoomPeek extends StatefulWidget {
   final ManagementRoomsController rooms;
   final ManagementSessionMemory memory;
   final String messageId;
+
+  /// Whether the user may write at all. Whether the Host can be reached is
+  /// followed while this is open.
   final bool canControl;
   final bool canDecide;
   final bool touch;
@@ -146,6 +151,13 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
 
   void _changed() {
     if (!mounted) return;
+    // The panel below tells of the link while it is built, and this dialog is
+    // on another route, which cannot be marked then.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _changed());
+      return;
+    }
     setState(() {});
     if (_rooms.message(_id) == null) unawaited(_load());
   }
@@ -238,6 +250,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         message.event == ManagementAssignmentState.reported &&
         _rooms.reportOf(worker) == message.id;
     final reply = message == null ? null : widget.reply?.call(message);
+    // A dialog is another route, which the scope of the chat does not reach.
     final state = managementCitationState(
       message == null
           ? null
@@ -251,7 +264,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
                 : ManagementRoomCitationState.checking
           : null,
     );
-    return Column(
+    final content = Column(
       key: const Key('management-room-peek'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,6 +358,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
           ),
       ],
     );
+    return ManagementLinkScope(offline: _rooms.offline, child: content);
   }
 
   Widget _note(BuildContext context) => Padding(
@@ -410,6 +424,8 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
           ),
         _ => null,
       },
+      answerWaits: _rooms.answerWaits(message.id),
+      onCancelAnswer: () => _rooms.cancelAnswer(message.id),
       actions: (
         reply: null,
         checks: null,

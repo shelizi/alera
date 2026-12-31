@@ -83,6 +83,15 @@ List<ManagementRoomOutgoing> managementMergeWaiting(
   return merged;
 }
 
+/// An answer to a question that was sent while the Host was unreachable. It is
+/// never joined with messages, and is only sent while its question is open.
+typedef ManagementWaitingAnswer = ({
+  String id,
+  String questionId,
+  List<List<int>> choices,
+  List<String?> own,
+});
+
 ManagementJson _target(ManagementRoomTarget target) => {
   'bot': target.bot,
   'id': target.id,
@@ -102,9 +111,19 @@ ManagementRoomTarget? _readTarget(Object? json) => switch (json) {
 /// one are not: those need the Host at the time they are asked for.
 String managementEncodeWaiting(
   String owner,
-  List<ManagementRoomOutgoing> messages,
-) => jsonEncode({
+  List<ManagementRoomOutgoing> messages, [
+  Iterable<ManagementWaitingAnswer> answers = const [],
+]) => jsonEncode({
   'owner': owner,
+  'answers': [
+    for (final answer in answers)
+      {
+        'id': answer.id,
+        'questionId': answer.questionId,
+        'choices': answer.choices,
+        'own': answer.own,
+      },
+  ],
   'messages': [
     for (final message in messages)
       if (message.isPlain)
@@ -185,6 +204,32 @@ List<ManagementRoomOutgoing> managementDecodeWaiting(
           ..waiting = item['waiting'] == true
           ..unconfirmed = item['unconfirmed'] == true
           ..problem = item['problem'] as String?,
+    ];
+  } on Object {
+    return const [];
+  }
+}
+
+/// Nothing when they belong to someone else or cannot be read.
+List<ManagementWaitingAnswer> managementDecodeWaitingAnswers(
+  String owner,
+  String? saved,
+) {
+  if (saved == null) return const [];
+  try {
+    final json = managementJson(jsonDecode(saved));
+    if (json['owner'] != owner) return const [];
+    return [
+      for (final item in managementItems(json['answers']))
+        (
+          id: item['id'] as String,
+          questionId: item['questionId'] as String,
+          choices: [
+            for (final chosen in item['choices'] as List<Object?>)
+              [...(chosen as List<Object?>).cast<int>()],
+          ],
+          own: [...(item['own'] as List<Object?>).cast<String?>()],
+        ),
     ];
   } on Object {
     return const [];

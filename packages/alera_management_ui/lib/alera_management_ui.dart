@@ -571,6 +571,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _rooms!
         ..keepOutgoing(
           _memory.roomOutgoing,
+          answers: _memory.roomAnswers,
           kept: _memory.saveWaiting,
           ready: _memory.waitingReady,
         )
@@ -773,6 +774,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _settingsController.client = widget.client;
     _rooms?.client = widget.client;
     _rooms?.hold(offline: !widget.connected, forbidden: !_mayWrite);
+    _peeking?.hold(offline: !widget.connected, forbidden: !_mayWrite);
     _attend();
     if (widget.groupRequest != oldWidget.groupRequest &&
         (!_inRoom || _showSessions)) {
@@ -2360,6 +2362,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     };
   }
 
+  /// The one that only reads for a dialog. It has to hear of the link too.
+  ManagementRoomsController? _peeking;
+
   /// Shows it above the chat. A phone follows no group chat here, so it reads
   /// the message by itself.
   Future<void> _peekRoomMessage(String id, ValueChanged<String> jump) async {
@@ -2367,18 +2372,29 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ? ManagementRoomsController(widget.client, const Stream.empty())
         : null;
     final open = widget.platform.openWorker;
+    if (own != null) {
+      _peeking = own
+        ..keepOutgoing(
+          _memory.roomOutgoing,
+          answers: _memory.roomAnswers,
+          kept: _memory.saveWaiting,
+          ready: _memory.waitingReady,
+        )
+        ..hold(offline: !widget.connected, forbidden: !_mayWrite);
+    }
     await showManagementRoomPeek(
       context,
       rooms: _rooms ?? own!,
       memory: _memory,
       messageId: id,
-      canControl: _canControl,
+      canControl: _mayWrite,
       canDecide: !_mobile,
       touch: _touch,
       localFiles: !_mobile,
       openWorker: open == null ? null : (item) => unawaited(open(item)),
       onJump: jump,
     );
+    if (identical(_peeking, own)) _peeking = null;
     own?.dispose();
   }
 

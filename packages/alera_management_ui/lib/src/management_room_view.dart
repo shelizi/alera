@@ -489,6 +489,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _shown = _rooms.project;
     _rooms.keepOutgoing(
       widget.memory.roomOutgoing,
+      answers: widget.memory.roomAnswers,
       kept: widget.memory.saveWaiting,
       ready: widget.memory.waitingReady,
     );
@@ -1206,7 +1207,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       rooms: _rooms,
       memory: widget.memory,
       messageId: id,
-      canControl: widget.canControl,
+      canControl: _mayWrite,
       canDecide: widget.canDecide,
       touch: widget.touch,
       localFiles: widget.localFiles ?? !widget.touch,
@@ -1218,7 +1219,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       },
       // A message further up is answered in its place.
       reply: (message) {
-        if (!widget.canControl || _rooms.message(message.id) == null) {
+        if (!_mayWrite || _rooms.message(message.id) == null) {
           return null;
         }
         final target = _replyTarget(message);
@@ -1348,27 +1349,27 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ),
         open: () => unawaited(_goTo(message.id)),
         card: _mayWrite
-            ? (context) => ManagementOfflineHold(
-                child: ManagementRoomQuestionCard(
-                  key: ValueKey('management-waiting-card-${message.id}'),
-                  asked: message.question!,
-                  choices: widget.memory.roomChoices(
-                    message.id,
-                    message.question!.items.length,
-                  ),
-                  ownAnswers: _rooms.offers('ownAnswers'),
-                  touch: widget.touch,
-                  onAnswer: (choices, own) => _answer(message, choices, own),
-                  onResolveBotCreation: message.question!.botCreation == null
-                      ? null
-                      : (approved) =>
-                            _rooms.resolveBotCreation(message, approved),
-                  onDismiss:
-                      message.question!.botCreation == null &&
-                          _rooms.canDismiss(message)
-                      ? (text) => _rooms.dismiss(message, text)
-                      : null,
+            ? (context) => ManagementRoomQuestionCard(
+                key: ValueKey('management-waiting-card-${message.id}'),
+                asked: message.question!,
+                choices: widget.memory.roomChoices(
+                  message.id,
+                  message.question!.items.length,
                 ),
+                ownAnswers: _rooms.offers('ownAnswers'),
+                touch: widget.touch,
+                waiting: _rooms.answerWaits(message.id),
+                onCancelWaiting: () => _rooms.cancelAnswer(message.id),
+                onAnswer: (choices, own) => _answer(message, choices, own),
+                onResolveBotCreation: message.question!.botCreation == null
+                    ? null
+                    : (approved) =>
+                          _rooms.resolveBotCreation(message, approved),
+                onDismiss:
+                    message.question!.botCreation == null &&
+                        _rooms.canDismiss(message)
+                    ? (text) => _rooms.dismiss(message, text)
+                    : null,
               )
             : null,
       ),
@@ -1956,6 +1957,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               ],
             ),
           ),
+        if (_rooms.answerNotice case final notice?)
+          Padding(
+            key: const Key('management-room-answer-notice'),
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ManagementText(
+                    notice,
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _rooms.forgetAnswerNotice,
+                  tooltip: managementText(context, 'Close'),
+                  icon: const Icon(Icons.close, size: 16),
+                ),
+              ],
+            ),
+          ),
         // A list or a search needs the room on a small screen.
         if (problem != null &&
             problem == _rooms.error &&
@@ -2163,6 +2184,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (asked.lead case final lead?) {
       final approval = lead.approval!;
       return ManagementOfflineHold(
+        reason: 'Connect to the host to answer this approval.',
         child: ManagementLeadApprovalCard(
           key: key,
           name: lead.name,
@@ -2175,6 +2197,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
     final item = asked.worker!;
     return ManagementOfflineHold(
+      reason: 'Connect to the host to answer this approval.',
       child: ManagementRoomApprovalCard(
         key: key,
         item: item,
@@ -2251,6 +2274,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             _ => null,
           },
           ownAnswers: _rooms.offers('ownAnswers'),
+          answerWaits: _rooms.answerWaits(message.id),
+          onCancelAnswer: () => _rooms.cancelAnswer(message.id),
           projectName: _rooms.showsAll
               ? _rooms.ofProject(message.projectId)?.name
               : null,

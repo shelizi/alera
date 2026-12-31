@@ -92,6 +92,8 @@ class ManagementRoomEntry extends StatelessWidget {
     this.answers,
     this.choices,
     this.ownAnswers = false,
+    this.answerWaits = false,
+    this.onCancelAnswer,
     this.projectName,
     this.told,
     this.lastReport = false,
@@ -129,6 +131,10 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// Whether the Host takes an answer in own words.
   final bool ownAnswers;
+
+  /// Whether the answer to its question waits for the Host.
+  final bool answerWaits;
+  final VoidCallback? onCancelAnswer;
 
   /// Whether this is what [worker] reported last. Only this can be accepted,
   /// and only this tells whether it was.
@@ -629,18 +635,18 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           // The words of the question are in its card.
           if (message.question case final asked?)
-            ManagementOfflineHold(
-              child: ManagementRoomQuestionCard(
-                asked: asked,
-                choices: choices ?? ManagementRoomChoices(asked.items.length),
-                ownAnswers: ownAnswers,
-                onAnswer: actions.answer,
-                onResolveBotCreation: actions.resolveBotCreation,
-                onDismiss: actions.dismiss,
-                onShowAnswer: actions.showAlso,
-                cardAnswer: cardAnswer,
-                touch: touch,
-              ),
+            ManagementRoomQuestionCard(
+              asked: asked,
+              choices: choices ?? ManagementRoomChoices(asked.items.length),
+              ownAnswers: ownAnswers,
+              waiting: answerWaits,
+              onCancelWaiting: onCancelAnswer,
+              onAnswer: actions.answer,
+              onResolveBotCreation: actions.resolveBotCreation,
+              onDismiss: actions.dismiss,
+              onShowAnswer: actions.showAlso,
+              cardAnswer: cardAnswer,
+              touch: touch,
             )
           else if (message.handoff case final handoff?)
             ManagementHandoffCard(
