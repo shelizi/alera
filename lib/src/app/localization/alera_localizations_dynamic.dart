@@ -973,6 +973,15 @@ String? _translateDynamicTraditionalChinese(String source) {
   if (restartFailed != null) {
     return 'Alera 無法重新啟動：${restartFailed.group(1)}';
   }
+  final workspaceBranch = RegExp(
+    r'^Branch "(.+)" (does not exist|already exists)$',
+  ).firstMatch(source);
+  if (workspaceBranch != null) {
+    final state = workspaceBranch.group(2) == 'does not exist'
+        ? '」不存在'
+        : '」已經存在';
+    return '分支「${workspaceBranch.group(1)}$state';
+  }
   final desktopUpdateUnavailable = RegExp(
     r'^Desktop updates are not available on (.+)\.$',
   ).firstMatch(source);

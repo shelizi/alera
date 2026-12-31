@@ -82,7 +82,7 @@ class const _LoadingBranches() extends StatelessWidget {
               ),
               const SizedBox(width: AleraTokens.space8),
               Text(
-                'Loading source branches',
+                context.tr('Loading source branches'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: AleraTokens.foregroundMuted,
                 ),
