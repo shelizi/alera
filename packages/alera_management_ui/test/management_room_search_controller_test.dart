@@ -49,4 +49,26 @@ void main() {
     state.dispose();
     rooms.dispose();
   });
+
+  test('a choice that was not kept leaves where to read on', () async {
+    final rooms = ManagementRoomsController(
+      ManagementAgentClient(
+        (method, payload, _) => method.endsWith('setRoomSearchFuzzy')
+            ? Future.error(StateError('gone'))
+            : Future.value(<String, Object?>{}),
+      ),
+      const Stream.empty(),
+    );
+    final state = ManagementRoomSearchState()
+      ..fuzzy = true
+      ..searchSnapshot = 7
+      ..nextSearchOffset = 2;
+    final search = ManagementRoomSearchController(rooms, state);
+    await search.setFuzzy(false);
+    expect((state.fuzzy, search.fuzzyFailed), (true, true));
+    expect((state.searchSnapshot, state.nextSearchOffset), (7, 2));
+    search.dispose();
+    state.dispose();
+    rooms.dispose();
+  });
 }

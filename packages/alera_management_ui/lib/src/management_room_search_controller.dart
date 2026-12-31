@@ -134,6 +134,11 @@ class ManagementRoomSearchController extends ChangeNotifier {
     final previous = state.fuzzy == true;
     if (previous == enabled) return;
     fuzzyFailed = false;
+    final (snapshot, offset, asked) = (
+      state.searchSnapshot,
+      state.nextSearchOffset,
+      _request,
+    );
     state
       ..fuzzy = enabled
       ..searchSnapshot = null
@@ -144,6 +149,13 @@ class ManagementRoomSearchController extends ChangeNotifier {
     } catch (_) {
       if (_disposed) return;
       state.fuzzy = previous;
+      // What was found stays, so it goes on from where it was, unless another
+      // question was asked in the meantime.
+      if (asked == _request) {
+        state
+          ..searchSnapshot = snapshot
+          ..nextSearchOffset = offset;
+      }
       fuzzyFailed = true;
       notifyListeners();
       return;
