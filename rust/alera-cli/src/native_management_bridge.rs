@@ -5,8 +5,8 @@ use crate::{
     cli::RuntimeDirArgs,
     management_mcp_errors::reason,
     mcp::{read_mcp_line, McpLine},
-    runtime_host_client::{ConnectionEvent, MultiplexError, SharedHostSession, REQUEST_TIMEOUT},
-    terminal_host::diagnostics::redaction::redact,
+    runtime_host_client::{ConnectionEvent, MultiplexError, SharedHostSession},
+    terminal_host::{desktop_request, diagnostics::redaction::redact, DesktopRequest},
 };
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
@@ -50,297 +50,14 @@ fn envelope(value: &Value) -> Result<(u64, &str, &Value)> {
 }
 
 /// Whether the app may ask for this. Only the one request is refused, because
-/// all others share the connection.
-fn check_scope(method: &str, payload: &Value) -> Result<()> {
+/// all others share the connection. What is allowed is in the request table of
+/// the Host; here are only the values a table cannot describe.
+fn check_scope(method: &str, payload: &Value) -> Result<&'static DesktopRequest> {
     let fields = payload
         .as_object()
         .ok_or_else(|| anyhow!("Invalid management payload"))?;
-    let (allowed, session, live): (&[&str], bool, bool) = match method {
-        "sessions" => (&["includeArchived"], false, false),
-        "usageProfiles" => (&["days", "includeModels"], false, false),
-        "executionPlans" => (
-            &["workspace", "includeStages", "includeReview"],
-            false,
-            false,
-        ),
-        "terminalClaims" => (&["workspace", "tabId", "sessionId"], false, false),
-        "localConfigurationBackup" => (&[], false, false),
-        "preferences" | "providers" => (&[], false, false),
-        "probeProvider" => (&["provider", "expectedRevision"], false, false),
-        "attention" => (&[], false, false),
-        "setPreferences" => (&["expectedRevision", "preferences"], false, false),
-        "createSession" => (
-            &["managementSessionId", "provider", "title", "mcpEnabled"],
-            true,
-            false,
-        ),
-        "updateSession" => (
-            &[
-                "managementSessionId",
-                "expectedRevision",
-                "title",
-                "pinned",
-                "archived",
-            ],
-            true,
-            false,
-        ),
-        "sessionStatus" | "startSession" | "flushHistory" => {
-            (&["managementSessionId"], true, false)
-        }
-        "bots" => (&[], false, false),
-        "saveBots" => (&["expectedRevision", "bots"], false, false),
-        "createBotSession" => (
-            &["botId", "managementSessionId", "provider", "title"],
-            true,
-            false,
-        ),
-        "switchAgent" => (
-            &["managementSessionId", "expectedRevision", "provider"],
-            true,
-            false,
-        ),
-        "rewindSession" => (
-            &[
-                "managementSessionId",
-                "expectedRevision",
-                "generation",
-                "cursor",
-            ],
-            true,
-            true,
-        ),
-        "forkBotSession" => (
-            &[
-                "sourceSessionId",
-                "managementSessionId",
-                "title",
-                "generation",
-                "cursor",
-            ],
-            true,
-            false,
-        ),
-        "toolDetail" => (
-            &["managementSessionId", "generation", "toolCallId"],
-            true,
-            true,
-        ),
-        "attachmentContent" => (
-            &["messageId", "managementSessionId", "ref", "offset"],
-            false,
-            false,
-        ),
-        "uploadAttachment" => (
-            &["managementSessionId", "uploadId", "name", "offset", "data"],
-            true,
-            false,
-        ),
-        "saveBotSchedule" => (
-            &["id", "botId", "name", "prompt", "schedule", "enabled"],
-            false,
-            false,
-        ),
-        "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
-        "rooms" => (&["have"], false, false),
-        "closeRoomWorker" => (&["assignmentId", "confirmed"], false, false),
-        "reopenRoomWorker" => (&["assignmentId"], false, false),
-        "roomAgents" => (&[], false, false),
-        "followRoomAgent" => (&["workspaceId", "tabId"], false, false),
-        "unfollowRoomAgent" => (&["assignmentId"], false, false),
-        "roomBoard" => (&["projectId"], false, false),
-        "stopRoomAnswer" => (&["botId"], false, false),
-        "searchRoomMessages" => (
-            &[
-                "text",
-                "author",
-                "projectId",
-                "from",
-                "until",
-                "beforeSequence",
-                "fuzzy",
-                "searchSnapshot",
-                "searchOffset",
-                "limit",
-            ],
-            false,
-            false,
-        ),
-        "setRoomSearchFuzzy" => (&["enabled"], false, false),
-        "pinRoomMessage" => (&["messageId", "pinned"], false, false),
-        "roomChangeDiff" => (&["messageId", "path"], false, false),
-        "roomReview" => (
-            &[
-                "workspaceId",
-                "workspaceInstanceId",
-                "assignmentId",
-                "messageId",
-            ],
-            false,
-            false,
-        ),
-        "roomCommands" => (&["botId"], false, false),
-        "roomRelations" => (&["messageId"], false, false),
-        "roomMessages" => (
-            &[
-                "projectId",
-                "workspaceId",
-                "beforeSequence",
-                "limit",
-                "have",
-            ],
-            false,
-            false,
-        ),
-        "postRoomMessage" => (
-            &[
-                "messageId",
-                "projectId",
-                "workspaceId",
-                "text",
-                "replyTo",
-                "target",
-                "alsoTo",
-                "note",
-                "attachments",
-                "undo",
-            ],
-            false,
-            false,
-        ),
-        "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
-        "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
-        "resolveBotCreationQuestion" => (&["messageId", "questionId", "approved"], false, false),
-        "startRoomWorker" => (
-            &[
-                "messageId",
-                "projectId",
-                "workspaceId",
-                "profileId",
-                "text",
-                "attachments",
-                "model",
-                "effort",
-            ],
-            false,
-            false,
-        ),
-        "startRemoteRoomWorker" => (
-            &[
-                "messageId",
-                "runtimeId",
-                "projectId",
-                "workspaceId",
-                "profileId",
-                "text",
-                "attachments",
-            ],
-            false,
-            false,
-        ),
-        "remoteProjects" => (&["refresh"], false, false),
-        "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" | "recallRoomMessage" => {
-            (&["messageId"], false, false)
-        }
-        "markRoomRead" => (&["projectId", "sequence"], false, false),
-        "setRoomLiveReplies" => (&["live"], false, false),
-        "setRoomUndo" => (&["enabled"], false, false),
-        "setBotWakesADay" | "setBotWorkerLimit" => (&["limit"], false, false),
-        "setBotDispatchOrder" => (&["order", "leadOrder"], false, false),
-        "setBotReportFormat" => (&["format"], false, false),
-        "setRoomReminder" => (&["minutes"], false, false),
-        "setRoomKeepWarm" => (
-            &["enabled", "idleHours", "silentMinutes", "agents"],
-            false,
-            false,
-        ),
-        "setRoomLead" => (&["projectId", "botId"], false, false),
-        "ensureRoomLead" => (&["name", "instructions", "recheck"], false, false),
-        "saveRoomLead" => (
-            &["name", "instructions", "provider", "asksFirst", "model"],
-            false,
-            false,
-        ),
-        "roomAgentModels" => (&["profileId"], false, false),
-        "roomLeadOptions" => (&["provider", "load"], false, false),
-        "setRoomLeadOption" => (&["configId", "value"], false, false),
-        "agentActivity" => (&[], false, false),
-        "markAgentActivityRead" | "markAgentActivityUnread" | "clearAgentActivity" => {
-            (&["items"], false, false)
-        }
-        "botWork" => (&["botId"], false, false),
-        "setBotWorkPaused" => (&["botId", "paused"], false, false),
-        "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
-        "stopAssignment" | "askLeadToCheck" | "checkRemoteWork" => {
-            (&["assignmentId"], false, false)
-        }
-        "setSessionInstructions" => (
-            &["managementSessionId", "botId", "name", "purpose"],
-            true,
-            false,
-        ),
-        "actionReceipts" => (
-            &["managementSessionId", "beforeActionId", "actionId", "limit"],
-            true,
-            false,
-        ),
-        "sessionHistory" => (
-            &[
-                "managementSessionId",
-                "beforeSequence",
-                "afterSequence",
-                "limit",
-            ],
-            true,
-            false,
-        ),
-        "events" => (
-            &["managementSessionId", "generation", "afterCursor", "limit"],
-            true,
-            true,
-        ),
-        "prompt" => (
-            &[
-                "managementSessionId",
-                "generation",
-                "text",
-                "attachments",
-                "projectId",
-            ],
-            true,
-            true,
-        ),
-        "setConfigOption" => (
-            &["managementSessionId", "generation", "configId", "value"],
-            true,
-            true,
-        ),
-        "cancel" => (&["managementSessionId", "generation", "turnId"], true, true),
-        "permission" => (
-            &[
-                "managementSessionId",
-                "generation",
-                "turnId",
-                "permissionKey",
-                "optionId",
-            ],
-            true,
-            true,
-        ),
-        "stop" => (&["managementSessionId", "generation"], true, true),
-        "actionDecision" => (
-            &[
-                "managementSessionId",
-                "generation",
-                "turnId",
-                "actionId",
-                "approved",
-            ],
-            true,
-            true,
-        ),
-        _ => return Err(anyhow!("Unsupported management method")),
-    };
+    let request =
+        desktop_request(method).ok_or_else(|| anyhow!("Unsupported management method"))?;
     if method == "executionPlans"
         && !crate::terminal_host::valid_native_execution_workspace(payload)
     {
@@ -360,13 +77,13 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
     {
         return Err(anyhow!("Invalid usage period"));
     }
-    if fields.keys().any(|key| !allowed.contains(&key.as_str()))
-        || (session && !canonical_uuid(&payload["managementSessionId"]))
-        || (live && !canonical_uuid(&payload["generation"]))
+    if fields.keys().any(|key| !request.accepts(key))
+        || (request.names_session && !canonical_uuid(&payload["managementSessionId"]))
+        || (request.names_generation && !canonical_uuid(&payload["generation"]))
     {
         return Err(anyhow!("Invalid named management scope"));
     }
-    Ok(())
+    Ok(request)
 }
 
 async fn send(out: &Arc<Mutex<tokio::io::Stdout>>, value: &Value) -> Result<()> {
@@ -430,31 +147,10 @@ fn refused(id: u64) -> Value {
     })
 }
 
-fn route_request(method: &str) -> (String, u64) {
-    let default_ms = REQUEST_TIMEOUT.as_millis() as u64;
-    match method {
-        "usageProfiles" => ("agentUsage.nativeProfiles".to_owned(), 90_000),
-        "executionPlans" => ("orchestration.nativeExecutionPlans".to_owned(), 15_000),
-        "terminalClaims" => ("resources.nativeTerminalClaims".to_owned(), default_ms),
-        "localConfigurationBackup" => ("desktopSettings.nativeLocalBackup".to_owned(), default_ms),
-        "agentActivity" => ("agentActivity.list".to_owned(), default_ms),
-        "markAgentActivityRead" => ("agentActivity.markRead".to_owned(), default_ms),
-        "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
-        "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
-        "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker"
-        | "startRemoteRoomWorker"
-        | "reopenRoomWorker"
-        | "roomAgentModels"
-        | "roomReview" => (format!("managementAgent.{method}"), 60_000),
-        _ => (format!("managementAgent.{method}"), 15_000),
-    }
-}
-
 /// The name the Host knows an allowed request by, and how long to wait for it.
 fn admit(method: &str, payload: &Value) -> Result<(String, u64)> {
-    check_scope(method, payload)?;
-    Ok(route_request(method))
+    let request = check_scope(method, payload)?;
+    Ok((request.host_name.clone(), request.wait.as_millis() as u64))
 }
 
 fn connection_event_frame(event: ConnectionEvent) -> Value {
@@ -586,7 +282,7 @@ mod tests {
 
     fn validate(value: &Value) -> Result<()> {
         let (_, method, payload) = envelope(value)?;
-        check_scope(method, payload)
+        check_scope(method, payload).map(|_| ())
     }
 
     #[test]
@@ -615,66 +311,6 @@ mod tests {
             connection_event_frame(ConnectionEvent::WorkspaceTabsChanged(None)),
             json!({"event":"workspaceTabsChanged","payload":{}})
         );
-    }
-
-    /// The Host takes these from a phone, so the GPUI app sends them as well.
-    /// A field missing here breaks the group chat only there.
-    #[test]
-    fn requests_of_the_group_chat_match_those_of_the_phone() {
-        use crate::terminal_host::mobile_management_fields;
-        let methods = [
-            "rooms",
-            "roomMessages",
-            "roomBoard",
-            "roomAgents",
-            "roomRelations",
-            "roomCommands",
-            "roomChangeDiff",
-            "roomReview",
-            "roomAgentModels",
-            "roomLeadOptions",
-            "searchRoomMessages",
-            "setRoomSearchFuzzy",
-            "pinRoomMessage",
-            "postRoomMessage",
-            "answerRoomQuestion",
-            "resolveBotCreationQuestion",
-            "dismissRoomQuestion",
-            "startRoomWorker",
-            "cancelRoomMessage",
-            "retryRoomMessage",
-            "sendRoomMessageNow",
-            "recallRoomMessage",
-            "followRoomAgent",
-            "unfollowRoomAgent",
-            "askLeadToCheck",
-            "markRoomRead",
-            "stopRoomAnswer",
-            "acceptAssignment",
-            "stopAssignment",
-            "setRoomLead",
-            "ensureRoomLead",
-            "saveRoomLead",
-            "setRoomLeadOption",
-            "setRoomLiveReplies",
-            "setRoomUndo",
-            "setRoomKeepWarm",
-            "setBotWakesADay",
-            "setBotWorkerLimit",
-            "setBotDispatchOrder",
-            "setBotReportFormat",
-            "setRoomReminder",
-        ];
-        for method in methods {
-            let fields = mobile_management_fields(method).map(|known| known.0);
-            for field in fields.unwrap_or_else(|| panic!("{method}")) {
-                let payload = json!({ *field: "" });
-                assert!(
-                    check_scope(method, &payload).is_ok(),
-                    "{method} without {field}"
-                );
-            }
-        }
     }
 
     #[test]

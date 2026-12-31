@@ -554,6 +554,7 @@ pub(crate) use management_mobile_requests::mobile_fields as mobile_management_fi
 pub(crate) use request_route_policy::MobilePromptFileOperation;
 pub(crate) use request_route_policy::MobilePromptImageOperation;
 pub(crate) use request_route_policy::MobileWorkspaceFileOperation;
+pub(crate) use request_table::{desktop_request, DesktopRequest};
 pub use server_command::ServerCommand;
 
 /// Delay before a debounced checkpoint write fires.

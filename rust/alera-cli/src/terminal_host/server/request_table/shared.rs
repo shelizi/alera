@@ -1,5 +1,6 @@
 //! Everything else, from the desktop, the CLI and phones.
 use super::super::request_route_policy::*;
+use super::DesktopWait::*;
 use super::{request, Request};
 
 pub(super) const REQUESTS: &[Request] = &[
@@ -18,10 +19,26 @@ pub(super) const REQUESTS: &[Request] = &[
             TerminalDeferredOperation::WriteVerified,
         )),
     ),
-    request("agentActivity.clear", MOBILE).needs("mobileAgentActivityV1"),
-    request("agentActivity.list", MOBILE).needs("mobileAgentActivityV1"),
-    request("agentActivity.markRead", MOBILE).needs("mobileAgentActivityV1"),
-    request("agentActivity.markUnread", MOBILE).needs("mobileAgentActivityV1"),
+    request("agentActivity.clear", MOBILE)
+        .needs("mobileAgentActivityV1")
+        .desktop_fields(&["items"])
+        .desktop_name("clearAgentActivity")
+        .desktop_waits(Short),
+    request("agentActivity.list", MOBILE)
+        .needs("mobileAgentActivityV1")
+        .desktop_fields(&[])
+        .desktop_name("agentActivity")
+        .desktop_waits(Short),
+    request("agentActivity.markRead", MOBILE)
+        .needs("mobileAgentActivityV1")
+        .desktop_fields(&["items"])
+        .desktop_name("markAgentActivityRead")
+        .desktop_waits(Short),
+    request("agentActivity.markUnread", MOBILE)
+        .needs("mobileAgentActivityV1")
+        .desktop_fields(&["items"])
+        .desktop_name("markAgentActivityUnread")
+        .desktop_waits(Short),
     request("agentContext.get", LOCAL),
     request("agentContext.summarize", LOCAL),
     request(
@@ -72,7 +89,10 @@ pub(super) const REQUESTS: &[Request] = &[
         local_deferred_job(DeferredJobRoute::AgentQuota(
             AgentQuotaOperation::NativeUsageProfiles,
         )),
-    ),
+    )
+    .desktop_fields(&["days", "includeModels"])
+    .desktop_name("usageProfiles")
+    .desktop_waits(Usage),
     request(
         "agentUsage.snapshot",
         mobile_deferred_job(DeferredJobRoute::AgentQuota(

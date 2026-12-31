@@ -1,8 +1,10 @@
 //! What a phone may ask of the management Agents and the group chat.
 //!
 //! `mobile/test/mobile_management_methods_test.dart` reads the names here and
-//! compares them with what the phone asks for.
+//! compares them with what the phone asks for. `on_desktop` lets the GPUI app ask
+//! the same with the same fields; what only that app asks is in `desktop`.
 use super::super::request_route_policy::{MOBILE, MOBILE_CONFLICT};
+use super::DesktopWait::*;
 use super::ManagementLevel::*;
 use super::{management, Request};
 
@@ -13,7 +15,8 @@ pub(super) const REQUESTS: &[Request] = &[
         Control,
         &["assignmentId", "evidence"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management("mobile.management.access", MOBILE, Always, &[]).needs("mobileManagementAgentV1"),
     management(
         "mobile.management.actionDecision",
@@ -28,7 +31,9 @@ pub(super) const REQUESTS: &[Request] = &[
         ],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop()
+    .desktop_waits(Decision),
     management(
         "mobile.management.actionReceipts",
         MOBILE,
@@ -36,31 +41,38 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "beforeActionId", "actionId", "limit"],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.answerRoomQuestion",
         MOBILE_CONFLICT,
         Control,
         &["messageId", "questionId", "choices", "own"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.askLeadToCheck",
         MOBILE_CONFLICT,
         Control,
         &["assignmentId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.attachmentContent",
         MOBILE,
         Read,
         &["messageId", "managementSessionId", "ref", "offset"],
     )
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management("mobile.management.attention", MOBILE, Read, &[])
-        .needs("mobileManagementAttentionV1"),
-    management("mobile.management.bots", MOBILE, Read, &[]).needs("mobileManagementBotsV1"),
+        .needs("mobileManagementAttentionV1")
+        .on_desktop(),
+    management("mobile.management.bots", MOBILE, Read, &[])
+        .needs("mobileManagementBotsV1")
+        .on_desktop(),
     management(
         "mobile.management.cancel",
         MOBILE,
@@ -68,14 +80,16 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "generation", "turnId"],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.cancelRoomMessage",
         MOBILE_CONFLICT,
         Control,
         &["messageId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.createBotSession",
         MOBILE_CONFLICT,
@@ -83,7 +97,8 @@ pub(super) const REQUESTS: &[Request] = &[
         &["botId", "managementSessionId", "provider", "title"],
     )
     .of_session()
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
     management(
         "mobile.management.createSession",
         MOBILE_CONFLICT,
@@ -91,14 +106,16 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "provider", "title", "mcpEnabled"],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.deleteBotSchedule",
         MOBILE_CONFLICT,
         Control,
         &["id"],
     )
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
     management(
         "mobile.management.deleteLeadTodo",
         MOBILE_CONFLICT,
@@ -112,14 +129,16 @@ pub(super) const REQUESTS: &[Request] = &[
         Control,
         &["messageId", "questionId", "text"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.ensureRoomLead",
         MOBILE_CONFLICT,
         Control,
         &["name", "instructions", "recheck"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.events",
         MOBILE,
@@ -127,7 +146,8 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "generation", "afterCursor", "limit"],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.flushHistory",
         MOBILE,
@@ -135,14 +155,16 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId"],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.followRoomAgent",
         MOBILE_CONFLICT,
         Control,
         &["workspaceId", "tabId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.forkBotSession",
         MOBILE_CONFLICT,
@@ -156,7 +178,8 @@ pub(super) const REQUESTS: &[Request] = &[
         ],
     )
     .of_session()
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
     management("mobile.management.leadTodos", MOBILE, Read, &["botId"])
         .needs("mobileManagementBotsV1"),
     management(
@@ -165,7 +188,8 @@ pub(super) const REQUESTS: &[Request] = &[
         Control,
         &["projectId", "sequence"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.permission",
         MOBILE,
@@ -179,14 +203,16 @@ pub(super) const REQUESTS: &[Request] = &[
         ],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.pinRoomMessage",
         MOBILE_CONFLICT,
         Control,
         &["messageId", "pinned"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.postRoomMessage",
         MOBILE_CONFLICT,
@@ -204,7 +230,8 @@ pub(super) const REQUESTS: &[Request] = &[
             "undo",
         ],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.prompt",
         MOBILE_CONFLICT,
@@ -219,28 +246,33 @@ pub(super) const REQUESTS: &[Request] = &[
         ],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop()
+    .desktop_without(&["meanwhile"]),
     management(
         "mobile.management.recallRoomMessage",
         MOBILE_CONFLICT,
         Control,
         &["messageId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.resolveBotCreationQuestion",
         MOBILE_CONFLICT,
         Control,
         &["messageId", "questionId", "approved"],
     )
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
     management(
         "mobile.management.retryRoomMessage",
         MOBILE_CONFLICT,
         Control,
         &["messageId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.rewindSession",
         MOBILE_CONFLICT,
@@ -253,33 +285,42 @@ pub(super) const REQUESTS: &[Request] = &[
         ],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.roomAgentModels",
         MOBILE_CONFLICT,
         Control,
         &["profileId"],
     )
-    .needs("mobileManagementRoomsV1"),
-    management("mobile.management.roomAgents", MOBILE, Read, &[]).needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop()
+    .desktop_waits(Long),
+    management("mobile.management.roomAgents", MOBILE, Read, &[])
+        .needs("mobileManagementRoomsV1")
+        .on_desktop(),
     management("mobile.management.roomBoard", MOBILE, Read, &["projectId"])
-        .needs("mobileManagementRoomsV1"),
+        .needs("mobileManagementRoomsV1")
+        .on_desktop(),
     management(
         "mobile.management.roomChangeDiff",
         MOBILE,
         Read,
         &["messageId", "path"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management("mobile.management.roomCommands", MOBILE, Read, &["botId"])
-        .needs("mobileManagementRoomsV1"),
+        .needs("mobileManagementRoomsV1")
+        .on_desktop(),
     management(
         "mobile.management.roomLeadOptions",
         MOBILE_CONFLICT,
         Control,
         &["provider", "load"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.roomMessages",
         MOBILE,
@@ -292,7 +333,8 @@ pub(super) const REQUESTS: &[Request] = &[
             "have",
         ],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.roomNotices",
         MOBILE,
@@ -306,7 +348,8 @@ pub(super) const REQUESTS: &[Request] = &[
         Read,
         &["messageId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.roomReview",
         MOBILE,
@@ -318,15 +361,20 @@ pub(super) const REQUESTS: &[Request] = &[
             "messageId",
         ],
     )
-    .needs("mobileManagementRoomsV1"),
-    management("mobile.management.rooms", MOBILE, Read, &["have"]).needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop()
+    .desktop_waits(Long),
+    management("mobile.management.rooms", MOBILE, Read, &["have"])
+        .needs("mobileManagementRoomsV1")
+        .on_desktop(),
     management(
         "mobile.management.runBotSchedule",
         MOBILE_CONFLICT,
         Control,
         &["id"],
     )
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
     management(
         "mobile.management.saveBotSchedule",
         MOBILE_CONFLICT,
@@ -342,14 +390,17 @@ pub(super) const REQUESTS: &[Request] = &[
             "countdownSeconds",
         ],
     )
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop()
+    .desktop_without(&["deliverToGroupChat", "countdownSeconds"]),
     management(
         "mobile.management.saveBots",
         MOBILE_CONFLICT,
         Control,
         &["expectedRevision", "bots"],
     )
-    .needs("mobileManagementBotsV1"),
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
     management(
         "mobile.management.saveLeadTodo",
         MOBILE_CONFLICT,
@@ -371,7 +422,8 @@ pub(super) const REQUESTS: &[Request] = &[
         Control,
         &["name", "instructions", "provider", "asksFirst", "model"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.searchRoomMessages",
         MOBILE,
@@ -389,14 +441,16 @@ pub(super) const REQUESTS: &[Request] = &[
             "limit",
         ],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.sendRoomMessageNow",
         MOBILE_CONFLICT,
         Control,
         &["messageId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.sessionHistory",
         MOBILE,
@@ -409,7 +463,8 @@ pub(super) const REQUESTS: &[Request] = &[
         ],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.sessionStatus",
         MOBILE,
@@ -417,42 +472,48 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId"],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.sessions",
         MOBILE,
         Read,
         &["includeArchived"],
     )
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.setBotDispatchOrder",
         MOBILE,
         Control,
         &["order", "leadOrder"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setBotReportFormat",
         MOBILE,
         Control,
         &["format"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setBotWakesADay",
         MOBILE,
         Control,
         &["limit"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setBotWorkerLimit",
         MOBILE,
         Control,
         &["limit"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setConfigOption",
         MOBILE_CONFLICT,
@@ -460,56 +521,64 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "generation", "configId", "value"],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.setRoomKeepWarm",
         MOBILE,
         Control,
         &["enabled", "idleHours", "silentMinutes", "agents"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setRoomLead",
         MOBILE_CONFLICT,
         Control,
         &["projectId", "botId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setRoomLeadOption",
         MOBILE_CONFLICT,
         Control,
         &["configId", "value"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setRoomLiveReplies",
         MOBILE,
         Control,
         &["live"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setRoomReminder",
         MOBILE,
         Control,
         &["minutes"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setRoomSearchFuzzy",
         MOBILE,
         Control,
         &["enabled"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.setRoomUndo",
         MOBILE,
         Control,
         &["enabled"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.startRoomWorker",
         MOBILE_CONFLICT,
@@ -525,7 +594,9 @@ pub(super) const REQUESTS: &[Request] = &[
             "effort",
         ],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop()
+    .desktop_waits(Long),
     management(
         "mobile.management.startSession",
         MOBILE_CONFLICT,
@@ -533,7 +604,8 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId"],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.stop",
         MOBILE,
@@ -541,21 +613,24 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "generation"],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.stopAssignment",
         MOBILE_CONFLICT,
         Control,
         &["assignmentId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.stopRoomAnswer",
         MOBILE,
         Control,
         &["botId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.switchAgent",
         MOBILE_CONFLICT,
@@ -563,7 +638,8 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "expectedRevision", "provider"],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.toolDetail",
         MOBILE,
@@ -571,14 +647,16 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "generation", "toolCallId"],
     )
     .of_generation()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.unfollowRoomAgent",
         MOBILE_CONFLICT,
         Control,
         &["assignmentId"],
     )
-    .needs("mobileManagementRoomsV1"),
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
     management(
         "mobile.management.updateSession",
         MOBILE_CONFLICT,
@@ -592,7 +670,8 @@ pub(super) const REQUESTS: &[Request] = &[
         ],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
     management(
         "mobile.management.uploadAttachment",
         MOBILE_CONFLICT,
@@ -600,5 +679,6 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "uploadId", "name", "offset", "data"],
     )
     .of_session()
-    .needs("mobileManagementAgentV1"),
+    .needs("mobileManagementAgentV1")
+    .on_desktop(),
 ];
