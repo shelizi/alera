@@ -26,4 +26,6 @@ pub(crate) const WORKBENCH_SOURCE: &str = concat!(
     include_str!("native_mixed_tab_actions_ui.rs"),
     include_str!("native_editor_panes_ui.rs"),
     include_str!("native_editor_files_ui.rs"),
+    include_str!("native_host_terminal_create.rs"),
+    include_str!("native_host_terminal_sessions.rs"),
 );
