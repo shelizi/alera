@@ -143,8 +143,18 @@ impl NativeManagementPanel {
         let Some(sent) = sent.find(|sent| sent.draft.id == id && sent.problem.is_some()) else {
             return;
         };
-        sent.problem = None;
         let draft = sent.draft.clone();
+        if let Some(problem) = self.left_out_of_draft(&draft) {
+            let sent = self.rooms.outgoing.messages.iter_mut();
+            for sent in sent.filter(|sent| sent.draft.id == id) {
+                sent.problem = Some(problem.to_owned());
+            }
+            return self.show_outgoing(cx);
+        }
+        let sent = self.rooms.outgoing.messages.iter_mut();
+        for sent in sent.filter(|sent| sent.draft.id == id) {
+            sent.problem = None;
+        }
         self.deliver_outgoing(draft, true, cx);
     }
 

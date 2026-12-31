@@ -86,6 +86,8 @@ pub(super) struct NativeRooms {
     /// None until the Host has answered.
     pub lead_agents: Option<Vec<String>>,
     pub error: Option<&'static str>,
+    /// Why a choice of a recipient was not taken.
+    pub(super) recipient_notice: Option<&'static str>,
     /// Why the Host refused what led to the first text, when it said so.
     pub reason: Option<(&'static str, String)>,
     /// The message that could not be sent at once, which `error` tells.
@@ -214,6 +216,7 @@ impl Default for NativeRooms {
             lead_options: LeadOptions::default(),
             lead_agents: None,
             error: None,
+            recipient_notice: None,
             reason: None,
             not_sent_now: None,
             busy: false,
@@ -1046,6 +1049,15 @@ impl NativeManagementPanel {
         if self.rooms.busy {
             return;
         }
+        let stored = (method == "retryRoomMessage")
+            .then(|| payload["messageId"].as_str())
+            .flatten()
+            .and_then(|id| self.rooms.page.message(id));
+        if let Some(problem) = stored.and_then(|message| self.left_out_of_stored(message)) {
+            self.rooms.error = Some(problem);
+            cx.notify();
+            return;
+        }
         self.rooms.busy = true;
         self.rooms.error = None;
         let sent_now = (method == "sendRoomMessageNow")
@@ -1188,6 +1200,7 @@ impl NativeManagementPanel {
             || draft.read(cx).composing()
             || self.needs_worktree()
             || self.remote_start_problem().is_some()
+            || self.unsendable_now().is_some()
         {
             return;
         }

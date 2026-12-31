@@ -156,6 +156,7 @@ mod rooms_terminal;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_tools_smoke;
 mod rooms_undo;
+mod rooms_unsendable;
 mod rooms_view;
 mod rooms_waiting;
 mod rooms_work;
