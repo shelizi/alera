@@ -328,6 +328,17 @@ const mobileStrings = <String, List<String>>{
   'Local Approval Granted': ['已授予本機核准', '已授予本地批准', 'ローカル承認済み'],
   'Save Policy': ['儲存政策', '保存策略', 'ポリシーを保存'],
   'App Language': ['介面語言', '界面语言', '表示言語'],
+  'Could not reach the host': ['無法連線到主機', '无法连接到主机', 'ホストに接続できません'],
+  'Lost the connection to the host': [
+    '與主機的連線中斷',
+    '与主机的连接中断',
+    'ホストとの接続が切れました',
+  ],
+  'A newer connection replaced this relay connection.': [
+    '這條中繼連線已被較新的連線取代。',
+    '这条中继连接已被较新的连接取代。',
+    'この中継接続は新しい接続に置き換えられました。',
+  ],
   'Follow System': ['跟隨系統', '跟随系统', 'システムに従う'],
   'Could not save language. Try again.': [
     '無法儲存語言設定，請再試一次。',

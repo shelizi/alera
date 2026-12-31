@@ -25,7 +25,7 @@ class const HostSettingsScreen({
     ref.listen(hostSettingsControllerProvider(host.id), (previous, next) {
       if (next.hasError && previous?.error != next.error) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(next.error.toString())));
+            .showSnackBar(SnackBar(content: MobileText(next.error.toString())));
       }
     });
     return Scaffold(
@@ -350,7 +350,7 @@ class const _UnsupportedSettings({required final Object error})
     return Center(
       child: Padding(
         padding: AleraTokens.contentPadding,
-        child: Text(error.toString(), textAlign: .center),
+        child: MobileText(error.toString(), textAlign: .center),
       ),
     );
   }
