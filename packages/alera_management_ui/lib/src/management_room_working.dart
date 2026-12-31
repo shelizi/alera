@@ -285,7 +285,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
               }),
               borderRadius: BorderRadius.circular(6),
               child: Container(
-                constraints: BoxConstraints(minHeight: widget.touch ? 44 : 24),
+                constraints: BoxConstraints(minHeight: widget.touch ? 40 : 24),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 decoration: BoxDecoration(
                   color: selected
@@ -328,6 +328,42 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         ),
       );
     }
+
+    final everything = Semantics(
+      button: true,
+      expanded: all,
+      child: InkWell(
+        key: const Key('management-room-working-all'),
+        onTap: () => setState(() {
+          _open = !all;
+          _only = null;
+        }),
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          constraints: BoxConstraints(minHeight: widget.touch ? 40 : 24),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: ManagementText(
+                  all ? 'Collapse' : 'Expand All',
+                  maxLines: 1,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: ManagementColors.link,
+                  ),
+                ),
+              ),
+              Icon(
+                all ? Icons.expand_more : Icons.expand_less,
+                size: widget.touch ? 22 : 16,
+                color: ManagementColors.link,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
 
     // The keyboard of a phone leaves little of the chat. The view tells of it
     // even where a sheet has already made room for it.
@@ -448,7 +484,13 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                 Expanded(
                   child: Padding(
                     key: const Key('management-room-working'),
-                    padding: const EdgeInsets.fromLTRB(6, 2, 0, 2),
+                    // A part is as high as a finger needs by itself.
+                    padding: EdgeInsets.fromLTRB(
+                      6,
+                      widget.touch ? 0 : 2,
+                      0,
+                      widget.touch ? 0 : 2,
+                    ),
                     child: Row(
                       children: [
                         if (busy.isEmpty && waits == 0 && checking.isEmpty)
@@ -461,11 +503,8 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                           ManagementBusySign(waits: waits > 0),
                         Expanded(
                           child: LayoutBuilder(
-                            // What does not fit goes to the next line, so
-                            // that every part can still be reached.
-                            builder: (context, constraints) => Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
+                            builder: (context, constraints) {
+                              final words = [
                                 for (final (kind, words) in parts) ...[
                                   part(
                                     kind,
@@ -481,54 +520,31 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                                       style: small?.copyWith(color: muted),
                                     ),
                                 ],
-                                const SizedBox(width: 2),
-                                Semantics(
-                                  button: true,
-                                  expanded: all,
-                                  child: InkWell(
-                                    key: const Key(
-                                      'management-room-working-all',
-                                    ),
-                                    onTap: () => setState(() {
-                                      _open = !all;
-                                      _only = null;
-                                    }),
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: Container(
-                                      constraints: BoxConstraints(
-                                        minHeight: widget.touch ? 44 : 24,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Flexible(
-                                            child: ManagementText(
-                                              all ? 'Collapse' : 'Expand All',
-                                              maxLines: 1,
-                                              style: theme.textTheme.labelMedium
-                                                  ?.copyWith(
-                                                    color:
-                                                        ManagementColors.link,
-                                                  ),
-                                            ),
+                              ];
+                              // A phone has no height to spare, so its line
+                              // scrolls to the side. A desktop wraps it.
+                              return widget.touch
+                                  ? Row(
+                                      children: [
+                                        Expanded(
+                                          child: SingleChildScrollView(
+                                            scrollDirection: Axis.horizontal,
+                                            child: Row(children: words),
                                           ),
-                                          Icon(
-                                            all
-                                                ? Icons.expand_more
-                                                : Icons.expand_less,
-                                            size: widget.touch ? 22 : 16,
-                                            color: ManagementColors.link,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                                        ),
+                                        everything,
+                                      ],
+                                    )
+                                  : Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        ...words,
+                                        const SizedBox(width: 2),
+                                        everything,
+                                      ],
+                                    );
+                            },
                           ),
                         ),
                       ],
