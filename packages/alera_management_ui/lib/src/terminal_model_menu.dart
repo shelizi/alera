@@ -127,6 +127,9 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
   StreamSubscription<void>? _changesSub;
   String? _model;
   String? _effort;
+
+  /// The user chose something that was not sent yet.
+  bool _touched = false;
   bool _loading = true;
   bool _busy = false;
 
@@ -169,11 +172,16 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
           }
           return;
         }
+        // What did not work must not look like the present setting.
+        _touched = false;
       }
       setState(() {
         _state = loaded;
-        if (!silent || _model == null) _model = loaded.currentModel;
-        if (!silent || _effort == null) _effort = loaded.currentEffort;
+        if (!silent || !_touched) {
+          _touched = false;
+          _model = loaded.currentModel;
+          _effort = loaded.currentEffort;
+        }
         _loading = false;
       });
     } on Object catch (error) {
@@ -185,13 +193,24 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
     }
   }
 
+  bool _needsLevel(TerminalModelMenuState state) =>
+      state.choosesTogether &&
+      _model != null &&
+      _model != state.currentModel &&
+      state.effortsForModel(_model).isNotEmpty &&
+      !state.effortsForModel(_model).contains(_effort);
+
   Future<void> _submit() async {
     final state = _state;
-    if (state == null || !state.canSwitch || _busy) return;
+    if (state == null || !state.canSwitch || _busy || _needsLevel(state)) {
+      return;
+    }
     final modelChanged = state.supportsModel && _model != state.currentModel
         ? _model
         : null;
-    final effortChanged = state.supportsEffort && _effort != state.currentEffort
+    final together = state.choosesTogether && modelChanged != null;
+    final effortChanged =
+        state.supportsEffort && (together || _effort != state.currentEffort)
         ? _effort
         : null;
     if (modelChanged == null && effortChanged == null) return;
@@ -274,11 +293,33 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
       'confirmed' => managementText(context, 'Confirmed'),
       'sentUnconfirmed' => managementText(context, 'Sent, Unconfirmed'),
       'cancelled' => managementText(context, 'Cancelled'),
-      'failed' => managementText(context, 'Switch failed: {reason}', {
-        'reason': result.reason ?? managementText(context, 'Unknown error'),
-      }),
+      'failed' => [
+        managementText(context, 'Switch failed: {reason}', {
+          'reason': managementText(context, result.reason ?? 'Unknown error'),
+        }),
+        if (result.unchanged)
+          managementText(context, 'The current setting was not changed.'),
+      ].join(' '),
       _ => result.status,
     };
+  }
+
+  String _modelLabel(
+    BuildContext context,
+    TerminalModelMenuState state,
+    TerminalModelChoice item,
+  ) {
+    final alike = state.models.where((other) => other.name == item.name);
+    final cost = item.cost;
+    return [
+      alike.length > 1 && item.name != item.id
+          ? '${item.name} (${item.id})'
+          : item.name,
+      if (cost != null) ...[
+        if (item.paid) managementText(context, 'Paid'),
+        cost == 'Free' ? managementText(context, 'Free') : cost,
+      ],
+    ].join(' · ');
   }
 
   @override
@@ -287,9 +328,13 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
     final scheme = theme.colorScheme;
     final state = _state;
     final efforts = state?.effortsForModel(_model) ?? const <String>[];
+    final needsLevel = state != null && _needsLevel(state);
+    final paid =
+        state?.models.any((item) => item.id == _model && item.paid) ?? false;
     final hasChange =
         state != null &&
         state.canSwitch &&
+        !needsLevel &&
         ((state.supportsModel &&
                 _model != null &&
                 _model != state.currentModel) ||
@@ -343,11 +388,10 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
                       border: Border.all(color: scheme.outlineVariant),
                     ),
                     child: Text(
-                      state.supportReason ??
-                          managementText(
-                            context,
-                            'Live model switching is not supported for this Agent.',
-                          ),
+                      managementText(
+                        context,
+                        state.supportReason ?? 'Live model switching is not supported for this Agent.',
+                      ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
@@ -428,6 +472,8 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
                           ? _model
                           : null,
                       isExpanded: true,
+                      // A long name takes several rows instead of being cut.
+                      itemHeight: null,
                       decoration: InputDecoration(
                         border: const OutlineInputBorder(),
                         hintText:
@@ -438,17 +484,13 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
                         for (final item in state.models)
                           DropdownMenuItem(
                             value: item.id,
-                            child: Text(
-                              item.name == item.id
-                                  ? item.id
-                                  : '${item.name} (${item.id})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            child: Text(_modelLabel(context, state, item)),
                           ),
                       ],
                       onChanged: _busy
                           ? null
                           : (value) => setState(() {
+                              _touched = true;
                               _model = value;
                               final nextEfforts = state.effortsForModel(value);
                               if (_effort != null &&
@@ -456,6 +498,13 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
                                 _effort = null;
                               }
                             }),
+                    ),
+                  if (paid)
+                    Text(
+                      managementText(context, 'This model may cost money.'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.error,
+                      ),
                     ),
                 ],
                 if (state.supportsEffort && efforts.isNotEmpty) ...[
@@ -474,12 +523,23 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
                           selected: _effort == level,
                           onSelected: _busy
                               ? null
-                              : (selected) => setState(
-                                  () => _effort = selected ? level : null,
-                                ),
+                              : (selected) => setState(() {
+                                  _touched = true;
+                                  _effort = selected ? level : null;
+                                }),
                         ),
                     ],
                   ),
+                  if (needsLevel)
+                    Text(
+                      managementText(
+                        context,
+                        'Choose a thinking level for this model.',
+                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
                 ] else if (state.canSwitch &&
                     !state.supportsEffort &&
                     state.supportReason != null)

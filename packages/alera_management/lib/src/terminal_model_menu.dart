@@ -94,6 +94,9 @@ class TerminalModelMenuState {
 
   bool get canSwitch => supportsModel || supportsEffort;
 
+  /// Its menu sets both together, so a model needs a thinking level too.
+  bool get choosesTogether => method == 'pickerMenu';
+
   /// Short chip text (`model · effort`, `model`, or `effort`), or null when
   /// unknown so the UI can show the localized `'Model'` fallback.
   String? get chipLabel {
@@ -121,6 +124,8 @@ class TerminalModelChoice {
     required this.id,
     required this.name,
     this.efforts,
+    this.cost,
+    this.paid = false,
   });
 
   factory TerminalModelChoice.fromJson(Map<String, Object?> json) =>
@@ -134,11 +139,17 @@ class TerminalModelChoice {
           ],
           _ => null,
         },
+        cost: json['cost'] as String?,
+        paid: json['paid'] == true,
       );
 
   final String id;
   final String name;
   final List<String>? efforts;
+
+  /// What the Agent says about the price, or null when it says nothing.
+  final String? cost;
+  final bool paid;
 }
 
 class TerminalModelPending {
@@ -169,6 +180,7 @@ class TerminalModelResult {
     this.model,
     this.effort,
     this.reason,
+    this.unchanged = false,
   });
 
   factory TerminalModelResult.fromJson(Map<String, Object?> json) =>
@@ -177,12 +189,16 @@ class TerminalModelResult {
         model: json['model'] as String?,
         effort: json['effort'] as String?,
         reason: json['reason'] as String?,
+        unchanged: json['unchanged'] == true,
       );
 
   final String status;
   final String? model;
   final String? effort;
   final String? reason;
+
+  /// Certain that the Agent still uses what it used before.
+  final bool unchanged;
 }
 
 Map<String, Object?> _map(Object? value) =>

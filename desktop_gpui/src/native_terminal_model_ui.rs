@@ -22,6 +22,8 @@ struct ModelChoice {
     id: String,
     name: String,
     efforts: Option<Vec<String>>,
+    cost: Option<String>,
+    paid: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -34,6 +36,7 @@ struct ModelPending {
 struct ModelResult {
     status: String,
     reason: Option<String>,
+    unchanged: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -43,6 +46,8 @@ struct ModelMenuSnapshot {
     current_effort: Option<String>,
     supports_model: bool,
     supports_effort: bool,
+    /// Its menu sets both together, so a model needs a thinking level too.
+    chooses_together: bool,
     persists_defaults: bool,
     support_reason: Option<String>,
     models: Vec<ModelChoice>,
@@ -76,6 +81,8 @@ impl ModelMenuSnapshot {
                         .map(str::to_owned)
                         .collect()
                 }),
+                cost: opt_str(&item["cost"]),
+                paid: item["paid"].as_bool() == Some(true),
             })
             .filter(|m| !m.id.is_empty())
             .collect();
@@ -100,6 +107,7 @@ impl ModelMenuSnapshot {
                 .unwrap_or_default()
                 .to_owned(),
             reason: opt_str(&value["lastResult"]["reason"]),
+            unchanged: value["lastResult"]["unchanged"].as_bool() == Some(true),
         });
         Self {
             agent_name: value["agentName"].as_str().unwrap_or_default().to_owned(),
@@ -107,6 +115,7 @@ impl ModelMenuSnapshot {
             current_effort: opt_str(&current["effort"]),
             supports_model: supported["model"].as_bool() == Some(true),
             supports_effort: supported["effort"].as_bool() == Some(true),
+            chooses_together: supported["method"].as_str() == Some("pickerMenu"),
             persists_defaults: supported["persistsDefaults"].as_bool() == Some(true),
             support_reason: opt_str(&supported["reason"]),
             models,
@@ -147,6 +156,31 @@ impl ModelMenuSnapshot {
         }
         self.efforts.clone()
     }
+
+    fn needs_level(&self, model: Option<&str>, effort: Option<&str>) -> bool {
+        let levels = self.efforts_for(model);
+        self.chooses_together
+            && model.is_some()
+            && model != self.current_model.as_deref()
+            && !levels.is_empty()
+            && !levels.iter().any(|level| Some(level.as_str()) == effort)
+    }
+}
+
+fn model_label(locale: UiLocale, item: &ModelChoice, models: &[ModelChoice]) -> String {
+    let alike = models.iter().filter(|other| other.name == item.name);
+    let mut label = if alike.count() > 1 && item.name != item.id {
+        format!("{} ({})", item.name, item.id)
+    } else {
+        item.name.clone()
+    };
+    if let Some(cost) = &item.cost {
+        if item.paid {
+            label = format!("{label} · {}", management_tr(locale, "Paid"));
+        }
+        label = format!("{label} · {}", management_tr(locale, cost));
+    }
+    label
 }
 
 #[derive(Default)]
@@ -192,9 +226,15 @@ fn result_text(locale: UiLocale, result: &ModelResult) -> String {
         "sentUnconfirmed" => management_tr(locale, "Sent, Unconfirmed"),
         "cancelled" => management_tr(locale, "Cancelled"),
         "failed" => {
-            let fallback = management_tr(locale, "Unknown error");
-            let reason = result.reason.as_deref().unwrap_or(&fallback);
-            management_template(locale, "Switch failed: {reason}", &[("reason", reason)])
+            let reason = result.reason.as_deref().unwrap_or("Unknown error");
+            let reason = management_tr(locale, reason);
+            let failed =
+                management_template(locale, "Switch failed: {reason}", &[("reason", &reason)]);
+            if !result.unchanged {
+                return failed;
+            }
+            let unchanged = management_tr(locale, "The current setting was not changed.");
+            format!("{failed} {unchanged}")
         }
         other => other.to_owned(),
     }
@@ -588,11 +628,7 @@ impl Workbench {
                     for item in &snap.models {
                         let id = item.id.clone();
                         let selected = draft_model.as_deref() == Some(id.as_str());
-                        let label = if item.name == item.id {
-                            item.id.clone()
-                        } else {
-                            format!("{} ({})", item.name, item.id)
-                        };
+                        let label = model_label(locale, item, &snap.models);
                         let click_id = id.clone();
                         let efforts_for = snap.efforts_for(Some(&id));
                         list = list.child(
@@ -623,6 +659,15 @@ impl Workbench {
                         );
                     }
                     body = body.child(list);
+                    let mut models = snap.models.iter();
+                    if models.any(|item| item.paid && Some(&item.id) == draft_model.as_ref()) {
+                        body = body.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(AGENT_BLOCKED))
+                                .child(management_tr(locale, "This model may cost money.")),
+                        );
+                    }
                 }
             }
             if snap.supports_effort {
@@ -664,6 +709,11 @@ impl Workbench {
                         );
                     }
                     body = body.child(chips);
+                    if snap.needs_level(draft_model.as_deref(), draft_effort.as_deref()) {
+                        body = body.child(div().text_xs().text_color(rgb(MUTED)).child(
+                            management_tr(locale, "Choose a thinking level for this model."),
+                        ));
+                    }
                 }
             }
         }
@@ -680,9 +730,14 @@ impl Workbench {
             s.supports_model && draft_model.is_some() && draft_model != s.current_model
         });
         let effort_changed = snapshot.is_some_and(|s| {
-            s.supports_effort && draft_effort.is_some() && draft_effort != s.current_effort
+            s.supports_effort
+                && draft_effort.is_some()
+                && (draft_effort != s.current_effort || s.chooses_together && model_changed)
         });
+        let needs_level = snapshot
+            .is_some_and(|s| s.needs_level(draft_model.as_deref(), draft_effort.as_deref()));
         let can_send = !busy
+            && !needs_level
             && snapshot.is_some_and(|s| s.can_switch() && s.pending.is_none())
             && (model_changed || effort_changed);
         let refresh_target = target.clone();
@@ -794,7 +849,8 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{model_menu_session, support_reason_text};
+    use super::{model_label, model_menu_session, result_text, support_reason_text};
+    use super::{ModelMenuSnapshot, ModelResult};
     use alera_gpui_desktop::native_i18n::UiLocale;
     use alera_gpui_desktop::terminal::TerminalSession;
 
@@ -835,6 +891,40 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn a_menu_agent_needs_a_level_and_names_the_price() {
+        let snapshot = ModelMenuSnapshot::from_json(&serde_json::json!({
+            "current": {"model": "swe-2", "effort": "max"},
+            "supported": {"model": true, "effort": true, "method": "pickerMenu"},
+            "available": {"models": [
+                {"id": "swe-2", "name": "SWE-2", "efforts": ["max"], "cost": "Free", "paid": false},
+                {"id": "gpt-6-luna", "name": "GPT-6 Luna", "efforts": ["low"], "cost": "$5", "paid": true},
+            ]},
+        }));
+        assert!(!snapshot.needs_level(Some("swe-2"), None));
+        assert!(snapshot.needs_level(Some("gpt-6-luna"), Some("max")));
+        assert!(!snapshot.needs_level(Some("gpt-6-luna"), Some("low")));
+        let label = |at: usize| {
+            let models = &snapshot.models;
+            model_label(UiLocale::TraditionalChinese, &models[at], models)
+        };
+        assert_eq!(label(0), "SWE-2 · 免費");
+        assert_eq!(label(1), "GPT-6 Luna · 付費 · $5");
+    }
+
+    #[test]
+    fn a_failed_switch_is_explained_in_the_language_of_the_user() {
+        let failed = ModelResult {
+            status: "failed".into(),
+            reason: Some("The Agent menu does not list this model.".into()),
+            unchanged: true,
+        };
+        assert_eq!(
+            result_text(UiLocale::TraditionalChinese, &failed),
+            "切換失敗：Agent 的選單裡沒有這個模型。 目前的設定沒有改變。"
+        );
     }
 
     #[test]

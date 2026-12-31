@@ -14,6 +14,7 @@ fn offered(models: &[(&str, Option<&[&str]>)]) -> Offered {
         id: (*id).into(),
         name: (*id).into(),
         efforts: efforts.map(|all| all.iter().map(|level| (*level).into()).collect()),
+        cost: None,
     };
     Offered {
         models: models.iter().map(of).collect(),

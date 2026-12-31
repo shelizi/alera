@@ -4,6 +4,7 @@ use super::first_agent_message::{
     CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES,
 };
 use super::folder_trust_prompt::folder_trust_prompt;
+use super::terminal_model_picker::{open_picker, Page};
 use alera_core::runtime::redact_known_patterns;
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -26,6 +27,8 @@ const BILLING_REASON: &str =
     "Billing, upgrade, or purchase prompts require the user. Ask the user to handle it in the Terminal.";
 const QUOTA_DISMISS_REASON: &str =
     "This menu mentions billing or upgrades. Only Esc or Ctrl+c is allowed to close it without confirming a paid option.";
+const PAID_MODEL_REASON: &str =
+    "This model may cost money. Only Esc or Ctrl+c is allowed here. Ask the user to choose it.";
 const TRUST_UNKNOWN_PATH_REASON: &str =
     "Could not verify every folder path on this trust prompt. Ask the user to handle it in the Terminal.";
 const TRUST_OUTSIDE_PROJECT_REASON: &str =
@@ -391,6 +394,20 @@ pub(super) fn classify_screen(
                     classification: "permission",
                     reason: TRUST_OUTSIDE_PROJECT_REASON,
                 }
+            };
+        }
+    }
+
+    // Its key help names keys to confirm and cancel, and earlier messages above
+    // it may name anything.
+    if !screen.reports_blocked() {
+        if let Some(picker) = open_picker(&screen.raw_lines) {
+            return if picker.page == Page::Devin && !picker.free {
+                ScreenDecision::DismissOnly {
+                    reason: PAID_MODEL_REASON,
+                }
+            } else {
+                ScreenDecision::AllowedMenu
             };
         }
     }

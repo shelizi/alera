@@ -487,10 +487,18 @@ mod terminal_contract_tests;
 mod terminal_driver;
 mod terminal_input_requests;
 mod terminal_launch_defaults;
+mod terminal_model_choices;
+#[cfg(test)]
+mod terminal_model_choices_tests;
 mod terminal_model_menu;
 mod terminal_model_menu_plan;
 #[cfg(test)]
 mod terminal_model_menu_tests;
+mod terminal_model_picker;
+mod terminal_model_picker_run;
+mod terminal_model_picker_steps;
+#[cfg(test)]
+mod terminal_model_picker_tests;
 mod terminal_prompt_rearm;
 mod terminal_pulse;
 mod terminal_session_requests;
