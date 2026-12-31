@@ -1,4 +1,6 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_management_ui/alera_shared_surfaces.dart'
+    show AleraDialogSurface;
 import 'package:flutter/material.dart';
 
 /// Base modal scaffold with Alera's surface, inset padding, radius and subtle
@@ -14,30 +16,20 @@ class const AleraDialog({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    var constrained = child;
-    if (maxWidth != null || maxHeight != null) {
-      constrained = ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: maxWidth ?? double.infinity,
-          maxHeight: maxHeight ?? double.infinity,
-        ),
-        child: child,
-      );
-    }
-    return Dialog(
+    return AleraDialogSurface(
+      child: child,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
       backgroundColor: backgroundColor ?? AleraTokens.surface,
-      elevation: elevation,
       insetPadding:
           insetPadding ??
           const EdgeInsets.symmetric(
             horizontal: AleraTokens.space32,
             vertical: AleraTokens.space32,
           ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AleraTokens.radiusXl),
-        side: const BorderSide(color: AleraTokens.borderSubtle),
-      ),
-      child: constrained,
+      borderRadius: AleraTokens.radiusXl,
+      borderColor: AleraTokens.borderSubtle,
+      elevation: elevation,
     );
   }
 }
