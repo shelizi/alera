@@ -11,7 +11,6 @@ class const _CommitGraphRow({
   final void Function(GitHistoryItemRef itemRef, Offset position)?
   onOpenRefActions,
 }) extends StatelessWidget {
-  static const double _refBadgeMaxWidth = 160;
   static const double _metaWidth = 88;
 
   @override
@@ -70,45 +69,12 @@ class const _CommitGraphRow({
                   ),
                   const SizedBox(width: AleraTokens.space4),
                   Expanded(
-                    child: Row(
-                      children: <Widget>[
-                        for (final itemRef in item.references) ...<Widget>[
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              maxWidth: _refBadgeMaxWidth,
-                            ),
-                            child: GitRefBadge(
-                              itemRef: itemRef,
-                              isFavorite: favoriteBranches.contains(
-                                itemRef.name,
-                              ),
-                              onToggleFavorite:
-                                  _WorkspaceGitHistoryMergedFilters._isBranchRef(
-                                    itemRef,
-                                  )
-                                  ? () => onToggleFavorite(itemRef.name)
-                                  : null,
-                              isCurrent:
-                                  isHead && itemRef.color == gitHistoryRefColor,
-                              onOpenActions: onOpenRefActions == null
-                                  ? null
-                                  : (position) =>
-                                        onOpenRefActions!(itemRef, position),
-                            ),
-                          ),
-                          const SizedBox(width: AleraTokens.space4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            item.subject,
-                            maxLines: 1,
-                            overflow: .ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: AleraTokens.foreground,
-                            ),
-                          ),
-                        ),
-                      ],
+                    child: _CommitRefsAndSubject(
+                      item: item,
+                      isHead: isHead,
+                      favoriteBranches: favoriteBranches,
+                      onToggleFavorite: onToggleFavorite,
+                      onOpenRefActions: onOpenRefActions,
                     ),
                   ),
                   const SizedBox(width: AleraTokens.space8),

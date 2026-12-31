@@ -762,7 +762,8 @@ void main() {
     await tester.tap(refresh);
     await tester.pump();
     expect(backend.branchResults, isEmpty);
-    expect(find.text('Before refresh'), findsNothing);
+    // The rows stay on screen, and the reading position with them.
+    expect(find.text('Before refresh'), findsOneWidget);
     expect(registry.snapshot(surface.workspace, surface.tab), isNull);
     expect(find.byType(CircularProgressIndicator), findsWidgets);
     final branchCalls = backend.calls
