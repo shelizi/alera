@@ -1,5 +1,53 @@
 use super::*;
 
+#[tokio::test]
+async fn slow_provider_timeout_returns_an_error_snapshot() {
+    let snapshot = fetch_quota_provider(
+        "codex",
+        "default".to_string(),
+        "Codex".to_string(),
+        Duration::from_millis(5),
+        async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            QuotaSnapshot::ok("codex", "default", "Codex", Vec::new(), Vec::new())
+        },
+    )
+    .await;
+
+    assert_eq!(snapshot.provider, "codex");
+    assert_eq!(snapshot.account_id, "default");
+    assert_eq!(snapshot.status, "error");
+    assert_eq!(snapshot.error.as_deref(), Some("Quota provider request timed out"));
+}
+
+#[tokio::test]
+async fn detached_provider_timeout_does_not_cancel_credential_writeback() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let writeback_finished = Arc::new(AtomicBool::new(false));
+    let snapshot = fetch_quota_provider_detached(
+        "grok",
+        "default".to_string(),
+        "Grok Build".to_string(),
+        Duration::from_millis(5),
+        {
+            let writeback_finished = Arc::clone(&writeback_finished);
+            async move {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+                writeback_finished.store(true, Ordering::SeqCst);
+                QuotaSnapshot::ok("grok", "default", "Grok Build", Vec::new(), Vec::new())
+            }
+        },
+    )
+    .await;
+
+    assert_eq!(snapshot.status, "error");
+    assert_eq!(snapshot.error.as_deref(), Some("Quota provider request timed out"));
+    tokio::time::sleep(Duration::from_millis(35)).await;
+    assert!(writeback_finished.load(Ordering::SeqCst));
+}
+
 #[test]
 fn quota_request_accepts_a_configured_grok_executable_path() {
     let request: AgentQuotaFetchRequest =

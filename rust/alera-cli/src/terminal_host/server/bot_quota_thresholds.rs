@@ -315,6 +315,7 @@ impl ServerActor {
             let signature = quota_environment_signature(&json!({}));
             let enabled = settings.enabled_providers.clone();
             let store = self.runtime_store.clone();
+            let coalescer = self.agent_quota_fetch_coalescer.clone();
             let inbox = self.inbox.clone();
             let _ = self.deferred_admission.schedule(
                 super::deferred_admission::DeferredRequestClass::Bulk,
@@ -322,25 +323,27 @@ impl ServerActor {
                 None,
                 async move {
                     let result = async {
-                        let mut reply = crate::agent_quota::fetch_agent_quotas(
-                            super::host_service_agent_quota_partial::quota_fetch_payload(
-                                &settings,
-                                &json!({}),
-                                None,
-                                None,
-                            ),
+                        let payload = super::host_service_agent_quota_partial::quota_fetch_payload(
+                            &settings,
+                            &json!({}),
+                            None,
+                            None,
+                        );
+                        let reply = super::host_service_agent_quota::fetch_coalesced_agent_quotas(
+                            coalescer,
+                            store,
+                            settings,
+                            payload,
+                            None,
+                            None,
                         )
                         .await
                         .map_err(|_| {
                             crate::terminal_host::host_error::HostError::state(
                                 "Quota could not be read.",
                             )
-                        })?;
-                        crate::agy_ssh_route::replace_verified_agy_ssh_quotas(
-                            &store, &settings, None, None, &mut reply,
-                        )
-                        .await;
-                        Ok(reply)
+                        });
+                        reply
                     }
                     .await;
                     let _ = inbox.send(super::ServerCommand::ManagementQuotasFinished {
