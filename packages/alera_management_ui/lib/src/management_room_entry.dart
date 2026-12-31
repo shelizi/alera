@@ -282,10 +282,6 @@ class ManagementRoomEntry extends StatelessWidget {
     null => false,
   };
 
-  /// Of work between two computers, whose buttons a phone has to hit.
-  bool get _betweenComputers =>
-      _remote || message.from != null || worker?.from != null;
-
   /// Nobody is asked while the computers are not connected.
   bool get _isAsked => switch (sent?.remote) {
     final remote? =>
@@ -814,12 +810,13 @@ class ManagementRoomEntry extends StatelessWidget {
                 for (final (label, action) in buttons)
                   TextButton(
                     style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: touch
+                          ? VisualDensity.standard
+                          : VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: Size(
-                        0,
-                        touch && _betweenComputers ? 44 : 26,
-                      ),
+                      minimumSize: touch
+                          ? const Size(44, 44)
+                          : const Size(0, 26),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       textStyle: theme.textTheme.labelMedium,
                     ),

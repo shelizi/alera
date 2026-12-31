@@ -168,6 +168,24 @@ void registerAppLocalizationTailTests() {
     },
   );
 
+  test('names the parts of source control in three languages', () {
+    const words = {
+      'Unstaged': ['未暫存', '未暂存', '未ステージ'],
+      'Untracked': ['未追蹤', '未跟踪', '未追跡'],
+      'Message': ['訊息', '消息', 'メッセージ'],
+      'Commits': ['Commit 紀錄', '提交记录', 'コミット履歴'],
+      'Workspace Root': ['工作區根目錄', '工作区根目录', 'ワークスペースのルート'],
+      'Commit Graph': ['Commit 圖譜', '提交图谱', 'コミットグラフ'],
+    };
+    const locales = [Locale('zh', 'TW'), Locale('zh', 'CN'), Locale('ja')];
+    for (final (index, locale) in locales.indexed) {
+      final l10n = AleraLocalizations(locale);
+      for (final MapEntry(key: source, value: names) in words.entries) {
+        expect(l10n.translate(source), names[index], reason: source);
+      }
+    }
+  });
+
   test('traditional Chinese localizes recent source control feedback', () {
     final l10n = AleraLocalizations(const Locale('zh', 'TW'));
     expect(l10n.translate('Committed'), '已 Commit');
@@ -176,7 +194,8 @@ void registerAppLocalizationTailTests() {
     expect(l10n.translate('Commit amended'), '已修訂 Commit');
     expect(l10n.translate('Source control refreshed'), '已重新整理原始碼控制');
     expect(l10n.translate('Staged'), '已暫存');
-    expect(l10n.translate('Unstaged'), '已取消暫存');
+    expect(l10n.translate('Unstaged'), '未暫存');
+    expect(l10n.translate('Files unstaged'), '已取消暫存');
     expect(l10n.translate('Fetched'), '已 Fetch');
     expect(l10n.translate('Pulled'), '已 Pull');
     expect(l10n.translate('Pushed'), '已 Push');

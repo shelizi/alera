@@ -5,6 +5,10 @@ part of 'alera_localizations.dart';
 // runtime after translation, so ref names, subjects, and paths stay verbatim.
 
 const Map<String, String> _traditionalChineseGitHistory = <String, String>{
+  'Untracked': '未追蹤',
+  'Commits': 'Commit 紀錄',
+  'Workspace Root': '工作區根目錄',
+  'Files unstaged': '已取消暫存',
   'Compare with Branch...': '與其他分支比較…',
   'Rename Branch': '重新命名分支',
   'Delete Branch?': '要刪除此分支嗎？',
@@ -96,6 +100,10 @@ const Map<String, String> _traditionalChineseGitHistory = <String, String>{
 };
 
 const Map<String, String> _simplifiedChineseGitHistory = <String, String>{
+  'Untracked': '未跟踪',
+  'Commits': '提交记录',
+  'Workspace Root': '工作区根目录',
+  'Files unstaged': '已取消暂存',
   'Pull Branch': '拉取此分支',
   'Push Branch': '推送此分支',
   'Pushed {branch}': '已推送 {branch}',
@@ -190,6 +198,10 @@ const Map<String, String> _simplifiedChineseGitHistory = <String, String>{
 };
 
 const Map<String, String> _japaneseGitHistory = <String, String>{
+  'Untracked': '未追跡',
+  'Commits': 'コミット履歴',
+  'Workspace Root': 'ワークスペースのルート',
+  'Files unstaged': 'ステージを解除しました',
   'Compare with Branch...': '別のブランチと比較…',
   'Rename Branch': 'ブランチ名を変更',
   'Delete Branch?': 'このブランチを削除しますか？',

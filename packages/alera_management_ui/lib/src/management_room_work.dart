@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/agent_preview_text.dart';
 import 'package:flutter/material.dart';
 
 import 'management_assignment_card.dart';
@@ -222,7 +223,7 @@ class _Work extends StatelessWidget {
         asks ??
         switch (item?.error) {
           final error? => managementText(context, error),
-          null => item?.report?.trim() ?? '',
+          null => agentPreviewText(item?.report ?? ''),
         };
     return Container(
       padding: const EdgeInsets.all(8),
@@ -299,9 +300,10 @@ class _Work extends StatelessWidget {
 
   Widget _button(ThemeData theme, String label, VoidCallback action) {
     final style = TextButton.styleFrom(
-      visualDensity: VisualDensity.compact,
+      // Compact density would take 8 off the height a finger needs.
+      visualDensity: touch ? VisualDensity.standard : VisualDensity.compact,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      minimumSize: Size(0, touch ? 40 : 26),
+      minimumSize: touch ? const Size(44, 44) : const Size(0, 26),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       textStyle: theme.textTheme.labelMedium,
     );

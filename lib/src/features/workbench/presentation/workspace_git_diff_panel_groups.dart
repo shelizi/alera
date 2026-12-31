@@ -341,7 +341,7 @@ class const _GitDiffGroupHeader({
           const SizedBox(width: AleraTokens.space4),
           Expanded(
             child: Text(
-              group.label,
+              context.tr(group.label),
               style: Theme.of(context).textTheme.labelSmall
                   ?.copyWith(color: AleraTokens.foregroundMuted),
             ),

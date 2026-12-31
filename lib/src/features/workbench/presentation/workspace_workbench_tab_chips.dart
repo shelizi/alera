@@ -46,7 +46,7 @@ class const _DraggableWorkspaceTabChip({
           // Flutter can only draw its avatar inside the Alera HWND.
           unawaited(
             detachedTabDragPreview.start(
-              session?.displayTitle ?? _workspaceTabTitle(tab),
+              session?.displayTitle ?? _shownTabTitle(context, tab),
             ),
           );
         },
@@ -142,7 +142,7 @@ class const _DraggableWorkspaceTabChip({
         ),
         feedback: _DraggedTabFeedback(
           tab: tab,
-          title: session?.displayTitle ?? _workspaceTabTitle(tab),
+          title: session?.displayTitle ?? _shownTabTitle(context, tab),
         ),
         childWhenDragging: Opacity(
           opacity: 0.45,
@@ -234,7 +234,12 @@ class const _WorkspaceTabChip({
     }
     final session = terminalSession;
     if (session == null) {
-      return _buildChip(context, _workspaceTabTitle(tab), ref, presentation);
+      return _buildChip(
+        context,
+        _shownTabTitle(context, tab),
+        ref,
+        presentation,
+      );
     }
     // Title only: listening to the whole session rebuilt every chip on each
     // OSC title change, which shells emit per prompt.

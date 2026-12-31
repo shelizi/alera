@@ -177,6 +177,15 @@ String workspaceTabTitleForTesting(WorkspaceTabRecord tab) =>
 
 String _workspaceTabTitle(WorkspaceTabRecord tab) => tab.title;
 
+/// The stored name of the Commit Graph is English, so it is translated where
+/// it shows. A name the user gave stays.
+String _shownTabTitle(BuildContext context, WorkspaceTabRecord tab) =>
+    tab.kind == WorkspaceTabKind.gitHistory &&
+        !tab.hasManualTitle &&
+        tab.title == 'Commit Graph'
+    ? context.tr(tab.title)
+    : _workspaceTabTitle(tab);
+
 @visibleForTesting
 int splitRatioFlexForTesting(double ratio) =>
     (ratio * 1000).round().clamp(1, 1000).toInt();

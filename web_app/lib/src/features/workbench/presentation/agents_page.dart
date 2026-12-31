@@ -218,49 +218,73 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
   }
 
   /// Two rows, so the list gets the height. The page has its name along the
-  /// bottom.
+  /// bottom. Like the App, one row where all of it can still be read.
   List<Widget> _phoneTools(
     Widget search,
     List<MenuEntry> actions,
     Widget unreadOnly,
     Widget? types,
-  ) => [
-    Padding(
-      padding: const EdgeInsets.only(
-        left: AleraTokens.space12,
-        top: AleraTokens.space8,
-        right: AleraTokens.space4,
+  ) {
+    final more = Builder(
+      builder: (button) => IconAction(
+        tooltip: 'Agent List Actions',
+        icon: LucideIcons.ellipsis,
+        size: AleraWebTokens.phoneButtonSize,
+        iconSize: AleraTokens.space20,
+        onPressed: () => unawaited(showMenuBelow(button, actions)),
       ),
-      child: Row(
-        spacing: AleraTokens.space4,
-        children: [
-          Expanded(child: search),
-          Builder(
-            builder: (button) => IconAction(
-              tooltip: 'Agent List Actions',
-              icon: LucideIcons.ellipsis,
-              size: AleraWebTokens.phoneButtonSize,
-              iconSize: AleraTokens.space20,
-              onPressed: () => unawaited(showMenuBelow(button, actions)),
-            ),
-          ),
-        ],
+    );
+    return [
+      Padding(
+        padding: const EdgeInsets.only(
+          left: AleraTokens.space12,
+          top: AleraTokens.space8,
+          right: AleraTokens.space4,
+          bottom: AleraTokens.space4,
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // The padding is part of the width of the page.
+            final width =
+                constraints.maxWidth + AleraTokens.space12 + AleraTokens.space4;
+            if (width >= MediaQuery.textScalerOf(context).scale(560)) {
+              return Row(
+                spacing: AleraTokens.space6,
+                children: [
+                  Expanded(child: search),
+                  if (types != null) Expanded(child: types),
+                  unreadOnly,
+                  more,
+                ],
+              );
+            }
+            return Column(
+              spacing: AleraTokens.space4,
+              children: [
+                Row(
+                  spacing: AleraTokens.space4,
+                  children: [
+                    Expanded(child: search),
+                    more,
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: AleraTokens.space8),
+                  child: Row(
+                    spacing: AleraTokens.space6,
+                    children: [
+                      if (types != null) Expanded(child: types),
+                      unreadOnly,
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
-    ),
-    Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AleraTokens.space12,
-        vertical: AleraTokens.space4,
-      ),
-      child: Row(
-        spacing: AleraTokens.space6,
-        children: [
-          if (types != null) Expanded(child: types),
-          unreadOnly,
-        ],
-      ),
-    ),
-  ];
+    ];
+  }
 
   List<Widget> _wideTools(
     Widget search,

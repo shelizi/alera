@@ -135,7 +135,10 @@ extension _WorkspaceGitDiffPanelActions on _WorkspaceGitDiffPanelState {
       case _SourceControlMenuAction.stageAll:
         await _stage(null);
       case _SourceControlMenuAction.unstageAll:
-        await _run(() => _notifier.unstage(null), successMessage: 'Unstaged');
+        await _run(
+          () => _notifier.unstage(null),
+          successMessage: 'Files unstaged',
+        );
       case _SourceControlMenuAction.discardAll:
         await _discard(null);
       case _SourceControlMenuAction.fetch:
@@ -186,7 +189,10 @@ extension _WorkspaceGitDiffPanelActions on _WorkspaceGitDiffPanelState {
   }
 
   Future<void> _unstage(String? filePath) {
-    return _run(() => _notifier.unstage(filePath), successMessage: 'Unstaged');
+    return _run(
+      () => _notifier.unstage(filePath),
+      successMessage: 'Files unstaged',
+    );
   }
 
   Future<void> _stageArea(GitChangeArea area, String? filePath) {
@@ -199,7 +205,7 @@ extension _WorkspaceGitDiffPanelActions on _WorkspaceGitDiffPanelState {
   Future<void> _unstageArea(GitChangeArea area, String? filePath) {
     return _run(
       () => _notifier.unstageArea(area, filePath: filePath),
-      successMessage: 'Unstaged',
+      successMessage: 'Files unstaged',
     );
   }
 
@@ -270,8 +276,7 @@ extension _WorkspaceGitDiffPanelActions on _WorkspaceGitDiffPanelState {
       if (inProgress) {
         AleraToast.show(
           context,
-          message:
-              'Pull stopped with merge conflicts. Resolve them to finish the merge.',
+          message: 'Pull stopped with merge conflicts. Resolve them to finish the merge.',
           tone: .error,
         );
         await _openMergeResolver();

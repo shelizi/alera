@@ -85,7 +85,7 @@ class Board extends Rooms {
         'canClose': !gone.contains(id) && id != 'fine' && id != 'broken',
         'canReopen': gone.contains(id),
         'reportedAt': id == 'told' ? '2026-12-25T10:00:00Z' : null,
-        'report': id == 'told' ? 'All tests pass' : null,
+        'report': id == 'told' ? '**All** `tests` pass' : null,
         'activity': activity == null
             ? null
             : {'state': activity, 'since': '2026-12-25T10:00:00Z'},
