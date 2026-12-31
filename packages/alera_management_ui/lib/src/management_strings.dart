@@ -4311,8 +4311,8 @@ const managementStrings = <String, List<String>>{
   ],
   '{title} (Fork)': ['{title}（分支）', '{title}（分支）', '{title}（分岐）'],
   '{title} ({count} in total)': [
-    '{title}（共 {count} 項）',
-    '{title}（共 {count} 项）',
-    '{title}（全 {count} 件）',
+    '{title} 等 {count} 項',
+    '{title} 等 {count} 项',
+    '{title} ほか（全 {count} 件）',
   ],
 };
