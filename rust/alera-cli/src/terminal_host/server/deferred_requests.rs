@@ -194,6 +194,14 @@ impl ServerActor {
         }
         if matches!(
             request_type,
+            "managementAgent.remoteAgentModels" | "mobile.management.remoteAgentModels"
+        ) {
+            let models = self.remote_agent_models(client_id, request_type, payload).await?;
+            self.start_deferred_request(client_id, request_id, request_type, models)?;
+            return Ok(true);
+        }
+        if matches!(
+            request_type,
             "managementAgent.roomReview" | "mobile.management.roomReview"
         ) {
             let view = self.room_review(client_id, request_type, payload).await?;

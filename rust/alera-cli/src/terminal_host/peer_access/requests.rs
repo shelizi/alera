@@ -2,7 +2,7 @@
 //! here to terminals, files, settings or any other request of the Host.
 use super::{
     shown_name, PeerAccess, PeerIdentity, Standing, PEER_FILES_FEATURE, PEER_LEAD_WORK_FEATURE,
-    PEER_PROTOCOL_VERSION,
+    PEER_MODEL_CHOICE_FEATURE, PEER_PROTOCOL_VERSION,
 };
 use alera_core::runtime::PeerAuditEntry;
 use serde::{de::DeserializeOwned, Deserialize};
@@ -96,11 +96,16 @@ impl PeerAccess {
                 | "peer.answer"
                 | "peer.accept"
                 | "peer.control"
+                | "peer.models"
         );
         // Reading the names again and again says nothing about what was done,
         // and intermediate chunk writes audit once the file completes or fails.
-        if result.is_err() || !matches!(kind.as_str(), "peer.catalog" | "peer.events" | "peer.file")
-        {
+        // A refused choice comes with words, so it is an answer and not a code.
+        let declined = result
+            .as_ref()
+            .is_ok_and(|reply| reply["modelRefused"].is_string());
+        let quiet = ["peer.catalog", "peer.events", "peer.file", "peer.models"];
+        if result.is_err() || !quiet.contains(&kind.as_str()) {
             self.audit(PeerAuditEntry {
                 runtime_id: peer.runtime_id.clone(),
                 name,
@@ -110,8 +115,16 @@ impl PeerAccess {
                 } else {
                     "unknown".into()
                 },
-                outcome: if result.is_ok() { "ok" } else { "refused" }.into(),
-                reason: result.as_ref().err().map(|code| code.to_string()),
+                outcome: if result.is_ok() && !declined {
+                    "ok"
+                } else {
+                    "refused"
+                }
+                .into(),
+                reason: match &result {
+                    Err(code) => Some(code.to_string()),
+                    Ok(_) => declined.then(|| "model_refused".into()),
+                },
             })
             .await;
         }
@@ -159,7 +172,11 @@ impl PeerAccess {
                 Ok(json!({
                     "version": PEER_PROTOCOL_VERSION,
                     "state": state,
-                    "features": [PEER_FILES_FEATURE, PEER_LEAD_WORK_FEATURE],
+                    "features": [
+                        PEER_FILES_FEATURE,
+                        PEER_LEAD_WORK_FEATURE,
+                        PEER_MODEL_CHOICE_FEATURE,
+                    ],
                 }))
             }
             ("peer.pair.start", _) => {
@@ -185,7 +202,7 @@ impl PeerAccess {
             }
             (
                 "peer.dispatch" | "peer.events" | "peer.stop" | "peer.file" | "peer.message"
-                | "peer.answer" | "peer.accept" | "peer.control",
+                | "peer.answer" | "peer.accept" | "peer.control" | "peer.models",
                 Standing::Allowed(_),
             ) => {
                 let (reply, rx) = tokio::sync::oneshot::channel();
@@ -202,7 +219,7 @@ impl PeerAccess {
             }
             (
                 "peer.dispatch" | "peer.events" | "peer.stop" | "peer.file" | "peer.message"
-                | "peer.answer" | "peer.accept" | "peer.control",
+                | "peer.answer" | "peer.accept" | "peer.control" | "peer.models",
                 _,
             ) => Err("not_approved"),
             ("peer.catalog", _) => Err("not_approved"),

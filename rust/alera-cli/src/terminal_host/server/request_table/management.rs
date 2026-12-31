@@ -243,6 +243,13 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .needs("mobileManagementRoomsV1"),
     management(
+        "mobile.management.remoteAgentModels",
+        MOBILE,
+        Control,
+        &["runtimeId", "profileId"],
+    )
+    .needs("mobileRemoteDispatchV1"),
+    management(
         "mobile.management.remoteProjects",
         MOBILE,
         Control,
@@ -544,6 +551,8 @@ pub(super) const REQUESTS: &[Request] = &[
             "profileId",
             "text",
             "attachments",
+            "model",
+            "effort",
         ],
     )
     .needs("mobileRemoteDispatchV1"),

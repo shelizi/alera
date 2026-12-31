@@ -47,7 +47,7 @@ async fn a_phone_sees_the_other_computers_and_gives_work_once() {
     let id = command();
     for _ in 0..2 {
         let sent = phone(&mut actor, "startRemoteRoomWorker", request(&id)).await;
-        assert_eq!(sent.unwrap()["id"], id.as_str());
+        assert_eq!(sent.unwrap()["message"]["id"], id.as_str());
     }
     assert_eq!(messages(&mut actor).await, 1);
     let work = store.remote_room_work(&id).await.unwrap().unwrap();

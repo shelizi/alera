@@ -942,3 +942,33 @@ async fn an_order_while_another_is_on_its_way_is_refused_and_not_lost() {
     drop(held);
     assert_eq!(phone_accepts(&mut actor, &id, true).await, None);
 }
+
+#[tokio::test]
+async fn a_model_for_another_computer_needs_one_that_takes_it() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let mut chosen = request(&id);
+    chosen["model"] = json!("gpt");
+    chosen["effort"] = json!("high");
+    let refused = call(&mut actor, "startRemoteRoomWorker", chosen.clone()).await;
+    assert!(refused.unwrap_err().contains("Update it there"));
+    assert!(store.room_message(&id).await.unwrap().is_none());
+    let feature = crate::terminal_host::peer_access::PEER_MODEL_CHOICE_FEATURE.to_owned();
+    store
+        .save_peer_target_features("account", "1a2b-studio", "key", &[feature])
+        .await
+        .unwrap();
+    // The same ID again keeps one message with the same choice.
+    for _ in 0..2 {
+        let sent = call(&mut actor, "startRemoteRoomWorker", chosen.clone()).await;
+        assert_eq!(sent.unwrap()["message"]["id"], id.as_str());
+    }
+    let work = store.remote_room_work(&id).await.unwrap().unwrap();
+    assert_eq!(work.model.as_deref(), Some("gpt"));
+    assert_eq!(work.effort.as_deref(), Some("high"));
+    chosen["model"] = json!("other");
+    assert!(call(&mut actor, "startRemoteRoomWorker", chosen)
+        .await
+        .is_err());
+}

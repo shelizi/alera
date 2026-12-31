@@ -79,7 +79,7 @@ The Host links a task to the group chat (`room_remote_store.rs`, `server/remote_
 
 - `managementAgent.rooms` adds `room.peers` (`runtimeId`, `name`) when this computer may ask others, and `room.remoteProjects` (`projectId`, `runtimeId`, `hostName`, `name`) for the projects the chat has work of. Both are left out without any, and `peers` is sent to a phone only when it may give work to them. An app MUST show no computer names and MUST NOT ask for `remoteProjects` while `peers` is missing.
 - `managementAgent.remoteProjects` with `refresh` answers at once with `hosts`: `runtimeId`, `name`, `state`, `problem`, `catalogAt`, `projects` with their `worktrees`, and `profiles`. With `refresh: true` it also asks the computers, at most every 30 seconds each. Their state is `looking` until then, and a change of the group chat follows. A `problem` means that nothing can be chosen there, and the lists are what the computer offered last.
-- `managementAgent.startRemoteRoomWorker` takes `messageId`, `runtimeId`, `projectId`, `workspaceId`, `profileId` and `text`. The message comes back as `sending`. Later it is `delivered`, `uncertain` while the other computer has not confirmed it, or `failed` with a `problem`. Only a failed one can be sent again, with `managementAgent.retryRoomMessage` and the same ID.
+- `managementAgent.startRemoteRoomWorker` takes `messageId`, `runtimeId`, `projectId`, `workspaceId`, `profileId` and `text`, and `model` and `effort` as `managementAgent.startRoomWorker` does (see Models And Thinking Levels). The message comes back as `sending`. Later it is `delivered`, `uncertain` while the other computer has not confirmed it, or `failed` with a `problem`. Only a failed one can be sent again, with `managementAgent.retryRoomMessage` and the same ID.
 - `managementAgent.checkRemoteWork` with `assignmentId` asks the other computer now instead of at the next look, which comes about every 15 seconds. It never starts anything. An uncertain message becomes `failed`, and can be sent again, only when the other computer answers `not_found`. A phone may not ask.
 - Work belongs to the account, the runtime ID and the public key it was sent to. Pairing again with the same key goes on with it. Work of another key is never followed, stopped or sent again, even when the runtime ID is the same, and `contact` says to look at the other computer. Signing out removes the key of a computer, so it has another one afterwards.
 - `managementAgent.stopAssignment` stops it. Opening its Terminal is refused here and belongs to the computer it runs on. What else can be done from here is under [Further Orders](#further-orders).
@@ -123,7 +123,8 @@ A paired phone with full control, while the desktop allows phones to do more tha
 | Stop | `stopAssignment` | yes |
 | Take back | `takeBackRemoteWork` | not asked |
 | List the other computers and what they offer (`refresh`) | `remoteProjects` | not asked |
-| Give new work (`messageId`, `runtimeId`, `projectId`, `workspaceId`, `profileId`, `text`, `attachments`) | `startRemoteRoomWorker` | not asked |
+| Give new work (`messageId`, `runtimeId`, `projectId`, `workspaceId`, `profileId`, `text`, `attachments`, `model`, `effort`) | `startRemoteRoomWorker` | not asked |
+| Ask what an Agent there can be started with (`runtimeId`, `profileId`) | `remoteAgentModels` | not asked |
 
 On the computer that does the work, such a phone also does what its user can do there with `assignmentId`: `takeOverPeerWork`, `handBackPeerWork` and `askLeadForPeerWork`. A request to approve an Agent's permission is still answered only on that computer.
 
@@ -145,13 +146,23 @@ The desktop apps, phones and the web client ask in the same way. GPUI, the share
 - Buttons: `Cancel`, and by request `Send Anyway`, `Retry Anyway`, `Accept Anyway` or `Stop Anyway`. Confirming sends the same request again with `confirmed: true` and the same `messageId`. Cancel sends nothing and keeps the written text.
 - No confirmation is offered for sending a lead's message again, because it would be refused too. The app says to write it anew.
 - Stopping work on another computer is asked about before the first request as well.
-- **Take Back** is offered with `canTakeBack`. **Take Over**, **Hand Back** and **Ask the Lead to Join** are offered on the computer that does the work and on a phone connected to it. A phone chooses the Agent and the worktree from a panel that comes from below, and shows the computer and the project in full above the send button. A model or a reasoning effort cannot be chosen for work on another computer on any app, because the request has no field for them.
+- **Take Back** is offered with `canTakeBack`. **Take Over**, **Hand Back** and **Ask the Lead to Join** are offered on the computer that does the work and on a phone connected to it. A phone chooses the Agent and the worktree from a panel that comes from below, and shows the computer and the project in full above the send button. Once an Agent is chosen, the apps offer the model and thinking level menu of work here, when `room.features` has `remoteModelChoice` and that computer `supportsModelChoice`. The list is asked for when the menu opens, **As Set There** is the default, and a choice is dropped when the computer or the Agent changes. The card of the work names what was chosen and `remote.modelNote`, when the Host sends it.
 - The files of the work (`messageId` equal to the assignment ID, or none from an older Host) show on its card, and those of a later message below that message.
 
 - When someone on the other computer is in charge, `postRoomMessage`, `retryRoomMessage`, `acceptAssignment` and `stopAssignment` of the user fail with the error code `taken_over`. The GPUI bridge passes the code of a refusal as `errorCode` beside `reason`; an app that does not know the field ignores it. Ask the user, then send again with `confirmed: true`.
 - `remote` of an assignment also has `owner`, `ownerSince`, `takenOver`, `leadBotId`, `background`, `acceptedBy`, `canAccept` and `canTakeBack`. `owner` is null for work that takes no further orders. `canBeTold` is true while it does.
 - A message that tells what happened on the other computer has `remoteAt`, its time there, and `whileAway`, true when this computer heard of it only later.
 - On the computer that does the work, an assignment has `peerControl`: `owner`, `since`, `background`, `acceptedBy`, `canTakeOver` and `canHandBack`, for `managementAgent.takeOverPeerWork`, `handBackPeerWork` and `askLeadForPeerWork`.
+
+### Models And Thinking Levels
+
+New work for another computer may name `model` and `effort`, from the desktop, a phone or the lead. They count for that start only, and no profile there changes. A computer that takes them lists `peerModelChoiceV1` in `peer.hello`. Without it nothing with a choice is sent: the request is refused here and says to update the other computer. Work without them goes as before.
+
+- `room.features` of `managementAgent.rooms` has `remoteModelChoice` when this Host takes `model`, `effort` and `remoteAgentModels`. An app MUST NOT send them without it. Each entry of `remoteProjects` has `supportsModelChoice`.
+- `managementAgent.remoteAgentModels` with `runtimeId` and `profileId` asks the computer that would do the work, because the Agents and their accounts are there. It is never part of the list of projects. It answers `runtimeId`, `profileId`, `agentType`, `choosesModel`, `efforts`, `models` (`id`, `name`, `efforts` when the Agent tells them), `complete` and `problem`. With a `problem` and no models, the work can still start without a choice.
+- The request between the Hosts is `peer.models` with `profileId`, only for a profile offered to the asking computer. It sends names and levels, never prices, paths, accounts or settings, and a fixed sentence instead of the reason a list could not be read.
+- The computer that does the work checks the choice again, like one of its own user. A value its Agent does not take starts nothing: the message is `failed` with the reason and the values it takes. Another model is never used in its place. A model nobody could check starts, as it does on that computer.
+- The choice is part of the stored message, so sending the same `messageId` again keeps it. `remote` of the work on the card has `model` and `effort`, null for what the profile there says.
 
 ### Tools Of The Lead
 

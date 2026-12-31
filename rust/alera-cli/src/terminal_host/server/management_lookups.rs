@@ -100,7 +100,18 @@ impl ServerActor {
                 .start_lead_closing(client_id, request_id, generation, lease, agent)
                 .await;
         }
-        if let WorkRequest::AgentModels { profile_id, query } = request {
+        if let WorkRequest::AgentModels {
+            profile_id,
+            query,
+            host_id,
+        } = request
+        {
+            if let Some(host) = host_id {
+                let about = (&*host, &*profile_id, query);
+                return self
+                    .start_remote_model_lookup(client_id, request_id, generation, lease, about)
+                    .await;
+            }
             let about = (&*profile_id, query);
             return self
                 .start_model_lookup(client_id, request_id, lease, about)

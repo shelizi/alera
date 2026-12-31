@@ -293,3 +293,39 @@ async fn a_paired_phone_takes_work_over_hands_it_back_and_asks_the_lead() {
     assert!(refused.is_err());
     drain(actor).await;
 }
+
+#[tokio::test]
+async fn a_model_this_computer_does_not_have_starts_nothing() {
+    use crate::terminal_host::server::agent_models::{Model, Offered};
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let store = actor.runtime_store.clone();
+    let profile = store.find_agent_profile("worker").await.unwrap().unwrap();
+    let offered = Offered {
+        models: vec![Model {
+            id: "there".into(),
+            name: "There".into(),
+            efforts: None,
+            cost: None,
+        }],
+        complete: true,
+        problem: None,
+    };
+    let agent = crate::terminal_host::server::worker_choices::kind(&profile);
+    actor.rooms.models.remember(agent, offered);
+    let id = uuid::Uuid::new_v4().to_string();
+    let task = json!({"commandId":id,"projectId":"project","workspaceId":"workspace",
+        "profileId":"worker","text":"hello","origin":"user","model":"elsewhere"});
+    let answer = actor
+        .peer_work(peer(), "peer.dispatch", task)
+        .await
+        .unwrap();
+    let why = answer["modelRefused"].as_str().unwrap();
+    assert!(why.contains("elsewhere") && why.contains("there"), "{why}");
+    let owner = json!(["account", "source", "key"]).to_string();
+    let known = store.peer_command(&owner, &id).await.unwrap();
+    assert!(known.is_none());
+    drain(actor).await;
+}

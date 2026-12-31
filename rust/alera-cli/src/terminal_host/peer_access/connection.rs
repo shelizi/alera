@@ -265,7 +265,10 @@ impl PeerConnection {
     }
 
     pub(crate) async fn request(&mut self, kind: &str, payload: Value) -> Result<Value, PeerError> {
-        let wait = if kind == "peer.file" {
+        // There an Agent may first be asked which models it has.
+        let asks_agent =
+            kind == "peer.models" || kind == "peer.dispatch" && payload["model"].is_string();
+        let wait = if kind == "peer.file" || asks_agent {
             FILE_ANSWER_WITHIN
         } else {
             ANSWER_WITHIN

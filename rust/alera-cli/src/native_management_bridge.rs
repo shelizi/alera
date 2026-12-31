@@ -232,11 +232,14 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
                 "profileId",
                 "text",
                 "attachments",
+                "model",
+                "effort",
             ],
             false,
             false,
         ),
         "remoteProjects" => (&["refresh"], false, false),
+        "remoteAgentModels" => (&["runtimeId", "profileId"], false, false),
         "retryRoomMessage" => (&["messageId", "confirmed"], false, false),
         "cancelRoomMessage" | "sendRoomMessageNow" | "recallRoomMessage" => {
             (&["messageId"], false, false)
@@ -453,6 +456,7 @@ fn route_request(method: &str) -> (String, u64) {
         | "startRemoteRoomWorker"
         | "reopenRoomWorker"
         | "roomAgentModels"
+        | "remoteAgentModels"
         | "roomReview" => (format!("managementAgent.{method}"), 60_000),
         _ => (format!("managementAgent.{method}"), 15_000),
     }

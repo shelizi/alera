@@ -43,6 +43,11 @@ pub(super) struct Task {
     /// What the lead of the other computer wrote about it.
     #[serde(default)]
     pub(super) background: Option<String>,
+    /// For this start only. Sent only to a computer that says it takes them.
+    #[serde(default)]
+    pub(super) model: Option<String>,
+    #[serde(default)]
+    pub(super) effort: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -78,8 +83,17 @@ pub(super) fn task(body: Value) -> Result<Task, &'static str> {
     }) {
         return Err("invalid_request");
     }
+    let chosen = [&t.model, &t.effort].into_iter().flatten();
+    if !chosen.into_iter().all(|value| is_choice(value)) {
+        return Err("invalid_request");
+    }
     check_manifests(t.attachments.as_deref().unwrap_or_default())?;
     Ok(t)
+}
+
+/// The name of a model or a thinking level, as it may travel.
+pub(super) fn is_choice(value: &str) -> bool {
+    !value.trim().is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
 }
 
 pub(super) fn check_manifests(files: &[AttachmentManifest]) -> Result<(), &'static str> {
@@ -469,6 +483,9 @@ impl ServerActor {
             let counts = store.peer_counts(account, runtime).await;
             capacity(catalog, counts.map_err(|_| "unavailable")?)?;
             let t = task(payload.clone())?;
+            if let Some(why) = self.peer_choice_refusal(&t).await? {
+                return Ok(json!({"modelRefused":why}));
+            }
             if has_attachments(&t) {
                 return self
                     .begin_pending_peer_dispatch(&peer, &owner, &t, &payload.to_string())
@@ -485,7 +502,9 @@ impl ServerActor {
                 "projectId":t.project_id,
                 "workspaceId":t.workspace_id,
                 "profileId":t.profile_id,
-                "text":t.text
+                "text":t.text,
+                "model":t.model,
+                "effort":t.effort
             }))
             .map_err(|_| "invalid_request")?;
             self.start_scoped_worker(request, Some((&owner, &id, &payload.to_string())))

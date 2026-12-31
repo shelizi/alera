@@ -355,6 +355,14 @@ pub(super) async fn stream_remote_files(
     };
     let message = (command_id, attempt);
     let dispatch_reply = match peer.request("peer.dispatch", body).await {
+        Ok(reply) if reply["modelRefused"].is_string() => {
+            peer.close().await;
+            let why = reply["modelRefused"].as_str().unwrap_or_default();
+            let why = super::remote_agent_models::refusal_words(why);
+            fail_message(store, &target_key, message, &why).await;
+            notify(inbox);
+            return;
+        }
         Ok(reply) => reply,
         Err(error) => {
             peer.close().await;

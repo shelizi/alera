@@ -113,6 +113,9 @@ pub struct RemoteRoomWork {
     pub owner: Option<PeerOwner>,
     pub owner_since: Option<String>,
     pub accepted_by: Option<PeerOwner>,
+    /// Chosen for its start. None is what the profile there says.
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,6 +131,8 @@ const WORK: &str = "SELECT w.*,
     COALESCE(a.pending,0) AS pending,
     COALESCE(a.attempt,0) AS attempt,
     COALESCE(a.outOfReach,0) AS outOfReach,
+    json_extract(a.body,'$.model') AS model,
+    json_extract(a.body,'$.effort') AS effort,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command ORDER BY seq DESC LIMIT 1) AS lastEvent,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.state')='reported' AND json_extract(event,'$.kind') IS NULL ORDER BY seq DESC LIMIT 1) AS lastReport,
     (SELECT id FROM roomMessages e WHERE e.assignmentId=w.command AND e.event='reported' ORDER BY sequence DESC LIMIT 1) AS reportMessageId
@@ -173,6 +178,8 @@ fn work(row: &SqliteRow) -> Result<RemoteRoomWork> {
         workspace_name: row.try_get("workspaceName")?,
         profile_name: row.try_get("profileName")?,
         agent_type: row.try_get("agentType")?,
+        model: some("model")?,
+        effort: some("effort")?,
         title: row.try_get("title")?,
         created_at: row.try_get("createdAt")?,
         stopping: row.try_get("stopping")?,

@@ -6,23 +6,24 @@ use super::remote_lead_work::{By, RemotePost};
 use super::remote_room_work::{words, RemoteProjects, StartRemote};
 use super::room_requests::stored;
 use super::ServerActor;
+use crate::management_actions::WorkerChoice;
 use crate::management_mcp::ExtraRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::peer_access::{scope::Catalog, PEER_LEAD_WORK_FEATURE};
 use alera_core::runtime::{PeerActor, RemoteLead, RemoteRoomWork};
 use serde_json::{json, Value};
 
-const NOT_LEAD: &str =
+pub(super) const NOT_LEAD: &str =
     "Only the lead of the group chat can give work to another computer or see what it offers.";
 const REVIEWED: &str = "A Bot cannot give or change work on another computer while MCP auto approval is off, because an action the user has to review cannot wait for that computer. The user can do it in the group chat, also give the work to that computer.";
 const ONLY_ELSEWHERE: &str = "Files of a chat message can only go with work on another computer. Name their paths in the text for work here.";
-const DOES_NOT_APPLY: &str =
-    "title, model and effort cannot be chosen for another computer. Leave them out.";
+const DOES_NOT_APPLY: &str = "title cannot be chosen for another computer. Leave it out.";
 
 fn view(work: &RemoteRoomWork) -> Value {
     json!({"assignmentId":work.command,"title":work.title,"state":work.state,
         "agent":work.profile_name,"hostId":work.runtime_id,"host":work.host_name,
         "projectName":work.project_name,"workspaceName":work.workspace_name,
+        "model":work.model,"effort":work.effort,
         "onAnotherComputer":true,"inCharge":work.owner,"createdAt":work.created_at,
         "updatedAt":work.changed_at,"lastError":work.stop_problem,
         "contactProblem":work.contact_problem})
@@ -104,14 +105,14 @@ impl ServerActor {
                 attachments_from,
                 ..
             } => {
-                if title.is_some() || choice.model.is_some() || choice.effort.is_some() {
+                if title.is_some() {
                     return Err(HostError::state(DOES_NOT_APPLY));
                 }
                 let profile = profile_id.as_deref().ok_or_else(|| {
                     HostError::state("Give the profileId the other computer offers.")
                 })?;
                 let lead = self.leading(generation, background.clone()).await?;
-                let task = (workspace_id.as_str(), profile, text.as_str());
+                let task = (workspace_id.as_str(), profile, text.as_str(), choice);
                 return self
                     .start_lead_remote_worker(lead, host, task, attachments_from.as_deref())
                     .await
@@ -203,7 +204,7 @@ impl ServerActor {
         &mut self,
         lead: RemoteLead,
         host: &str,
-        (workspace, profile, text): (&str, &str, &str),
+        (workspace, profile, text, choice): (&str, &str, &str, &WorkerChoice),
         attachments_from: Option<&str>,
     ) -> HostResult<Value> {
         let (_, target, _) = self.remote_target(host).await?;
@@ -227,6 +228,8 @@ impl ServerActor {
             profile_id: profile.to_owned(),
             text: text.to_owned(),
             attachments: None,
+            model: choice.model.clone(),
+            effort: choice.effort.clone(),
         };
         let (mut start, _) = self.check_remote_start(&request).await?;
         if start.body["origin"].is_null() {

@@ -143,6 +143,18 @@ impl ServerActor {
         payload: Value,
         reply: PeerReply,
     ) {
+        if kind == "peer.models" {
+            self.answer_peer_models(peer, payload, reply).await;
+            return;
+        }
+        let (peer, payload, reply) = if kind == "peer.dispatch" {
+            let Some(held) = self.hold_peer_dispatch(peer, payload, reply).await else {
+                return;
+            };
+            held
+        } else {
+            (peer, payload, reply)
+        };
         if kind != "peer.file" {
             let _ = reply.send(self.peer_work(peer, kind, payload).await);
             return;
