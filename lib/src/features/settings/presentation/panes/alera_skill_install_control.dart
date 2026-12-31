@@ -90,7 +90,7 @@ class _AleraSkillInstallControlState extends State<AleraSkillInstallControl> {
               child: PopupMenuButton<AleraCliSkillRunner>(
                 key: _runnerMenuKey,
                 enabled: !_installing,
-                tooltip: 'Select Runner',
+                tooltip: context.tr('Select Runner'),
                 onSelected: (runner) {
                   setState(() {
                     _runner = runner;
@@ -117,7 +117,7 @@ class _AleraSkillInstallControlState extends State<AleraSkillInstallControl> {
                     }),
                   ),
                   icon: const Icon(AleraIcons.chevronDown, size: 16),
-                  label: Text(_runner.label),
+                  label: Text(context.tr(_runner.label)),
                 ),
               ),
             ),
@@ -149,7 +149,9 @@ class _AleraSkillInstallControlState extends State<AleraSkillInstallControl> {
                       )
                     : const Icon(AleraIcons.download, size: 16),
                 label: Text(
-                  _installing ? widget.installingLabel : widget.installLabel,
+                  context.tr(
+                    _installing ? widget.installingLabel : widget.installLabel,
+                  ),
                 ),
               ),
             ),
@@ -158,7 +160,7 @@ class _AleraSkillInstallControlState extends State<AleraSkillInstallControl> {
         if (status != null) ...<Widget>[
           const SizedBox(height: AleraTokens.space6),
           Text(
-            status.summary,
+            context.tr(status.summary),
             textAlign: .right,
             maxLines: 2,
             overflow: .ellipsis,

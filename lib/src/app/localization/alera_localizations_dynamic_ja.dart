@@ -682,6 +682,62 @@ String? _translateDynamicJapanese(String source) {
     return '${desktopUpdateUnavailable.group(1)} ではデスクトップ版の自動更新を利用できません。';
   }
 
+  final registrationCheckFailed = RegExp(r'^Registration check failed: (.+)$')
+      .firstMatch(source);
+  if (registrationCheckFailed != null) {
+    return '登録状態の確認に失敗しました：${registrationCheckFailed.group(1)}';
+  }
+  final registrationFailed = RegExp(r'^Registration failed: (.+)$')
+      .firstMatch(source);
+  if (registrationFailed != null) {
+    return '登録に失敗しました：${registrationFailed.group(1)}';
+  }
+  final installFailed = RegExp(r'^Install failed: (.+)$').firstMatch(source);
+  if (installFailed != null) {
+    return 'インストールに失敗しました：${installFailed.group(1)}';
+  }
+  final registeredNeedsPath = RegExp(
+    r'^Registered at (.+?)\. Add (.+) to PATH\.$',
+  ).firstMatch(source);
+  if (registeredNeedsPath != null) {
+    return '${registeredNeedsPath.group(1)} に登録済みです。${registeredNeedsPath.group(2)} を PATH に追加してください。';
+  }
+  final registeredAt = RegExp(r'^Registered at (.+)\.$').firstMatch(source);
+  if (registeredAt != null) {
+    return '${registeredAt.group(1)} に登録済みです。';
+  }
+  final registeredNotExecutable = RegExp(
+    r'^(.+) is registered but is not executable\. Update registration to repair permissions\.$',
+  ).firstMatch(source);
+  if (registeredNotExecutable != null) {
+    return '${registeredNotExecutable.group(1)} は登録済みですが、実行できません。登録を更新して権限を修復してください。';
+  }
+  final earlierOnPath = RegExp(r'^(.+) is earlier on PATH than (.+)\.$')
+      .firstMatch(source);
+  if (earlierOnPath != null) {
+    return 'PATH では ${earlierOnPath.group(1)} が ${earlierOnPath.group(2)} より先にあります。';
+  }
+  final olderLauncher = RegExp(r'^(.+) points to an older Alera launcher\.$')
+      .firstMatch(source);
+  if (olderLauncher != null) {
+    return '${olderLauncher.group(1)} は古い Alera ランチャーを指しています。';
+  }
+  final notManaged = RegExp(r'^(.+) exists but is not managed by Alera\.$')
+      .firstMatch(source);
+  if (notManaged != null) {
+    return '${notManaged.group(1)} は存在しますが、Alera の管理対象ではありません。';
+  }
+  final notText = RegExp(r'^(.+) exists but is not readable as text\.$')
+      .firstMatch(source);
+  if (notText != null) {
+    return '${notText.group(1)} は存在しますが、テキストとして読み取れません。';
+  }
+  final permissionsFailed = RegExp(
+    r'^Registered file was written, but permissions update failed: (.+)$',
+  ).firstMatch(source);
+  if (permissionsFailed != null) {
+    return '登録ファイルは書き込みましたが、権限の更新に失敗しました：${permissionsFailed.group(1)}';
+  }
   return null;
 }
 

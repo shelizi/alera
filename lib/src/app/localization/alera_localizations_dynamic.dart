@@ -784,6 +784,52 @@ String? _translateDynamicTraditionalChinese(String source) {
   if (registrationCheckFailed != null) {
     return '註冊狀態檢查失敗：${registrationCheckFailed.group(1)}';
   }
+  final installFailed = RegExp(r'^Install failed: (.+)$').firstMatch(source);
+  if (installFailed != null) {
+    return '安裝失敗：${installFailed.group(1)}';
+  }
+  final registeredNeedsPath = RegExp(
+    r'^Registered at (.+?)\. Add (.+) to PATH\.$',
+  ).firstMatch(source);
+  if (registeredNeedsPath != null) {
+    return '已註冊於 ${registeredNeedsPath.group(1)}。請將 ${registeredNeedsPath.group(2)} 加入 PATH。';
+  }
+  final registeredAt = RegExp(r'^Registered at (.+)\.$').firstMatch(source);
+  if (registeredAt != null) {
+    return '已註冊於 ${registeredAt.group(1)}。';
+  }
+  final registeredNotExecutable = RegExp(
+    r'^(.+) is registered but is not executable\. Update registration to repair permissions\.$',
+  ).firstMatch(source);
+  if (registeredNotExecutable != null) {
+    return '${registeredNotExecutable.group(1)} 已註冊但無法執行。請更新註冊以修復權限。';
+  }
+  final earlierOnPath = RegExp(r'^(.+) is earlier on PATH than (.+)\.$')
+      .firstMatch(source);
+  if (earlierOnPath != null) {
+    return '${earlierOnPath.group(1)} 在 PATH 中的順序早於 ${earlierOnPath.group(2)}。';
+  }
+  final olderLauncher = RegExp(r'^(.+) points to an older Alera launcher\.$')
+      .firstMatch(source);
+  if (olderLauncher != null) {
+    return '${olderLauncher.group(1)} 指向舊版 Alera 啟動程式。';
+  }
+  final notManaged = RegExp(r'^(.+) exists but is not managed by Alera\.$')
+      .firstMatch(source);
+  if (notManaged != null) {
+    return '${notManaged.group(1)} 已存在，但不是由 Alera 管理。';
+  }
+  final notText = RegExp(r'^(.+) exists but is not readable as text\.$')
+      .firstMatch(source);
+  if (notText != null) {
+    return '${notText.group(1)} 已存在，但無法以文字讀取。';
+  }
+  final permissionsFailed = RegExp(
+    r'^Registered file was written, but permissions update failed: (.+)$',
+  ).firstMatch(source);
+  if (permissionsFailed != null) {
+    return '已寫入註冊檔案，但更新權限失敗：${permissionsFailed.group(1)}';
+  }
   final registrationFailed = RegExp(r'^Registration failed: (.+)$')
       .firstMatch(source);
   if (registrationFailed != null) {

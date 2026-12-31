@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/core/build_flavor.dart';
@@ -230,7 +231,7 @@ class const _MacOsPlatformMenuBar({required final Widget child})
           label: kAleraAppName,
           menus: <PlatformMenuItem>[
             PlatformMenuItem(
-              label: 'About $kAleraAppName',
+              label: context.tr('About $kAleraAppName'),
               onSelected: () {
                 unawaited(showAppMenuAbout(context, ref));
               },
@@ -238,7 +239,7 @@ class const _MacOsPlatformMenuBar({required final Widget child})
             PlatformMenuItemGroup(
               members: <PlatformMenuItem>[
                 PlatformMenuItem(
-                  label: 'Settings',
+                  label: context.tr('Settings'),
                   // Do not register a platform shortcut: Mod+Comma is already
                   // handled by KeyboardShortcutsScope. A duplicate native
                   // accelerator can open Settings twice.
@@ -247,19 +248,19 @@ class const _MacOsPlatformMenuBar({required final Widget child})
                   },
                 ),
                 PlatformMenuItem(
-                  label: 'Automations',
+                  label: context.tr('Automations'),
                   onSelected: () {
                     unawaited(openAutomationsDialog(context));
                   },
                 ),
                 PlatformMenuItem(
-                  label: 'Execution Plans',
+                  label: context.tr('Execution Plans'),
                   onSelected: () {
                     unawaited(showRunPolicyReviewDialog(context));
                   },
                 ),
                 PlatformMenuItem(
-                  label: 'Check for Updates',
+                  label: context.tr('Check for Updates'),
                   onSelected: () {
                     unawaited(checkForUpdatesFromAppMenu(context, ref));
                   },
@@ -281,7 +282,7 @@ class const _MacOsPlatformMenuBar({required final Widget child})
             // Use the app-window close path so Quit flushes window state the
             // same way Windows/Linux Exit does (platform terminate may skip it).
             PlatformMenuItem(
-              label: 'Quit $kAleraAppName',
+              label: context.tr('Quit $kAleraAppName'),
               shortcut: const SingleActivator(.keyQ, meta: true),
               onSelected: () {
                 unawaited(exitAppFromMenu(ref));
@@ -290,19 +291,19 @@ class const _MacOsPlatformMenuBar({required final Widget child})
           ],
         ),
         PlatformMenu(
-          label: 'Edit',
+          label: context.tr('Edit'),
           menus: <PlatformMenuItem>[
             PlatformMenuItemGroup(
               members: <PlatformMenuItem>[
                 PlatformMenuItem(
-                  label: 'Undo',
+                  label: context.tr('Undo'),
                   shortcut: const SingleActivator(.keyZ, meta: true),
                   onSelected: () {
                     invokeFocusedTextIntent(const UndoTextIntent(.keyboard));
                   },
                 ),
                 PlatformMenuItem(
-                  label: 'Redo',
+                  label: context.tr('Redo'),
                   shortcut: const SingleActivator(
                     .keyZ,
                     meta: true,
@@ -317,7 +318,7 @@ class const _MacOsPlatformMenuBar({required final Widget child})
             PlatformMenuItemGroup(
               members: <PlatformMenuItem>[
                 PlatformMenuItem(
-                  label: 'Cut',
+                  label: context.tr('Cut'),
                   shortcut: const SingleActivator(.keyX, meta: true),
                   onSelected: () {
                     invokeFocusedTextIntent(
@@ -326,21 +327,21 @@ class const _MacOsPlatformMenuBar({required final Widget child})
                   },
                 ),
                 PlatformMenuItem(
-                  label: 'Copy',
+                  label: context.tr('Copy'),
                   shortcut: const SingleActivator(.keyC, meta: true),
                   onSelected: () {
                     invokeFocusedTextIntent(CopySelectionTextIntent.copy);
                   },
                 ),
                 PlatformMenuItem(
-                  label: 'Paste',
+                  label: context.tr('Paste'),
                   shortcut: const SingleActivator(.keyV, meta: true),
                   onSelected: () {
                     invokeFocusedTextIntent(const PasteTextIntent(.keyboard));
                   },
                 ),
                 PlatformMenuItem(
-                  label: 'Select All',
+                  label: context.tr('Select All'),
                   shortcut: const SingleActivator(.keyA, meta: true),
                   onSelected: () {
                     invokeFocusedTextIntent(
@@ -353,7 +354,7 @@ class const _MacOsPlatformMenuBar({required final Widget child})
           ],
         ),
         PlatformMenu(
-          label: 'Window',
+          label: context.tr('Window'),
           menus: <PlatformMenuItem>[
             if (PlatformProvidedMenuItem.hasMenu(.minimizeWindow))
               const PlatformProvidedMenuItem(type: .minimizeWindow),

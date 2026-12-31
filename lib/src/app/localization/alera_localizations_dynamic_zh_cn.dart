@@ -687,6 +687,62 @@ String? _translateDynamicSimplifiedChinese(String source) {
     return '${desktopUpdateUnavailable.group(1)} 当前不支持桌面版自动更新。';
   }
 
+  final registrationCheckFailed = RegExp(r'^Registration check failed: (.+)$')
+      .firstMatch(source);
+  if (registrationCheckFailed != null) {
+    return '注册状态检查失败：${registrationCheckFailed.group(1)}';
+  }
+  final registrationFailed = RegExp(r'^Registration failed: (.+)$')
+      .firstMatch(source);
+  if (registrationFailed != null) {
+    return '注册失败：${registrationFailed.group(1)}';
+  }
+  final installFailed = RegExp(r'^Install failed: (.+)$').firstMatch(source);
+  if (installFailed != null) {
+    return '安装失败：${installFailed.group(1)}';
+  }
+  final registeredNeedsPath = RegExp(
+    r'^Registered at (.+?)\. Add (.+) to PATH\.$',
+  ).firstMatch(source);
+  if (registeredNeedsPath != null) {
+    return '已注册于 ${registeredNeedsPath.group(1)}。请将 ${registeredNeedsPath.group(2)} 加入 PATH。';
+  }
+  final registeredAt = RegExp(r'^Registered at (.+)\.$').firstMatch(source);
+  if (registeredAt != null) {
+    return '已注册于 ${registeredAt.group(1)}。';
+  }
+  final registeredNotExecutable = RegExp(
+    r'^(.+) is registered but is not executable\. Update registration to repair permissions\.$',
+  ).firstMatch(source);
+  if (registeredNotExecutable != null) {
+    return '${registeredNotExecutable.group(1)} 已注册但不可执行。请更新注册以修复权限。';
+  }
+  final earlierOnPath = RegExp(r'^(.+) is earlier on PATH than (.+)\.$')
+      .firstMatch(source);
+  if (earlierOnPath != null) {
+    return '${earlierOnPath.group(1)} 在 PATH 中的顺序早于 ${earlierOnPath.group(2)}。';
+  }
+  final olderLauncher = RegExp(r'^(.+) points to an older Alera launcher\.$')
+      .firstMatch(source);
+  if (olderLauncher != null) {
+    return '${olderLauncher.group(1)} 指向旧版 Alera 启动程序。';
+  }
+  final notManaged = RegExp(r'^(.+) exists but is not managed by Alera\.$')
+      .firstMatch(source);
+  if (notManaged != null) {
+    return '${notManaged.group(1)} 已存在，但不是由 Alera 管理。';
+  }
+  final notText = RegExp(r'^(.+) exists but is not readable as text\.$')
+      .firstMatch(source);
+  if (notText != null) {
+    return '${notText.group(1)} 已存在，但无法以文本读取。';
+  }
+  final permissionsFailed = RegExp(
+    r'^Registered file was written, but permissions update failed: (.+)$',
+  ).firstMatch(source);
+  if (permissionsFailed != null) {
+    return '已写入注册文件，但更新权限失败：${permissionsFailed.group(1)}';
+  }
   return null;
 }
 

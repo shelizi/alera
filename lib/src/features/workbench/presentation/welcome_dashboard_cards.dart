@@ -5,7 +5,7 @@ class const _SectionTitle({required final String title})
   @override
   Widget build(BuildContext context) {
     return Text(
-      title,
+      context.tr(title),
       style: Theme.of(context).textTheme.titleSmall
           ?.copyWith(color: AleraTokens.foregroundMuted, fontWeight: .bold),
     );
@@ -54,7 +54,7 @@ class const _ActionRow({
                 crossAxisAlignment: .start,
                 children: [
                   Text(
-                    title,
+                    context.tr(title),
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       color: AleraTokens.foreground,
                       fontWeight: .w600,
@@ -62,7 +62,7 @@ class const _ActionRow({
                   ),
                   const SizedBox(height: AleraTokens.space2),
                   Text(
-                    description,
+                    context.tr(description),
                     style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: AleraTokens.foregroundMuted),
                   ),
@@ -112,7 +112,7 @@ class const _ShortcutsCard() extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      shortcuts[i].$2,
+                      context.tr(shortcuts[i].$2),
                       maxLines: 1,
                       overflow: .ellipsis,
                       style: Theme.of(context).textTheme.bodyMedium

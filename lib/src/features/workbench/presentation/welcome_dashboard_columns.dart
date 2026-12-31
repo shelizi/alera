@@ -28,7 +28,7 @@ class const _Header({required final ThemeData theme}) extends StatelessWidget {
                 crossAxisAlignment: .start,
                 children: [
                   Text(
-                    'Welcome to Alera',
+                    context.tr('Welcome to Alera'),
                     overflow: .ellipsis,
                     style: theme.textTheme.headlineMedium?.copyWith(
                       color: AleraTokens.foreground,
@@ -37,7 +37,9 @@ class const _Header({required final ThemeData theme}) extends StatelessWidget {
                   ),
                   const SizedBox(height: AleraTokens.space4),
                   Text(
-                    'A terminal-first agentic developer environment',
+                    context.tr(
+                      'A terminal-first agentic developer environment',
+                    ),
                     softWrap: true,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: AleraTokens.foregroundMuted,
