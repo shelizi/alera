@@ -24,6 +24,7 @@ use tokio::{
     time::timeout,
 };
 
+mod own_turns;
 mod steering;
 pub(crate) use steering::Steering;
 use steering::Steers;
@@ -152,6 +153,12 @@ pub enum AcpEvent {
     },
     /// The Agent read this one of the waiting messages in its running turn.
     Joined(usize),
+    /// The program works although nobody asked it to. A message it did not
+    /// read yet waits. The end comes like that of any other turn.
+    OwnTurn,
+    /// It said so only at the end, and what it said since the last message
+    /// does not answer that one, which it reads now.
+    WasOwnTurn,
     PromptFinished {
         stop_reason: String,
     },
@@ -184,6 +191,8 @@ pub struct AcpSession<R, W> {
     signed_out: bool,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
+    /// It works on a turn that nobody asked for (`own_turns`).
+    own: bool,
     /// Prompts sent while another one ran, oldest first. Only of a native
     /// program; those for an adapter are in `steers`.
     waiting: VecDeque<u64>,
@@ -213,6 +222,8 @@ struct SavedSession {
     signed_out: bool,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
+    #[serde(default)]
+    own: bool,
     waiting: VecDeque<u64>,
     cancelling: bool,
     pending_permissions: Vec<(Value, Value)>,
@@ -258,6 +269,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             signed_out: false,
             legacy_model: None,
             prompt_id: None,
+            own: false,
             waiting: VecDeque::new(),
             steers: Steers::default(),
             cancelling: false,
@@ -288,7 +300,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     /// How many messages the Agent has: the one it works on and those waiting.
     pub(crate) fn open_prompts(&self) -> (bool, usize) {
         (
-            self.prompt_id.is_some() || self.steers.begins(),
+            self.works() || self.steers.begins(),
             self.waiting.len() + self.steers.len(),
         )
     }
@@ -308,6 +320,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 signed_out: self.signed_out,
                 legacy_model: self.legacy_model.clone(),
                 prompt_id: self.prompt_id,
+                own: self.own,
                 waiting: self.waiting.clone(),
                 cancelling: self.cancelling,
                 pending_permissions: self.pending_permissions.clone(),
@@ -455,7 +468,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         value: &str,
     ) -> Result<(bool, Vec<Value>), AcpError> {
         if self.failed
-            || self.prompt_id.is_some()
+            || self.works()
             || self.steers.begins()
             || !self.pending_permissions.is_empty()
             || !acp::management_config_allows(&self.config_options, config_id, value)
@@ -572,7 +585,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         text: &str,
         extra: Vec<Value>,
     ) -> Result<(), AcpError> {
-        if self.failed || self.prompt_id.is_some() || self.steers.begins() {
+        if self.failed || self.works() || self.steers.begins() {
             return Err(AcpError::InvalidState);
         }
         let id = self.request_id()?;
@@ -607,7 +620,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         let session = self.session_id.as_deref().filter(|_| {
             self.suggests
                 && !self.failed
-                && self.prompt_id.is_none()
+                && !self.works()
                 && self.provider == Some(ManagementProvider::Grok)
         });
         let Some(session) = session else {
@@ -655,7 +668,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         let request = acp::prompt(id, session, text, extra)?;
         self.failed = true;
         self.wire.send(&request).await?;
-        if self.prompt_id.is_some() {
+        if self.works() {
             self.waiting.push_back(id);
         } else {
             self.prompt_id = Some(id);
@@ -687,7 +700,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     }
 
     pub async fn cancel(&mut self) -> Result<(), AcpError> {
-        if self.failed || self.prompt_id.is_none() && !self.steers.begins() {
+        if self.failed || !self.works() && !self.steers.begins() {
             return Err(AcpError::InvalidState);
         }
         if self.cancelling {
@@ -710,7 +723,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     /// Cancel an in-flight prompt, if any, before closing stdin. Never
     /// approve a pending permission while shutting down.
     pub async fn prepare_shutdown(&mut self) -> Result<(), AcpError> {
-        if !self.failed && self.prompt_id.is_some() {
+        if !self.failed && self.works() {
             self.cancel().await?;
         }
         Ok(())
@@ -749,6 +762,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     self.failed = true;
                     return Err(unexpected("live update for another session"));
                 }
+                if let Some(event) = self.own_turn(&update) {
+                    return Ok(event);
+                }
                 self.observe_config_update(&update);
                 return Ok(Some(AcpEvent::Update(update)));
             }
@@ -766,7 +782,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     return Err(unexpected("permission asked twice"));
                 }
                 if self.session_id.as_deref() != Some(session_id.as_str())
-                    || self.prompt_id.is_none()
+                    || !self.works()
                     || self.cancelling
                     || self.pending_permissions.len() >= MAX_PENDING_PERMISSIONS
                 {
@@ -1122,6 +1138,7 @@ impl AcpProcess {
             signed_out: saved.signed_out,
             legacy_model: saved.legacy_model,
             prompt_id: saved.prompt_id,
+            own: saved.own,
             waiting: saved.waiting,
             steers: saved.steers,
             cancelling: saved.cancelling,

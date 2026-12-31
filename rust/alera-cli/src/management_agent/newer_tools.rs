@@ -63,7 +63,7 @@ impl State {
             && self.connection == Some(ManagementConnection::Native)
     }
 
-    fn renewed(&mut self, now: ToolsNow) {
+    pub(super) fn renewed(&mut self, now: ToolsNow) {
         let offered = self.tools.offered.take();
         match now {
             ToolsNow::New => {

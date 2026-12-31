@@ -407,7 +407,14 @@ impl Survivor {
         let messages = read.filter_map(Value::as_str).map(str::to_owned);
         let waiting = s.waiting.iter().map(|waiting| waiting.message.clone());
         let waiting = waiting.filter(|message| !message.is_empty());
-        let turn = s.turn.clone().zip(s.turn_started).zip(s.reads.clone());
+        // A turn of its own only came before the message that was sent.
+        let postponed = s.waiting.front().filter(|next| next.told.is_object());
+        let turn = match postponed {
+            Some(next) => Some(next.turn.clone()).zip(Some(next.told.clone())),
+            None => s.turn.clone().zip(s.reads.clone()),
+        };
+        let turn = turn.zip(s.turn_started);
+        let turn = turn.map(|((id, read), began)| ((id, began), read));
         Heard {
             messages: messages.chain(waiting).chain(s.answers.clone()).collect(),
             turn: turn.map(|((id, began), read)| HeardTurn {

@@ -112,11 +112,15 @@ async fn a_notice_that_did_not_arrive_is_sent_again_and_another_is_not() {
     let start = Utc::now();
     let sent_at = start + Duration::seconds(20);
     let later = sent_at.timestamp_millis() + 3;
+    let mut own = turn(Some("wake"), later);
+    own.as_mut().unwrap().read["background"] = json!(true);
     for (turn, again) in [
         (turn(Some("wake"), later), false),
         // The notice before this one, a message of the user, and nothing.
         (turn(Some("wake"), later - 5_000), true),
         (turn(None, later), true),
+        // The program went on by itself before it read the notice.
+        (own, true),
         (None, true),
     ] {
         let mut fixture = waking().await;

@@ -342,6 +342,20 @@ async fn a_bot_cannot_hand_work_of_the_lead_on_but_all_else_stays_open() {
         .unwrap());
     team.end(&message, "Done.", "end_turn").await;
 
+    // Its subagent comes back after the report, before the lead checked it.
+    let agents = &team.fixture.actor.management_agent;
+    agents.test_begin_own_turn(&team.helper_generation);
+    let start_again = team.tool(false, "alera.propose_worker", start.clone());
+    let refused = start_again.await.unwrap_err();
+    assert!(refused.contains("cannot be handed on through Alera"));
+    team.tool(false, "alera.list_projects", json!({}))
+        .await
+        .unwrap();
+    team.fixture
+        .actor
+        .management_agent
+        .test_end_turn(&team.helper_generation);
+
     // What the user asks directly may be handed on as before.
     let mut again = to_helper;
     again["messageId"] = json!(uuid::Uuid::new_v4().to_string());

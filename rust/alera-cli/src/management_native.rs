@@ -39,6 +39,10 @@ pub(crate) const TOOLS_NEW: &str = "new";
 pub(crate) const TOOLS_FORMER: &str = "former";
 /// The stop reason of a message that became part of the turn before it.
 pub(crate) const JOINED: &str = "alera/joined";
+/// Tells with `state` that a turn nobody asked for `began` or `ended`, for
+/// example because a subagent came back. Its end has a `stopReason` or an
+/// `error`. An end without a beginning says it about the words so far.
+pub(crate) const OWN_TURN: &str = "alera/own_turn";
 const MAX_TEXT: usize = 64 * 1024;
 /// Requests of a Host that ended may still be answered. The next Host leaves
 /// this many numbers out, so it never takes such an answer for its own.

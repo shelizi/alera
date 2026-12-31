@@ -37,6 +37,7 @@ pub(crate) mod known_options;
 mod lifecycle;
 mod newer_tools;
 mod next_words;
+pub(crate) mod own_turns;
 mod updates;
 
 const COMMAND_CAPACITY: usize = 16;
@@ -1738,6 +1739,7 @@ fn management_mcp_servers(
 pub(crate) fn history_event(value: &Value) -> Option<Value> {
     match value["kind"].as_str()? {
         "userPrompt"
+        | own_turns::RESUMED
         | "promptFinished"
         | "promptRejected"
         | "turnInterrupted"
@@ -1894,16 +1896,20 @@ async fn send_prompt_now<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     text: &str,
     attached: &[attachments::Attachment],
 ) -> Result<(), AcpError> {
-    if state(shared).turn.as_deref() != Some(turn) {
+    let postponed = state(shared).is_postponed(turn);
+    if state(shared).turn.as_deref() != Some(turn) && !postponed {
         return Ok(());
     }
     // Small local files, read once per message.
     let introduced = persistence.and_then(|p| handoff::introduce(&p.folder, &p.id, text));
     let sent = introduced.as_deref().unwrap_or(text);
     let extra = attachments::blocks(attached, session.capabilities.images).await;
-    timeout(WRITE_TIMEOUT, session.start_prompt_with(sent, extra))
-        .await
-        .map_err(|_| AcpError::Timeout)??;
+    let written = if postponed {
+        timeout(WRITE_TIMEOUT, session.join_prompt(sent, extra)).await
+    } else {
+        timeout(WRITE_TIMEOUT, session.start_prompt_with(sent, extra)).await
+    };
+    written.map_err(|_| AcpError::Timeout)??;
     if let (Some(p), true) = (persistence, introduced.is_some()) {
         handoff::introduced(&p.folder, &p.id);
     }
@@ -2017,7 +2023,10 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         timeout(WRITE_TIMEOUT,session.join_prompt(&text,extra)).await.map_err(|_|AcpError::Timeout)??;
                     }
                     Command::Cancel{turn}=>{
-                        if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
+                        {
+                            let s=state(shared);
+                            if s.turn.as_deref()!=Some(turn.as_str()) && !s.is_postponed(&turn) {continue}
+                        }
                         timeout(WRITE_TIMEOUT,session.cancel()).await.map_err(|_|AcpError::Timeout)??;
                         state(shared).pending.clear();
                         cancelling_until=Some(tokio::time::Instant::now()+CANCEL_TIMEOUT);
@@ -2108,6 +2117,8 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         }
                     }
                     AcpEvent::Joined(at)=>state(shared).joined(at),
+                    AcpEvent::OwnTurn=>state(shared).begin_own_turn(),
+                    AcpEvent::WasOwnTurn=>state(shared).was_own_turn(),
                     AcpEvent::PromptFinished{stop_reason}=>{
                         cancelling_until=None;
                         let ended=stop_reason=="end_turn";

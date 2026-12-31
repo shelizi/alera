@@ -79,7 +79,7 @@ impl HeldPrompt {
 /// A message the program has, or is about to get, but did not read yet.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Waiting {
-    turn: String,
+    pub(super) turn: String,
     text: String,
     /// Of the group chat. Empty for what the user wrote in this chat itself.
     pub(super) message: String,
@@ -87,10 +87,34 @@ pub(super) struct Waiting {
     files: Value,
     #[serde(default)]
     project: Value,
+    /// Its event, when the history has it already because a turn of the
+    /// program itself came first (`own_turns`).
+    #[serde(default)]
+    pub(super) told: Value,
+    #[serde(default)]
+    pub(super) alone: bool,
 }
 
 impl Waiting {
+    /// A message that began a turn and has to wait after all.
+    pub(super) fn again(turn: String, answers: Option<String>, told: Value, alone: bool) -> Self {
+        Self {
+            turn,
+            text: String::new(),
+            message: answers.unwrap_or_default(),
+            files: Value::Null,
+            project: Value::Null,
+            told,
+            alone,
+        }
+    }
+
     fn event(&self, turn: Option<&str>) -> Value {
+        if self.told.is_object() {
+            let mut event = super::own_turns::resumed(&self.told);
+            event["turnId"] = json!(turn);
+            return event;
+        }
         let mut event = json!({"kind":"userPrompt","turnId":turn,"text":self.text});
         if !self.message.is_empty() {
             event["origin"] = json!("room");
@@ -141,7 +165,7 @@ impl State {
         let waiting = self
             .waiting
             .iter()
-            .filter(|waiting| waiting.message.is_empty())
+            .filter(|waiting| waiting.message.is_empty() && waiting.told.is_null())
             .map(|waiting| {
                 json!({"id":waiting.turn,"text":waiting.text,"attachments":waiting.files,
                     "project":waiting.project})
@@ -194,7 +218,7 @@ impl State {
 
     pub(super) fn follow_words(&mut self, event: &Value) {
         const MAX_WORDS: usize = 64 * 1024;
-        if event["kind"] == "userPrompt" {
+        if event["kind"] == "userPrompt" || event["kind"] == super::own_turns::RESUMED {
             self.reads = Some(event.clone());
             if event["joined"] != true {
                 self.began = Some(event.clone());
@@ -242,6 +266,7 @@ impl State {
         self.push(next.event(Some(&next.turn)));
         self.forget_suggestion();
         self.turn = Some(next.turn);
+        self.alone = next.alone;
         self.answers = Some(next.message).filter(|message| !message.is_empty());
         self.turn_started = Some(tokio::time::Instant::now());
         self.phase = Phase::Running;
@@ -307,7 +332,7 @@ impl ManagementAgent {
     /// Whether a turn that Alera began was running and ends now.
     pub(crate) fn stop_answer(&self, id: &str) -> bool {
         // The user began a turn that has no origin.
-        let ours = self.reads(id).is_some_and(|read| read["origin"].is_string());
+        let ours = self.reads_for_room(id).is_some();
         let Some(run) = self.named.get(id).filter(|_| ours) else {
             return false;
         };
@@ -320,7 +345,7 @@ impl ManagementAgent {
 
     /// What it says and does right now in a turn that Alera began.
     pub(crate) fn live_words(&self, id: &str) -> Option<(String, Option<String>)> {
-        self.reads(id)?["origin"].as_str()?;
+        self.reads_for_room(id)?;
         let run = state(&self.named.get(id)?.shared);
         Some((run.words.clone(), run.tool.clone()))
     }
@@ -338,7 +363,12 @@ impl ManagementAgent {
     pub(crate) fn recent_prompts(&self, id: &str) -> Option<(String, Vec<(u64, Value)>)> {
         let run = state(&self.named.get(id)?.shared);
         let prompts = run.events.iter();
-        let prompts = prompts.filter(|event| event.value["kind"] == "userPrompt");
+        // A turn of its own that is over says nothing about the one that runs.
+        let now = json!(run.turn);
+        let prompts = prompts.filter(|event| {
+            event.value["kind"] == "userPrompt"
+                && (event.value["background"] != true || event.value["turnId"] == now)
+        });
         let prompts = prompts.map(|event| (event.cursor, event.value.clone()));
         Some((run.generation.clone(), prompts.collect()))
     }
@@ -430,6 +460,8 @@ impl ManagementAgent {
                 false => listed(&attached),
             },
             project: project.map_or(Value::Null, |project| project.event()),
+            told: Value::Null,
+            alone: false,
         });
         Ok(turn)
     }
