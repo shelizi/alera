@@ -5,6 +5,7 @@ import 'package:alera/src/features/workbench/application/workspace_file_service.
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 import 'package:path/path.dart' as p;
 
 /// What outlives the source, which is made anew with every rebuild.
@@ -13,8 +14,10 @@ class _ChatMemory extends ChangeNotifier {
   /// message or until another tab is in front.
   String? leftOut;
   String? secretTab;
-  ManagementEditorContext? kept;
   bool dropped = false;
+
+  /// What each change that was asked for is about.
+  final targets = <String, EditorEditTarget>{};
 
   /// The unsaved text each conversation already has, per tab.
   final sent = <String, Map<String, String>>{};
@@ -51,7 +54,6 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
 
   @override
   ManagementEditorContext? get attached {
-    if (_memory.kept case final kept?) return kept;
     final tab = state().activeWorkspaceTab?.id;
     if (_memory.leftOut != tab) _memory.leftOut = null;
     if (_memory.secretTab != tab) _memory.secretTab = null;
@@ -68,11 +70,7 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
 
   @override
   void dismiss() {
-    if (_memory.kept != null) {
-      _memory.kept = null;
-    } else {
-      _memory.leftOut = state().activeWorkspaceTab?.id;
-    }
+    _memory.leftOut = state().activeWorkspaceTab?.id;
     _memory.changed();
   }
 
@@ -88,13 +86,67 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
     String words, {
     required String conversation,
     int maxBytes = 65536,
+  }) => composeWith(
+    words,
+    attached,
+    capture(),
+    conversation: conversation,
+    maxBytes: maxBytes,
+  );
+
+  /// The text a change asked for now would be about.
+  EditorEditTarget? capture() {
+    final tab = state().activeWorkspaceTab?.id;
+    if (tab == null) return null;
+    final view = editors.editorViewFor(tab);
+    final text = editors.snapshotForMcp(tab)?.text;
+    final start = view?.startOffset;
+    final end = view?.endOffset;
+    if (text == null || start == null || end == null || end > text.length) {
+      return null;
+    }
+    return EditorEditTarget(
+      tabId: tab,
+      start: start,
+      end: end,
+      original: text.substring(start, end),
+      text: text,
+    );
+  }
+
+  EditorEditTarget? targetOf(String editId) => _memory.targets[editId];
+
+  @override
+  bool canReview(String editId) => switch (targetOf(editId)) {
+    final target? => editors.canShowProposal(target.tabId),
+    null => false,
+  };
+
+  @override
+  void review(String editId, String proposal) {
+    if (targetOf(editId) case final target?) {
+      editors.showProposal(target, proposal);
+    }
+  }
+
+  /// [compose] with what was taken when a request was made.
+  String composeWith(
+    String words,
+    ManagementEditorContext? context,
+    EditorEditTarget? target, {
+    required String conversation,
+    int maxBytes = 65536,
   }) {
-    var context = attached;
+    if (context != null && target != null && context.tabId == target.tabId) {
+      final editId = const Uuid().v4().substring(0, 8);
+      _memory.targets[editId] = target;
+      context = context.copy(ask: managementEditAsk(editId));
+    }
     final known = _memory.sent[conversation]?[context?.tabId];
     if (context != null &&
         context.contentState == 'full' &&
         context.content == known) {
-      context = context.withContent('', 'unchanged');
+      context = context.copy(content: '', contentState: 'unchanged');
     }
     final composed = managementWithEditorContext(
       words,
@@ -107,7 +159,6 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
     }
     _memory
       ..dropped = context != null && went == null && !words.startsWith('/')
-      ..kept = null
       ..leftOut = null
       ..secretTab = null
       ..changed();
@@ -116,13 +167,6 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
 
   @override
   void forget(String conversation) => _memory.sent.remove(conversation);
-
-  @override
-  void keep(ManagementEditorContext context) {
-    _memory
-      ..kept = context
-      ..changed();
-  }
 
   @override
   void open(ManagementEditorContext context) => unawaited(openContext(context));
@@ -154,9 +198,14 @@ ManagementEditorContext? editorContextOfActiveTab(
   final dirty = editors.isDirty(tab.id);
   final shown = !secret || withSecret;
   final text = shown ? editors.snapshotForMcp(tab.id)?.text : null;
-  final around = text == null || !selected
+  final cursor = view?.cursorLine;
+  final around = text == null
       ? (before: '', after: '')
-      : _linesAround(text, view.selectionStart!, view.selectionEnd!);
+      : selected
+      ? _linesAround(text, view.selectionStart!, view.selectionEnd!)
+      : cursor == null
+      ? (before: '', after: '')
+      : _linesAround(text, cursor, cursor - 1);
   return ManagementEditorContext(
     tabId: tab.id,
     path: path,
@@ -169,6 +218,7 @@ ManagementEditorContext? editorContextOfActiveTab(
     visibleEnd: view?.visibleEnd,
     selectionStart: selected ? view.selectionStart : null,
     selectionEnd: selected ? view.selectionEnd : null,
+    cursorLine: selected ? null : view?.cursorLine,
     selection: shown ? view?.selection ?? '' : '',
     before: around.before,
     after: around.after,

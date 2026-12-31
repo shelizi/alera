@@ -344,6 +344,8 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Rebase Current Branch?': '現在のブランチを Rebase しますか？',
   'Rebase': 'Rebase',
   'File saved': 'ファイルを保存しました',
+  'Ask AI': 'AI に質問',
+  'Editor Assistant': 'エディターアシスタント',
   'Go to Definition': '定義に移動',
   'Find References': '参照を検索',
   'Open the definition for the symbol at the editor cursor.':

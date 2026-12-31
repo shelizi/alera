@@ -344,6 +344,8 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Rebase Current Branch?': '要 Rebase 目前分支嗎？',
   'Rebase': 'Rebase',
   'File saved': '檔案已儲存',
+  'Ask AI': '詢問 AI',
+  'Editor Assistant': '編輯助手',
   'Go to Definition': '跳至定義',
   'Find References': '尋找引用',
   'Open the definition for the symbol at the editor cursor.': '開啟編輯器游標所在符號的定義。',

@@ -238,15 +238,8 @@ final class ManagementChatDraftController {
   }
 
   /// A message that goes back into the composer loses what was attached to
-  /// it. What the editor assistant handed over is kept, the rest follows what
-  /// the editor shows by then.
-  String _words(String sent) {
-    final parts = managementSplitEditorContext(sent);
-    if (parts.context case final context? when context.hasAssist) {
-      _editorContext?.call()?.keep(context);
-    }
-    return parts.words;
-  }
+  /// it. The next send takes what the editor shows by then.
+  String _words(String sent) => managementSplitEditorContext(sent).words;
 
   void quote(String text) {
     final before = draft.text.trimRight();

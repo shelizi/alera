@@ -35,6 +35,11 @@ extension _WorkspaceEditorReveal on _WorkspaceEditorSurfaceState {
       selectionStart: start,
       selectionEnd: end,
       selection: text,
+      startOffset: !_loading && selection.isValid ? selection.start : null,
+      endOffset: !_loading && selection.isValid ? selection.end : null,
+      cursorLine: !_loading && selection.isValid
+          ? _controller.getLineAtOffset(selection.start) + 1
+          : null,
       visibleStart: first,
       visibleEnd: visible,
     );

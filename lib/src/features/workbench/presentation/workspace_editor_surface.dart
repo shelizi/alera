@@ -12,6 +12,12 @@ import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/forms/alera_text_actions_scope.dart';
+import 'package:alera/src/features/editor_assist/application/editor_assist_runner.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
+import 'package:alera/src/features/workbench/presentation/editor_assist_box.dart';
+import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/design_system/forms/alera_text_field.dart';
 import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
@@ -57,6 +63,7 @@ import 'package:path/path.dart' as p;
 import 'package:re_highlight/languages/all.dart';
 import 'package:re_highlight/re_highlight.dart';
 
+part 'workspace_editor_assist.dart';
 part 'workspace_editor_language_registry.dart';
 part 'workspace_editor_comments.dart';
 part 'workspace_editor_language_intelligence.dart';
@@ -123,6 +130,13 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   bool _stateRefreshQueued = false;
   WorkspaceEditorPerformanceProfile? _lastPerformanceProfile;
   Offset? _lastSecondaryTapGlobalPosition;
+  _EditorAssistOpen? _assist;
+  EditorAssistRunner? _assistHeld;
+
+  void _rebuildForAssist(VoidCallback change) {
+    if (!mounted) return;
+    setState(change);
+  }
   int _loadRequestId = 0;
   int _revealSequence = 0;
   late int _lastObservedDocumentVersion;
@@ -184,6 +198,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
       discard: _discardChanges,
       snapshotText: () => _controller.text,
       view: _selectionView,
+      showProposal: _showProposal,
       isReadyForMcpRead: () => mounted && !_loading && _loadError == null,
       reveal: _revealOrDefer,
       reload: _reloadFromDiskAfterExternalChange,
@@ -192,6 +207,9 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
         EditorSessionNavigationCommand.goToImplementation =>
           _goToImplementation(),
         EditorSessionNavigationCommand.findReferences => _findReferences(),
+        EditorSessionNavigationCommand.editorAssist => Future<void>.sync(
+          _openEditorAssist,
+        ),
       },
     );
     _controller.addListener(_handleControllerChanged);
@@ -304,6 +322,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
 
   @override
   void dispose() {
+    if (_assist != null) unawaited(_assistHeld?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_sharedDraftSubscription?.cancel());
     if (widget.tab.isUntitled) _flushDraftWrite(widget.tab.id);
@@ -639,6 +658,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
                 ),
               ),
             ),
+          ),
+          ?_editorAssistOverlay(
+            context,
+            large: performanceProfile.largeFilePerformanceMode,
           ),
           if (_saving)
             const Positioned(

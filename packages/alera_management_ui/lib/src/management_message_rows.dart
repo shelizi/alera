@@ -315,15 +315,21 @@ class ManagementAnswer extends StatelessWidget {
         builder: (context, visible, _) => ManagementMarkdown(source: visible),
       ),
     );
+    final shownWords = text.contains('alera-edit:')
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [words, ManagementEditReviewButton(text)],
+          )
+        : words;
     final actions = this.actions;
-    if (actions == null) return words;
+    if (actions == null) return shownWords;
     return _ManagementRowActions(
       text: text,
       touch: touch,
       always: newest,
       alignment: CrossAxisAlignment.start,
       actions: actions,
-      child: words,
+      child: shownWords,
     );
   }
 }

@@ -173,7 +173,9 @@ class CliAiAssistService({
       AiAssistOperation.workspaceIdentity ||
       AiAssistOperation.agentTitle ||
       AiAssistOperation.agentWorkReport ||
-      AiAssistOperation.speechMessage => throw AiAssistException(
+      AiAssistOperation.speechMessage ||
+      // It talks in a conversation of its own, not through this service.
+      AiAssistOperation.editorAssist => throw AiAssistException(
         '${request.operation.label} generation is not wired yet.',
       ),
     };

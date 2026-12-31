@@ -25,14 +25,11 @@ class ManagementEditorContext {
     this.contentState = '',
     this.unsaved = false,
     this.secret = false,
-    this.instruction = '',
-    this.answer = '',
-    this.proposal = '',
+    this.cursorLine,
+    this.ask = '',
   });
 
   static const selectionLimit = 4000;
-  static const replyLimit = 4000;
-  static const instructionLimit = 2000;
   static const contentLimit = 32000;
   static const surroundingLimit = 1000;
 
@@ -69,13 +66,11 @@ class ManagementEditorContext {
   /// user asks for it for this one message.
   final bool secret;
 
-  /// Set when an editor assistant is continued in a chat.
-  final String instruction;
-  final String answer;
-  final String proposal;
+  /// Where to insert when nothing is selected.
+  final int? cursorLine;
 
-  bool get hasAssist =>
-      instruction.isNotEmpty || answer.isNotEmpty || proposal.isNotEmpty;
+  /// How to answer with a change, see [managementEditAsk].
+  final String ask;
 
   String get fileName => path.split(RegExp(r'[/\\]')).last;
 
@@ -112,37 +107,38 @@ class ManagementEditorContext {
       contentState: state,
       unsaved: unsaved,
       secret: secret,
-      instruction: _cut(instruction, instructionLimit),
-      answer: _cut(answer, min(limit, replyLimit)),
-      proposal: _cut(proposal, min(limit, replyLimit)),
+      cursorLine: cursorLine,
+      ask: ask,
     );
   }
 
-  ManagementEditorContext withContent(String content, String contentState) =>
-      ManagementEditorContext(
-        tabId: tabId,
-        path: path,
-        absolutePath: absolutePath,
-        projectId: projectId,
-        projectName: projectName,
-        workspaceId: workspaceId,
-        workspaceName: workspaceName,
-        visibleStart: visibleStart,
-        visibleEnd: visibleEnd,
-        selectionStart: selectionStart,
-        selectionEnd: selectionEnd,
-        selection: selection,
-        selectionTruncated: selectionTruncated,
-        before: before,
-        after: after,
-        content: content,
-        contentState: contentState,
-        unsaved: unsaved,
-        secret: secret,
-        instruction: instruction,
-        answer: answer,
-        proposal: proposal,
-      );
+  ManagementEditorContext copy({
+    String? content,
+    String? contentState,
+    String? ask,
+  }) => ManagementEditorContext(
+    tabId: tabId,
+    path: path,
+    absolutePath: absolutePath,
+    projectId: projectId,
+    projectName: projectName,
+    workspaceId: workspaceId,
+    workspaceName: workspaceName,
+    visibleStart: visibleStart,
+    visibleEnd: visibleEnd,
+    selectionStart: selectionStart,
+    selectionEnd: selectionEnd,
+    selection: selection,
+    selectionTruncated: selectionTruncated,
+    before: before,
+    after: after,
+    content: content ?? this.content,
+    contentState: contentState ?? this.contentState,
+    unsaved: unsaved,
+    secret: secret,
+    cursorLine: cursorLine,
+    ask: ask ?? this.ask,
+  );
 
   /// [limit] characters of [text] with the selection in the middle.
   String _around(String text, int limit) {
@@ -150,7 +146,10 @@ class ManagementEditorContext {
     final at = selection.isEmpty ? 0 : max(0, text.indexOf(selection));
     final start = max(
       0,
-      min(text.substring(0, at).runes.length - limit ~/ 3, runes.length - limit),
+      min(
+        text.substring(0, at).runes.length - limit ~/ 3,
+        runes.length - limit,
+      ),
     );
     return String.fromCharCodes(runes.skip(start).take(limit));
   }
@@ -190,9 +189,8 @@ class ManagementEditorContext {
     if (contentState.isNotEmpty) 'contentState': contentState,
     'unsavedChanges': unsaved,
     if (secret) 'secretFile': true,
-    if (instruction.isNotEmpty) 'instruction': instruction,
-    if (answer.isNotEmpty) 'answer': answer,
-    if (proposal.isNotEmpty) 'proposal': proposal,
+    'cursorLine': ?cursorLine,
+    if (ask.isNotEmpty) 'ask': ask,
   };
 
   static ManagementEditorContext? fromJson(Object? json) {
@@ -224,9 +222,8 @@ class ManagementEditorContext {
         contentState: text('contentState'),
         unsaved: map['unsavedChanges'] == true,
         secret: map['secretFile'] == true,
-        instruction: text('instruction'),
-        answer: text('answer'),
-        proposal: text('proposal'),
+        cursorLine: line('cursorLine'),
+        ask: text('ask'),
       );
     }
     return null;

@@ -85,6 +85,11 @@ class EditorSessionRegistry extends ChangeNotifier
     await _sessions[tabId]?.save();
   }
 
+  bool canShowProposal(String tabId) => _sessions[tabId]?.showProposal != null;
+
+  void showProposal(EditorEditTarget target, String proposal) =>
+      _sessions[target.tabId]?.showProposal?.call(target, proposal);
+
   Future<void> runNavigationCommand(
     String tabId,
     EditorSessionNavigationCommand command,
@@ -575,6 +580,7 @@ class const EditorSessionHandle({
   final Future<void> Function(EditorSessionNavigationCommand command)?
   runNavigationCommand,
   final EditorSelectionView Function()? view,
+  final void Function(EditorEditTarget target, String proposal)? showProposal,
 });
 
 /// The selection and the visible lines of an editor, counted from 1.
@@ -582,6 +588,9 @@ typedef EditorSelectionView = ({
   int? selectionStart,
   int? selectionEnd,
   String selection,
+  int? startOffset,
+  int? endOffset,
+  int? cursorLine,
   int? visibleStart,
   int? visibleEnd,
 });
@@ -590,7 +599,17 @@ enum EditorSessionNavigationCommand {
   goToDefinition,
   goToImplementation,
   findReferences,
+  editorAssist,
 }
+
+/// The text a change was asked about: offsets into [text] when it was asked.
+class const EditorEditTarget({
+  required final String tabId,
+  required final int start,
+  required final int end,
+  required final String original,
+  required final String text,
+});
 
 class const WorkspaceEditorRevealTarget({
   required final int line,

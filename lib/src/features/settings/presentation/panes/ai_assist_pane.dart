@@ -40,6 +40,7 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
         AiAssistOperation.agentTitle,
         AiAssistOperation.agentWorkReport,
         AiAssistOperation.speechMessage,
+        AiAssistOperation.editorAssist,
       ];
 
   final Map<AgentType, _AiAssistModelDiscoveryState> _discovery =
@@ -458,6 +459,7 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
         allowGlobal: !isReadingDiff || globalSupported,
         allowCustom:
             operation != AiAssistOperation.speechMessage &&
+            operation != AiAssistOperation.editorAssist &&
             operation != AiAssistOperation.mergeConflicts &&
             operation != AiAssistOperation.agentWorkReport,
         onChanged: (choice) =>

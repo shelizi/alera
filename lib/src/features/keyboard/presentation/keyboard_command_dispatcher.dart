@@ -78,6 +78,8 @@ class const KeyboardCommandDispatcher({
         _showContextPanel(.search);
       case KeyboardActionId.saveFile:
         _saveActiveEditor();
+      case KeyboardActionId.editorAssist:
+        _runActiveEditorNavigation(.editorAssist);
       case KeyboardActionId.goToDefinition:
         _runActiveEditorNavigation(.goToDefinition);
       case KeyboardActionId.goToImplementation:

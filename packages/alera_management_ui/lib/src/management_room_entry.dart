@@ -830,7 +830,16 @@ class ManagementRoomEntry extends StatelessWidget {
     ),
   );
 
-  Widget _words(BuildContext context) => Padding(
+  Widget _words(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _markdown(context),
+      if (message.text.contains('alera-edit:'))
+        ManagementEditReviewButton(message.text),
+    ],
+  );
+
+  Widget _markdown(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 20, top: 2),
     child: ManagementMarkdown(
       source: switch (message.wakes) {

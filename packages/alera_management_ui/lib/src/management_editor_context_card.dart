@@ -25,8 +25,11 @@ abstract interface class ManagementEditorContextSource implements Listenable {
   /// [conversation] may not have received what was sent to it.
   void forget(String conversation);
 
-  /// What a chat could not send, to be attached again.
-  void keep(ManagementEditorContext context);
+  /// Whether the change that [editId] asked for can still be looked at.
+  bool canReview(String editId);
+
+  /// Shows [proposal] against the text it was asked about, to accept or not.
+  void review(String editId, String proposal);
 
   /// Shows the file and lines of [context] again.
   void open(ManagementEditorContext context);
@@ -147,10 +150,6 @@ class _ManagementEditorContextCardState
     final source = ManagementEditorContextScope.of(context);
     final details = <(String, String)>[
       if (attached.selection.isNotEmpty) ('Selected Text', attached.selection),
-      if (attached.instruction.isNotEmpty)
-        ('Instruction', attached.instruction),
-      if (attached.answer.isNotEmpty) ('Answer', attached.answer),
-      if (attached.proposal.isNotEmpty) ('Proposed Change', attached.proposal),
     ];
     return Container(
       margin: const EdgeInsets.only(bottom: 2),
@@ -246,6 +245,30 @@ class _ManagementEditorContextCardState
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Under an answer that proposes a change for the editor.
+class ManagementEditReviewButton extends StatelessWidget {
+  const ManagementEditReviewButton(this.reply, {super.key});
+
+  final String reply;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = ManagementEditorContextScope.of(context);
+    final parsed = managementEditReply(reply);
+    final id = parsed.editId;
+    if (source == null || id == null || !source.canReview(id)) {
+      return const SizedBox.shrink();
+    }
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton(
+        onPressed: () => source.review(id, parsed.proposal!),
+        child: Text(managementText(context, 'Review Change')),
       ),
     );
   }
