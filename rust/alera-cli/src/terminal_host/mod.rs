@@ -63,6 +63,7 @@ pub(crate) fn valid_native_execution_workspace(payload: &serde_json::Value) -> b
         .is_some_and(|key| !key.is_empty() && key.len() <= 128
             && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
 }
+pub(crate) use server::{desktop_request, DesktopRequest};
 #[cfg(test)]
 pub(crate) use server::mobile_management_fields;
 

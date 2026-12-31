@@ -1057,14 +1057,16 @@ Paired phones need at least read-only access for toolDetail and attachmentConten
   has a searchable session sidebar; the compact layout has a session picker.
 - The dedicated hidden native-management-bridge CLI command uses the
   authenticated local App connection and bounded newline JSON envelopes.
-  Only explicitly allowlisted named management requests are forwarded.
+  Only explicitly allowlisted named management requests are forwarded. The
+  list is the request table of the Host (`server/request_table/`), which also
+  holds the fields and how long to wait.
   Live controls require canonical session and generation UUIDs; arbitrary
   Host RPCs, the interim unscoped start, arbitrary shell commands and
   caller-supplied native resume IDs are rejected. The relay never starts a
   Host, and failures are not automatically retried. A request outside its
   allowlist is refused alone; only a broken or replayed envelope ends the
-  relay. The room requests take the same fields as on the phone, which a test
-  compares.
+  relay. The room requests share the rows of the phone; a test names what
+  only a phone may send.
 - GPUI holds one lazy persistent relay per opened Workbench panel; polling
   is dormant when the panel is collapsed. Background requests use a bounded
   response frame and deadlines. Scope/selection epochs reject stale UI
