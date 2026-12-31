@@ -89,14 +89,18 @@ class ManagementTasksTray extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          task.content,
-                          maxLines: todoRow ? 1 : null,
-                          overflow: todoRow ? TextOverflow.ellipsis : null,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: task.status == 'completed'
-                                ? colors.onSurfaceVariant
-                                : null,
+                        ExcludeSemantics(
+                          // The label of the row names it already.
+                          excluding: canExpand,
+                          child: Text(
+                            task.content,
+                            maxLines: todoRow ? 1 : null,
+                            overflow: todoRow ? TextOverflow.ellipsis : null,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: task.status == 'completed'
+                                  ? colors.onSurfaceVariant
+                                  : null,
+                            ),
                           ),
                         ),
                         if (expanded &&
@@ -142,6 +146,7 @@ class ManagementTasksTray extends StatelessWidget {
                   ? Expanded(
                       child: Semantics(
                         button: true,
+                        explicitChildNodes: true,
                         expanded: expanded,
                         label: managementText(
                           context,
@@ -150,13 +155,13 @@ class ManagementTasksTray extends StatelessWidget {
                               : 'Show details for {title}',
                           {'title': task.content},
                         ),
-                        onTap: () => onToggle?.call(index, task),
+                        onTap: () => onToggle(index, task),
                         child: InkWell(
                           key: keyPrefix == null
                               ? null
                               : Key('$keyPrefix-item-$index'),
                           excludeFromSemantics: true,
-                          onTap: () => onToggle?.call(index, task),
+                          onTap: () => onToggle(index, task),
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(
                               minHeight: kMinInteractiveDimension,

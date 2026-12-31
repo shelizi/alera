@@ -232,7 +232,11 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                     MediaQuery.sizeOf(context).height * 0.4,
                   ),
                   (false, true) => 96,
-                  (false, false) => 200,
+                  // The composer needs its place on a small phone too.
+                  (false, false) =>
+                    widget.touch
+                        ? math.min(200, MediaQuery.sizeOf(context).height * 0.2)
+                        : 200,
                 },
               ),
               child: ListView(
