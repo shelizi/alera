@@ -73,6 +73,12 @@ dependencies:
   pretty_qr_code: ^3.6.0
   sentry: ^9.28.0
   multiview_desktop: 2.0.2
+  # The browser of the system, WebView2 on Windows and WKWebView on macOS. The
+  # umbrella package is left out because it makes WebKitGTK a requirement of
+  # the Linux app.
+  webview_all_windows: 1.5.7
+  webview_all_wkwebview: 1.5.7
+  webview_platform_interface: 1.5.7
 dev_dependencies:
   alchemist: ^0.14.0
   build_runner: ^2.16.0

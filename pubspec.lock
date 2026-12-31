@@ -1839,6 +1839,30 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.2.1"
+  webview_all_windows:
+    dependency: "direct main"
+    description:
+      name: webview_all_windows
+      sha256: "f6939badea68966a6c0dca2493564929de7430054784e944889c24c7faa698b8"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.7"
+  webview_all_wkwebview:
+    dependency: "direct main"
+    description:
+      name: webview_all_wkwebview
+      sha256: "0b23613ef332d2eb6ee233dcae5c7423799375c573f00b5e126965bf2baa6e83"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.7"
+  webview_platform_interface:
+    dependency: "direct main"
+    description:
+      name: webview_platform_interface
+      sha256: "e1961ad5aaf2240966270dc0ab583051261744a9ec209a1ae4f607d7eaeb4526"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.7"
   win32:
     dependency: transitive
     description:
