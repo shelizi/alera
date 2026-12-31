@@ -552,14 +552,24 @@ Classic、手機和網頁共用 `packages/alera_management_ui`，聊天室的部
 - **提醒。** Agent 已回報或等輸入滿 30 分鐘，而負責方仍在 B，兩邊的聊天室各貼一次說明。再次接手才會重新計算。不自動交還。
 - **不送的東西。** B 的工作標題、使用者在 B 輸入的內容和 B 的組長所說的話都不送到 A。A 只看到狀態、回報、提問、負責方和自己訊息的結果。
 
-#### 目前進度（2026-12-31 暫停，未完成）
+#### 目前進度（2026-12-31）
 
-這個分支還不能合併。全部程式都沒有編譯，也沒有跑過測試。
+程式和測試碼寫完了，但**全部沒有編譯，也沒有跑過測試**，在那之前不能合併。
 
-- **寫好的。** 兩邊的儲存層和它們的測試：`peer_control_store.rs`（B）和 `remote_lead_store.rs`（A）。B 的請求和強制規則：`peer_lead_work.rs`、`peer_work.rs`、`peer_file_writing.rs`，加上貼上前的檢查、接手、交還、請 B 的組長加入和 30 分鐘提醒。
-- **下一步從 A 開始。** 新檔 `remote_lead_work.rs`：依序送出 `remote_messages_waiting`，連附件一起，等待以 `ask_turn` 排隊。`room_delivery.rs` 的派送迴圈必須跳過 `is_remote_message` 的訊息，否則它們會被標成工作已不在。接著是 10 分鐘到期、呼叫 `tell_remote_lead`、回答提問、驗收、收回，以及停止帶 `by`。
-- **還缺一個指令。** A 放棄一則已送出但檔案沒傳完的訊息時，要請 B 撤掉它，否則同一項工作後面的訊息最多會等 24 小時。做法是在 `peer.control` 加 `cancelMessage`，A 用一個欄位記住還沒撤掉的訊息。
-- **然後。** 使用者派工送 `origin`、組長工具的 Host 參數和背景說明、介面要顯示的欄位、`native_management_bridge.rs` 的欄位清單、B 請求和斷線重送的測試、`docs/peer-access.md`。
+- B：請求和強制規則在 `peer_lead_work.rs`，含 `cancelMessage`。
+- A：依序送出在 `remote_lead_courier.rs`，群組聊天的訊息、回答、驗收和收回在 `remote_lead_work.rs`，組長工具在 `remote_lead_tools.rs`。
+- 介面還沒做，欄位和指令寫在 `docs/peer-access.md` 的 Further Orders。
+- 合併前另需安全複查。
+
+實作時決定的事：
+
+- 只有群組聊天的組長能派到另一台、看對面提供什麼。
+- 「MCP 自動核准」關閉時，組長不能派到另一台，也不能對那裡的工作下指令，使用者自己可以。
+- `alera.message_worker`、`get_assignment`、`accept_assignment`、`stop_assignment` 用工作 ID 認出遠端工作，不加 Host 參數。
+- 組長工具不能帶附件。組長同時上限照原本規則計算。
+- 手機不能帶 `confirmed`，所以對面接手後，手機上的送訊息、停止和驗收會被拒絕。
+- 帶附件的訊息一旦請對方撤掉，就不能用同一個 ID 重送。
+- 送往另一台的訊息不能收回（undo 或 recall），只能在附件沒傳完時取消。
 
 ### 階段三：B 傳回的檔案（工作量：中，風險：中）
 

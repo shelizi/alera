@@ -1,0 +1,190 @@
+//! What the computer that runs the work answers to orders of the other one,
+//! also when they come twice, too late or from an older Alera.
+use super::super::bot_worker_dispatch_tests::Fixture;
+use crate::terminal_host::peer_access::scope::profile_risks;
+use crate::terminal_host::peer_access::PeerIdentity;
+use crate::terminal_host::server::ServerActor;
+use alera_core::runtime::{PeerOwner, RoomDelivery};
+use chrono::Utc;
+use serde_json::{json, Value};
+
+fn peer() -> PeerIdentity {
+    PeerIdentity {
+        account_id: "account".into(),
+        runtime_id: "source".into(),
+        public_key: "key".into(),
+    }
+}
+
+async fn allow(actor: &mut ServerActor) {
+    let store = actor.runtime_store.clone();
+    actor.account_push.private_cloud_enabled = true;
+    let now = Utc::now();
+    let account = alera_core::runtime::LocalAleraAccount {
+        account_id: "account".into(),
+        email: "peer@example.test".into(),
+        providers: Vec::new(),
+        runtime_id: "here".into(),
+        cloud_base_url: "http://127.0.0.1:9".into(),
+        signed_in_at: now,
+        access_token_expires_at: now + chrono::Duration::hours(1),
+        push_subscription_count: 0,
+    };
+    store.set_alera_account(&account).await.unwrap();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.enabled = true;
+    settings.project_ids.insert("project".into());
+    let profile = store.find_agent_profile("worker").await.unwrap().unwrap();
+    settings
+        .profiles
+        .insert("worker".into(), profile_risks(&profile));
+    store.set_peer_access_settings(&settings).await.unwrap();
+    store
+        .approve_peer_source("account", "source", "Name", "key")
+        .await
+        .unwrap();
+}
+
+/// Work the other computer gave out, and its ID there.
+async fn started(actor: &mut ServerActor, origin: Option<&str>) -> String {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut task = json!({"commandId":id,"projectId":"project",
+        "workspaceId":"workspace","profileId":"worker","text":"hello"});
+    if let Some(origin) = origin {
+        task["origin"] = json!(origin);
+    }
+    actor
+        .peer_work(peer(), "peer.dispatch", task)
+        .await
+        .unwrap();
+    id
+}
+
+async fn assignment(actor: &ServerActor, command: &str) -> String {
+    let owner = json!(["account", "source", "key"]).to_string();
+    let known = actor.runtime_store.peer_command(&owner, command).await;
+    known.unwrap().unwrap().0
+}
+
+fn words(command: &str, message: &str, by: &str, text: &str) -> Value {
+    json!({"commandId":command,"messageId":message,"by":by,"text":text})
+}
+
+async fn delivery(actor: &ServerActor, message: &str) -> Option<RoomDelivery> {
+    let store = &actor.runtime_store;
+    let owner = json!(["account", "source", "key"]).to_string();
+    let known = store.peer_message(&owner, message).await.unwrap().unwrap();
+    let shown = store.peer_message_in_room(&known.room).await.unwrap();
+    shown.unwrap().delivery
+}
+
+async fn drain(actor: &mut ServerActor) {
+    for (_, mut session) in actor.sessions.drain() {
+        drop(session.terminate(true, &actor.history, 1024));
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_comes_again_is_one_message() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, Some("lead")).await;
+    let message = uuid::Uuid::new_v4().to_string();
+    let sent = words(&command, &message, "lead", "Make it blue");
+    let first = actor.peer_work(peer(), "peer.message", sent.clone()).await;
+    assert_eq!(first.as_ref().unwrap()["arrived"], true);
+    let again = actor.peer_work(peer(), "peer.message", sent).await;
+    assert_eq!(again, first);
+    let other = words(&command, &message, "lead", "Make it red");
+    let refused = actor.peer_work(peer(), "peer.message", other).await;
+    assert_eq!(refused, Err("command_conflict"));
+    drain(actor).await;
+}
+
+#[tokio::test]
+async fn after_a_takeover_only_the_user_there_may_go_on() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, Some("lead")).await;
+    let id = assignment(actor, &command).await;
+    let taken = actor
+        .runtime_store
+        .set_peer_owner(&id, PeerOwner::HostUser, None, Utc::now())
+        .await;
+    taken.unwrap();
+
+    let message = uuid::Uuid::new_v4().to_string();
+    let lead = words(&command, &message, "lead", "Make it blue");
+    let refused = actor.peer_work(peer(), "peer.message", lead).await;
+    assert_eq!(refused, Err("not_in_charge"));
+    let user = words(&command, &message, "user", "Make it blue");
+    assert!(actor.peer_work(peer(), "peer.message", user).await.is_ok());
+
+    // Deciding about what it had not seen does nothing.
+    let stale = json!({"commandId":command,"version":0,"by":"user","action":"takeBack"});
+    let page = actor
+        .peer_work(peer(), "peer.control", stale)
+        .await
+        .unwrap();
+    let version = page["version"].as_i64().unwrap();
+    let control = actor.runtime_store.peer_control(&id).await.unwrap();
+    assert_eq!(control.unwrap().owner, PeerOwner::HostUser);
+
+    let lead = json!({"commandId":command,"version":version,"by":"lead","action":"takeBack"});
+    let refused = actor.peer_work(peer(), "peer.control", lead).await;
+    assert_eq!(refused, Err("not_in_charge"));
+    let user = json!({"commandId":command,"version":version,"by":"user","action":"takeBack"});
+    actor.peer_work(peer(), "peer.control", user).await.unwrap();
+    let control = actor.runtime_store.peer_control(&id).await.unwrap();
+    assert_eq!(control.unwrap().owner, PeerOwner::RemoteLead);
+    drain(actor).await;
+}
+
+#[tokio::test]
+async fn work_of_an_older_computer_takes_no_orders() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, None).await;
+    let message = uuid::Uuid::new_v4().to_string();
+    let sent = words(&command, &message, "user", "Make it blue");
+    let refused = actor.peer_work(peer(), "peer.message", sent).await;
+    assert_eq!(refused, Err("not_supported"));
+    drain(actor).await;
+}
+
+#[tokio::test]
+async fn an_unfinished_message_can_be_dropped_once() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, Some("user")).await;
+    let message = uuid::Uuid::new_v4().to_string();
+    let mut sent = words(&command, &message, "user", "Look at this");
+    sent["attachments"] = json!([{"fileId":uuid::Uuid::new_v4().to_string(),
+        "name":"notes.txt","size":4,"sha256":"a".repeat(64)}]);
+    actor.peer_work(peer(), "peer.message", sent).await.unwrap();
+    assert_eq!(delivery(actor, &message).await, Some(RoomDelivery::Queued));
+
+    let drop_it = |by: &str| json!({"commandId":command,"messageId":message,"by":by,"action":"cancelMessage"});
+    let refused = actor
+        .peer_work(peer(), "peer.control", drop_it("lead"))
+        .await;
+    assert_eq!(refused, Err("not_in_charge"));
+    let first = actor
+        .peer_work(peer(), "peer.control", drop_it("user"))
+        .await;
+    assert_eq!(first.unwrap(), json!({"cancelled":true}));
+    assert_eq!(delivery(actor, &message).await, Some(RoomDelivery::Failed));
+    let again = actor
+        .peer_work(peer(), "peer.control", drop_it("user"))
+        .await;
+    assert_eq!(again.unwrap(), json!({"cancelled":false}));
+    drain(actor).await;
+}

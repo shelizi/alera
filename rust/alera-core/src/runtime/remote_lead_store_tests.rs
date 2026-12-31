@@ -219,3 +219,40 @@ async fn a_question_is_shown_with_its_choices_and_closed_there() {
     save(&store, "a", &[about(3, "needsInput", "question", secret)]).await;
     assert!(store.waiting_room_questions(5).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_message_given_up_before_it_left_needs_nothing_there() {
+    let (_dir, store) = store().await;
+    begin(&store, "a", None).await.unwrap();
+    save(&store, "a", &[event(1, "running")]).await;
+    let added = store
+        .add_remote_message(message("m1", "a"), None, Utc::now())
+        .await;
+    added.unwrap();
+    assert!(store.give_up_remote_message("m1").await.unwrap());
+    assert_eq!(delivery(&store, "m1").await, Some(RoomDelivery::Cancelled));
+    assert!(store.remote_withdrawals(TARGET).await.unwrap().is_empty());
+    assert!(store.remote_message_targets().await.unwrap().is_empty());
+    assert_eq!(store.begin_remote_message("m1").await.unwrap(), None);
+    // It can be given up once only.
+    assert!(!store.give_up_remote_message("m1").await.unwrap());
+}
+
+#[tokio::test]
+async fn one_on_its_way_without_files_cannot_be_given_up() {
+    let (_dir, store) = store().await;
+    begin(&store, "a", None).await.unwrap();
+    save(&store, "a", &[event(1, "running")]).await;
+    let added = store
+        .add_remote_message(message("m1", "a"), None, Utc::now())
+        .await;
+    added.unwrap();
+    store.begin_remote_message("m1").await.unwrap();
+    assert!(!store.give_up_remote_message("m1").await.unwrap());
+
+    // The other computer has its start and is asked to drop it.
+    store.withdraw_remote_message("m1").await.unwrap();
+    assert_eq!(store.remote_withdrawals(TARGET).await.unwrap().len(), 1);
+    store.remote_message_withdrawn("m1", None).await.unwrap();
+    assert!(store.remote_withdrawals(TARGET).await.unwrap().is_empty());
+}

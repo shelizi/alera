@@ -695,3 +695,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(all(test, feature = "isolated-host-conformance"))]
+#[path = "peer_lead_work_tests.rs"]
+mod tests;
