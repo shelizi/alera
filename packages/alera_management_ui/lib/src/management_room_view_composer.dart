@@ -243,7 +243,7 @@ extension _RoomViewComposer on _ManagementRoomViewState {
                       ],
                     ),
                   ),
-                if (_files.items.isNotEmpty && _takesFiles)
+                if (_files.items.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                     child: ManagementAttachmentChips(
@@ -290,7 +290,8 @@ extension _RoomViewComposer on _ManagementRoomViewState {
                     ),
                   ),
                 ),
-                if (_remoteProblem case final problem?)
+                if ((_rooms.loaded ? _unsendable : null) ?? _remoteProblem
+                    case final problem?)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
                     child: ManagementText(

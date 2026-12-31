@@ -3363,6 +3363,11 @@ const managementStrings = <String, List<String>>{
       ],
   'This Branch': ['這個分支', '这个分支', 'このブランチ'],
   'This Computer': ['這台電腦', '这台电脑', 'このコンピューター'],
+  'This Host does not take files now. Remove them to send only the text.': [
+    '這個 Host 目前不收檔案。移除檔案後才能只送文字。',
+    '这个 Host 目前不接收文件。移除文件后才能只发送文字。',
+    'この Host は今ファイルを受け取れません。ファイルを削除すると文章だけ送れます。',
+  ],
   'This Terminal was moved from another worktree. Close its tab instead.': [
     '這個終端機是從別的 Worktree 移過來的，請改為關閉它的分頁。',
     '这个终端是从别的工作树移过来的，请改为关闭它的标签页。',

@@ -12,7 +12,6 @@ import 'management_rooms_test.dart' hide main;
 /// Rules of the composer that a move of its state must keep.
 
 final _attach = find.byKey(const Key('management-room-attach'));
-final _removeFile = find.byTooltip('Remove Attachment');
 
 /// Changes what the Host offers while the chat is open.
 Future<void> _offers(
@@ -166,31 +165,6 @@ void main() {
     await send(tester);
     expect(rooms.posted.single['target'], {'kind': 'bot', 'id': writer});
     expect(rooms.posted.single.containsKey('alsoTo'), isFalse);
-    await close(tester);
-  });
-
-  testWidgets('a Host that stops taking files gets the words alone', (
-    tester,
-  ) async {
-    final rooms = SeveralBots(features: const ['attachments']);
-    await _open(
-      tester,
-      rooms.panel(
-        pickFiles: () async => [ManagementAttachment.file(r'C:\work\plan.md')],
-      ),
-    );
-    await tester.tap(_attach);
-    await settle(tester);
-    expect(_removeFile, findsOneWidget);
-    await _offers(tester, rooms, const []);
-    expect(_attach, findsNothing);
-    expect(_removeFile, findsNothing);
-    // The files alone are no message now.
-    await send(tester);
-    expect(rooms.posted, isEmpty);
-    await _write(tester, 'Read it');
-    await send(tester);
-    expect(rooms.posted.single.containsKey('attachments'), isFalse);
     await close(tester);
   });
 

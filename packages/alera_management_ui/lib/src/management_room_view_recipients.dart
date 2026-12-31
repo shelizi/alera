@@ -13,9 +13,17 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
         )
       : null;
 
-  /// A Host may stop taking files, such as after a change to an older one.
-  bool get _empty =>
-      _draft.untagged.trim().isEmpty && (!_takesFiles || _files.items.isEmpty);
+  bool get _empty => _draft.untagged.trim().isEmpty && _files.items.isEmpty;
+
+  /// Why what was chosen cannot be sent as it is. A Host may stop offering
+  /// something, such as after a change to an older one. Nothing is left out
+  /// unasked, so this waits for the user.
+  String? get _unsendable {
+    if (_files.items.isNotEmpty && !_takesFiles) {
+      return 'This Host does not take files now. Remove them to send only the text.';
+    }
+    return null;
+  }
 
   void _clearRecipient() {
     _target = null;
@@ -39,12 +47,15 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     files: _takesFiles && _files.items.isNotEmpty,
   );
 
-  /// Whether a new Agent has everything it needs to start.
-  bool get _canStart => switch (_remote) {
-    final remote? =>
-      _remoteProblem == null && remote.start(_remoteHost) != null,
-    null => !_starts || _startWorktree != null,
-  };
+  /// Whether it can be sent as chosen, and a new Agent has everything it needs
+  /// to start.
+  bool get _canStart =>
+      _unsendable == null &&
+      switch (_remote) {
+        final remote? =>
+          _remoteProblem == null && remote.start(_remoteHost) != null,
+        null => !_starts || _startWorktree != null,
+      };
 
   /// On a phone the recipient stands in the text. The lead gets everything
   /// else, so it is only named there when it was chosen by name.
