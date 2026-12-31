@@ -8,9 +8,9 @@ use super::room_requests::stored;
 use super::slow_work::SlowWork;
 use super::{ClientKind, ServerActor, ServerCommand};
 use crate::management_agent::ManagementSearchLease;
+use crate::management_lead_rules as lead_rules;
 use crate::management_mcp::ExtraRequest;
 use crate::management_work_mcp::WorkRequest;
-use crate::management_lead_rules as lead_rules;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, RuntimeStore, Workspace,
@@ -198,9 +198,7 @@ fn clean_checkout(repo: &Repository) -> Result<(), String> {
         // or junction-backed submodule must not block an unrelated file merge.
         .exclude_submodules(true)
         .include_ignored(false);
-    let statuses = repo
-        .statuses(Some(&mut options))
-        .map_err(git_problem)?;
+    let statuses = repo.statuses(Some(&mut options)).map_err(git_problem)?;
     let mut pending = statuses
         .iter()
         .filter(|entry| !alera_core::git::status_entry_is_ignored_junction(repo, entry))
