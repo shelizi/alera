@@ -5,12 +5,13 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
-import 'management_host_reason.dart';
 import 'management_available_agents.dart';
+import 'management_host_reason.dart';
 import 'management_remote_hosts.dart';
 import 'management_room_agents_controller.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_history.dart';
+import 'management_room_todos.dart';
 import 'management_suggestions.dart';
 
 /// What the user orders from work on another computer.
@@ -1918,23 +1919,15 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Ordered todos owned by the lead Bot, separate from `live.plan`.
   List<ManagementLeadTodo> get todos => _state?.todos ?? const [];
 
-  Future<bool> moveTodo(String id, int order) => _act(() async {
-    await client.saveLeadTodo(id: id, order: order);
-    refresh();
-  }, 'Could not update the todo list. Try again.');
-
-  Future<bool> toggleTodoStatus(ManagementLeadTodo todo) => _act(() async {
-    final next = todo.status == ManagementLeadTodoStatus.completed
-        ? ManagementLeadTodoStatus.pending
-        : ManagementLeadTodoStatus.completed;
-    await client.saveLeadTodo(id: todo.id, status: next);
-    refresh();
-  }, 'Could not update the todo list. Try again.');
-
-  Future<bool> deleteTodo(String id) => _act(() async {
-    await client.deleteLeadTodo(id);
-    refresh();
-  }, 'Could not update the todo list. Try again.');
+  late final _todoActions = ManagementRoomTodos(
+    client: () => client,
+    act: _act,
+    refresh: refresh,
+  );
+  Future<bool> moveTodo(String id, int order) => _todoActions.move(id, order);
+  Future<bool> toggleTodoStatus(ManagementLeadTodo todo) =>
+      _todoActions.toggle(todo);
+  Future<bool> deleteTodo(String id) => _todoActions.delete(id);
 
   /// Ends what the Agent of a Bot is doing for the group chat.
   Future<bool> stopAnswer(String bot) async {
