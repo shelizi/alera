@@ -10,6 +10,8 @@ use gpui_kit::component::Sizable as _;
 use crate::native_spinner::Spinner;
 use std::rc::Rc;
 
+pub(super) const DENSE_RAIL_CONTROL_HEIGHT: f32 = 30.;
+
 #[path = "native_status_branch_create_ui.rs"]
 mod status_branch_create_ui;
 #[path = "native_status_branch_menu_ui.rs"]
@@ -740,12 +742,36 @@ impl Workbench {
             .map(|history| history.current.clone())
             .unwrap_or_else(|| "HEAD".into());
         let graph_generation = self.workspace_generation;
-        let failed = self.git_history_error.is_some() && !loading;
-        // The toolbar shows the count and a spinner; only a limit needs words.
-        let status = if filtering { tr(locale, "Filtering loaded commits...") }
-            else if self.git_history.as_ref().is_some_and(|history| history.scan_limit_reached || history.truncated && !more) {
-                tr(locale, "Older commits are not shown because the history is too long")
-            } else { String::new() };
+        let has_retained_history =
+            self.git_history.is_some() && self.git_graph_render_cache.is_some();
+        let refresh_error = if !loading {
+            self.git_history_error
+                .as_deref()
+                .filter(|_| has_retained_history)
+                .or_else(|| {
+                    self.git_error
+                        .as_deref()
+                        .filter(|_| self.git_snapshot.is_some())
+                })
+        } else {
+            None
+        };
+        let status = if let Some(error) = refresh_error {
+            Some(format!(
+                "{}: {error}",
+                tr(locale, "Git refresh failed; showing previous data")
+            ))
+        } else if filtering {
+            Some(tr(locale, "Filtering loaded commits..."))
+        } else if self.git_history.as_ref().is_some_and(|history| {
+            history.scan_limit_reached || history.truncated && !more
+        }) {
+            Some(tr(locale, "Older commits are not shown because the history is too long"))
+        } else if full_search {
+            Some(tr(locale, "Search results are shown without graph lines"))
+        } else {
+            topology_error.map(|error| format!("{}: {error}", tr(locale, "Graph lines are unavailable")))
+        };
         let title = self.git_history_options.file_path.clone().or_else(|| self.git_history_options.git_diff_root.clone())
             .unwrap_or_else(|| tr(locale, "Commits"));
         self.focus_graph_head(prepared.as_ref(), projection.as_ref(), more, &filter_text, window, cx);
@@ -781,8 +807,8 @@ impl Workbench {
                         rows.push(div().id("git-center-load-older-row").h(px(28.)).w_full().flex().items_center().justify_center()
                             .gap_2()
                             .when(loading_older,|row|row.child(Spinner::new().with_size(px(12.)).color(rgb(ACCENT).into())))
-                            .when(more && !auto_page,|row|row.child(native_components::compact_action("git-center-load-older", tr(this.settings_menu_locale,"Load Older Commits"), interactive)
-                                .when(interactive,|button|button.on_click(cx.listener(|view, _, _, cx| view.load_more_git_history(cx))))))
+                            .when(more && !auto_page,|row|row.child(native_components::compact_action("git-center-load-older", tr(this.settings_menu_locale,"Load Older Commits"), interactive && !loading)
+                                .when(interactive && !loading,|button|button.on_click(cx.listener(|view, _, _, cx| view.load_more_git_history(cx))))))
                             .into_any_element());
                     }
                     rows
@@ -990,18 +1016,20 @@ impl Workbench {
                         })),
                     ),
             ))
-            .when(show_history && !status.is_empty(),|pane|pane.child(
-                div().px_3().py_1().min_w_0().truncate().text_size(px(10.)).line_height(px(14.))
-                    .text_color(rgb(MUTED)).child(tr_message(locale, &status))
-            ))
-            .when(show_history && (full_search || topology_error.is_some()), |pane| {
-                pane.child(div().px_3().py_1().text_xs().text_color(rgb(MUTED)).child(
-                    if full_search {
-                        tr(locale, "Search results are shown without graph lines")
-                    } else if let Some(error)=topology_error {
-                        format!("{}: {error}", tr(locale, "Graph lines are unavailable"))
-                    } else {String::new()},
-                ))
+            .when(show_history, |pane| {
+                pane.child(
+                    div()
+                        .h(px(22.))
+                        .flex_shrink_0()
+                        .px_3()
+                        .py_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(10.))
+                        .line_height(px(14.))
+                        .text_color(rgb(MUTED))
+                        .when_some(status, |row, message| row.child(message)),
+                )
             })
             .when_some(rail_navigation.filter(|_|show_history),|pane,controls|pane.child(controls))
             .when(show_history, |root| root.child(
@@ -1105,7 +1133,7 @@ impl Workbench{
             }
             button.into_any_element()
         };
-        div().id("git-center-dense-rail-controls").h(px(30.)).flex_shrink_0().w_full().min_w_0()
+        div().id("git-center-dense-rail-controls").h(px(DENSE_RAIL_CONTROL_HEIGHT)).flex_shrink_0().w_full().min_w_0()
             .flex().items_center().gap_1().px_2().border_b_1().border_color(rgb(BORDER))
             .child(probe("rail:fit",fit_button)).child(probe("rail:out",zoom_out))
             .child(probe("rail:in",zoom_in)).child(probe("rail:left",pan_left)).child(probe("rail:right",pan_right))

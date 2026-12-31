@@ -67,7 +67,7 @@ impl GitMergedBranchVisibility {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitBranchRow {
     pub name: String,
     pub current: bool,
@@ -137,7 +137,7 @@ pub struct GitCommitRow {
     pub labels: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitTagRow {
     pub name: String,
     pub tip: String,
@@ -219,6 +219,24 @@ pub struct GitHistorySnapshot {
     pub(crate) revision_order: Option<Arc<HistoryRevisionOrder>>,
     /// True when the background page expansion reused an exact validated walk order.
     pub revision_order_reused: bool,
+}
+
+impl GitHistorySnapshot {
+    pub fn same_display_content(&self, other: &Self) -> bool {
+        self.current == other.current
+            && self.repository_relative_root == other.repository_relative_root
+            && self.branches == other.branches
+            && self.tags == other.tags
+            && self.remotes == other.remotes
+            && self.commits == other.commits
+            && self.truncated == other.truncated
+            && self.scanned_commits == other.scanned_commits
+            && self.scan_limit_reached == other.scan_limit_reached
+            && self.merged_branch_refs == other.merged_branch_refs
+            && self.merged_target_oid == other.merged_target_oid
+            && self.tracking == other.tracking
+            && self.selected_tip == other.selected_tip
+    }
 }
 
 /// A Host-confirmed snapshot bound to both the requested directory and the

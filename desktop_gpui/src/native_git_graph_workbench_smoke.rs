@@ -717,6 +717,42 @@ fn graph_reading_probe(view:&Workbench)->Option<(String,f32,usize)>{
     Some((cache.prepared.rows.get(index)?.commit.oid.clone(),top-position as f32*height,position))
 }
 
+fn graph_reading_screen_y(view:&Workbench,position:usize)->Option<f32>{
+    let height=measured_graph_row_height(view)?;
+    let state=view.git_center_graph_scroll.0.borrow();
+    Some(f32::from(state.base_handle.bounds().top())
+        + position as f32*height
+        + f32::from(state.base_handle.offset().y))
+}
+
+fn exercise_retained_git_graph_clicks(
+    view:&mut Workbench,
+    oid:&str,
+    request:u64,
+    cx:&mut Context<Workbench>,
+)->bool{
+    if !view.graph_request_live(request) {return false;}
+    let generation=view.workspace_generation;
+    let working_opened=view.open_all_changes_from_graph_boundary(generation,request,cx);
+    let working_identity=view.mixed_panes.active_in(view.mixed_panes.focused_pane()).cloned();
+    let working_clicked=working_opened
+        && view.right_sidebar_visible
+        && view.right_sidebar_view==RightSidebarView::Git
+        && matches!(working_identity.as_ref(),Some(WorkbenchTabIdentity::GitWorkingDiff(_)));
+    if let Some(identity @ WorkbenchTabIdentity::GitWorkingDiff(_))=working_identity {
+        view.close_mixed_tab(&identity,cx);
+    }
+
+    view.select_graph_commit_row(oid.to_owned(),gpui::Modifiers::default(),generation,request,cx);
+    let commit_identity=view.mixed_panes.active_in(view.mixed_panes.focused_pane()).cloned();
+    let commit_clicked=matches!(commit_identity.as_ref(),Some(WorkbenchTabIdentity::GitBranchCompare(_)))
+        && view.git_branch_range_tabs.iter().any(|tab|tab.is_commit());
+    if let Some(identity @ WorkbenchTabIdentity::GitBranchCompare(_))=commit_identity {
+        view.close_mixed_tab(&identity,cx);
+    }
+    working_clicked && commit_clicked
+}
+
 fn set_graph_reading_offset(view:&Workbench,position:usize,fraction:f32)->bool{
     let Some(height)=measured_graph_row_height(view)else{return false;};
     let mut state=view.git_center_graph_scroll.0.borrow_mut();
@@ -733,17 +769,27 @@ fn sidebar_reading_offset(view:&Workbench)->f32{-f32::from(view.git_sidebar_hist
 
 struct GraphScrollFixture {
     center:(String,f32,usize),
+    screen_y:f32,
     sidebar:f32,
     head:git2::Oid,
     index:Vec<u8>,
+    selected_commit:String,
+    history:Arc<GitHistorySnapshot>,
+    prepared:Arc<PreparedGitGraph>,
+    projection:Arc<GraphViewportProjection>,
+    no_op_request:u64,
+    no_op_verified:bool,
+    new_commits_dispatched:bool,
 }
 
 impl GraphScrollFixture {
     fn verify_reading(&self,view:&Workbench,shift:usize)->Result<(),String>{
         let center=graph_reading_probe(view).ok_or("center reading position absent")?;
+        let screen_y=graph_reading_screen_y(view,center.2).ok_or("center screen position absent")?;
         let sidebar=sidebar_reading_offset(view);
-        require(center.0==self.center.0 && (center.1-self.center.1).abs()<0.5 && center.2==self.center.2+shift && (sidebar-self.sidebar).abs()<0.5,
-            &format!("reading position moved: center={center:?} sidebar={sidebar} expected center={:?} sidebar={} shift={shift}",self.center,self.sidebar))
+        require(center.0==self.center.0 && (center.1-self.center.1).abs()<0.5 && center.2==self.center.2+shift
+            && (screen_y-self.screen_y).abs()<0.5 && (sidebar-self.sidebar).abs()<0.5,
+            &format!("reading position moved: center={center:?} screen_y={screen_y} sidebar={sidebar} expected center={:?} screen_y={} sidebar={} shift={shift}",self.center,self.screen_y,self.sidebar))
     }
 
     fn verify_untouched(&self,root:&Path)->Result<(),String>{

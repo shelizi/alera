@@ -1573,34 +1573,90 @@ impl Scenario {
                 if !ready{return Ok(false);}
             }
             162 => {
+                if view.git_loading
+                    || !view.git_snapshot.as_ref().is_some_and(|snapshot| !snapshot.visible_rows("").is_empty())
+                {
+                    return Ok(false);
+                }
                 let Some(center)=graph_reading_probe(view)else{return Ok(false);};
                 let sidebar=sidebar_reading_offset(view);
                 require(center.2==13 && (center.1-7.).abs()<0.5 && (sidebar-571.).abs()<0.5,
                     &format!("initial scroll offsets not applied: center={center:?} sidebar={sidebar:?}"))?;
+                let screen_y=graph_reading_screen_y(view,center.2).ok_or("center screen position absent")?;
+                let history=Arc::clone(view.git_history.as_ref().ok_or("scroll fixture history missing")?);
+                let cache=view.git_graph_render_cache.as_ref().ok_or("scroll fixture graph missing")?;
+                let prepared=Arc::clone(&cache.prepared);
+                let projection=Arc::clone(&cache.projection);
+                let no_op_request=view.git_history_request.wrapping_add(1);
                 let repo=git2::Repository::open(fixture.root.join("scroll-anchor")).map_err(|e|e.to_string())?;
                 let index=std::fs::read(repo.path().join("index")).map_err(|e|e.to_string())?;
-                let mut head=repo.head().map_err(|e|e.to_string())?.target().ok_or("fixture head missing")?;
-                let sig=git2::Signature::now("Scroll Fixture","scroll@example.invalid").map_err(|e|e.to_string())?;
-                for added in 0..3{
-                    let parent=repo.find_commit(head).map_err(|e|e.to_string())?;
-                    let tree=parent.tree().map_err(|e|e.to_string())?;
-                    head=repo.commit(Some("HEAD"),&sig,&sig,&format!("scroll new {added}"),&tree,&[&parent]).map_err(|e|e.to_string())?;
-                }
-                self.scroll_fixture=Some(GraphScrollFixture{center,sidebar,head,index});
-                entity.update(cx,|view,cx|{
-                    view.refresh_git_histories(cx);
-                    cx.notify();
+                let selected_commit=center.0.clone();
+                self.scroll_fixture=Some(GraphScrollFixture{
+                    center,screen_y,sidebar,
+                    head:repo.head().map_err(|e|e.to_string())?.target().ok_or("fixture head missing")?,
+                    index,selected_commit:selected_commit.clone(),history,prepared,projection,no_op_request,
+                    no_op_verified:false,new_commits_dispatched:false,
                 });
+                let click_checks=entity.update(cx,|view,cx|{
+                    view.git_graph_selected_commit=Some(selected_commit.clone());
+                    view.refresh_git_history_background(cx);
+                    let old_request=no_op_request.wrapping_sub(1);
+                    view.git_history_background_loading
+                        && view.git_history_loading
+                        && exercise_retained_git_graph_clicks(view,&selected_commit,old_request,cx)
+                });
+                require(click_checks,"background refresh ignored the working-boundary or commit-row click")?;
+                println!("PASS retained graph accepts commit and Uncommitted Changes clicks while a background refresh is pending");
             }
             163 => {
+                let probe=self.scroll_fixture.as_mut().ok_or("scroll anchor fixture absent")?;
+                if !probe.new_commits_dispatched {
+                    if !probe.no_op_verified {
+                        if view.git_history_loading || view.git_history_background_loading
+                            || view.git_history_request!=probe.no_op_request
+                            || measured_graph_row_height(view).is_none()
+                        {return Ok(false);}
+                        let history=view.git_history.as_ref().ok_or("identical refresh removed history")?;
+                        let cache=view.git_graph_render_cache.as_ref().ok_or("identical refresh removed graph")?;
+                        require(Arc::ptr_eq(history,&probe.history)
+                            && Arc::ptr_eq(&cache.prepared,&probe.prepared)
+                            && Arc::ptr_eq(&cache.projection,&probe.projection),
+                            "identical background refresh replaced history or graph data")?;
+                        require(cache.history_request==probe.no_op_request.wrapping_sub(1)
+                            && view.git_graph_selected_commit.as_deref()==Some(probe.selected_commit.as_str()),
+                            "identical background refresh failed to retain current graph actions or selection")?;
+                        require(!view.git_history_loading && !view.git_history_background_loading
+                            && view.graph_request_live(probe.no_op_request)
+                            && view.graph_request_live(probe.no_op_request.wrapping_sub(1)),
+                            "identical background refresh left graph actions disabled")?;
+                        probe.verify_reading(view,0)?;
+                        let selected_commit=probe.selected_commit.clone();
+                        let request=probe.no_op_request;
+                        let click_checks=entity.update(cx,|view,cx|
+                            exercise_retained_git_graph_clicks(view,&selected_commit,request,cx));
+                        require(click_checks,"graph clicks stopped working after an identical background refresh")?;
+                        probe.no_op_verified=true;
+                        println!("PASS identical background refresh ends loading, keeps graph data and screen position, and accepts both graph and working-tree clicks before and after completion");
+                    }
+                    let repo=git2::Repository::open(fixture.root.join("scroll-anchor")).map_err(|e|e.to_string())?;
+                    let sig=git2::Signature::now("Scroll Fixture","scroll@example.invalid").map_err(|e|e.to_string())?;
+                    for added in 0..3{
+                        let parent=repo.find_commit(probe.head).map_err(|e|e.to_string())?;
+                        let tree=parent.tree().map_err(|e|e.to_string())?;
+                        probe.head=repo.commit(Some("HEAD"),&sig,&sig,&format!("scroll new {added}"),&tree,&[&parent]).map_err(|e|e.to_string())?;
+                    }
+                    probe.new_commits_dispatched=true;
+                    entity.update(cx,|view,cx|view.refresh_git_histories(cx));
+                    return Ok(false);
+                }
                 if view.git_history_loading || view.git_sidebar_history.loading || measured_graph_row_height(view).is_none(){return Ok(false);}
-                let probe=self.scroll_fixture.as_ref().ok_or("scroll anchor fixture absent")?;
                 for history in [&view.git_history,&view.git_sidebar_history.history] {
                     require(history.as_ref().and_then(|history|history.commits.first()).is_some_and(|row|row.oid==probe.head.to_string()),"new commits did not reach both histories")?;
                 }
+                require(view.git_graph_selected_commit.as_deref()==Some(probe.selected_commit.as_str()),"new commits discarded the selected commit")?;
                 probe.verify_reading(view,3)?;
                 probe.verify_untouched(&fixture.root)?;
-                println!("PASS actual 3 new Git commits preserve the center 13->16 OID anchor with its 7px offset; the Commits panel keeps its scroll position");
+                println!("PASS actual 3 new Git commits preserve the selected commit and the center 13->16 OID anchor on screen; the Commits panel keeps its scroll position");
                 let count=view.git_graph_render_cache.as_ref().ok_or("auto page projection missing")?.projection.len();
                 let viewport=f32::from(view.git_center_graph_scroll.0.borrow().base_handle.bounds().size.height);
                 let position=count.saturating_sub((viewport/28.).ceil() as usize+2);

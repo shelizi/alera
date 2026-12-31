@@ -600,6 +600,11 @@ _version: 2
   zh-TW: "歷史過長，未顯示較舊的 Commit"
   zh-CN: "历史过长，未显示较旧的提交"
   ja: "履歴が長すぎるため、古いコミットは表示されません"
+"Git refresh failed; showing previous data":
+  en: "Git refresh failed; showing previous data"
+  zh-TW: "Git 更新失敗，仍顯示先前資料"
+  zh-CN: "Git 更新失败，仍显示先前数据"
+  ja: "Git の更新に失敗しました。前回のデータを表示しています"
 "Load Older Commits":
   en: "Load Older Commits"
   zh-TW: "載入較舊的 Commit"
