@@ -131,6 +131,27 @@ fn mask_sub_limit_usage_reports(text: &str) -> Cow<'_, str> {
     })
 }
 
+/// A finished report pauses for quota only when the whole message is the
+/// short quota error itself — its first line names the limit and there are
+/// only a few short lines. A real report that merely quotes or mentions the
+/// wording, or leftover screen text, must not stop the work.
+const MAX_QUOTA_STOP_LINES: usize = 3;
+const MAX_QUOTA_STOP_CHARS: usize = 256;
+
+pub(super) fn report_is_quota_stop(text: &str) -> bool {
+    let mut first = None;
+    let mut lines = 0usize;
+    let mut chars = 0usize;
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        first.get_or_insert(line);
+        lines += 1;
+        chars += line.trim().chars().count();
+    }
+    lines <= MAX_QUOTA_STOP_LINES
+        && chars <= MAX_QUOTA_STOP_CHARS
+        && first.is_some_and(|line| classify_quota_text(line).is_some())
+}
+
 pub(super) fn classify_quota_text(text: &str) -> Option<BotQuotaPauseKind> {
     let lowered = text.to_ascii_lowercase();
     let scrubbed = mask_sub_limit_usage_reports(&lowered);

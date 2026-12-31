@@ -121,14 +121,24 @@ impl ServerActor {
                 .note_failed_turn(&item.id, status.report.as_deref())
                 .await?;
         }
-        if status.state == AgentPresenceState::Done
-            && under_way
-            && (!status.interrupted || status.failed || self.session_has_quota_menu(status.session))
-            && self
-                .detect_and_record_quota_pause(&item, status.report.as_deref(), now)
-                .await?
-        {
-            return Ok(());
+        if status.state == AgentPresenceState::Done && under_way {
+            let menu_open = self.session_has_quota_menu(status.session);
+            // A turn the user did not interrupt and that did not fail pauses
+            // through the full screen check; a clean finish pauses only when
+            // its whole report is the short quota error itself, so a real
+            // report that mentions the wording is still saved as a report.
+            let paused = if status.interrupted && !status.failed && !menu_open {
+                false
+            } else if !status.interrupted && !status.failed && !menu_open {
+                self.detect_report_quota_pause(&item, status.report.as_deref(), now)
+                    .await?
+            } else {
+                self.detect_and_record_quota_pause(&item, status.report.as_deref(), now)
+                    .await?
+            };
+            if paused {
+                return Ok(());
+            }
         }
         if status.state == AgentPresenceState::Done && under_way && !status.interrupted {
             // The same end can be told again.
