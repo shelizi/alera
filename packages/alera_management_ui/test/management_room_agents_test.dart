@@ -239,7 +239,7 @@ void main() {
       // No chat worker runs yet, only unfollowed running Agents.
       expect(find.text('Other Running Agents'), findsOneWidget);
       expect(find.textContaining('Working'), findsNothing);
-      await tester.tap(find.byKey(const Key('management-room-working')));
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
       expect(
         find.byKey(const Key('management-room-other-agents')),
@@ -310,7 +310,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('2 Working'), findsNothing);
-    await tester.tap(find.byKey(const Key('management-room-working')));
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     expect(
       find.byKey(const ValueKey('management-room-other-agent-one')),
