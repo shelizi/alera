@@ -1,0 +1,53 @@
+# Why a document cannot be previewed. The English keys are the reasons of
+# `alera_native_preview::Unavailable::message`.
+_version: 2
+"Native document preview is not supported on this platform.":
+  en: "Native document preview is not supported on this platform."
+  zh-TW: "這個平台不支援原生文件預覽。"
+  zh-CN: "此平台不支持原生文档预览。"
+  ja: "このプラットフォームはネイティブ文書プレビューに対応していません。"
+"The document is missing, unreadable, or outside the workspace.":
+  en: "The document is missing, unreadable, or outside the workspace."
+  zh-TW: "文件不存在、無法讀取，或位於工作區之外。"
+  zh-CN: "文档不存在、无法读取，或位于工作区之外。"
+  ja: "文書が見つからないか、読み取れないか、ワークスペースの外にあります。"
+"Native preview is blocked for an untrusted, protected, or non-local document.":
+  en: "Native preview is blocked for an untrusted, protected, or non-local document."
+  zh-TW: "不受信任、受保護或非本機磁碟上的文件不提供原生預覽。"
+  zh-CN: "不受信任、受保护或非本地磁盘上的文档不提供原生预览。"
+  ja: "信頼されていない、保護されている、またはローカルにない文書はプレビューしません。"
+"This file was downloaded from the Internet, so Alera does not preview it.":
+  en: "This file was downloaded from the Internet, so Alera does not preview it."
+  zh-TW: "這個檔案是從網路下載的（帶有封鎖標記），所以 Alera 不預覽它。"
+  zh-CN: "此文件是从网络下载的（带有封锁标记），因此 Alera 不预览它。"
+  ja: "このファイルはインターネットからダウンロードされたため、Alera はプレビューしません。"
+"No compatible native preview handler is installed.":
+  en: "No compatible native preview handler is installed."
+  zh-TW: "系統沒有安裝可預覽此格式的元件。"
+  zh-CN: "系统没有安装可预览此格式的组件。"
+  ja: "この形式に対応するプレビューハンドラーがインストールされていません。"
+"The document preview window is unavailable.":
+  en: "The document preview window is unavailable."
+  zh-TW: "文件預覽視窗無法使用。"
+  zh-CN: "文档预览窗口不可用。"
+  ja: "文書プレビューのウィンドウを使用できません。"
+"The installed preview handler could not open this document.":
+  en: "The installed preview handler could not open this document."
+  zh-TW: "已安裝的預覽元件無法開啟這份文件。"
+  zh-CN: "已安装的预览组件无法打开此文档。"
+  ja: "インストール済みのプレビューハンドラーはこの文書を開けませんでした。"
+"The document preview timed out. The document may be complex or Office may be busy.":
+  en: "The document preview timed out. The document may be complex or Office may be busy."
+  zh-TW: "文件預覽逾時。可能是文件太複雜，或 Office 正在忙碌。"
+  zh-CN: "文档预览超时。可能是文档过于复杂，或 Office 正忙。"
+  ja: "文書プレビューがタイムアウトしました。文書が複雑か、Office が処理中の可能性があります。"
+"The document preview process stopped unexpectedly.":
+  en: "The document preview process stopped unexpectedly."
+  zh-TW: "文件預覽程序意外停止。"
+  zh-CN: "文档预览进程意外停止。"
+  ja: "文書プレビューのプロセスが予期せず停止しました。"
+"The picture could not be shown.":
+  en: "The picture could not be shown."
+  zh-TW: "無法顯示這張圖片。"
+  zh-CN: "无法显示这张图片。"
+  ja: "画像を表示できませんでした。"

@@ -15,9 +15,14 @@ use windows::{core::w, Win32::{
 }};
 
 /// Dispatch before starting the normal desktop UI. The argument is internal.
+/// When this is not a worker, the desktop UI starts next, so this is also where
+/// it is prepared to show native children.
 pub fn dispatch_worker(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
     let mut args = args.into_iter();
-    let flag = args.next()?;
+    let Some(flag) = args.next() else {
+        crate::host_window::request_windowed_composition();
+        return None;
+    };
     if flag == crate::document_search::SEARCH_FLAG {
         return Some(crate::document_search::run_worker(&args.collect::<Vec<_>>()));
     }
@@ -25,6 +30,7 @@ pub fn dispatch_worker(args: impl IntoIterator<Item = OsString>) -> Option<i32> 
         return Some(crate::document_navigation::run_worker(&args.collect::<Vec<_>>()));
     }
     if flag != WORKER_FLAG {
+        crate::host_window::request_windowed_composition();
         return None;
     }
     let args: Vec<_> = args.collect();

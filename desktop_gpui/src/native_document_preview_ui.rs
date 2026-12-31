@@ -42,6 +42,31 @@ fn centered_document_width(path: &Path) -> Option<f32> {
     }
 }
 
+/// Pictures Classic shows inline. GPUI draws them itself, so they need neither
+/// a preview handler nor a native window.
+fn is_picture(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+        ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"]
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    })
+}
+
+/// Windows keeps the Mark of the Web in an alternate data stream.
+fn has_web_mark(path: &Path) -> bool {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    std::fs::metadata(PathBuf::from(stream)).is_ok()
+}
+
+fn refusal_reason(path: &Path, reason: Unavailable) -> &'static str {
+    if reason == Unavailable::UntrustedSource && has_web_mark(path) {
+        "This file was downloaded from the Internet, so Alera does not preview it."
+    } else {
+        reason.message()
+    }
+}
+
 /// Center within the actual editor pane before clipping to its visible
 /// bounds; use all available width on small panes, including split editors.
 fn centered_horizontal_bounds(left: f32, right: f32, cap: Option<f32>) -> (f32, f32) {
@@ -177,20 +202,6 @@ impl Workbench {
         self.visible_native_document_target().as_ref() == Some(target)
             && self.native_document_preview.borrow().desired.as_ref() == Some(target)
     }
-    /// Keep the native child hidden under application overlays. Kit dialogs
-    /// and sheets use the same main HWND, so ordinary z-order cannot cover it.
-    fn native_document_blocked_flags(&self) -> bool {
-        self.settings_section.is_some()
-            || self.quick_open.is_some()
-            || self.explorer_action.is_some()
-            || self.explorer_context_menu.is_some()
-            || self.sidebar_options_modal_open
-            || self.global_agent_inspector.is_some()
-            || self.global_agent_maximized
-    }
-    fn native_document_blocked(&self, window: &mut Window, cx: &mut App) -> bool {
-        self.native_document_blocked_flags() || window_overlay_active(window, cx)
-    }
 
     pub(super) fn try_open_native_document_preview(
         &mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>,
@@ -198,12 +209,13 @@ impl Workbench {
         // Association resolution is only a probe; COM activation always runs
         // in a separate worker process. Missing handler takes the old dialog.
         let root = alera_gpui_desktop::dropped_files::document_root(self.model.root(), path);
-        if let Err(reason) = alera_native_preview::probe(&root, path) {
+        let probed = if is_picture(path) { Ok(()) } else { alera_native_preview::probe(&root, path) };
+        if let Err(reason) = probed {
             // Known document containers were rejected as text by design.
             // Show the real native-preview reason, not a text editor error.
             // Keep the old text-size message for genuinely oversized text.
             if alera_gpui_desktop::model::external_document_format(path) {
-                self.offer_default_application(path.to_path_buf(), reason.message().into(), window, cx);
+                self.offer_default_application(path.to_path_buf(), refusal_reason(path, reason).into(), window, cx);
                 cx.notify();
                 return true;
             }
@@ -256,8 +268,10 @@ impl Workbench {
     pub(super) fn prepare_native_document_preview(
         &self, visible: bool, window: &mut Window, cx: &mut Context<Self>,
     ) {
-        let target = visible.then(|| self.native_document_target()).flatten();
-        let blocked = self.native_document_blocked(window, cx);
+        let target = visible.then(|| self.native_document_target()).flatten()
+            .filter(|target| !is_picture(&target.path));
+        // The same overlays that cover a web preview cover a document.
+        let blocked = self.native_web_preview_overlay_is_open(window, cx);
         self.native_document_preview.borrow_mut().prepare(target, blocked);
     }
 
@@ -297,11 +311,27 @@ impl Workbench {
         let Some(target) = self.native_document_target() else {
             return div().into_any_element();
         };
+        if is_picture(&target.path) {
+            let failed = tr(locale, "The picture could not be shown.");
+            return div()
+                .id("native-picture-preview-pane")
+                .flex_1().min_h_0().min_w_0().overflow_hidden().p_2()
+                .bg(rgb(BG))
+                .child(gpui::img(target.path.clone())
+                    .size_full()
+                    .object_fit(gpui::ObjectFit::Contain)
+                    .with_fallback(move || {
+                        div().size_full().flex().items_center().justify_center()
+                            .text_sm().text_color(rgb(MUTED)).child(failed.clone())
+                            .into_any_element()
+                    }))
+                .into_any_element();
+        }
         let surface = self.native_document_preview.clone();
         let owner = cx.entity().downgrade();
         let live_ready = surface.borrow().live.as_ref().is_some_and(|live|
             live.target == target && live.worker.status() == WorkerStatus::Ready);
-        let blocked = self.native_document_blocked(window, cx);
+        let blocked = self.native_web_preview_overlay_is_open(window, cx);
         let message = if blocked { "Document preview paused while an overlay is active" }
             else if live_ready { "Native document preview" }
             else { "Loading native document preview…" };
@@ -346,6 +376,8 @@ impl Workbench {
                     let Ok(handle) = HasWindowHandle::window_handle(window) else { return; };
                     let RawWindowHandle::Win32(handle) = handle.as_raw() else { return; };
                     let hwnd = HWND(handle.hwnd.get() as *mut _);
+                    // SAFETY: the live window being painted on its UI thread.
+                    unsafe { alera_native_preview::clip_native_children(handle.hwnd.get() as usize) };
                     let scale = window.scale_factor();
                     let clip = window.content_mask().bounds;
                     let (left, right) = centered_horizontal_bounds(
@@ -385,12 +417,6 @@ impl Workbench {
     }
 }
 
-fn window_overlay_active(window: &mut Window, cx: &mut App) -> bool {
-    // A native child may own focus in another process. The parent HWND
-    // already obeys normal desktop visibility and z-order.
-    window.has_active_dialog(cx) || window.has_active_sheet(cx)
-}
-
 /// Poll at a bounded cadence; never run a continuous GPUI render loop for
 /// a static Office document. Repaint only when worker/overlay state changes.
 fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &Window, cx: &App) {
@@ -402,12 +428,10 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
             executor.timer(Duration::from_millis(50)).await;
             let step = cx.update(|window, cx| {
                 let Some(entity) = owner.upgrade() else { return false; };
-                let (flags, selected) = {
-                    let view = entity.read(cx);
-                    (view.native_document_blocked_flags(),
+                let (blocked, selected) = entity.update(cx, |view, cx| {
+                    (view.native_web_preview_overlay_is_open(window, cx),
                         view.visible_native_document_target())
-                };
-                let blocked = flags || window_overlay_active(window, cx);
+                });
                 let (desired, changed, status, applied, failed, running, search_changed) = {
                     let mut s = surface.borrow_mut();
                     if s.desired.is_some() && s.desired != selected {
@@ -1178,7 +1202,7 @@ impl Workbench {
 
     fn open_document_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let locale = self.settings_menu_locale;
-        if !self.explorer_preview_active || self.native_document_blocked(window, cx) { return; }
+        if !self.explorer_preview_active || self.native_web_preview_overlay_is_open(window, cx) { return; }
         let Some(target) = self.native_document_target().filter(|target| supports_search(&target.path)) else { return; };
         let existing = self.native_document_preview.borrow().find.as_ref()
             .filter(|find| find.target == target).map(|find| find.input.clone());
@@ -1213,7 +1237,7 @@ impl Workbench {
     }
 
     fn run_document_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.explorer_preview_active || self.native_document_blocked(window, cx) { return; }
+        if !self.explorer_preview_active || self.native_web_preview_overlay_is_open(window, cx) { return; }
         let Some(target) = self.native_document_target() else { return; };
         let Some(input) = self.native_document_preview.borrow().find.as_ref()
             .filter(|find| find.target == target && find.job.is_none())
@@ -1445,4 +1469,51 @@ fn render_cell_context_grid(
                     }))))))
         .child(div().text_xs().text_color(rgb(MUTED))
         .child(tr(locale, "Stored values, not Excel formatting. Office preview stays unchanged."))).into_any_element()
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    #[test]
+    fn pictures_are_drawn_by_gpui_and_documents_are_not() {
+        for name in ["a.png", "b.JPG", "c.jpeg", "d.gif", "e.webp", "f.bmp", "g.ico"] {
+            assert!(is_picture(Path::new(name)), "{name}");
+        }
+        for name in ["a.pdf", "b.tif", "c.svg", "d.docx", "png", "e.zip"] {
+            assert!(!is_picture(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_a_marked_file_is_called_downloaded() {
+        let path = std::env::temp_dir().join(format!("alera-web-mark-{}.pdf", std::process::id()));
+        std::fs::write(&path, b"sample").unwrap();
+        let reason = Unavailable::UntrustedSource;
+        assert_eq!(refusal_reason(&path, reason), reason.message());
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        std::fs::write(PathBuf::from(stream), b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+        assert!(refusal_reason(&path, reason).starts_with("This file was downloaded"));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn every_reason_is_translated() {
+        use alera_gpui_desktop::native_i18n::{tr_message, UiLocale};
+        for reason in [
+            Unavailable::UnsupportedPlatform,
+            Unavailable::InvalidSource,
+            Unavailable::UntrustedSource,
+            Unavailable::MissingHandler,
+            Unavailable::InvalidViewport,
+            Unavailable::ActivationFailed,
+            Unavailable::WorkerTimeout,
+            Unavailable::WorkerExited,
+        ] {
+            for locale in [UiLocale::TraditionalChinese, UiLocale::SimplifiedChinese, UiLocale::Japanese] {
+                assert_ne!(tr_message(locale, reason.message()), reason.message());
+            }
+        }
+    }
 }

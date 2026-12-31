@@ -532,6 +532,17 @@ impl Workbench {
             }
             return opened;
         }
+        // Documents and pictures have preview tabs, not editor buffers;
+        // `open_path` refuses them.
+        #[cfg(windows)]
+        if alera_gpui_desktop::model::external_document_format(path) {
+            self.close_quick_open_dialog(window, cx);
+            if !self.try_open_native_document_preview(path, window, cx) {
+                self.model.set_status("Cannot open this file; refresh the workspace index");
+                cx.notify();
+            }
+            return true;
+        }
         if self.model.open_path(path) {
             self.open_editor(cx);
             let opened_correct_file = self.focused_editor().is_some_and(|editor| {

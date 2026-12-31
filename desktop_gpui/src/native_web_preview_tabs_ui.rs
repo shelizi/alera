@@ -3,7 +3,7 @@ use super::*;
 use alera_core::web_preview::WebPreviewTarget;
 
 impl Workbench {
-    fn native_web_preview_overlay_is_open(&self, window: &mut Window, cx: &mut App) -> bool {
+    pub(super) fn native_web_preview_overlay_is_open(&self, window: &mut Window, cx: &mut App) -> bool {
         self.settings_section.is_some()
             || self.quick_open.is_some()
             || self.web_preview_prompt_open

@@ -178,6 +178,7 @@ impl Workbench {
                 .width(px(440.))
                 .confirm()
                 .ok_text(tr(locale, "Open with Default Application"))
+                .cancel_text(tr(locale, "Cancel"))
                 .description(
                     div()
                         .min_w_0()

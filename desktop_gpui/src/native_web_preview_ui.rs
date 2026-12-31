@@ -253,6 +253,14 @@ impl NativeWebPreview {
         .with_clipboard(false)
         .with_bounds(bounds)
         .with_url(source);
+        // Keep GPUI's own drawing out of the web view's child window.
+        #[cfg(windows)]
+        if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) {
+            if let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw() {
+                // SAFETY: the live window creating this view on its UI thread.
+                unsafe { alera_native_preview::clip_native_children(handle.hwnd.get() as usize) };
+            }
+        }
         let view = match builder.build_as_child(window) {
             Ok(view) => view,
             Err(error) => {
