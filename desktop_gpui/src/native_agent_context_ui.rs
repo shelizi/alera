@@ -2,6 +2,7 @@
 //! Host inventory is authoritative. No PTY transcript, tool input, or
 //! untrusted status-only sidecar text is parsed inside this UI component.
 use super::*;
+use crate::native_right_sidebar::RightSidebar;
 use alera_gpui_desktop::terminal::AgentContextOverview;
 use alera_gpui_desktop::visual_tokens::ACCENT;
 
@@ -84,14 +85,62 @@ impl AgentTaskPresentation {
     }
 }
 
+/// Host handle, workspace, tab and conversation of an Agent.
+pub(super) type ContextIdentity = (String, String, String, String);
+
+/// The task context of the Agent tab in the focused pane.
+#[derive(Clone, PartialEq)]
+pub(super) struct SelectedContext {
+    pub(super) identity: ContextIdentity,
+    overview: AgentContextOverview,
+}
+
+/// What the panel remembers for as long as it shows the same conversation.
+#[derive(Default)]
+pub(super) struct PanelState {
+    expanded: HashSet<String>,
+    pending: HashSet<String>,
+    feedback: Option<String>,
+}
+
+impl Workbench {
+    /// Full identity checks prevent one pane or recycled Host handle from
+    /// showing another Agent's private task context.
+    pub(super) fn selected_agent_context(&self) -> Option<SelectedContext> {
+        let WorkbenchTabIdentity::Host(target) =
+            self.mixed_panes.active_in(self.mixed_panes.focused_pane())?
+        else {
+            return None;
+        };
+        let session = self.terminals.sessions.iter().find(|session| {
+            session.running
+                && session.agent_type.is_some()
+                && session.handle == target.handle
+                && session.workspace_id == target.workspace_id()
+                && session.tab_id == target.tab_id()
+        })?;
+        let overview = session.agent_context.clone()?;
+        Some(SelectedContext {
+            identity: (
+                session.handle.clone(),
+                session.workspace_id.clone(),
+                session.tab_id.clone(),
+                overview.conversation_id.clone(),
+            ),
+            overview,
+        })
+    }
+}
+
 pub(super) fn panel(
-    context: Option<&AgentContextOverview>,
-    expanded: &HashSet<String>,
-    selection: Option<&(String, String, String, String)>,
-    pending: &HashSet<String>,
-    feedback: Option<&str>,
-    cx: &mut Context<Workbench>,
+    selected: Option<&SelectedContext>,
+    state: &PanelState,
+    cx: &mut Context<RightSidebar>,
 ) -> gpui::AnyElement {
+    let context = selected.map(|selected| &selected.overview);
+    let selection = selected.map(|selected| &selected.identity);
+    let PanelState { expanded, pending, feedback } = state;
+    let feedback = feedback.as_deref();
     let locale = crate::native_ui_language::ui_locale(cx);
     // Feedback belongs to the panel rather than a scrolled-away report card.
     let panel = div()
@@ -225,11 +274,11 @@ pub(super) fn panel(
 
 fn summary_action(
     id: &str,
-    selection: Option<&(String, String, String, String)>,
+    selection: Option<&ContextIdentity>,
     report_at: Option<&str>,
     exists: bool,
     pending: &HashSet<String>,
-    cx: &mut Context<Workbench>,
+    cx: &mut Context<RightSidebar>,
 ) -> Option<gpui::AnyElement> {
     let selection = selection.filter(|identity| !identity.3.is_empty()).cloned()?;
     let report_at = report_at.map(str::to_owned);
@@ -251,21 +300,25 @@ fn summary_action(
         .into_any_element())
 }
 
-impl Workbench {
-    fn generate_context_summary(&mut self, identity: (String, String, String, String), report_at: Option<String>, cx: &mut Context<Self>) {
-        if self.agent_context_selection.as_ref() != Some(&identity) || self.terminals.session_list_is_stale() {
-            self.agent_context_feedback = Some("Agent identity changed; refresh the Host inventory".into());
+impl RightSidebar {
+    fn generate_context_summary(&mut self, identity: ContextIdentity, report_at: Option<String>, cx: &mut Context<Self>) {
+        let Some(workbench) = self.workbench.upgrade() else { return };
+        let workbench = workbench.read(cx);
+        let stale = workbench.terminals.session_list_is_stale();
+        let bridge = workbench.runtime_bridge.clone();
+        if self.agent_context_identity() != Some(&identity) || stale {
+            self.agent_context.feedback = Some("Agent identity changed; refresh the Host inventory".into());
             cx.notify();
             return;
         }
-        let Some(bridge) = self.runtime_bridge.clone() else {
-            self.agent_context_feedback = Some("Connect the existing Runtime Host to generate a summary".into());
+        let Some(bridge) = bridge else {
+            self.agent_context.feedback = Some("Connect the existing Runtime Host to generate a summary".into());
             cx.notify();
             return;
         };
         let key = report_at.clone().unwrap_or_else(|| "overall".into());
-        if !self.agent_context_pending.insert(key.clone()) { return; }
-        self.agent_context_feedback = Some("Submitting summary request…".into());
+        if !self.agent_context.pending.insert(key.clone()) { return; }
+        self.agent_context.feedback = Some("Submitting summary request…".into());
         cx.notify();
         let request_identity = identity.clone();
         cx.spawn(async move |view, cx| {
@@ -274,14 +327,18 @@ impl Workbench {
                     &request_identity.0, &request_identity.3, report_at.as_deref())
             }).await;
             view.update(cx, |view, cx| {
-                if view.agent_context_selection.as_ref() != Some(&identity) { return; }
-                view.agent_context_pending.remove(&key);
-                view.agent_context_feedback = Some(match result {
+                if view.agent_context_identity() != Some(&identity) { return; }
+                view.agent_context.pending.remove(&key);
+                view.agent_context.feedback = Some(match result {
                     Ok(()) => "Summary queued; the report updates when generation completes".into(),
                     Err(error) => format!("Could not queue summary: {error}"),
                 });
-                view.refresh_terminals(cx);
                 cx.notify();
+                // The Workbench may tell this view something while it changes.
+                let workbench = view.workbench.clone();
+                cx.defer(move |cx| {
+                    let _ = workbench.update(cx, |view, cx| view.refresh_terminals(cx));
+                });
             }).ok();
         }).detach();
     }
@@ -325,7 +382,7 @@ fn summary_text(
     value: String,
     label: &'static str,
     expanded: &HashSet<String>,
-    cx: &mut Context<Workbench>,
+    cx: &mut Context<RightSidebar>,
 ) -> gpui::AnyElement {
     let locale = crate::native_ui_language::ui_locale(cx);
     let long = value.chars().count() > 120;
@@ -348,11 +405,12 @@ fn summary_text(
             )
                 .child(icon(if open { UiIcon::ChevronUp } else { UiIcon::ChevronDown }, 12.0, ACCENT))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.agent_context_expanded.remove(&key) {
-                        if this.agent_context_expanded.len() >= 32 {
-                            this.agent_context_expanded.clear();
+                    let expanded = &mut this.agent_context.expanded;
+                    if !expanded.remove(&key) {
+                        if expanded.len() >= 32 {
+                            expanded.clear();
                         }
-                        this.agent_context_expanded.insert(key.clone());
+                        expanded.insert(key.clone());
                     }
                     cx.notify();
                 }))),
