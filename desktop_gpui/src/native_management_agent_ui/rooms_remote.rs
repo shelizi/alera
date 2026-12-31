@@ -1,5 +1,6 @@
 //! Remote projects, worktree choices and dispatch for the group chat.
 use super::{rooms_recipient::room_project_trigger, *};
+use alera_gpui_desktop::management_rooms::RoomMessage;
 use alera_gpui_desktop::management_remote_work::{
     remote_attachment_problem, remote_project_matches, split_remote_room_id, RemoteHost,
     RemoteProject, RemoteRoomStart,
@@ -68,6 +69,9 @@ impl RemoteChoices {
         self.hosts.iter().find(|host| host.runtime_id == runtime_id)
     }
 }
+
+const WRITING_ALREADY: &str = "Send or clear what you are writing first.";
+const NOT_OFFERED_NOW: &str = "The other computer does not offer this project any more.";
 
 impl rooms::NativeRooms {
     /// What was chosen for another computer goes with the choice of it.
@@ -314,6 +318,62 @@ impl NativeManagementPanel {
         self.remote_problem_for(room_id)
             .is_none()
             .then(|| RemoteSelection::for_project(host, project))
+    }
+
+    /// Puts a task another computer did not take back into the composer, so
+    /// that something else can be chosen. It is sent as a new message.
+    pub(super) fn send_elsewhere_again(&mut self, message: RoomMessage, cx: &mut Context<Self>) {
+        let made = self.rooms.outgoing.remote_task(&message.id);
+        let made = made.map(|draft| (draft.remote.clone(), draft.attachments.clone()));
+        let there = self.rooms.page.workers.get(&message.id).cloned();
+        let kept = made.as_ref().and_then(|(start, _)| start.clone());
+        let runtime_id = kept.as_ref().map(|start| start.runtime_id.clone()).or_else(|| {
+            let remote = there.as_ref().and_then(|item| item.remote.as_ref());
+            remote.map(|remote| remote.runtime_id.clone())
+        });
+        let (Some(runtime_id), Some(draft)) = (runtime_id, self.room_draft().cloned()) else {
+            return;
+        };
+        if !draft.read(cx).query().trim().is_empty() || !self.rooms.files.is_empty() {
+            self.rooms.error = Some(WRITING_ALREADY);
+            return cx.notify();
+        }
+        let host = self.rooms.remote.host(&runtime_id);
+        let project = host.and_then(|host| {
+            let mut projects = host.projects.iter();
+            let project = projects.find(|project| host.room(project) == message.project_id)?;
+            Some((host, project))
+        });
+        let Some((host, project)) = project else {
+            // Asked now, so that the next press finds it.
+            self.request_remote_projects(true, cx);
+            self.rooms.error = Some(NOT_OFFERED_NOW);
+            return cx.notify();
+        };
+        let mut selected = RemoteSelection::for_project(host, project);
+        if let Some(start) = &kept {
+            selected.workspace_id = Some(start.workspace_id.clone());
+            selected.profile_id = Some(start.profile_id.clone());
+        } else if let Some(item) = &there {
+            let mut trees = project.worktrees.iter();
+            if let Some(tree) = trees.find(|tree| tree.name == item.workspace_name) {
+                selected.workspace_id = Some(tree.id.clone());
+            }
+            let mut agents = host.profiles.iter();
+            if let Some(agent) = agents.find(|agent| agent.name == item.profile_name) {
+                selected.profile_id = Some(agent.id.clone());
+            }
+        }
+        self.clear_recipient();
+        self.rooms.about = Some(selected.room_id.clone());
+        self.rooms.remote.selected = Some(selected);
+        let files = made.map_or(message.attachments, |(_, files)| files);
+        self.rooms.files.ready.splice(0..0, files);
+        let text = message.text;
+        draft.update(cx, |input, cx| input.set_query(&text, cx));
+        self.rooms.error = None;
+        self.rooms.focus = true;
+        cx.notify();
     }
 
     pub(super) fn remote_start_problem(&self) -> Option<String> {

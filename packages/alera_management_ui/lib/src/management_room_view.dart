@@ -1431,6 +1431,64 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _focus.requestFocus();
   }
 
+  /// Puts a task another computer did not take back into the composer, so
+  /// that something else can be chosen. It is sent as a new message.
+  Future<void> _sendElsewhereAgain(ManagementRoomMessage message) async {
+    final made = _rooms.remoteTask(message.id);
+    final there = _rooms.worker(message.id);
+    final runtimeId = made?.remote?.runtimeId ?? there?.remote?.runtimeId;
+    if (runtimeId == null) return;
+    if (!_empty) {
+      _rooms.report('Send or clear what you are writing first.');
+      return;
+    }
+    if (_rooms.remoteHost(runtimeId) == null) {
+      await _rooms.findRemoteProjects();
+    }
+    if (!mounted || !_empty) return;
+    final host = _rooms.remoteHost(runtimeId);
+    final project = host?.projects
+        .where((project) => host.room(project.id) == message.projectId)
+        .firstOrNull;
+    if (host == null || project == null) {
+      _rooms.report('The other computer does not offer this project any more.');
+      return;
+    }
+    final kept = made?.remote;
+    setState(() {
+      _clearRecipient();
+      _about = null;
+      _dropped = null;
+      _remote = ManagementRemoteDraft.of(host, project).choose(
+        workspaceId:
+            kept?.workspaceId ??
+            project.worktrees
+                .where((tree) => tree.name == there?.workspaceName)
+                .singleOrNull
+                ?.id,
+        profileId:
+            kept?.profileId ??
+            host.profiles
+                .where((agent) => agent.name == there?.profileName)
+                .singleOrNull
+                ?.id,
+      );
+      _offer();
+    });
+    _files.add(
+      made?.attachments ??
+          [
+            for (final file in message.attachments)
+              if (file.ready && !file.deleted) file,
+          ],
+    );
+    _draft.value = TextEditingValue(
+      text: message.text,
+      selection: TextSelection.collapsed(offset: message.text.length),
+    );
+    _focus.requestFocus();
+  }
+
   static bool _mine(ManagementRoomMessage message) =>
       message.author == ManagementRoomAuthor.user;
 
@@ -1589,6 +1647,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                   target?.bot != false ||
                   _rooms.isReachable(target?.id))
           ? () => unawaited(_rooms.retry(message))
+          : null,
+      again:
+          control &&
+              !further &&
+              message.from == null &&
+              _mine(message) &&
+              message.delivery == ManagementRoomDelivery.failed &&
+              _rooms.peers.isNotEmpty &&
+              (_rooms.remoteTask(message.id) != null ||
+                  _rooms.worker(message.id)?.remote != null)
+          ? () => unawaited(_sendElsewhereAgain(message))
           : null,
       discard:
           control &&

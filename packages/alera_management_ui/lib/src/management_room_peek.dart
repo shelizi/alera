@@ -417,6 +417,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         sendNow: null,
         cancel: null,
         retry: null,
+        again: null,
         openChat: null,
         openWorker:
             open == null ||

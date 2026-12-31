@@ -267,7 +267,7 @@ impl NativeManagementPanel {
         // Why the list of another computer is short, above what there is.
         if options.iter().any(|option| is_kind(option, "model")) {
             let said = problem.or(empty.then_some(NO_MODELS));
-            menu = menu.children(said.map(|said| menu_caption(self.t(said))));
+            menu = menu.children(said.map(|said| menu_caption(self.problem_text(said))));
         }
         let find = |kind: &str| options.iter().find(|option| is_kind(option, kind));
         menu = match (find("model"), &worker.known) {
@@ -297,7 +297,7 @@ impl NativeManagementPanel {
                     menu.child(list)
                 })
             }
-            _ => menu.child(menu_caption(self.t(if worker.failed {
+            _ => menu.child(menu_caption(self.problem_text(if worker.failed {
                 "The models could not be loaded. Try again."
             } else if let Some(problem) = problem {
                 problem

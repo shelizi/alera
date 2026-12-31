@@ -311,6 +311,45 @@ pub fn remote_file_problem(text: &str) -> Option<(&'static str, String)> {
     })
 }
 
+/// What a Host says about a model or a thinking level it does not take. A
+/// longer sentence comes before one that would take it in.
+const MODEL_PROBLEM_TEMPLATES: [&str; 9] = [
+    "The computer that does the work could not check whether its Agent has the model {model}. Look at its Terminal.",
+    "{agent} does not offer the model {model}. It offers: {models}.",
+    "{agent} does not offer the model {model}.",
+    "The model {model} has no thinking levels to choose from.",
+    "The model {model} does not take the thinking level {effort}. It takes: {efforts}.",
+    "{agent} does not know this thinking level. It takes: {efforts}.",
+    "{agent} cannot be started with a chosen model.",
+    "{agent} cannot be started with a chosen thinking level.",
+    "This is not the name of a model of {agent}.",
+];
+
+/// The template that [text] was made from, and what was put into it. The names
+/// of models may hold a slash.
+pub fn remote_model_problem(text: &str) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+    MODEL_PROBLEM_TEMPLATES.iter().find_map(|template| {
+        let mut parts = template.split('{');
+        let mut rest = text.strip_prefix(parts.next()?)?;
+        let mut said = Vec::new();
+        let mut parts = parts.peekable();
+        while let Some(part) = parts.next() {
+            let (name, after) = part.split_once('}')?;
+            // What follows the last name ends the sentence.
+            let end = match parts.peek() {
+                None => rest.strip_suffix(after)?.len(),
+                Some(_) => rest.find(after)?,
+            };
+            if end == 0 {
+                return None;
+            }
+            said.push((name, rest[..end].to_owned()));
+            rest = &rest[end + after.len()..];
+        }
+        Some((*template, said))
+    })
+}
+
 /// A remote Host, project, worktree and Agent selected for dispatch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RemoteRoomStart {
@@ -357,6 +396,22 @@ pub fn split_remote_room_id(id: &str) -> Option<(&str, &str)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_sentence_about_a_model_is_matched_with_all_its_names() {
+        let (template, said) =
+            remote_model_problem("Codex does not offer the model a/b-1.2. It offers: x, y.")
+                .unwrap();
+        assert!(template.ends_with("It offers: {models}."));
+        let said: Vec<_> = said.iter().map(|(name, value)| (*name, &**value)).collect();
+        assert_eq!(
+            said,
+            [("agent", "Codex"), ("model", "a/b-1.2"), ("models", "x, y")]
+        );
+        let (short, _) = remote_model_problem("Codex does not offer the model gpt-5.5.").unwrap();
+        assert_eq!(short, "{agent} does not offer the model {model}.");
+        assert_eq!(remote_model_problem("The transfer failed."), None);
+    }
 
     #[test]
     fn who_is_in_charge_is_read_and_an_older_host_says_nothing() {

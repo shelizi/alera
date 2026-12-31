@@ -30,6 +30,9 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? sendNow,
   VoidCallback? cancel,
   VoidCallback? retry,
+
+  /// For a task another computer did not take, to choose something else.
+  VoidCallback? again,
   VoidCallback? openChat,
   VoidCallback? openWorker,
   bool offersWorker,
@@ -309,6 +312,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
+      ('Change and Send Again', actions.again),
       ('Discard', actions.discard),
     ].where((button) => button.$2 != null);
     // The label turns into a sign of life while someone works on it.

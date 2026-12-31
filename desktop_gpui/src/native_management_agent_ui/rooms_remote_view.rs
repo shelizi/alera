@@ -2,7 +2,7 @@
 use super::{rooms_recipient, *};
 use alera_gpui_desktop::management_bot_work::Assignment;
 use alera_gpui_desktop::management_remote_work::{
-    remote_file_problem, split_remote_room_id, RemoteFile,
+    remote_file_problem, remote_model_problem, split_remote_room_id, RemoteFile,
 };
 use gpui_kit::component::menu::DropdownMenu as _;
 
@@ -17,8 +17,14 @@ impl NativeManagementPanel {
         if known != problem {
             return known;
         }
-        match remote_file_problem(problem) {
-            Some((template, name)) => self.tf(template, &[("name", &name)]),
+        if let Some((template, name)) = remote_file_problem(problem) {
+            return self.tf(template, &[("name", &name)]);
+        }
+        match remote_model_problem(problem) {
+            Some((template, said)) => {
+                let said: Vec<_> = said.iter().map(|(name, value)| (*name, &**value)).collect();
+                self.tf(template, &said)
+            }
             None => known,
         }
     }
@@ -299,7 +305,7 @@ impl NativeManagementPanel {
             lines.push(self.tf("Thinking Level: {level}", &[("level", &level)]));
         }
         if let Some(note) = &remote.model_note {
-            lines.push(self.t(note));
+            lines.push(self.problem_text(note));
         }
         (!lines.is_empty()).then(|| lines.join(" · "))
     }

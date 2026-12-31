@@ -4082,4 +4082,57 @@ const managementStrings = <String, List<String>>{
         'Alera 无法读取那台电脑上这个 Agent 的列表。不指定模型和思考程度，就会照那边的设置。',
         'そのコンピューターのこの Agent の一覧を読み取れませんでした。モデルと思考レベルを指定しなければ、あちらの設定が使われます。',
       ],
+  'The computer that does the work could not check whether its Agent has the model {model}. Look at its Terminal.':
+      [
+        '執行工作的電腦無法確認它的 Agent 有沒有模型 {model}。請查看它的 Terminal。',
+        '执行工作的电脑无法确认它的 Agent 有没有模型 {model}。请查看它的 Terminal。',
+        '作業を行うコンピューターは、その Agent にモデル {model} があるか確認できませんでした。その Terminal を確認してください。',
+      ],
+  '{agent} does not offer the model {model}. It offers: {models}.': [
+    '{agent} 不提供模型 {model}。可用的有：{models}。',
+    '{agent} 不提供模型 {model}。可用的有：{models}。',
+    '{agent} はモデル {model} を提供していません。使えるモデル：{models}。',
+  ],
+  '{agent} does not offer the model {model}.': [
+    '{agent} 不提供模型 {model}。',
+    '{agent} 不提供模型 {model}。',
+    '{agent} はモデル {model} を提供していません。',
+  ],
+  'The model {model} has no thinking levels to choose from.': [
+    '模型 {model} 沒有可選的思考程度。',
+    '模型 {model} 没有可选的思考程度。',
+    'モデル {model} には選べる思考レベルがありません。',
+  ],
+  'The model {model} does not take the thinking level {effort}. It takes: {efforts}.':
+      [
+        '模型 {model} 不接受思考程度 {effort}。它接受：{efforts}。',
+        '模型 {model} 不接受思考程度 {effort}。它接受：{efforts}。',
+        'モデル {model} は思考レベル {effort} に対応していません。対応するレベル：{efforts}。',
+      ],
+  '{agent} does not know this thinking level. It takes: {efforts}.': [
+    '{agent} 不認得這個思考程度。它接受：{efforts}。',
+    '{agent} 不认得这个思考程度。它接受：{efforts}。',
+    '{agent} はこの思考レベルを認識できません。対応するレベル：{efforts}。',
+  ],
+  '{agent} cannot be started with a chosen model.': [
+    '{agent} 無法指定模型啟動。',
+    '{agent} 无法指定模型启动。',
+    '{agent} はモデルを指定して起動できません。',
+  ],
+  '{agent} cannot be started with a chosen thinking level.': [
+    '{agent} 無法指定思考程度啟動。',
+    '{agent} 无法指定思考程度启动。',
+    '{agent} は思考レベルを指定して起動できません。',
+  ],
+  'This is not the name of a model of {agent}.': [
+    '這不是 {agent} 的模型名稱。',
+    '这不是 {agent} 的模型名称。',
+    'これは {agent} のモデル名ではありません。',
+  ],
+  'Change and Send Again': ['改選後另派', '改选后另派', '選び直して送る'],
+  'Send or clear what you are writing first.': [
+    '請先送出或清除正在寫的內容。',
+    '请先发送或清除正在写的内容。',
+    '先に入力中の内容を送るか消してください。',
+  ],
 };

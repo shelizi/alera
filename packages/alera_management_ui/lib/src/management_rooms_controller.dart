@@ -1226,6 +1226,27 @@ class ManagementRoomsController extends ChangeNotifier {
     return managementIsRemoteProject(project) ? '' : project;
   }
 
+  /// The last tasks sent to another computer, which it may still refuse.
+  final _sentElsewhere = <String, ManagementRoomOutgoing>{};
+
+  /// What the message [id] was made of, when it asked another computer for a
+  /// new Agent and was written here.
+  ManagementRoomOutgoing? remoteTask(String id) =>
+      _outgoing
+          .where((sent) => sent.id == id && sent.remote != null)
+          .firstOrNull ??
+      _sentElsewhere[id];
+
+  /// What the other computers offer, for a task that is taken up again.
+  Future<void> findRemoteProjects() async {
+    if (peers.isNotEmpty) await _remote.look(refresh: true);
+  }
+
+  void report(String problem) {
+    _error = problem;
+    _notify();
+  }
+
   /// The newest message written on this device.
   String? lastSent;
 
@@ -1411,6 +1432,12 @@ class ManagementRoomsController extends ChangeNotifier {
             ));
       if (outgoing.text.isNotEmpty) _sent.add(outgoing.text);
       if (stored != null && stored.held) _held[stored.id] = outgoing;
+      if (outgoing.remote != null) {
+        _sentElsewhere[outgoing.id] = outgoing;
+        if (_sentElsewhere.length > 20) {
+          _sentElsewhere.remove(_sentElsewhere.keys.first);
+        }
+      }
       if (stored == null) {
         if (_project != null) await _loadMessages();
       } else if (_shows(stored) && _loaded) {

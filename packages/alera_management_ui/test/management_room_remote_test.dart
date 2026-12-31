@@ -598,6 +598,30 @@ void main() {
     });
   }
 
+  testWidgets('a task another computer did not take is written again', (
+    tester,
+  ) async {
+    final hosts = await choosing(tester);
+    await tester.tap(_send);
+    await settle(tester);
+    final id = hosts.sent.single['messageId'];
+    hosts.work = [
+      {...hosts.job('failed'), 'id': id},
+    ];
+    hosts.rooms.messages.last['delivery'] = 'failed';
+    hosts.rooms.changes.add(null);
+    await settle(tester);
+    await tester.tap(find.text('Change and Send Again'));
+    await settle(tester);
+    expect(find.text('Fix the header'), findsWidgets);
+    expect(pill, findsOneWidget);
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent, hasLength(2));
+    expect(hosts.sent.last['messageId'], isNot(id));
+    await close(tester);
+  });
+
   testWidgets('the card names what the work was started with', (tester) async {
     final hosts = _Hosts();
     hosts

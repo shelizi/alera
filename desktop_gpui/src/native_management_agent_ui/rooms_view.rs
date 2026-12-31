@@ -548,8 +548,23 @@ impl NativeManagementPanel {
                 panel.change_room(method, payload.clone(), failure, |_, _, _| {}, cx);
             })));
         };
+        // A task another computer did not take, to choose something else.
+        let failed = message.delivery.as_deref() == Some("failed");
+        let elsewhere = self.rooms.outgoing.remote_task(&message.id).is_some()
+            || page
+                .workers
+                .get(&message.id)
+                .is_some_and(|work| work.remote.is_some());
+        if failed && message.mine() && elsewhere && !rooms_peer::is_further_remote(message) {
+            let task = message.clone();
+            buttons.push(
+                button("Change and Send Again").on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.send_elsewhere_again(task.clone(), cx)
+                })),
+            );
+        }
         if !message.confirmed() {
-            if message.delivery.as_deref() == Some("failed") {
+            if failed {
                 let (again, gone) = (message.id.clone(), message.id.clone());
                 buttons.push(button("Retry").on_click(
                     cx.listener(move |panel, _, _, cx| panel.retry_outgoing(&again, cx)),

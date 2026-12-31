@@ -71,6 +71,8 @@ pub(super) struct RoomOutgoing {
     messages: Vec<Outgoing>,
     /// What those were made of that wait at the Host and can be undone.
     held: VecDeque<RoomDraft>,
+    /// The last tasks sent to another computer, which it may still refuse.
+    elsewhere: VecDeque<RoomDraft>,
     /// Never to be shown again.
     undone: HashSet<String>,
     /// Not part of the panel, so what waits is still sent when that closes.
@@ -107,6 +109,14 @@ impl RoomOutgoing {
 impl RoomOutgoing {
     pub fn confirm(&mut self, id: &str) {
         self.confirmed.borrow_mut().insert(id.to_owned());
+    }
+
+    /// What the message was made of, when it asked another computer for a new
+    /// Agent and was written here.
+    pub fn remote_task(&self, id: &str) -> Option<&RoomDraft> {
+        let unsent = self.messages.iter().map(|sent| &sent.draft);
+        let mut all = unsent.chain(&self.elsewhere);
+        all.find(|draft| draft.id == id && draft.remote.is_some())
     }
 
     /// Hides it, and gives back what it was made of if it was written here.
@@ -280,6 +290,10 @@ impl NativeManagementPanel {
             if stored.held {
                 rooms.outgoing.held.truncate(MAX_HELD - 1);
                 rooms.outgoing.held.push_front(draft.clone());
+            }
+            if draft.remote.is_some() {
+                rooms.outgoing.elsewhere.truncate(MAX_HELD - 1);
+                rooms.outgoing.elsewhere.push_front(draft.clone());
             }
             let open = rooms.open.as_deref().unwrap_or_default();
             let place = answer["message"]["workspaceId"].as_str();
