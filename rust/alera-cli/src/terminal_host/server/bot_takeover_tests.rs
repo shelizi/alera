@@ -18,6 +18,7 @@ fn heard(
     let got = Heard {
         messages,
         unsent,
+        stopped: Default::default(),
         turn,
     };
     HashMap::from([(fixture.chat.clone(), got)])
@@ -131,6 +132,31 @@ async fn a_message_the_bot_never_got_waits_to_be_sent_again() {
             .await
             .unwrap();
         assert_eq!(state(&fixture, &message).await, Some(Queued));
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_was_stopped_before_it_left_is_not_sent_again() {
+    use RoomDelivery::{Answering, Interrupted, Sending};
+    for before in [Sending, Answering] {
+        let mut fixture = room().await;
+        let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+        let message = post(&mut fixture, "Delete it", bot).await.unwrap();
+        let store = fixture.actor.runtime_store.clone();
+        let id = message["id"].as_str().unwrap();
+        store
+            .move_room_message(id, Answering, before, None)
+            .await
+            .unwrap();
+        let mut heard = heard(&fixture, &[], None);
+        let got = heard.get_mut(&fixture.chat).unwrap();
+        got.stopped.insert(id.to_owned());
+        fixture
+            .actor
+            .settle_heard_room_messages(&heard)
+            .await
+            .unwrap();
+        assert_eq!(state(&fixture, &message).await, Some(Interrupted));
     }
 }
 

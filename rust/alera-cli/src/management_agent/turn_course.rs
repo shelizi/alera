@@ -16,6 +16,7 @@
 //! | the Agent answered or refused (`finish_turn`) | by the caller | over | dropped | ready, unless stopping |
 //! | its program ended (`abandon_turn`) | `turnInterrupted` | over | by the caller | by the caller |
 //! | it never reached the Agent (`lose_turn`) | `turnInterrupted`, `unsent` | over | dropped | ready |
+//! | stopped before it reached the Agent (`end_stopped_turn`) | `promptFinished`, `cancelled` | over | dropped | ready |
 //!
 //! Whose turn it is stands in the event that began it: without `origin` the user wrote it in this chat, `room` is the group chat and `wake` is Alera or the program itself. `private` marks a turn of the program itself that is only about talk of this chat.
 use super::{joining::Waiting, json, Phase, State};
@@ -131,6 +132,18 @@ impl State {
         if let Some(turn) = self.turn.take() {
             self.push(interrupted(&turn));
         }
+    }
+
+    /// The user stopped it before the Agent got it. It ends like any stopped
+    /// turn, and its message is not sent again.
+    pub(super) fn end_stopped_turn(&mut self) {
+        let Some(turn) = self.turn.clone() else {
+            return;
+        };
+        self.phase = Phase::Cancelling;
+        self.push(json!({"kind":"promptFinished","turnId":turn,"stopReason":"cancelled"}));
+        self.answers = None;
+        self.finish_turn();
     }
 
     /// The turn was accepted, but the Agent never got it, so the group chat

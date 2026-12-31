@@ -61,6 +61,12 @@ impl ServerActor {
             let Some(got) = heard.get(chat) else {
                 continue;
             };
+            // It ends as stopped, and is neither sent again nor waited for.
+            if got.stopped.contains(&message.id) {
+                let to = RoomDelivery::Interrupted;
+                self.settle_room_message(&message, from, to, "").await?;
+                continue;
+            }
             let arrived = !got.unsent.contains(&message.id)
                 && (got.messages.contains(&message.id)
                     || match chats.iter().find(|known| known.chat_id == *chat) {

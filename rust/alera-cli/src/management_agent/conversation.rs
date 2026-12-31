@@ -82,6 +82,8 @@ pub(super) struct State {
     /// Messages of the group chat the Agent certainly never got, found by the
     /// Host that took over.
     pub(super) unsent: Vec<String>,
+    /// Those the user stopped before they reached it. They are not sent again.
+    pub(super) stopped: Vec<String>,
     /// What it said since the last tool, and the tool it uses.
     pub(super) words: String,
     pub(super) tool: Option<String>,
@@ -149,6 +151,7 @@ impl State {
             reads: None,
             began: None,
             unsent: Vec::new(),
+            stopped: Vec::new(),
             words: String::new(),
             tool: None,
             background: Default::default(),
