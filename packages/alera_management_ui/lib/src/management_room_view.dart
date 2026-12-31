@@ -1844,7 +1844,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _Panel.agents => ManagementRoomAgentsPanel(
         agents: _rooms.openAgents,
         touch: widget.touch,
-        canControl: widget.canControl,
+        canControl: _mayWrite,
         project: _rooms.showsAll ? null : _rooms.project,
         worktree: _rooms.worktree,
         agentIcon: widget.agentIcon,
@@ -1914,7 +1914,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                     agents: _rooms.openAgents,
                     items: otherRunning,
                     touch: widget.touch,
-                    canControl: widget.canControl,
+                    canControl: _mayWrite,
                     agentIcon: widget.agentIcon,
                   ),
             hasOtherAgents: otherRunning.isNotEmpty,
@@ -2477,9 +2477,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 Icons.group_add_outlined,
                 'Agents in the Chat',
               ),
-            if (_rooms.showsLive case final live? when widget.canControl)
+            // It stays where it is while the Host is unreachable.
+            if (_rooms.showsLive case final live? when _mayWrite)
               PopupMenuButton<VoidCallback>(
                 key: const Key('management-room-replies'),
+                enabled: widget.canControl,
                 tooltip: managementText(context, 'How Replies Appear'),
                 onSelected: (change) => change(),
                 itemBuilder: (context) => [
