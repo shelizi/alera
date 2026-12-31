@@ -139,6 +139,9 @@ mod bot_quota_recovery_tests;
 mod bot_quota_thresholds;
 #[cfg(test)]
 mod bot_quota_thresholds_tests;
+mod bot_quota_use_up;
+#[cfg(test)]
+mod bot_quota_use_up_tests;
 mod bot_reminder_message;
 mod bot_report_format;
 #[cfg(test)]

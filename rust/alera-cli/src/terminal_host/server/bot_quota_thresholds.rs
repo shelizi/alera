@@ -112,8 +112,14 @@ fn format_alert_body(
     let remaining = format_remaining_percent(remaining_percent);
     let reset = format_reset_time(period);
     let pace = format_pace(period);
+    // A period used too fast stops the work before its reset.
+    let advice = if period["pace"]["runsOutBeforeReset"] == true {
+        "\n  At this pace it runs out before its reset. Give new work to another Agent first."
+    } else {
+        ""
+    };
     format!(
-        "- Agent: {owner}\n  Period: {}\n  Remaining: {remaining} (crossed {threshold}% threshold)\n  Resets at: {reset}\n  Estimated usable time: {pace}",
+        "- Agent: {owner}\n  Period: {}\n  Remaining: {remaining} (crossed {threshold}% threshold)\n  Resets at: {reset}\n  Estimated usable time: {pace}{advice}",
         line(period_label),
     )
 }
@@ -250,6 +256,9 @@ impl ServerActor {
                 None
             }
         };
+        if let Err(error) = self.evaluate_quota_use_up(now).await {
+            tracing::warn!("weekly quotas could not be planned: {error}");
+        }
         let refresh_at = self.maybe_refresh_quota_for_thresholds(now).await;
         let send_at = match self.send_quota_threshold_alerts(now).await {
             Ok(next) => next,

@@ -102,6 +102,7 @@ mod project_clone_models;
 mod quota_reading_store;
 mod quota_recovery_store;
 mod quota_threshold_store;
+mod quota_use_up_store;
 mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
@@ -262,6 +263,7 @@ pub use quota_recovery_store::{
 pub use quota_threshold_store::{
     lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
 };
+pub use quota_use_up_store::NewQuotaUseUp;
 pub use room_attachment_store::{comparable_source_path, RoomAttachment};
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_notice_store::{RoomNotice, RoomNotices};

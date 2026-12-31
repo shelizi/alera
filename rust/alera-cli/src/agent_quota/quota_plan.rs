@@ -97,6 +97,12 @@ fn week_plan(
     Some(plan)
 }
 
+/// A weekly limit of the whole Agent, the only one that has to be used up.
+pub(crate) fn is_weekly_period(period: &Value) -> bool {
+    PeriodScope::from_value(period.get("scope")) == PeriodScope::Blocking
+        && period["label"].as_str().and_then(window_ms) == Some(WEEK_MS)
+}
+
 /// The whole-Agent period of a length. Limits of single models and paid extra
 /// usage are never planned with.
 fn blocking_period(row: &Value, length: i64) -> Option<(String, PeriodNow)> {
