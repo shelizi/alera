@@ -17,6 +17,9 @@ use std::process::{Child, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "runtime_bridge_account_devices.rs"]
+mod account_devices;
+
 #[path = "runtime_bridge_settings_responses.rs"]
 mod settings_responses;
 use settings_responses::{

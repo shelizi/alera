@@ -61,6 +61,67 @@ fn valid_peer_risk_marker(value: &Value) -> bool {
     })
 }
 
+/// One reviewed change of an account device. Only an approval carries a value:
+/// the public key that was on screen, which the server compares again.
+fn valid_account_device_change(payload: &Value) -> bool {
+    let value = payload["value"].as_str().unwrap_or("-");
+    let value_ok = match payload["action"].as_str() {
+        Some("approve") => {
+            value.len() == 43
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        }
+        Some("disable" | "remove") => value.is_empty(),
+        _ => false,
+    };
+    value_ok
+        && matches!(payload["kind"].as_str(), Some("runtime" | "mobile"))
+        && valid_id(&payload["id"], 256)
+}
+
+/// Whether the private cloud is on and signed in, without saying who signed in.
+fn project_account_status(data: &Value) -> Option<Value> {
+    Some(json!({
+        "connected": data.get("connected")?.as_bool()?,
+        "privateCloudEnabled": data.get("privateCloudEnabled")?.as_bool()?,
+    }))
+}
+
+fn project_account_devices(data: &Value) -> Option<Value> {
+    const FIELDS: [&str; 11] = [
+        "kind",
+        "id",
+        "name",
+        "platform",
+        "approved",
+        "online",
+        "createdAt",
+        "lastSeenAt",
+        "lastIp",
+        "publicKey",
+        "fingerprint",
+    ];
+    let devices: Vec<Value> = data
+        .get("devices")?
+        .as_array()?
+        .iter()
+        .map(|device| {
+            FIELDS
+                .iter()
+                .map(|field| ((*field).to_owned(), device[*field].clone()))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        })
+        .collect();
+    Some(json!({
+        "approved": data.get("approved")?.as_bool()?,
+        "runtimeId": data.get("runtimeId")?.as_str()?,
+        "fingerprint": data.get("fingerprint")?.as_str()?,
+        "devices": devices,
+    }))
+}
+
 fn valid_optional_id_list(value: Option<&Value>) -> bool {
     match value {
         Some(Value::Null) => true,
@@ -317,6 +378,8 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "project.rename" => &["id", "name"],
         "projectConfig.effective" | "projectConfig.remove" => &["projectId"],
         "projectConfig.upsert" => &["projectId", "config"],
+        "account.status" | "account.devices.list" => &[],
+        "account.devices.change" => &["action", "kind", "id", "value"],
         "peerAccess.status" | "peerAccess.audit" => &[],
         "peerAccess.update" => &["expected", "settings", "activeWork"],
         "peerAccess.answer" => &["requestId", "code", "agreed"],
@@ -562,6 +625,11 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid project config upsert payload"));
             }
         }
+        "account.devices.change" => {
+            if !valid_account_device_change(payload) {
+                return Err(anyhow!("Invalid account device change"));
+            }
+        }
         "peerAccess.update" => {
             if !valid_peer_access_settings(&payload["expected"])
                 || !valid_peer_access_settings(&payload["settings"])
@@ -664,6 +732,9 @@ fn translate_method(method: &str) -> &'static str {
         "projectConfig.effective" => "projectConfig.effective",
         "projectConfig.remove" => "projectConfig.remove",
         "projectConfig.upsert" => "projectConfig.upsert",
+        "account.status" => "account.status",
+        "account.devices.list" => "account.devices.list",
+        "account.devices.change" => "account.devices.change",
         "peerAccess.status" => "peerAccess.status",
         "peerAccess.audit" => "peerAccess.audit",
         "peerAccess.update" => "peerAccess.update",
@@ -691,6 +762,10 @@ fn project_response(method: &str, data: Value) -> Result<Value, (&'static str, &
                 Err(("invalid_response", "Invalid resource snapshot"))
             }
         }
+        "account.status" => project_account_status(&data)
+            .ok_or(("invalid_response", "Invalid account status response")),
+        "account.devices.list" => project_account_devices(&data)
+            .ok_or(("invalid_response", "Invalid account device response")),
         "peerAccess.status"
         | "peerAccess.update"
         | "peerAccess.answer"
@@ -951,6 +1026,63 @@ mod tests {
         let mut extra_settings = valid_settings.clone();
         extra_settings["token"] = json!("secret");
         assert!(validate_envelope(&json!({"id":33,"method":"peerAccess.update","payload":{"expected":valid_settings,"settings":extra_settings}})).is_err());
+    }
+
+    #[test]
+    fn account_device_requests_are_reviewed_changes_only() {
+        let accepts = |method: &str, payload: Value| {
+            validate_envelope(&json!({"id":1,"method":method,"payload":payload})).is_ok()
+        };
+        let key = "A".repeat(43);
+        assert!(accepts("account.status", json!({})));
+        assert!(accepts("account.devices.list", json!({})));
+        assert!(accepts(
+            "account.devices.change",
+            json!({"action":"approve","kind":"mobile","id":"web-1","value":key}),
+        ));
+        for action in ["disable", "remove"] {
+            assert!(accepts(
+                "account.devices.change",
+                json!({"action":action,"kind":"runtime","id":"rt-1","value":""}),
+            ));
+        }
+        for payload in [
+            json!({"action":"approve","kind":"mobile","id":"web-1","value":""}),
+            json!({"action":"approve","kind":"mobile","id":"web-1"}),
+            json!({"action":"rename","kind":"mobile","id":"web-1","value":"Phone"}),
+            json!({"action":"remove","kind":"account","id":"web-1","value":""}),
+            json!({"action":"remove","kind":"mobile","id":"../web","value":""}),
+            json!({"action":"remove","kind":"mobile","id":"web-1","value":"","all":true}),
+        ] {
+            assert!(!accepts("account.devices.change", payload.clone()), "{payload}");
+        }
+        for method in ["account.signOut", "account.delete", "account.signIn.local"] {
+            assert!(!accepts(method, json!({})), "{method}");
+        }
+    }
+
+    #[test]
+    fn account_projections_keep_only_what_the_device_list_shows() {
+        let status = json!({
+            "connected": true, "privateCloudEnabled": true, "cloudBaseUrl": "https://secret",
+            "account": {"email": "secret@example.com"}
+        });
+        assert_eq!(
+            project_response("account.status", status).unwrap(),
+            json!({"connected": true, "privateCloudEnabled": true})
+        );
+        let list = json!({
+            "approved": true, "runtimeId": "rt-1", "fingerprint": "ab", "token": "secret",
+            "devices": [{"kind": "mobile", "id": "web-1", "name": "Chrome", "platform": "web",
+                "approved": false, "online": false, "createdAt": "2026-12-31T00:00:00Z",
+                "lastSeenAt": null, "lastIp": "10.0.0.2", "publicKey": "key",
+                "fingerprint": "cd", "session": "secret"}]
+        });
+        let projected = project_response("account.devices.list", list).unwrap();
+        assert!(!projected.to_string().contains("secret"));
+        assert_eq!(projected["devices"][0]["publicKey"], "key");
+        assert_eq!(projected["devices"][0]["lastSeenAt"], Value::Null);
+        assert!(project_response("account.devices.list", json!({})).is_err());
     }
 
     #[test]

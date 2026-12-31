@@ -39,6 +39,8 @@ A Host replays at most 448 KiB of raw terminal history to a Relay client. That i
 
 On a private server, an approved phone or browser may manage the devices of its own account through `/v1/devices`. Signing in with a password still creates only a pending device. It sees no other device under `/v1/account` and cannot read or publish synchronized configuration. A session under an approved id is not proof enough either, in case that id became known. Each change therefore needs a one-use challenge answered with the approved device's X25519 relay key. The first device of an account is still approved by an operator.
 
+Both desktop apps look for a new device every 15 seconds while their window shows, ask about it once, and list all devices in the account settings. The GPUI desktop reads them through `account.status` and `account.devices.*` of `alera native-rpc-bridge`, which hands on only what the list shows and accepts only a reviewed approval, a switch-off or a removal. Its question ignores Enter, because it can appear while the user types into a terminal.
+
 ## Authorization Renewal
 
 New peers negotiate the WebSocket subprotocol `alera-relay-control-v1`. Reserved outer frames with a zero client-id length carry control JSON, never encrypted application traffic. `auth.renew` contains a request id and a fresh Cloud grant; `auth.renewed` acknowledges that id and the authorized expiry. Grants retain their 120-second lifetime and renewal starts 30 seconds early, with one renewal in flight per connection. The edge validates identity and expiry again after asynchronous JWKS verification, so a replacement or expiry always wins.
