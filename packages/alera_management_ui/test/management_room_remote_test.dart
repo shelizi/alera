@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_management_ui/src/management_host_reason.dart';
 import 'package:alera_management_ui/src/management_remote_draft.dart';
 import 'package:alera_management_ui/src/management_suggestions.dart';
 import 'package:flutter/material.dart';
@@ -1142,7 +1143,7 @@ void main() {
       ..work = [
         hosts.job('reported', {
           'owner': 'remoteLead',
-          'leadBotId': lead,
+          'leadBotId': bot,
           'canAccept': true,
           'canTakeBack': true,
         }),
@@ -1266,9 +1267,9 @@ void main() {
     await settle(tester);
     rooms.confirmTakenOver = (_, _) => asked.future;
     const there = (bot: false, id: 'job', name: 'Claude');
-    rooms.send('First', project: _website, target: there);
-    rooms.send('Second', project: _website, target: there);
-    rooms.send('Elsewhere', project: 'app');
+    rooms.post('First', project: _website, target: there);
+    rooms.post('Second', project: _website, target: there);
+    rooms.post('Elsewhere', project: 'app');
     await settle(tester);
     expect([for (final post in hosts.posted) post['text']], ['Elsewhere']);
     hosts.taken = false;

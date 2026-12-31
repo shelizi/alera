@@ -115,7 +115,8 @@ class ManagementOpenAgentButton extends StatelessWidget {
     final color = theme.brightness == Brightness.light
         ? const Color(0xFF1D4ED8)
         : ManagementColors.link;
-    final height = touch ? 44.0 : (line ? 24.0 : 28.0);
+    // A line or heading keeps its height on a phone, so only the width grows.
+    final height = line ? (touch ? 32.0 : 24.0) : (touch ? 44.0 : 28.0);
     final style = TextButton.styleFrom(
       foregroundColor: color,
       iconColor: color,
@@ -131,7 +132,7 @@ class ManagementOpenAgentButton extends StatelessWidget {
         onPressed: onPressed,
         iconSize: 14,
         padding: EdgeInsets.zero,
-        constraints: BoxConstraints.tight(Size.square(touch ? 44 : 24)),
+        constraints: BoxConstraints.tight(Size(touch ? 44 : 24, height)),
         style: IconButton.styleFrom(
           foregroundColor: color,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
