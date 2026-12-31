@@ -13,6 +13,9 @@ const _notShown = {
   'History reply too large',
   'Invalid history message',
   'Invalid history cursor',
+  'Unverified Host lookup response',
+  'Saved Tab identity changed',
+  'Saved Tab could not be selected',
 };
 
 void main() {
@@ -37,6 +40,7 @@ void main() {
     'global_agent_dashboard_dialog.dart',
     'global_agent_inspector_dialog.dart',
     'global_agent_launch_dialog.dart',
+    'global_agent_history_panel.dart',
   ]) {
     test('every sentence of $file is translated', () {
       final source = File('$_folder/$file').readAsStringSync();
