@@ -283,10 +283,7 @@ void main() {
       managementRoomQuestionForCardAnswer([asked, reply], reply.id),
       isNull,
     );
-    expect(
-      managementRoomQuestionForCardAnswer([reply], reply.id),
-      isNull,
-    );
+    expect(managementRoomQuestionForCardAnswer([reply], reply.id), isNull);
   });
 
   for (final confirms in [false, true]) {

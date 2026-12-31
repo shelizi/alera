@@ -37,7 +37,9 @@ class _Remote {
     rooms
       ..settings = false
       ..unread = 0
-      ..extra = {'features': features ?? ['board', 'remoteResults']};
+      ..extra = {
+        'features': features ?? ['board', 'remoteResults'],
+      };
     final answers = rooms.host.answers;
     final work = {
       'id': 'job',
