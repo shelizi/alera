@@ -474,6 +474,9 @@ impl ServerActor {
                 _ => Ok(message),
             };
         }
+        if !self.peer_message_may_go(&message).await.map_err(stored)? {
+            return Err(HostError::state("The message cannot be sent now."));
+        }
         let session = self.room_worker_input(&item).await?;
         // The key that interrupts could also answer what it shows.
         if !answers && self.agent_presence.asks_the_user(&session) {

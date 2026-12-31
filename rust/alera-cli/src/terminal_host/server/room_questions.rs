@@ -19,13 +19,13 @@ use serde_json::{json, Value};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Answer {
-    message_id: String,
-    question_id: String,
+    pub(super) message_id: String,
+    pub(super) question_id: String,
     /// The chosen positions of each question.
-    choices: Vec<Vec<usize>>,
+    pub(super) choices: Vec<Vec<usize>>,
     /// What the user wrote for a question. An older app sends none.
     #[serde(default)]
-    own: Vec<Option<String>>,
+    pub(super) own: Vec<Option<String>>,
 }
 
 #[derive(Deserialize)]

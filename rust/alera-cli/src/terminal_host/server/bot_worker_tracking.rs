@@ -116,6 +116,23 @@ impl ServerActor {
         })
     }
 
+    /// Words nobody sent through Alera were typed by the user of this computer.
+    async fn look_for_terminal_takeover(&self, assignment: &str, prompt: &str) -> Result<()> {
+        let prompt = prompt.trim();
+        // A command changes the Agent, not its work.
+        if prompt.is_empty() || prompt.starts_with('/') || is_background_notice(prompt) {
+            return Ok(());
+        }
+        let store = &self.runtime_store;
+        if store.peer_control(assignment).await?.is_none()
+            || store.was_told_through_alera(assignment, prompt).await?
+        {
+            return Ok(());
+        }
+        self.note_peer_takeover(assignment).await;
+        Ok(())
+    }
+
     async fn follow_bot_worker(&self, status: WorkerStatus<'_>, now: DateTime<Utc>) -> Result<()> {
         let Some(item) = self.bot_worker(status.session).await? else {
             return Ok(());
@@ -132,6 +149,11 @@ impl ServerActor {
             return self.follow_accepted_work(&item, &status, now).await;
         }
         let under_way = matches!(item.state, State::Running | State::NeedsInput);
+        if status.began && !status.beside && item.state != State::Preparing {
+            if let Some(prompt) = status.prompt {
+                self.look_for_terminal_takeover(&item.id, prompt).await?;
+            }
+        }
         // Work beside the followed Agent can update its activity, but it is not
         // the beginning or end of the parent conversation's turn.
         if status.beside && !under_way {

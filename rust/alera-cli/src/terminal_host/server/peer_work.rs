@@ -1,13 +1,13 @@
 use super::peer_files::{
     cleanup_orphan_peer_dirs, delete_peer_assignment_dir, is_canonical_uuid, is_secret_peer_file,
     is_sha256_hex, sanitize_peer_filename, simulated_peer_file_path, PEER_FILES_MAX_PER_MESSAGE,
-    PEER_FILES_PENDING_TTL_HOURS, PEER_FILES_RETENTION_DAYS, PEER_FILES_SOURCE_QUOTA_BYTES,
+    PEER_FILES_PENDING_TTL_HOURS, PEER_FILES_RETENTION_DAYS,
     PEER_FILE_MAX_BYTES,
 };
 use super::ServerActor;
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
 use alera_core::runtime::{
-    NewPeerIncomingFile, NewPeerPendingDispatch, PeerIncomingFile, PeerPendingDispatch,
+    NewPeerIncomingFile, NewPeerPendingDispatch, PeerActor, PeerIncomingFile, PeerPendingDispatch,
     PeerSourceState, RoomAttachment,
 };
 use chrono::{Duration, Utc};
@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::Path;
+
+/// What the lead may write about a task, beside the task itself.
+pub(super) const MAX_BACKGROUND_BYTES: usize = 4096;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -35,6 +38,12 @@ pub(super) struct Task {
     pub(super) text: String,
     #[serde(default)]
     pub(super) attachments: Option<Vec<AttachmentManifest>>,
+    /// Who gave it out. An older Alera does not say it.
+    #[serde(default)]
+    pub(super) origin: Option<PeerActor>,
+    /// What the lead of the other computer wrote about it.
+    #[serde(default)]
+    pub(super) background: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -47,6 +56,9 @@ struct Cursor {
 struct Stop {
     command_id: String,
     version: i64,
+    /// Missing from an older Alera, where only the user could stop it.
+    #[serde(default)]
+    by: Option<PeerActor>,
 }
 pub(super) fn task(body: Value) -> Result<Task, &'static str> {
     let t: Task = serde_json::from_value(body).map_err(|_| "invalid_request")?;
@@ -58,32 +70,44 @@ pub(super) fn task(body: Value) -> Result<Task, &'static str> {
     {
         return Err("invalid_request");
     }
-    if let Some(files) = &t.attachments {
-        if files.len() > PEER_FILES_MAX_PER_MESSAGE {
-            return Err("too_many_files");
+    let plain = |c: char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');
+    if t.background.as_ref().is_some_and(|text| {
+        t.origin != Some(PeerActor::Lead)
+            || text.trim().is_empty()
+            || text.len() > MAX_BACKGROUND_BYTES
+            || !text.chars().all(plain)
+    }) {
+        return Err("invalid_request");
+    }
+    check_manifests(t.attachments.as_deref().unwrap_or_default())?;
+    Ok(t)
+}
+
+pub(super) fn check_manifests(files: &[AttachmentManifest]) -> Result<(), &'static str> {
+    if files.len() > PEER_FILES_MAX_PER_MESSAGE {
+        return Err("too_many_files");
+    }
+    let mut seen = HashSet::new();
+    for file in files {
+        if !is_canonical_uuid(&file.file_id)
+            || !seen.insert(file.file_id.as_str())
+            || !is_sha256_hex(&file.sha256)
+            || file.name.trim().is_empty()
+            || file.name.len() > 512
+        {
+            return Err("invalid_request");
         }
-        let mut seen = HashSet::new();
-        for file in files {
-            if !is_canonical_uuid(&file.file_id)
-                || !seen.insert(file.file_id.as_str())
-                || !is_sha256_hex(&file.sha256)
-                || file.name.trim().is_empty()
-                || file.name.len() > 512
-            {
-                return Err("invalid_request");
-            }
-            if file.size == 0 {
-                return Err("empty_file");
-            }
-            if file.size > PEER_FILE_MAX_BYTES {
-                return Err("file_too_large");
-            }
-            if is_secret_peer_file(&file.name, None, None) {
-                return Err("secret_file");
-            }
+        if file.size == 0 {
+            return Err("empty_file");
+        }
+        if file.size > PEER_FILE_MAX_BYTES {
+            return Err("file_too_large");
+        }
+        if is_secret_peer_file(&file.name, None, None) {
+            return Err("secret_file");
         }
     }
-    Ok(t)
+    Ok(())
 }
 
 fn has_attachments(t: &Task) -> bool {
@@ -136,30 +160,34 @@ fn pending_reply(pending: &PeerPendingDispatch, files: &[PeerIncomingFile]) -> V
             json!({"version": 1, "events": [event]})
         }
         _ => {
-            let list: Vec<Value> = files
-                .iter()
-                .map(|file| {
-                    json!({
-                        "fileId": file.file_id,
-                        "name": file.safe_name,
-                        "size": file.expected_size,
-                        "receivedBytes": file.received_bytes,
-                        "state": file.state,
-                        "image": file.is_image,
-                    })
-                })
-                .collect();
             json!({
                 "version": 0,
                 "events": [],
                 "awaitingFiles": true,
-                "files": list,
+                "files": files_told(files),
             })
         }
     }
 }
 
-fn build_incoming_entries(
+/// How far each file is, so that the other computer goes on from there.
+pub(super) fn files_told(files: &[PeerIncomingFile]) -> Vec<Value> {
+    files
+        .iter()
+        .map(|file| {
+            json!({
+                "fileId": file.file_id,
+                "name": file.safe_name,
+                "size": file.expected_size,
+                "receivedBytes": file.received_bytes,
+                "state": file.state,
+                "image": file.is_image,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn build_incoming_entries(
     runtime_dir: &Path,
     assignment_id: &str,
     message_id: &str,
@@ -361,6 +389,13 @@ impl ServerActor {
         };
         let owner = json!([peer.account_id, peer.runtime_id, peer.public_key]).to_string();
         let store = self.runtime_store.clone();
+        if super::peer_lead_work::is_lead_request(kind) {
+            let catalog = catalog.as_ref().ok_or("unavailable")?;
+            return self
+                .peer_lead_request(&peer, &owner, catalog, kind, payload)
+                .await;
+        }
+        let mut by = PeerActor::User;
         let (id, after, stop) = match kind {
             "peer.dispatch" => {
                 let t = task(payload.clone())?;
@@ -382,6 +417,7 @@ impl ServerActor {
                 if s.version < 0 {
                     return Err("invalid_request");
                 }
+                by = s.by.unwrap_or(by);
                 (s.command_id, s.version, Some(s.version))
             }
             _ => return Err("unknown_request"),
@@ -475,9 +511,15 @@ impl ServerActor {
             .await
             .map_err(|_| "unavailable")?;
         if stop == page["version"].as_i64() && stop.is_some() {
+            let control = store.peer_control(&assignment).await;
+            let control = control.map_err(|_| "unavailable")?;
+            if control.is_some_and(|control| !super::peer_lead_work::may_order(&control, by)) {
+                return Err("not_in_charge");
+            }
             self.stop_worker(&assignment)
                 .await
                 .map_err(|_| "stop_refused")?;
+            self.end_peer_messages(&assignment).await;
             return store
                 .peer_events(&assignment, after)
                 .await
@@ -494,21 +536,7 @@ impl ServerActor {
         raw_body: &str,
     ) -> Result<Value, &'static str> {
         let manifests = t.attachments.as_deref().unwrap_or_default();
-        let total_bytes = manifests
-            .iter()
-            .try_fold(0u64, |sum, file| sum.checked_add(file.size))
-            .ok_or("storage_full")?;
-        let reserved = self
-            .runtime_store
-            .peer_source_reserved_bytes(owner)
-            .await
-            .map_err(|_| "unavailable")?;
-        if reserved
-            .checked_add(total_bytes)
-            .is_none_or(|sum| sum > PEER_FILES_SOURCE_QUOTA_BYTES)
-        {
-            return Err("storage_full");
-        }
+        self.check_peer_space(owner, manifests).await?;
         // Fail early if the chosen profile cannot accept peer terminal input.
         let profile =
             super::dispatch_profiles::dispatch_profile(&self.runtime_store, &t.profile_id)

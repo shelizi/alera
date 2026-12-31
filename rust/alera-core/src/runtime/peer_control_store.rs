@@ -303,6 +303,12 @@ async fn fail(
     mark_files_removed(connection, room, &files).await
 }
 
+/// Enough to know a text again, without its line breaks.
+fn start_of(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").chars().take(120).collect()
+}
+
 /// Files that did not arrive in time are gone, so only words go again.
 async fn send_again(connection: &mut SqliteConnection, room: &str, attempt: i64) -> Result<bool> {
     sqlx::query("UPDATE peerMessages SET attempt=?,reason=NULL WHERE room=?")
@@ -627,6 +633,27 @@ impl RuntimeStore {
         }
         tx.commit().await?;
         Ok(rows.len())
+    }
+
+    /// Whether these words of a Terminal are the task or a message of the group
+    /// chat. An Agent may cut or wrap what it was given.
+    pub async fn was_told_through_alera(&self, assignment: &str, prompt: &str) -> Result<bool> {
+        let mut texts: Vec<String> = sqlx::query_scalar("SELECT text FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery IN ('sending','delivered','answered','uncertain') ORDER BY sequence DESC LIMIT 20")
+            .bind(assignment)
+            .fetch_all(self.pool())
+            .await?;
+        let task: Option<String> = sqlx::query_scalar("SELECT task FROM botAssignments WHERE id=?")
+            .bind(assignment)
+            .fetch_optional(self.pool())
+            .await?;
+        texts.extend(task);
+        let prompt = start_of(prompt);
+        Ok(texts.iter().any(|text| {
+            let text = start_of(text);
+            text == prompt
+                || text.len().min(prompt.len()) >= 20
+                    && (prompt.contains(&text) || text.contains(&prompt))
+        }))
     }
 
     /// The message as the group chat of this computer has it.

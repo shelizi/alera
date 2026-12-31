@@ -10,7 +10,7 @@ use crate::management_room_mcp::message_link;
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
     BotReminder, BotReminderKind, BotScheduleResult, BotWake, BotWakeCause, ManagementBot,
-    ManagementBots, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
+    ManagementBots, PeerOwner, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, Local, Utc};
@@ -421,6 +421,18 @@ impl ServerActor {
                     .idle_dispatch_pending(&reminder.bot_id)
                     .await
                     .unwrap_or(false),
+                BotReminderKind::RemoteWork => self
+                    .runtime_store
+                    .remote_room_work(&reminder.ref_id)
+                    .await?
+                    .is_some_and(|work| {
+                        work.owner == Some(PeerOwner::RemoteLead) && work.state != "accepted"
+                    }),
+                BotReminderKind::PeerWork => self
+                    .runtime_store
+                    .peer_control(&reminder.ref_id)
+                    .await?
+                    .is_some_and(|control| control.owner == PeerOwner::HostLead),
             };
             if keep {
                 current_reminders.push(reminder);

@@ -926,6 +926,10 @@ impl ServerActor {
                 .settle_room_message(message, Queued, Failed, "The worker is no longer there.")
                 .await;
         };
+        // Before its Terminal is opened again.
+        if !self.peer_message_may_go(message).await? {
+            return Ok(());
+        }
         let session = item.session_id.clone().unwrap_or_default();
         let item = match self.bring_back_worker(item.clone()).await {
             Ok(item) => item,
@@ -1333,7 +1337,7 @@ impl ServerActor {
     }
 
     /// Says why a message waits, once.
-    async fn explain_room_message(&self, message: &RoomMessage, problem: &str) -> Result<()> {
+    pub(super) async fn explain_room_message(&self, message: &RoomMessage, problem: &str) -> Result<()> {
         let Some(state) = message.delivery else {
             return Ok(());
         };

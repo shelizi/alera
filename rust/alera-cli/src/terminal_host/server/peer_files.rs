@@ -655,6 +655,17 @@ pub(super) fn delete_peer_assignment_dir(runtime_dir: &Path, assignment_id: &str
     remove_plain_tree(&root, &target);
 }
 
+/// Only the files of one message. The others of the work are still read.
+pub(super) fn delete_peer_message_dir(runtime_dir: &Path, assignment_id: &str, message_id: &str) {
+    if !is_canonical_uuid(assignment_id) || !is_canonical_uuid(message_id) {
+        return;
+    }
+    let Ok(root) = canonical_root(runtime_dir, false) else {
+        return;
+    };
+    remove_plain_tree(&root, &root.join(assignment_id).join(message_id));
+}
+
 fn remove_plain_tree(root: &Path, target: &Path) {
     if !target.starts_with(root) || target == root {
         return;

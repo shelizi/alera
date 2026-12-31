@@ -86,6 +86,10 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.followRoomAgent"
             | "managementAgent.unfollowRoomAgent"
             | "managementAgent.askLeadToCheck"
+            | "managementAgent.takeOverPeerWork"
+            | "managementAgent.handBackPeerWork"
+            | "managementAgent.askLeadForPeerWork"
+            | "managementAgent.takeBackRemoteWork"
             | "managementAgent.roomCommands"
             | "managementAgent.roomChangeDiff"
             | "managementAgent.searchRoomMessages"
@@ -376,7 +380,11 @@ impl ServerActor {
                     .peer_pending_dispatch_by_message(&[request.message_id.as_str()])
                     .await
                     .map_err(stored)?;
-                if !theirs.is_empty() {
+                let later = store
+                    .peer_message_here(&request.message_id)
+                    .await
+                    .map_err(stored)?;
+                if !theirs.is_empty() || later.is_some() {
                     return Err(HostError::state(
                         "Only the other computer can send this again.",
                     ));
@@ -452,6 +460,14 @@ impl ServerActor {
             }
             "managementAgent.followRoomAgent" => self.follow_room_agent(payload).await,
             "managementAgent.askLeadToCheck" => self.ask_lead_to_check(parse(payload)?).await,
+            "managementAgent.takeOverPeerWork" => self.take_over_peer_work(parse(payload)?).await,
+            "managementAgent.handBackPeerWork" => self.hand_back_peer_work(parse(payload)?).await,
+            "managementAgent.askLeadForPeerWork" => {
+                self.ask_lead_for_peer_work(parse(payload)?).await
+            }
+            "managementAgent.takeBackRemoteWork" => {
+                self.take_back_remote_work(parse(payload)?).await
+            }
             "managementAgent.unfollowRoomAgent" => self.unfollow_room_agent(payload).await,
             "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,
             "managementAgent.searchRoomMessages" => self.search_room(payload).await,
@@ -536,12 +552,20 @@ impl ServerActor {
             target,
             attachments: files,
         };
+        let told = new
+            .target
+            .as_ref()
+            .filter(|target| target.kind == RoomTargetKind::Assignment)
+            .map(|target| target.id.clone());
         let now = Utc::now();
         let held = request.undo && self.can_be_undone(&new).await?;
         let message = store
             .post_room_message_to_all(new, &others, held, now)
             .await;
         let message = message.map_err(stored)?;
+        if let Some(told) = told {
+            self.note_peer_takeover(&told).await;
+        }
         self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
         Ok(message)

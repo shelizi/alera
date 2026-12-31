@@ -354,7 +354,7 @@ impl ServerActor {
         Ok(json!({"kind":"assignment","assignment":value}))
     }
 
-    async fn accept(
+    pub(super) async fn accept(
         &self,
         id: &str,
         by: BotAssignmentAccepter,

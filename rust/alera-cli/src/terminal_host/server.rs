@@ -335,6 +335,7 @@ mod peer_access_requests;
 mod peer_dispatch_shell;
 mod peer_file_writing;
 mod peer_files;
+mod peer_lead_work;
 mod peer_startup;
 mod peer_work;
 mod pi_resume_checkpoint;
@@ -705,6 +706,7 @@ impl ServerActor {
             }
             ServerCommand::PeerPoll => {
                 self.cleanup_peer_files_if_due().await;
+                self.look_at_peer_work().await;
                 self.poll_peer_work();
             }
             ServerCommand::RemoteWorkChanged => self.notice_room(None),
