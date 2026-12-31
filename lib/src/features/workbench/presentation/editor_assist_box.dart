@@ -21,6 +21,7 @@ class EditorAssistBox extends StatefulWidget {
     required this.onProposal,
     required this.onClose,
     required this.onOpenChat,
+    required this.focusNode,
     this.target,
     this.proposal,
   });
@@ -29,6 +30,10 @@ class EditorAssistBox extends StatefulWidget {
   final EditorAssistRunner runner;
   final AiAssistSettings settings;
   final DesktopEditorContextSource source;
+
+  /// Of the prompt field. Whoever opens the box asks for the keyboard with it,
+  /// which the editor would otherwise keep.
+  final FocusNode focusNode;
 
   /// The change that the editor shows.
   final EditorEditTarget? target;
@@ -50,7 +55,6 @@ final _asked = <String>[];
 
 class _EditorAssistBoxState extends State<EditorAssistBox> {
   final _words = TextEditingController();
-  final _focus = FocusNode();
   String? _model;
   String? _seenReply;
   int _recall = 0;
@@ -69,7 +73,6 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
   void dispose() {
     widget.runner.removeListener(_runnerChanged);
     _words.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
@@ -232,8 +235,7 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
                 onKeyEvent: _key,
                 child: TextField(
                   controller: _words,
-                  focusNode: _focus,
-                  autofocus: true,
+                  focusNode: widget.focusNode,
                   minLines: 1,
                   maxLines: 5,
                   style: theme.textTheme.bodyMedium,
