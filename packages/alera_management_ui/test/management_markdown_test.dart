@@ -1,6 +1,7 @@
 import 'package:alera_management_ui/src/management_markdown.dart';
 import 'package:alera_management_ui/src/management_code_highlight.dart';
 import 'package:alera_management_ui/src/management_message_links.dart';
+import 'package:alera_management_ui/src/management_web_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +68,74 @@ void main() {
     await tester.tapOnText(find.textRange.ofSubstring('mail').first);
     await tester.tapOnText(find.textRange.ofSubstring('bank').first);
     expect(opened, ['https://example.com/a']);
+  });
+
+  testWidgets('an address in Chinese words opens without their signs', (
+    tester,
+  ) async {
+    const source =
+        '網址：https://alera.test/a%20b?x=1。請看**https://alera.test/b**說明，'
+        '（https://alera.test/c）\n\n'
+        '| 頁面 |\n|---|\n| 在https://alera.test/d看 |\n\n'
+        '`https://alera.test/code` ~~舊~~\n\n'
+        '```\nhttps://alera.test/block\n```';
+    final opened = <String>[];
+    await tester.pumpWidget(
+      ManagementWebLinks(
+        onOpen: (address, _) => opened.add(address),
+        child: view(source),
+      ),
+    );
+    final words = displayed(tester);
+    // Each address is shown once.
+    expect(words, contains('網址：https://alera.test/a%20b?x=1。請看'));
+    expect(words, contains('請看https://alera.test/b說明，'));
+    expect(words, contains('（https://alera.test/c）'));
+    expect(words, contains('在https://alera.test/d看'));
+    expect(words, contains('舊'));
+    expect(words, isNot(contains('~')));
+    for (final part in ['/a%20b', '/b', '/c', '/d', '/code', '/block']) {
+      await tester.tapOnText(
+        find.textRange.ofSubstring('alera.test$part').first,
+      );
+    }
+    expect(opened, [
+      'https://alera.test/a%20b?x=1',
+      'https://alera.test/b',
+      'https://alera.test/c',
+      'https://alera.test/d',
+    ]);
+  });
+
+  testWidgets('a target is shown unless the words are the target', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      view(
+        '<https://alera.test/a> [https://alera.test/b](https://alera.test/b) '
+        '[https://alera.test/中](https://alera.test/中) '
+        '[https://good.test](https://evil.test)',
+      ),
+    );
+    expect(
+      displayed(tester),
+      'https://alera.test/a https://alera.test/b https://alera.test/中 '
+      'https://good.test (https://evil.test)',
+    );
+  });
+
+  testWidgets('words that name another address open the real target', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      ManagementWebLinks(
+        onOpen: (address, _) => opened.add(address),
+        child: view('[https://good.test](https://evil.test)'),
+      ),
+    );
+    await tester.tapOnText(find.textRange.ofSubstring('good.test'));
+    expect(opened, ['https://evil.test']);
   });
 
   test('local grammars preserve text and reject unsupported or oversized fences', () {

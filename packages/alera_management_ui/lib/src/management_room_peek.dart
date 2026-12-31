@@ -9,6 +9,7 @@ import 'management_message_links.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_entry.dart';
 import 'management_rooms_controller.dart';
+import 'management_web_links.dart';
 
 /// Shows one message of the group chat above whatever is on screen, which
 /// keeps its place. What waits for the user can be answered and accepted here.
@@ -31,6 +32,7 @@ Future<void> showManagementRoomPeek(
 }) {
   final locale = managementLocale(context);
   final files = ManagementFileScope.of(context, listen: false);
+  final withWebLinks = ManagementWebLinks.carriedFrom(context);
   final size = MediaQuery.sizeOf(context);
   return showDialog<void>(
     context: context,
@@ -47,17 +49,19 @@ Future<void> showManagementRoomPeek(
           child: _withFiles(
             context,
             files,
-            ManagementRoomPeek(
-              rooms: rooms,
-              memory: memory,
-              messageId: messageId,
-              canControl: canControl,
-              canDecide: canDecide,
-              touch: touch,
-              localFiles: localFiles,
-              openWorker: openWorker,
-              onJump: onJump,
-              reply: reply,
+            withWebLinks(
+              ManagementRoomPeek(
+                rooms: rooms,
+                memory: memory,
+                messageId: messageId,
+                canControl: canControl,
+                canDecide: canDecide,
+                touch: touch,
+                localFiles: localFiles,
+                openWorker: openWorker,
+                onJump: onJump,
+                reply: reply,
+              ),
             ),
           ),
         ),
