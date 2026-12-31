@@ -497,7 +497,7 @@ pub fn exact_bot_workspace<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+mod edit_tests {
     use super::*;
     use serde_json::Value;
     use std::cell::RefCell;

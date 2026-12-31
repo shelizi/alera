@@ -233,7 +233,7 @@ mod tests {
         let told = |text| close_question(UiLocale::TraditionalChinese, text);
         assert_eq!(
             told("Close Claude \"Fix \"CI\"? now\"? It is still working. Its worktree has 2 changes that are not committed."),
-            "要關閉 Claude「Fix \"CI\"? now」嗎？ 它還在工作。 它的工作樹有 2 項修改還沒提交。"
+            "要關閉 Claude「Fix \"CI\"? now」嗎？ 它還在工作。 它的 Worktree 有 2 項修改還沒提交。"
         );
         let said = |text| host_words(UiLocale::TraditionalChinese, text);
         assert_eq!(

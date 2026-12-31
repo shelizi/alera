@@ -1,6 +1,6 @@
 //! Pane and strip placement retained while a persisted preview owns a child window.
-use crate::workbench_panes::{PaneSlot, WorkbenchPaneLayout};
-use crate::workbench_tabs::{WorkbenchTabIdentity, WorkbenchTabs};
+use alera_gpui_desktop::workbench_panes::{PaneSlot, WorkbenchPaneLayout};
+use alera_gpui_desktop::workbench_tabs::{WorkbenchTabIdentity, WorkbenchTabs};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetachedWebPreviewPlacement {
@@ -99,7 +99,7 @@ impl DetachedWebPreviewPlacement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workbench_tabs::{WorkbenchTab, WorkbenchTabKind};
+    use alera_gpui_desktop::workbench_tabs::{WorkbenchTab, WorkbenchTabKind};
 
     fn tab(id: WorkbenchTabIdentity) -> WorkbenchTab {
         WorkbenchTab {
@@ -145,7 +145,7 @@ mod tests {
             Some(first.clone()),
         );
         panes.reconcile(&[first.clone(), id.clone(), last.clone()]);
-        tabs.reconcile(7, vec![tab(first), tab(id.clone()), tab(last)], None);
+        tabs.reconcile(7, vec![tab(first.clone()), tab(id.clone()), tab(last.clone())], None);
 
         assert!(placement.restore(7, &mut tabs, &mut panes));
         assert_eq!(panes.active_in(PaneSlot::Secondary), Some(&id));

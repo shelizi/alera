@@ -5756,3 +5756,8 @@ _version: 2
   zh-TW: "歷史結果未通過「僅供預覽」檢查"
   zh-CN: "历史结果未通过“仅供预览”检查"
   ja: "履歴の結果が「プレビューのみ」の確認を通りませんでした"
+"Finish other Worktree operations first":
+  en: "Finish other Worktree operations first"
+  zh-TW: "請先完成其他 Worktree 操作"
+  zh-CN: "请先完成其他 Worktree 操作"
+  ja: "先に他の Worktree の操作を完了してください"

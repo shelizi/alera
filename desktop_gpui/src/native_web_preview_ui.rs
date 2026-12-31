@@ -63,10 +63,9 @@ pub(super) type SharedNativeWebPreview = Rc<RefCell<NativeWebPreview>>;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 impl NativeWebPreview {
     pub(super) fn new(profile_dir: Option<PathBuf>) -> Self {
-        Self {
-            profile_dir,
-            ..Default::default()
-        }
+        let mut preview = Self::default();
+        preview.profile_dir = profile_dir;
+        preview
     }
 
     pub(super) fn subscribe_page_loads(&self) -> async_channel::Receiver<String> {
@@ -135,7 +134,7 @@ impl NativeWebPreview {
         &mut self,
         slot: PaneSlot,
         target: &Target,
-        bounds: Bounds<Pixels>,
+        bounds: Bounds<gpui::Pixels>,
         window: &mut Window,
     ) {
         let is_desired = self.desired[slot_index(slot)].as_ref() == Some(target);
@@ -406,7 +405,7 @@ fn preview_protocol_url(slot: PaneSlot, token: &str, entry: &str) -> String {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-fn native_rect(bounds: Bounds<Pixels>, window: &Window) -> Option<Rect> {
+fn native_rect(bounds: Bounds<gpui::Pixels>, window: &Window) -> Option<Rect> {
     let clip = window.content_mask().bounds;
     let left = f32::from(bounds.origin.x.max(clip.origin.x));
     let top = f32::from(bounds.origin.y.max(clip.origin.y));

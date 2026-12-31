@@ -452,7 +452,8 @@ impl Workbench {
         let input = &self.web_preview_address_inputs[match pane {
             PaneSlot::Primary => 0,
             PaneSlot::Secondary => 1,
-        }];
+        }]
+        .clone();
         input.update(cx, |input, cx| input.clear(cx));
         self.refresh_web_preview_tabs(true, cx);
         window.focus(&input.read(cx).focus_handle(cx), cx);

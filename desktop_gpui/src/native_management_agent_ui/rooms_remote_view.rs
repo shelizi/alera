@@ -193,15 +193,15 @@ impl NativeManagementPanel {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" / ");
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(div().text_sm().child(place))
-            .child(div().text_sm().child(explanation));
         window.open_dialog(cx, move |dialog, _, _| {
+            let content = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().text_sm().child(place.clone()))
+                .child(div().text_sm().child(explanation.clone()));
             dialog
-                .title(title)
+                .title(title.clone())
                 .w(px(420.))
                 .centered()
                 .close_button(true)

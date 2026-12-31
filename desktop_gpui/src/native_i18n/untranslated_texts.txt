@@ -23,6 +23,9 @@
 @pull_request_comments.rs
 @pull_request_details.rs
 
+# The content security policy of a local web preview page.
+"default-src 'self' http: https:; script-src 'self' 'unsafe-inline' http: https:; style-src 'self' 'unsafe-inline' http: https:; object-src 'none'; base-uri 'self'; frame-src 'self' http: https:; form-action 'self' http: https:"
+
 # Stable validation error returned by the mobile-status RPC, not UI copy.
 "Host returned invalid mobile status"
 

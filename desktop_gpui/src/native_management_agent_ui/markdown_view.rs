@@ -88,7 +88,7 @@ fn markdown_inline(
             None => {
                 let (_, url) = &line.web_links[at - line.links.len() - line.files.len()];
                 if modifiers.control || modifiers.platform {
-                    panel.emit(BotChatEvent::OpenWebPreview(url.clone()));
+                    cx.emit(BotChatEvent::OpenWebPreview(url.clone()));
                 } else {
                     cx.open_url(url);
                 }
@@ -145,9 +145,9 @@ pub(super) fn plain_web_links(
             return;
         };
         let url = url.clone();
-        let _ = owner.update(cx, |panel, cx| {
+        let _ = owner.update(cx, |_, cx| {
             if modifiers.control || modifiers.platform {
-                panel.emit(BotChatEvent::OpenWebPreview(url));
+                cx.emit(BotChatEvent::OpenWebPreview(url));
             } else {
                 cx.open_url(&url);
             }

@@ -321,12 +321,12 @@ impl NativeManagementPanel {
         };
         let notice = relay.changes().bots();
         let notice_changed = notice != self.bots.notice_seen;
-        let notice_due = crate::management_session_changes::notice_refresh_due(
+        let notice_due = alera_gpui_desktop::management_session_changes::notice_refresh_due(
             notice_changed,
             self.bots.last_presence.map(|at| at.elapsed()),
         );
         let interval = if self.bots.changes_announced && relay.changes().bot_room_hearing() {
-            crate::management_session_changes::BACKUP_INTERVAL
+            alera_gpui_desktop::management_session_changes::BACKUP_INTERVAL
         } else if active {
             PRESENCE_INTERVAL
         } else {

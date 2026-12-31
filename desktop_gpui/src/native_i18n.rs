@@ -1160,6 +1160,11 @@ mod tests {
                 UiLocale::Japanese,
             ] {
                 let label = tr(locale, source);
+                // Product terms that Traditional Chinese keeps in English.
+                if locale == UiLocale::TraditionalChinese && source == "Agents" {
+                    assert_eq!(label, source);
+                    continue;
+                }
                 assert_ne!(label, source, "{source} missing in {}", locale.tag());
                 assert!(!label.trim().is_empty());
             }
@@ -1262,6 +1267,10 @@ mod tests {
                 UiLocale::Japanese,
             ] {
                 let localized = tr(locale, source);
+                if locale == UiLocale::TraditionalChinese && matches!(source, "Commit" | "Push") {
+                    assert_eq!(localized, source);
+                    continue;
+                }
                 assert_ne!(localized, source, "Missing {source} in {}", locale.tag());
                 assert!(!localized.trim().is_empty());
             }
