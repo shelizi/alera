@@ -228,13 +228,13 @@ impl ServerActor {
                 }
             }
             let reason = |receipt: &Value| receipt["message"].as_str().map(str::to_owned);
-            let (state, problem) = match &outcome {
-                Outcome::Failed(receipt) => (RoomDelivery::Failed, reason(receipt)),
-                Outcome::Uncertain(receipt) => (RoomDelivery::Uncertain, reason(receipt)),
+            let (event, problem) = match &outcome {
+                Outcome::Failed(receipt) => (RoomDeliveryEvent::SendFailed, reason(receipt)),
+                Outcome::Uncertain(receipt) => (RoomDeliveryEvent::SendUnknown, reason(receipt)),
                 Outcome::Applied(receipt)
                 | Outcome::Queued(receipt)
                 | Outcome::Delivered(receipt) => (
-                    RoomDelivery::Delivered,
+                    RoomDeliveryEvent::Written,
                     (receipt["reportsAutomatically"] == false).then(|| NO_REPORTS.to_owned()),
                 ),
             };
@@ -248,11 +248,9 @@ impl ServerActor {
                 return Ok(message);
             }
             store
-                .move_room_message(
+                .change_room_delivery(
                     &request.message_id,
-                    RoomDelivery::Sending,
-                    state,
-                    problem.as_deref(),
+                    event.change().problem(problem.as_deref()),
                 )
                 .await
                 .map_err(stored)?;
@@ -385,13 +383,13 @@ impl ServerActor {
                 }
             }
             let reason = |receipt: &Value| receipt["message"].as_str().map(str::to_owned);
-            let (state, problem) = match &outcome {
-                Outcome::Failed(receipt) => (RoomDelivery::Failed, reason(receipt)),
-                Outcome::Uncertain(receipt) => (RoomDelivery::Uncertain, reason(receipt)),
+            let (event, problem) = match &outcome {
+                Outcome::Failed(receipt) => (RoomDeliveryEvent::SendFailed, reason(receipt)),
+                Outcome::Uncertain(receipt) => (RoomDeliveryEvent::SendUnknown, reason(receipt)),
                 Outcome::Applied(receipt)
                 | Outcome::Queued(receipt)
                 | Outcome::Delivered(receipt) => (
-                    RoomDelivery::Delivered,
+                    RoomDeliveryEvent::Written,
                     (receipt["reportsAutomatically"] == false).then(|| NO_REPORTS.to_owned()),
                 ),
             };
@@ -405,11 +403,9 @@ impl ServerActor {
                 return Ok(message);
             }
             store
-                .move_room_message(
+                .change_room_delivery(
                     &pending.message_id,
-                    RoomDelivery::Sending,
-                    state,
-                    problem.as_deref(),
+                    event.change().problem(problem.as_deref()),
                 )
                 .await
                 .map_err(stored)?;
@@ -489,7 +485,7 @@ impl ServerActor {
             ));
         }
         if !store
-            .move_room_message(id, Queued, Sending, None)
+            .change_room_delivery(id, RoomDeliveryEvent::Taken.change().problem(None))
             .await
             .map_err(stored)?
         {
@@ -507,7 +503,7 @@ impl ServerActor {
             self.agent_presence.invalidate_management_input(&session);
             if let Err(error) = self.queue_orchestration_control(&session, key) {
                 store
-                    .move_room_message(id, Sending, Queued, None)
+                    .change_room_delivery(id, RoomDeliveryEvent::NotSent.change().problem(None))
                     .await
                     .map_err(stored)?;
                 return Err(error);
@@ -643,11 +639,11 @@ impl ServerActor {
             // receives the message.
             Ok(session) if self.agy_exit_confirm_showing(&session) => {
                 self.runtime_store
-                    .move_room_message(
+                    .change_room_delivery(
                         &message.id,
-                        RoomDelivery::Sending,
-                        RoomDelivery::Queued,
-                        Some(super::agy_background_input::EMPTY_INTERRUPT),
+                        RoomDeliveryEvent::NotSent
+                            .change()
+                            .problem(Some(super::agy_background_input::EMPTY_INTERRUPT)),
                     )
                     .await?;
                 self.notice_room(message.project_id.as_deref());
@@ -657,11 +653,11 @@ impl ServerActor {
                 // Keep queued rather than marking failed if a menu appeared
                 // right before writing.
                 self.runtime_store
-                    .move_room_message(
+                    .change_room_delivery(
                         &message.id,
-                        RoomDelivery::Sending,
-                        RoomDelivery::Queued,
-                        Some(super::bot_quota_recovery::QUOTA_MENU_WORKER),
+                        RoomDeliveryEvent::NotSent
+                            .change()
+                            .problem(Some(super::bot_quota_recovery::QUOTA_MENU_WORKER)),
                     )
                     .await?;
                 self.notice_room(message.project_id.as_deref());
