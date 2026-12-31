@@ -48,7 +48,7 @@ impl SelectableStyledText {
     pub(super) fn with_links(
         mut self,
         links: Vec<TextLink>,
-        open: impl Fn(usize, Point<Pixels>, &mut Window, &mut App) + 'static,
+        open: impl Fn(usize, Point<Pixels>, gpui::Modifiers, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.links = Rc::new(links);
         self.open = Some(Rc::new(open));
