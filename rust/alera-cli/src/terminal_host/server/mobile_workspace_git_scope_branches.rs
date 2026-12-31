@@ -120,7 +120,7 @@ pub(super) fn clean_checkout(repo: &Repository) -> HostResult<()> {
         .map_err(git_error)?;
     if statuses
         .iter()
-        .any(|entry| !alera_core::git::status_entry_is_ignored_junction(repo, entry))
+        .any(|entry| !alera_core::git::status_entry_is_ignored_junction(repo, &entry))
     {
         return Err(HostError::state(
             "Commit or remove pending changes before switching nested branches.",

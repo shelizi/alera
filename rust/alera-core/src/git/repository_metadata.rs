@@ -16,7 +16,7 @@ pub fn is_worktree_clean(path: &str) -> Result<bool, GitError> {
         .map_err(GitError::from_git2)?;
     let clean = statuses
         .iter()
-        .all(|entry| super::status_entry_is_ignored_junction(&repo, entry));
+        .all(|entry| super::status_entry_is_ignored_junction(&repo, &entry));
     Ok(clean)
 }
 

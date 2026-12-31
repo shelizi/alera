@@ -50,7 +50,7 @@ fn dirty_paths(
     let statuses = repo.statuses(Some(&mut opts)).map_err(git_error)?;
     let mut included = 0;
     for row in statuses.iter() {
-        if alera_core::git::status_entry_is_ignored_junction(repo, row) {
+        if alera_core::git::status_entry_is_ignored_junction(repo, &row) {
             continue;
         }
         included += 1;

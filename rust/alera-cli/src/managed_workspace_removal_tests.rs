@@ -311,6 +311,21 @@ async fn missing_orphaned_worktree_is_measured_as_zero_and_remains_cleanable() {
 }
 
 #[tokio::test]
+async fn removes_registered_worktree_when_its_checkout_directory_is_missing() {
+    let fixture = RemovalFixture::new("missing-registered").await;
+    std::fs::remove_dir_all(&fixture.worktree_path).unwrap();
+
+    let removed = fixture
+        .remove_managed_workspace_with(Some(false))
+        .await
+        .unwrap();
+
+    assert_eq!(removed.id, fixture.workspace_id);
+    assert!(fixture.workspace_record().await.is_none());
+    assert!(fixture.branch_exists());
+}
+
+#[tokio::test]
 async fn successful_cleanup_after_safe_impact_removes_worktree_and_record() {
     let fixture = RemovalFixture::new("cleanup").await;
     let impact = measure_workspace_storage(&fixture.store, &fixture.workspace_id, Vec::new())

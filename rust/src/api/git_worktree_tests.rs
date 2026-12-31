@@ -197,6 +197,31 @@ fn removes_worktree_metadata_when_checkout_directory_is_missing() {
 }
 
 #[test]
+fn removes_missing_worktree_without_status_preflight() {
+    let repo = init_repo();
+    let worktree_base = tempfile::tempdir().expect("tempdir");
+    let worktree_path = worktree_base.path().join("feature-missing-dir");
+    let worktree_path_string = path_str(&worktree_path);
+
+    create_worktree(
+        path_str(repo.path()),
+        "feature/missing-dir".to_string(),
+        worktree_path_string.clone(),
+        "main".to_string(),
+        false,
+    )
+    .unwrap();
+    std::fs::remove_dir_all(&worktree_path).expect("remove checkout dir");
+
+    remove_worktree(path_str(repo.path()), worktree_path_string, false).unwrap();
+
+    let worktrees = list_worktrees(path_str(repo.path())).unwrap();
+    assert!(!worktrees
+        .iter()
+        .any(|entry| entry.branch == "feature/missing-dir"));
+}
+
+#[test]
 fn rejects_duplicate_branch() {
     let repo = init_repo();
     run_git(repo.path(), &["branch", "feature"]);

@@ -3,9 +3,6 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-#[cfg(windows)]
-use std::os::windows::fs::MetadataExt;
-
 pub(super) fn ensure_checkout_paths_do_not_traverse_links(
     repo: &Repository,
     head_tree: &Tree<'_>,
@@ -56,7 +53,9 @@ fn first_link_component(root: &Path, relative: &Path) -> Result<Option<PathBuf>,
     let root_metadata = fs::symlink_metadata(root).map_err(|error| {
         format!("The integration worktree could not be inspected: {error}")
     })?;
-    if is_link(&root_metadata) {
+    if alera_core::git::is_filesystem_link(root, &root_metadata).map_err(|error| {
+        format!("The integration worktree link could not be inspected: {error}")
+    })? {
         return Ok(Some(root.to_path_buf()));
     }
     let mut path = root.to_path_buf();
@@ -73,7 +72,12 @@ fn first_link_component(root: &Path, relative: &Path) -> Result<Option<PathBuf>,
                 ));
             }
         };
-        if is_link(&metadata) {
+        if alera_core::git::is_filesystem_link(&path, &metadata).map_err(|error| {
+            format!(
+                "The merge path {:?} link could not be inspected: {error}",
+                relative.display()
+            )
+        })? {
             return Ok(Some(path));
         }
         if components.peek().is_some() && !metadata.is_dir() {
@@ -81,16 +85,4 @@ fn first_link_component(root: &Path, relative: &Path) -> Result<Option<PathBuf>,
         }
     }
     Ok(None)
-}
-
-fn is_link(metadata: &fs::Metadata) -> bool {
-    if metadata.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        return metadata.file_attributes() & 0x0400 != 0;
-    }
-    #[cfg(not(windows))]
-    false
 }

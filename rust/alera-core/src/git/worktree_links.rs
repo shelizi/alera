@@ -14,6 +14,8 @@ use std::os::windows::fs::MetadataExt;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0010;
 #[cfg(windows)]
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+#[cfg(any(windows, test))]
+const IS_REPARSE_TAG_NAME_SURROGATE: u32 = 0x2000_0000;
 
 /// Remove links inside a worktree before Git recursively removes its folder.
 /// Every entry is inspected without following it before a directory is visited.
@@ -23,7 +25,7 @@ pub fn detach_worktree_directory_links(root: &Path) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(at_path(root, error)),
     };
-    if is_link(&metadata) {
+    if is_filesystem_link(root, &metadata).map_err(|error| at_path(root, error))? {
         return Err(at_path(
             root,
             io::Error::new(io::ErrorKind::InvalidInput, "worktree root is a link"),
@@ -44,7 +46,7 @@ fn visit_directory(directory: &Path) -> io::Result<()> {
         let entry = entry.map_err(|error| at_path(directory, error))?;
         let path = entry.path();
         let metadata = fs::symlink_metadata(&path).map_err(|error| at_path(&path, error))?;
-        if is_link(&metadata) {
+        if is_filesystem_link(&path, &metadata).map_err(|error| at_path(&path, error))? {
             remove_link(&path, &metadata).map_err(|error| at_path(&path, error))?;
         } else if metadata.is_dir() {
             visit_directory(&path)?;
@@ -53,16 +55,19 @@ fn visit_directory(directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn is_link(metadata: &fs::Metadata) -> bool {
-    if metadata.file_type().is_symlink() {
-        return true;
-    }
+pub fn is_filesystem_link(path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
     #[cfg(windows)]
     {
-        return metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+            return Ok(metadata.file_type().is_symlink());
+        }
+        return reparse_tag(path).map(is_name_surrogate_reparse_tag);
     }
     #[cfg(not(windows))]
-    false
+    {
+        let _ = path;
+        Ok(metadata.file_type().is_symlink())
+    }
 }
 
 fn remove_link(path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
@@ -83,9 +88,24 @@ pub fn is_ignored_junction(repo: &Repository, relative_path: &str, status: Statu
     if status != Status::WT_NEW {
         return false;
     }
+    is_ignored_directory_junction(repo, relative_path)
+}
+
+pub fn is_directory_junction(repo: &Repository, relative_path: &str) -> bool {
     #[cfg(windows)]
     {
-        return ignored_junction(repo, relative_path);
+        let relative = Path::new(relative_path);
+        if relative_path.is_empty()
+            || relative
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return false;
+        }
+        let Some(workdir) = repo.workdir() else {
+            return false;
+        };
+        return is_junction(&workdir.join(relative));
     }
     #[cfg(not(windows))]
     {
@@ -100,29 +120,40 @@ pub fn status_entry_is_ignored_junction(repo: &Repository, entry: &StatusEntry<'
         .is_ok_and(|path| is_ignored_junction(repo, path, entry.status()))
 }
 
-#[cfg(windows)]
-fn ignored_junction(repo: &Repository, relative_path: &str) -> bool {
-    let relative = Path::new(relative_path);
-    if relative_path.is_empty()
-        || relative
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
+fn is_ignored_directory_junction(repo: &Repository, relative_path: &str) -> bool {
+    #[cfg(windows)]
     {
-        return false;
+        if !is_directory_junction(repo, relative_path) {
+            return false;
+        }
+        let directory_path = format!(
+            "{}/",
+            relative_path.replace('\\', "/").trim_end_matches('/')
+        );
+        return repo.status_should_ignore(&directory_path).unwrap_or(false);
     }
-    let Some(workdir) = repo.workdir() else {
-        return false;
-    };
-    let path = workdir.join(relative);
-    if !is_junction(&path) {
-        return false;
+    #[cfg(not(windows))]
+    {
+        let _ = (repo, relative_path);
+        false
     }
-    let directory_path = format!("{}/", relative_path.replace('\\', "/").trim_end_matches('/'));
-    repo.status_should_ignore(&directory_path).unwrap_or(false)
 }
 
 #[cfg(windows)]
 fn is_junction(path: &Path) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    let Ok(tag) = reparse_tag(path) else {
+        return false;
+    };
+    metadata.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0
+        && is_name_surrogate_reparse_tag(tag)
+        && tag == 0xA000_0003
+}
+
+#[cfg(windows)]
+fn reparse_tag(path: &Path) -> io::Result<u32> {
     use std::iter::once;
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Foundation::CloseHandle;
@@ -134,8 +165,6 @@ fn is_junction(path: &Path) -> bool {
     use windows::core::PCWSTR;
 
     const FILE_READ_ATTRIBUTES: u32 = 0x0080;
-    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0010;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 
     let wide = path.as_os_str().encode_wide().chain(once(0)).collect::<Vec<_>>();
     let handle = unsafe {
@@ -149,9 +178,7 @@ fn is_junction(path: &Path) -> bool {
             None,
         )
     };
-    let Ok(handle) = handle else {
-        return false;
-    };
+    let handle = handle.map_err(|error| io::Error::other(error.to_string()))?;
     let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
     let result = unsafe {
         GetFileInformationByHandleEx(
@@ -162,10 +189,13 @@ fn is_junction(path: &Path) -> bool {
         )
     };
     let _ = unsafe { CloseHandle(handle) };
-    result.is_ok()
-        && info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0
-        && info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        && info.ReparseTag == 0xA000_0003
+    result.map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(info.ReparseTag)
+}
+
+#[cfg(any(windows, test))]
+fn is_name_surrogate_reparse_tag(tag: u32) -> bool {
+    tag & IS_REPARSE_TAG_NAME_SURROGATE != 0
 }
 
 #[cfg(all(test, windows))]
@@ -234,5 +264,17 @@ mod tests {
             let _symlink = DirectoryLinkGuard(symlink);
             assert!(!is_ignored_junction(&repo, "ignored-symlink", Status::WT_NEW));
         }
+    }
+}
+
+#[cfg(test)]
+mod reparse_tag_tests {
+    use super::*;
+
+    #[test]
+    fn only_name_surrogate_tags_are_filesystem_links() {
+        assert!(is_name_surrogate_reparse_tag(0xA000_0003));
+        assert!(is_name_surrogate_reparse_tag(0xA000_000C));
+        assert!(!is_name_surrogate_reparse_tag(0x9000_001A));
     }
 }

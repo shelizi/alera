@@ -134,9 +134,11 @@ fn remove_clean_checkout(
     checkout_path: &str,
     leftover: bool,
 ) -> Result<()> {
-    if filesystem_entry_is_missing(checkout_path)?
-        && !is_registered_worktree(repo_path, checkout_path)?
-    {
+    if filesystem_entry_is_missing(checkout_path)? {
+        if is_registered_worktree(repo_path, checkout_path)? {
+            core_git::remove_worktree(repo_path, checkout_path, false)
+                .context("git worktree remove failed")?;
+        }
         return Ok(());
     }
     if leftover {
@@ -181,6 +183,9 @@ pub(super) fn is_registered_worktree(repo_path: &str, path: &str) -> Result<bool
 
 /// Untracked files count as unsaved work; files ignored by Git do not.
 pub(super) fn refuse_unsaved_work(directory: &str) -> Result<()> {
+    if filesystem_entry_is_missing(directory)? {
+        return Ok(());
+    }
     let lock = run_git_checked(directory, &["rev-parse", "--git-path", "locked"])?;
     let lock = String::from_utf8_lossy(&lock);
     if std::path::Path::new(directory)

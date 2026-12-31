@@ -122,8 +122,11 @@ fn changes(repo: &Repository, before: &WorkSnapshot) -> Result<WorkChanges, git2
             continue;
         };
         let path = String::from_utf8_lossy(file).into_owned();
-        let status = repo.status_file(Path::new(&path))?;
-        if super::is_ignored_junction(repo, &path, status) {
+        if super::is_directory_junction(repo, &path)
+            && repo
+                .status_file(Path::new(&path))
+                .is_ok_and(|status| super::is_ignored_junction(repo, &path, status))
+        {
             continue;
         }
         if before
@@ -247,6 +250,36 @@ mod tests {
         // It survives being stored.
         let text = serde_json::to_string(&before).unwrap();
         assert_eq!(serde_json::from_str::<WorkSnapshot>(&text).unwrap(), before);
+    }
+
+    #[test]
+    fn committed_deletion_does_not_fail_when_the_old_path_has_no_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let root = repo.workdir().unwrap();
+        std::fs::write(root.join("gone.txt"), "one\ntwo\n").unwrap();
+        commit(&repo, &["gone.txt"]);
+        let before = work_snapshot(root.to_str().unwrap()).unwrap().unwrap();
+
+        std::fs::remove_file(root.join("gone.txt")).unwrap();
+        let mut index = repo.index().unwrap();
+        index.remove_path(Path::new("gone.txt")).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let parent = repo.head().unwrap().peel_to_commit().unwrap();
+        let who = Signature::now("Worker", "worker@example.com").unwrap();
+        repo.commit(
+            Some("HEAD"),
+            &who,
+            &who,
+            "delete file",
+            &tree,
+            &[&parent],
+        )
+            .unwrap();
+
+        let found = work_since(root.to_str().unwrap(), &before).unwrap();
+        assert_eq!(names(&found), [("gone.txt", 0, 2)]);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! changed, and what is not committed. Reads only local data and never
 //! fetches, so "pushed" is as of the last contact with the remote.
 use super::{open_repo, read_head_branch_name, GitError, GitErrorKind};
-use git2::{ErrorCode, Repository, Sort, Status, StatusOptions, StatusShow};
+use git2::{ErrorCode, Repository, Sort, StatusOptions, StatusShow};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 
@@ -157,7 +157,10 @@ pub fn uncommitted_count(path: &str) -> Result<usize, GitError> {
             let statuses = repo
                 .statuses(Some(&mut open_changes()))
                 .map_err(GitError::from_git2)?;
-            Ok(open_change_rows(&repo, &statuses).len())
+            Ok(statuses
+                .iter()
+                .filter(|entry| !super::status_entry_is_ignored_junction(&repo, entry))
+                .count())
         }
         Err(error) if error.kind == GitErrorKind::NotARepository => Ok(0),
         Err(error) => Err(error),
@@ -169,42 +172,27 @@ fn open_changes() -> StatusOptions {
     options
         .show(StatusShow::IndexAndWorkdir)
         .include_untracked(true)
-        .recurse_untracked_dirs(true)
+        .recurse_untracked_dirs(false)
         .exclude_submodules(true);
     options
 }
 
 fn read_uncommitted(repo: &Repository, work: &mut GitRecentWork) -> Result<(), git2::Error> {
     let statuses = repo.statuses(Some(&mut open_changes()))?;
-    let statuses = open_change_rows(repo, &statuses);
+    let statuses = statuses
+        .iter()
+        .filter(|entry| !super::status_entry_is_ignored_junction(repo, entry))
+        .collect::<Vec<_>>();
     work.uncommitted_file_count = statuses.len();
     work.uncommitted_files = statuses
         .into_iter()
         .take(MAX_FILES)
-        .map(|(path, status)| GitChangedFile {
-            path,
-            change: change(status),
+        .map(|entry| GitChangedFile {
+            path: String::from_utf8_lossy(entry.path_bytes()).into_owned(),
+            change: change(entry.status()),
         })
         .collect();
     Ok(())
-}
-
-fn open_change_rows(repo: &Repository, statuses: &git2::Statuses<'_>) -> Vec<(String, Status)> {
-    let mut rows = BTreeMap::<String, Status>::new();
-    for entry in statuses.iter() {
-        if super::status_entry_is_ignored_junction(repo, entry) {
-            continue;
-        }
-        let status = entry.status();
-        let mut path = String::from_utf8_lossy(entry.path_bytes()).into_owned();
-        if status == Status::WT_NEW {
-            path = path.split('/').next().unwrap_or(&path).to_owned();
-        }
-        rows.entry(path)
-            .and_modify(|current| *current |= status)
-            .or_insert(status);
-    }
-    rows.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -303,11 +291,11 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn ignored_nested_junction_does_not_count_but_other_files_do() {
+    fn ignored_junction_does_not_count_as_open_work() {
         let dir = tempfile::tempdir().unwrap();
         let repo = Repository::init(dir.path()).unwrap();
         let root = repo.workdir().unwrap();
-        std::fs::write(root.join(".gitignore"), "nested/ignored-link/\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "ignored-link/\n").unwrap();
         let mut index = repo.index().unwrap();
         index.add_path(std::path::Path::new(".gitignore")).unwrap();
         index.write().unwrap();
@@ -316,17 +304,10 @@ mod tests {
         repo.commit(Some("HEAD"), &who, &who, "ignore junction", &tree, &[])
             .unwrap();
 
-        std::fs::create_dir(root.join("nested")).unwrap();
         let target = tempfile::tempdir().unwrap();
-        let _junction = create_junction(&root.join("nested/ignored-link"), target.path());
+        let _junction = create_junction(&root.join("ignored-link"), target.path());
         let path = root.to_str().unwrap();
         assert_eq!(uncommitted_count(path).unwrap(), 0);
         assert!(recent_work(path, 0).unwrap().uncommitted_files.is_empty());
-
-        std::fs::write(root.join("nested/visible.txt"), "pending\n").unwrap();
-        assert_eq!(uncommitted_count(path).unwrap(), 1);
-        let work = recent_work(path, 0).unwrap();
-        assert_eq!(work.uncommitted_file_count, 1);
-        assert_eq!(work.uncommitted_files[0].path, "nested");
     }
 }

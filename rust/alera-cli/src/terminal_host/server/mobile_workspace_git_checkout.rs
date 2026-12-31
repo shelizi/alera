@@ -43,7 +43,7 @@ fn clean(repo: &Repository) -> HostResult<bool> {
     Ok(repo.state() == RepositoryState::Clean
         && statuses
             .iter()
-            .all(|entry| alera_core::git::status_entry_is_ignored_junction(repo, entry)))
+            .all(|entry| alera_core::git::status_entry_is_ignored_junction(repo, &entry)))
 }
 
 // A detached commit must be retained by a local branch or tag before leaving.

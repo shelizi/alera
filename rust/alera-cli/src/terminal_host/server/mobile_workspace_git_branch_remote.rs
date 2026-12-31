@@ -161,7 +161,7 @@ fn clean(repo: &Repository) -> HostResult<bool> {
     Ok(repo.state() == RepositoryState::Clean
         && statuses
             .iter()
-            .all(|entry| alera_core::git::status_entry_is_ignored_junction(repo, entry)))
+            .all(|entry| alera_core::git::status_entry_is_ignored_junction(repo, &entry)))
 }
 
 struct Review {

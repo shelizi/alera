@@ -6,7 +6,8 @@ use git2::{BranchType, ErrorCode, Repository, WorktreeAddOptions, WorktreePruneO
 use crate::git_cli::git_in_dir;
 mod worktree_links;
 pub use worktree_links::{
-    detach_worktree_directory_links, is_ignored_junction, status_entry_is_ignored_junction,
+    detach_worktree_directory_links, is_directory_junction, is_filesystem_link,
+    is_ignored_junction, status_entry_is_ignored_junction,
 };
 mod acceptance_check;
 mod acceptance_risk_scan;
@@ -411,7 +412,20 @@ pub fn remove_worktree(repo_path: &str, path: &str, force: bool) -> Result<(), G
 
     let mut options = WorktreePruneOptions::new();
     options.valid(true).working_tree(true).locked(force);
-    if !force {
+    let checkout_directory_exists = match std::fs::metadata(worktree.path()) {
+        Ok(metadata) => metadata.is_dir(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            return Err(GitError::new(
+                GitErrorKind::Internal,
+                format!(
+                    "Could not inspect worktree directory {}: {error}",
+                    worktree.path().display()
+                ),
+            ));
+        }
+    };
+    if !force && checkout_directory_exists {
         let changes = git_in_dir(
             worktree.path(),
             &["status", "--porcelain=v1", "--untracked-files=all"],
