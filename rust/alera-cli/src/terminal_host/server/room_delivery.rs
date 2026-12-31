@@ -97,6 +97,7 @@ pub(super) struct RoomCourier {
     pub(super) updates: super::room_updates::RoomUpdates,
     pub(super) files: super::named_file_looks::FileLooks,
     pub(super) work: super::work_places::WorkPlaces,
+    pub(super) merges: super::merge_lane::MergeLane,
     /// How the other computers answered when a project was looked for.
     pub(super) remote_hosts: super::remote_room_work::RemoteHosts,
     pub(super) remote_checks: super::remote_room_work::RemoteChecks,

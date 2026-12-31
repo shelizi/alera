@@ -1,11 +1,90 @@
-use super::bot_work_requests_tests::tool;
+use super::bot_work_requests_tests::tool as answered_at_once;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::working;
+use super::merge_lane::MergeTurn;
+use super::ServerCommand;
+use crate::management_work_mcp::is_merge_work;
 use alera_core::runtime::RuntimeStore;
 use git2::{BranchType, Repository, Signature};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+
+/// Starts it like a request of the lead and returns before it is done.
+async fn start(
+    fixture: &mut Fixture,
+    request_id: i64,
+    name: &str,
+    arguments: Value,
+) -> Result<(), String> {
+    let request = json!({"generation":fixture.generation,"capability":fixture.token,
+        "tool":name,"arguments":arguments});
+    let started = fixture
+        .actor
+        .try_start_deferred_request(2, request_id, "managementMcp.call", &request)
+        .await
+        .map_err(|error| error.to_string())?;
+    assert!(started, "{name} must not run in the server");
+    Ok(())
+}
+
+async fn next_result(
+    commands: &mut UnboundedReceiver<ServerCommand>,
+) -> (i64, Result<Value, String>) {
+    let found = async {
+        loop {
+            if let ServerCommand::ManagementLookupFinished {
+                request_id, result, ..
+            } = commands.recv().await.unwrap()
+            {
+                return (request_id, result.map_err(|error| error.to_string()));
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), found)
+        .await
+        .unwrap()
+}
+
+async fn tool(fixture: &mut Fixture, name: &str, arguments: Value) -> Result<Value, String> {
+    if !is_merge_work(name) {
+        return answered_at_once(fixture, name, arguments).await;
+    }
+    let (inbox, mut commands) = unbounded_channel();
+    fixture.actor.inbox = inbox;
+    start(fixture, 1, name, arguments).await?;
+    next_result(&mut commands).await.1
+}
+
+/// Like a merge that takes long.
+async fn hold_lane(fixture: &Fixture) -> MergeTurn {
+    let place = fixture.actor.rooms.merges.take_place().await.unwrap();
+    place.turn().await.unwrap()
+}
+
+fn merge_of(batch: &str, branch: &str) -> Value {
+    json!({"batchId":batch,"branch":branch,"integrationBranch":"integration"})
+}
+
+/// One batch with branches that passed their check.
+async fn checked_batch(fixture: &mut Fixture, branches: &[(&str, &str)]) -> String {
+    let batch = make_batch(fixture, "Ready").await;
+    for (branch, tip) in branches {
+        let added = json!({"batchId":batch,"branch":branch,"workspaceId":"workspace",
+            "requiredChecks":["test"]});
+        tool(fixture, "alera.add_merge_batch_branch", added)
+            .await
+            .unwrap();
+        let check = json!({"batchId":batch,"branch":branch,"check":"test","passed":true,
+            "commitId":tip});
+        tool(fixture, "alera.record_merge_check", check)
+            .await
+            .unwrap();
+    }
+    batch
+}
 
 fn sig() -> Signature<'static> {
     Signature::now("Test User", "test@example.com").unwrap()
@@ -485,4 +564,180 @@ async fn non_lead_and_dirty_worktree_and_wrong_branch_are_rejected() {
     .await;
     assert!(wrong.is_err());
     assert_eq!(branch_tip_id(&repo, "integration"), base);
+}
+
+#[tokio::test]
+async fn a_waiting_merge_holds_nothing_up_and_refuses_a_newer_commit() {
+    let repo_dir = tempfile::tempdir().unwrap();
+    let (repo, base) = init_repo(repo_dir.path());
+    let tip = create_branch_with_commit(&repo, "feat/one", &base, "one.txt", "1\n", "one");
+    let (mut fixture, _) = setup_lead(repo_dir.path()).await;
+    let batch = checked_batch(&mut fixture, &[("feat/one", &tip)]).await;
+
+    let running = hold_lane(&fixture).await;
+    let (inbox, mut commands) = unbounded_channel();
+    fixture.actor.inbox = inbox;
+    start(
+        &mut fixture,
+        7,
+        "alera.merge_batch_branch",
+        merge_of(&batch, "feat/one"),
+    )
+    .await
+    .unwrap();
+    // The server answers others meanwhile, also about the same batch.
+    let listed = answered_at_once(&mut fixture, "alera.list_merge_batches", json!({})).await;
+    assert_eq!(listed.unwrap()["items"][0]["branches"], 1);
+    start(
+        &mut fixture,
+        8,
+        "alera.get_merge_batch",
+        json!({"batchId":batch}),
+    )
+    .await
+    .unwrap();
+    let (request, seen) = next_result(&mut commands).await;
+    assert_eq!((request, &seen.unwrap()["mergeable"]), (8, &json!(1)));
+
+    let newer = create_branch_with_commit(&repo, "feat/one", &tip, "one.txt", "2\n", "newer");
+    drop(running);
+    let (request, refused) = next_result(&mut commands).await;
+    let refused = refused.unwrap();
+    assert_eq!(request, 7);
+    assert_eq!(refused["merged"], false);
+    assert_eq!(refused["reason"], "checksNotPassed");
+    assert_eq!(refused["stale"], json!(["test"]));
+    assert_eq!(refused["tip"], newer);
+    assert_eq!(branch_tip_id(&repo, "integration"), base);
+}
+
+#[tokio::test]
+async fn merges_run_in_order_and_are_stored_after_their_client_left() {
+    let repo_dir = tempfile::tempdir().unwrap();
+    let (repo, base) = init_repo(repo_dir.path());
+    let one = create_branch_with_commit(&repo, "feat/one", &base, "one.txt", "1\n", "one");
+    let two = create_branch_with_commit(&repo, "feat/two", &base, "two.txt", "2\n", "two");
+    let (mut fixture, _) = setup_lead(repo_dir.path()).await;
+    let batch = checked_batch(&mut fixture, &[("feat/one", &one), ("feat/two", &two)]).await;
+
+    let running = hold_lane(&fixture).await;
+    let (inbox, mut commands) = unbounded_channel();
+    fixture.actor.inbox = inbox;
+    for (request, branch) in [(1, "feat/one"), (2, "feat/two")] {
+        start(
+            &mut fixture,
+            request,
+            "alera.merge_batch_branch",
+            merge_of(&batch, branch),
+        )
+        .await
+        .unwrap();
+    }
+    fixture.actor.dispose_client(2).await;
+    drop(running);
+
+    let (first, result) = next_result(&mut commands).await;
+    let result = result.unwrap();
+    assert_eq!((first, &result["fastForward"]), (1, &json!(true)));
+    let (second, result) = next_result(&mut commands).await;
+    let result = result.unwrap();
+    assert_eq!((second, &result["fastForward"]), (2, &json!(false)));
+    assert_eq!(result["auditRecorded"], true);
+    let merged = branch_tip_id(&repo, "integration");
+    for (branch, commit) in [("feat/one", &one), ("feat/two", &merged)] {
+        let entry = fixture
+            .actor
+            .runtime_store
+            .merge_batch_branch(&batch, branch)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(entry.merged_commit_id.as_ref(), Some(commit));
+    }
+}
+
+#[tokio::test]
+async fn a_merge_whose_lead_changed_meanwhile_is_refused() {
+    let repo_dir = tempfile::tempdir().unwrap();
+    let (repo, base) = init_repo(repo_dir.path());
+    let tip = create_branch_with_commit(&repo, "feat/one", &base, "one.txt", "1\n", "one");
+    let (mut fixture, _) = setup_lead(repo_dir.path()).await;
+    let batch = checked_batch(&mut fixture, &[("feat/one", &tip)]).await;
+
+    let running = hold_lane(&fixture).await;
+    let (inbox, mut commands) = unbounded_channel();
+    fixture.actor.inbox = inbox;
+    start(
+        &mut fixture,
+        1,
+        "alera.merge_batch_branch",
+        merge_of(&batch, "feat/one"),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE roomState SET leadBotId='other-lead'")
+        .execute(fixture.actor.runtime_store.pool())
+        .await
+        .unwrap();
+    drop(running);
+    assert!(next_result(&mut commands).await.1.is_err());
+    assert_eq!(branch_tip_id(&repo, "integration"), base);
+}
+
+#[tokio::test]
+async fn a_closing_host_starts_no_waiting_merge() {
+    let repo_dir = tempfile::tempdir().unwrap();
+    let (repo, base) = init_repo(repo_dir.path());
+    let tip = create_branch_with_commit(&repo, "feat/one", &base, "one.txt", "1\n", "one");
+    let (mut fixture, _) = setup_lead(repo_dir.path()).await;
+    let batch = checked_batch(&mut fixture, &[("feat/one", &tip)]).await;
+
+    let running = hold_lane(&fixture).await;
+    let (inbox, mut commands) = unbounded_channel();
+    fixture.actor.inbox = inbox;
+    start(
+        &mut fixture,
+        1,
+        "alera.merge_batch_branch",
+        merge_of(&batch, "feat/one"),
+    )
+    .await
+    .unwrap();
+    let ends = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(running);
+    });
+    fixture.actor.dispose().await;
+    // The Host waited for the one that was running.
+    assert!(ends.is_finished());
+    assert!(next_result(&mut commands).await.1.is_err());
+    assert_eq!(branch_tip_id(&repo, "integration"), base);
+}
+
+#[tokio::test]
+async fn a_closing_host_stores_the_merge_that_began() {
+    let repo_dir = tempfile::tempdir().unwrap();
+    let (repo, base) = init_repo(repo_dir.path());
+    let tip = create_branch_with_commit(&repo, "feat/one", &base, "one.txt", "1\n", "one");
+    let (mut fixture, _) = setup_lead(repo_dir.path()).await;
+    let batch = checked_batch(&mut fixture, &[("feat/one", &tip)]).await;
+    start(
+        &mut fixture,
+        1,
+        "alera.merge_batch_branch",
+        merge_of(&batch, "feat/one"),
+    )
+    .await
+    .unwrap();
+    fixture.actor.dispose().await;
+    // Whether it had begun is up to the scheduler, but both have to agree.
+    let entry = fixture
+        .actor
+        .runtime_store
+        .merge_batch_branch(&batch, "feat/one")
+        .await
+        .unwrap()
+        .unwrap();
+    let moved = branch_tip_id(&repo, "integration") == tip;
+    assert_eq!(entry.merged_commit_id.is_some(), moved);
 }

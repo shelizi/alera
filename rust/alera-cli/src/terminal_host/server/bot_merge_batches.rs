@@ -1,10 +1,19 @@
 //! Persistent merge batches of the lead. The Host, not the model, decides
-//! whether the required evidence is fresh enough for a merge.
+//! whether the required evidence is fresh enough for a merge. What reads or
+//! changes a repository runs beside the server, because a merge can take half
+//! a minute.
+use super::client_delivery::LocalClientRole;
+use super::merge_lane::MergePlace;
 use super::room_requests::stored;
-use super::ServerActor;
+use super::slow_work::SlowWork;
+use super::{ClientKind, ServerActor, ServerCommand};
+use crate::management_agent::ManagementSearchLease;
+use crate::management_mcp::ExtraRequest;
+use crate::management_work_mcp::WorkRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
-    MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, Workspace, WorkspaceStatus,
+    MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, RuntimeStore, Workspace,
+    WorkspaceStatus,
 };
 use chrono::Utc;
 use git2::{
@@ -18,14 +27,14 @@ use std::collections::BTreeMap;
 const MAX_BATCHES: usize = 50;
 const MAX_CONFLICTS: usize = 50;
 
-pub(super) struct MergeBatchCheckInput {
-    pub(super) batch_id: String,
-    pub(super) branch: String,
-    pub(super) check: MergeCheckKind,
-    pub(super) passed: bool,
-    pub(super) actor: Option<String>,
-    pub(super) commit_id: Option<String>,
-    pub(super) note: Option<String>,
+struct MergeBatchCheckInput {
+    batch_id: String,
+    branch: String,
+    check: MergeCheckKind,
+    passed: bool,
+    actor: Option<String>,
+    commit_id: Option<String>,
+    note: Option<String>,
 }
 
 #[derive(Clone)]
@@ -491,32 +500,97 @@ fn branch_json(
     value
 }
 
+async fn with_git<T: Send + 'static>(
+    failed: &'static str,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> HostResult<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| HostError::state(failed))?
+        .map_err(HostError::state)
+}
+
+fn denied() -> HostError {
+    HostError::unauthorized("A live management MCP capability is required.")
+}
+
+/// The lead that asked, with all that the work needs without the server.
+struct MergeLead {
+    store: RuntimeStore,
+    bot: String,
+    name: String,
+}
+
 impl ServerActor {
-    async fn calling_merge_lead(&self, generation: &str) -> HostResult<(String, String)> {
+    async fn merge_lead(&self, generation: &str) -> HostResult<MergeLead> {
         let bot = self.calling_bot(generation).await?;
-        let state = self.runtime_store.room_state().await.map_err(stored)?;
-        if state.lead_bot_id.as_deref() != Some(bot.as_str()) {
-            return Err(HostError::state(
-                "Only the lead of the group chat can use this tool.",
-            ));
+        let mut lead = MergeLead {
+            store: self.runtime_store.clone(),
+            bot,
+            name: "Lead".into(),
+        };
+        lead.still_leads().await?;
+        let bots = lead.store.management_bots().await.map_err(stored)?;
+        if let Some(bot) = bots.bot(&lead.bot) {
+            lead.name = bot.name.clone();
         }
-        let bots = self.runtime_store.management_bots().await.map_err(stored)?;
-        let name = bots
-            .bot(&bot)
-            .map(|bot| bot.name.clone())
-            .unwrap_or_else(|| "Lead".into());
-        Ok((bot, name))
+        Ok(lead)
     }
 
-    async fn merge_workspace(&self, workspace_id: &str) -> HostResult<Workspace> {
-        self.runtime_store
-            .find_workspace(workspace_id)
-            .await
-            .map_err(stored)?
-            .filter(|workspace| {
-                workspace.status == WorkspaceStatus::Active && workspace.archived_at.is_none()
-            })
-            .ok_or_else(|| HostError::state("Registered active workspace not found."))
+    /// Answers later, so a slow repository never holds up a Terminal.
+    pub(super) async fn start_merge_tool(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<()> {
+        self.require_auth(client_id)?;
+        if !self.clients.get(&client_id).is_some_and(|client| {
+            client.kind == ClientKind::Local && client.local_role == LocalClientRole::Cli
+        }) {
+            return Err(denied());
+        }
+        let generation = payload["generation"].as_str().ok_or_else(denied)?;
+        let token = payload["capability"].as_str().ok_or_else(denied)?;
+        let name = payload["tool"].as_str().ok_or_else(denied)?;
+        let lease = self
+            .management_agent
+            .search_lease(generation, token)
+            .ok_or_else(denied)?;
+        let ExtraRequest::Work(request) =
+            ExtraRequest::parse(name, &payload["arguments"]).map_err(HostError::format)?
+        else {
+            return Err(denied());
+        };
+        let lead = self.merge_lead(generation).await?;
+        if let WorkRequest::GetMergeBatch { batch_id, details } = request {
+            return self.deferred_request_scheduler().schedule_typed(
+                client_id,
+                request_id,
+                "managementMcp.mergeBatch",
+                async move { lead.get_merge_batch(batch_id, details).await },
+                move |client_id, request_id, result| ServerCommand::ManagementLookupFinished {
+                    client_id,
+                    request_id,
+                    lease,
+                    result,
+                },
+            );
+        }
+        let place = self.rooms.merges.take_place().await?;
+        let inbox = self.inbox.clone();
+        // Never cancelled when the client leaves: a merge that began has to
+        // store its result.
+        tokio::spawn(async move {
+            let result = lead.in_turn(request, place, &lease).await;
+            let _ = inbox.send(ServerCommand::ManagementLookupFinished {
+                client_id,
+                request_id,
+                lease,
+                result,
+            });
+        });
+        Ok(())
     }
 
     pub(super) async fn create_merge_batch(
@@ -525,7 +599,7 @@ impl ServerActor {
         title: String,
         project_id: Option<String>,
     ) -> HostResult<Value> {
-        let (bot, _) = self.calling_merge_lead(generation).await?;
+        let bot = self.merge_lead(generation).await?.bot;
         if let Some(project) = &project_id {
             if self
                 .runtime_store
@@ -546,7 +620,7 @@ impl ServerActor {
     }
 
     pub(super) async fn list_merge_batches(&self, generation: &str) -> HostResult<Value> {
-        self.calling_merge_lead(generation).await?;
+        self.merge_lead(generation).await?;
         let batches = self
             .runtime_store
             .merge_batches(MAX_BATCHES)
@@ -564,19 +638,129 @@ impl ServerActor {
         }
         Ok(json!({"kind":"mergeBatches","items":items}))
     }
+}
 
-    pub(super) async fn add_merge_batch_branch(
+impl MergeLead {
+    async fn still_leads(&self) -> HostResult<()> {
+        let state = self.store.room_state().await.map_err(stored)?;
+        if state.lead_bot_id.as_deref() != Some(self.bot.as_str()) {
+            return Err(HostError::state(
+                "Only the lead of the group chat can use this tool.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Everything the decision rests on is read when its turn has come. A
+    /// commit made while a merge waited leaves its checks stale.
+    async fn in_turn(
         &self,
-        generation: &str,
+        mut request: WorkRequest,
+        place: MergePlace,
+        lease: &ManagementSearchLease,
+    ) -> HostResult<Value> {
+        if let WorkRequest::RecordMergeCheck {
+            batch_id,
+            branch,
+            commit_id,
+            ..
+        } = &mut request
+        {
+            // What was checked is the commit of now, not one that arrives
+            // while this waits.
+            if commit_id.is_none() {
+                *commit_id = self.present_tip(batch_id, branch).await;
+            }
+        }
+        let turn = place.turn().await?;
+        let _slow = SlowWork::watch_background("managementMcp.merge", turn.waited_ms);
+        if !lease.is_current() {
+            return Err(denied());
+        }
+        self.still_leads().await?;
+        match request {
+            WorkRequest::AddMergeBatchBranch {
+                batch_id,
+                branch,
+                workspace_id,
+                assignment_id,
+                required_checks,
+            } => {
+                self.add_merge_batch_branch(
+                    batch_id,
+                    branch,
+                    workspace_id,
+                    assignment_id,
+                    required_checks,
+                )
+                .await
+            }
+            WorkRequest::RecordMergeCheck {
+                batch_id,
+                branch,
+                check,
+                passed,
+                actor,
+                commit_id,
+                note,
+            } => {
+                self.record_merge_batch_check(MergeBatchCheckInput {
+                    batch_id,
+                    branch,
+                    check,
+                    passed,
+                    actor,
+                    commit_id,
+                    note,
+                })
+                .await
+            }
+            WorkRequest::MergeBatchBranch {
+                batch_id,
+                branch,
+                integration_branch,
+            } => {
+                self.merge_batch_branch(batch_id, branch, integration_branch)
+                    .await
+            }
+            _ => Err(denied()),
+        }
+    }
+
+    /// `None` when it is not known; the request itself then says why.
+    async fn present_tip(&self, batch_id: &str, branch: &str) -> Option<String> {
+        let entry = self.store.merge_batch_branch(batch_id, branch).await;
+        let entry = entry.ok().flatten()?;
+        let path = self.merge_workspace(&entry.workspace_id).await.ok()?.path;
+        let branch = branch.to_owned();
+        with_git("The commit check failed.", move || {
+            branch_tip(&open_repository(&path)?, &branch)
+        })
+        .await
+        .ok()
+    }
+
+    async fn merge_workspace(&self, workspace_id: &str) -> HostResult<Workspace> {
+        self.store
+            .find_workspace(workspace_id)
+            .await
+            .map_err(stored)?
+            .filter(|workspace| {
+                workspace.status == WorkspaceStatus::Active && workspace.archived_at.is_none()
+            })
+            .ok_or_else(|| HostError::state("Registered active workspace not found."))
+    }
+
+    async fn add_merge_batch_branch(
+        &self,
         batch_id: String,
         branch: String,
         workspace_id: String,
         assignment_id: Option<String>,
         checks: Vec<MergeCheckKind>,
     ) -> HostResult<Value> {
-        self.calling_merge_lead(generation).await?;
         if self
-            .runtime_store
+            .store
             .merge_batch(&batch_id)
             .await
             .map_err(stored)?
@@ -586,7 +770,7 @@ impl ServerActor {
         }
         if let Some(assignment) = &assignment_id {
             if self
-                .runtime_store
+                .store
                 .bot_assignment(assignment)
                 .await
                 .map_err(stored)?
@@ -598,12 +782,12 @@ impl ServerActor {
         let workspace = self.merge_workspace(&workspace_id).await?;
         let path = workspace.path.clone();
         let branch_name = branch.clone();
-        let tip = tokio::task::spawn_blocking(move || validate_source_branch(&path, &branch_name))
-            .await
-            .map_err(|_| HostError::state("The branch check failed."))?
-            .map_err(HostError::state)?;
+        let tip = with_git("The branch check failed.", move || {
+            validate_source_branch(&path, &branch_name)
+        })
+        .await?;
         let entry = self
-            .runtime_store
+            .store
             .upsert_merge_branch(
                 &batch_id,
                 &branch,
@@ -619,11 +803,7 @@ impl ServerActor {
             "requiredChecks":entry.required_checks,"tip":tip}))
     }
 
-    pub(super) async fn record_merge_batch_check(
-        &self,
-        generation: &str,
-        input: MergeBatchCheckInput,
-    ) -> HostResult<Value> {
+    async fn record_merge_batch_check(&self, input: MergeBatchCheckInput) -> HostResult<Value> {
         let MergeBatchCheckInput {
             batch_id,
             branch,
@@ -633,9 +813,9 @@ impl ServerActor {
             commit_id,
             note,
         } = input;
-        let (bot, lead_name) = self.calling_merge_lead(generation).await?;
+        let (bot, lead_name) = (&self.bot, &self.name);
         let entry = self
-            .runtime_store
+            .store
             .merge_batch_branch(&batch_id, &branch)
             .await
             .map_err(stored)?
@@ -644,23 +824,21 @@ impl ServerActor {
         let path = workspace.path.clone();
         let branch_name = branch.clone();
         let explicit = commit_id.clone();
-        let (tip, commit) = tokio::task::spawn_blocking(move || {
+        let (tip, commit) = with_git("The commit check failed.", move || {
             source_commit(&path, &branch_name, explicit.as_deref())
         })
-        .await
-        .map_err(|_| HostError::state("The commit check failed."))?
-        .map_err(HostError::state)?;
+        .await?;
         let actor = actor.unwrap_or_else(|| lead_name.clone());
         let recorded = self
-            .runtime_store
+            .store
             .record_merge_check(alera_core::runtime::NewMergeCheck {
                 batch_id: &batch_id,
                 branch_name: &branch,
                 kind: check,
                 passed,
                 actor: &actor,
-                recorded_by_bot_id: &bot,
-                recorded_by_name: &lead_name,
+                recorded_by_bot_id: bot,
+                recorded_by_name: lead_name,
                 commit: &commit,
                 note: note.as_deref(),
                 now: Utc::now(),
@@ -675,26 +853,20 @@ impl ServerActor {
         )
     }
 
-    pub(super) async fn get_merge_batch(
-        &self,
-        generation: &str,
-        batch_id: String,
-        details: bool,
-    ) -> HostResult<Value> {
-        self.calling_merge_lead(generation).await?;
+    async fn get_merge_batch(&self, batch_id: String, details: bool) -> HostResult<Value> {
         let batch = self
-            .runtime_store
+            .store
             .merge_batch(&batch_id)
             .await
             .map_err(stored)?
             .ok_or_else(|| HostError::state("Merge batch not found."))?;
         let branches = self
-            .runtime_store
+            .store
             .merge_batch_branches(&batch_id)
             .await
             .map_err(stored)?;
         let latest = self
-            .runtime_store
+            .store
             .latest_merge_checks(&batch_id)
             .await
             .map_err(stored)?;
@@ -733,23 +905,21 @@ impl ServerActor {
         )
     }
 
-    pub(super) async fn merge_batch_branch(
+    async fn merge_batch_branch(
         &self,
-        generation: &str,
         batch_id: String,
         branch: String,
         integration_branch: String,
     ) -> HostResult<Value> {
-        self.calling_merge_lead(generation).await?;
         let entry = self
-            .runtime_store
+            .store
             .merge_batch_branch(&batch_id, &branch)
             .await
             .map_err(stored)?
             .ok_or_else(|| HostError::state("Merge branch not found."))?;
         let workspace = self.merge_workspace(&entry.workspace_id).await?;
         let latest: Vec<_> = self
-            .runtime_store
+            .store
             .latest_merge_checks(&batch_id)
             .await
             .map_err(stored)?
@@ -761,12 +931,10 @@ impl ServerActor {
         let source = branch.clone();
         let integration = integration_branch.clone();
         let required = entry.required_checks.clone();
-        let run = tokio::task::spawn_blocking(move || {
+        let run = with_git("The merge failed.", move || {
             merge_checked(&path, &source, &integration, required, latest)
         })
-        .await
-        .map_err(|_| HostError::state("The merge failed."))?
-        .map_err(HostError::state)?;
+        .await?;
         match run {
             MergeRun::Refused { gate, tip } => Ok(json!({"kind":"mergeBatchBranchResult",
                 "merged":false,"reason":"checksNotPassed","batchId":batch_id,"branch":branch,
@@ -788,7 +956,7 @@ impl ServerActor {
                 fast_forward,
             } => {
                 let audit = self
-                    .runtime_store
+                    .store
                     .record_merge_result(
                         &batch_id,
                         &branch,
@@ -797,7 +965,10 @@ impl ServerActor {
                         Utc::now(),
                     )
                     .await
-                    .unwrap_or(false);
+                    .unwrap_or_else(|error| {
+                        tracing::warn!("the result of a merge was not stored: {error}");
+                        false
+                    });
                 Ok(
                     json!({"kind":"mergeBatchBranchResult","merged":true,"batchId":batch_id,
                     "branch":branch,"integrationBranch":integration_branch,

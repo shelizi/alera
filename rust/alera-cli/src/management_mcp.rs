@@ -1154,8 +1154,9 @@ async fn call_host_once(
         let deadline = match tool {
             Some(name) if name.starts_with("alera.propose_") => 180_000,
             Some("alera.search_agent_sessions") => 60_000,
-            Some("alera.merge_batch_branch") => 30_000,
-            Some("alera.add_merge_batch_branch" | "alera.record_merge_check" | "alera.get_merge_batch") => 10_000,
+            // These wait for merges asked for before them.
+            Some("alera.merge_batch_branch" | "alera.add_merge_batch_branch" | "alera.record_merge_check") => 55_000,
+            Some("alera.get_merge_batch") => 10_000,
             Some("alera.read_terminal_screen" | "alera.send_agent_keys") => 10_000,
             Some(name) if crate::management_work_mcp::is_lookup(name) => 30_000,
             // It may have to open the Terminal of the Agent first.

@@ -3,6 +3,8 @@ use super::{control_file, ServerActor};
 use std::time::Duration;
 
 const HISTORY_SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// A merge that moved the branch still has to store its result.
+const MERGE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(60);
 
 impl ServerActor {
     pub(super) async fn dispose(&mut self) {
@@ -10,6 +12,7 @@ impl ServerActor {
             return;
         }
         self.disposed = true;
+        self.rooms.merges.close();
         for tab_id in self.agent_title_jobs.keys().cloned().collect::<Vec<_>>() {
             self.cancel_agent_title_job(&tab_id);
         }
@@ -49,6 +52,9 @@ impl ServerActor {
             tracing::warn!(
                 "terminal history still has in-memory writes after shutdown drain timeout"
             );
+        }
+        if !self.rooms.merges.finish(MERGE_SHUTDOWN_TIMEOUT).await {
+            tracing::warn!("a merge was still running when the Host ended");
         }
         control_file::delete_control_file(&self.control_file_path);
     }

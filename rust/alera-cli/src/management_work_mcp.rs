@@ -179,6 +179,14 @@ pub(crate) fn is_lookup(name: &str) -> bool {
     )
 }
 
+/// Reads or changes a repository for a merge batch.
+pub(crate) fn is_merge_work(name: &str) -> bool {
+    matches!(
+        name,
+        ADD_MERGE_BRANCH | RECORD_MERGE_CHECK | GET_MERGE_BATCH | MERGE_BRANCH
+    )
+}
+
 pub(crate) fn catalog() -> Vec<Value> {
     let id = || json!({"type":"string","format":"uuid"});
     let name = || json!({"type":"string","minLength":1,"maxLength":256});
