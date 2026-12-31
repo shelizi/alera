@@ -162,10 +162,12 @@ fn linked_worktree_changes_only_its_checkout_not_the_primary_one() {
 
 #[test]
 fn actual_status_picker_only_opens_this_form_in_status_switch_mode() {
-    let main = include_str!("../src/main.rs");
+    let status_bar = include_str!("../src/native_status_bar.rs");
     let footer = include_str!("../src/native_git_graph_center_ui.rs");
     let form = include_str!("../src/native_status_branch_create_ui.rs");
-    assert!(main.contains(".child(self.render_status_branch_popover("));
+    assert!(status_bar.contains(
+        ".update(cx, |view, cx| view.render_status_branch_popover(window, cx))"
+    ));
     assert!(footer.contains(".when(mode == GitGraphBranchPickerMode::StatusSwitch, |panel| {\n                panel.child(self.render_status_create_branch_action("));
     assert!(form.contains("Checkbox::new(\"status-create-branch-switch\")"));
     assert!(form.contains("Cell::new(mutation::DEFAULT_SWITCH_AFTER_CREATE)"));
