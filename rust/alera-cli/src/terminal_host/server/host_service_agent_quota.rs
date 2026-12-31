@@ -1,13 +1,13 @@
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alera_core::runtime::{RuntimeAgentQuotaSettings, RuntimeStore};
-use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OnceCell};
 
 use crate::agent_quota::{
@@ -16,12 +16,12 @@ use crate::agent_quota::{
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, event, ok_response};
 
+use super::client_delivery::LocalClientRole;
 use super::deferred_admission::DeferredRequestClass;
 use super::host_service_agent_quota_partial::{
     apply_partial_quota_update, optional_quota_text, quota_fetch_payload,
 };
 use super::host_service_requests::required_non_blank;
-use super::client_delivery::LocalClientRole;
 use super::{ClientKind, ServerActor, ServerCommand};
 
 pub(super) const AGENT_QUOTA_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
@@ -45,7 +45,10 @@ impl AgentQuotaFetchCoalescer {
                     .or_insert_with(|| Arc::new(OnceCell::new())),
             )
         };
-        let result = shared.get_or_init(|| async move { fetch().await }).await.clone();
+        let result = shared
+            .get_or_init(|| async move { fetch().await })
+            .await
+            .clone();
         let mut in_flight = self.in_flight.lock().await;
         if in_flight
             .get(&key)
@@ -172,7 +175,11 @@ impl ServerActor {
         }
         let days = payload
             .as_object()
-            .filter(|fields| fields.len() == 1 || (fields.len() == 2 && fields.get("includeModels").and_then(Value::as_bool) == Some(true)))
+            .filter(|fields| {
+                fields.len() == 1
+                    || (fields.len() == 2
+                        && fields.get("includeModels").and_then(Value::as_bool) == Some(true))
+            })
             .and_then(|fields| fields.get("days"))
             .and_then(Value::as_u64)
             .filter(|days| matches!(days, 7 | 30 | 90))
@@ -188,16 +195,20 @@ impl ServerActor {
             Some(client_id),
             async move {
                 let result = async {
-                    let settings = settings_query.load().await.map_err(|_| {
-                        HostError::state("Local usage profiles could not be read.")
-                    })?;
-                    fetch_native_usage_profiles(json!({
-                        "sinceDay": start.to_string(),
-                        "untilDay": end.to_string(),
-                        "includeGrok": true,
-                        "claudeDefaultEnabled": settings.claude_default_show_in_usage,
-                        "claudeProfiles": settings.claude_profiles_for_usage(),
-                    }), include_models)
+                    let settings = settings_query
+                        .load()
+                        .await
+                        .map_err(|_| HostError::state("Local usage profiles could not be read."))?;
+                    fetch_native_usage_profiles(
+                        json!({
+                            "sinceDay": start.to_string(),
+                            "untilDay": end.to_string(),
+                            "includeGrok": true,
+                            "claudeDefaultEnabled": settings.claude_default_show_in_usage,
+                            "claudeProfiles": settings.claude_profiles_for_usage(),
+                        }),
+                        include_models,
+                    )
                     .await
                     .map_err(|_| HostError::state("Local usage profiles could not be read."))
                 }
@@ -269,8 +280,8 @@ impl ServerActor {
                         provider,
                         account_id,
                     )
-                        .await
-                        .map_err(|error| HostError::state(error.to_string()))?;
+                    .await
+                    .map_err(|error| HostError::state(error.to_string()))?;
                     Ok(reply)
                 }
                 .await;
@@ -553,7 +564,9 @@ pub(super) fn merge_quota_snapshots(cached: &Value, mut fresh: Value) -> Value {
         let provider = snapshot.get("provider");
         let account_id = snapshot.get("accountId");
         let Some(old) = previous.iter().find(|candidate| {
-            candidate.get("provider") == provider && candidate.get("accountId") == account_id
+            candidate.get("provider") == provider
+                && candidate.get("accountId") == account_id
+                && holds_a_reading(candidate)
         }) else {
             continue;
         };
@@ -565,6 +578,15 @@ pub(super) fn merge_quota_snapshots(cached: &Value, mut fresh: Value) -> Value {
         }
     }
     fresh
+}
+
+/// Only a row that was once read has figures and a read time worth keeping. A
+/// failed row carries the time of the attempt, which must not show as an update.
+fn holds_a_reading(snapshot: &Value) -> bool {
+    matches!(
+        snapshot.get("status").and_then(Value::as_str),
+        Some("ok" | "stale")
+    )
 }
 
 pub(super) fn upsert_quota_snapshot(cached: Option<&Value>, snapshot: Value) -> Value {
@@ -593,6 +615,9 @@ fn mark_quota_payload_stale(cached: &Value, error: &str) -> Value {
     let mut value = cached.clone();
     if let Some(snapshots) = value.get_mut("snapshots").and_then(Value::as_array_mut) {
         for snapshot in snapshots {
+            if !holds_a_reading(snapshot) {
+                continue;
+            }
             if let Some(object) = snapshot.as_object_mut() {
                 object.insert("status".to_string(), json!("stale"));
                 object.insert("error".to_string(), json!(error));
@@ -696,6 +721,44 @@ mod tests {
     }
 
     #[test]
+    fn a_provider_that_was_never_read_does_not_turn_stale() {
+        let failed = |updated_at: i64| {
+            json!({"snapshots": [{
+                "provider":"codex",
+                "accountId":"default",
+                "status":"error",
+                "updatedAt":updated_at,
+                "error":"Quota provider request timed out",
+                "windows":[]
+            }]})
+        };
+
+        let merged = merge_quota_snapshots(&failed(1234), failed(5678));
+        assert_eq!(merged["snapshots"][0]["status"], "error");
+        let marked = mark_quota_payload_stale(&failed(1234), "offline");
+        assert_eq!(marked["snapshots"][0]["status"], "error");
+    }
+
+    #[test]
+    fn repeated_timeouts_keep_the_first_read_time() {
+        let read = json!({"snapshots": [{
+            "provider":"codex","accountId":"default","status":"ok",
+            "updatedAt":1234,"windows":[{"label":"week","usedPercent":37.0}]
+        }]});
+        let timed_out = json!({"snapshots": [{
+            "provider":"codex","accountId":"default","status":"error",
+            "updatedAt":5678,"error":"Quota provider request timed out","windows":[]
+        }]});
+
+        let once = merge_quota_snapshots(&read, timed_out.clone());
+        let twice = merge_quota_snapshots(&once, timed_out);
+
+        assert_eq!(twice["snapshots"][0]["status"], "stale");
+        assert_eq!(twice["snapshots"][0]["updatedAt"], 1234);
+        assert_eq!(twice["snapshots"][0]["windows"][0]["usedPercent"], 37.0);
+    }
+
+    #[test]
     fn slow_provider_keeps_previous_numbers_and_last_read_time() {
         let cached = json!({"snapshots": [{
             "provider":"codex",
@@ -759,13 +822,27 @@ mod native_usage_profile_tests {
         .await;
         for client in [2, 3] {
             assert_eq!(
-                actor.start_native_usage_profiles_request(client, 1, &json!({"days": 7, "includeModels": true}))
-                    .unwrap_err().outcome_class(),
+                actor
+                    .start_native_usage_profiles_request(
+                        client,
+                        1,
+                        &json!({"days": 7, "includeModels": true})
+                    )
+                    .unwrap_err()
+                    .outcome_class(),
                 OutcomeClass::Unauthorized
             );
         }
-        for invalid in [json!({"days": 6}), json!({"days": 30, "accountId": "synthetic"}), json!({"days": 7, "includeModels": false}), json!({"days": 7, "includeModels": true, "model": "synthetic"}), json!({})] {
-            assert!(actor.start_native_usage_profiles_request(1, 1, &invalid).is_err());
+        for invalid in [
+            json!({"days": 6}),
+            json!({"days": 30, "accountId": "synthetic"}),
+            json!({"days": 7, "includeModels": false}),
+            json!({"days": 7, "includeModels": true, "model": "synthetic"}),
+            json!({}),
+        ] {
+            assert!(actor
+                .start_native_usage_profiles_request(1, 1, &invalid)
+                .is_err());
         }
     }
 }

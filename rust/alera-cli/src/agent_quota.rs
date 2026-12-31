@@ -170,8 +170,7 @@ fn spawn_quota_provider<F>(
     account_id: String,
     display_name: String,
     fetch: F,
-)
-where
+) where
     F: Future<Output = QuotaSnapshot> + Send + 'static,
 {
     tasks.spawn(fetch_quota_provider(
@@ -189,8 +188,7 @@ fn spawn_detached_quota_provider<F>(
     account_id: String,
     display_name: String,
     fetch: F,
-)
-where
+) where
     F: Future<Output = QuotaSnapshot> + Send + 'static,
 {
     tasks.spawn(fetch_quota_provider_detached(
@@ -254,8 +252,7 @@ fn spawn_permitted_quota_provider<F, Fut>(
     account_id: String,
     display_name: String,
     fetch: F,
-)
-where
+) where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = QuotaSnapshot> + Send + 'static,
 {
@@ -542,9 +539,7 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
                     "grok",
                     "default".to_string(),
                     "Grok Build".to_string(),
-                    async move {
-                        fetch_grok(executable.as_deref().map(std::path::Path::new)).await
-                    },
+                    async move { fetch_grok(executable.as_deref().map(std::path::Path::new)).await },
                 );
             }
             "cursor" => {

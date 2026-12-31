@@ -70,12 +70,7 @@ impl ServerActor {
                 let result = async {
                     let payload = quota_fetch_payload(&settings, &json!({}), None, None);
                     let reply = fetch_coalesced_agent_quotas(
-                        coalescer,
-                        store,
-                        settings,
-                        payload,
-                        None,
-                        None,
+                        coalescer, store, settings, payload, None, None,
                     )
                     .await;
                     reply.map_err(|_| HostError::state("Quota could not be read."))

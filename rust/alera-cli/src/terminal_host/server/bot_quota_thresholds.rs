@@ -330,12 +330,7 @@ impl ServerActor {
                             None,
                         );
                         let reply = super::host_service_agent_quota::fetch_coalesced_agent_quotas(
-                            coalescer,
-                            store,
-                            settings,
-                            payload,
-                            None,
-                            None,
+                            coalescer, store, settings, payload, None, None,
                         )
                         .await
                         .map_err(|_| {
