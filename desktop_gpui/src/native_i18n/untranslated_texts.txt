@@ -300,3 +300,9 @@
 # Words the Host stores, matched here to show them in the own language.
 "Other (typed by the user): "
 "Alera closed before it was finished"
+
+# Signs of an error that says nothing to the user. Compared with it, never shown.
+"os error"
+"host error"
+"runtime error"
+"client is"
