@@ -8,7 +8,8 @@ use crate::{
     cli::RuntimeDirArgs,
     desktop_settings_commands::hook_cas_contract::native_agent_hooks_projection,
     mcp::{read_mcp_line, McpLine},
-    runtime_host_client::{ConnectionEvent, SharedHostSession, REQUEST_TIMEOUT},
+    runtime_host_client::{ConnectionEvent, MultiplexError, SharedHostSession, REQUEST_TIMEOUT},
+    sidebar_order_commands::{projection_with_activity, read_prefs},
 };
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
@@ -346,7 +347,8 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         | "project.list"
         | "workspace.listAll"
         | "workspaceTag.list"
-        | "workspaceSection.list" => &[],
+        | "workspaceSection.list"
+        | "sidebarOrder.get" => &[],
         "mobile.status.get" => &["includeNetworkStatus"],
         "tab.list" => &["workspaceId"],
         "tab.upsert" => &[
@@ -781,6 +783,35 @@ fn translate_method(method: &str) -> &'static str {
     }
 }
 
+/// What the Host says for one request of the bridge. The sidebar order is not a
+/// Host request: it is read and cut down here as `alera settings` prints it, so
+/// that neither the whole preferences nor the activity list pass the bridge.
+async fn host_data(
+    session: &SharedHostSession,
+    method: &str,
+    payload: Value,
+    timeout: Duration,
+) -> Result<Value, MultiplexError> {
+    if method != "sidebarOrder.get" {
+        return session
+            .request(translate_method(method), payload, timeout)
+            .await;
+    }
+    let record = session
+        .request("workbenchViewPrefs.get", json!({}), timeout)
+        .await?;
+    let Some((prefs, revision)) = read_prefs(&record) else {
+        return Ok(Value::Null);
+    };
+    let activity = async {
+        session
+            .request("workspaceActivity.list", json!({}), timeout)
+            .await
+            .ok()
+    };
+    Ok(projection_with_activity(revision, &prefs, activity).await)
+}
+
 /// Reading quotas asks the providers, which takes longer than a stored value.
 fn request_timeout(method: &str) -> Duration {
     match method {
@@ -819,6 +850,11 @@ fn project_response(method: &str, data: Value) -> Result<Value, (&'static str, &
             .ok_or(("invalid_response", "Invalid peer access status response")),
         "peerAccess.audit" => project_peer_access_audit(&data)
             .ok_or(("invalid_response", "Invalid peer access audit response")),
+        "sidebarOrder.get" if data["kind"] == "sidebarOrder" => Ok(data),
+        "sidebarOrder.get" => Err((
+            "invalid_response",
+            "Host returned invalid shared sidebar order preferences",
+        )),
         _ => Ok(data),
     }
 }
@@ -938,7 +974,6 @@ async fn run_with_session(
         }
         previous = id;
         let method = method.to_owned();
-        let host_method = translate_method(&method);
         let payload = payload.clone();
         let permit = semaphore
             .clone()
@@ -951,7 +986,7 @@ async fn run_with_session(
             let _permit = permit;
             let started = tokio::time::Instant::now();
             let timeout = request_timeout(&method);
-            let frame = match session.request(host_method, payload, timeout).await {
+            let frame = match host_data(&session, &method, payload, timeout).await {
                 Ok(data) => {
                     let elapsed_ms = started.elapsed().as_millis() as u64;
                     match project_response(&method, data) {
@@ -1380,6 +1415,41 @@ mod tests {
         assert_eq!(quota, json!({"enabledProviders": ["claude", "codex"]}));
     }
 
+    #[test]
+    fn the_sidebar_order_is_the_only_way_to_its_host_data() {
+        let accepts = |method: &str, payload: Value| {
+            validate_envelope(&json!({"id":1,"method":method,"payload":payload})).is_ok()
+        };
+        assert!(accepts("sidebarOrder.get", json!({})));
+        assert!(!accepts("sidebarOrder.get", json!({"kind":"project"})));
+        for method in [
+            "workbenchViewPrefs.get",
+            "workbenchViewPrefs.update",
+            "workspaceActivity.list",
+            "sidebarOrder.set",
+        ] {
+            assert!(!accepts(method, json!({})), "{method}");
+        }
+        assert!(project_response("sidebarOrder.get", Value::Null).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_sidebar_order_is_what_the_cli_prints() {
+        let data: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/polled_host_reads.json")).unwrap();
+        let (dir, _) = spawn_mock_host("sidebar_order").await;
+        let (events, _received) = mpsc::unbounded_channel();
+        let session = SharedHostSession::new(dir.path().to_path_buf(), false, events);
+        let answer = host_data(&session, "sidebarOrder.get", json!({}), REQUEST_TIMEOUT)
+            .await
+            .unwrap();
+        assert_eq!(answer, data["sidebarOrder"]["cli"]);
+        assert_eq!(
+            project_response("sidebarOrder.get", answer.clone()).unwrap(),
+            answer
+        );
+    }
+
     async fn spawn_mock_host(
         mode: &'static str,
     ) -> (tempfile::TempDir, Arc<std::sync::atomic::AtomicUsize>) {
@@ -1432,6 +1502,19 @@ mod tests {
                                     let reply = json!({"id": id, "ok": true, "payload": {"items": []}});
                                     let _ = w.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
                                 });
+                            }
+                            ("sidebar_order", "workbenchViewPrefs.get" | "workspaceActivity.list") => {
+                                let data: Value = serde_json::from_str(include_str!(
+                                    "../tests/fixtures/polled_host_reads.json"
+                                ))
+                                .unwrap();
+                                let part = if kind == "workbenchViewPrefs.get" {
+                                    "record"
+                                } else {
+                                    "activity"
+                                };
+                                let reply = json!({"id": id, "ok": true, "payload": data["sidebarOrder"][part]});
+                                let _ = w.lock().await.write_all(format!("{reply}\n").as_bytes()).await;
                             }
                             ("single_timeout_recovers", "status.get") => {
                                 let reply = json!({"id": id, "ok": true, "payload": {"activeSessions": 2}});

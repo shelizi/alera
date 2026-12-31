@@ -1,6 +1,18 @@
 //! Shared settings of the desktop apps, the sidebar order and local setup.
 use super::*;
 
+/// `settings sidebar-order-get` prints the answer as it is, up to the limit of
+/// every settings response.
+fn sidebar_order_cli_shape(answer: Value) -> io::Result<Value> {
+    if serde_json::to_vec_pretty(&answer)?.len() as u64 >= MAX_RESPONSE_BYTES {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "Settings response exceeded limit",
+        ));
+    }
+    Ok(answer)
+}
+
 impl RuntimeCliBridge {
     /// Read exactly six non-secret Classic/Native shared settings through the
     /// already running Host; this does not read RuntimeStore SQLite directly.
@@ -179,8 +191,22 @@ impl RuntimeCliBridge {
     }
 
     /// Read only the Host-owned manual Project/Worktree order. No local shadow.
+    /// Read every time the project tree is refreshed, so it uses the connection
+    /// that stays open. Changes to the order still go through the CLI.
     pub fn sidebar_order_snapshot(&self) -> io::Result<SidebarOrderPrefs> {
-        let response = self.desktop_settings_command(&[OsString::from("sidebar-order-get")])?;
+        if !self.has_control_file() {
+            return Err(io::Error::new(
+                ErrorKind::NotConnected,
+                "Classic Runtime Host is not running",
+            ));
+        }
+        let response = polled_reads::host_or_cli(
+            self.rpc_client
+                .request("sidebarOrder.get", serde_json::json!({})),
+            sidebar_order_cli_shape,
+            || self.desktop_settings_command(&[OsString::from("sidebar-order-get")]),
+        )
+        .map_err(polled_reads::ReadFailure::into_io)?;
         SidebarOrderPrefs::from_json(&response)
     }
 
@@ -279,6 +305,66 @@ fn validate_desktop_settings_cas_readback(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native_rpc_client::{RpcError, RpcErrorKind};
+
+    fn rpc_error(kind: RpcErrorKind) -> RpcError {
+        RpcError {
+            kind,
+            elapsed_ms: 0,
+            message: "test".to_owned(),
+        }
+    }
+
+    /// The bridge tests of the CLI prove that the Host data gives `cli`.
+    #[test]
+    fn the_sidebar_order_is_the_same_from_the_connection_and_the_cli() {
+        let data: Value = serde_json::from_str(include_str!(
+            "../../rust/alera-cli/tests/fixtures/polled_host_reads.json"
+        ))
+        .unwrap();
+        let cli = data["sidebarOrder"]["cli"].clone();
+        let shown = polled_reads::host_or_cli(Ok(cli.clone()), sidebar_order_cli_shape, || {
+            panic!("the CLI must not be started")
+        })
+        .unwrap();
+        assert_eq!(shown, cli);
+        let prefs = SidebarOrderPrefs::from_json(&shown).unwrap();
+        assert_eq!(prefs.revision, 7);
+        assert_eq!(prefs.workspace_activity_ms.len(), 1);
+        let huge = serde_json::json!({"projectOrder": ["x".repeat(MAX_RESPONSE_BYTES as usize)]});
+        assert!(sidebar_order_cli_shape(huge).is_err());
+    }
+
+    #[test]
+    fn only_a_bridge_without_the_sidebar_order_starts_the_cli() {
+        for kind in [
+            RpcErrorKind::UnsupportedBridge,
+            RpcErrorKind::InvalidRequest,
+        ] {
+            let mut started = 0;
+            let answer = polled_reads::host_or_cli(Err(rpc_error(kind)), Ok, || {
+                started += 1;
+                Ok(serde_json::json!({}))
+            });
+            assert!(answer.is_ok());
+            assert_eq!(started, 1, "{kind:?}");
+        }
+        for kind in [
+            RpcErrorKind::NotRunning,
+            RpcErrorKind::Timeout,
+            RpcErrorKind::Disconnected,
+            RpcErrorKind::HeartbeatExhausted,
+            RpcErrorKind::HostError,
+            RpcErrorKind::InvalidResponse,
+            RpcErrorKind::ResponseTooLarge,
+            RpcErrorKind::IoError,
+        ] {
+            let answer = polled_reads::host_or_cli(Err(rpc_error(kind)), Ok, || {
+                panic!("the CLI must not be started")
+            });
+            assert!(answer.is_err(), "{kind:?}");
+        }
+    }
 
     #[test]
     fn desktop_settings_workspace_directory_requires_scoped_readback_shape() {
