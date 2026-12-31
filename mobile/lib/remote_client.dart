@@ -74,3 +74,4 @@ export 'package:alera_mobile/src/features/workbench/presentation/mobile_git_grap
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/workspace_removal_error_text.dart';
+export 'package:alera_shared/agent_preview_text.dart';

@@ -218,7 +218,7 @@ String _agentRunDescription(AgentPresenceSummary status) {
   }
   final assistantMessage = status.lastAssistantMessage?.trim() ?? '';
   if (assistantMessage.isNotEmpty) {
-    return assistantMessage;
+    return agentPreviewText(assistantMessage);
   }
   return '${agentDisplayName(status.agentType)} · ${agentRunStateLabel(status)}';
 }

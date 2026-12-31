@@ -58,7 +58,9 @@ class const SidebarAgent({
       if (tool.isNotEmpty) return input.isEmpty ? tool : '$tool: $input';
     }
     final answer = presence.lastAssistantMessage?.trim() ?? '';
-    return answer.isEmpty ? '$name · ${tr(state.label)}' : answer;
+    return answer.isEmpty
+        ? '$name · ${tr(state.label)}'
+        : agentPreviewText(answer);
   }
 
   String tooltip(Translate tr) {

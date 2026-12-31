@@ -1,0 +1,48 @@
+/// A prompt or message of an Agent as the plain text of a preview.
+///
+/// A startup command that could not be pasted reaches the Agent with `<LF>`
+/// and `<TAB>` for its line breaks and tabs, and the Agent reports it that way.
+/// Markdown marks are dropped because a preview does not render them. Code keeps
+/// what is between its marks.
+String agentPreviewText(String source) {
+  final lines = <String>[];
+  var fenced = false;
+  for (final raw
+      in source.replaceAll('<LF>', '\n').replaceAll('<TAB>', ' ').split('\n')) {
+    if (raw.trimLeft().startsWith('```')) {
+      fenced = !fenced;
+      continue;
+    }
+    final line = fenced ? raw.trimRight() : _plain(raw.trim());
+    if (line.isNotEmpty) lines.add(line);
+  }
+  return lines.join('\n');
+}
+
+final _codeSpan = RegExp(r'(`+)(.+?)\1');
+final _kept = RegExp('\u0000(\\d+)\u0000');
+final _blockMark = RegExp(r'^(?:#{1,6}\s+|>\s+)+');
+final _link = RegExp(
+  r'(?<![\w\]])!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)',
+);
+
+// A slash beside the stars is a file pattern such as `src/**/*.dart`.
+final _bold = RegExp(r'\*\*(?=[^\s*/])(.+?)(?<=[^\s*/])\*\*');
+
+// A preview cut short can hold an opening mark only.
+final _openBold = RegExp(r'(?<=^|\s)\*\*(?=[^\s*/])');
+
+String _plain(String line) {
+  final code = <String>[];
+  return line
+      .replaceAllMapped(_codeSpan, (match) {
+        code.add(match.group(2)!);
+        return '\u0000${code.length - 1}\u0000';
+      })
+      .replaceFirst(_blockMark, '')
+      .replaceAllMapped(_link, (match) => match.group(1)!)
+      .replaceAllMapped(_bold, (match) => match.group(1)!)
+      .replaceAll(_openBold, '')
+      .replaceAll('`', '')
+      .replaceAllMapped(_kept, (match) => code[int.parse(match.group(1)!)]);
+}
