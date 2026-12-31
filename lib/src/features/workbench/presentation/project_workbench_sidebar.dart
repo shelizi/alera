@@ -1,3 +1,4 @@
+import 'package:alera/src/design_system/feedback/alera_scrollable_tooltip.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_section_dialog.dart';
 
 import 'dart:async';

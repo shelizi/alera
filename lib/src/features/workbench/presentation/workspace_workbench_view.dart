@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera/src/design_system/feedback/alera_scrollable_tooltip.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/app/localization/alera_localizations.dart';

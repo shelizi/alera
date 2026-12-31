@@ -153,9 +153,6 @@ impl Workbench {
             .border_color(if selected { rgb(alera_gpui_desktop::visual_tokens::ACCENT) } else { gpui::rgba(0) })
             .when(selected, |icon| icon.bg(rgb(SELECTED_ICON_FILL)))
             .hover(|style| style.bg(rgb(SELECTED_ICON_FILL)))
-            .tooltip(move |window, cx| {
-                native_agent_context_ui::build_agent_tooltip(tooltip.clone(), window, cx)
-            })
             // Brand colors ignore the text color, so the other icons are dimmed.
             .child(
                 div()
@@ -190,6 +187,7 @@ impl Workbench {
                     cx,
                 );
             }));
+        let icon = native_agent_context_ui::with_agent_tooltip(icon, tooltip);
         if has_title_menu {
             icon.context_menu(Self::kit_sidebar_agent_title_menu(
                 cx.entity().downgrade(),

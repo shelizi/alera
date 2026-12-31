@@ -12665,9 +12665,7 @@ impl Workbench {
                     .id((focus_id, index))
                     .when(agent_tooltip.is_some(), |chip| {
                         let text = agent_tooltip.clone().unwrap_or_default();
-                        chip.tooltip(move |window, cx| {
-                            native_agent_context_ui::build_agent_tooltip(text.clone(), window, cx)
-                        })
+                        native_agent_context_ui::with_agent_tooltip(chip, text)
                     })
                     .min_w_0()
                     .max_w(px(210.0))
@@ -12699,18 +12697,16 @@ impl Workbench {
                             .truncate()
                             .text_sm()
                             .when(preview, |label| label.italic())
-                            .tooltip(move |window, cx| {
+                            .map(|label| {
                                 if is_agent_tooltip {
-                                    native_agent_context_ui::build_agent_tooltip(
-                                        tab_tooltip_title.clone(),
-                                        window,
-                                        cx,
-                                    )
+                                    native_agent_context_ui::with_agent_tooltip(label, tab_tooltip_title)
                                 } else {
-                                    gpui_kit::component::tooltip::Tooltip::new(
-                                        tab_tooltip_title.clone(),
-                                    )
-                                    .build(window, cx)
+                                    label.tooltip(move |window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(
+                                            tab_tooltip_title.clone(),
+                                        )
+                                        .build(window, cx)
+                                    })
                                 }
                             })
                             .child(title),

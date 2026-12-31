@@ -11,9 +11,72 @@ use alera_gpui_desktop::visual_tokens::ACCENT;
 const AGENT_TOOLTIP_MAX_WIDTH: f32 = 480.0;
 const AGENT_TOOLTIP_VIEWPORT_INSET: f32 = 32.0;
 const AGENT_TOOLTIP_CHROME: f32 = 18.0;
+/// Match Classic's tooltip height limit.
+const AGENT_TOOLTIP_MAX_HEIGHT: f32 = 480.0;
+/// A tooltip estimated to be taller than this takes the pointer so it can
+/// scroll. Shorter ones stay out of the way of the rows below them.
+const AGENT_TOOLTIP_SCROLL_FROM: f32 = 200.0;
+const AGENT_TOOLTIP_LINE_HEIGHT: f32 = 20.0;
 
 fn agent_tooltip_width(viewport_width: f32) -> f32 {
     (viewport_width - AGENT_TOOLTIP_VIEWPORT_INSET).clamp(1.0, AGENT_TOOLTIP_MAX_WIDTH)
+}
+
+/// Half the window always leaves room above or below the pointer.
+fn agent_tooltip_height(viewport_height: f32) -> f32 {
+    (viewport_height / 2.0 - AGENT_TOOLTIP_VIEWPORT_INSET)
+        .clamp(AGENT_TOOLTIP_LINE_HEIGHT, AGENT_TOOLTIP_MAX_HEIGHT)
+}
+
+/// Estimated without a window: Latin text is about half as wide as CJK text.
+fn agent_tooltip_scrolls(text: &str) -> bool {
+    let columns = ((AGENT_TOOLTIP_MAX_WIDTH - AGENT_TOOLTIP_CHROME) / 7.0) as usize;
+    let lines: usize = text
+        .lines()
+        .map(|line| {
+            let width: usize = line.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum();
+            width.div_ceil(columns).max(1)
+        })
+        .sum();
+    lines as f32 * AGENT_TOOLTIP_LINE_HEIGHT > AGENT_TOOLTIP_SCROLL_FROM
+}
+
+/// Attaches the Agent tooltip. A long one is capped, lets the pointer move
+/// into it and scrolls with the wheel.
+pub(super) fn with_agent_tooltip<E: StatefulInteractiveElement>(element: E, text: String) -> E {
+    if agent_tooltip_scrolls(&text) {
+        element.hoverable_tooltip(move |window, cx| {
+            build_scrolling_agent_tooltip(text.clone(), window, cx)
+        })
+    } else {
+        element.tooltip(move |window, cx| build_agent_tooltip(text.clone(), window, cx))
+    }
+}
+
+fn build_scrolling_agent_tooltip(
+    text: String,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::AnyView {
+    let viewport = window.viewport_size();
+    let width = agent_tooltip_width(f32::from(viewport.width));
+    let content_width = (width - AGENT_TOOLTIP_CHROME).max(1.0);
+    let height = agent_tooltip_height(f32::from(viewport.height));
+    gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+        div()
+            .id("agent-tooltip-scroll")
+            // The wheel must not also scroll what is behind the tooltip.
+            .occlude()
+            .min_w_0()
+            .max_w(px(content_width))
+            .max_h(px(height))
+            .overflow_y_scroll()
+            .whitespace_normal()
+            .child(text.clone())
+    })
+    .max_w(px(width))
+    .whitespace_normal()
+    .build(window, cx)
 }
 
 /// A shared, wrapped tooltip for the Agent sidebar and every Agent Tab.
@@ -443,6 +506,16 @@ mod task_summary_toggle_tests {
     }
 
     #[test]
+    fn only_a_long_agent_tooltip_scrolls_and_fits_short_windows() {
+        assert!(!agent_tooltip_scrolls("Codex · Working\n\nFix login"));
+        assert!(agent_tooltip_scrolls(&"line\n".repeat(11)));
+        assert!(agent_tooltip_scrolls(&"字".repeat(400)));
+        assert_eq!(agent_tooltip_height(1440.0), 480.0);
+        assert_eq!(agent_tooltip_height(600.0), 268.0);
+        assert_eq!(agent_tooltip_height(0.0), 20.0);
+    }
+
+    #[test]
     fn agent_sidebar_and_tab_title_and_icon_share_wrapped_tooltip() {
         let source = include_str!("main.rs");
         let tab = source.split_once("fn render_mixed_tab_chip(").expect("tab renderer").1
@@ -451,13 +524,13 @@ mod task_summary_toggle_tests {
             .split_whitespace()
             .collect::<String>()
             .replace(",)", ")");
-        assert!(tab.contains("native_agent_context_ui::build_agent_tooltip(text.clone(),window,cx)"));
-        assert!(tab.contains("native_agent_context_ui::build_agent_tooltip(tab_tooltip_title.clone(),window,cx)"));
+        assert!(tab.contains("native_agent_context_ui::with_agent_tooltip(chip,text)"));
+        assert!(tab.contains("native_agent_context_ui::with_agent_tooltip(label,tab_tooltip_title)"));
         let sidebar_source = include_str!("native_projects_sidebar_render.rs");
         let sidebar = sidebar_source.split_once("SidebarVirtualKind::Agent { group: group_pos, workspace, agent } => {")
             .expect("virtual Agent renderer").1
             .split_once("SidebarVirtualKind::Error { group } => {").expect("next virtual row").0;
-        assert!(sidebar.contains("native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)"));
+        assert!(sidebar.contains("native_agent_context_ui::with_agent_tooltip(row, agent_tooltip)"));
         // Other rows may reuse the width-bounded tooltip (e.g. Git errors).
         // Do not reject those legitimate callers by counting the entire file.
         let builder = include_str!("native_agent_context_ui.rs");

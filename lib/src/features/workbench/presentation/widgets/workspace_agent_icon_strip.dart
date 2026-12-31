@@ -1,5 +1,6 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/design_system/feedback/alera_scrollable_tooltip.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/agent_status/presentation/agent_identity_icon.dart';
@@ -74,9 +75,8 @@ class const _AgentIconButton({
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
+    return AleraScrollableTooltip(
       message: item.tooltip,
-      constraints: const BoxConstraints(maxWidth: 480),
       child: Semantics(
         button: true,
         selected: item.active,
