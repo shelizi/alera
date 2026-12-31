@@ -1,5 +1,6 @@
 //! All work of the projects shown, in place of the messages.
 use super::{rooms_working::*, *};
+use alera_gpui_desktop::agent_preview_text::agent_preview_text;
 use alera_gpui_desktop::management_bot_work::{Assignment, AssignmentState, BOARD_COLUMNS};
 
 /// From here on the columns stand side by side.
@@ -307,7 +308,7 @@ impl NativeManagementPanel {
         let said = match (&item.approval, &item.error) {
             (Some(asks), _) => asks.title.clone(),
             (None, Some(error)) => self.t(error),
-            (None, None) => item.report.clone(),
+            (None, None) => agent_preview_text(&item.report),
         };
         let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
         div()
