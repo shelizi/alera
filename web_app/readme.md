@@ -40,6 +40,19 @@ For peer dispatch, enable Accept Work From Other Computers on the recipient, sel
 
 This setup can exercise discovery, pairing, dispatch, reports, attachments and reconnection with compatible binaries. It does not represent WAN latency or loss, firewall or NAT behavior, separate machines or OS accounts, different operating systems, or real Agent login and hooks.
 
+
+### Peer smoke test on Windows
+
+The smoke starts and stops its own two Hosts on an empty run directory. It needs Python 3.11 or later, Node, Git, the isolated Host build, and a private cloud with the peer API. Point it at existing web assets.
+
+```powershell
+python web_app/tool/peer_stack_smoke.py --cloud <alera-cloud.exe> --host <isolated-alera.exe> --web-root <build/web> --runs <test-log-directory> --port 18510
+```
+
+The smoke uses a fake Codex terminal reader and supplies its report through the local status RPC after it confirms the task was submitted. It observes a partial 20 MiB file before restarting the receiving Host, verifies the resumed file's hash, and revokes permission during a separate transfer. The read and revocation steps pause only the sender of the test stack briefly. If the transfer finishes before the script can interrupt it, that step fails. Use `--legacy-host <isolated-alera.exe>` with a build that supports peer pairing and dispatch and lacks `peerFilesV1` to check the compatibility message and a plain task on the old Host. This optional Host shares the same private cloud during the run.
+
+Each run keeps its own log in the supplied directory. An old cloud logs `SKIP 伺服器太舊`, exits successfully and cleans up the fixture. Check the individual `PASS` lines for the steps actually exercised.
+
 ## Build for a server
 
 Tell the build what it is, or Settings shows it as a development version. Build from a clean checkout of the commit you name. Run this in `web_app/`, with the version of the release:
