@@ -27,9 +27,15 @@ use tokio::{
 #[cfg(test)]
 mod bot_live_probe;
 mod about_project;
+#[cfg(test)]
+mod admission_tests;
 mod announcing;
 pub(crate) mod attachments;
 mod background_origin;
+#[cfg(test)]
+mod drive_tests;
+#[cfg(test)]
+mod ending_tests;
 pub(crate) mod handoff;
 mod joining;
 pub(crate) mod keeping;

@@ -488,6 +488,9 @@ impl ManagementAgent {
 }
 
 #[cfg(test)]
+#[path = "keeping_restore_tests.rs"]
+mod restore_tests;
+#[cfg(test)]
 #[path = "keeping_tests.rs"]
 mod tests;
 
