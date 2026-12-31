@@ -1,9 +1,8 @@
 //! What the box shows and which keys it takes.
+use super::geometry::{Layout, Measured};
 use super::*;
-use super::geometry::Measured;
 use crate::native_components::action_button;
-use alera_gpui_desktop::editor::utf16_to_byte;
-use alera_gpui_desktop::editor_assist::edit_reply;
+use alera_gpui_desktop::editor_assist::{edit_reply, EditLines};
 use alera_gpui_desktop::editor_chat_context::is_secret_path;
 use gpui::{anchored, deferred, Anchor, ClipboardItem};
 use gpui_kit::component::input::{Escape, MoveUp, RangeDecoration, RangeDecorationStyle};
@@ -18,25 +17,19 @@ const REMOVED_FILL: u32 = 0xe5484d40;
 const ADDED_BACKGROUND: u32 = 0x17301f;
 
 impl AssistBox {
-    fn context_line(&self, editor: &NativeEditor, cx: &Context<Self>) -> Option<gpui::Div> {
+    fn context_line(
+        &self,
+        editor: &NativeEditor,
+        layout: &Layout,
+        cx: &Context<Self>,
+    ) -> Option<gpui::Div> {
         if self.left_out {
             return None;
         }
         let (_, path) = editor.assist_tab()?;
         let name = path.file_name()?.to_string_lossy().into_owned();
-        let text = editor.assist_text();
-        let (start, end) = editor.assist_selection();
-        let line = |at: usize| {
-            text.as_bytes()[..utf16_to_byte(text, at)]
-                .iter()
-                .filter(|byte| **byte == b'\n')
-                .count()
-                + 1
-        };
-        let label = if start == end {
-            name
-        } else {
-            let (first, last) = (line(start).to_string(), line(end).to_string());
+        let label = if let Some((first, last)) = layout.selected {
+            let (first, last) = (first.to_string(), last.to_string());
             let source = if first == last {
                 "{name}, line {start}"
             } else {
@@ -47,6 +40,8 @@ impl AssistBox {
                 source,
                 &[("name", &name), ("start", &first), ("end", &last)],
             )
+        } else {
+            name
         };
         let secret = is_secret_path(&path.to_string_lossy()) && !self.secret;
         Some(
@@ -155,22 +150,46 @@ impl AssistBox {
         )
     }
 
-    fn panel(
-        &self,
-        editor: &NativeEditor,
-        refused: Option<&'static str>,
-        cx: &Context<Self>,
-    ) -> gpui::Div {
+    /// The change as a list, where there is no text widget to draw it in: a
+    /// file with mixed line breaks is shown without one.
+    fn listed(&self, lines: &EditLines) -> gpui::Stateful<gpui::Div> {
+        let fill: gpui::Hsla = gpui::rgba(REMOVED_FILL).into();
+        div()
+            .id("editor-assist-lines")
+            .max_h(px(200.))
+            .overflow_y_scroll()
+            .text_xs()
+            .font_family("JetBrains Mono")
+            .children(
+                lines
+                    .removed
+                    .iter()
+                    .map(|line| div().bg(fill).child(format!("- {line}"))),
+            )
+            .children(
+                lines
+                    .added
+                    .iter()
+                    .map(|line| div().bg(rgb(ADDED_BACKGROUND)).child(format!("+ {line}"))),
+            )
+    }
+
+    fn panel(&self, editor: &NativeEditor, layout: &Layout, cx: &Context<Self>) -> gpui::Div {
         let session_entity = self.session.clone();
         let session = session_entity.read(cx);
         let locale = self.locale;
+        let refused = layout.refused;
         let t = |source: &str| management_tr(locale, source);
         let (busy, needs_approval, conversation) = (
             session.busy(),
             session.needs_approval,
             session.conversation.clone(),
         );
-        let error = session.error.as_deref().map(|error| t(error));
+        let error = session
+            .error
+            .as_deref()
+            .or_else(|| session.queue.error(&self.tab_id))
+            .map(t);
         let missing = session.missing_model.as_ref().map(|missing| {
             management_template(
                 locale,
@@ -183,10 +202,9 @@ impl AssistBox {
         });
         let waiting = session.waiting_words();
         let answer = session
-            .reply
-            .as_ref()
-            .filter(|reply| reply.1 == self.tab_id)
-            .map(|reply| edit_reply(&reply.0).answer)
+            .queue
+            .reply(&self.tab_id)
+            .map(|reply| edit_reply(reply.0).answer)
             .filter(|answer| !answer.is_empty());
         let step = session.since.elapsed().as_millis() as u64 / 175;
         let picker = self.model_picker(session, cx);
@@ -198,7 +216,7 @@ impl AssistBox {
                         .on_click(cx.listener(|this, _, window, cx| this.accept(window, cx))),
                 );
             } else {
-                let proposal = shown.proposal.clone();
+                let proposal = shown.proposal.to_string();
                 buttons = buttons.child(
                     action_button("editor-assist-copy", t("Copy"), false, false).on_click(
                         move |_, _, cx| {
@@ -257,7 +275,7 @@ impl AssistBox {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .children(self.context_line(editor, cx))
+            .children(self.context_line(editor, layout, cx))
             .child(
                 div()
                     .rounded(px(8.))
@@ -304,10 +322,19 @@ impl AssistBox {
                     .text_xs()
                     .child(answer)
             }))
+            .children(refused.filter(|_| self.shown.is_some()).map(|reason| {
+                self.note(if reason == REOPENED {
+                    tr(locale, reason)
+                } else {
+                    t(reason)
+                })
+            }))
             .children(
-                refused
-                    .filter(|_| self.shown.is_some())
-                    .map(|reason| self.note(t(reason))),
+                layout
+                    .lines
+                    .as_ref()
+                    .filter(|_| self.shown.is_some() && editor.assist_kit().is_none())
+                    .map(|lines| self.listed(lines)),
             )
             .children(picker)
             .child(buttons)
@@ -329,12 +356,13 @@ impl gpui::Render for AssistBox {
         }
         let state = editor.read(cx).assist_kit();
         self.watch_widget(state, window, cx);
-        let Some(measured) = self.measure(editor.read(cx), cx) else {
+        let layout = self.layout(editor.read(cx), cx);
+        let Some(measured) = self.measure(editor.read(cx), &layout, cx) else {
             return div().into_any_element();
         };
         if let Some((_, marks)) = &self.marks {
             let fill: gpui::Hsla = gpui::rgba(REMOVED_FILL).into();
-            let removed = measured.removed.iter().map(|range| {
+            let removed = layout.removed.iter().map(|range| {
                 RangeDecoration::new(range.clone())
                     .with_style(RangeDecorationStyle::Fill)
                     .with_color(fill)
@@ -342,14 +370,13 @@ impl gpui::Render for AssistBox {
             // Only repaints the editor when the marks change.
             marks.set(removed.collect(), cx);
         }
-        let panel = self.panel(editor.read(cx), measured.refused, cx);
+        let panel = self.panel(editor.read(cx), &layout, cx);
         let Measured {
             view: view_bounds,
             top,
             bottom,
             left,
             added: block,
-            ..
         } = measured;
 
         let width = (view_bounds.size.width - px(16.))

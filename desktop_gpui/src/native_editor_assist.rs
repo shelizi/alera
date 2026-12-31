@@ -27,7 +27,6 @@ const KEPT_TARGETS: usize = 32;
 #[derive(Clone)]
 pub(crate) struct AssistTarget {
     pub(crate) tab_id: String,
-    pub(crate) workspace_id: String,
     pub(crate) root: PathBuf,
     pub(crate) path: PathBuf,
     /// UTF-16 offsets into `text`, which is the whole file of that moment.
@@ -84,13 +83,11 @@ impl Workbench {
             title,
             relay: bridge.management_relay(),
             bridge,
-            memory: Arc::default(),
-            waiting: VecDeque::new(),
+            memory: Arc::new(AssistMemory::app()),
+            queue: Default::default(),
             running: None,
             needs_approval: false,
             conversation: None,
-            reply: None,
-            replies: 0,
             error: None,
             missing_model: None,
             models: Vec::new(),
@@ -121,7 +118,7 @@ impl Workbench {
                     return false;
                 };
                 let state = session.read(cx);
-                if state.running.is_none() && state.waiting.is_empty() {
+                if state.running.is_none() && state.queue.waiting().next().is_none() {
                     return true;
                 }
                 let here = view.runtime_catalog.as_ref().is_some_and(|catalog| {
@@ -137,8 +134,8 @@ impl Workbench {
                         })
                 };
                 let gone: Vec<String> = state
-                    .waiting
-                    .iter()
+                    .queue
+                    .waiting()
                     .filter(|request| !here || !open(request.instance))
                     .map(|request| request.tab_id.clone())
                     .collect();
@@ -148,7 +145,7 @@ impl Workbench {
                 if stop || !gone.is_empty() {
                     session.update(cx, |session, cx| {
                         session
-                            .waiting
+                            .queue
                             .retain(|request| !gone.contains(&request.tab_id));
                         if stop {
                             session.cancel_current(cx);
@@ -289,7 +286,6 @@ impl Workbench {
         let (start, end) = here.assist_selection();
         let target = AssistTarget {
             tab_id: context.tab_id.clone(),
-            workspace_id: context.workspace_id.clone(),
             root,
             path,
             start,

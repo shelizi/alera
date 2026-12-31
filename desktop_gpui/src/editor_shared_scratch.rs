@@ -152,6 +152,7 @@ impl EditorDraftStore {
             document.scratch_title = Some(tab.title);
             document.set_scratch_revision(remote.revision);
             document.content = remote.content;
+            document.touched();
             document.set_scratch_synced_content(&document.content);
             let cursor = document.content.len();
             document.selection = cursor..cursor;

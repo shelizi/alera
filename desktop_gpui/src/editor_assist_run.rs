@@ -2,12 +2,13 @@
 //! answer. It blocks while it waits for the Host, so it runs on a thread of its
 //! own.
 use crate::editor_assist::{conversation_id, conversation_sent_key};
-use crate::editor_chat_context::{split_editor_context, with_editor_context, EditorChatContext};
+use crate::editor_chat_context::EditorChatContext;
+use crate::editor_sent::SentText;
 use crate::management_center::{ManagementCache, ManagementMessage};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const POLL: Duration = Duration::from_millis(400);
@@ -40,15 +41,15 @@ pub struct AssistJob {
 pub struct AssistMemory {
     /// The option and model to give back after a request that borrowed it.
     borrowed: Mutex<Option<(String, String)>>,
-    /// The unsaved text each conversation already has, per tab.
-    sent: Mutex<HashMap<(String, String), u64>>,
+    sent: Arc<SentText>,
 }
 
 impl AssistMemory {
-    pub fn forget(&self, conversation: &str) {
-        let under = format!("{conversation}:");
-        if let Ok(mut sent) = self.sent.lock() {
-            sent.retain(|(one, _), _| one != conversation && !one.starts_with(&under));
+    /// Shares what was sent with the chat.
+    pub fn app() -> Self {
+        Self {
+            borrowed: Default::default(),
+            sent: SentText::app(),
         }
     }
 }
@@ -203,7 +204,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn send(&self, mut job: AssistJob) -> Result<String, AssistFailure> {
+    fn send(&self, job: AssistJob) -> Result<String, AssistFailure> {
         let wanted = match &job.choice.provider {
             Some(provider) => {
                 let rows = self.call("providers", json!({}))?;
@@ -264,87 +265,84 @@ impl Run<'_> {
                 "Management Agent did not become ready".into(),
             ));
         };
-        self.choose(&id, &generation, &live, &job.choice)?;
+        let result = self.turn(&id, &generation, &live, job);
+        // On every way out, a failed cancel too.
+        self.give_back(&id, &generation);
+        result
+    }
+
+    fn turn(
+        &self,
+        id: &str,
+        generation: &str,
+        live: &Value,
+        job: AssistJob,
+    ) -> Result<String, AssistFailure> {
+        self.choose(id, generation, live, &job.choice)?;
         self.check()?;
 
-        let key = conversation_sent_key(&id, &generation);
-        let text = self.compose(&job.words, job.context.take(), &key);
+        let key = conversation_sent_key(id, generation);
+        let text = self.compose(&job.words, job.context, &key);
         let turn = match self.call(
             "prompt",
             json!({"managementSessionId":id,"generation":generation,"text":text}),
         ) {
             Ok(sent) => sent["turnId"].as_str().map(str::to_owned),
             Err(error) => {
-                self.memory.forget(&key);
-                self.give_back(&id, &generation);
+                self.memory.sent.forget(&key);
                 return Err(error);
             }
         };
-        match self.wait(&id, &["queued", "running", "cancelling"]) {
+        match self.wait(id, &["queued", "running", "cancelling"]) {
             Ok(_) => {}
             Err(AssistFailure::Cancelled) => {
                 // Only the turn that this request started is ended.
-                self.memory.forget(&key);
+                self.memory.sent.forget(&key);
                 if let Some(turn) = turn {
-                    self.call(
+                    let stopped = self.call(
                         "cancel",
                         json!({"managementSessionId":id,"generation":generation,"turnId":turn}),
-                    )?;
+                    );
+                    // Also after a failed cancel: a turn that ends by itself
+                    // lets the borrowed model be given back.
                     for _ in 0..25 {
-                        let phase = self.status(&id)?["live"]["phase"].clone();
-                        if !matches!(phase.as_str(), Some("queued" | "running" | "cancelling")) {
+                        let Ok(status) = self.status(id) else {
+                            break;
+                        };
+                        let phase = status["live"]["phase"].as_str();
+                        if !matches!(phase, Some("queued" | "running" | "cancelling")) {
                             break;
                         }
                         std::thread::sleep(POLL);
                     }
+                    stopped?;
                 }
-                self.give_back(&id, &generation);
                 return Err(AssistFailure::Cancelled);
             }
             Err(error) => return Err(error),
         }
-        self.give_back(&id, &generation);
         self.call("flushHistory", json!({"managementSessionId":id}))?;
         let page = self.call(
             "sessionHistory",
             json!({"managementSessionId":id,"limit":64}),
         )?;
         let mut cache = ManagementCache::default();
-        cache.append_tail(&id, &page, None)?;
+        cache.append_tail(id, &page, None)?;
         self.check()?;
         Ok(answer_to(&text, &cache.messages()))
     }
 
     fn compose(&self, words: &str, context: Option<EditorChatContext>, key: &str) -> String {
-        // A command such as `/compact` may make the Agent forget.
-        if words.starts_with('/') {
-            self.memory.forget(key);
+        match context {
+            Some(context) => self.memory.sent.message(words, Some(key), context, 65536),
+            None => {
+                // A command such as `/compact` may make the Agent forget.
+                if words.starts_with('/') {
+                    self.memory.sent.forget(key);
+                }
+                words.to_owned()
+            }
         }
-        let Some(mut context) = context else {
-            return words.to_owned();
-        };
-        let hash = {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            context.content.hash(&mut hasher);
-            hasher.finish()
-        };
-        let at = (key.to_owned(), context.tab_id.clone());
-        let Ok(mut sent) = self.memory.sent.lock() else {
-            return with_editor_context(words, Some(&context), 65536);
-        };
-        if context.content_state == "full" && sent.get(&at) == Some(&hash) {
-            context.content.clear();
-            context.content_state = "unchanged".into();
-        }
-        let text = with_editor_context(words, Some(&context), 65536);
-        if split_editor_context(&text)
-            .1
-            .is_some_and(|went| went.content_state == "full")
-        {
-            sent.insert(at, hash);
-        }
-        text
     }
 }
 
@@ -370,6 +368,25 @@ pub fn find(relay: &Relay<'_>, workspace_id: &str) -> std::io::Result<(String, O
 
 /// The next request begins a conversation without the old one.
 pub fn start_over(relay: &Relay<'_>, workspace_id: &str) -> std::io::Result<()> {
+    // The Host refuses to archive a conversation that works, which a cancelled
+    // turn or a starting Agent still does for a moment.
+    for _ in 0..75 {
+        let (id, record) = find(relay, workspace_id)?;
+        if record.is_none() {
+            return Ok(());
+        }
+        let status = relay("sessionStatus", json!({"managementSessionId":id}));
+        let busy = status.is_ok_and(|status| {
+            matches!(
+                status["live"]["phase"].as_str(),
+                Some("starting" | "stopping" | "queued" | "running" | "cancelling")
+            )
+        });
+        if !busy {
+            break;
+        }
+        std::thread::sleep(POLL);
+    }
     if let (_, Some(record)) = find(relay, workspace_id)? {
         relay(
             "updateSession",
@@ -422,3 +439,7 @@ pub fn run_assist(
     }
     .send(job)
 }
+
+#[cfg(test)]
+#[path = "editor_assist_run_tests.rs"]
+mod tests;

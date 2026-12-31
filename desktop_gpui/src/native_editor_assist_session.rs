@@ -2,6 +2,7 @@
 //! to the Host, and tells this state what it sees.
 use super::*;
 use alera_gpui_desktop::editor_assist::edit_ask;
+use alera_gpui_desktop::editor_assist_queue::{AssistOutcome, AssistQueue};
 use alera_gpui_desktop::editor_assist_run::{
     run_assist, start_over, AssistChoice, AssistFailure, AssistJob, AssistProgress,
 };
@@ -35,13 +36,10 @@ pub(crate) struct AssistSession {
     pub(super) relay: ManagementRelay,
     pub(super) bridge: RuntimeCliBridge,
     pub(super) memory: Arc<AssistMemory>,
-    pub(super) waiting: VecDeque<AssistRequest>,
+    pub(super) queue: AssistQueue<AssistRequest>,
     pub(super) running: Option<Running>,
     pub(crate) needs_approval: bool,
     pub(crate) conversation: Option<String>,
-    /// The last reply, the tab it answers and a number that changes with it.
-    pub(crate) reply: Option<(String, String, u64)>,
-    pub(super) replies: u64,
     pub(crate) error: Option<String>,
     pub(crate) missing_model: Option<String>,
     pub(crate) models: Vec<(String, String)>,
@@ -59,14 +57,14 @@ impl AssistSession {
     }
 
     pub(crate) fn waiting_words(&self) -> Vec<String> {
-        self.waiting
-            .iter()
+        self.queue
+            .waiting()
             .map(|request| request.words.clone())
             .collect()
     }
 
     pub(crate) fn cancel_waiting(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.waiting.remove(index);
+        self.queue.remove(index);
         cx.notify();
     }
 
@@ -79,14 +77,16 @@ impl AssistSession {
         cx.notify();
     }
 
-    fn cancel_all(&mut self, cx: &mut Context<Self>) {
-        self.waiting.clear();
+    /// Cancels first: the Host does not archive a conversation that works.
+    pub(crate) fn clear_and_start_over(&mut self, cx: &mut Context<Self>) {
         self.cancel_current(cx);
+        self.error = None;
+        if self.queue.clear() {
+            self.archive(cx);
+        }
     }
 
-    pub(crate) fn clear_and_start_over(&mut self, cx: &mut Context<Self>) {
-        self.cancel_all(cx);
-        self.error = None;
+    fn archive(&mut self, cx: &mut Context<Self>) {
         let (relay, workspace) = (self.relay.clone(), self.workspace_id.clone());
         cx.spawn(async move |session, cx| {
             let result = cx
@@ -101,13 +101,14 @@ impl AssistSession {
                 match result {
                     Ok(()) => {
                         session.conversation = None;
-                        session.reply = None;
                         session.missing_model = None;
                         session.model = None;
                         session.models.clear();
                     }
                     Err(error) => session.error = Some(error.to_string()),
                 }
+                session.queue.cleared();
+                session.start_next(cx);
                 cx.notify();
             });
         })
@@ -117,16 +118,14 @@ impl AssistSession {
     pub(super) fn ask(&mut self, request: AssistRequest, cx: &mut Context<Self>) {
         self.asked.retain(|words| *words != request.words);
         self.asked.push(request.words.clone());
-        self.waiting.push_back(request);
+        let tab_id = request.tab_id.clone();
+        self.queue.push(&tab_id, request);
         self.start_next(cx);
         cx.notify();
     }
 
     fn start_next(&mut self, cx: &mut Context<Self>) {
-        if self.running.is_some() {
-            return;
-        }
-        let Some(request) = self.waiting.pop_front() else {
+        let Some(request) = self.queue.start() else {
             return;
         };
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -135,7 +134,7 @@ impl AssistSession {
             instance: request.instance,
             cancelled: cancelled.clone(),
         });
-        (self.reply, self.error, self.missing_model) = (None, None, None);
+        (self.error, self.missing_model) = (None, None);
         self.since = Instant::now();
         let (events, received) = async_channel::unbounded();
         let (relay, bridge, memory) =
@@ -200,18 +199,19 @@ impl AssistSession {
                 self.missing_model = missing;
             }
             Event::Done(result) => {
-                match result {
-                    Ok(reply) if !cancelled => {
-                        self.replies += 1;
-                        self.reply = Some((reply, tab_id.to_owned(), self.replies));
-                    }
+                let outcome = match result {
+                    Ok(reply) if !cancelled => AssistOutcome::Reply(reply),
                     // Also when stopping the turn failed. What waits goes on.
-                    Err(AssistFailure::Said(error)) => self.error = Some(error),
-                    _ => {}
-                }
+                    Err(AssistFailure::Said(error)) => AssistOutcome::Failed(error),
+                    _ => AssistOutcome::Stopped,
+                };
                 self.running = None;
                 self.needs_approval = false;
-                self.start_next(cx);
+                if self.queue.finish(tab_id, outcome) {
+                    self.archive(cx);
+                } else {
+                    self.start_next(cx);
+                }
             }
         }
         cx.notify();

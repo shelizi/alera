@@ -9,16 +9,42 @@ pub(super) struct AddedBlock {
     pub(super) lines: Vec<String>,
 }
 
+/// What the layout was worked out from.
+#[derive(PartialEq)]
+pub(super) struct LayoutKey {
+    version: u64,
+    selection: std::ops::Range<usize>,
+    anchor: (usize, usize),
+    shown: Option<Shown>,
+    tab: Option<(u64, PathBuf)>,
+    /// The widget, which is mounted after the first frame of a tab.
+    widget: Option<gpui::EntityId>,
+}
+
+/// What follows from the text, which is scanned only when one of the above
+/// changes and not on every frame.
+pub(super) struct Layout {
+    pub(super) refused: Option<&'static str>,
+    /// The lines of a change that can be applied.
+    pub(super) lines: Option<EditLines>,
+    /// The first and last selected line, counted from 1.
+    pub(super) selected: Option<(usize, usize)>,
+    /// The widget bytes of the range the box stays next to, and its first line.
+    range: Option<std::ops::Range<usize>>,
+    row: usize,
+    pub(super) removed: Vec<std::ops::Range<usize>>,
+    /// The widget bytes of the line at the change and of the one before it.
+    at: Option<std::ops::Range<usize>>,
+    previous: Option<std::ops::Range<usize>>,
+}
+
 /// What one frame draws, taken from the editor before anything is changed.
 pub(super) struct Measured {
     pub(super) view: Bounds<Pixels>,
-    pub(super) refused: Option<&'static str>,
     /// The range the box stays next to, kept inside the view.
     pub(super) top: Pixels,
     pub(super) bottom: Pixels,
     pub(super) left: Pixels,
-    /// The widget bytes of the lines that go.
-    pub(super) removed: Vec<std::ops::Range<usize>>,
     pub(super) added: Option<AddedBlock>,
 }
 
@@ -63,56 +89,101 @@ impl AssistBox {
         cx.on_next_frame(window, |_, _, cx| cx.notify());
     }
 
-    /// Where the box and the change go. `None` before the file is on screen.
-    pub(super) fn measure(&self, editor: &NativeEditor, cx: &gpui::App) -> Option<Measured> {
-        let view = editor.assist_bounds(cx)?;
+    pub(super) fn layout(&mut self, editor: &NativeEditor, cx: &gpui::App) -> Rc<Layout> {
+        let key = LayoutKey {
+            version: editor.assist_version(),
+            selection: editor.assist_selection_bytes(),
+            anchor: self.anchor,
+            shown: self.shown.clone(),
+            tab: editor.assist_tab(),
+            widget: editor.assist_kit().map(|state| state.entity_id()),
+        };
+        if let Some((_, layout)) = self.layout.as_ref().filter(|(old, _)| *old == key) {
+            return layout.clone();
+        }
+        let layout = Rc::new(self.work_out(editor, cx));
+        self.layout = Some((key, layout.clone()));
+        layout
+    }
+
+    fn work_out(&self, editor: &NativeEditor, cx: &gpui::App) -> Layout {
+        let text = editor.assist_text();
+        let row = |at: usize| {
+            text.as_bytes()[..utf16_to_byte(text, at)]
+                .iter()
+                .filter(|byte| **byte == b'\n')
+                .count()
+        };
+        let (from, to) = editor.assist_selection();
         let placed = self.shown.is_some().then(|| self.placed(editor, cx));
         let refused = placed.as_ref().and_then(|placed| placed.refused);
         let place = placed.and_then(|placed| placed.place);
         let (start, end) = place.unwrap_or(self.anchor);
-        let rect = editor
-            .assist_widget_range(start, end)
+        let mut layout = Layout {
+            refused,
+            lines: None,
+            selected: (from != to).then(|| (row(from) + 1, row(to) + 1)),
+            range: editor.assist_widget_range(start, end),
+            row: row(start),
+            removed: Vec::new(),
+            at: None,
+            previous: None,
+        };
+        let (Some(shown), Some((start, end))) = (&self.shown, place) else {
+            return layout;
+        };
+        let inserted = edit_insertion(text, start, end, &shown.proposal);
+        let lines = edit_lines(text, start, end, &inserted);
+        let after = lines.line + lines.removed.len();
+        for (line, range) in
+            editor.assist_line_ranges(lines.line.saturating_sub(1)..after.max(lines.line + 1))
+        {
+            if line == lines.line {
+                layout.at = Some(range.clone());
+            }
+            if line + 1 == lines.line.max(1) {
+                layout.previous = Some(range.clone());
+            }
+            if (lines.line..after).contains(&line) {
+                layout.removed.push(range);
+            }
+        }
+        layout.lines = Some(lines);
+        layout
+    }
+
+    /// Where the box and the change go. `None` before the file is on screen.
+    pub(super) fn measure(
+        &self,
+        editor: &NativeEditor,
+        layout: &Layout,
+        cx: &gpui::App,
+    ) -> Option<Measured> {
+        let view = editor.assist_bounds(cx)?;
+        let rect = layout
+            .range
+            .clone()
             .and_then(|range| self.bounds_of(editor, range, cx));
         let (top, bottom, left) = match rect {
             Some(rect) => (rect.top(), rect.bottom(), rect.left()),
             None => {
                 // Scrolled out of view: the box stays at that edge.
-                let text = editor.assist_text();
-                let row = text.as_bytes()[..utf16_to_byte(text, start)]
-                    .iter()
-                    .filter(|byte| **byte == b'\n')
-                    .count();
                 let above = editor
                     .assist_kit()
                     .and_then(|state| state.read(cx).visible_row_range())
-                    .is_some_and(|rows| row < rows.start);
+                    .is_some_and(|rows| layout.row < rows.start);
                 let edge = if above { view.top() } else { view.bottom() };
                 (edge, edge, view.left())
             }
         };
         let mut measured = Measured {
             view,
-            refused,
             top: top.max(view.top()).min(view.bottom()),
             bottom: bottom.max(view.top()).min(view.bottom()),
             left,
-            removed: Vec::new(),
             added: None,
         };
-        let (Some(shown), Some((start, end))) = (&self.shown, place) else {
-            return Some(measured);
-        };
-        let text = editor.assist_text();
-        let lines = edit_lines(
-            text,
-            start,
-            end,
-            &edit_insertion(text, start, end, &shown.proposal),
-        );
-        measured.removed = (lines.line..lines.line + lines.removed.len())
-            .filter_map(|line| editor.assist_line_range(line))
-            .collect();
-        measured.added = self.added_block(editor, view, lines, &measured.removed, cx);
+        measured.added = self.added_block(editor, view, layout, cx);
         if let Some(added) = &measured.added {
             // The box stays clear of the new lines too.
             measured.bottom = measured
@@ -129,17 +200,17 @@ impl AssistBox {
         &self,
         editor: &NativeEditor,
         view: Bounds<Pixels>,
-        lines: EditLines,
-        removed: &[std::ops::Range<usize>],
+        layout: &Layout,
         cx: &gpui::App,
     ) -> Option<AddedBlock> {
-        if lines.added.is_empty() {
-            return None;
-        }
+        let lines = layout
+            .lines
+            .as_ref()
+            .filter(|lines| !lines.added.is_empty())?;
         let line_height = editor.assist_kit()?.read(cx).line_height()?;
-        let next = editor.assist_line_range(lines.line);
-        let previous = || editor.assist_line_range(lines.line.saturating_sub(1));
-        let top = match (removed.last(), &next) {
+        let next = layout.at.clone();
+        let previous = || layout.previous.clone();
+        let top = match (layout.removed.last(), &next) {
             (Some(last), _) => self.bounds_of(editor, last.clone(), cx)?.bottom(),
             (None, Some(next)) => self.bounds_of(editor, next.start..next.start, cx)?.top(),
             (None, None) => self.bounds_of(editor, previous()?, cx)?.bottom(),
@@ -161,7 +232,7 @@ impl AssistBox {
                 ),
             },
             line_height,
-            lines: lines.added,
+            lines: lines.added.clone(),
         })
     }
 }

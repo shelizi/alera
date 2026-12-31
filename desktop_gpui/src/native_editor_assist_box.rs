@@ -6,17 +6,22 @@ use alera_gpui_desktop::editor_assist::{edit_insertion, edit_place, edit_reply};
 use alera_gpui_desktop::native_i18n::UiLocale;
 use gpui::{point, Bounds, Pixels};
 use gpui_kit::component::input::RangeDecorationCollection;
+use std::rc::Rc;
 
 #[path = "native_editor_assist_geometry.rs"]
 mod geometry;
 #[path = "native_editor_assist_panel.rs"]
 mod panel;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Shown {
     edit_id: String,
-    proposal: String,
+    proposal: Arc<str>,
 }
+
+/// A reason of its own, since the file is open and only its tab is another.
+const REOPENED: &str =
+    "The file was opened again, so this change cannot be applied directly. You can copy it.";
 
 /// Where a shown change goes now, or why it cannot be applied.
 struct Placed {
@@ -42,6 +47,7 @@ pub(crate) struct AssistBox {
     secret: bool,
     /// The UTF-16 range that the box stays next to.
     anchor: (usize, usize),
+    layout: Option<(geometry::LayoutKey, Rc<geometry::Layout>)>,
     marks: Option<(gpui::EntityId, RangeDecorationCollection)>,
     watch: Option<gpui::Subscription>,
 }
@@ -88,6 +94,7 @@ impl AssistBox {
             left_out: false,
             secret: false,
             anchor: (0, 0),
+            layout: None,
             marks: None,
             watch: None,
         }
@@ -113,12 +120,13 @@ impl AssistBox {
                 self.seen_reply = self
                     .session
                     .read(cx)
-                    .reply
-                    .as_ref()
-                    .map_or(0, |reply| reply.2);
+                    .queue
+                    .reply(&self.tab_id)
+                    .map_or(0, |reply| reply.1);
                 if let Some(target) = cx.default_global::<AssistHub>().target(&edit_id) {
                     self.anchor = (target.start, target.end);
                 }
+                let proposal = proposal.into();
                 self.shown = Some(Shown { edit_id, proposal });
             }
             // A box that was closed while the answer came shows its change now.
@@ -130,15 +138,15 @@ impl AssistBox {
     }
 
     fn take_reply(&mut self, cx: &mut Context<Self>) {
-        let Some((reply, tab_id, number)) = self.session.read(cx).reply.clone() else {
+        // Only the reply to this tab: another tab of the worktree never shows it.
+        let Some((reply, number)) = self.session.read(cx).queue.reply(&self.tab_id) else {
             return;
         };
-        // Another tab of the worktree never shows it.
-        if tab_id != self.tab_id || number == self.seen_reply {
+        if number == self.seen_reply {
             return;
         }
+        let parsed = edit_reply(reply);
         self.seen_reply = number;
-        let parsed = edit_reply(&reply);
         let (Some(edit_id), Some(proposal)) = (parsed.edit_id, parsed.proposal) else {
             return;
         };
@@ -150,6 +158,7 @@ impl AssistBox {
             return;
         };
         self.anchor = (target.start, target.end);
+        let proposal = proposal.into();
         self.shown = Some(Shown { edit_id, proposal });
     }
 
@@ -160,10 +169,9 @@ impl AssistBox {
                 .and_then(|hub| hub.target(&shown.edit_id))
         });
         let here = target.filter(|target| {
-            target.tab_id == self.tab_id
-                && editor
-                    .assist_tab()
-                    .is_some_and(|(front, path)| front == self.instance && path == target.path)
+            editor
+                .assist_tab()
+                .is_some_and(|(front, path)| front == self.instance && path == target.path)
         });
         let Some(target) = here else {
             return Placed {
@@ -171,6 +179,12 @@ impl AssistBox {
                 refused: Some("Open the file this change belongs to."),
             };
         };
+        if target.tab_id != self.tab_id {
+            return Placed {
+                place: None,
+                refused: Some(REOPENED),
+            };
+        }
         let place = edit_place(&target.text, target.start, target.end, editor.assist_text());
         let refused = if !editor.assist_can_change() {
             Some("This file is too large to apply a change to.")

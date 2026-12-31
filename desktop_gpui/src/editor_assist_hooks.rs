@@ -2,7 +2,7 @@
 //! code units of the document, which is converted to the bytes of the editor
 //! here and nowhere else.
 use super::*;
-use alera_gpui_desktop::editor::{byte_to_utf16, utf16_to_byte};
+use alera_gpui_desktop::editor::{byte_to_utf16, utf16_to_byte, KitLineEnding};
 use gpui::Bounds;
 
 impl NativeEditor {
@@ -68,23 +68,41 @@ impl NativeEditor {
         self.kit_editor.as_ref()?.eol.to_widget_range(text, range)
     }
 
-    /// The bytes of the widget for one line of the document, counted from 0,
-    /// without its line break.
-    pub(crate) fn assist_line_range(&self, line: usize) -> Option<Range<usize>> {
-        let text = self.assist_text();
-        let mut from = 0;
-        for (index, whole) in text.split_inclusive('\n').enumerate() {
-            if index == line {
-                let to = from + whole.trim_end_matches(['\r', '\n']).len();
-                return self
-                    .kit_editor
-                    .as_ref()?
-                    .eol
-                    .to_widget_range(text, from..to);
+    /// The bytes of the widget for the lines in `wanted`, counted from 0,
+    /// without their line breaks. One pass, however many lines there are.
+    pub(crate) fn assist_line_ranges(&self, wanted: Range<usize>) -> Vec<(usize, Range<usize>)> {
+        let Some(eol) = self.kit_editor.as_ref().map(|kit| kit.eol) else {
+            return Vec::new();
+        };
+        let (mut from, mut dropped) = (0, 0);
+        let mut found = Vec::new();
+        for (index, whole) in self.assist_text().split_inclusive('\n').enumerate() {
+            if index >= wanted.end {
+                break;
+            }
+            if index >= wanted.start {
+                let length = whole.trim_end_matches(['\r', '\n']).len();
+                found.push((index, from - dropped..from - dropped + length));
             }
             from += whole.len();
+            // The widget of a CRLF file has no carriage returns.
+            if eol == KitLineEnding::CrLf && whole.ends_with("\r\n") {
+                dropped += 1;
+            }
         }
-        None
+        found
+    }
+
+    pub(crate) fn assist_version(&self) -> u64 {
+        self.tabs
+            .document()
+            .map_or(0, |document| document.version())
+    }
+
+    pub(crate) fn assist_selection_bytes(&self) -> Range<usize> {
+        self.tabs
+            .document()
+            .map_or(0..0, |document| document.selection())
     }
 
     /// Where the file is shown, in the window.
@@ -123,6 +141,7 @@ impl NativeEditor {
     }
 
     pub(crate) fn assist_focus(&self, window: &mut Window, cx: &mut App) {
-        window.focus(&self.focus, cx);
+        // The text widget when there is one, or typing and undo go nowhere.
+        window.focus(&self.focus_handle(cx), cx);
     }
 }
