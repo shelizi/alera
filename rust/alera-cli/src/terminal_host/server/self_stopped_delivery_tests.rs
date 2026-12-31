@@ -61,10 +61,12 @@ async fn message_problem(fixture: &Fixture, message: &Value) -> Option<String> {
 }
 
 async fn backdate_assignment(fixture: &Fixture) {
-    sqlx::query("UPDATE botAssignments SET updatedAt='2020-01-01T00:00:00.000Z' WHERE id='assignment'")
-        .execute(fixture.actor.runtime_store.pool())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE botAssignments SET updatedAt='2020-01-01T00:00:00.000Z' WHERE id='assignment'",
+    )
+    .execute(fixture.actor.runtime_store.pool())
+    .await
+    .unwrap();
 }
 
 async fn set_assignment_state(fixture: &Fixture, state: &str) {
@@ -192,12 +194,10 @@ async fn devin_empty_error_turn_auto_sends_once_and_queues_follow_up() {
         .unwrap();
     assert!(typed().is_none(), "must auto-send only once per self-stop");
     assert_eq!(state(&fixture, &second).await, Some(RoomDelivery::Queued));
-    assert!(
-        message_problem(&fixture, &second)
-            .await
-            .unwrap_or_default()
-            .contains("was interrupted")
-    );
+    assert!(message_problem(&fixture, &second)
+        .await
+        .unwrap_or_default()
+        .contains("was interrupted"));
 }
 
 #[tokio::test]
@@ -657,7 +657,11 @@ async fn menus_and_unverified_screens_do_not_send() {
         device_id: "phone".into(),
         device_name: "Phone".into(),
     };
-    phone.actor.rooms.warm.note_input("recipient", b"draft", false);
+    phone
+        .actor
+        .rooms
+        .warm
+        .note_input("recipient", b"draft", false);
     let msg = post(&mut phone, "Continue", worker_target()).await.unwrap();
     assert!(typed().is_none());
     assert_eq!(state(&phone, &msg).await, Some(RoomDelivery::Queued));
