@@ -11,10 +11,12 @@ pub fn is_worktree_clean(path: &str) -> Result<bool, GitError> {
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false);
-    let clean = repo
+    let statuses = repo
         .statuses(Some(&mut options))
-        .map_err(GitError::from_git2)?
-        .is_empty();
+        .map_err(GitError::from_git2)?;
+    let clean = statuses
+        .iter()
+        .all(|entry| super::status_entry_is_ignored_junction(&repo, entry));
     Ok(clean)
 }
 

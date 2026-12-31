@@ -5,7 +5,9 @@ use git2::{BranchType, ErrorCode, Repository, WorktreeAddOptions, WorktreePruneO
 
 use crate::git_cli::git_in_dir;
 mod worktree_links;
-pub use worktree_links::detach_worktree_directory_links;
+pub use worktree_links::{
+    detach_worktree_directory_links, is_ignored_junction, status_entry_is_ignored_junction,
+};
 mod acceptance_check;
 mod acceptance_risk_scan;
 mod archive_operations;

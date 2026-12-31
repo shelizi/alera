@@ -193,10 +193,12 @@ fn clean_checkout(repo: &Repository) -> Result<(), String> {
         // or junction-backed submodule must not block an unrelated file merge.
         .exclude_submodules(true)
         .include_ignored(false);
-    if !repo
+    let statuses = repo
         .statuses(Some(&mut options))
-        .map_err(git_problem)?
-        .is_empty()
+        .map_err(git_problem)?;
+    if statuses
+        .iter()
+        .any(|entry| !alera_core::git::status_entry_is_ignored_junction(repo, entry))
     {
         return Err(
             "Commit or remove pending changes in the integration worktree before merging."

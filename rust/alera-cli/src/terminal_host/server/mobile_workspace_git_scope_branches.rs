@@ -115,10 +115,12 @@ pub(super) fn clean_checkout(repo: &Repository) -> HostResult<()> {
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false);
-    if !repo
+    let statuses = repo
         .statuses(Some(&mut options))
-        .map_err(git_error)?
-        .is_empty()
+        .map_err(git_error)?;
+    if statuses
+        .iter()
+        .any(|entry| !alera_core::git::status_entry_is_ignored_junction(repo, entry))
     {
         return Err(HostError::state(
             "Commit or remove pending changes before switching nested branches.",

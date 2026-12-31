@@ -1570,6 +1570,9 @@ fn collect_mobile_git_status(
             continue;
         }
         let status = entry.status();
+        if alera_core::git::is_ignored_junction(repo, path, status) {
+            continue;
+        }
         let label = if status.contains(Status::CONFLICTED) {
             "conflict"
         } else if status.intersects(Status::INDEX_DELETED | Status::WT_DELETED) {

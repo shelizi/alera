@@ -665,14 +665,15 @@ pub(super) fn worktree_matches_index(repo: &Repository) -> HostResult<()> {
         .include_ignored(false);
     let statuses = repo.statuses(Some(&mut options)).map_err(git_error)?;
     if statuses.iter().any(|entry| {
-        entry.status().intersects(
-            Status::WT_NEW
-                | Status::WT_MODIFIED
-                | Status::WT_DELETED
-                | Status::WT_RENAMED
-                | Status::WT_TYPECHANGE
-                | Status::CONFLICTED,
-        )
+        !alera_core::git::status_entry_is_ignored_junction(repo, entry)
+            && entry.status().intersects(
+                Status::WT_NEW
+                    | Status::WT_MODIFIED
+                    | Status::WT_DELETED
+                    | Status::WT_RENAMED
+                    | Status::WT_TYPECHANGE
+                    | Status::CONFLICTED,
+            )
     }) {
         return Err(unavailable());
     }

@@ -59,11 +59,15 @@ pub fn work_snapshot(path: &str) -> Result<Option<WorkSnapshot>, GitError> {
     let statuses = repo
         .statuses(Some(&mut options))
         .map_err(GitError::from_git2)?;
+    let statuses = statuses
+        .iter()
+        .filter(|entry| !super::status_entry_is_ignored_junction(&repo, entry))
+        .collect::<Vec<_>>();
     if statuses.len() > MAX_OPEN {
         return Ok(None);
     }
     let open = statuses
-        .iter()
+        .into_iter()
         .map(|entry| {
             let path = String::from_utf8_lossy(entry.path_bytes()).into_owned();
             let content = content_id(&repo, &path);
@@ -118,6 +122,10 @@ fn changes(repo: &Repository, before: &WorkSnapshot) -> Result<WorkChanges, git2
             continue;
         };
         let path = String::from_utf8_lossy(file).into_owned();
+        let status = repo.status_file(Path::new(&path))?;
+        if super::is_ignored_junction(repo, &path, status) {
+            continue;
+        }
         if before
             .open
             .get(&path)
