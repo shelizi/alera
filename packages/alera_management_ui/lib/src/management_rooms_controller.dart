@@ -5,7 +5,6 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
-import 'management_available_agents.dart';
 import 'management_host_reason.dart';
 import 'management_remote_hosts.dart';
 import 'management_room_agents_controller.dart';
@@ -13,26 +12,22 @@ import 'management_room_answers.dart';
 import 'management_room_approvals.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_history.dart';
+import 'management_room_lead_setup.dart';
 import 'management_room_pinning.dart';
 import 'management_room_read_marks.dart';
 import 'management_room_todos.dart';
 import 'management_room_work_actions.dart';
 import 'management_suggestions.dart';
 
+export 'management_room_lead_setup.dart';
 export 'management_room_work_actions.dart';
 export 'management_room_approvals.dart';
-
-/// What a lead starts with, in the language of the user.
-typedef ManagementLeadDefaults = ({String name, String instructions});
 
 typedef _KeptRoom = ({
   List<ManagementRoomMessage> messages,
   ManagementRoomPage page,
   bool hasMore,
 });
-
-/// A look for an Agent that the user asked for.
-enum ManagementLeadLook { checking, nothing }
 
 /// A lead's message stays the lead's on the other computer, so a confirmation
 /// would not help.
@@ -163,11 +158,7 @@ class ManagementRoomsController extends ChangeNotifier {
   String? _error;
   ({String message, String error})? _notSentNow;
   static const _notLoaded = 'The group chat could not be loaded. Try again.';
-  String? _leadGoesTo;
   final _sent = <String>[];
-  bool _leadOffered = false;
-  Timer? _leadAgain;
-  ManagementLeadLook? _leadCheck;
 
   /// Told when a message written here may never reach its recipient: taken
   /// back, or not sent.
@@ -241,157 +232,48 @@ class ManagementRoomsController extends ChangeNotifier {
     return id == null || name == null ? null : (bot: true, id: id, name: name);
   }
 
-  /// What the lead can be. Its Agent stays a choice even when it is not ready,
-  /// so the rest can still be changed.
-  Future<List<String>> leadAgents() async {
-    var agents = const <String>[];
-    try {
-      agents = await (_agents?.call() ?? managementAvailableAgents(client));
-    } catch (_) {
-      // Shown as none, which says what to check.
-    }
-    final current = lead?.provider;
-    return [
-      ...agents,
-      if (current != null && !agents.contains(current)) current,
-    ];
-  }
+  late final _leadSetup = ManagementRoomLeadSetup(
+    client: () => client,
+    state: () => _state,
+    offers: offers,
+    act: _act,
+    reload: _loadRooms,
+    notify: _notify,
+    error: () => _error,
+    say: (problem) => _error = problem,
+    agents: _agents,
+  );
+
+  /// What the lead can be.
+  Future<List<String>> leadAgents() => _leadSetup.availableAgents();
 
   /// The Agent that is taking over the lead right now.
-  String? get leadGoesTo => _leadGoesTo;
+  String? get leadGoesTo => _leadSetup.goesTo;
 
-  /// The group chat has a lead from the start. A failure is not repeated with
-  /// every change, only a while later.
-  Future<void> offerLead(ManagementLeadDefaults defaults) async {
-    if (_leadOffered || !canSaveLead || lead != null) return;
-    _leadOffered = true;
-    if (offers('ensureLead')) return _ensureLead(defaults);
-    final agents = await leadAgents();
-    // Another app may have been faster.
-    if (_disposed || lead != null) return;
-    final provider = const [
-      'claude',
-      'codex',
-    ].where(agents.contains).followedBy(agents).firstOrNull;
-    if (provider != null) return switchLead(provider, defaults);
-    _error = _noAgent;
-    _notify();
-  }
-
-  /// The Host chooses the Agent, so two apps never make two leads.
-  Future<void> _ensureLead(
-    ManagementLeadDefaults defaults, {
-    bool recheck = false,
-  }) async {
-    ManagementRoomLead? made;
-    try {
-      made = await client.ensureRoomLead(
-        name: defaults.name,
-        instructions: defaults.instructions,
-        recheck: recheck && offers('recheckLead'),
-      );
-    } catch (_) {
-      // Tried again below, like without an Agent.
-    }
-    if (_disposed) return;
-    if (made != null || lead != null) {
-      if (_error == _noAgent) _error = null;
-      return _loadRooms();
-    }
-    // The Host may still look for one, or say why it found none.
-    await _loadRooms();
-    if (_disposed) return;
-    if (_state?.leadMissing?.looking != true) _error = _noAgent;
-    _leadAgain?.cancel();
-    _leadAgain = Timer(const Duration(seconds: 30), () {
-      _leadOffered = false;
-      _notify();
-    });
-    _notify();
-  }
+  Future<void> offerLead(ManagementLeadDefaults defaults) =>
+      _leadSetup.offer(defaults);
 
   /// What came of the last check by hand. Null before it, and again once
   /// something else is wrong.
-  ManagementLeadLook? get leadCheck => error == _noAgent ? _leadCheck : null;
+  ManagementLeadLook? get leadCheck =>
+      error == ManagementRoomLeadSetup.noAgent ? _leadSetup.look : null;
 
   /// Whether nobody leads because no Agent can be used.
-  bool get lacksAgent => error == _noAgent;
+  bool get lacksAgent => error == ManagementRoomLeadSetup.noAgent;
 
-  /// The user installed or repaired an Agent and does not want to wait for the
-  /// next look.
-  Future<void> checkLeadAgain(ManagementLeadDefaults defaults) async {
-    if (_leadCheck == .checking || lead != null) return;
-    _leadCheck = .checking;
-    _leadAgain?.cancel();
-    _notify();
-    if (offers('ensureLead')) {
-      // The shell of the user may still be asked where programs are.
-      for (var look = 0; look < 10; look++) {
-        if (look > 0) await Future<void>.delayed(const Duration(seconds: 2));
-        if (_disposed) return;
-        await _ensureLead(defaults, recheck: look == 0);
-        if (_disposed) return;
-        if (lead != null || _state?.leadMissing?.looking != true) break;
-      }
-    } else {
-      _leadOffered = false;
-      await offerLead(defaults);
-      if (_disposed) return;
-    }
-    _leadCheck = .nothing;
-    _notify();
-  }
+  Future<void> checkLeadAgain(ManagementLeadDefaults defaults) =>
+      _leadSetup.checkAgain(defaults);
 
-  static const _noAgent =
-      'No Agent is ready to use. Install and sign in to one first.';
-
-  /// Leaves everything but the Agent as it is. Without a lead it creates one,
-  /// and an archived lead comes back.
-  Future<void> switchLead(
-    String provider,
-    ManagementLeadDefaults defaults,
-  ) async {
-    final lead = this.lead;
-    if (_leadGoesTo != null ||
-        lead?.archived == false && provider == lead?.provider) {
-      return;
-    }
-    _leadGoesTo = provider;
-    await _act(
-      () async {
-        await client.saveRoomLead(
-          name: lead?.name ?? defaults.name,
-          instructions: lead?.instructions ?? defaults.instructions,
-          provider: provider,
-          asksFirst: lead?.asksFirst ?? false,
-        );
-        await _loadRooms();
-      },
-      lead == null
-          ? 'The lead could not be set up. Choose an Agent at the bottom right.'
-          : 'The lead could not be changed. Wait until it has answered, then try again.',
-    );
-    _leadGoesTo = null;
-    _notify();
-  }
+  Future<void> switchLead(String provider, ManagementLeadDefaults defaults) =>
+      _leadSetup.switchTo(provider, defaults);
 
   /// Null when it could not be changed.
   Future<ManagementRoomLeadOptions?> setLeadOption(
     String option,
     String value,
-  ) async {
-    ManagementRoomLeadOptions? answer;
-    await _act(
-      () async => answer = await client.setRoomLeadOption(option, value),
-      'The model could not be changed. Wait until the lead has answered, then try again.',
-    );
-    if (answer != null) unawaited(_loadRooms());
-    return answer;
-  }
+  ) => _leadSetup.setOption(option, value);
 
   /// The caller explains a failure, because it still holds what was entered.
-  /// [workerLimit] is null when it stays as it is, and 0 for no limit.
-  /// [dispatchOrder] is null when it stays as it is.
   Future<bool> saveLead({
     required String instructions,
     required bool asksFirst,
@@ -399,42 +281,14 @@ class ManagementRoomsController extends ChangeNotifier {
     String? reportFormat,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
     List<ManagementDispatchOrderEntry>? leadOrder,
-  }) async {
-    final lead = this.lead;
-    final provider = lead?.provider;
-    if (lead == null || provider == null) return false;
-    // The lead cannot change while it answers, but the limit, format, and order can.
-    final same =
-        lead.instructions == instructions && lead.asksFirst == asksFirst;
-    try {
-      if ((workerLimit == null &&
-              reportFormat == null &&
-              dispatchOrder == null &&
-              leadOrder == null) ||
-          !same) {
-        await client.saveRoomLead(
-          name: lead.name,
-          instructions: instructions,
-          provider: provider,
-          asksFirst: asksFirst,
-        );
-      }
-      if (workerLimit != null) {
-        await client.setBotWorkerLimit(workerLimit == 0 ? null : workerLimit);
-      }
-      if (reportFormat != null) {
-        await client.setBotReportFormat(reportFormat);
-      }
-      if (leadOrder != null) await client.setLeadOrder(leadOrder);
-      if (dispatchOrder != null) {
-        await client.setBotDispatchOrder(dispatchOrder);
-      }
-    } catch (_) {
-      return false;
-    }
-    unawaited(_loadRooms());
-    return true;
-  }
+  }) => _leadSetup.save(
+    instructions: instructions,
+    asksFirst: asksFirst,
+    workerLimit: workerLimit,
+    reportFormat: reportFormat,
+    dispatchOrder: dispatchOrder,
+    leadOrder: leadOrder,
+  );
 
   ManagementRoom? ofProject(String? id) =>
       _rooms.where((room) => room.projectId == id).firstOrNull ??
@@ -565,10 +419,12 @@ class ManagementRoomsController extends ChangeNotifier {
   bool get loaded => _loaded;
 
   /// Another app, or this one at its start, may have set up a lead since.
-  String? get error => _error == _noAgent && lead != null ? null : _error;
+  String? get error =>
+      _error == ManagementRoomLeadSetup.noAgent && lead != null ? null : _error;
 
   /// What keeps the programs that lead first from being used.
-  List<ManagementJson> get leadProblems => error != _noAgent
+  List<ManagementJson> get leadProblems =>
+      error != ManagementRoomLeadSetup.noAgent
       ? const []
       : [
           for (final problem in _state?.leadMissing?.problems ?? const [])
@@ -1770,7 +1626,7 @@ class ManagementRoomsController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _history.close();
-    _leadAgain?.cancel();
+    _leadSetup.close();
     _finishedAgain?.cancel();
     _tryAgain?.cancel();
     unawaited(_changes.cancel());
