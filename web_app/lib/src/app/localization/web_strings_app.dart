@@ -180,6 +180,24 @@ const appStrings = <String, List<String>>{
     '请更新私有服务器，才能在这里管理设备。',
     'ここでデバイスを管理するには、プライベートサーバーを更新してください。',
   ],
+  'Updated 1 second ago': ['1 秒前更新', '1 秒前更新', '1 秒前に更新'],
+  'Updated {seconds} seconds ago': [
+    '{seconds} 秒前更新',
+    '{seconds} 秒前更新',
+    '{seconds} 秒前に更新',
+  ],
+  'Updated 1 minute ago': ['1 分鐘前更新', '1 分钟前更新', '1 分前に更新'],
+  'Updated {minutes} minutes ago': [
+    '{minutes} 分鐘前更新',
+    '{minutes} 分钟前更新',
+    '{minutes} 分前に更新',
+  ],
+  'Updated 1 hour ago': ['1 小時前更新', '1 小时前更新', '1 時間前に更新'],
+  'Updated {hours} hours ago': [
+    '{hours} 小時前更新',
+    '{hours} 小时前更新',
+    '{hours} 時間前に更新',
+  ],
   'Use a Codex Reset?': [
     '要使用一次 Codex 重設嗎？',
     '要使用一次 Codex 重置吗？',

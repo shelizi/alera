@@ -71,9 +71,33 @@ class const QuotaList({
   /// Whether they fill a page of a phone, which has no status bar to pin them
   /// to, and not a card.
   final bool page = false,
-}) extends ConsumerWidget {
+}) extends ConsumerStatefulWidget {
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<QuotaList> createState() => _QuotaListState();
+}
+
+class _QuotaListState extends ConsumerState<QuotaList> {
+  Timer? _relativeTimeTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _relativeTimeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _relativeTimeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final runtimeId = widget.runtimeId;
+    final only = widget.only;
+    final page = widget.page;
     final quotas = ref.watch(agentQuotasProvider(runtimeId));
     final all = quotas.value ?? const <QuotaSnapshot>[];
     final shown = [
@@ -167,6 +191,11 @@ class _AccountState extends ConsumerState<_Account> {
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: AleraTokens.foregroundMuted);
     final name = quotaProviderLabels[snapshot.provider] ?? snapshot.provider;
+    final updatedAt = _quotaUpdatedAtLabel(
+      context,
+      snapshot,
+      DateTime.now().toUtc(),
+    );
     final state = switch (snapshot.status) {
       'error' => 'Error',
       'unavailable' => 'Unavailable',
@@ -227,6 +256,7 @@ class _AccountState extends ConsumerState<_Account> {
               ),
           ],
         ),
+        if (updatedAt != null) Text(updatedAt, style: muted),
         if (snapshot.error case final error?) Tr(error, style: muted),
         if (readings.isEmpty && snapshot.error == null)
           Tr('No quota data', style: muted),
@@ -287,4 +317,34 @@ class _AccountState extends ConsumerState<_Account> {
       ],
     );
   }
+}
+
+String? _quotaUpdatedAtLabel(
+  BuildContext context,
+  QuotaSnapshot snapshot,
+  DateTime now,
+) {
+  if (snapshot.status != 'ok' && snapshot.status != 'stale') return null;
+  if (snapshot.updatedAt.millisecondsSinceEpoch <= 0) return null;
+
+  final elapsed = now.toUtc().difference(snapshot.updatedAt.toUtc());
+  final seconds = elapsed.inSeconds < 1 ? 1 : elapsed.inSeconds;
+  if (seconds < 60) {
+    return context.tr(
+      seconds == 1 ? 'Updated 1 second ago' : 'Updated {seconds} seconds ago',
+      {'seconds': '$seconds'},
+    );
+  }
+  final minutes = seconds ~/ 60;
+  if (minutes < 60) {
+    return context.tr(
+      minutes == 1 ? 'Updated 1 minute ago' : 'Updated {minutes} minutes ago',
+      {'minutes': '$minutes'},
+    );
+  }
+  final hours = seconds ~/ 3600;
+  return context.tr(
+    hours == 1 ? 'Updated 1 hour ago' : 'Updated {hours} hours ago',
+    {'hours': '$hours'},
+  );
 }

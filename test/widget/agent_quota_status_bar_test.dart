@@ -38,6 +38,68 @@ void main() {
     expect(find.text('Work'), findsOneWidget);
   });
 
+  testWidgets('quota hover card shows and ticks each reading timestamp', (
+    tester,
+  ) async {
+    final now = DateTime.now().toUtc();
+    await tester.pumpWidget(
+      _wrap(
+        settings: const AgentQuotaHostSettings(
+          enabledProviders: <AgentQuotaProviderId>[AgentQuotaProviderId.codex],
+        ),
+        snapshots: <AgentQuotaSnapshot>[
+          _snapshot(
+            provider: .codex,
+            updatedAt: now.subtract(const Duration(seconds: 30)),
+            windows: <AgentQuotaWindow>[_window('5 Hour', 20)],
+          ),
+        ],
+      ),
+    );
+
+    final mouse = await tester.createGesture(kind: .mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: .zero);
+    await mouse.moveTo(tester.getCenter(find.text('80%')));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Updated 30 seconds ago'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Updated 31 seconds ago'), findsOneWidget);
+
+    await mouse.moveTo(const Offset(10, 10));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Updated 31 seconds ago'), findsNothing);
+  });
+
+  testWidgets('stale quotas keep their own last reading time', (tester) async {
+    final now = DateTime.now().toUtc();
+    await tester.pumpWidget(
+      _wrap(
+        settings: const AgentQuotaHostSettings(
+          enabledProviders: <AgentQuotaProviderId>[AgentQuotaProviderId.codex],
+        ),
+        snapshots: <AgentQuotaSnapshot>[
+          _snapshot(
+            provider: .codex,
+            status: AgentQuotaStatus.stale,
+            error: 'Quota provider request timed out',
+            updatedAt: now.subtract(const Duration(minutes: 2)),
+            windows: <AgentQuotaWindow>[_window('5 Hour', 20)],
+          ),
+        ],
+      ),
+    );
+
+    final mouse = await tester.createGesture(kind: .mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: .zero);
+    await mouse.moveTo(tester.getCenter(find.text('80%')));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Updated 2 minutes ago'), findsOneWidget);
+  });
+
   testWidgets('shows all Claude profiles and Antigravity quotas at a glance', (
     tester,
   ) async {

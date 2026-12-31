@@ -11,6 +11,7 @@ part 'alera_localizations_device_access.dart';
 part 'alera_localizations_agent_board.dart';
 part 'alera_localizations_agent_history.dart';
 part 'alera_localizations_agent_context.dart';
+part 'alera_localizations_quotas.dart';
 part 'alera_localizations_lead_settings.dart';
 part 'alera_localizations_peer_access.dart';
 part 'alera_localizations_merge_conflicts.dart';
@@ -153,6 +154,7 @@ class AleraLocalizations {
             _traditionalChineseAgentBoard[source] ??
             _traditionalChineseAgentHistory[source] ??
             _traditionalChineseAgentContext[source] ??
+            _traditionalChineseQuotas[source] ??
             _traditionalChineseLeadSettings[source] ??
             _traditionalChinesePeerAccess[source] ??
             _translateDynamicTraditionalChinese(source) ??
@@ -167,6 +169,7 @@ class AleraLocalizations {
             _simplifiedChineseAgentBoard[source] ??
             _simplifiedChineseAgentHistory[source] ??
             _simplifiedChineseAgentContext[source] ??
+            _simplifiedChineseQuotas[source] ??
             _simplifiedChineseLeadSettings[source] ??
             _simplifiedChinesePeerAccess[source] ??
             _translateDynamicSimplifiedChinese(source) ??
@@ -181,6 +184,7 @@ class AleraLocalizations {
             _japaneseAgentBoard[source] ??
             _japaneseAgentHistory[source] ??
             _japaneseAgentContext[source] ??
+            _japaneseQuotas[source] ??
             _japaneseLeadSettings[source] ??
             _japanesePeerAccess[source] ??
             _translateDynamicJapanese(source) ??
@@ -362,6 +366,7 @@ class AleraLocalizations {
           ..._traditionalChineseAgentBoard.keys,
           ..._traditionalChineseAgentHistory.keys,
           ..._traditionalChineseAgentContext.keys,
+          ..._traditionalChineseQuotas.keys,
           ..._traditionalChinesePeerAccess.keys,
         };
       case AppLanguage.simplifiedChinese:
@@ -374,6 +379,7 @@ class AleraLocalizations {
           ..._simplifiedChineseAgentBoard.keys,
           ..._simplifiedChineseAgentHistory.keys,
           ..._simplifiedChineseAgentContext.keys,
+          ..._simplifiedChineseQuotas.keys,
           ..._simplifiedChinesePeerAccess.keys,
         };
       case AppLanguage.japanese:
@@ -386,6 +392,7 @@ class AleraLocalizations {
           ..._japaneseAgentBoard.keys,
           ..._japaneseAgentHistory.keys,
           ..._japaneseAgentContext.keys,
+          ..._japaneseQuotas.keys,
           ..._japanesePeerAccess.keys,
         };
       case AppLanguage.english:

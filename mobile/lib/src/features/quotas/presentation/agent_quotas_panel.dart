@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
 import 'package:alera_mobile/src/features/quotas/application/agent_quota_controller.dart';
@@ -25,10 +27,41 @@ class const AgentQuotasPanel({super.key, required final String hostId})
 }
 
 class const _QuotaPanelHeader({required final String hostId})
-    extends ConsumerWidget {
+    extends ConsumerStatefulWidget {
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final quotas = ref.watch(agentQuotaControllerProvider(hostId));
+  ConsumerState<_QuotaPanelHeader> createState() => _QuotaPanelHeaderState();
+}
+
+class _QuotaPanelHeaderState extends ConsumerState<_QuotaPanelHeader> {
+  Timer? _relativeTimeTimer;
+  var _tickerEnabled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tickerEnabled = TickerMode.of(context);
+    if (tickerEnabled == _tickerEnabled &&
+        (_relativeTimeTimer != null) == tickerEnabled) {
+      return;
+    }
+    _tickerEnabled = tickerEnabled;
+    _relativeTimeTimer?.cancel();
+    _relativeTimeTimer = tickerEnabled
+        ? Timer.periodic(const Duration(seconds: 1), (_) {
+            if (mounted && _tickerEnabled) setState(() {});
+          })
+        : null;
+  }
+
+  @override
+  void dispose() {
+    _relativeTimeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final quotas = ref.watch(agentQuotaControllerProvider(widget.hostId));
     return WorkspacePanelBar(
       title: mobileText(context, 'Quotas'),
       detail: switch (quotas.value) {
@@ -40,7 +73,9 @@ class const _QuotaPanelHeader({required final String hostId})
           tooltip: mobileText(context, 'Refresh Quotas'),
           onPressed: quotas.isLoading
               ? null
-              : ref.read(agentQuotaControllerProvider(hostId).notifier).refresh,
+              : ref
+                    .read(agentQuotaControllerProvider(widget.hostId).notifier)
+                    .refresh,
           icon: const Icon(Icons.refresh),
         ),
       ],
