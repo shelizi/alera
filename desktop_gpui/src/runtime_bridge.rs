@@ -1407,10 +1407,6 @@ impl RuntimeCliBridge {
     /// Read-only Host Hook flags, through a secret-free CLI projection.
     /// An older CLI/Host or malformed reply fails closed; no inference from
     /// a running Agent process may silently enable native notifications.
-    pub fn agent_hook_settings_snapshot(&self) -> io::Result<HashMap<String, bool>> {
-        Ok(self.agent_hook_settings_versioned_snapshot()?.switches)
-    }
-
     pub fn agent_hook_settings_versioned_snapshot(&self) -> io::Result<AgentHookSettingsSnapshot> {
         let response = self.rpc_json_with_fallback(
             "runtimeSettings.agentHooksGet",
@@ -3087,11 +3083,6 @@ impl RuntimeCliBridge {
             })
         };
         parse_host_project_settings_document(&response, project_id)
-    }
-
-    pub fn read_project_settings(&self, project_id: &str) -> io::Result<Value> {
-        self.read_project_settings_document(project_id)
-            .map(|document| document.config)
     }
 
     /// Explicitly remove only the Host UI override; never modify alera.toml.
