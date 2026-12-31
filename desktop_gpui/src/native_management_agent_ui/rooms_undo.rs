@@ -83,7 +83,11 @@ impl NativeManagementPanel {
             self.rooms.reply = message.reply_to.clone().map(|id| {
                 let known = self.rooms.page.message(&id).map(|answered| &answered.text);
                 let text = known.or(message.quote.as_ref().map(|(_, text)| text));
-                let start = text.and_then(|text| text.trim().lines().next());
+                let words = text
+                    .map(|text| super::rooms_close_question::own_answer_words(self.locale, text));
+                let start = words
+                    .as_deref()
+                    .and_then(|words| words.trim().lines().next());
                 (id, start.unwrap_or_default().to_owned(), project)
             });
         }

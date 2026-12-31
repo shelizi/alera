@@ -234,6 +234,8 @@ impl NativeManagementPanel {
     ) -> gpui::AnyElement {
         let key = format!("management-message-{id}-{}", message.key);
         let (words, attached) = split_editor_context(&message.text);
+        let words = super::rooms_close_question::own_answer_words(self.locale, words);
+        let words = words.as_str();
         let folded = folded_prompt(words);
         let full = self
             .local

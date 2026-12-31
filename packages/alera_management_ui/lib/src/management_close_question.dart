@@ -42,9 +42,17 @@ String? _botCreationNotice(BuildContext context, String text) {
       text.substring(first.length);
 }
 
+/// What stands before own words in the answer to a question card, as the Host
+/// stored it. The Agent reads it so; only what is shown is translated.
+final _ownAnswer = RegExp(r'(?<![^ \n])Other \(typed by the user\): ');
+
+String managementOwnAnswerWords(BuildContext context, String text) =>
+    text.replaceAll(_ownAnswer, '${managementText(context, 'Other')}: ');
+
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
-String managementHostWords(BuildContext context, String text) {
+String managementHostWords(BuildContext context, String said) {
+  final text = managementOwnAnswerWords(context, said);
   final reason = text.split('\n').first;
   if (const {
     'The lead switched because its quota ran out.',

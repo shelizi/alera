@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'management_assignment_card.dart';
 import 'management_changed_files.dart';
 import 'management_chat_cards.dart';
+import 'management_close_question.dart';
 import 'management_localizations.dart';
 import 'management_message_rows.dart';
 import 'management_tool_detail_view.dart';
@@ -313,7 +314,7 @@ Widget buildManagementMessageRow(
             ),
           if (canFork) fork,
         ],
-        text: message.text,
+        text: managementOwnAnswerWords(context, message.text),
         touch: touch,
         expanded: open,
         onExpanded: (value) => toggleRow(value, () {

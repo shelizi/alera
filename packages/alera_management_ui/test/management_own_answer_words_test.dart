@@ -1,0 +1,28 @@
+import 'package:alera_management_ui/src/management_close_question.dart';
+import 'package:alera_management_ui/src/management_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('an own answer is named in the language of the app', (
+    tester,
+  ) async {
+    late BuildContext built;
+    await tester.pumpWidget(
+      ManagementLocaleScope(
+        locale: const Locale('zh', 'TW'),
+        child: Builder(
+          builder: (context) {
+            built = context;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    String shown(String text) => managementOwnAnswerWords(built, text);
+    expect(shown('Other (typed by the user): DuckDB'), '其他: DuckDB');
+    expect(shown('Which? A, Other (typed by the user): B'), 'Which? A, 其他: B');
+    const cited = "it says 'Other (typed by the user): '";
+    expect(shown(cited), cited);
+  });
+}

@@ -3,7 +3,7 @@
 use alera_gpui_desktop::editor_chat_context::{split_editor_context, words_only};
 use super::{
     rooms_peer,
-    rooms_close_question::{asks_to_close, host_words, is_no_answer},
+    rooms_close_question::{asks_to_close, host_words, is_no_answer, own_answer_words},
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
     rooms_accept::evidence, rooms_relations::card_answer_question, rooms_undo::taken_back_label,
     rooms_view::{event_tint, first_line, LINK},
@@ -505,7 +505,7 @@ impl NativeManagementPanel {
             let asked = message.quote.as_ref().filter(|_| message.mine());
             return match asked.is_some_and(|(_, text)| asks_to_close(text)) {
                 true => self.t(words_only(&message.text)),
-                false if message.mine() => words_only(&message.text).to_owned(),
+                false if message.mine() => own_answer_words(self.locale, words_only(&message.text)),
                 false => host_words(self.locale, &message.text),
             };
         };

@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
+import 'src/management_close_question.dart';
 import 'src/management_colors.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
@@ -2567,7 +2568,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           (
             key: message.key!,
             text: message.text.isNotEmpty
-                ? message.text
+                ? managementOwnAnswerWords(context, message.text)
                 : message.attachments.map((item) => item.name).join(', '),
           ),
     ];

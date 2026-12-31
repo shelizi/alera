@@ -2712,7 +2712,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       children: [
                         Expanded(
                           child: Text(
-                            '↪ ${message.text.trim().split('\n').first}',
+                            '↪ ${managementOwnAnswerWords(context, message.text).trim().split('\n').first}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall,

@@ -102,7 +102,10 @@ impl NativeManagementPanel {
             let item = local.chat.rows.get(rows[index].0 - 1);
             let message = item.and_then(|item| self.messages.get(item.range.start));
             message.map_or_else(String::new, |message| {
-                let text = preview(&message.text);
+                let text = preview(&super::rooms_close_question::own_answer_words(
+                    self.locale,
+                    &message.text,
+                ));
                 match message.attachments.first() {
                     Some(file) if text.is_empty() => file.name.clone(),
                     _ => text,

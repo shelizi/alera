@@ -5,6 +5,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_chat_find.dart';
+import 'management_close_question.dart';
 import 'management_follow_scroll.dart';
 import 'management_localizations.dart';
 import 'management_room_accepted.dart';
@@ -542,7 +543,10 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
           if (_mine(message) &&
               message.text.isNotEmpty &&
               managementRoomQuestionForCardAnswer(messages, message.id) == null)
-            (key: message.id, text: message.text),
+            (
+              key: message.id,
+              text: managementOwnAnswerWords(context, message.text),
+            ),
       ],
       onRail: (id) => show(id, mark: false),
       older: SliverChildBuilderDelegate(

@@ -929,7 +929,7 @@ class ManagementRoomEntry extends StatelessWidget {
         ],
         text: managementAsksToClose(_quote?.$2 ?? '')
             ? managementText(context, message.text)
-            : message.text,
+            : managementOwnAnswerWords(context, message.text),
         links: message.fileLinks,
         style: managementBody(context),
       ),

@@ -73,9 +73,31 @@ fn bot_creation_notice(locale: UiLocale, text: &str) -> Option<String> {
     Some(shown + &text[first.len()..])
 }
 
+/// The words of the user, with what the Host stored before an own answer to a
+/// question card in the own language. The Agent reads the stored words.
+pub(super) fn own_answer_words(locale: UiLocale, text: &str) -> String {
+    const STORED: &str = "Other (typed by the user): ";
+    let mut shown = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(STORED) {
+        shown.push_str(&rest[..at]);
+        if matches!(shown.chars().last(), None | Some(' ' | '\n')) {
+            shown.push_str(&management_tr(locale, "Other"));
+            shown.push_str(": ");
+        } else {
+            shown.push_str(STORED);
+        }
+        rest = &rest[at + STORED.len()..];
+    }
+    shown.push_str(rest);
+    shown
+}
+
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
-pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
+pub(super) fn host_words(locale: UiLocale, said: &str) -> String {
+    let text = own_answer_words(locale, said);
+    let text = text.as_str();
     let reason = text.lines().next().unwrap_or_default();
     if matches!(
         reason,
@@ -227,6 +249,18 @@ pub(super) fn close_question(locale: UiLocale, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_own_answer_is_named_in_the_own_language() {
+        let shown = |text| own_answer_words(UiLocale::TraditionalChinese, text);
+        assert_eq!(shown("Other (typed by the user): DuckDB"), "其他: DuckDB");
+        assert_eq!(
+            shown("Which? A, Other (typed by the user): B"),
+            "Which? A, 其他: B"
+        );
+        let cited = "it says 'Other (typed by the user): '";
+        assert_eq!(shown(cited), cited);
+    }
 
     #[test]
     fn a_question_of_the_host_is_translated_and_others_are_not() {
