@@ -19,18 +19,13 @@ fn peer() -> PeerIdentity {
 async fn allow(actor: &mut ServerActor) {
     let store = actor.runtime_store.clone();
     actor.account_push.private_cloud_enabled = true;
-    let now = Utc::now();
-    let account = alera_core::runtime::LocalAleraAccount {
-        account_id: "account".into(),
-        email: "peer@example.test".into(),
-        providers: Vec::new(),
-        runtime_id: "here".into(),
-        cloud_base_url: "http://127.0.0.1:9".into(),
-        signed_in_at: now,
-        access_token_expires_at: now + chrono::Duration::hours(1),
-        push_subscription_count: 0,
-    };
-    store.set_alera_account(&account).await.unwrap();
+    // Other computers are only known with a server of the user's own.
+    let runtime_dir = actor.runtime_dir.clone();
+    let service = &actor.account_push.service;
+    let private = service.with_private_server(runtime_dir).unwrap();
+    actor.account_push.service = std::sync::Arc::new(private);
+    let service = &actor.account_push.service;
+    service.install_isolated_account("account").await.unwrap();
     let mut settings = store.peer_access_settings().await.unwrap();
     settings.enabled = true;
     settings.project_ids.insert("project".into());
@@ -57,6 +52,11 @@ async fn started(actor: &mut ServerActor, origin: Option<&str>) -> String {
         .peer_work(peer(), "peer.dispatch", task)
         .await
         .unwrap();
+    // The start goes on beside the actor, and no command loop runs here.
+    let waiting = actor.agent_identity_probe.peer_starts.keys().cloned();
+    for key in waiting.collect::<Vec<_>>() {
+        actor.finish_peer_start(key, true).await;
+    }
     id
 }
 
@@ -253,7 +253,14 @@ async fn files_of_the_task_another_computer_sent_cannot_be_sent_on() {
     let actor = &mut fixture.actor;
     allow(actor).await;
     let command = started(actor, Some("user")).await;
-    let refused = actor.chat_files(&command).await.unwrap_err();
+    let id = assignment(actor, &command).await;
+    let store = actor.runtime_store.clone();
+    let mut tasks = store.open_room_messages().await.unwrap();
+    tasks.retain(|message| message.target.as_ref().is_some_and(|it| it.id == id));
+    let mut ids: Vec<_> = tasks.into_iter().map(|message| message.id).collect();
+    let delivered = store.delivered_assignment_messages(&id).await.unwrap();
+    ids.extend(delivered.into_iter().map(|message| message.id));
+    let refused = actor.chat_files(&ids[0]).await.unwrap_err();
     let refused = refused.to_string();
     assert!(refused.contains("came from another computer"), "{refused}");
     drain(actor).await;

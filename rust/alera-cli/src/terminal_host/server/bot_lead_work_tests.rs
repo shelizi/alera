@@ -167,7 +167,10 @@ async fn a_bot_does_work_of_the_lead_and_the_lead_checks_it() {
     assert!(rule.contains("check the report, then accept it"));
     assert!(rule.contains("It cannot hand the work on"));
     assert!(rule.contains("exact words of the user, unchanged"));
+    team.helper_works();
     let other = team.tool(false, "alera.list_bots", json!({})).await;
+    let helper = &team.fixture.actor.management_agent;
+    helper.test_end_turn(&team.helper_generation);
     assert_eq!(other.unwrap()["howToAssign"], Value::Null);
     assert_eq!(bots["items"][1]["name"], "Helper");
     // The user did not agree to share it.

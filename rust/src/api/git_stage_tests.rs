@@ -874,7 +874,9 @@ fn shared_stage_unstage_contract_preserves_worktree_and_ignored_files() {
     contract::run_stage_unstage_batch_contract(|root, _paths, stage| {
         let root = root.to_string_lossy().into_owned();
         if stage {
-            git_stage_area(root, GitChangeArea::Unstaged, None).unwrap();
+            // New files are an area of their own.
+            git_stage_area(root.clone(), GitChangeArea::Unstaged, None).unwrap();
+            git_stage_area(root, GitChangeArea::Untracked, None).unwrap();
         } else {
             git_unstage_area(root, GitChangeArea::Staged, None).unwrap();
         }

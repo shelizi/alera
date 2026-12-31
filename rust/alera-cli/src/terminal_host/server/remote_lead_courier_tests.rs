@@ -206,7 +206,8 @@ async fn an_older_computer_gets_nothing_and_it_is_said() {
 #[tokio::test]
 async fn after_a_message_with_files_is_given_up_the_next_one_goes() {
     let there = there(&[PEER_LEAD_WORK_FEATURE, PEER_FILES_FEATURE], 0).await;
-    let folder = tempfile::tempdir().unwrap();
+    // The default prefix starts with a dot, and a hidden folder counts as secret.
+    let folder = tempfile::Builder::new().prefix("alera").tempdir().unwrap();
     let path = folder.path().join("notes.txt");
     std::fs::write(&path, b"text").unwrap();
     let file = RoomAttachment {

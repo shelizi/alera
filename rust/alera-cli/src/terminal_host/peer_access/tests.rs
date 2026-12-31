@@ -183,7 +183,8 @@ async fn a_computer_gets_the_chosen_names_after_the_approval_and_nothing_else() 
     let reply = ask(&access, &laptop, "peer.hello", hello.clone()).await;
     assert_eq!(
         reply["payload"],
-        json!({"version":1,"state":"new","features":["peerFilesV1"]})
+        json!({"version":1,"state":"new",
+            "features":["peerFilesV1","peerLeadWorkV1","peerModelChoiceV1"]})
     );
     let reply = ask(&access, &laptop, "peer.catalog", json!({})).await;
     assert_eq!(code_of(&reply), "not_approved");
@@ -211,7 +212,6 @@ async fn a_computer_gets_the_chosen_names_after_the_approval_and_nothing_else() 
         "hello",
         "mobile.hello",
         "peerAccess.update",
-        "peer.message",
     ] {
         assert_eq!(
             code_of(&ask(&access, &laptop, kind, json!({})).await),

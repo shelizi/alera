@@ -181,7 +181,7 @@ async fn the_last_event_says_who_accepted() {
         };
         let accept = Event::Accepted {
             by: BotAssignmentAccepter::User,
-            evidence: String::new(),
+            evidence: "Accepted by the user.".into(),
         };
         store
             .advance_bot_assignment(&work, report, start())

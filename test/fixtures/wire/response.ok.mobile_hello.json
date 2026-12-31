@@ -9,6 +9,7 @@
       "mobileManagementAttentionV1",
       "mobileManagementBotsV1",
       "mobileManagementRoomsV1",
+      "mobileRemoteDispatchV1",
       "configurationSyncV1",
       "relayAuthorizationRenewalV1",
       "runtimeStore",

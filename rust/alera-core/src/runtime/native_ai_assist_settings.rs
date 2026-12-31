@@ -236,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn native_ai_assist_operation_edits_are_independent_and_project_all_seven() {
+    fn native_ai_assist_operation_edits_are_independent_and_project_all_eight() {
         let old = original();
         let mut next = old.clone();
         for target in NativeAiAssistOperation::ALL {
@@ -246,7 +246,7 @@ mod tests {
             }).unwrap();
         }
         let snapshot = NativeAiAssistSnapshot::from_settings(8,true,&next);
-        assert_eq!(snapshot.operations.len(),7);
+        assert_eq!(snapshot.operations.len(),8);
         for target in NativeAiAssistOperation::ALL {
             assert_eq!(snapshot.effective_operation_agent(target),"pi");
             assert_eq!(snapshot.effective_operation_model(target),Some("fixture/model"));

@@ -110,7 +110,9 @@ async fn the_lead_dispatches_with_a_model_and_hears_why_it_was_refused() {
 #[tokio::test]
 async fn a_refused_dispatch_with_files_is_told_to_the_lead_too() {
     let mut fixture = lead().await;
-    let notes = fixture.dir.path().join("notes.txt");
+    // The fixture folder starts with a dot, and a hidden folder counts as secret.
+    let folder = tempfile::Builder::new().prefix("alera").tempdir().unwrap();
+    let notes = folder.path().join("notes.txt");
     std::fs::write(&notes, "hello peer").unwrap();
     let id = uuid::Uuid::new_v4().to_string();
     let request = StartRemote {

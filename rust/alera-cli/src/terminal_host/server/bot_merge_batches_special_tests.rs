@@ -260,7 +260,8 @@ impl Drop for DirectoryLinkGuard {
 fn create_junction(link: &Path, target: &Path) -> DirectoryLinkGuard {
     let output = alera_core::child_process::windowless_command("cmd.exe")
         .args(["/D", "/C", "mklink", "/J"])
-        .arg(link)
+        // `mklink` reads a forward slash as a switch, and git2 writes them.
+        .arg(link.components().collect::<PathBuf>())
         .arg(target)
         .output()
         .expect("create junction");

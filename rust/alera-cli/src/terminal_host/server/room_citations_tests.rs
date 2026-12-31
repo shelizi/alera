@@ -66,7 +66,7 @@ async fn a_work_update_names_the_card_that_waits() {
     tick(&mut fixture, start + Duration::seconds(12)).await;
     let update = sent(&fixture)[0]["text"].as_str().unwrap().to_owned();
     assert!(update.contains(&format!("\nLink: alera-message:{card}\n")));
-    assert!(update.contains("name it with a Markdown link"));
+    assert!(update.contains("link what you mean with its Link value"));
 
     let mut message = store.room_message(&card).await.unwrap().unwrap();
     message.id = "answer".into();

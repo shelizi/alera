@@ -176,12 +176,14 @@ async fn an_answer_in_words_is_known_as_one() {
     let again = asked(&store, &question).await;
     assert!(again.open && again.answered_by.is_none());
 
-    // A choice, or an end without an answer, has no such message.
+    // A choice names its message but has no words. An end without an answer
+    // has no message.
     store
         .answer_room_question(answer(3, &question, true), &[vec![0]], &[], start())
         .await
         .unwrap();
-    assert_eq!(asked(&store, &question).await.answered_by, None);
+    let chosen = asked(&store, &question).await.answered_by.unwrap();
+    assert_eq!(chosen.text, None);
     let other = ask(&store, 1, &RoomAsk::confirmation("Tag it?", "All")).await;
     store
         .end_room_question(&other, &withdrawn("Done"), start())

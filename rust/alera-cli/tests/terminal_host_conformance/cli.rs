@@ -533,7 +533,7 @@ fn native_ai_assist_cli_real_host_cas_and_readback() {
     let readback: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(readback["revision"],revision+3);
     assert_eq!(readback["enabled"],true);
-    assert_eq!(readback["operations"].as_object().unwrap().len(),7);
+    assert_eq!(readback["operations"].as_object().unwrap().len(),8);
     assert_eq!(readback["operations"]["agentTitle"]["instructions"],"fixture-title");
     assert_eq!(readback["operations"]["agentTitle"]["thinkingByModel"]["untouched-model"],"low");
     let mut current_revision=revision+3;
