@@ -264,7 +264,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('terminal-model-dropdown')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Opus (opus)').last);
+      await tester.tap(find.text('Opus').last);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('terminal-effort-high')));
       await tester.pumpAndSettle();

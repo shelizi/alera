@@ -5159,6 +5159,96 @@
     "切换失败：{reason}",
     "切り替え失敗: {reason}"
   ],
+  "The current setting was not changed.": [
+    "目前的設定沒有改變。",
+    "目前的设置没有改变。",
+    "現在の設定は変わっていません。"
+  ],
+  "The Agent menu did not open in time.": [
+    "Agent 的選單沒有及時打開。",
+    "Agent 的菜单没有及时打开。",
+    "Agent のメニューが時間内に開きませんでした。"
+  ],
+  "Could not tell which menu row is selected.": [
+    "無法確定選單目前選在哪一列。",
+    "无法确定菜单目前选在哪一行。",
+    "メニューのどの行が選択されているか確認できませんでした。"
+  ],
+  "Could not verify which picker item is highlighted.": [
+    "無法確定選單目前選在哪一列。",
+    "无法确定菜单目前选在哪一行。",
+    "メニューのどの行が選択されているか確認できませんでした。"
+  ],
+  "The Agent menu does not list this model.": [
+    "Agent 的選單裡沒有這個模型。",
+    "Agent 的菜单里没有这个模型。",
+    "Agent のメニューにこのモデルがありません。"
+  ],
+  "This model does not offer this thinking level.": [
+    "這個模型沒有這個思考程度。",
+    "这个模型没有这个思考程度。",
+    "このモデルではこの思考レベルを選べません。"
+  ],
+  "The current thinking level could not be read. Choose one too.": [
+    "讀不到目前的思考程度，請一起選擇。",
+    "读不到目前的思考程度，请一起选择。",
+    "現在の思考レベルを読み取れません。あわせて選択してください。"
+  ],
+  "Fast Mode or Priority would change with this model.": [
+    "換成這個模型會改變 Fast Mode 或 Priority。",
+    "换成这个模型会改变 Fast Mode 或 Priority。",
+    "このモデルにすると Fast Mode または Priority が変わります。"
+  ],
+  "This choice is no longer free.": [
+    "這個選擇已經不是免費。",
+    "这个选择已经不是免费。",
+    "この選択は無料ではなくなっています。"
+  ],
+  "The Agent opened another menu than expected.": [
+    "Agent 打開了不同的選單。",
+    "Agent 打开了不同的菜单。",
+    "Agent が想定と異なるメニューを開きました。"
+  ],
+  "The Agent menu did not close. Check the Terminal.": [
+    "Agent 的選單沒有關閉，請查看終端機。",
+    "Agent 的菜单没有关闭，请查看终端。",
+    "Agent のメニューが閉じませんでした。ターミナルを確認してください。"
+  ],
+  "The Agent shows another question. Check the Terminal.": [
+    "Agent 正在問別的問題，請查看終端機。",
+    "Agent 正在问别的问题，请查看终端。",
+    "Agent が別の質問を表示しています。ターミナルを確認してください。"
+  ],
+  "The Terminal closed before the switch.": [
+    "切換前終端機已關閉。",
+    "切换前终端已关闭。",
+    "切り替え前にターミナルが閉じました。"
+  ],
+  "The Terminal did not take the key.": [
+    "終端機沒有收到按鍵。",
+    "终端没有收到按键。",
+    "ターミナルがキー入力を受け付けませんでした。"
+  ],
+  "Choose a thinking level for this model.": [
+    "請為這個模型選擇思考程度。",
+    "请为这个模型选择思考程度。",
+    "このモデルの思考レベルを選択してください。"
+  ],
+  "Paid": [
+    "付費",
+    "付费",
+    "有料"
+  ],
+  "Free": [
+    "免費",
+    "免费",
+    "無料"
+  ],
+  "This model may cost money.": [
+    "這個模型可能會收費。",
+    "这个模型可能会收费。",
+    "このモデルは料金がかかる場合があります。"
+  ],
   "Future new sessions will also use this setting.": [
     "之後新開的對話也會沿用這個設定。",
     "之后新开的对话也会沿用这个设置。",

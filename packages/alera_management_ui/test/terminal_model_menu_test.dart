@@ -305,6 +305,109 @@ void main() {
     expect(find.byKey(const Key('terminal-model-send')), findsNothing);
   });
 
+  testWidgets('a menu Agent gets model and level together', (tester) async {
+    final changes = StreamController<void>.broadcast();
+    addTearDown(changes.close);
+    final sent = <(String?, String?)>[];
+    var state = const TerminalModelMenuState(
+      workspaceId: 'ws',
+      tabId: 'tab',
+      sessionId: 'sess',
+      sessionInstanceId: 1,
+      agentType: 'devin',
+      agentName: 'Devin',
+      currentModel: 'swe-2',
+      currentEffort: 'max',
+      supportsModel: true,
+      supportsEffort: true,
+      method: 'pickerMenu',
+      models: [
+        TerminalModelChoice(
+          id: 'swe-2',
+          name: 'SWE-2',
+          efforts: ['max'],
+          cost: 'Free',
+        ),
+        TerminalModelChoice(
+          id: 'gpt-6-luna',
+          name: 'GPT-6 Luna',
+          efforts: ['low', 'high'],
+          cost: r'$5',
+          paid: true,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showTerminalModelSheet(
+                context,
+                load: () async => state,
+                onSubmit: (model, effort) async => sent.add((model, effort)),
+                onCancel: () async {},
+                changes: changes.stream,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('SWE-2 · Free'), findsWidgets);
+    await tester.tap(find.byKey(const Key('terminal-model-dropdown')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(r'GPT-6 Luna · Paid · $5').last);
+    await tester.pumpAndSettle();
+    expect(find.text('This model may cost money.'), findsOneWidget);
+    expect(
+      find.text('Choose a thinking level for this model.'),
+      findsOneWidget,
+    );
+    final send = find.byKey(const Key('terminal-model-send'));
+    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+
+    // A refresh in between keeps what the user chose.
+    changes.add(null);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('terminal-effort-max')), findsNothing);
+    await tester.tap(find.byKey(const Key('terminal-effort-high')));
+    await tester.pumpAndSettle();
+    state = TerminalModelMenuState(
+      workspaceId: 'ws',
+      tabId: 'tab',
+      sessionId: 'sess',
+      sessionInstanceId: 1,
+      agentType: 'devin',
+      agentName: 'Devin',
+      currentModel: 'swe-2',
+      currentEffort: 'max',
+      supportsModel: true,
+      supportsEffort: true,
+      method: 'pickerMenu',
+      models: state.models,
+      lastResult: const TerminalModelResult(
+        status: 'failed',
+        reason: 'The Agent menu does not list this model.',
+        unchanged: true,
+      ),
+    );
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(sent, [('gpt-6-luna', 'high')]);
+    expect(
+      find.textContaining('The current setting was not changed.'),
+      findsOneWidget,
+    );
+    // The present setting is selected again.
+    expect(find.byKey(const Key('terminal-effort-max')), findsOneWidget);
+    expect(find.byKey(const Key('terminal-effort-high')), findsNothing);
+  });
+
   testWidgets('sheet shows a failed switch at once', (tester) async {
     final changes = StreamController<void>.broadcast();
     addTearDown(changes.close);

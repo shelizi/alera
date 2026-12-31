@@ -332,7 +332,12 @@ impl ServerActor {
             let left = (*until - now).to_std().unwrap_or_default();
             left + Duration::from_millis(1)
         });
-        let watch = active.then_some(WATCH_EVERY);
+        // An open menu waits for the next key.
+        let every = match self.rooms.model_menus.in_a_menu() {
+            true => super::terminal_model_menu::MENU_LOOK_EVERY,
+            false => WATCH_EVERY,
+        };
+        let watch = active.then_some(every);
         Ok(watch.into_iter().chain(ends).min())
     }
 
