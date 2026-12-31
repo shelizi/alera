@@ -8,6 +8,22 @@ String marked(String words) => [
     isAddress ? '[$piece]' : piece,
 ].join();
 
+/// Words that can be selected are drawn by an editable, which
+/// `find.textRange` does not search.
+Future<void> tapWords(WidgetTester tester, String words) async {
+  final editable = tester.state<EditableTextState>(find.byType(EditableText));
+  final start = editable.textEditingValue.text.indexOf(words);
+  expect(start, isNot(-1));
+  final box = editable.renderEditable
+      .getBoxesForSelection(
+        TextSelection(baseOffset: start, extentOffset: start + words.length),
+      )
+      .first;
+  await tester.tapAt(
+    editable.renderEditable.localToGlobal(box.toRect().center),
+  );
+}
+
 void main() {
   test('an address ends where the words around it begin', () {
     for (final (words, expected) in [
@@ -79,10 +95,10 @@ void main() {
     for (final words in [text, '$text${'\nmore' * 20}']) {
       opened.clear();
       await tester.pumpWidget(bubble(words));
-      await tester.tapOnText(find.textRange.ofSubstring('a.test/b'));
+      await tapWords(tester, 'a.test/b');
       await tester.pumpAndSettle();
       expect(opened, ['https://a.test/b']);
-      await tester.tapOnText(find.textRange.ofSubstring('謝謝'));
+      await tapWords(tester, '謝謝');
       await tester.pumpAndSettle();
       expect(opened, hasLength(1));
       // Holding it selects words, as before.
@@ -100,7 +116,7 @@ void main() {
     opened.clear();
     await tester.pumpWidget(bubble(text, offered: false));
     expect(find.text(text), findsOneWidget);
-    await tester.tapOnText(find.textRange.ofSubstring('a.test/b'));
+    await tapWords(tester, 'a.test/b');
     expect(opened, isEmpty);
   });
 }

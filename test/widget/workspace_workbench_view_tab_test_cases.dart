@@ -523,6 +523,8 @@ void _registerWorkspaceWorkbenchViewTabTests() {
         kind: WorkspaceTabKind.editor,
         untitled: true,
       ),
+      // Last is shown, and an editor needs the native library.
+      _tab('shell', title: 'Shell'),
     ];
 
     await _pumpWorkbenchView(
@@ -565,6 +567,8 @@ void _registerWorkspaceWorkbenchViewTabTests() {
     (tester) async {
       final tabs = <WorkspaceTabRecord>[
         _tab('readme', title: 'readme.txt', kind: WorkspaceTabKind.editor),
+        // Last is shown, and an editor needs the native library.
+        _tab('shell', title: 'Shell'),
       ];
 
       await _pumpWorkbenchView(

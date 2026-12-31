@@ -50,8 +50,6 @@ void main() {
       };
     });
     final rooms = ManagementRoomsController(client, changes.stream);
-    addTearDown(rooms.dispose);
-
     // Also when it was slow from the start.
     slow = true;
     rooms.open('');
@@ -72,5 +70,7 @@ void main() {
     await tester.pump();
     expect(rooms.messages.single.text, 'Hi');
     expect(rooms.error, isNull);
+    // A retry is waiting, and a tear down would be too late to end it.
+    rooms.dispose();
   });
 }

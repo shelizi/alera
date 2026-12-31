@@ -5808,13 +5808,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nested-commit-confirm')));
       await tester.pumpAndSettle();
       expect(client.commits, isEmpty);
-      expect(find.text('提交巢狀儲存庫的暫存變更？'), findsOneWidget);
+      expect(find.text('Commit 巢狀儲存庫的暫存變更？'), findsOneWidget);
       expect(find.textContaining('/packages/inner\n分支：'), findsOneWidget);
       language.value = const Locale('ja', 'JP');
       await tester.pumpAndSettle();
       expect(find.textContaining('/packages/inner\nブランチ：'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'コミット'), findsOneWidget);
-      expect(find.textContaining('\n\nNested review {branch}\n\n'), findsOneWidget);
+      expect(
+        find.textContaining('\n\nNested review {branch}\n\n'),
+        findsOneWidget,
+      );
       expect(client.commits, isEmpty);
       language.value = const Locale('en');
       await tester.pumpAndSettle();

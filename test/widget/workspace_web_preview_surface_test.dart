@@ -309,6 +309,8 @@ void main() {
 
     changed(['top.css']);
     unawaited(watch.close());
+    // Cancelling a subscription completes outside the clock of the test.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(seconds: 1));
     expect(changes, 2);
     expect(files.stops, 1);

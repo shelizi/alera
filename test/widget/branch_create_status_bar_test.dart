@@ -360,10 +360,10 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('workspace-branch-create')));
     await tester.pumpAndSettle();
-    expect(find.text('目前 Branch: main'), findsOneWidget);
+    expect(find.text('目前分支: main'), findsOneWidget);
     expect(find.text('新分支名稱'), findsOneWidget);
     expect(find.text('建立後切換至新分支'), findsOneWidget);
-    expect(find.text('新分支會從目前的提交建立。'), findsOneWidget);
+    expect(find.text('新分支會從目前的 Commit 建立。'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('workspace-branch-create-name')),

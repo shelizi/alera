@@ -90,9 +90,9 @@ void _registerPromptWorkspaceLocalizationTests() {
       expect(find.byTooltip('關閉'), findsOneWidget);
       expect(find.text('初始提示詞'), findsOneWidget);
       expect(find.text('專案'), findsOneWidget);
-      expect(find.text('來源 Branch'), findsOneWidget);
+      expect(find.text('來源分支'), findsOneWidget);
       expect(find.text('父工作區'), findsOneWidget);
-      expect(find.text('Agent 設定檔'), findsOneWidget);
+      expect(find.text('Agent Profile'), findsOneWidget);
       expect(find.text('繼續建立下一個'), findsOneWidget);
 
       expect(find.text('Settings'), findsOneWidget);
@@ -136,11 +136,11 @@ void _registerPromptWorkspaceLocalizationTests() {
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pump();
-      expect(find.text('請完成提示詞、專案、Branch 與 Agent 設定檔。'), findsOneWidget);
+      expect(find.text('請完成提示詞、專案、分支與 Agent Profile。'), findsOneWidget);
 
       await tester.tap(find.text('手動'));
       await tester.pump();
-      expect(find.text('自行選擇所有工作區設定，包括 Branch 名稱與選填的父工作區。'), findsOneWidget);
+      expect(find.text('自行選擇所有工作區設定，包括分支名稱與選填的父工作區。'), findsOneWidget);
       expect(find.text('手動繼續'), findsOneWidget);
     },
   );

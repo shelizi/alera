@@ -128,14 +128,14 @@ void registerAppLocalizationTailTests() {
   test('traditional Chinese localizes Git history actions', () {
     final l10n = AleraLocalizations(const Locale('zh', 'TW'));
     expect(l10n.translate('Copy Commit Hash'), '複製 Commit Hash');
-    expect(l10n.translate('Create Branch Here…'), '在此建立 Branch…');
-    expect(l10n.translate('Checkout Commit'), 'Checkout 此 Commit');
+    expect(l10n.translate('Create Branch Here…'), '在此建立分支…');
+    expect(l10n.translate('Checkout Commit'), '簽出此 Commit');
     expect(l10n.translate('Cherry Pick'), 'Cherry-pick');
     expect(l10n.translate('Revert Commit'), 'Revert 此 Commit');
     expect(l10n.translate('Drop Commit'), '移除 Commit');
-    expect(l10n.translate('Reset Current Branch Here'), '在此重設目前 Branch');
-    expect(l10n.translate('Current Branch'), '目前 Branch');
-    expect(l10n.translate('Switch to Branch'), '切換到 Branch');
+    expect(l10n.translate('Reset Current Branch Here'), '在此重設目前分支');
+    expect(l10n.translate('Current Branch'), '目前分支');
+    expect(l10n.translate('Switch to Branch'), '切換到分支');
     expect(
       l10n.translate('Rebase Current Branch onto feature'),
       '將目前 Branch Rebase 到 feature',
@@ -150,7 +150,7 @@ void registerAppLocalizationTailTests() {
       final l10n = AleraLocalizations(const Locale('zh', 'TW'));
       expect(l10n.translate('Commit Graph'), 'Commit 圖譜');
       expect(l10n.translate('Open Commit Graph'), '開啟 Commit 圖譜');
-      expect(l10n.translate('All Branches'), '所有 Branch');
+      expect(l10n.translate('All Branches'), '所有分支');
       expect(l10n.translate('Archived'), '已封存');
       expect(l10n.translate('Open Project Settings'), '開啟專案設定');
       expect(l10n.translate('Remove Project'), '移除專案');
@@ -180,7 +180,7 @@ void registerAppLocalizationTailTests() {
     expect(l10n.translate('Fetched'), '已 Fetch');
     expect(l10n.translate('Pulled'), '已 Pull');
     expect(l10n.translate('Pushed'), '已 Push');
-    expect(l10n.translate('Branch published'), 'Branch 已發布');
+    expect(l10n.translate('Branch published'), '分支已發布');
     expect(l10n.translate('Synced'), '已同步');
     expect(l10n.translate('Stashed'), '已 Stash');
     expect(l10n.translate('Stash popped'), '已套用 Stash');
@@ -258,12 +258,12 @@ void registerAppLocalizationTailTests() {
     expect(l10n.translate('Open with Default Application'), '使用預設應用程式開啟');
     expect(l10n.translate('Refresh Outline'), '重新整理大綱');
     expect(l10n.translate('Diff Overview'), '差異總覽');
-    expect(l10n.translate('All Branches'), '所有 Branch');
+    expect(l10n.translate('All Branches'), '所有分支');
     expect(l10n.translate('Waiting for input'), '等待輸入');
     expect(l10n.translate('Done (Unread)'), '完成（未讀）');
     expect(l10n.translate('Copy Commit Hash'), '複製 Commit Hash');
-    expect(l10n.translate('Current Branch'), '目前 Branch');
-    expect(l10n.translate('Create Branch Here'), '在此建立 Branch');
+    expect(l10n.translate('Current Branch'), '目前分支');
+    expect(l10n.translate('Create Branch Here'), '在此建立分支');
     expect(l10n.translate('File changed on disk'), '檔案已在磁碟上變更');
   });
 
@@ -286,7 +286,7 @@ void registerAppLocalizationTailTests() {
       l10n.translate('Rebase Current Branch onto feature/demo'),
       '將目前 Branch Rebase 到 feature/demo',
     );
-    expect(l10n.translate('Branch Name is required'), 'Branch 名稱為必填');
+    expect(l10n.translate('Branch Name is required'), '分支名稱為必填');
     expect(
       l10n.translate('Autosave paused: File changed on disk'),
       '自動儲存已暫停：檔案已在磁碟上變更',
@@ -306,6 +306,13 @@ void registerAppLocalizationTailTests() {
     const intentionallyEnglish = <String>{
       'Alera',
       'Agent',
+      // zh-TW keeps these product words in English, as the shared glossary
+      // tool/quality/zh_tw_wording_terms.json says.
+      'Agents',
+      'Profile',
+      'CCS Profile',
+      'Agent Profiles Skill',
+      'Mistral Vibe Hooks',
       'AI Assist Agent',
       'Pull Requests',
       'Endpoint',
@@ -550,6 +557,10 @@ void registerAppLocalizationTailTests() {
         // Names of products, and texts whose values are filled in later.
         if (!words.contains(' ') || words.contains(r'$')) continue;
         for (final locale in supportedAleraLocales.skip(1)) {
+          // Chinese keeps this name, as GPUI and the Settings literals do.
+          if (words == 'NetBird Endpoint' && locale.languageCode == 'zh') {
+            continue;
+          }
           if (AleraLocalizations(locale).translate(words) == words) {
             missing.add('$locale: $words');
           }
@@ -599,9 +610,9 @@ void registerAppLocalizationTailTests() {
 
   test('traditional Chinese localizes Git history input dialog copy', () {
     final l10n = AleraLocalizations(const Locale('zh', 'TW'));
-    expect(l10n.translate('Create Branch Here'), '在此建立 Branch');
-    expect(l10n.translate('Branch Name'), 'Branch 名稱');
-    expect(l10n.translate('Create Branch'), '建立 Branch');
+    expect(l10n.translate('Create Branch Here'), '在此建立分支');
+    expect(l10n.translate('Branch Name'), '分支名稱');
+    expect(l10n.translate('Create Branch'), '建立分支');
     expect(l10n.translate('Create Worktree'), '建立 Worktree');
     expect(l10n.translate('Create Archive'), '建立封存檔');
     expect(l10n.translate('Archive Path'), '封存檔路徑');
@@ -609,7 +620,7 @@ void registerAppLocalizationTailTests() {
     expect(l10n.translate('Tag Name'), 'Tag 名稱');
     expect(l10n.translate('Message (Optional)'), '訊息（選填）');
     expect(l10n.translate('Output Path'), '輸出路徑');
-    expect(l10n.translate('Branch Name is required'), 'Branch 名稱為必填');
+    expect(l10n.translate('Branch Name is required'), '分支名稱為必填');
     expect(l10n.translate('Tag name is required'), 'Tag 名稱為必填');
     expect(l10n.translate('Output Path is required'), '輸出路徑為必填');
   });
@@ -692,7 +703,7 @@ void registerAppLocalizationTailTests() {
     expect(l10n.translate('Convert To Draft'), '轉為草稿');
     expect(
       l10n.translate('Create Merge Commit PR #42?'),
-      '建立 Merge Commit PR #42？',
+      '建立合併 Commit PR #42？',
     );
     expect(
       l10n.translate('Squash and Merge Stack Through #42?'),

@@ -78,8 +78,8 @@ void main() {
       buttons: kSecondaryMouseButton,
     );
     await tester.pumpAndSettle();
-    expect(find.text('複製 Branch 名稱'), findsOneWidget);
-    await tester.tap(find.text('複製 Branch 名稱'));
+    expect(find.text('複製分支名稱'), findsOneWidget);
+    await tester.tap(find.text('複製分支名稱'));
     await tester.pumpAndSettle();
     expect(copied, 'main');
     expect(toasts.last.message, '已複製分支名稱：main');

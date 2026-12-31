@@ -10,8 +10,6 @@ void main() {
     'indeterminate spinner keeps Material size, theme styling, and loading semantics',
     (tester) async {
       final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
-
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(
@@ -58,6 +56,8 @@ void main() {
         ),
       );
       await tester.pumpWidget(const SizedBox());
+      // A handle has to go before the test ends, a tear down is too late.
+      semantics.dispose();
     },
   );
 
@@ -75,6 +75,8 @@ void main() {
       ),
     );
 
+    // The first frame hands the focus to the route, which asks for one more.
+    await tester.pump();
     expect(tester.binding.hasScheduledFrame, isFalse);
     var frames = 0;
     for (var i = 0; i < 100; i++) {

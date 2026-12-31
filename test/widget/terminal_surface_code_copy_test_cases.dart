@@ -94,6 +94,8 @@ void _registerTerminalSurfaceCodeCopyTests() {
       writeTerminalOutputForTesting(session, 'after-idle\r\n');
       await tester.pump();
       expect(scans(), firstOutputScans + 1);
+      // Output is paced, so the last flush may still be waiting.
+      await tester.pump(const Duration(milliseconds: 100));
     } finally {
       await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;

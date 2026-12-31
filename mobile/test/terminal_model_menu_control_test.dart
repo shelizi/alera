@@ -218,6 +218,8 @@ void main() {
     final shown = <String, bool>{};
     await tester.pumpWidget(
       ProviderScope(
+        // A new scope: the overrides of one cannot change in number.
+        key: UniqueKey(),
         overrides: [
           agentPresenceControllerProvider('host-1')
               .overrideWith(_FixedPresence.new),

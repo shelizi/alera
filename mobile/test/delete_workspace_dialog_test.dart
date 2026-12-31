@@ -20,7 +20,7 @@ void main() {
       'The branch and its commits are kept.',
       'Worktree has uncommitted or untracked files (3).',
     ),
-    const Locale('zh', 'TW'): ('分支與其中的提交會保留。', '有 3 個未提交或未追蹤的檔案'),
+    const Locale('zh', 'TW'): ('分支與其中的 Commit 會保留。', '有 3 個未提交或未追蹤的檔案'),
     const Locale('zh', 'CN'): ('分支与其中的提交会保留。', '有 3 个未提交或未跟踪的文件'),
     const Locale('ja'): ('ブランチとそのコミットは残ります。', '未追跡のファイルが 3 個あります'),
   };

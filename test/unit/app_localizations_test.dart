@@ -80,13 +80,13 @@ void main() {
 
     test('traditional Chinese covers newly added terminal and worktree UI', () {
       final l10n = AleraLocalizations(const Locale('zh', 'TW'));
-      expect(l10n.translate('Refresh Worktrees'), '重新整理工作樹');
+      expect(l10n.translate('Refresh Worktrees'), '重新整理 Worktree');
       expect(
         l10n.translate('Confirm Before Closing Busy Terminals'),
         '關閉忙碌終端機前確認',
       );
-      expect(l10n.translate('Stop Running Agent?'), '停止執行中的代理程式？');
-      expect(l10n.translate('Stop Running Command?'), '停止執行中的命令？');
+      expect(l10n.translate('Stop Running Agent?'), '停止執行中的 Agent？');
+      expect(l10n.translate('Stop Running Command?'), '停止執行中的指令？');
       expect(l10n.translate('Stop And Close'), '停止並關閉');
     });
     test('traditional Chinese localizes side-by-side diff labels', () {
@@ -214,11 +214,11 @@ void main() {
       expect(l10n.translate('Select an automation'), '選擇自動化');
       expect(l10n.translate('State'), '狀態');
       expect(l10n.translate('Project'), '專案');
-      expect(l10n.translate('Profile'), '設定檔');
+      expect(l10n.translate('Profile'), 'Profile');
       expect(l10n.translate('Tag'), '標籤');
       expect(l10n.translate('All State'), '所有狀態');
       expect(l10n.translate('All Project'), '所有專案');
-      expect(l10n.translate('All Profile'), '所有設定檔');
+      expect(l10n.translate('All Profile'), '所有 Profile');
       expect(l10n.translate('All Tag'), '所有標籤');
     });
 
@@ -260,7 +260,7 @@ void main() {
         expect(l10n.translate('Project (Optional)'), '專案（選填）');
         expect(l10n.translate('Prompt Template'), '提示詞範本');
         expect(l10n.translate('Source Workspace'), '來源工作區');
-        expect(l10n.translate('Agent Profile'), 'Agent 設定檔');
+        expect(l10n.translate('Agent Profile'), 'Agent Profile');
         expect(l10n.translate('Setup'), '設定');
         expect(l10n.translate('Misfire'), '錯過排程');
         expect(l10n.translate('Cleanup'), '清理');
@@ -335,14 +335,14 @@ void main() {
       expect(l10n.translate('Save Override'), '儲存覆寫設定');
       expect(l10n.translate('Custom Prompt'), '自訂提示詞');
       expect(l10n.translate('Quota Group'), '配額群組');
-      expect(l10n.translate('CCS Profile'), 'CCS 設定檔');
+      expect(l10n.translate('CCS Profile'), 'CCS Profile');
       expect(l10n.translate('Usage Name'), '用量顯示名稱');
       expect(l10n.translate('Device Name'), '裝置名稱');
       expect(l10n.translate('My Phone'), '我的手機');
       expect(l10n.translate('Install Directory'), '安裝目錄');
       expect(l10n.translate('Default per platform'), '依平台使用預設值');
       expect(l10n.translate('Initial Prompt'), '初始提示詞');
-      expect(l10n.translate('Select Agent Profile'), '選擇 Agent 設定檔');
+      expect(l10n.translate('Select Agent Profile'), '選擇 Agent Profile');
       expect(l10n.translate('Create Another'), '繼續建立下一個');
       expect(l10n.translate('Working'), '處理中');
       expect(l10n.translate('SSH Targets'), 'SSH 目標');
@@ -429,7 +429,7 @@ void main() {
       expect(l10n.translate('Provider Quotas'), 'Provider 配額');
       expect(l10n.translate('Prompt Delivery'), '提示詞傳遞方式');
       expect(l10n.translate('Launch Mode'), '啟動模式');
-      expect(l10n.translate('Custom Command'), '自訂命令');
+      expect(l10n.translate('Custom Command'), '自訂指令');
       expect(l10n.translate('Support Alera'), '支持 Alera');
       expect(l10n.translate('No quota providers enabled'), '尚未啟用配額 Provider');
       expect(l10n.translate('Interface (Ethernet)'), '介面（Ethernet）');

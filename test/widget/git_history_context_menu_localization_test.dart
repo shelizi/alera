@@ -28,8 +28,8 @@ void main() {
       await tester.tap(find.text('Open Menu'));
       await tester.pumpAndSettle();
       expect(find.text('複製 Commit Hash'), findsOneWidget);
-      expect(find.text('在此建立 Branch…'), findsOneWidget);
-      expect(find.text('在此重設目前 Branch'), findsOneWidget);
+      expect(find.text('在此建立分支…'), findsOneWidget);
+      expect(find.text('在此重設目前分支'), findsOneWidget);
     },
   );
 
