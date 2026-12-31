@@ -90,7 +90,7 @@ pub fn flatten(svg: &str) -> Result<Drawing, Failure> {
     // paint and which hides the light lines of the dark one.
     let svg = svg.replacen("background-color:white", "background-color:transparent", 1);
     let tree = Tree::from_str(&svg, &options).map_err(|_| Failure::Invalid)?;
-    let flat = tree.to_string(&WriteOptions {
+    let written = tree.to_string(&WriteOptions {
         // Single quotes need no escaping inside JSON.
         use_single_quote: true,
         coordinates_precision: 2,
@@ -99,6 +99,8 @@ pub fn flatten(svg: &str) -> Result<Drawing, Failure> {
         attributes_indent: Indent::None,
         ..WriteOptions::default()
     });
+    // `flutter_svg` reports the empty list of definitions as unknown.
+    let flat = written.replacen("<defs/>", "", 1);
     if flat.len() > MAX_SVG_BYTES {
         return Err(Failure::TooLarge);
     }
