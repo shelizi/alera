@@ -267,3 +267,22 @@ async fn a_message_the_user_stopped_is_not_sent_again() {
     store.settle_interrupted_room_messages().await.unwrap();
     assert_eq!(now(&store, &message).await, Cancelled);
 }
+
+#[tokio::test]
+async fn a_turn_that_did_not_finish_interrupts_only_what_it_answers() {
+    let (_dir, store) = room().await;
+    store.set_room_chat(&id(1), &id(11)).await.unwrap();
+    for (n, (from, column)) in (1..).zip(STATES) {
+        let chat = store.room_chats().await.unwrap().remove(0);
+        let message = say(&store, n, (RoomTargetKind::Bot, id(1))).await;
+        put(&store, &message, column).await;
+        let asked = [message.clone()];
+        let until = i64::from(n);
+        store
+            .post_room_answer(&chat, until, None, &asked, Interrupted, None, start())
+            .await
+            .unwrap();
+        let expected = after(&[(Answering, Interrupted)], from);
+        assert_eq!(now(&store, &message).await, expected, "from {from:?}");
+    }
+}

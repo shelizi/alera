@@ -332,13 +332,19 @@ async fn only_a_dispatch_without_an_agent_can_end_and_release_its_space() {
         .unwrap();
     let end = || store.end_peer_pending_dispatch(source, &cmd, "failed", Some("refused"), now);
     assert_eq!(end().await.unwrap(), None);
+    let message_state = || async {
+        let found = store.room_message(&message).await.unwrap().unwrap();
+        found.delivery
+    };
+    assert_eq!(message_state().await, Some(RoomDelivery::Sending));
     assert_eq!(store.peer_source_reserved_bytes(source).await.unwrap(), 150);
 
     store
         .forget_unstarted_peer_work(&assignment, &message)
         .await
         .unwrap();
-    assert_eq!(end().await.unwrap(), Some((assignment, message)));
+    assert_eq!(end().await.unwrap(), Some((assignment, message.clone())));
+    assert_eq!(message_state().await, Some(RoomDelivery::Failed));
     assert_eq!(store.peer_source_reserved_bytes(source).await.unwrap(), 0);
     let ended = store.peer_pending_dispatch(source, &cmd).await.unwrap();
     assert_eq!(ended.unwrap().state, "failed");
@@ -368,11 +374,13 @@ async fn cancelled_dispatches_count_for_the_daily_limit() {
             store.peer_counts("account", "laptop").await.unwrap(),
             (1, count)
         );
-        store
+        let (_, message) = store
             .end_peer_pending_dispatch(source, &cmd, "cancelled", None, now)
             .await
             .unwrap()
             .unwrap();
+        let message = store.room_message(&message).await.unwrap().unwrap();
+        assert_eq!(message.delivery, Some(RoomDelivery::Cancelled));
         assert_eq!(
             store.peer_counts("account", "laptop").await.unwrap(),
             (0, count)

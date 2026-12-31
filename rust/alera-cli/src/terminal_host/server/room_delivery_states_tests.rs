@@ -21,6 +21,15 @@ fn writes() -> [(Option<String>, RoomDelivery); 3] {
 
 /// A message to the worker that is being typed.
 async fn on_its_way(store: &RuntimeStore) -> Value {
+    let message = waiting_for(store, "assignment").await;
+    let id = message["id"].as_str().unwrap();
+    let moved = store.move_room_message(id, Queued, Sending, None);
+    assert!(moved.await.unwrap());
+    message
+}
+
+/// A message that waits for the worker of this assignment.
+async fn waiting_for(store: &RuntimeStore, assignment: &str) -> Value {
     let id = uuid::Uuid::new_v4().to_string();
     let message = NewRoomMessage {
         id: id.clone(),
@@ -28,14 +37,12 @@ async fn on_its_way(store: &RuntimeStore) -> Value {
         text: "Add a test".into(),
         target: Some(RoomTarget {
             kind: RoomTargetKind::Assignment,
-            id: "assignment".into(),
+            id: assignment.into(),
             name: "Worker".into(),
         }),
         ..Default::default()
     };
     store.post_room_message(message, Utc::now()).await.unwrap();
-    let moved = store.move_room_message(&id, Queued, Sending, None);
-    assert!(moved.await.unwrap());
     json!({"id":id})
 }
 
@@ -104,4 +111,33 @@ async fn an_uncertain_message_is_not_retried() {
         .await
         .unwrap();
     assert_eq!(state(&fixture, &message).await, Some(Queued));
+}
+
+#[tokio::test]
+async fn a_worker_that_is_gone_fails_the_message() {
+    let mut fixture = working("claude").await;
+    fixture.actor.rooms.enabled = true;
+    let store = fixture.actor.runtime_store.clone();
+    let waiting = waiting_for(&store, "missing").await;
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    assert_eq!(state(&fixture, &waiting).await, Some(Failed));
+
+    let interrupted = waiting_for(&store, "missing").await;
+    let id = interrupted["id"].as_str().unwrap();
+    let moved = store.move_room_message(id, Queued, Sending, None);
+    assert!(moved.await.unwrap());
+    fixture.actor.handle_room_worker_interrupted(id).await;
+    assert_eq!(state(&fixture, &interrupted).await, Some(Failed));
+}
+
+#[tokio::test]
+async fn a_message_that_cannot_be_written_any_more_has_failed() {
+    let mut fixture = working("claude").await;
+    fixture.actor.rooms.enabled = true;
+    let store = fixture.actor.runtime_store.clone();
+    let message = on_its_way(&store).await;
+    fixture.actor.sessions.remove("recipient");
+    let id = message["id"].as_str().unwrap();
+    fixture.actor.handle_room_worker_interrupted(id).await;
+    assert_eq!(state(&fixture, &message).await, Some(Failed));
 }
