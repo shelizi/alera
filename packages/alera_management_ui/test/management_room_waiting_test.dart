@@ -201,7 +201,14 @@ void main() {
       rooms.ask('ask');
       await open(tester, phone: phone);
       // Nobody works, and the number shows while the list is closed.
-      expect(find.text('1 Waiting for You · Scout · Push main?'), findsOne);
+      expect(
+        find.text(
+          phone
+              ? 'To Confirm 1 · Scout · Push main?'
+              : '1 Waiting for You · Scout · Push main?',
+        ),
+        findsOne,
+      );
       await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
       expect(inList(find.text('Waiting for You (1)')), findsOne);

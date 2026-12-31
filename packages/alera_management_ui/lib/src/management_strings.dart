@@ -1357,12 +1357,12 @@ const managementStrings = <String, List<String>>{
   'Model: {name}': ['模型：{name}', '模型：{name}', 'モデル: {name}'],
   'Model: {value}': ['模型：{value}', '模型：{value}', 'モデル：{value}'],
   'Monday': ['星期一', '星期一', '月曜日'],
+  'More Actions': ['更多動作', '更多操作', 'その他の操作'],
   'More files with this name are not listed.': [
     '還有更多同名檔案沒有列出。',
     '还有更多同名文件未列出。',
     '一覧にないファイルがほかにもあります。',
   ],
-  'More Actions': ['更多動作', '更多操作', 'その他の操作'],
   'Move Down': ['下移', '下移', '下へ移動'],
   'Move Up': ['上移', '上移', '上へ移動'],
   'Name': ['名稱', '名称', '名前'],
@@ -3741,6 +3741,7 @@ const managementStrings = <String, List<String>>{
     'タイトルは UTF-8 で 256 バイト以内、制御文字なしで入力してください。',
   ],
   'To Check': ['待檢查', '待检查', '確認待ち'],
+  'To Confirm {count}': ['待確認 {count}', '待确认 {count}', '要確認 {count}'],
   'To: {name}': ['傳給：{name}', '发给：{name}', '宛先：{name}'],
   'Today': ['今天', '今天', '今日'],
   'Todo reminder': ['待辦提醒', '待办提醒', 'ToDo のお知らせ'],
@@ -3854,6 +3855,11 @@ const managementStrings = <String, List<String>>{
   'View Changes': ['檢視變更', '查看更改', '変更を表示'],
   'View Report': ['查看回報', '查看汇报', '報告を表示'],
   'Waiting for Its Turn': ['等候輪到它', '等候轮到它', '順番待ち'],
+  'Waiting for Review ({count})': [
+    '待驗收（{count}）',
+    '待验收（{count}）',
+    '確認待ち（{count}）',
+  ],
   'Waiting for You ({count})': [
     '待你確認（{count}）',
     '待你确认（{count}）',
@@ -4235,6 +4241,11 @@ const managementStrings = <String, List<String>>{
     '{count} 項尚未標記完成',
     '{count} 项尚未标记完成',
     '{count} 件が未完了',
+  ],
+  '{count} Waiting for Review': [
+    '{count} 項待驗收',
+    '{count} 项待验收',
+    '{count} 件が確認待ち',
   ],
   '{count} Waiting for You': [
     '{count} 件待你確認',

@@ -8,6 +8,7 @@ import 'management_busy_motion.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
+import 'management_room_status_item.dart';
 import 'management_room_waiting.dart';
 import 'management_room_work.dart';
 import 'management_transcript_line.dart';
@@ -22,13 +23,29 @@ typedef ManagementRoomReport = ({
 });
 
 /// A kind of thing that the line counts. Each can be listed alone.
-enum _Part { waiting, working, checking, unchecked, open, own, others, todos }
+enum _Part {
+  waiting,
+  working,
+  checking,
+  unchecked,
+  open,
+  own,
+
+  /// The four kinds of finished work, which a phone counts as one.
+  review,
+  others,
+  todos;
+
+  bool get reported =>
+      this == checking || this == unchecked || this == open || this == own;
+}
 
 /// Everyone who works, above the composer, so a silent Agent does not look
 /// like one that got nothing. One line until it is opened, however many there
 /// are. Finished work that is not checked yet follows, and keeps the line there when
 /// nobody works. A part of the line lists its kind alone, the button behind
-/// them lists all. Only the button of a row leaves the chat.
+/// them lists all. Only the button of a row leaves the chat. A phone keeps the
+/// line in one row, mostly of icons and numbers.
 class ManagementRoomWorking extends StatefulWidget {
   const ManagementRoomWorking({
     super.key,
@@ -170,12 +187,17 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
       text: managementText(context, sentence, {'count': count}),
       style: color == null ? null : TextStyle(color: color),
     );
+    final compact = widget.touch;
     final parts = <(_Part, List<TextSpan>)>[
       if (waits > 0)
         (
           _Part.waiting,
           [
-            count('{count} Waiting for You', waits, ManagementColors.waiting),
+            count(
+              compact ? 'To Confirm {count}' : '{count} Waiting for You',
+              waits,
+              ManagementColors.waiting,
+            ),
             for (final word in about)
               if (word.isNotEmpty) TextSpan(text: word),
           ],
@@ -191,11 +213,15 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                 text: managementText(context, 'Working'),
                 style: const TextStyle(color: ManagementColors.working),
               ),
-            ] else
+            ] else if (compact)
+              TextSpan(text: '$working')
+            else
               count('{count} Working', working, ManagementColors.working),
           ],
         ),
-      if (checking.isNotEmpty)
+      if (compact && reports.isNotEmpty)
+        (_Part.review, [TextSpan(text: '${reports.length}')]),
+      if (!compact && checking.isNotEmpty)
         (
           _Part.checking,
           [
@@ -206,12 +232,12 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
             ),
           ],
         ),
-      if (unchecked.isNotEmpty)
+      if (!compact && unchecked.isNotEmpty)
         (
           _Part.unchecked,
           [count('{count} Waiting for the Lead to Check', unchecked.length)],
         ),
-      if (open.isNotEmpty)
+      if (!compact && open.isNotEmpty)
         (
           _Part.open,
           [
@@ -222,7 +248,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
             ),
           ],
         ),
-      if (own.isNotEmpty)
+      if (!compact && own.isNotEmpty)
         (
           _Part.own,
           [
@@ -240,15 +266,15 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         [TextSpan(text: managementText(context, 'Other Running Agents'))],
       ));
     }
+    final todos = {'done': widget.leadTodoDone, 'count': widget.leadTodoCount};
     if (hasTodos) {
       parts.add((
         _Part.todos,
         [
           TextSpan(
-            text: managementText(context, 'Lead Todo {done}/{count}', {
-              'done': widget.leadTodoDone,
-              'count': widget.leadTodoCount,
-            }),
+            text: compact
+                ? '${widget.leadTodoDone}/${widget.leadTodoCount}'
+                : managementText(context, 'Lead Todo {done}/{count}', todos),
           ),
         ],
       ));
@@ -258,11 +284,46 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
       _only = null;
       _open = false;
     }
-    bool shows(_Part part) => _only == null || _only == part;
+    bool shows(_Part part) =>
+        _only == null ||
+        _only == part ||
+        (_only == _Part.review && part.reported);
     final answering =
         shows(_Part.waiting) &&
         questions.any((one) => one.message.id == _answering);
     final all = _open && _only == null;
+    // What a phone calls the list of one kind, at its top.
+    final title = switch (compact ? _only : null) {
+      _Part.waiting => ('Waiting for You ({count})', {'count': waits}),
+      _Part.working => ('Working', const <String, Object?>{}),
+      _Part.review => (
+        'Waiting for Review ({count})',
+        {'count': reports.length},
+      ),
+      _Part.others => ('Other Running Agents', const <String, Object?>{}),
+      _Part.todos => ('Lead Todo {done}/{count}', todos),
+      _ => null,
+    };
+    final board = widget.openBoard == null
+        ? null
+        : TextButton(
+            key: const Key('management-room-board'),
+            style: TextButton.styleFrom(
+              visualDensity: widget.touch
+                  ? VisualDensity.standard
+                  : VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: Size(0, widget.touch ? 40 : 26),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: theme.textTheme.labelMedium,
+            ),
+            onPressed: widget.openBoard,
+            child: const ManagementText('Board'),
+          );
+    void show(_Part kind, bool selected) => setState(() {
+      _open = !selected;
+      _only = selected ? null : kind;
+    });
     Widget part(_Part kind, List<TextSpan> words, double most) {
       final selected = _open && _only == kind;
       final timed = only != null ? _Part.working : _Part.waiting;
@@ -279,10 +340,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
             expanded: selected,
             child: InkWell(
               key: Key('management-room-working-${kind.name}'),
-              onTap: () => setState(() {
-                _open = !selected;
-                _only = selected ? null : kind;
-              }),
+              onTap: () => show(kind, selected),
               borderRadius: BorderRadius.circular(6),
               child: Container(
                 constraints: BoxConstraints(minHeight: widget.touch ? 40 : 24),
@@ -329,6 +387,63 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
       );
     }
 
+    Widget item(_Part kind, List<TextSpan> words) {
+      final selected = _open && _only == kind;
+      // One waiting or working thing alone says what it is about, and an
+      // open list of other Agents has no count to show.
+      final long =
+          kind == _Part.waiting ||
+          (kind == _Part.working && only != null) ||
+          (kind == _Part.others && parts.length == 1);
+      final label = switch (kind) {
+        _Part.waiting when about.isEmpty => managementText(
+          context,
+          '{count} Waiting for You',
+          {'count': waits},
+        ),
+        _Part.working when only == null => managementText(
+          context,
+          '{count} Working',
+          {'count': working},
+        ),
+        _Part.review => managementText(context, '{count} Waiting for Review', {
+          'count': reports.length,
+        }),
+        _Part.todos => managementText(
+          context,
+          'Lead Todo {done}/{count}',
+          todos,
+        ),
+        _ => [for (final word in words) word.toPlainText()].join(' · '),
+      };
+      return ManagementRoomStatusItem(
+        key: Key('management-room-working-${kind.name}'),
+        label: label,
+        selected: selected,
+        onTap: () => show(kind, selected),
+        icon: switch (kind) {
+          _Part.waiting => const ManagementBusySign(waits: true),
+          _Part.working => const ManagementBusySign(waits: false),
+          _Part.others => Icon(
+            Icons.smart_toy_outlined,
+            size: 14,
+            color: muted,
+          ),
+          _Part.todos => Icon(Icons.checklist, size: 14, color: muted),
+          _ => Icon(
+            Icons.fact_check_outlined,
+            size: 14,
+            color: undecided ? ManagementColors.done : muted,
+          ),
+        },
+        words: long || kind != _Part.others ? words : const [],
+        flexible: long,
+        since: kind == (only != null ? _Part.working : _Part.waiting)
+            ? since
+            : null,
+      );
+    }
+
     final everything = Semantics(
       button: true,
       expanded: all,
@@ -340,24 +455,32 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         }),
         borderRadius: BorderRadius.circular(6),
         child: Container(
-          constraints: BoxConstraints(minHeight: widget.touch ? 40 : 24),
+          constraints: BoxConstraints(
+            minHeight: widget.touch ? 40 : 24,
+            minWidth: widget.touch ? 40 : 0,
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Flexible(
-                child: ManagementText(
-                  all ? 'Collapse' : 'Expand All',
-                  maxLines: 1,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: ManagementColors.link,
+              if (!compact)
+                Flexible(
+                  child: ManagementText(
+                    all ? 'Collapse' : 'Expand All',
+                    maxLines: 1,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: ManagementColors.link,
+                    ),
                   ),
                 ),
-              ),
               Icon(
                 all ? Icons.expand_more : Icons.expand_less,
                 size: widget.touch ? 22 : 16,
                 color: ManagementColors.link,
+                semanticLabel: compact
+                    ? managementText(context, all ? 'Collapse' : 'Expand All')
+                    : null,
               ),
             ],
           ),
@@ -396,7 +519,19 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
                 children: [
-                  if (waits > 0 && shows(_Part.waiting))
+                  // The board is reached from the open list of a phone.
+                  if (compact && (title != null || board != null))
+                    Row(
+                      children: [
+                        Expanded(
+                          child: title == null
+                              ? const SizedBox.shrink()
+                              : _Section(title.$1, title.$2),
+                        ),
+                        ?board,
+                      ],
+                    ),
+                  if (waits > 0 && shows(_Part.waiting) && title == null)
                     _Section('Waiting for You ({count})', {'count': waits}),
                   for (final question
                       in shows(_Part.waiting)
@@ -429,7 +564,9 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                     for (final one in waiting)
                       ManagementRoomWorkRow(work: one, touch: widget.touch),
                   if (shows(_Part.working)) ...[
-                    if (busy.isNotEmpty && (waits > 0 || reports.isNotEmpty))
+                    if (busy.isNotEmpty &&
+                        (waits > 0 || reports.isNotEmpty) &&
+                        !(compact && _only == _Part.working))
                       const _Section('Working'),
                     for (final one in busy)
                       ManagementRoomWorkRow(work: one, touch: widget.touch),
@@ -461,10 +598,8 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                   if (shows(_Part.others))
                     if (widget.otherAgentsSection case final other?) other,
                   if (hasTodos && shows(_Part.todos)) ...[
-                    _Section('Lead Todo {done}/{count}', {
-                      'done': widget.leadTodoDone,
-                      'count': widget.leadTodoCount,
-                    }),
+                    if (!(compact && _only == _Part.todos))
+                      _Section('Lead Todo {done}/{count}', todos),
                     if (widget.leadTodoRows case final rows?) rows,
                   ],
                 ],
@@ -491,51 +626,64 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                       0,
                       widget.touch ? 0 : 2,
                     ),
-                    child: Row(
-                      children: [
-                        if (busy.isEmpty && waits == 0 && checking.isEmpty)
-                          Icon(
-                            Icons.fact_check_outlined,
-                            size: 14,
-                            color: undecided ? ManagementColors.done : muted,
+                    child: compact
+                        ? Row(
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    for (final (kind, words) in parts)
+                                      if (kind == _Part.waiting ||
+                                          (kind == _Part.working &&
+                                              only != null) ||
+                                          (kind == _Part.others &&
+                                              parts.length == 1))
+                                        Flexible(child: item(kind, words))
+                                      else
+                                        item(kind, words),
+                                  ],
+                                ),
+                              ),
+                              everything,
+                            ],
                           )
-                        else
-                          ManagementBusySign(waits: waits > 0),
-                        Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final words = [
-                                for (final (kind, words) in parts) ...[
-                                  part(
-                                    kind,
-                                    words,
-                                    // Only what says what it is about is long.
-                                    words.length > 1
-                                        ? constraints.maxWidth * 0.55
-                                        : constraints.maxWidth,
-                                  ),
-                                  if (kind != parts.last.$1)
-                                    Text(
-                                      '·',
-                                      style: small?.copyWith(color: muted),
-                                    ),
-                                ],
-                              ];
-                              // A phone has no height to spare, so its line
-                              // scrolls to the side. A desktop wraps it.
-                              return widget.touch
-                                  ? Row(
-                                      children: [
-                                        Expanded(
-                                          child: SingleChildScrollView(
-                                            scrollDirection: Axis.horizontal,
-                                            child: Row(children: words),
-                                          ),
+                        : Row(
+                            children: [
+                              if (busy.isEmpty &&
+                                  waits == 0 &&
+                                  checking.isEmpty)
+                                Icon(
+                                  Icons.fact_check_outlined,
+                                  size: 14,
+                                  color: undecided
+                                      ? ManagementColors.done
+                                      : muted,
+                                )
+                              else
+                                ManagementBusySign(waits: waits > 0),
+                              Expanded(
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final words = [
+                                      for (final (kind, words) in parts) ...[
+                                        part(
+                                          kind,
+                                          words,
+                                          // Only what says what it is about is long.
+                                          words.length > 1
+                                              ? constraints.maxWidth * 0.55
+                                              : constraints.maxWidth,
                                         ),
-                                        everything,
+                                        if (kind != parts.last.$1)
+                                          Text(
+                                            '·',
+                                            style: small?.copyWith(
+                                              color: muted,
+                                            ),
+                                          ),
                                       ],
-                                    )
-                                  : Wrap(
+                                    ];
+                                    return Wrap(
                                       crossAxisAlignment:
                                           WrapCrossAlignment.center,
                                       children: [
@@ -544,26 +692,14 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                                         everything,
                                       ],
                                     );
-                            },
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
-                if (widget.openBoard case final open?)
-                  TextButton(
-                    key: const Key('management-room-board'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: Size(0, widget.touch ? 40 : 26),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: theme.textTheme.labelMedium,
-                    ),
-                    onPressed: open,
-                    child: const ManagementText('Board'),
-                  ),
+                if (!compact) ?board,
               ],
             ),
           ),

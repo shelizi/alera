@@ -35,7 +35,12 @@ void main() {
     ) async {
       await open(tester, phone: phone);
       expect(find.text('Not Marked as Done'), findsOneWidget);
-      expect(find.text('1 Not Marked as Done'), findsOneWidget);
+      expect(
+        phone
+            ? find.byKey(const Key('management-room-working-review'))
+            : find.text('1 Not Marked as Done'),
+        findsOneWidget,
+      );
       await tester.ensureVisible(accept);
       await tester.tap(accept);
       await settle(tester);
@@ -161,7 +166,12 @@ void main() {
       await open(tester, phone: phone);
       expect(accept, findsNothing);
       expect(find.text('Waiting for the Lead to Check'), findsOneWidget);
-      expect(find.text('1 Waiting for the Lead to Check'), findsOneWidget);
+      expect(
+        phone
+            ? find.byKey(const Key('management-room-working-review'))
+            : find.text('1 Waiting for the Lead to Check'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Not Marked as Done'), findsNothing);
       await tester.tap(find.byKey(const Key('management-room-working-all')));
       await settle(tester);
@@ -223,7 +233,12 @@ void main() {
         await open(tester, phone: phone);
         expect(accept, findsNothing);
         expect(find.text('Not Checked Yet'), findsOneWidget);
-        expect(find.text('1 Not Checked Yet'), findsOneWidget);
+        expect(
+          phone
+              ? find.byKey(const Key('management-room-working-review'))
+              : find.text('1 Not Checked Yet'),
+          findsOneWidget,
+        );
         await tester.ensureVisible(askLead);
         await tester.tap(askLead);
         await settle(tester);
@@ -233,7 +248,12 @@ void main() {
         expect(rooms.state, 'reported', reason: 'nothing is accepted by it');
         expect(askLead, findsNothing);
         expect(find.text('Waiting for the Lead to Check'), findsOneWidget);
-        expect(find.text('1 Waiting for the Lead to Check'), findsOneWidget);
+        expect(
+          phone
+              ? find.byKey(const Key('management-room-working-review'))
+              : find.text('1 Waiting for the Lead to Check'),
+          findsOneWidget,
+        );
 
         rooms
           ..leadCheck = 'checking'
@@ -242,7 +262,12 @@ void main() {
         expect(askLead, findsNothing);
         expect(find.text('The Lead Is Checking'), findsOneWidget);
         // The line and the list say so too, not that it still waits.
-        expect(find.text('The Lead Is Checking 1'), findsOneWidget);
+        expect(
+          phone
+              ? find.byKey(const Key('management-room-working-review'))
+              : find.text('The Lead Is Checking 1'),
+          findsOneWidget,
+        );
         expect(find.textContaining('Waiting for the Lead'), findsNothing);
         await tester.tap(find.byKey(const Key('management-room-working-all')));
         await settle(tester);

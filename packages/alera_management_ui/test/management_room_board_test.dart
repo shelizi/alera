@@ -131,10 +131,17 @@ void main() {
   ) async {
     final rooms = Board();
     await _enter(tester, rooms, width: 390, phone: true);
-    expect(find.text('Collapse'), findsNothing);
+    // The open list has the Board button on top, so give the chat more room.
+    await tester.pumpWidget(rooms.panel(width: 390, phone: true, height: 720));
+    await settle(tester);
+    // A phone keeps only the arrow of the button.
+    final collapse = find.byWidgetPredicate(
+      (widget) => widget is Icon && widget.semanticLabel == 'Collapse',
+    );
+    expect(collapse, findsNothing);
     await tester.tap(find.byKey(const Key('management-room-working-all')));
     await animate(tester);
-    expect(find.text('Collapse').hitTestable(), findsOneWidget);
+    expect(collapse.hitTestable(), findsOneWidget);
     expect(tester.getSize(_line).height, greaterThanOrEqualTo(40));
     double most() => tester
         .widget<ConstrainedBox>(
@@ -146,7 +153,7 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await animate(tester);
     expect(most(), lessThan(high));
-    await tester.tap(find.text('Collapse'));
+    await tester.tap(collapse);
     await animate(tester);
     expect(_list, findsNothing);
     expect(tester.takeException(), isNull);
@@ -238,6 +245,8 @@ void main() {
   testWidgets('a narrow list has the place below the title', (tester) async {
     final rooms = Board();
     await _enter(tester, rooms, width: 390, phone: true);
+    // The screen of a phone is as high as its chat, which bounds the list.
+    tester.view.physicalSize = const Size(1200, 588);
     await tester.tap(find.byKey(const Key('management-room-working-all')));
     await settle(tester);
     final title = tester.getRect(_in(_list, 'Agent asks · Task asks'));

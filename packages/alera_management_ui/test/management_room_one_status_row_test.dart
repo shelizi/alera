@@ -103,9 +103,12 @@ void main() {
     await settle(tester);
 
     expect(find.byKey(const Key('management-room-working')), findsOneWidget);
-    expect(find.textContaining('1 Waiting for You'), findsOneWidget);
-    expect(find.textContaining('Working'), findsOneWidget);
-    expect(find.text('Lead Todo 1/2'), findsOneWidget);
+    expect(find.textContaining('To Confirm 1'), findsOneWidget);
+    expect(
+      find.byKey(const Key('management-room-working-working')),
+      findsOneWidget,
+    );
+    expect(find.text('1/2'), findsOneWidget);
     expect(find.byType(ManagementBusyDots), findsNothing);
     expect(tester.takeException(), isNull);
 
@@ -222,9 +225,6 @@ void main() {
         const todo = Key('management-room-todos-item-0');
         Future<void> press(String name) async {
           final part = find.byKey(Key('management-room-working-$name'));
-          // The line of a phone scrolls to the side.
-          await tester.ensureVisible(part);
-          await tester.pump();
           await tester.tap(part);
           await settle(tester);
         }
@@ -240,7 +240,13 @@ void main() {
 
         await press('todos');
         await press('all');
-        expect(find.text('Collapse'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget is Icon && widget.semanticLabel == 'Collapse',
+          ),
+          phone ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Collapse'), phone ? findsNothing : findsOneWidget);
         expect(find.byKey(todo, skipOffstage: false), findsOneWidget);
         await press('all');
         expect(find.byKey(list), findsNothing);
