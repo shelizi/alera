@@ -330,6 +330,28 @@ mod tests {
         assert_eq!(ScheduleForm::read(&named, now()).day, 5);
     }
 
+    /// The relay of the Host is tested with the same file.
+    #[test]
+    fn management_bot_schedule_requests_are_those_the_relay_takes() {
+        let known: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/management_requests.json"))
+                .unwrap();
+        let mut item = BotSchedule {
+            id: "10000000-0000-4000-8000-000000000001".into(),
+            bot_id: "10000000-0000-4000-8000-000000000002".into(),
+            name: "Morning".into(),
+            prompt: "Check CI".into(),
+            schedule: json!({"recurring":{"cron":"0 9 * * *","timezone":"Asia/Taipei"}}),
+            enabled: true,
+            ..Default::default()
+        };
+        assert_eq!(item.save_request().unwrap(), known["saveBotSchedule"][0]);
+        item.schedule = json!({"oneTime":{"at":"2026-12-24T02:10:00Z","timezone":"Asia/Taipei"}});
+        item.deliver_to_group_chat = true;
+        item.countdown_seconds = Some(600);
+        assert_eq!(item.save_request().unwrap(), known["saveBotSchedule"][1]);
+    }
+
     #[test]
     fn management_bot_schedule_problems_are_explained_before_saving() {
         let mut form = ScheduleForm::new(now());
