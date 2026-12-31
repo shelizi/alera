@@ -3,7 +3,7 @@ use super::{ServerActor, ServerCommand};
 use crate::bot_worker::{self, WorkerRecord};
 use crate::management_agent::keeping::{survivor, Heard};
 use crate::management_bot_instructions::conversation_folder;
-use alera_core::runtime::{BotWake, RoomChat, RoomDelivery};
+use alera_core::runtime::{BotWake, RoomChat, RoomDelivery, RoomDeliveryEvent};
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 
@@ -47,7 +47,7 @@ impl ServerActor {
         &self,
         heard: &HashMap<String, Heard>,
     ) -> Result<()> {
-        use RoomDelivery::{Answering, Queued, Sending};
+        use RoomDelivery::{Answering, Sending};
         let store = &self.runtime_store;
         let chats = store.room_chats().await?;
         for message in store.open_room_messages().await? {
@@ -61,16 +61,27 @@ impl ServerActor {
             let Some(got) = heard.get(chat) else {
                 continue;
             };
-            let arrived = got.messages.contains(&message.id)
-                || match chats.iter().find(|known| known.chat_id == *chat) {
-                    Some(chat) => self.saved_messages(chat).await?.contains(&message.id),
-                    // Another chat took its place, and nothing reads this one.
-                    None => continue,
-                };
-            let to = if arrived { Answering } else { Queued };
-            if from != to {
-                store.move_room_message(&message.id, from, to, None).await?;
+            // It ends as stopped, and is neither sent again nor waited for.
+            if got.stopped.contains(&message.id) {
+                let change = RoomDeliveryEvent::HeardStopped.change().seen(from);
+                self.settle_room_message(&message, change.problem(None))
+                    .await?;
+                continue;
             }
+            let arrived = !got.unsent.contains(&message.id)
+                && (got.messages.contains(&message.id)
+                    || match chats.iter().find(|known| known.chat_id == *chat) {
+                        Some(chat) => self.saved_messages(chat).await?.contains(&message.id),
+                        // Another chat took its place, and nothing reads this one.
+                        None => continue,
+                    });
+            let change = match arrived {
+                true if from == Answering => continue,
+                true => RoomDeliveryEvent::BotTook.change(),
+                false => RoomDeliveryEvent::HeardUnsent.change().seen(from),
+            };
+            let change = change.problem(None);
+            store.change_room_delivery(&message.id, change).await?;
         }
         Ok(())
     }
@@ -85,9 +96,17 @@ impl ServerActor {
                 .management_history_page(&chat.chat_id, after, 128)
                 .await?;
             let items = page["items"].as_array().into_iter().flatten();
-            found.extend(
-                items.filter_map(|item| Some(item["event"]["message"].as_str()?.to_owned())),
-            );
+            for event in items.map(|item| &item["event"]) {
+                let Some(message) = event["message"].as_str() else {
+                    continue;
+                };
+                // Said by a Host before this one, and sent again since or not.
+                if event["unsent"] == true {
+                    found.remove(message);
+                } else {
+                    found.insert(message.to_owned());
+                }
+            }
             after = page["nextSequence"].as_i64().unwrap_or(after);
             if page["hasMore"] != true {
                 return Ok(found);

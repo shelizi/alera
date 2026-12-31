@@ -53,6 +53,7 @@ The runtime host names what takes longer than one second in `runtime.log`: `requ
 
 - `slow request held up the host` (`warn`): every other request waited meanwhile. The regular looks at the Bots and the group chat (`botWakeTick`, `botScheduleTick`, `roomTick`) are named too, because they hold up requests in the same way.
 - `slow background request` (`info`): only the client that asked waited, often for a network or another program. `waited_ms` is how long the request waited for a free place before it began.
+- Two slow requests say more. `slow worktree review` (`info`) follows a `roomReview` that took over a second, with the time spent waiting for a thread, finding the branch, finding the changed files and reading them, and how many files that were. Requests for the same work that arrive while one is looked at wait for that result, so they write one such line together. A tool of a management Agent is also named by what it does, such as `managementMcp.lookup.changes`.
 
 `slow statement` lines next to them are single database statements over one second.
 

@@ -11,8 +11,8 @@ use crate::management_actions::Outcome;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
-    BotAssignmentState, ManagementBots, NewRoomMessage, RoomAuthor, RoomDelivery, RoomMessage,
-    RoomTargetKind,
+    BotAssignmentState, ManagementBots, NewRoomMessage, RoomAuthor, RoomDelivery,
+    RoomDeliveryEvent, RoomMessage, RoomTargetKind,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -84,7 +84,7 @@ impl ServerActor {
     }
 
     async fn recall_from_one(&mut self, id: &str) -> HostResult<()> {
-        use RoomDelivery::{Cancelled, Failed, Queued};
+        use RoomDelivery::{Cancelled, Failed};
         let store = self.runtime_store.clone();
         let missing = || HostError::state("Message not found.");
         let find = || async {
@@ -102,7 +102,9 @@ impl ServerActor {
             .ok_or_else(|| {
                 HostError::state("Only your own message to an Agent can be taken back.")
             })?;
-        let cancelled = store.move_room_message(id, Queued, Cancelled, None).await;
+        let cancelled = store
+            .change_room_delivery(id, RoomDeliveryEvent::TakenBack.change().problem(None))
+            .await;
         if !cancelled.map_err(stored)? {
             // It may have left since it was read above.
             if matches!(find().await?.delivery, None | Some(Cancelled | Failed)) {
@@ -156,8 +158,11 @@ impl ServerActor {
                 Some(Sending) => continue,
                 // It was refused after all, so it need not leave again.
                 Some(Queued) => {
-                    self.settle_room_message(&message, Queued, Cancelled, "")
-                        .await?;
+                    self.settle_room_message(
+                        &message,
+                        RoomDeliveryEvent::TakenBack.change().problem(None),
+                    )
+                    .await?;
                     store.drop_room_recall(&message.id).await?;
                     continue;
                 }
@@ -232,7 +237,9 @@ impl ServerActor {
         if recall {
             self.move_recall(message, from, to).await.map(|_| ())
         } else {
-            self.settle_room_message(message, from, to, problem).await
+            let change = RoomDeliveryEvent::Unreachable.change();
+            let change = change.problem(Some(problem).filter(|problem| !problem.is_empty()));
+            self.settle_room_message(message, change).await
         }
     }
 

@@ -6,7 +6,7 @@ use crate::management_work_mcp::WorkRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     compact_with_fallback, slim_requirement_json, slim_sent_message_json, BotRequirement,
-    RoomAuthor, RoomDelivery, RoomMessage, RoomTargetKind,
+    RoomAuthor, RoomDelivery, RoomDeliveryEvent, RoomMessage, RoomTargetKind,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -274,7 +274,7 @@ impl ServerActor {
             .await?
             .ok_or_else(missing)?;
         let cancelled = store
-            .move_room_message(id, RoomDelivery::Queued, RoomDelivery::Cancelled, None)
+            .change_room_delivery(id, RoomDeliveryEvent::TakenBack.change().problem(None))
             .await
             .map_err(stored)?;
         if cancelled {

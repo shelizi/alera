@@ -1,6 +1,7 @@
 //! The group chat. There is one for everything; a message only remembers which
 //! project it is about, so an app can show one project alone. The state of a
 //! worker is never copied: an event names the assignment.
+use super::room_delivery_states::{RoomDeliveryChange, RoomDeliveryEvent};
 use super::{
     agent_activity_store::turn_end,
     bot_assignment_models::{BotAssignment, BotAssignmentState, USER_ASSIGNMENTS},
@@ -506,9 +507,9 @@ async fn answer_delivered(
         if open.contains(&id) {
             continue;
         }
-        sqlx::query("UPDATE roomMessages SET delivery='answered' WHERE id=?")
-            .bind(&id)
-            .execute(&mut *connection)
+        RoomDeliveryEvent::ReportAnswered
+            .change()
+            .apply(&mut *connection, &id)
             .await?;
         answered.asked_by_bot |= author == "bot";
         answered.last = Some(id);
@@ -695,14 +696,17 @@ async fn settle_answered<'a>(
 ) -> Result<Option<&'a String>> {
     let mut last = None;
     for id in questions {
-        let settled = sqlx::query(
-            "UPDATE roomMessages SET delivery=?,problem=NULL WHERE id=? AND delivery='answering'",
-        )
-        .bind(to_column(state)?)
-        .bind(id)
-        .execute(&mut *connection)
-        .await?;
-        if settled.rows_affected() == 1 {
+        let event = match state {
+            RoomDelivery::Answered => RoomDeliveryEvent::TurnAnswered,
+            RoomDelivery::Interrupted => RoomDeliveryEvent::TurnBroke,
+            _ => bail!("A turn cannot leave a message like this"),
+        };
+        if event
+            .change()
+            .problem(None)
+            .apply(&mut *connection, id)
+            .await?
+        {
             last = Some(id);
         }
     }
@@ -740,12 +744,15 @@ async fn insert_answer(
 }
 
 pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> Result<()> {
+    // Rows of `room_delivery_states`, "the Bot is removed". Several messages
+    // at once, so the states are named here.
     for statement in [
         "DELETE FROM roomChats WHERE botId=?",
         "UPDATE roomState SET leadBotId=NULL WHERE leadBotId=?",
         "UPDATE roomMessages SET delivery='failed',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='queued'",
         "UPDATE roomMessages SET delivery='interrupted',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='answering'",
-        "UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'failed' ELSE 'interrupted' END,problem='The Bot was removed.' WHERE delivery IN ('queued','answering') AND targetKind='assignment' AND targetId IN (SELECT id FROM botAssignments WHERE workerBotId=?)",
+        "UPDATE roomMessages SET delivery='uncertain',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='sending'",
+        "UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'failed' WHEN 'sending' THEN 'uncertain' ELSE 'interrupted' END,problem='The Bot was removed.' WHERE delivery IN ('queued','sending','answering') AND targetKind='assignment' AND targetId IN (SELECT id FROM botAssignments WHERE workerBotId=?)",
     ] {
         sqlx::query(statement)
             .bind(bot)
@@ -978,6 +985,15 @@ impl RuntimeStore {
     }
 
     /// False when the message was in another state by then.
+    pub async fn change_room_delivery(
+        &self,
+        id: &str,
+        change: RoomDeliveryChange<'_>,
+    ) -> Result<bool> {
+        change.apply(self.pool(), id).await
+    }
+
+    /// Puts a message into any state. Only for tests; the Host names an event.
     pub async fn move_room_message(
         &self,
         id: &str,
@@ -1001,24 +1017,21 @@ impl RuntimeStore {
     pub async fn settle_unsent_assignment_message(
         &self,
         id: &str,
-        from: RoomDelivery,
-        to: RoomDelivery,
+        event: RoomDeliveryEvent,
         problem: &str,
         now: DateTime<Utc>,
     ) -> Result<bool> {
         let mut tx = self.begin_write().await?;
-        let changed =
-            sqlx::query("UPDATE roomMessages SET delivery=?,problem=? WHERE id=? AND delivery=?")
-                .bind(to_column(to)?)
-                .bind(Some(problem).filter(|text| !text.is_empty()))
-                .bind(id)
-                .bind(to_column(from)?)
-                .execute(&mut *tx)
-                .await?;
-        if changed.rows_affected() != 1 {
+        let changed = event
+            .change()
+            .problem(Some(problem).filter(|text| !text.is_empty()))
+            .apply(&mut *tx, id)
+            .await?;
+        if !changed {
             return Ok(false);
         }
-        if matches!(to, RoomDelivery::Failed | RoomDelivery::Uncertain) {
+        let to = event.rule().1;
+        if matches!(to, Some(RoomDelivery::Failed | RoomDelivery::Uncertain)) {
             if let Some(msg) = find(&mut tx, id).await? {
                 if msg.author == RoomAuthor::Bot {
                     if let Some(target) = msg
@@ -1067,27 +1080,17 @@ impl RuntimeStore {
         let mut count = 0usize;
         for row in &rows {
             let msg = message(row)?;
-            let (from, to, reason) = match msg.delivery {
-                Some(RoomDelivery::Queued) => {
-                    (RoomDelivery::Queued, RoomDelivery::Failed, queued_reason)
-                }
-                Some(RoomDelivery::Sending) => (
-                    RoomDelivery::Sending,
-                    RoomDelivery::Uncertain,
-                    sending_reason,
-                ),
+            let (event, reason) = match msg.delivery {
+                Some(RoomDelivery::Queued) => (RoomDeliveryEvent::Unreachable, queued_reason),
+                Some(RoomDelivery::Sending) => (RoomDeliveryEvent::SendUnknown, sending_reason),
                 _ => continue,
             };
-            let changed = sqlx::query(
-                "UPDATE roomMessages SET delivery=?,problem=? WHERE id=? AND delivery=?",
-            )
-            .bind(to_column(to)?)
-            .bind(reason)
-            .bind(&msg.id)
-            .bind(to_column(from)?)
-            .execute(&mut *tx)
-            .await?;
-            if changed.rows_affected() != 1 {
+            let changed = event
+                .change()
+                .problem(Some(reason))
+                .apply(&mut *tx, &msg.id)
+                .await?;
+            if !changed {
                 continue;
             }
             count += 1;
@@ -1106,6 +1109,7 @@ impl RuntimeStore {
     pub async fn settle_interrupted_room_messages(&self) -> Result<()> {
         let mut tx = self.begin_write().await?;
         settle_unsent(&mut tx).await?;
+        // "Any other message that was being sent here", all of them at once.
         sqlx::query("UPDATE roomMessages SET delivery='uncertain',problem='Alera closed while it was sent.' WHERE delivery='sending' AND id NOT IN (SELECT id FROM remoteMessages)")
             .execute(&mut *tx).await?;
         tx.commit().await?;
@@ -1316,9 +1320,8 @@ impl RuntimeStore {
 
     /// Remembers where the Bot answers, before the message leaves.
     pub async fn send_room_message_to(&self, id: &str, chat: &str) -> Result<bool> {
-        let changed = sqlx::query("UPDATE roomMessages SET delivery='sending',problem=NULL,chatId=? WHERE id=? AND delivery='queued'")
-            .bind(chat).bind(id).execute(self.pool()).await?;
-        Ok(changed.rows_affected() == 1)
+        let change = RoomDeliveryEvent::Taken.change().problem(None);
+        change.to_chat(chat).apply(self.pool(), id).await
     }
 
     /// Posts what a turn said and remembers how far the chat was read, both or

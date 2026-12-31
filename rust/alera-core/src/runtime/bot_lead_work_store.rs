@@ -285,7 +285,8 @@ impl RuntimeStore {
     /// is no report any more.
     pub async fn stop_bot_work(&self, id: &str, now: DateTime<Utc>) -> Result<BotAssignment> {
         let mut tx = self.begin_write().await?;
-        sqlx::query("UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'cancelled' ELSE 'interrupted' END,problem=NULL WHERE targetKind='assignment' AND targetId=? AND delivery IN ('queued','sending','answering')")
+        // "The work is stopped", for all messages to the work at once.
+        sqlx::query("UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'cancelled' WHEN 'sending' THEN 'uncertain' ELSE 'interrupted' END,problem=NULL WHERE targetKind='assignment' AND targetId=? AND delivery IN ('queued','sending','answering')")
             .bind(id)
             .execute(&mut *tx)
             .await?;

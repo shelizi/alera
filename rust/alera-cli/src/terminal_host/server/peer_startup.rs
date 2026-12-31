@@ -9,7 +9,7 @@ use crate::terminal_host::{
     },
     session::PtyWriteCompletion,
 };
-use alera_core::runtime::{BotAssignmentEvent, RoomDelivery};
+use alera_core::runtime::{BotAssignmentEvent, RoomDeliveryEvent};
 use chrono::Utc;
 use serde_json::Value;
 use std::time::{Duration, Instant};
@@ -283,11 +283,11 @@ impl ServerActor {
             }
             let _ = self
                 .runtime_store
-                .move_room_message(
+                .change_room_delivery(
                     &p.message,
-                    RoomDelivery::Sending,
-                    RoomDelivery::Failed,
-                    Some("stopped"),
+                    RoomDeliveryEvent::SendFailed
+                        .change()
+                        .problem(Some("stopped")),
                 )
                 .await;
         }
@@ -335,13 +335,13 @@ impl ServerActor {
                 let _ = self.expect_bot_worker(&item.id, Utc::now()).await;
             }
             self.note_shared_start(&item.id).await;
-            (RoomDelivery::Delivered, None)
+            (RoomDeliveryEvent::Written, None)
         } else {
-            (RoomDelivery::Failed, Some(PROMPT_NOT_DELIVERABLE))
+            (RoomDeliveryEvent::SendFailed, Some(PROMPT_NOT_DELIVERABLE))
         };
         if let Err(error) = self
             .runtime_store
-            .move_room_message(&start.message, RoomDelivery::Sending, delivery, problem)
+            .change_room_delivery(&start.message, delivery.change().problem(problem))
             .await
         {
             tracing::warn!(%error,"peer message delivery was not recorded");

@@ -4,6 +4,7 @@ use super::branch_favorites_tool::{self, branch_favorites};
 use super::client_delivery::LocalClientRole;
 use super::management_action_requests::action_error;
 use super::room_requests::stored;
+use super::slow_work::SlowWork;
 use super::{ClientKind, ServerActor, ServerCommand};
 use crate::management_agent::ManagementSearchLease;
 use crate::management_lead_rules::{long_check, reads_a_lot};
@@ -165,12 +166,21 @@ impl ServerActor {
                 );
             }
         }
+        // All lookups share one name in the slow log, which does not tell which
+        // of them took long.
+        let timed = match &request {
+            WorkRequest::CheckAssignment { .. } => "managementMcp.lookup.checkAssignment",
+            WorkRequest::Changes { .. } => "managementMcp.lookup.changes",
+            WorkRequest::Health => "managementMcp.lookup.health",
+            _ => "managementMcp.lookup.other",
+        };
         let task = self.management_lookup(generation, request).await?;
         self.deferred_request_scheduler().schedule_typed(
             client_id,
             request_id,
             "managementMcp.lookup",
             async move {
+                let _slow = SlowWork::watch_background(timed, 0);
                 match tokio::time::timeout(LOOKUP_DEADLINE, tokio::task::spawn_blocking(task)).await
                 {
                     Ok(Ok(result)) => result,

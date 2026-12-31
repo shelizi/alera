@@ -106,6 +106,7 @@ pub use super::remote_lead_store::{
 };
 pub use super::room_attachment_store::{comparable_source_path, RoomAttachment};
 pub use super::room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
+pub use super::room_delivery_states::{RoomDeliveryChange, RoomDeliveryEvent};
 pub use super::room_handoff_store::{HandedOver, RoomHandoff};
 pub use super::room_notice_store::{RoomNotice, RoomNotices};
 pub use super::room_outline_store::RoomOutline;

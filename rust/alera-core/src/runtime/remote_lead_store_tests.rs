@@ -188,9 +188,19 @@ async fn a_message_does_not_outlive_the_work() {
         .add_remote_message(message("m1", "a"), None, Utc::now())
         .await
         .unwrap();
+    store
+        .add_remote_message(message("m2", "a"), None, Utc::now())
+        .await
+        .unwrap();
+    assert!(store.begin_remote_message("m2").await.unwrap().is_some());
     save(&store, "a", &[event(2, "stopped")]).await;
     assert_eq!(delivery(&store, "m1").await, Some(RoomDelivery::Failed));
     assert_eq!(store.begin_remote_message("m1").await.unwrap(), None);
+    // It may have been read, so it does not go again by itself.
+    let sent = store.room_message("m2").await.unwrap().unwrap();
+    assert_eq!(sent.delivery, Some(RoomDelivery::Uncertain));
+    assert_eq!(sent.problem, None);
+    assert_eq!(store.begin_remote_message("m2").await.unwrap(), None);
 }
 
 #[tokio::test]

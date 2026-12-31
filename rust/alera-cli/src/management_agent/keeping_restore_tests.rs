@@ -89,7 +89,7 @@ async fn a_turn_the_agent_has_goes_on() {
 #[tokio::test]
 async fn a_message_the_agent_never_got_is_told_as_lost() {
     let (_root, record) = record().await;
-    for before in [Phase::Queued, Phase::Running, Phase::Cancelling] {
+    for before in [Phase::Queued, Phase::Running] {
         let mut s = in_phase(before);
         s.held.push_back(held("held"));
         let mut next = replaced(&s, &record, (false, 0), &[], Vec::new());
@@ -103,6 +103,80 @@ async fn a_message_the_agent_never_got_is_told_as_lost() {
         assert_eq!(next.kept_cursor, Some(next.cursor - 1));
         // What waited in the Host is sent next, not the lost one again.
         assert_eq!(next.take_next_held().unwrap().turn, "held");
+    }
+}
+
+#[tokio::test]
+async fn only_a_message_that_certainly_did_not_arrive_is_named_for_another_try() {
+    let (_root, record) = record().await;
+    let asked = || {
+        let mut s = in_phase(Phase::Running);
+        s.answers = Some("m".into());
+        s
+    };
+    // The Agent has the turn: nothing is sent twice.
+    let next = replaced(&asked(), &record, (true, 0), &[], Vec::new());
+    assert!(next.unsent.is_empty());
+    assert_eq!(next.answers.as_deref(), Some("m"));
+
+    let next = replaced(&asked(), &record, (false, 0), &[], Vec::new());
+    assert_eq!(next.unsent, ["m"]);
+    assert!(next.answers.is_none());
+    let lost = &next.events.back().unwrap().value;
+    assert_eq!(
+        (&lost["unsent"], &lost["message"]),
+        (&json!(true), &json!("m"))
+    );
+
+    // One that a turn of the program itself overtook, before it left the Host.
+    let mut s = in_phase(Phase::Running);
+    let told = json!({"kind":"userPrompt","origin":"room","message":"m"});
+    let waiting = joining::Waiting::again("asked".into(), Some("m".into()), told, false);
+    s.waiting.push_back(waiting);
+    let next = replaced(&s, &record, (true, 0), &[], Vec::new());
+    assert_eq!(next.unsent, ["m"]);
+    let next = replaced(&s, &record, (true, 1), &[], Vec::new());
+    assert!(next.unsent.is_empty());
+}
+
+#[tokio::test]
+async fn a_turn_that_was_stopped_before_it_left_ends_as_stopped() {
+    let (_root, record) = record().await;
+    let mut s = in_phase(Phase::Cancelling);
+    s.answers = Some("m".into());
+    s.held.push_back(held("held"));
+    let mut next = replaced(&s, &record, (false, 0), &[], Vec::new());
+    assert_eq!((next.phase, next.turn.as_deref()), (Phase::Ready, None));
+    let ended = &next.events.back().unwrap().value;
+    assert_eq!(
+        (&ended["kind"], &ended["turnId"], &ended["stopReason"]),
+        (
+            &json!("promptFinished"),
+            &json!("turn"),
+            &json!("cancelled")
+        )
+    );
+    assert!(ended["unsent"].is_null());
+    assert!(next.unsent.is_empty() && next.answers.is_none());
+    assert_eq!(next.take_next_held().unwrap().turn, "held");
+}
+
+#[tokio::test]
+async fn a_stopped_message_that_waited_is_not_named_for_another_try() {
+    let (_root, record) = record().await;
+    let told = json!({"kind":"userPrompt","origin":"room","message":"m"});
+    // One that had begun a turn, and one that never did.
+    for told in [told, Value::Null] {
+        let mut s = in_phase(Phase::Running);
+        let mut waiting = joining::Waiting::again("asked".into(), Some("m".into()), told, false);
+        waiting.cancelled = true;
+        s.waiting.push_back(waiting);
+        let next = replaced(&s, &record, (true, 0), &[], Vec::new());
+        assert!(next.waiting.is_empty() && next.unsent.is_empty());
+        assert_eq!(next.stopped, ["m"]);
+        // One the Agent has is stopped by it.
+        let next = replaced(&s, &record, (true, 1), &[], Vec::new());
+        assert!(next.stopped.is_empty() && next.waiting[0].cancelled);
     }
 }
 

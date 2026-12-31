@@ -2,6 +2,7 @@
 //! computer sends after the start. This computer runs the work, so it alone
 //! decides. Every change is one more event of the work, in the transaction
 //! that makes it. A computer that does not know these events never gets one.
+use super::room_delivery_states::RoomDeliveryEvent;
 use super::{
     bot_assignment_models::{BotAssignmentState, USER_ASSIGNMENTS},
     bot_assignment_store::find as assignment_in,
@@ -299,13 +300,11 @@ async fn fail(
         .bind(room)
         .execute(&mut *connection)
         .await?;
-    sqlx::query(
-        "UPDATE roomMessages SET delivery='failed',problem=? WHERE id=? AND delivery='queued'",
-    )
-    .bind(problem)
-    .bind(room)
-    .execute(&mut *connection)
-    .await?;
+    RoomDeliveryEvent::Unreachable
+        .change()
+        .problem(Some(problem))
+        .apply(&mut *connection, room)
+        .await?;
     let files: Vec<String> = sqlx::query_scalar(
         "UPDATE peerIncomingFiles SET state='deleted' WHERE messageId=? AND state<>'deleted' RETURNING fileId",
     )
@@ -329,6 +328,8 @@ async fn send_again(connection: &mut SqliteConnection, room: &str, attempt: i64)
         .bind(room)
         .execute(&mut *connection)
         .await?;
+    // "The other computer sends it again, without files". The files are part
+    // of the condition, so the states are named here.
     let moved = sqlx::query("UPDATE roomMessages SET delivery='queued',problem=NULL WHERE id=?1 AND delivery IN ('failed','uncertain') AND NOT EXISTS(SELECT 1 FROM peerIncomingFiles WHERE messageId=?1)")
         .bind(room)
         .execute(connection)

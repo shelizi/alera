@@ -5,6 +5,7 @@
 //! may use CLI commands that also update persistent user defaults, provided the
 //! UI explicitly warns the user before sending.
 use super::agent_key_screen::{classify_screen, render_terminal_screen, ScreenDecision};
+use super::agent_screen::{cursor_line_input, AgentScreen};
 use super::first_agent_message::check_idle_prompt;
 use super::quota_screen::raw_has_quota_menu;
 use super::terminal_model_choices::level_of;
@@ -253,57 +254,15 @@ pub(super) fn user_switch_steps(
     steps
 }
 
-const KNOWN_PLACEHOLDERS: &[&str] = &[
-    "ask codex to do anything",
-    "type a message",
-    "write a message",
-    "send a message",
-    "type /help",
-    "try \"",
-    "ask anything",
-    "enter a prompt",
-    "ask devin to",
-];
-
-fn extract_prompt_text(line: &str) -> Option<&str> {
-    // A box around the input, like the one of Grok, may begin in any column.
-    let inner = line.trim();
-    let inner = inner.strip_prefix('│').unwrap_or(inner);
-    let inner = inner.strip_suffix('│').unwrap_or(inner).trim();
-    // Devin has a mark of its own.
-    for marker in ["❯", "›", ">", "❭"] {
-        if let Some(rest) = inner.strip_prefix(marker) {
-            // Require whitespace after marker (or end of line) so HTML/quotes
-            // are not mistaken for a composer prompt.
-            if rest.is_empty() {
-                return Some("");
-            }
-            if rest.starts_with(char::is_whitespace) {
-                return Some(rest.trim());
-            }
-        }
-    }
-    None
-}
-
 /// Whether the line with the cursor holds text of the user, which a model
 /// switch must not overwrite. None when no input is seen there, which never
 /// means that it is empty.
-pub(super) fn composer_has_user_text(raw: &[u8], (cols, rows): (u16, u16)) -> Option<bool> {
-    if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
-        return None;
+pub(super) fn composer_has_user_text(raw: &[u8], dims: (u16, u16)) -> Option<bool> {
+    match cursor_line_input(raw, dims) {
+        AgentScreen::EmptyComposer => Some(false),
+        AgentScreen::UserText => Some(true),
+        _ => None,
     }
-    let mut parser = vt100::Parser::new(rows, cols, 0);
-    parser.process(raw);
-    let screen = parser.screen();
-    let (cursor_row, _) = screen.cursor_position();
-    let line = screen.rows(0, cols).nth(usize::from(cursor_row))?;
-    let content = extract_prompt_text(&line)?;
-    if content.is_empty() {
-        return Some(false);
-    }
-    let lower = content.to_ascii_lowercase();
-    Some(!KNOWN_PLACEHOLDERS.iter().any(|p| lower.starts_with(p)))
 }
 
 /// Why nothing may be typed because the Host cannot tell what the input holds.
@@ -384,7 +343,8 @@ mod tests {
         let empty = b"\x1b[2J\x1b[20;1H> \x1b[20;3H";
         assert_eq!(composer_has_user_text(empty, (80, 24)), Some(false));
 
-        let placeholder = b"\x1b[2J\x1b[20;1H\xe2\x80\xba Ask Codex to do anything\x1b[20;3H";
+        let placeholder =
+            b"\x1b[2J\x1b[20;1H\xe2\x80\xba \x1b[2mAsk Codex to do anything\x1b[22m\x1b[20;3H";
         assert_eq!(composer_has_user_text(placeholder, (80, 24)), Some(false));
 
         let typed = b"\x1b[2J\x1b[20;1H> fix the failing test\x1b[20;23H";
@@ -440,6 +400,46 @@ mod tests {
                 assert_eq!(holds, Some(true), "{agent}");
             }
         }
+    }
+
+    #[test]
+    fn a_draft_that_begins_like_a_placeholder_is_not_typed_over() {
+        let claude = IDLE[2].1;
+        for draft in [
+            "send a message to Bob",
+            "ask anything else",
+            "try \"cargo\"",
+        ] {
+            let typed = format!("\x1b[m{draft}\x1b[K");
+            let screen = [claude, typed.as_bytes()].concat();
+            assert_eq!(
+                composer_has_user_text(&screen, (80, 24)),
+                Some(true),
+                "{draft}"
+            );
+            assert_eq!(
+                input_wait_reason("claude", &screen, (80, 24)),
+                Some("inputNotEmpty"),
+                "{draft}"
+            );
+        }
+    }
+
+    #[test]
+    fn grey_placeholders_of_recorded_screens_are_empty_inputs() {
+        for index in [0, 2, 3] {
+            let (agent, idle) = IDLE[index];
+            assert_eq!(
+                composer_has_user_text(idle, (80, 24)),
+                Some(false),
+                "{agent}"
+            );
+        }
+        let boxed = "\x1b[2J\x1b[10;5H│ > \x1b[2mType a message\x1b[22m    │\x1b[10;9H";
+        assert_eq!(
+            composer_has_user_text(boxed.as_bytes(), (80, 24)),
+            Some(false)
+        );
     }
 
     #[test]

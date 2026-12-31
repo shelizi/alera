@@ -7,7 +7,7 @@ use super::{ClientKind, ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, NewRoomMessage, PeerOwner, RoomAuthor, RoomDelivery,
+    BotAssignment, BotAssignmentState, NewRoomMessage, PeerOwner, RoomAuthor, RoomDeliveryEvent,
     RoomMessage, RoomPage, RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
 };
 use chrono::Utc;
@@ -392,7 +392,7 @@ impl ServerActor {
                 if elsewhere.map_err(stored)? {
                     return self.cancel_remote_message(&request.message_id).await;
                 }
-                self.change_room_message(payload, RoomDelivery::Queued, RoomDelivery::Cancelled)
+                self.change_room_message(payload, RoomDeliveryEvent::TakenBack)
                     .await
             }
             "managementAgent.retryRoomMessage" => {
@@ -423,7 +423,7 @@ impl ServerActor {
                         "Only the other computer can send this again.",
                     ));
                 }
-                self.change_room_message(payload, RoomDelivery::Failed, RoomDelivery::Queued)
+                self.change_room_message(payload, RoomDeliveryEvent::Retried)
                     .await
             }
             "managementAgent.markRoomRead" => {
@@ -859,14 +859,15 @@ impl ServerActor {
     async fn change_room_message(
         &mut self,
         payload: &Value,
-        from: RoomDelivery,
-        to: RoomDelivery,
+        event: RoomDeliveryEvent,
     ) -> HostResult<Value> {
         let request: OfMessage = parse(payload)?;
         let store = self.runtime_store.clone();
         let mut changed = false;
         for id in self.room_message_and_copies(&request.message_id).await? {
-            let moved = store.move_room_message(&id, from, to, None).await;
+            let moved = store
+                .change_room_delivery(&id, event.change().problem(None))
+                .await;
             changed |= moved.map_err(stored)?;
             store.reopen_room_question(&id).await.map_err(stored)?;
         }

@@ -3,19 +3,24 @@
 //! it only reads, and the worktree in use on a desktop stays the same.
 use super::management_action_requests::action_error;
 use super::room_requests::stored;
+use super::shared_scans::SharedScans;
 use super::worker_choices::MOBILE;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use alera_core::git::{review_place, work_since, GitError, GitErrorKind, ReviewPlace, WorkChanges};
+use alera_core::git::{
+    review_place, work_since_with_cost, GitError, GitErrorKind, ReviewPlace, WorkChanges, WorkCost,
+};
 use alera_core::runtime::{ShownWorktree, WorkBaseline, Workspace};
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::future::Future;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// Of all files of work that is not reported yet.
 const MAX_DIFF_BYTES: usize = 512 * 1024;
+const SLOW_REVIEW: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -27,7 +32,21 @@ struct Review {
     message_id: Option<String>,
 }
 
+/// Requests for the same work in the same worktree share a running look.
+pub(super) type ReviewScans = SharedScans<ReviewKey, Looked>;
+
+#[derive(Clone, PartialEq)]
+pub(super) struct ReviewKey {
+    workspace_id: String,
+    workspace_instance_id: String,
+    path: String,
+    source_branch: Option<String>,
+    assignment_id: Option<String>,
+    work: Work,
+}
+
 /// Where the changes of the work are.
+#[derive(Clone, PartialEq)]
 enum Work {
     Unknown,
     Reported(String, Value),
@@ -67,6 +86,9 @@ impl ServerActor {
             Some(workspace) => self.work_to_review(&request, workspace).await?,
             None => Work::Unknown,
         };
+        // Whether this client may look was decided above, for each request.
+        let scans = self.rooms.reviews.clone();
+        let assignment_id = request.assignment_id;
         Ok(async move {
             let Some(workspace) = workspace else {
                 return Ok(json!({"state":"gone"}));
@@ -75,8 +97,17 @@ impl ServerActor {
                 "projectName":project,"workspaceId":workspace.id,
                 "workspaceInstanceId":workspace.instance_id,"workspaceName":workspace.name,
                 "branch":workspace.branch});
-            let looked = tokio::task::spawn_blocking(move || look(&workspace, work)).await;
-            match looked.map_err(|_| HostError::state("The worktree could not be read."))? {
+            let key = ReviewKey {
+                workspace_id: workspace.id.clone(),
+                workspace_instance_id: workspace.instance_id.clone(),
+                path: workspace.path.clone(),
+                source_branch: workspace.source_branch.clone(),
+                assignment_id,
+                work: work.clone(),
+            };
+            let asked = Instant::now();
+            let looked = scans.join(key, move || look(&workspace, work, asked)).await;
+            match looked.ok_or_else(|| HostError::state("The worktree could not be read."))? {
                 Ok((place, work)) => {
                     view["branch"] = json!(place.branch);
                     view["head"] = json!(place.head);
@@ -173,10 +204,11 @@ impl ServerActor {
     }
 }
 
-type Looked = Result<(ReviewPlace, Value), &'static str>;
+pub(super) type Looked = Result<(ReviewPlace, Value), &'static str>;
 
 /// The name of what is wrong instead of an error with a path in it.
-fn look(workspace: &Workspace, work: Work) -> Looked {
+fn look(workspace: &Workspace, work: Work, asked: Instant) -> Looked {
+    let queued = asked.elapsed();
     if !Path::new(&workspace.path).is_dir() {
         return Err("gone");
     }
@@ -189,6 +221,13 @@ fn look(workspace: &Workspace, work: Work) -> Looked {
     };
     let place = review_place(&workspace.path, workspace.source_branch.as_deref());
     let place = place.map_err(failed)?;
+    let placed = asked.elapsed();
+    let mut cost = WorkCost::default();
+    let kind = match work {
+        Work::Unknown => "none",
+        Work::Reported(..) => "reported",
+        Work::Open(_) => "open",
+    };
     let work = match work {
         Work::Unknown => Value::Null,
         Work::Reported(message, mut changes) => {
@@ -196,14 +235,33 @@ fn look(workspace: &Workspace, work: Work) -> Looked {
             changes
         }
         // What it began with may be gone from Git, such as after a cleanup.
-        Work::Open(baseline) => match work_since(&workspace.path, &baseline.snapshot) {
-            Ok(found) => open_work(found, baseline.shared),
+        Work::Open(baseline) => match work_since_with_cost(&workspace.path, &baseline.snapshot) {
+            Ok((found, spent)) => {
+                cost = spent;
+                open_work(found, baseline.shared)
+            }
             Err(error) => {
                 tracing::warn!("open work could not be compared: {error}");
                 Value::Null
             }
         },
     };
+    let took = asked.elapsed();
+    if took > SLOW_REVIEW {
+        // Times and counts only. The ID tells requests for one worktree apart.
+        tracing::info!(
+            workspace = %workspace.id,
+            work = kind,
+            took_ms = took.as_millis() as u64,
+            queued_ms = queued.as_millis() as u64,
+            place_ms = placed.saturating_sub(queued).as_millis() as u64,
+            scan_ms = cost.scan.as_millis() as u64,
+            compare_ms = cost.compare.as_millis() as u64,
+            differing = cost.differing,
+            hashed = cost.hashed,
+            "slow worktree review"
+        );
+    }
     Ok((place, work))
 }
 
