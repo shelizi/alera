@@ -795,7 +795,8 @@ impl RuntimeStore {
                 "SELECT * FROM roomMessages WHERE sequence IN (
                    SELECT * FROM (SELECT sequence FROM roomMessages WHERE projectId=?1 AND {PART})
                    UNION SELECT * FROM (SELECT sequence FROM roomMessages WHERE assignmentId IN {REMOTE} AND {PART})
-                   UNION SELECT * FROM (SELECT sequence FROM roomMessages WHERE id IN {REMOTE} AND +assignmentId IS NULL AND {PART}))
+                   UNION SELECT * FROM (SELECT sequence FROM roomMessages WHERE id IN {REMOTE} AND +assignmentId IS NULL AND {PART})
+                   UNION SELECT * FROM (SELECT sequence FROM roomMessages WHERE id IN (SELECT id FROM remoteMessages WHERE command IN {REMOTE}) AND {PART}))
                  ORDER BY sequence DESC LIMIT ?4"
             ),
             (None, Some(_)) => {
@@ -1101,11 +1102,11 @@ impl RuntimeStore {
     }
 
     /// A Host that ended while it sent a message cannot know whether it
-    /// arrived.
+    /// arrived. One for another computer goes again under the same ID.
     pub async fn settle_interrupted_room_messages(&self) -> Result<()> {
         let mut tx = self.begin_write().await?;
         settle_unsent(&mut tx).await?;
-        sqlx::query("UPDATE roomMessages SET delivery='uncertain',problem='Alera closed while it was sent.' WHERE delivery='sending'")
+        sqlx::query("UPDATE roomMessages SET delivery='uncertain',problem='Alera closed while it was sent.' WHERE delivery='sending' AND id NOT IN (SELECT id FROM remoteMessages)")
             .execute(&mut *tx).await?;
         tx.commit().await?;
         sqlx::query("UPDATE roomRecalls SET delivery='uncertain' WHERE delivery='sending'")

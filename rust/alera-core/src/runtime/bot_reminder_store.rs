@@ -40,6 +40,11 @@ pub enum BotReminderKind {
     /// Open todos plus idle Agents. A new row each time, so the dedupe key
     /// changes; the once-only todo key must not be reused for this repeat.
     IdleDispatch,
+    /// Work on another computer that this Bot gave out. One waits at a time,
+    /// and it says how the work stands now.
+    RemoteWork,
+    /// Work of another computer that the user here gave to this Bot.
+    PeerWork,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -93,6 +93,7 @@ mod orchestration_task_store;
 mod peer_access_store;
 #[cfg(test)]
 mod peer_access_store_tests;
+mod peer_control_store;
 mod peer_files_store;
 #[cfg(test)]
 mod peer_files_store_tests;
@@ -122,6 +123,7 @@ mod room_question_store_tests;
 mod room_reading_store;
 #[cfg(test)]
 mod room_reading_store_tests;
+mod remote_lead_store;
 mod room_remote_store;
 #[cfg(test)]
 mod room_remote_store_tests;
@@ -252,6 +254,10 @@ pub use peer_access_store::{
     PeerAccessSettings, PeerAuditEntry, PeerAuditRecord, PeerSource, PeerSourceState, PeerTarget,
     MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
 };
+pub use peer_control_store::{
+    peer_background, NewPeerMessage, PeerActor, PeerControl, PeerMessage, PeerOwner,
+    MAX_WAITING_PEER_MESSAGES,
+};
 pub use peer_files_store::{
     NewPeerIncomingFile, NewPeerPendingDispatch, NewRemoteOutgoingFile, PeerIncomingFile,
     PeerPendingDispatch, RemoteOutgoingFile, WaitingPeerWork,
@@ -280,6 +286,7 @@ pub use room_question_store::{
     check_room_ask, check_room_questions, RoomAnsweredBy, RoomOption, RoomQuestion, RoomQuestions,
 };
 pub use room_reading_store::RoomWorktree;
+pub use remote_lead_store::{NewRemoteMessage, RemoteLead, RemoteMessage};
 pub use room_remote_store::{
     remote_project_key, NewRemoteRoomWork, RemoteRoomProject, RemoteRoomWork,
 };

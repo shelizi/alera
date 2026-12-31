@@ -586,7 +586,7 @@ impl RuntimeStore {
     }
 }
 
-async fn answer_room_question_in(
+pub(super) async fn answer_room_question_in(
     tx: &mut SqliteConnection,
     mut new: NewRoomMessage,
     answers: &[Vec<usize>],

@@ -11,6 +11,8 @@ use super::{
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
     bot_worker_limit_store::worker_limit,
     management_bot_store::bots_in,
+    peer_control_store::begin_control,
+    remote_lead_store::active_remote_work,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage, Unanswered},
     store::{format_timestamp, parse_timestamp},
     work_usage_store::follow_turn,
@@ -256,6 +258,7 @@ pub(super) async fn refuse_dispatch(
     .bind(bot)
     .fetch_one(&mut *connection)
     .await?;
+    let active = active + active_remote_work(connection, bot).await?;
     if worker_limit(connection)
         .await?
         .is_some_and(|limit| active >= limit)
@@ -550,6 +553,7 @@ impl RuntimeStore {
         if let Some((source, command, body)) = peer {
             sqlx::query("INSERT INTO peerCommands(source,command,body,assignment,day) VALUES(?,?,?,?,date('now'))")
             .bind(source).bind(command).bind(body).bind(&new.id).execute(&mut *tx).await?;
+            begin_control(&mut tx, &new.id, body, now).await?;
         }
         if !post_start(&mut tx, &message, now).await? {
             return Ok(None);

@@ -24,6 +24,7 @@ fn new(id: &str) -> NewRemoteRoomWork {
         agent_type: "codex".into(),
         text: "Fix the page\nand test it".into(),
         body: format!("{{\"commandId\":\"{id}\"}}"),
+        lead: None,
     }
 }
 
