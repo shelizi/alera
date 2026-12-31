@@ -1,0 +1,687 @@
+{
+  "Active Workspaces Only": [
+    "僅顯示作用中的工作區",
+    "仅显示活动工作区",
+    "アクティブなワークスペースのみ"
+  ],
+  "Advanced": [
+    "進階",
+    "高级",
+    "詳細設定"
+  ],
+  "Agent Activity": [
+    "Agent 活動",
+    "Agent 活动",
+    "Agent のアクティビティ"
+  ],
+  "Agents and Terminals": [
+    "Agent 與終端機",
+    "Agent 与终端",
+    "エージェントとターミナル"
+  ],
+  "Alera cannot tell whether branch \"{branch}\" is merged. Commits that exist only there are lost when it is deleted.": [
+    "Alera 無法判斷分支「{branch}」是否已合併。只存在於這個分支的 commit 會在刪除後遺失。",
+    "Alera 无法判断分支“{branch}”是否已合并。只存在于这个分支的 commit 会在删除后丢失。",
+    "ブランチ「{branch}」がマージ済みか判断できません。このブランチにしかないコミットは、削除すると失われます。"
+  ],
+  "Also Delete Local Branch": [
+    "同時刪除本機分支",
+    "同时删除本地分支",
+    "ローカルブランチも削除"
+  ],
+  "Apply Tags": [
+    "套用標籤",
+    "应用标签",
+    "タグを適用"
+  ],
+  "Archive": [
+    "封存",
+    "归档",
+    "アーカイブ"
+  ],
+  "Archive Workspace": [
+    "封存工作區",
+    "归档工作区",
+    "ワークスペースをアーカイブ"
+  ],
+  "Archive Workspace?": [
+    "要封存工作區嗎？",
+    "要归档工作区吗？",
+    "ワークスペースをアーカイブしますか？"
+  ],
+  "Archived Workspaces": [
+    "已封存工作區",
+    "已归档工作区",
+    "アーカイブ済みワークスペース"
+  ],
+  "Branch \"{branch}\" is also used by another worktree ({path}). Keep it, then remove the worktree again.": [
+    "分支「{branch}」也由另一個 Worktree 使用（{path}）。請取消刪除分支，再重新移除 Worktree。",
+    "分支“{branch}”也由另一个 Worktree 使用（{path}）。请取消删除分支，再重新移除 Worktree。",
+    "ブランチ「{branch}」は別の Worktree（{path}）でも使用中です。ブランチを残して、Worktree をもう一度削除してください。"
+  ],
+  "Branch \"{branch}\" is the default branch of the project and cannot be deleted. Keep it, then remove the worktree again.": [
+    "分支「{branch}」是專案的預設分支，不能刪除。請取消刪除分支，再重新移除 Worktree。",
+    "分支“{branch}”是项目的默认分支，不能删除。请取消删除分支，再重新移除 Worktree。",
+    "ブランチ「{branch}」はプロジェクトのデフォルトブランチのため削除できません。ブランチを残して、Worktree をもう一度削除してください。"
+  ],
+  "Branch Name": [
+    "分支名稱",
+    "分支名称",
+    "ブランチ名"
+  ],
+  "Checking agents… · Cached read-only list": [
+    "正在確認 Agent… · 唯讀快取清單",
+    "正在检查代理… · 只读缓存列表",
+    "エージェントを確認中… · 読み取り専用キャッシュ一覧"
+  ],
+  "Checking projects… · Cached read-only list": [
+    "正在確認專案… · 唯讀快取清單",
+    "正在检查项目… · 只读缓存列表",
+    "プロジェクトを確認中… · 読み取り専用キャッシュ一覧"
+  ],
+  "Checking workspaces… · Cached read-only list": [
+    "正在確認工作區… · 唯讀快取清單",
+    "正在检查工作区… · 只读缓存列表",
+    "ワークスペースを確認中… · 読み取り専用キャッシュ一覧"
+  ],
+  "Clear Parent Workspace": [
+    "清除上層工作區",
+    "清除父工作区",
+    "親ワークスペースを解除"
+  ],
+  "Clear Section": [
+    "清除區段",
+    "清除分区",
+    "セクションを解除"
+  ],
+  "Close all tabs and terminals in \"{name}\" and move it to Archived Workspaces. The workspace, branch, files, tags and section are preserved.": [
+    "將關閉「{name}」的所有分頁與終端機並移至封存工作區。工作區、分支、檔案、標籤及區段會保留。",
+    "将关闭“{name}”的所有标签页与终端并移至已归档工作区。工作区、分支、文件、标签及分区会保留。",
+    "「{name}」のすべてのタブとターミナルを閉じ、アーカイブ済みワークスペースに移動します。ワークスペース、ブランチ、ファイル、タグ、セクションは保持されます。"
+  ],
+  "Commits of branch \"{branch}\" that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.": [
+    "分支「{branch}」有 {count} 個 commit 尚未合併到預設分支，也沒有推送。刪除分支後會遺失這些內容。",
+    "分支“{branch}”有 {count} 个 commit 尚未合并到默认分支，也没有推送。删除分支后会丢失这些内容。",
+    "ブランチ「{branch}」には、デフォルトブランチに未マージで、プッシュもされていないコミットが {count} 件あります。削除すると失われます。"
+  ],
+  "Copy Path": [
+    "複製路徑",
+    "复制路径",
+    "パスをコピー"
+  ],
+  "Could not create workspace: {error}": [
+    "無法建立工作區：{error}",
+    "无法创建工作区：{error}",
+    "ワークスペースを作成できませんでした: {error}"
+  ],
+  "Could not delete section: {error}": [
+    "無法刪除區段：{error}",
+    "无法删除分区：{error}",
+    "セクションを削除できません：{error}"
+  ],
+  "Could not load archive. Retry": [
+    "無法載入封存清單，請重試",
+    "无法加载归档列表，请重试",
+    "アーカイブを読み込めません。再試行"
+  ],
+  "Could not load branches: {error}": [
+    "無法載入分支：{error}",
+    "无法加载分支：{error}",
+    "ブランチを読み込めません：{error}"
+  ],
+  "Could not load sections.": [
+    "無法載入區段。",
+    "无法加载分区。",
+    "セクションを読み込めませんでした。"
+  ],
+  "Could not save section changes.": [
+    "無法儲存區段變更。",
+    "无法保存分区更改。",
+    "セクションの変更を保存できませんでした。"
+  ],
+  "Could not update view: {error}": [
+    "無法更新檢視：{error}",
+    "无法更新视图：{error}",
+    "表示を更新できません: {error}"
+  ],
+  "Create Workspace": [
+    "建立工作區",
+    "创建工作区",
+    "ワークスペースを作成"
+  ],
+  "Create a workspace to get started.": [
+    "建立工作區以開始使用。",
+    "创建工作区以开始使用。",
+    "ワークスペースを作成して開始してください。"
+  ],
+  "Creating": [
+    "建立中",
+    "创建中",
+    "作成中"
+  ],
+  "Default Only": [
+    "僅預設",
+    "仅默认",
+    "既定のみ"
+  ],
+  "Default workspace": [
+    "預設工作區",
+    "默认工作区",
+    "既定のワークスペース"
+  ],
+  "Delete \"{name}\" from all workspaces?": [
+    "要從所有工作區刪除「{name}」嗎？",
+    "要从所有工作区删除“{name}”吗？",
+    "すべてのワークスペースから「{name}」を削除しますか？"
+  ],
+  "Delete \"{name}\"? Its workspaces will be preserved and moved to Others.": [
+    "要刪除「{name}」嗎？其中的工作區會保留並移至「其他」。",
+    "要删除“{name}”吗？其中的工作区会保留并移至“其他”。",
+    "「{name}」を削除しますか？ワークスペースは保持され、「その他」に移動します。"
+  ],
+  "Delete Section": [
+    "刪除區段",
+    "删除分区",
+    "セクションを削除"
+  ],
+  "Delete Section?": [
+    "要刪除區段嗎？",
+    "要删除分区吗？",
+    "セクションを削除しますか？"
+  ],
+  "Delete Tag": [
+    "刪除標籤",
+    "删除标签",
+    "タグを削除"
+  ],
+  "Delete Unmerged Branch?": [
+    "要刪除尚未合併的分支嗎？",
+    "要删除尚未合并的分支吗？",
+    "未マージのブランチを削除しますか？"
+  ],
+  "Delete Workspace": [
+    "刪除工作區",
+    "删除工作区",
+    "ワークスペースを削除"
+  ],
+  "Display Name (Optional)": [
+    "顯示名稱（選填）",
+    "显示名称（选填）",
+    "表示名（任意）"
+  ],
+  "Drag handles or use the arrows to reorder. Existing project, section and parent relationships stay unchanged.": [
+    "拖曳把手或使用箭頭調整順序，現有專案、區段及上層關係保持不變。",
+    "拖动把手或使用箭头调整顺序，现有项目、分区及父级关系保持不变。",
+    "ハンドルをドラッグするか矢印で並べ替えます。既存のプロジェクト、セクション、親との関連付けは維持されます。"
+  ],
+  "Edit Project Order": [
+    "編輯專案順序",
+    "编辑项目顺序",
+    "プロジェクトの順序を編集"
+  ],
+  "Edit Workspace Order": [
+    "編輯工作區順序",
+    "编辑工作区顺序",
+    "ワークスペースの順序を編集"
+  ],
+  "Enter a unique section name other than Others.": [
+    "請輸入不重複且不叫「其他」的區段名稱。",
+    "请输入不重复且不叫“其他”的分区名称。",
+    "「その他」以外の重複しないセクション名を入力してください。"
+  ],
+  "Existing Branch": [
+    "現有分支",
+    "现有分支",
+    "既存ブランチ"
+  ],
+  "Group By": [
+    "分組依據",
+    "分组依据",
+    "グループ化"
+  ],
+  "Group workspaces as a list": [
+    "以清單顯示工作區",
+    "以列表显示工作区",
+    "ワークスペースを一覧で表示"
+  ],
+  "Group workspaces by project": [
+    "依專案分組工作區",
+    "按项目分组工作区",
+    "ワークスペースをプロジェクト別に表示"
+  ],
+  "Group workspaces by section": [
+    "依區段分組工作區",
+    "按分组显示工作区",
+    "ワークスペースをセクション別に表示"
+  ],
+  "Hide Child Workspaces": [
+    "隱藏子工作區",
+    "隐藏子工作区",
+    "子ワークスペースを非表示"
+  ],
+  "Host Details": [
+    "主機詳細資訊",
+    "主机详情",
+    "ホスト詳細"
+  ],
+  "Host management": [
+    "主機管理",
+    "主机管理",
+    "ホスト管理"
+  ],
+  "List": [
+    "清單",
+    "列表",
+    "一覧"
+  ],
+  "Manage Projects": [
+    "管理專案",
+    "管理项目",
+    "プロジェクト管理"
+  ],
+  "Manage Tags": [
+    "管理標籤",
+    "管理标签",
+    "タグを管理"
+  ],
+  "Manual": [
+    "手動",
+    "手动",
+    "手動"
+  ],
+  "Move {name} down": [
+    "將 {name} 下移",
+    "将 {name} 下移",
+    "{name} を下へ移動"
+  ],
+  "Move {name} up": [
+    "將 {name} 上移",
+    "将 {name} 上移",
+    "{name} を上へ移動"
+  ],
+  "New Section": [
+    "新增區段",
+    "新建分区",
+    "新しいセクション"
+  ],
+  "New Tag": [
+    "新增標籤",
+    "新建标签",
+    "新しいタグ"
+  ],
+  "New Workspace": [
+    "新增工作區",
+    "新建工作区",
+    "新規ワークスペース"
+  ],
+  "No Parent": [
+    "沒有上層工作區",
+    "无父工作区",
+    "親なし"
+  ],
+  "No Section": [
+    "無區段",
+    "无分区",
+    "セクションなし"
+  ],
+  "No archived workspaces": [
+    "沒有封存的工作區",
+    "没有已归档的工作区",
+    "アーカイブ済みワークスペースはありません"
+  ],
+  "No eligible parents": [
+    "沒有可選的上層工作區",
+    "没有可选的父工作区",
+    "選択可能な親ワークスペースがありません"
+  ],
+  "No matching workspaces": [
+    "沒有符合的工作區",
+    "没有匹配的工作区",
+    "一致するワークスペースがありません"
+  ],
+  "Non-Default Only": [
+    "僅非預設",
+    "仅非默认",
+    "既定以外のみ"
+  ],
+  "Nothing has been closed or deleted yet. Cancel keeps everything as it is.": [
+    "目前還沒有關閉或刪除任何內容。選「取消」會維持原狀。",
+    "目前还没有关闭或删除任何内容。选择“取消”会保持原状。",
+    "まだ何も閉じたり削除したりしていません。キャンセルすると現状のままです。"
+  ],
+  "Open in Browser": [
+    "在瀏覽器開啟",
+    "在浏览器中打开",
+    "ブラウザーで開く"
+  ],
+  "Order not confirmed. Reopen the editor to load the latest Host order.": [
+    "尚未確認排序結果，請重新開啟排序介面以載入主機最新順序。",
+    "尚未确认排序结果，请重新打开排序界面以加载主机最新顺序。",
+    "並び順を確認できません。エディターを開き直してホストの最新の順序を読み込んでください。"
+  ],
+  "Others": [
+    "其他",
+    "其他",
+    "その他"
+  ],
+  "Parent Workspace": [
+    "上層工作區",
+    "父工作区",
+    "親ワークスペース"
+  ],
+  "Pin Workspace": [
+    "釘選工作區",
+    "固定工作区",
+    "ワークスペースをピン留め"
+  ],
+  "Pin Workspace Tree": [
+    "釘選工作區樹狀結構",
+    "固定工作区树",
+    "ワークスペースツリーをピン留め"
+  ],
+  "Pinned workspace": [
+    "已釘選工作區",
+    "已置顶工作区",
+    "ピン留めされたワークスペース"
+  ],
+  "Project Order": [
+    "專案順序",
+    "项目顺序",
+    "プロジェクトの順序"
+  ],
+  "Recent": [
+    "最近使用",
+    "最近使用",
+    "最近使用"
+  ],
+  "Refresh archive": [
+    "重新整理封存清單",
+    "刷新归档列表",
+    "アーカイブ一覧を更新"
+  ],
+  "Remove with Branch": [
+    "連同分支移除",
+    "连同分支移除",
+    "ブランチごと削除"
+  ],
+  "Removed {name}": [
+    "已移除 {name}",
+    "已移除 {name}",
+    "{name} を削除しました"
+  ],
+  "Removing {name}": [
+    "正在移除 {name}",
+    "正在移除 {name}",
+    "{name} を削除中"
+  ],
+  "Rename Workspace": [
+    "重新命名工作區",
+    "重命名工作区",
+    "ワークスペースの名前を変更"
+  ],
+  "Repeat Pinned Workspaces": [
+    "重複顯示已釘選工作區",
+    "重复显示已置顶工作区",
+    "ピン留め済みワークスペースを再表示"
+  ],
+  "Restore not confirmed. Refresh the workspace list and retry.": [
+    "尚未確認還原結果，請重新整理工作區清單後重試。",
+    "尚未确认恢复结果，请刷新工作区列表后重试。",
+    "復元結果を確認できません。ワークスペース一覧を更新して再試行してください。"
+  ],
+  "Reuse Existing Branch": [
+    "重用現有分支",
+    "复用现有分支",
+    "既存ブランチを再利用"
+  ],
+  "Saving...": [
+    "儲存中…",
+    "保存中…",
+    "保存中…"
+  ],
+  "Search Branches": [
+    "搜尋分支",
+    "搜索分支",
+    "ブランチを検索"
+  ],
+  "Search Sections": [
+    "搜尋區段",
+    "搜索分区",
+    "セクションを検索"
+  ],
+  "Search archived workspaces": [
+    "搜尋封存的工作區",
+    "搜索已归档的工作区",
+    "アーカイブ済みワークスペースを検索"
+  ],
+  "Search workspaces": [
+    "搜尋工作區",
+    "搜索工作区",
+    "ワークスペースを検索"
+  ],
+  "Section": [
+    "區段",
+    "分组",
+    "セクション"
+  ],
+  "Section Name": [
+    "區段名稱",
+    "分区名称",
+    "セクション名"
+  ],
+  "Select Branch": [
+    "選擇分支",
+    "选择分支",
+    "ブランチを選択"
+  ],
+  "Select Parent Workspace": [
+    "選擇上層工作區",
+    "选择父工作区",
+    "親ワークスペースを選択"
+  ],
+  "Set Parent Workspace": [
+    "設定上層工作區",
+    "设置父工作区",
+    "親ワークスペースを設定"
+  ],
+  "Set Section": [
+    "設定區段",
+    "设置分区",
+    "セクションを設定"
+  ],
+  "Show Child Workspaces": [
+    "顯示子工作區",
+    "显示子工作区",
+    "子ワークスペースを表示"
+  ],
+  "Show Workspaces": [
+    "顯示工作區",
+    "显示工作区",
+    "ワークスペースの表示"
+  ],
+  "Sleep": [
+    "休眠",
+    "休眠",
+    "スリープ"
+  ],
+  "Sleep Workspace?": [
+    "要讓工作區進入休眠嗎？",
+    "要让工作区进入休眠吗？",
+    "ワークスペースをスリープしますか？"
+  ],
+  "Sort Projects By": [
+    "專案排序依據",
+    "项目排序依据",
+    "プロジェクトの並び順"
+  ],
+  "Sort Sections By": [
+    "區段排序依據",
+    "分组排序依据",
+    "セクションの並び順"
+  ],
+  "Sort Workspaces By": [
+    "工作區排序依據",
+    "工作区排序依据",
+    "ワークスペースの並び順"
+  ],
+  "Tag Name": [
+    "標籤名稱",
+    "标签名称",
+    "タグ名"
+  ],
+  "The local branch \"{branch}\" is deleted too. Branches on a remote stay.": [
+    "本機分支「{branch}」也會刪除，遠端的分支會保留。",
+    "本地分支“{branch}”也会删除，远端的分支会保留。",
+    "ローカルブランチ「{branch}」も削除されます。リモートのブランチは残ります。"
+  ],
+  "The worktree folder is deleted, including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.": [
+    "Worktree 資料夾會刪除，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。",
+    "Worktree 文件夹会删除，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。",
+    "Worktree フォルダーを、Git が無視するファイルも含めて削除します。未コミットまたは未追跡のファイルがある場合は削除されません。"
+  ],
+  "The worktree folder is deleted, including files ignored by Git. The branch and its commits are kept. A worktree with uncommitted or untracked files is not deleted.": [
+    "Worktree 資料夾會刪除，包含被 Git 忽略的檔案。分支與其中的 Commit 會保留。若有未提交或未追蹤的檔案則不會刪除。",
+    "Worktree 文件夹会删除，包含被 Git 忽略的文件。分支与其中的提交会保留。若有未提交或未跟踪的文件则不会删除。",
+    "Worktree フォルダーを、Git が無視するファイルも含めて削除します。ブランチとそのコミットは残ります。未コミットまたは未追跡のファイルがある場合は削除されません。"
+  ],
+  "The worktree folder is removed, but branch \"{branch}\" could not be deleted. Remove the worktree again": [
+    "Worktree 資料夾已移除，但無法刪除分支「{branch}」。請再移除一次 Worktree",
+    "Worktree 文件夹已移除，但无法删除分支“{branch}”。请再移除一次 Worktree",
+    "Worktree フォルダーは削除しましたが、ブランチ「{branch}」を削除できませんでした。Worktree をもう一度削除してください"
+  ],
+  "The worktree folder is removed, but branch \"{branch}\" has changed and was kept. Remove the worktree again.": [
+    "Worktree 資料夾已移除，但分支「{branch}」有新的變更，因此保留。請再移除一次 Worktree。",
+    "Worktree 文件夹已移除，但分支“{branch}”有新的更改，因此保留。请再移除一次 Worktree。",
+    "Worktree フォルダーは削除しましたが、ブランチ「{branch}」が変更されたため残しました。Worktree をもう一度削除してください。"
+  ],
+  "Then Workspaces By": [
+    "再依工作區排序",
+    "再按工作区排序",
+    "次にワークスペースを並べ替え"
+  ],
+  "This branch was not created together with the worktree.": [
+    "這個分支不是隨 Worktree 一起建立的。",
+    "这个分支不是随 Worktree 一起创建的。",
+    "このブランチは Worktree と一緒に作成されたものではありません。"
+  ],
+  "This closes all tabs and terminal sessions for \"{name}\". The workspace, branch, and files will be preserved.": [
+    "將關閉「{name}」所有分頁與終端機工作階段，工作區、分支及檔案會保留。",
+    "将关闭“{name}”所有标签页与终端会话，工作区、分支及文件会保留。",
+    "「{name}」のすべてのタブとターミナルセッションを閉じます。ワークスペース、ブランチ、ファイルは保持されます。"
+  ],
+  "This workspace has {count} linked descendant. They will be unlinked, not deleted.": [
+    "此工作區有 {count} 個已連結的下層工作區，將解除連結並保留。",
+    "此工作区有 {count} 个已关联的下层工作区，将解除关联并保留。",
+    "このワークスペースには関連付けられた子孫が {count} 件あります。関連付けを解除し、削除はしません。"
+  ],
+  "This workspace has {count} linked descendants. They will be unlinked, not deleted.": [
+    "此工作區有 {count} 個已連結的下層工作區，將解除連結並保留。",
+    "此工作区有 {count} 个已关联的下层工作区，将解除关联并保留。",
+    "このワークスペースには関連付けられた子孫が {count} 件あります。関連付けを解除し、削除はしません。"
+  ],
+  "This worktree has no branch to delete": [
+    "此 Worktree 沒有可刪除的分支",
+    "此 Worktree 没有可删除的分支",
+    "この Worktree には削除できるブランチがありません"
+  ],
+  "Unpin Workspace": [
+    "取消釘選工作區",
+    "取消固定工作区",
+    "ワークスペースのピン留めを解除"
+  ],
+  "Unpin Workspace Tree": [
+    "取消釘選工作區樹狀結構",
+    "取消固定工作区树",
+    "ワークスペースツリーのピン留めを解除"
+  ],
+  "Update required": [
+    "需要更新",
+    "需要更新",
+    "更新が必要です"
+  ],
+  "Update the Host to restore workspaces from mobile.": [
+    "請更新主機以從手機還原工作區。",
+    "请更新主机以从手机恢复工作区。",
+    "モバイルからワークスペースを復元するにはホストを更新してください。"
+  ],
+  "View Options": [
+    "檢視選項",
+    "视图选项",
+    "表示オプション"
+  ],
+  "Workspace Actions": [
+    "工作區操作",
+    "工作区操作",
+    "ワークスペース操作"
+  ],
+  "Workspace Name": [
+    "工作區名稱",
+    "工作区名称",
+    "ワークスペース名"
+  ],
+  "Workspace Order": [
+    "工作區順序",
+    "工作区顺序",
+    "ワークスペースの順序"
+  ],
+  "Workspace Tags": [
+    "工作區標籤",
+    "工作区标签",
+    "ワークスペースのタグ"
+  ],
+  "Workspace action failed: {error}": [
+    "工作區操作失敗：{error}",
+    "工作区操作失败：{error}",
+    "ワークスペースの操作に失敗しました：{error}"
+  ],
+  "Workspace archived": [
+    "工作區已封存",
+    "工作区已归档",
+    "ワークスペースをアーカイブしました"
+  ],
+  "Workspace created": [
+    "工作區已建立",
+    "工作区已创建",
+    "ワークスペースを作成しました"
+  ],
+  "Workspace created with setup warnings": [
+    "工作區已建立，初始設定有警告",
+    "工作区已创建，初始设置有警告",
+    "ワークスペースを作成しましたが、セットアップに警告があります"
+  ],
+  "Workspace created, but parent link failed": [
+    "工作區已建立，但無法連結上層工作區",
+    "工作区已创建，但无法关联父工作区",
+    "ワークスペースを作成しましたが、親との関連付けに失敗しました"
+  ],
+  "Workspace created, but setup could not start": [
+    "工作區已建立，但無法啟動初始設定",
+    "工作区已创建，但无法启动初始设置",
+    "ワークスペースを作成しましたが、セットアップを開始できませんでした"
+  ],
+  "Workspace path copied": [
+    "已複製工作區路徑",
+    "已复制工作区路径",
+    "ワークスペースのパスをコピーしました"
+  ],
+  "Workspace restored": [
+    "工作區已還原",
+    "工作区已恢复",
+    "ワークスペースを復元しました"
+  ],
+  "Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.": [
+    "Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新移除。",
+    "Worktree 有 {count} 个未提交或未跟踪的文件。请先提交或放弃，再重新删除。",
+    "Worktree に未コミットまたは未追跡のファイルが {count} 個あります。コミットするか破棄してから、もう一度削除してください。"
+  ],
+  "Worktree is locked by Git": [
+    "Worktree 已被 Git 鎖定",
+    "Worktree 已被 Git 锁定",
+    "Worktree は Git によってロックされています"
+  ],
+  "{count} of {total} archived workspaces": [
+    "顯示 {total} 個封存工作區中的 {count} 個",
+    "显示 {total} 个已归档工作区中的 {count} 个",
+    "アーカイブ済み {total} 件中 {count} 件"
+  ]
+}

@@ -1,0 +1,427 @@
+{
+  "120 Seconds": [
+    "120 秒",
+    "120 秒",
+    "120 秒"
+  ],
+  "30 Seconds": [
+    "30 秒",
+    "30 秒",
+    "30 秒"
+  ],
+  "300 Seconds": [
+    "300 秒",
+    "300 秒",
+    "300 秒"
+  ],
+  "60 Seconds": [
+    "60 秒",
+    "60 秒",
+    "60 秒"
+  ],
+  "A token is stored securely on this mobile device.": [
+    "權杖已安全儲存於此手機。",
+    "令牌已安全存储于此手机。",
+    "このモバイル端末にトークンが安全に保存されています。"
+  ],
+  "AI Dictation settings could not be loaded: {error}": [
+    "無法載入 AI 語音輸入設定：{error}",
+    "无法加载 AI 语音输入设置：{error}",
+    "AI 音声入力設定を読み込めません: {error}"
+  ],
+  "API Token": [
+    "API 權杖",
+    "API 令牌",
+    "API トークン"
+  ],
+  "Add microphone controls to composers and New Workspace From Prompt.": [
+    "在輸入框及從提示詞建立工作區介面新增麥克風控制。",
+    "在输入框及从提示词创建工作区界面添加麦克风控制。",
+    "入力欄とプロンプトからのワークスペース作成画面にマイク操作を追加します。"
+  ],
+  "Allow Online Speech Recognition": [
+    "允許線上語音辨識",
+    "允许在线语音识别",
+    "オンライン音声認識を許可"
+  ],
+  "Allow Remote Audio Processing": [
+    "允許遠端音訊處理",
+    "允许远程音频处理",
+    "リモート音声処理を許可"
+  ],
+  "Automatic Processing": [
+    "自動處理",
+    "自动处理",
+    "自動処理"
+  ],
+  "Base URL": [
+    "基礎網址",
+    "基础网址",
+    "ベース URL"
+  ],
+  "Cancel Download": [
+    "取消下載",
+    "取消下载",
+    "ダウンロードをキャンセル"
+  ],
+  "Choose where speech is converted to text.": [
+    "選擇語音轉換為文字的位置。",
+    "选择语音转换为文字的位置。",
+    "音声をテキストに変換する場所を選択します。"
+  ],
+  "Clean Up": [
+    "整理文字",
+    "整理文本",
+    "整形"
+  ],
+  "Codex Subscription (Experimental)": [
+    "Codex 訂閱（實驗性）",
+    "Codex 订阅（实验性）",
+    "Codex サブスクリプション（実験的）"
+  ],
+  "Configure the API called directly by this mobile app.": [
+    "設定此手機 App 直接呼叫的 API。",
+    "配置此手机 App 直接调用的 API。",
+    "このアプリが直接呼び出す API を設定します。"
+  ],
+  "Configure the provider called by the paired runtime.": [
+    "設定已配對 Runtime 呼叫的供應商。",
+    "配置已配对 Runtime 调用的供应商。",
+    "ペアリング済み Runtime が呼び出すプロバイダーを設定します。"
+  ],
+  "Download interrupted at {size}.": [
+    "下載於 {size} 中斷。",
+    "下载于 {size} 中断。",
+    "{size} でダウンロードが中断しました。"
+  ],
+  "Enable AI Dictation": [
+    "啟用 AI 語音輸入",
+    "启用 AI 语音输入",
+    "AI 音声入力を有効にする"
+  ],
+  "Improving Transcript": [
+    "改善逐字稿中",
+    "改善转写文本中",
+    "文字起こしを改善中"
+  ],
+  "Improving Transcript…": [
+    "改善逐字稿中…",
+    "改善转写文本中…",
+    "文字起こしを改善中…"
+  ],
+  "Install a multilingual model and select it for local transcription.": [
+    "安裝多語言模型並選取，以進行本機語音轉文字。",
+    "安装多语言模型并选择，以进行本地语音转文字。",
+    "多言語モデルをインストールし、ローカル文字起こし用に選択します。"
+  ],
+  "Install the selected model in AI Dictation settings on the paired computer before using it.": [
+    "使用前請在已配對電腦的 AI 語音輸入設定中安裝所選模型。",
+    "使用前请在已配对电脑的 AI 语音输入设置中安装所选模型。",
+    "使用前にペアリング済み PC の AI 音声入力設定で選択したモデルをインストールしてください。"
+  ],
+  "Installed and selected.": [
+    "已安裝並選取。",
+    "已安装并选择。",
+    "インストール・選択済みです。"
+  ],
+  "Installed on this device.": [
+    "已安裝於此裝置。",
+    "已安装于此设备。",
+    "この端末にインストール済みです。"
+  ],
+  "Language Or Locale": [
+    "語言或地區代碼",
+    "语言或区域代码",
+    "言語またはロケール"
+  ],
+  "Leave blank to detect the language automatically.": [
+    "留空以自動偵測語言。",
+    "留空以自动检测语言。",
+    "空欄の場合は言語を自動検出します。"
+  ],
+  "Model": [
+    "模型",
+    "模型",
+    "モデル"
+  ],
+  "No token is stored. Tokenless APIs are supported.": [
+    "未儲存權杖，支援無權杖 API。",
+    "未存储令牌，支持无令牌 API。",
+    "トークンは保存されていません。トークン不要の API に対応しています。"
+  ],
+  "Off": [
+    "關閉",
+    "关闭",
+    "オフ"
+  ],
+  "On-Device Whisper Models": [
+    "裝置端 Whisper 模型",
+    "设备端 Whisper 模型",
+    "端末内 Whisper モデル"
+  ],
+  "OpenAI-Compatible API": [
+    "OpenAI 相容 API",
+    "OpenAI 兼容 API",
+    "OpenAI 互換 API"
+  ],
+  "Optionally improve the finished transcript with the agent configured for Speech Messages.": [
+    "可選擇使用語音訊息設定的 Agent 改善完成的逐字稿。",
+    "可选择使用语音消息配置的 Agent 改善完成的转写文本。",
+    "必要に応じて音声メッセージ用 Agent で完成した文字起こしを改善します。"
+  ],
+  "Paired Device": [
+    "已配對裝置",
+    "已配对设备",
+    "ペアリング済み端末"
+  ],
+  "Paired-Device Whisper Model": [
+    "已配對裝置 Whisper 模型",
+    "已配对设备 Whisper 模型",
+    "ペアリング済み端末の Whisper モデル"
+  ],
+  "Pause Recording": [
+    "暫停錄音",
+    "暂停录音",
+    "録音を一時停止"
+  ],
+  "Play Recording": [
+    "播放錄音",
+    "播放录音",
+    "録音を再生"
+  ],
+  "Processing Location": [
+    "處理位置",
+    "处理位置",
+    "処理場所"
+  ],
+  "Realtime Model": [
+    "即時模型",
+    "实时模型",
+    "リアルタイムモデル"
+  ],
+  "Record and review here, then transcribe with Whisper on the paired device.": [
+    "在此錄音並檢視，再使用已配對裝置的 Whisper 轉換文字。",
+    "在此录音并查看，再使用已配对设备的 Whisper 转换文本。",
+    "ここで録音と確認を行い、ペアリング済み端末の Whisper で文字起こしします。"
+  ],
+  "Record, review, and transcribe with a Whisper model stored on this device.": [
+    "使用此裝置儲存的 Whisper 模型錄音、檢視並轉換文字。",
+    "使用此设备存储的 Whisper 模型录音、查看并转换文本。",
+    "この端末に保存された Whisper モデルで録音、確認、文字起こしを行います。"
+  ],
+  "Remote Model": [
+    "遠端模型",
+    "远程模型",
+    "リモートモデル"
+  ],
+  "Remote Provider": [
+    "遠端供應商",
+    "远程供应商",
+    "リモートプロバイダー"
+  ],
+  "Remove Model": [
+    "移除模型",
+    "移除模型",
+    "モデルを削除"
+  ],
+  "Remove Recording": [
+    "移除錄音",
+    "移除录音",
+    "録音を削除"
+  ],
+  "Remove Token": [
+    "移除權杖",
+    "移除令牌",
+    "トークンを削除"
+  ],
+  "Replace Token": [
+    "取代權杖",
+    "替换令牌",
+    "トークンを置換"
+  ],
+  "Replace saved token": [
+    "取代已儲存的權杖",
+    "替换已保存的令牌",
+    "保存済みトークンを置換"
+  ],
+  "Request Timeout": [
+    "請求逾時",
+    "请求超时",
+    "リクエストタイムアウト"
+  ],
+  "Review Recording": [
+    "檢視錄音",
+    "查看录音",
+    "録音を確認"
+  ],
+  "Save Token": [
+    "儲存權杖",
+    "保存令牌",
+    "トークンを保存"
+  ],
+  "Selected": [
+    "已選取",
+    "已选择",
+    "選択済み"
+  ],
+  "Send recordings directly from this mobile app to the configured speech API.": [
+    "由此手機 App 直接將錄音傳送至設定的語音 API。",
+    "由此手机 App 直接将录音发送至配置的语音 API。",
+    "このモバイルアプリから設定済み音声 API に録音を直接送信します。"
+  ],
+  "Send recordings through the authenticated connection to the paired runtime.": [
+    "透過已驗證的連線將錄音傳送至已配對 Runtime。",
+    "通过已验证的连接将录音发送至已配对 Runtime。",
+    "認証済み接続で録音をペアリング済み Runtime に送信します。"
+  ],
+  "Send the reviewed recording directly from this mobile app to the configured API.": [
+    "將已檢視錄音由此手機 App 直接傳送至設定的 API。",
+    "将已查看录音由此手机 App 直接发送至配置的 API。",
+    "確認済み録音をこのアプリから設定済み API に直接送信します。"
+  ],
+  "Send the reviewed recording to the paired runtime, which calls the configured API.": [
+    "將已檢視錄音傳送至已配對 Runtime，由其呼叫設定的 API。",
+    "将已查看录音发送至已配对 Runtime，由其调用配置的 API。",
+    "確認済み録音をペアリング済み Runtime に送信し、そこで設定済み API を呼び出します。"
+  ],
+  "Speech Processing": [
+    "語音文字處理",
+    "语音文本处理",
+    "音声テキスト処理"
+  ],
+  "Speech processing sends only the completed transcript to the paired host. Raw text is inserted if processing fails.": [
+    "語音文字處理僅將完成的逐字稿傳送至已配對主機。處理失敗時插入原始文字。",
+    "语音文本处理仅将完成的转写文本发送至已配对主机。处理失败时插入原始文本。",
+    "音声テキスト処理では完成した文字起こしのみをペアリング済みホストに送信します。失敗時は元のテキストを挿入します。"
+  ],
+  "Start Dictation": [
+    "開始語音輸入",
+    "开始语音输入",
+    "音声入力を開始"
+  ],
+  "Stop Dictation": [
+    "停止語音輸入",
+    "停止语音输入",
+    "音声入力を停止"
+  ],
+  "Stop Recording": [
+    "停止錄音",
+    "停止录音",
+    "録音を停止"
+  ],
+  "Subscription default": [
+    "訂閱預設",
+    "订阅默认",
+    "サブスクリプション既定値"
+  ],
+  "Summarize": [
+    "摘要",
+    "摘要",
+    "要約"
+  ],
+  "System On-Device": [
+    "系統裝置端辨識",
+    "系统设备端识别",
+    "システム端末内認識"
+  ],
+  "System Recognition": [
+    "系統語音辨識",
+    "系统语音识别",
+    "システム音声認識"
+  ],
+  "The model download failed.": [
+    "模型下載失敗。",
+    "模型下载失败。",
+    "モデルのダウンロードに失敗しました。"
+  ],
+  "The platform speech service may send microphone audio to Apple, Google, or the configured recognition provider.": [
+    "平台語音服務可能將麥克風音訊傳送至 Apple、Google 或設定的辨識供應商。",
+    "平台语音服务可能将麦克风音频发送至 Apple、Google 或配置的识别供应商。",
+    "プラットフォームの音声サービスは、マイク音声を Apple、Google、または設定済み認識プロバイダーに送信する場合があります。"
+  ],
+  "The runtime uses the API token configured in desktop AI Dictation settings.": [
+    "Runtime 使用桌面 AI 語音輸入設定中的 API 權杖。",
+    "Runtime 使用桌面 AI 语音输入设置中的 API 令牌。",
+    "Runtime はデスクトップの AI 音声入力設定にある API トークンを使用します。"
+  ],
+  "The saved token belongs to another API origin.": [
+    "已儲存權杖屬於其他 API 來源。",
+    "已保存令牌属于其他 API 来源。",
+    "保存済みトークンは別の API オリジンに属しています。"
+  ],
+  "Token status could not be read: {error}": [
+    "無法讀取權杖狀態：{error}",
+    "无法读取令牌状态：{error}",
+    "トークン状態を読み込めません: {error}"
+  ],
+  "Transcribe": [
+    "轉換文字",
+    "转换文本",
+    "文字起こし"
+  ],
+  "Transcribe through the authenticated experimental Codex app-server in the paired runtime.": [
+    "透過已配對 Runtime 中經驗證的實驗性 Codex app-server 轉換文字。",
+    "通过已配对 Runtime 中经验证的实验性 Codex app-server 转换文本。",
+    "ペアリング済み Runtime の認証済み実験的 Codex app-server で文字起こしします。"
+  ],
+  "Transcribing": [
+    "轉換文字中",
+    "转换文本中",
+    "文字起こし中"
+  ],
+  "Transcribing Recording…": [
+    "正在轉換錄音…",
+    "正在转换录音…",
+    "録音を文字起こし中…"
+  ],
+  "Transcription": [
+    "語音轉文字",
+    "语音转文字",
+    "文字起こし"
+  ],
+  "Transcription Engine": [
+    "語音轉文字引擎",
+    "语音转文字引擎",
+    "文字起こしエンジン"
+  ],
+  "Use Model": [
+    "使用模型",
+    "使用模型",
+    "モデルを使用"
+  ],
+  "Use the platform recognizer only when it guarantees offline processing.": [
+    "僅在平台辨識器保證離線處理時使用。",
+    "仅在平台识别器保证离线处理时使用。",
+    "オフライン処理が保証される場合のみプラットフォーム認識器を使用します。"
+  ],
+  "Use the platform speech service, which may process audio online.": [
+    "使用可能在線上處理音訊的平台語音服務。",
+    "使用可能在线处理音频的平台语音服务。",
+    "オンラインで音声を処理する場合があるプラットフォーム音声サービスを使用します。"
+  ],
+  "Verifying downloaded model...": [
+    "正在驗證已下載模型…",
+    "正在验证已下载模型…",
+    "ダウンロードしたモデルを検証中…"
+  ],
+  "{count} segments": [
+    "{count} 段",
+    "{count} 段",
+    "{count} セグメント"
+  ],
+  "{description} Download size {size}.": [
+    "{description} 下載大小 {size}。",
+    "{description} 下载大小 {size}。",
+    "{description} ダウンロードサイズ {size}。"
+  ],
+  "{engine} (Unavailable)": [
+    "{engine}（無法使用）",
+    "{engine}（不可用）",
+    "{engine}（利用不可）"
+  ],
+  "{received} of {total}": [
+    "{received} / {total}",
+    "{received} / {total}",
+    "{received} / {total}"
+  ]
+}

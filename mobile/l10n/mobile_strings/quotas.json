@@ -1,0 +1,322 @@
+{
+  "Add CCS Profile": [
+    "新增 CCS Profile",
+    "添加 CCS 配置文件",
+    "CCS プロファイルを追加"
+  ],
+  "Alias": [
+    "別名",
+    "别名",
+    "エイリアス"
+  ],
+  "Alias and profile are required.": [
+    "必須輸入別名及 Profile。",
+    "必须输入别名及配置文件。",
+    "エイリアスとプロファイルは必須です。"
+  ],
+  "Alias and profile must be unique.": [
+    "別名及 Profile 不可重複。",
+    "别名及配置文件不可重复。",
+    "エイリアスとプロファイルは一意である必要があります。"
+  ],
+  "Applying...": [
+    "正在套用…",
+    "正在应用…",
+    "適用中…"
+  ],
+  "CCS Profile": [
+    "CCS Profile",
+    "CCS 配置文件",
+    "CCS プロファイル"
+  ],
+  "Check Environment": [
+    "檢查環境變數",
+    "检查环境变量",
+    "環境変数を確認"
+  ],
+  "Choose Hosts": [
+    "選擇主機",
+    "选择主机",
+    "ホストを選択"
+  ],
+  "Choose sources and their display order.": [
+    "選擇來源及顯示順序。",
+    "选择来源及显示顺序。",
+    "ソースと表示順を選択します。"
+  ],
+  "Choose which hosts show quotas on Home. If hosts share the same accounts, select just one to avoid duplicates.": [
+    "選擇在首頁顯示額度的主機。若主機共用帳號，只需選擇一台以避免重複。",
+    "选择在首页显示额度的主机。若主机共用账号，只需选择一台以避免重复。",
+    "ホームに利用枠を表示するホストを選択します。同じアカウントを共有する場合は重複を避けるため1台だけ選択してください。"
+  ],
+  "Claude Default Quotas": [
+    "Claude 預設額度",
+    "Claude 默认额度",
+    "Claude 既定の利用枠"
+  ],
+  "Codex has no active rate limit to reset.": [
+    "Codex 目前沒有可重設的速率限制。",
+    "Codex 当前没有可重置的速率限制。",
+    "Codex にリセット対象のレート制限がありません。"
+  ],
+  "Codex rate limit reset applied.": [
+    "已套用 Codex 速率限制重設。",
+    "已应用 Codex 速率限制重置。",
+    "Codex レート制限リセットを適用しました。"
+  ],
+  "Codex reset failed: {error}": [
+    "Codex 重設失敗：{error}",
+    "Codex 重置失败：{error}",
+    "Codex リセットに失敗しました: {error}"
+  ],
+  "Codex reset offer changed. Review the updated credits.": [
+    "Codex 重設優惠已變更，請檢視更新後的額度。",
+    "Codex 重置优惠已更改，请查看更新后的额度。",
+    "Codex リセットのオファーが変わりました。更新済みクレジットを確認してください。"
+  ],
+  "Codex reset result was unavailable.": [
+    "無法取得 Codex 重設結果。",
+    "无法获取 Codex 重置结果。",
+    "Codex リセット結果を取得できませんでした。"
+  ],
+  "Configure Quotas": [
+    "設定額度",
+    "设置额度",
+    "利用枠を設定"
+  ],
+  "Could not load quota hosts.": [
+    "無法載入額度主機。",
+    "无法加载额度主机。",
+    "利用枠のホストを読み込めませんでした。"
+  ],
+  "Could not save quota hosts. Try again.": [
+    "無法儲存額度主機設定，請重試。",
+    "无法保存额度主机设置，请重试。",
+    "利用枠ホストを保存できませんでした。再試行してください。"
+  ],
+  "Credential Environment": [
+    "憑證環境變數",
+    "凭据环境变量",
+    "認証情報の環境変数"
+  ],
+  "Default account and ordered CCS profiles.": [
+    "預設帳號與排序的 CCS Profile。",
+    "默认账号与排序的 CCS 配置文件。",
+    "既定アカウントと CCS プロファイルの順序。"
+  ],
+  "Display order": [
+    "顯示順序",
+    "显示顺序",
+    "表示順"
+  ],
+  "Edit CCS Profile": [
+    "編輯 CCS Profile",
+    "编辑 CCS 配置文件",
+    "CCS プロファイルを編集"
+  ],
+  "Kimi API Key Variable": [
+    "Kimi API 金鑰變數",
+    "Kimi API 密钥变量",
+    "Kimi API キー変数"
+  ],
+  "Live": [
+    "即時",
+    "实时",
+    "ライブ"
+  ],
+  "MiniMax API Host Variable": [
+    "MiniMax API 主機變數",
+    "MiniMax API 主机变量",
+    "MiniMax API ホスト変数"
+  ],
+  "MiniMax API Key Variable": [
+    "MiniMax API 金鑰變數",
+    "MiniMax API 密钥变量",
+    "MiniMax API キー変数"
+  ],
+  "Move Earlier": [
+    "向前移動",
+    "向前移动",
+    "前へ移動"
+  ],
+  "Move Later": [
+    "向後移動",
+    "向后移动",
+    "後へ移動"
+  ],
+  "Next reset expired": [
+    "下次重設額度已過期",
+    "下次重置额度已过期",
+    "次のリセットの有効期限切れ"
+  ],
+  "Next reset expires in {days}d {hours}h": [
+    "下次重設額度將於 {days} 天 {hours} 小時後過期",
+    "下次重置额度将于 {days} 天 {hours} 小时后过期",
+    "次のリセットは {days} 日 {hours} 時間後に期限切れ"
+  ],
+  "Next reset expires in {hours}h {minutes}m": [
+    "下次重設額度將於 {hours} 小時 {minutes} 分鐘後過期",
+    "下次重置额度将于 {hours} 小时 {minutes} 分钟后过期",
+    "次のリセットは {hours} 時間 {minutes} 分後に期限切れ"
+  ],
+  "Next reset expires in {minutes}m": [
+    "下次重設額度將於 {minutes} 分鐘後過期",
+    "下次重置额度将于 {minutes} 分钟后过期",
+    "次のリセットは {minutes} 分後に期限切れ"
+  ],
+  "No Codex reset credit is available.": [
+    "沒有可用的 Codex 重設額度。",
+    "没有可用的 Codex 重置额度。",
+    "利用可能な Codex リセットクレジットがありません。"
+  ],
+  "No hosts selected. Choose hosts to show their quotas here.": [
+    "未選擇主機，請選擇要在此顯示額度的主機。",
+    "未选择主机，请选择要在此显示额度的主机。",
+    "ホストが選択されていません。ここに利用枠を表示するホストを選択してください。"
+  ],
+  "No quota providers are enabled.": [
+    "未啟用任何額度供應商。",
+    "未启用任何额度供应商。",
+    "有効な利用枠プロバイダーがありません。"
+  ],
+  "Only variable names and availability leave the host.": [
+    "只有變數名稱與可用狀態會離開主機。",
+    "只有变量名称与可用状态会离开主机。",
+    "ホスト外に送信するのは変数名と利用可否のみです。"
+  ],
+  "Open Quotas": [
+    "開啟額度",
+    "打开额度",
+    "利用枠を開く"
+  ],
+  "Pair a host or sign in to choose quota hosts.": [
+    "配對主機或登入後即可選擇額度主機。",
+    "配对主机或登录后即可选择额度主机。",
+    "ホストをペアリングするかサインインして利用枠ホストを選択してください。"
+  ],
+  "Providers": [
+    "供應商",
+    "供应商",
+    "プロバイダー"
+  ],
+  "Quota refresh failed: {error}": [
+    "額度更新失敗：{error}",
+    "额度更新失败：{error}",
+    "利用枠の更新に失敗しました: {error}"
+  ],
+  "Refresh Quotas": [
+    "重新整理額度",
+    "刷新额度",
+    "利用枠を更新"
+  ],
+  "Refresh {name} quota": [
+    "重新整理 {name} 額度",
+    "刷新 {name} 额度",
+    "{name} の利用枠を更新"
+  ],
+  "Reset due": [
+    "已達重設時間",
+    "已到重置时间",
+    "リセット時刻到達"
+  ],
+  "Resets in {days}d {hours}h {minutes}m": [
+    "{days} 天 {hours} 小時 {minutes} 分鐘後重設",
+    "{days} 天 {hours} 小时 {minutes} 分钟后重置",
+    "{days} 日 {hours} 時間 {minutes} 分後にリセット"
+  ],
+  "Resets in {hours}h {minutes}m": [
+    "{hours} 小時 {minutes} 分鐘後重設",
+    "{hours} 小时 {minutes} 分钟后重置",
+    "{hours} 時間 {minutes} 分後にリセット"
+  ],
+  "Save Profile": [
+    "儲存 Profile",
+    "保存配置文件",
+    "プロファイルを保存"
+  ],
+  "Saved on this phone. Individual host quotas and desktop settings are unchanged. New hosts are shown by default.": [
+    "儲存於此手機。各主機額度及桌面設定不受影響。新主機預設顯示。",
+    "保存在此手机。各主机额度及桌面设置不受影响。新主机默认显示。",
+    "この端末に保存します。各ホストの利用枠やデスクトップ設定は変更されません。新規ホストは既定で表示されます。"
+  ],
+  "Stale": [
+    "已過期",
+    "已过期",
+    "期限切れ"
+  ],
+  "This Codex reset was already applied.": [
+    "此 Codex 重設已套用。",
+    "此 Codex 重置已应用。",
+    "この Codex リセットは適用済みです。"
+  ],
+  "Try With TUI": [
+    "使用 TUI 嘗試",
+    "使用 TUI 尝试",
+    "TUI で試行"
+  ],
+  "Trying with TUI...": [
+    "正在使用 TUI 嘗試…",
+    "正在使用 TUI 尝试…",
+    "TUI で試行中…"
+  ],
+  "Updated {time}": [
+    "更新於 {time}",
+    "更新于 {time}",
+    "更新: {time}"
+  ],
+  "Use Codex Reset": [
+    "使用 Codex 重設額度",
+    "使用 Codex 重置额度",
+    "Codex リセットを使用"
+  ],
+  "Use Reset": [
+    "使用重設額度",
+    "使用重置额度",
+    "リセットを使用"
+  ],
+  "Use one Codex rate-limit reset credit? Alera will re-check the active account and offer before applying it.": [
+    "使用一次 Codex 速率限制重設額度？Alera 會在套用前再次確認目前帳號及優惠。",
+    "使用一次 Codex 速率限制重置额度？Alera 会在应用前再次确认当前账号及优惠。",
+    "Codex のレート制限リセットクレジットを1件使用しますか？適用前に Alera が現在のアカウントとオファーを再確認します。"
+  ],
+  "Variable Name": [
+    "變數名稱",
+    "变量名称",
+    "変数名"
+  ],
+  "Z.ai API Key Variable": [
+    "Z.ai API 金鑰變數",
+    "Z.ai API 密钥变量",
+    "Z.ai API キー変数"
+  ],
+  "Z.ai Base URL Variable": [
+    "Z.ai 基礎網址變數",
+    "Z.ai 基础网址变量",
+    "Z.ai ベース URL 変数"
+  ],
+  "{count} Rate-Limit Reset Available": [
+    "有 {count} 次速率限制重設可用",
+    "有 {count} 次速率限制重置可用",
+    "レート制限リセット {count} 件利用可能"
+  ],
+  "{count} Rate-Limit Resets Available": [
+    "有 {count} 次速率限制重設可用",
+    "有 {count} 次速率限制重置可用",
+    "レート制限リセット {count} 件利用可能"
+  ],
+  "{percent}% Remaining": [
+    "剩餘 {percent}%",
+    "剩余 {percent}%",
+    "残り {percent}%"
+  ],
+  "{provider} Quotas": [
+    "{provider} 額度",
+    "{provider} 额度",
+    "{provider} の利用枠"
+  ],
+  "{seconds}s Ago": [
+    "{seconds} 秒前",
+    "{seconds} 秒前",
+    "{seconds} 秒前"
+  ]
+}

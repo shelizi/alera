@@ -1,0 +1,457 @@
+{
+  "Auto-detected": [
+    "自動偵測",
+    "自动检测",
+    "自動検出"
+  ],
+  "Binding not confirmed. Refresh pull requests before trying again.": [
+    "無法確認綁定結果，請重新整理 PR 後再試。",
+    "无法确认绑定结果，请刷新 PR 后重试。",
+    "リンク結果を確認できませんでした。PR を更新してから再試行してください。"
+  ],
+  "CI Checks": [
+    "CI 檢查",
+    "CI 检查",
+    "CI チェック"
+  ],
+  "Changed Files": [
+    "異動檔案",
+    "变更文件",
+    "変更ファイル"
+  ],
+  "Comment": [
+    "留言",
+    "评论",
+    "コメント"
+  ],
+  "Comment delivery not confirmed": [
+    "無法確認留言是否送達",
+    "无法确认评论是否送达",
+    "コメントの投稿を確認できません"
+  ],
+  "Comment delivery not confirmed. Refresh the discussion before submitting again.": [
+    "無法確認留言是否送達，請重新整理討論後再送出。",
+    "无法确认评论是否送达，请刷新讨论后再发送。",
+    "コメントの投稿を確認できませんでした。再投稿の前にディスカッションを更新してください。"
+  ],
+  "Comment is too large.": [
+    "留言內容過長。",
+    "评论内容过长。",
+    "コメントが長すぎます。"
+  ],
+  "Comment submitted to {repository} #{number}": [
+    "已送出留言至 {repository} #{number}",
+    "已发送评论到 {repository} #{number}",
+    "{repository} #{number} にコメントを投稿しました"
+  ],
+  "Comment truncated.": [
+    "留言已截斷。",
+    "评论已截断。",
+    "コメントは省略されています。"
+  ],
+  "Conversation": [
+    "一般留言",
+    "普通评论",
+    "会話"
+  ],
+  "Could not open review location.": [
+    "無法開啟審查位置。",
+    "无法打开审查位置。",
+    "レビュー箇所を開けませんでした。"
+  ],
+  "Current Branch": [
+    "目前分支",
+    "当前分支",
+    "現在のブランチ"
+  ],
+  "Current Branch Pull Request #{number}": [
+    "目前分支的 PR #{number}",
+    "当前分支的 PR #{number}",
+    "現在のブランチの PR #{number}"
+  ],
+  "Description truncated.": [
+    "描述內容已截斷。",
+    "描述内容已截断。",
+    "説明は省略されています。"
+  ],
+  "Dismissed Pull Request #{number}": [
+    "已解除綁定的 PR #{number}",
+    "已解除绑定的 PR #{number}",
+    "リンク解除済みの PR #{number}"
+  ],
+  "Dismissed for Workspace": [
+    "已解除工作區綁定",
+    "已解除工作区绑定",
+    "ワークスペースで解除済み"
+  ],
+  "Fixed-commit comparison preview. GitHub may omit or truncate patches.": [
+    "固定 Commit 的比較預覽，GitHub 可能省略或截斷 Patch。",
+    "固定 Commit 的比较预览，GitHub 可能省略或截断 Patch。",
+    "固定コミットの比較プレビューです。GitHub がパッチを省略・切り詰める場合があります。"
+  ],
+  "Fork": [
+    "Fork",
+    "Fork",
+    "フォーク"
+  ],
+  "GitHub patch preview. The provider may omit content.": [
+    "GitHub Patch 預覽，服務可能省略部分內容。",
+    "GitHub Patch 预览，服务可能省略部分内容。",
+    "GitHub のパッチプレビューです。一部の内容が省略される場合があります。"
+  ],
+  "Host connection changed. Open the saved workspace tab again.": [
+    "主機連線已變更，請重新開啟儲存的工作區分頁。",
+    "主机连接已变更，请重新打开保存的工作区标签页。",
+    "ホスト接続が変更されました。保存済みのワークスペースタブを開き直してください。"
+  ],
+  "Host connection changed. Return to the pull request.": [
+    "主機連線已變更，請返回 PR。",
+    "主机连接已变更，请返回 PR。",
+    "ホスト接続が変更されました。プルリクエストに戻ってください。"
+  ],
+  "Hosted review unavailable. {error}": [
+    "無法取得 PR 審查資訊。{error}",
+    "无法获取 PR 审查信息。{error}",
+    "PR レビューを取得できません。{error}"
+  ],
+  "Hosted reviews require a connected, updated Host.": [
+    "PR 審查需要已連線且更新的主機。",
+    "PR 审查需要已连接且更新的主机。",
+    "PR レビューには接続済みの最新ホストが必要です。"
+  ],
+  "I Checked the Discussion": [
+    "我已檢查討論",
+    "我已检查讨论",
+    "ディスカッションを確認しました"
+  ],
+  "Inline": [
+    "行內",
+    "行内",
+    "インライン"
+  ],
+  "Inline Comment": [
+    "行內留言",
+    "行内评论",
+    "インラインコメント"
+  ],
+  "Limited": [
+    "受限",
+    "受限",
+    "制限あり"
+  ],
+  "Link": [
+    "綁定",
+    "绑定",
+    "リンク"
+  ],
+  "Link #{number} to this workspace? This replaces any previous link.": [
+    "將 #{number} 綁定至此工作區？這會取代原有綁定。",
+    "将 #{number} 绑定到此工作区？这会替换原有绑定。",
+    "#{number} をこのワークスペースにリンクしますか？ 既存のリンクは置き換えられます。"
+  ],
+  "Link Existing Pull Request": [
+    "綁定既有 PR",
+    "绑定现有 PR",
+    "既存の PR をリンク"
+  ],
+  "Link Pull Request": [
+    "綁定 PR",
+    "绑定 PR",
+    "PR をリンク"
+  ],
+  "Linked": [
+    "已綁定",
+    "已绑定",
+    "リンク済み"
+  ],
+  "Linked Pull Request #{number}": [
+    "已綁定的 PR #{number}",
+    "已绑定的 PR #{number}",
+    "リンク済み PR #{number}"
+  ],
+  "Load More Comments": [
+    "載入更多留言",
+    "加载更多评论",
+    "さらにコメントを読み込む"
+  ],
+  "Loading Comments…": [
+    "正在載入留言…",
+    "正在加载评论…",
+    "コメントを読み込み中…"
+  ],
+  "Merge base: {sha}": [
+    "合併基準：{sha}",
+    "合并基准：{sha}",
+    "マージベース: {sha}"
+  ],
+  "Mergeability: {state}": [
+    "可合併狀態：{state}",
+    "可合并状态：{state}",
+    "マージ可否: {state}"
+  ],
+  "Native diff not confirmed. Refresh the review or check the workspace tabs before retrying.": [
+    "無法確認原生差異比較是否開啟，請重新整理 PR 或檢查工作區分頁後再試。",
+    "无法确认原生差异比较是否打开，请刷新 PR 或检查工作区标签页后重试。",
+    "ネイティブ差分の結果を確認できませんでした。PR を更新するか、ワークスペースタブを確認してください。"
+  ],
+  "New Comment": [
+    "新增留言",
+    "新增评论",
+    "新規コメント"
+  ],
+  "New Review Comment": [
+    "新增審查留言",
+    "新增审查评论",
+    "新規レビューコメント"
+  ],
+  "No CI checks reported.": [
+    "沒有 CI 檢查結果。",
+    "没有 CI 检查结果。",
+    "CI チェックの報告はありません。"
+  ],
+  "No Patch": [
+    "沒有 Patch",
+    "没有 Patch",
+    "パッチなし"
+  ],
+  "No changed files reported.": [
+    "沒有異動檔案。",
+    "没有变更文件。",
+    "変更ファイルは報告されていません。"
+  ],
+  "No comment body.": [
+    "沒有留言內容。",
+    "没有评论内容。",
+    "コメント本文はありません。"
+  ],
+  "No hosted review response.": [
+    "沒有 PR 審查回應。",
+    "没有 PR 审查响应。",
+    "PR レビューの応答がありません。"
+  ],
+  "No open pull requests.": [
+    "沒有開啟中的 PR。",
+    "没有打开中的 PR。",
+    "オープン PR はありません。"
+  ],
+  "No patch supplied by GitHub (binary or omitted content).": [
+    "GitHub 未提供 Patch（二進位檔案或內容已省略）。",
+    "GitHub 未提供 Patch（二进制文件或内容已省略）。",
+    "GitHub からパッチが提供されていません（バイナリまたは省略された内容）。"
+  ],
+  "No review comments reported.": [
+    "沒有審查留言。",
+    "没有审查评论。",
+    "レビューコメントはありません。"
+  ],
+  "Open Comment File": [
+    "開啟留言對應檔案",
+    "打开评论对应文件",
+    "コメントのファイルを開く"
+  ],
+  "Open Comment Location": [
+    "開啟留言對應位置",
+    "打开评论对应位置",
+    "コメント箇所を開く"
+  ],
+  "Open Native Diff": [
+    "開啟原生差異比較",
+    "打开原生差异比较",
+    "ネイティブ差分を開く"
+  ],
+  "Opening Native Diff…": [
+    "正在開啟原生差異比較…",
+    "正在打开原生差异比较…",
+    "ネイティブ差分を開いています…"
+  ],
+  "Original line: {line}": [
+    "原始行號：{line}",
+    "原始行号：{line}",
+    "元の行: {line}"
+  ],
+  "PR Comparison": [
+    "PR 比較",
+    "PR 比较",
+    "PR の比較"
+  ],
+  "PR number or URL": [
+    "PR 編號或網址",
+    "PR 编号或网址",
+    "PR 番号または URL"
+  ],
+  "Patch preview exceeds the response budget.": [
+    "Patch 預覽超過回應大小上限。",
+    "Patch 预览超过响应大小上限。",
+    "パッチプレビューが応答サイズの上限を超えています。"
+  ],
+  "Previously: {path}": [
+    "先前路徑：{path}",
+    "先前路径：{path}",
+    "以前のパス: {path}"
+  ],
+  "Pull Request #{number}": [
+    "PR #{number}",
+    "PR #{number}",
+    "PR #{number}"
+  ],
+  "Pull Request Diff": [
+    "PR 差異比較",
+    "PR 差异比较",
+    "PR の差分"
+  ],
+  "Pull request binding changed. Refresh the list before linking or unlinking.": [
+    "PR 綁定已變更，請重新整理清單後再綁定或解除綁定。",
+    "PR 绑定已变更，请刷新列表后再绑定或解除绑定。",
+    "PR のリンクが変更されました。リンクまたは解除の前に一覧を更新してください。"
+  ],
+  "Pull request linked": [
+    "已綁定 PR",
+    "已绑定 PR",
+    "PR をリンクしました"
+  ],
+  "Pull request unlinked": [
+    "已解除 PR 綁定",
+    "已解除 PR 绑定",
+    "PR のリンクを解除しました"
+  ],
+  "Reached the 1,500-entry limit for a comment category.": [
+    "留言類別已達 1,500 筆上限。",
+    "评论类别已达 1,500 条上限。",
+    "コメントカテゴリの上限 1,500 件に達しました。"
+  ],
+  "Refresh Pull Requests": [
+    "重新整理 PR",
+    "刷新 PR",
+    "PR を更新"
+  ],
+  "Refresh and inspect the discussion before sending again.": [
+    "重新送出前請先重新整理並檢查討論。",
+    "重新发送前请先刷新并检查讨论。",
+    "再送信の前にディスカッションを更新して確認してください。"
+  ],
+  "Reply": [
+    "回覆",
+    "回复",
+    "返信"
+  ],
+  "Reply to #{id}": [
+    "回覆 #{id}",
+    "回复 #{id}",
+    "#{id} への返信"
+  ],
+  "Reply to #{id} · {author}": [
+    "回覆 #{id} · {author}",
+    "回复 #{id} · {author}",
+    "#{id} · {author} への返信"
+  ],
+  "Reply to Review Comment": [
+    "回覆審查留言",
+    "回复审查评论",
+    "レビューコメントに返信"
+  ],
+  "Review Comments": [
+    "審查留言",
+    "审查评论",
+    "レビューコメント"
+  ],
+  "Review Location": [
+    "審查位置",
+    "审查位置",
+    "レビュー箇所"
+  ],
+  "Review Summary": [
+    "審查摘要",
+    "审查摘要",
+    "レビュー概要"
+  ],
+  "Reviews": [
+    "審查",
+    "审查",
+    "レビュー"
+  ],
+  "Send Comment": [
+    "送出留言",
+    "发送评论",
+    "コメントを投稿"
+  ],
+  "Send Reply": [
+    "送出回覆",
+    "发送回复",
+    "返信を投稿"
+  ],
+  "Showing the first 30 entries of each comment category. Update the Host to load more.": [
+    "每類留言僅顯示前 30 筆。更新主機即可載入更多。",
+    "每类评论仅显示前 30 条。更新主机即可加载更多。",
+    "各コメントカテゴリの先頭 30 件を表示しています。ホストを更新するとさらに読み込めます。"
+  ],
+  "Showing up to 100 checks.": [
+    "最多顯示 100 項檢查。",
+    "最多显示 100 项检查。",
+    "最大 100 件のチェックを表示しています。"
+  ],
+  "Showing up to 30 open pull requests.": [
+    "最多顯示 30 筆開啟中的 PR。",
+    "最多显示 30 条打开中的 PR。",
+    "最大 30 件のオープン PR を表示しています。"
+  ],
+  "Showing up to 300 files.": [
+    "最多顯示 300 個檔案。",
+    "最多显示 300 个文件。",
+    "最大 300 件のファイルを表示しています。"
+  ],
+  "Some comment pages could not be loaded: {categories}. Retry to continue.": [
+    "部分留言分頁無法載入：{categories}。請重試。",
+    "部分评论分页无法加载：{categories}。请重试。",
+    "一部のコメントページを読み込めませんでした: {categories}。再試行してください。"
+  ],
+  "Task update not confirmed. Refresh the discussion before changing tasks.": [
+    "無法確認待辦更新結果，請重新整理討論後再修改待辦。",
+    "无法确认待办更新结果，请刷新讨论后再修改待办。",
+    "タスク更新を確認できませんでした。タスクを変更する前にディスカッションを更新してください。"
+  ],
+  "Task update not confirmed. Refresh the discussion.": [
+    "無法確認待辦更新結果，請重新整理討論。",
+    "无法确认待办更新结果，请刷新讨论。",
+    "タスク更新を確認できませんでした。ディスカッションを更新してください。"
+  ],
+  "This sends a real comment to the selected pull request.": [
+    "此操作會將留言送至選定的 PR。",
+    "此操作会将评论发送到选定的 PR。",
+    "選択した PR に実際にコメントを投稿します。"
+  ],
+  "Thread #{id}": [
+    "討論串 #{id}",
+    "讨论串 #{id}",
+    "スレッド #{id}"
+  ],
+  "Unlink": [
+    "解除綁定",
+    "解除绑定",
+    "リンク解除"
+  ],
+  "Unlink #{number} from this workspace? The pull request stays open on GitHub.": [
+    "要解除此工作區與 #{number} 的綁定嗎？不會關閉 GitHub 上的 PR。",
+    "要解除此工作区与 #{number} 的绑定吗？不会关闭 GitHub 上的 PR。",
+    "このワークスペースから #{number} のリンクを解除しますか？ GitHub 上の PR は閉じられません。"
+  ],
+  "Unlink Pull Request": [
+    "解除 PR 綁定",
+    "解除 PR 绑定",
+    "PR のリンク解除"
+  ],
+  "{bytes} / 8192 bytes": [
+    "{bytes} / 8192 位元組",
+    "{bytes} / 8192 字节",
+    "{bytes} / 8192 バイト"
+  ],
+  "{count} Changed Files": [
+    "{count} 個異動檔案",
+    "{count} 个变更文件",
+    "{count} 件の変更ファイル"
+  ],
+  "{count} Loaded Comments": [
+    "已載入 {count} 則留言",
+    "已加载 {count} 条评论",
+    "{count} 件のコメントを読み込み済み"
+  ]
+}

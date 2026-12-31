@@ -1,0 +1,2457 @@
+{
+  "(File absent on this side)": [
+    "（此版本沒有該檔案）",
+    "（此版本没有该文件）",
+    "（この側にファイルはありません）"
+  ],
+  "A replay conflict requires desktop resolution.": [
+    "重播衝突須在桌面版解決。",
+    "重放冲突须在桌面版解决。",
+    "再適用の競合をデスクトップ版で解決してください。"
+  ],
+  "Abort": [
+    "中止",
+    "中止",
+    "中止"
+  ],
+  "Abort cannot be safely reviewed on mobile. Use desktop.": [
+    "手機版無法安全檢閱中止操作。請使用桌面版。",
+    "手机版无法安全检查中止操作。请使用桌面版。",
+    "モバイル版では中止の影響を安全に確認できません。デスクトップ版を使用してください。"
+  ],
+  "Abort merge": [
+    "中止合併",
+    "中止合并",
+    "マージを中止"
+  ],
+  "Abort merge?": [
+    "中止合併？",
+    "中止合并？",
+    "マージを中止しますか？"
+  ],
+  "Abort operation": [
+    "中止操作",
+    "中止操作",
+    "操作を中止"
+  ],
+  "Abort {operation}?": [
+    "中止「{operation}」？",
+    "中止“{operation}”？",
+    "「{operation}」を中止しますか？"
+  ],
+  "Actions for remote {name}": [
+    "遠端分支 {name} 的操作",
+    "远程分支 {name} 的操作",
+    "リモート {name} の操作"
+  ],
+  "Ahead / behind unknown · fetch to update": [
+    "領先／落後數量不明 · 請擷取以更新",
+    "领先／落后数量不明 · 请获取以更新",
+    "先行／遅れは不明 · フェッチして更新"
+  ],
+  "Ahead {ahead} · Behind {behind}": [
+    "領先 {ahead} · 落後 {behind}",
+    "领先 {ahead} · 落后 {behind}",
+    "先行 {ahead} · 遅れ {behind}"
+  ],
+  "All remotes": [
+    "所有遠端",
+    "所有远程",
+    "すべてのリモート"
+  ],
+  "Already up to date": [
+    "已是最新狀態",
+    "已是最新状态",
+    "既に最新です"
+  ],
+  "An empty or already-applied replay requires desktop review.": [
+    "重播結果為空或已套用，須在桌面版檢閱。",
+    "重放结果为空或已应用，须在桌面版检查。",
+    "再適用が空または適用済みです。デスクトップ版で確認してください。"
+  ],
+  "Annotation (required)": [
+    "附註（必填）",
+    "附注（必填）",
+    "注釈（必須）"
+  ],
+  "Another Git operation is in progress. Finish or abort it in Terminal or on desktop.": [
+    "另一個 Git 操作正在進行。請在終端機或桌面版完成或中止。",
+    "另一个 Git 操作正在进行。请在终端机或桌面版完成或中止。",
+    "別の Git 操作が進行中です。ターミナルかデスクトップ版で完了または中止してください。"
+  ],
+  "Append a literal rule to this repository’s root .gitignore.": [
+    "在此儲存庫根目錄的 .gitignore 加入一條精確比對規則。",
+    "在此仓库根目录的 .gitignore 加入一条精确比对规则。",
+    "リポジトリ直下の .gitignore に文字どおりに一致するルールを追加します。"
+  ],
+  "Apply only the reviewed result to this repository. No remote operations.": [
+    "僅將已檢閱的結果套用至此儲存庫。不執行遠端操作。",
+    "仅将已检查的结果应用至此仓库。不执行远程操作。",
+    "確認した結果のみこのリポジトリに適用します。リモート操作は行いません。"
+  ],
+  "Apply selected stash?": [
+    "套用選取的 Stash？",
+    "应用选中的 Stash？",
+    "選択した Stash を適用しますか？"
+  ],
+  "Apply stash": [
+    "套用 Stash",
+    "应用 Stash",
+    "スタッシュを適用"
+  ],
+  "Apply the reviewed commit to the current branch. Conflicts abort the cherry-pick.": [
+    "將已檢閱的 Commit 套用至目前分支。若有衝突會中止挑選 Commit。",
+    "将已检查的提交应用至当前分支。若有冲突会中止拣选提交。",
+    "確認したコミットを現在のブランチに適用します。競合時はチェリーピックを中止します。"
+  ],
+  "Apply {action}": [
+    "套用「{action}」",
+    "应用“{action}”",
+    "「{action}」を適用"
+  ],
+  "Attached branch": [
+    "已連結分支",
+    "已连结分支",
+    "ブランチに接続中"
+  ],
+  "Back to conflicts": [
+    "返回衝突清單",
+    "返回冲突列表",
+    "競合一覧に戻る"
+  ],
+  "Back to targets": [
+    "返回目標清單",
+    "返回目标列表",
+    "対象一覧に戻る"
+  ],
+  "Base / Ours / Theirs": [
+    "基準／我方／對方",
+    "基准／我方／对方",
+    "共通祖先／自分側／相手側"
+  ],
+  "Batch drop unavailable for this catalog or Host. Individual operations remain on the Stash page.": [
+    "此清單或主機不支援批次移除，仍可在 Stash 頁面個別操作。",
+    "此列表或主机不支持批量移除，仍可在 Stash 页面单独操作。",
+    "この一覧またはホストでは一括削除を利用できません。Stash ページで個別操作できます。"
+  ],
+  "Binary, large or complex conflict. Resolve on desktop.": [
+    "二進位、大型或複雜衝突。請在桌面版解決。",
+    "二进制、大型或复杂冲突。请在桌面版解决。",
+    "バイナリ、大容量または複雑な競合です。デスクトップ版で解決してください。"
+  ],
+  "Blocked commit: {id}": [
+    "受阻的 Commit：{id}",
+    "受阻的提交：{id}",
+    "ブロックされたコミット：{id}"
+  ],
+  "Branch already exists": [
+    "分支已存在",
+    "分支已存在",
+    "ブランチは既に存在します"
+  ],
+  "Branch catalog is incomplete. Use desktop to integrate.": [
+    "分支清單不完整。請使用桌面版整合。",
+    "分支列表不完整。请使用桌面版整合。",
+    "ブランチ一覧が不完全です。デスクトップ版で統合してください。"
+  ],
+  "Branch changed or could not be verified. Refresh branches.": [
+    "分支已變更或無法驗證。請重新整理分支。",
+    "分支已变更或无法验证。请刷新分支。",
+    "ブランチが変わったか確認できません。ブランチを更新してください。"
+  ],
+  "Branch name copied": [
+    "已複製分支名稱",
+    "已复制分支名称",
+    "ブランチ名をコピーしました"
+  ],
+  "Branch operation not confirmed. Refresh and review before retrying.": [
+    "尚未確認分支操作結果。請重新整理並檢閱後再試。",
+    "尚未确认分支操作结果。请刷新并检查后再试。",
+    "ブランチ操作の結果は未確認です。更新して再確認後に再試行してください。"
+  ],
+  "Branch remote operation unavailable. Check the upstream, worktree and branch state, then refresh.": [
+    "無法操作遠端分支。請檢查上游、Worktree 和分支狀態後重新整理。",
+    "无法操作远程分支。请检查上游、工作树和分支状态后刷新。",
+    "リモート操作ができません。上流、ワークツリー、ブランチの状態を確認して更新してください。"
+  ],
+  "Branch selection changed or could not be verified. Refresh branches.": [
+    "所選分支已變更或無法驗證。請重新整理分支。",
+    "所选分支已变更或无法验证。请刷新分支。",
+    "選択したブランチが変わったか確認できません。ブランチを更新してください。"
+  ],
+  "Branch: {name}": [
+    "分支：{name}",
+    "分支：{name}",
+    "ブランチ：{name}"
+  ],
+  "Branches": [
+    "分支",
+    "分支",
+    "ブランチ"
+  ],
+  "Cached tracking refs · Fetch to refresh": [
+    "快取的追蹤參照 · 擷取以更新",
+    "缓存的跟踪引用 · 获取以更新",
+    "キャッシュ済みの追跡参照 · フェッチして更新"
+  ],
+  "Cached tracking refs · no network refresh": [
+    "快取的追蹤參照 · 不透過網路更新",
+    "缓存的跟踪引用 · 不透过网络更新",
+    "キャッシュ済みの追跡参照 · 通信による更新なし"
+  ],
+  "Cannot confirm integration. Refresh and review again.": [
+    "無法確認整合。請重新整理並再次檢閱。",
+    "无法确认整合。请刷新并再次检查。",
+    "統合を確認できません。更新して再確認してください。"
+  ],
+  "Cannot load remote state. Check the Host and refresh.": [
+    "無法載入遠端狀態。請檢查主機並重新整理。",
+    "无法加载远程状态。请检查主机并刷新。",
+    "リモート状態を取得できません。ホストを確認して更新してください。"
+  ],
+  "Cannot read the current checkout. Refresh from Host.": [
+    "無法讀取目前簽出狀態。請從主機重新整理。",
+    "无法读取当前检出状态。请从主机刷新。",
+    "チェックアウト状態を取得できません。ホストから更新してください。"
+  ],
+  "Cannot review stash operation. Refresh repository state.": [
+    "無法檢閱 Stash 操作。請重新整理儲存庫狀態。",
+    "无法检查 Stash 操作。请刷新仓库状态。",
+    "スタッシュ操作を確認できません。リポジトリの状態を更新してください。"
+  ],
+  "Cannot review synchronization. Refresh repository state.": [
+    "無法檢閱同步操作。請重新整理儲存庫狀態。",
+    "无法检查同步操作。请刷新仓库状态。",
+    "同期内容を確認できません。リポジトリの状態を更新してください。"
+  ],
+  "Cannot review tag operation. Refresh repository state.": [
+    "無法檢閱 Tag 操作。請重新整理儲存庫狀態。",
+    "无法检查标签操作。请刷新仓库状态。",
+    "タグ操作を確認できません。リポジトリの状態を更新してください。"
+  ],
+  "Cannot verify existing Git operation. Refresh or use desktop.": [
+    "無法驗證現有 Git 操作。請重新整理或使用桌面版。",
+    "无法验证现有 Git 操作。请刷新或使用桌面版。",
+    "進行中の Git 操作を確認できません。更新するかデスクトップ版を使用してください。"
+  ],
+  "Cannot verify local tags. Refresh or return to Source Control.": [
+    "無法驗證本機 Tag。請重新整理或返回原始檔控制。",
+    "无法验证本地标签。请刷新或返回源代码管理。",
+    "ローカルタグを確認できません。更新するかソース管理に戻ってください。"
+  ],
+  "Cannot verify nested integration. Refresh or return to Source Control.": [
+    "無法驗證巢狀儲存庫的整合狀態。請重新整理或返回原始碼控制。",
+    "无法验证嵌套仓库的整合状态。请刷新或返回源代码管理。",
+    "入れ子の統合状態を確認できません。更新するかソース管理に戻ってください。"
+  ],
+  "Cannot verify nested remote state. Return to Source Control and refresh.": [
+    "無法驗證巢狀儲存庫的遠端狀態。請返回原始檔控制並重新整理。",
+    "无法验证巢状仓库的远程状态。请返回源代码管理并刷新。",
+    "入れ子のリポジトリのリモート状態を確認できません。ソース管理に戻って更新してください。"
+  ],
+  "Cannot verify nested stashes. Refresh or return to Source Control.": [
+    "無法驗證巢狀儲存庫的 Stash。請重新整理或返回原始檔控制。",
+    "无法验证巢状仓库的 Stash。请刷新或返回源代码管理。",
+    "スタッシュを確認できません。更新するかソース管理に戻ってください。"
+  ],
+  "Cannot verify remote tags. Check Host credentials and refresh, or return to Source Control.": [
+    "無法驗證遠端 Tag。請檢查主機認證資料並重新整理，或返回原始檔控制。",
+    "无法验证远程标签。请检查主机认证资料并刷新，或返回源代码管理。",
+    "リモートタグを確認できません。ホストの認証情報を確認して更新するか、ソース管理に戻ってください。"
+  ],
+  "Change only the local branch’s tracking configuration. No network operation.": [
+    "僅修改本機分支的追蹤設定，不會連線至遠端。",
+    "仅修改本地分支的跟踪设置，不会连接至远程。",
+    "ローカルブランチの追跡設定のみ変更します。通信は行いません。"
+  ],
+  "Checked out {local} tracking {remote}.": [
+    "已簽出 {local} 並追蹤 {remote}。",
+    "已检出 {local} 并跟踪 {remote}。",
+    "{local} をチェックアウトし、{remote} を追跡しています。"
+  ],
+  "Checkout Remote Branch": [
+    "簽出遠端分支",
+    "检出远程分支",
+    "リモートブランチをチェックアウト"
+  ],
+  "Checkout commit": [
+    "簽出 Commit",
+    "检出提交",
+    "コミットをチェックアウト"
+  ],
+  "Checkout enters Detached HEAD. No branch pointer will be moved. If the commit is only on a remote-tracking ref, save it locally before returning.": [
+    "簽出後會進入分離 HEAD，不會移動分支指標。若 Commit 僅存在於遠端追蹤參照，返回前請先儲存至本機。",
+    "检出后会进入分离 HEAD，不会移动分支指标。若提交仅存在于远程跟踪引用，返回前请先保存至本地。",
+    "チェックアウトすると HEAD が分離します。ブランチの参照先は変わりません。リモート追跡参照のみにあるコミットは戻る前にローカルに保存してください。"
+  ],
+  "Checkout not confirmed. Refresh Git and workspace state before retrying.": [
+    "尚未確認簽出結果。請重新整理 Git 與工作區狀態後再試。",
+    "尚未确认检出结果。请刷新 Git 与工作区状态后再试。",
+    "チェックアウト結果は未確認です。Git とワークスペースの状態を更新して再試行してください。"
+  ],
+  "Checkout operation not confirmed. Refresh before trying again.": [
+    "尚未確認簽出結果。請重新整理後再試。",
+    "尚未确认检出结果。请刷新后再试。",
+    "チェックアウト結果は未確認です。更新して再試行してください。"
+  ],
+  "Checkout remote branch": [
+    "簽出遠端分支",
+    "检出远程分支",
+    "リモートブランチをチェックアウト"
+  ],
+  "Checkout remote branch?": [
+    "簽出遠端分支？",
+    "检出远程分支？",
+    "リモートブランチをチェックアウトしますか？"
+  ],
+  "Cherry-pick": [
+    "挑選提交",
+    "拣选提交",
+    "チェリーピック"
+  ],
+  "Choose a side or edit each supported conflict, then review the result. The index and working files have not been changed.": [
+    "為每個支援的衝突選取一方或編輯內容，再檢閱結果。尚未變更索引和工作檔案。",
+    "为每个支持的冲突选取一方或编辑内容，再检查结果。尚未变更索引和工作文件。",
+    "対応する各競合で片側を選ぶか編集して結果を確認してください。インデックスと作業ファイルは未変更です。"
+  ],
+  "Clear branch filter": [
+    "清除分支篩選條件",
+    "清除分支筛选条件",
+    "ブランチの絞り込みを解除"
+  ],
+  "Clear stash filter": [
+    "清除 Stash 篩選",
+    "清除 Stash 筛选",
+    "Stash フィルターをクリア"
+  ],
+  "Commit (recent history)": [
+    "Commit（近期歷史）",
+    "提交（近期历史）",
+    "コミット（最近の履歴）"
+  ],
+  "Commit ID copied": [
+    "已複製 Commit ID",
+    "已复制提交 ID",
+    "コミット ID をコピーしました"
+  ],
+  "Commit OID": [
+    "Commit OID",
+    "提交 OID",
+    "コミット OID"
+  ],
+  "Commit or stash all changes and finish other Git operations before continuing.": [
+    "繼續前請提交所有變更或存入 Stash，並完成其他 Git 操作。",
+    "继续前请提交所有变更或存入 Stash，并完成其他 Git 操作。",
+    "続行前にすべての変更をコミットまたはスタッシュし、他の Git 操作を完了してください。"
+  ],
+  "Commit or stash changes and finish any existing Git operation before integration.": [
+    "整合前請提交變更或存入 Stash，並完成進行中的 Git 操作。",
+    "整合前请提交变更或存入 Stash，并完成进行中的 Git 操作。",
+    "統合前に変更をコミットまたはスタッシュし、進行中の Git 操作を完了してください。"
+  ],
+  "Commit or stash changes and finish any in-progress Git operation first.": [
+    "請先提交變更或存入 Stash，並完成進行中的 Git 操作。",
+    "请先提交变更或存入 Stash，并完成进行中的 Git 操作。",
+    "変更をコミットまたはスタッシュし、進行中の Git 操作を完了してください。"
+  ],
+  "Compare with current HEAD": [
+    "與目前 HEAD 比較",
+    "与当前 HEAD 比较",
+    "現在の HEAD と比較"
+  ],
+  "Complex or non-text conflict. Resolve on desktop.": [
+    "複雜或非文字衝突。請使用桌面版解決。",
+    "复杂或非文字冲突。请使用桌面版解决。",
+    "複雑な競合またはテキスト以外の競合です。デスクトップ版で解決してください。"
+  ],
+  "Confirm {action}?": [
+    "確認「{action}」？",
+    "确认“{action}”？",
+    "「{action}」を実行しますか？"
+  ],
+  "Conflict list is incomplete. Resolve remaining files on the Host.": [
+    "衝突清單不完整。請在主機解決剩餘衝突。",
+    "冲突列表不完整。请在主机解决剩余冲突。",
+    "競合一覧が不完全です。残りはホストで解決してください。"
+  ],
+  "Conflict preview unavailable. Refresh or resolve this file in Terminal or on desktop.": [
+    "無法預覽衝突。請重新整理，或在終端機或桌面版解決此檔案的衝突。",
+    "无法预览冲突。请刷新，或在终端机或桌面版解决此文件的冲突。",
+    "競合をプレビューできません。更新するかターミナルまたはデスクトップ版で解決してください。"
+  ],
+  "Conflict resolved and staged.": [
+    "衝突已解決並暫存。",
+    "冲突已解决并暂存。",
+    "競合を解決してステージしました。"
+  ],
+  "Conflicts occurred. Git restored the original branch and worktree.": [
+    "發生衝突，Git 已還原原分支和 Worktree。",
+    "发生冲突，Git 已还原原分支和工作树。",
+    "競合が発生し、Git が元のブランチと作業ツリーを復元しました。"
+  ],
+  "Conflicts require review": [
+    "需要檢閱衝突",
+    "需要检查冲突",
+    "競合の確認が必要です"
+  ],
+  "Connection changed. Refresh Git integration.": [
+    "連線已變更。請重新整理 Git 整合狀態。",
+    "连接已变更。请刷新 Git 整合状态。",
+    "接続が変わりました。Git 統合を更新してください。"
+  ],
+  "Contains untracked files · use desktop": [
+    "包含未追蹤檔案 · 請使用桌面版",
+    "包含未跟踪文件 · 请使用桌面版",
+    "未追跡ファイルを含むためデスクトップ版をご利用ください"
+  ],
+  "Continue operation": [
+    "繼續操作",
+    "继续操作",
+    "操作を続行"
+  ],
+  "Continue {operation}?": [
+    "繼續「{operation}」？",
+    "继续“{operation}”？",
+    "「{operation}」を続行しますか？"
+  ],
+  "Copy branch name": [
+    "複製分支名稱",
+    "复制分支名称",
+    "ブランチ名をコピー"
+  ],
+  "Copy full commit ID": [
+    "複製完整 Commit ID",
+    "复制完整提交 ID",
+    "コミット ID 全体をコピー"
+  ],
+  "Copy stash ID": [
+    "複製 Stash ID",
+    "复制 Stash ID",
+    "Stash ID をコピー"
+  ],
+  "Could not copy branch name": [
+    "無法複製分支名稱",
+    "无法复制分支名称",
+    "ブランチ名をコピーできません"
+  ],
+  "Could not copy commit ID": [
+    "無法複製 Commit ID",
+    "无法复制提交 ID",
+    "コミット ID をコピーできません"
+  ],
+  "Could not load local branches. Check the paired Host and refresh.": [
+    "無法載入本機分支。請檢查配對主機後重新整理。",
+    "无法加载本地分支。请检查配对主机后刷新。",
+    "ローカルブランチを読み込めません。ペアリングしたホストを確認して更新してください。"
+  ],
+  "Could not load shared favorites. Refresh to retry.": [
+    "無法載入共用收藏。請重新整理後再試。",
+    "无法加载共享收藏。请刷新重试。",
+    "共有のお気に入りを読み込めません。更新して再試行してください。"
+  ],
+  "Could not load stash diff.": [
+    "無法載入 Stash 差異。",
+    "无法加载 Stash 差异。",
+    "Stash の差分を読み込めませんでした。"
+  ],
+  "Could not load stashes. Reconnect or refresh.": [
+    "無法載入 Stash，請重新連線或重新整理。",
+    "无法加载 Stash，请重新连接或刷新。",
+    "Stash を読み込めませんでした。再接続または更新してください。"
+  ],
+  "Could not verify Git state. Refresh before retrying.": [
+    "無法驗證 Git 狀態。請重新整理後再試。",
+    "无法验证 Git 状态。请刷新后再试。",
+    "Git 状態を確認できません。更新して再試行してください。"
+  ],
+  "Counts use the last fetched remote-tracking refs.": [
+    "計數依據上次擷取的遠端追蹤參照。",
+    "计数依据上次获取的远程跟踪引用。",
+    "前回フェッチしたリモート追跡参照に基づく件数です。"
+  ],
+  "Create a cherry-pick commit": [
+    "建立挑選 Commit",
+    "创建拣选提交",
+    "チェリーピックのコミットを作成"
+  ],
+  "Create a commit from the resolved index.": [
+    "使用已解決衝突的索引建立 Commit。",
+    "使用已解决冲突的索引创建提交。",
+    "競合を解決したインデックスからコミットを作成します。"
+  ],
+  "Create a local branch at this exact remote-tracking commit and configure its upstream. The current branch, index and working files stay unchanged.": [
+    "在此遠端追蹤 Commit 建立本機分支並設定上游。目前分支、索引和工作檔案維持不變。",
+    "在此远程跟踪提交创建本地分支并设置上游。当前分支、索引和工作文件维持不变。",
+    "このリモート追跡コミットからローカルブランチを作成して上流を設定します。現在のブランチ、インデックス、作業ファイルは変更しません。"
+  ],
+  "Create a merge commit from the reviewed staged index and both parents.": [
+    "使用已檢閱的暫存索引和兩個父 Commit 建立合併 Commit。",
+    "使用已检查的暂存索引和两个父提交创建合并提交。",
+    "確認したインデックスと 2 つの親からマージコミットを作成します。"
+  ],
+  "Create a new commit reversing the reviewed changes without rewriting history. Conflicts abort the revert.": [
+    "建立新 Commit 以反轉已檢閱的變更，保留歷史。若有衝突會中止反轉。",
+    "创建新提交以反转已检查的变更，保留历史。若有冲突会中止反转。",
+    "履歴を書き換えず、確認した変更を取り消す新しいコミットを作成します。競合時はリバートを中止します。"
+  ],
+  "Create a new local branch at the reviewed commit, checkout and set its upstream. Existing branches and local changes are protected. No network operation.": [
+    "在已檢閱的 Commit 建立並簽出本機分支，設定其上游。保護現有分支與本機變更，不會連線至遠端。",
+    "在已检查的提交创建并检出本地分支，设置其上游。保护现有分支与本地变更，不会连接至远程。",
+    "確認済みコミットでローカルブランチを作成してチェックアウトし、上流を設定します。既存ブランチとローカル変更を保護し、通信は行いません。"
+  ],
+  "Create a new local branch at this exact commit. The current branch, index and working files stay unchanged.": [
+    "在此 Commit 建立本機分支。目前分支、索引和工作檔案維持不變。",
+    "在此提交创建本地分支。当前分支、索引和工作文件维持不变。",
+    "このコミットからローカルブランチを作成します。現在のブランチ、インデックス、作業ファイルは変更しません。"
+  ],
+  "Create a revert commit": [
+    "建立反轉 Commit",
+    "创建还原提交",
+    "リバートコミットを作成"
+  ],
+  "Create a separate workspace using this existing branch. Your current workspace and terminals stay open. No branch is reset, fetched or pushed.": [
+    "使用現有分支建立獨立工作區。目前工作區和終端機保持開啟。不會重設、擷取或推送分支。",
+    "使用现有分支创建独立工作区。当前工作区和终端保持打开。不会重设、获取或推送分支。",
+    "既存ブランチで別のワークスペースを作成します。現在のワークスペースとターミナルは開いたままです。リセット、フェッチ、プッシュは行いません。"
+  ],
+  "Create a separate workspace with a new local tracking branch at this exact cached commit. The current workspace and terminals stay open. No fetch or push.": [
+    "在此快取 Commit 建立本機追蹤分支及獨立工作區。目前工作區與終端機會保持開啟，不會擷取或推送。",
+    "在此缓存提交创建本地跟踪分支及独立工作区。当前工作区与终端会保持打开，不会获取或推送。",
+    "このキャッシュ済みコミットに追跡ブランチと別のワークスペースを作成します。現在の画面とターミナルは開いたままです。フェッチやプッシュは行いません。"
+  ],
+  "Create a tracking branch at the locally known commit. Requires a clean working tree. Existing branches are not reset; terminals stay open. No fetch or push.": [
+    "以本機已知的 Commit 建立追蹤分支。工作目錄須無變更。現有分支不會重設，終端機保持開啟，不會擷取或推送。",
+    "以本地已知的提交创建跟踪分支。工作树须无变更。现有分支不会重设，终端保持打开，不会获取或推送。",
+    "ローカルで把握したコミットから追跡ブランチを作成します。作業ツリーに変更がないことが必要です。既存ブランチのリセットやフェッチ、プッシュは行わず、ターミナルは開いたままです。"
+  ],
+  "Create a two-parent merge commit": [
+    "建立有兩個父 Commit 的合併 Commit",
+    "创建有两个父提交的合并提交",
+    "親が 2 つのマージコミットを作成"
+  ],
+  "Create branch from here": [
+    "從這裡建立分支",
+    "从这里创建分支",
+    "ここからブランチを作成"
+  ],
+  "Create local tag": [
+    "建立本機 Tag",
+    "创建本地标签",
+    "ローカルタグを作成"
+  ],
+  "Create local tag?": [
+    "建立本機 Tag？",
+    "创建本地标签？",
+    "ローカルタグを作成しますか？"
+  ],
+  "Create local tracking branch": [
+    "建立本機追蹤分支",
+    "创建本地跟踪分支",
+    "ローカル追跡ブランチを作成"
+  ],
+  "Create only this local tag. Existing tags, HEAD, staged changes and working files are preserved.": [
+    "僅建立此本機 Tag，保留現有 Tag、HEAD、暫存變更和工作檔案。",
+    "仅创建此本地标签，保留现有标签、HEAD、暂存变更和工作文件。",
+    "このローカルタグのみ作成します。既存のタグ、HEAD、ステージ済みの変更、作業ファイルを保持します。"
+  ],
+  "Create the exact remote tag. Existing remote tags are never overwritten.": [
+    "建立指定的遠端 Tag，不會覆寫現有遠端 Tag。",
+    "创建指定的远程标签，不会覆写现有远程标签。",
+    "指定のリモートタグを作成します。既存タグは上書きしません。"
+  ],
+  "Create tracking branch": [
+    "建立追蹤分支",
+    "创建跟踪分支",
+    "追跡ブランチを作成"
+  ],
+  "Created {name} tracking {source}. Current checkout unchanged.": [
+    "已建立 {name} 並追蹤 {source}。目前簽出狀態不變。",
+    "已创建 {name} 并跟踪 {source}。当前检出状态不变。",
+    "{source} を追跡する {name} を作成しました。現在のチェックアウトは変わりません。"
+  ],
+  "Created {name}. Current checkout unchanged.": [
+    "已建立 {name}。目前簽出狀態不變。",
+    "已创建 {name}。当前检出状态不变。",
+    "{name} を作成しました。現在のチェックアウトは変わりません。"
+  ],
+  "Current HEAD: {id}": [
+    "目前 HEAD：{id}",
+    "当前 HEAD：{id}",
+    "現在の HEAD：{id}"
+  ],
+  "Current: {branch} · {id}": [
+    "目前：{branch} · {id}",
+    "当前：{branch} · {id}",
+    "現在：{branch} · {id}"
+  ],
+  "Delete branch": [
+    "刪除分支",
+    "删除分支",
+    "ブランチを削除"
+  ],
+  "Delete merged branch?": [
+    "刪除已合併的分支？",
+    "删除已合并的分支？",
+    "マージ済みブランチを削除しますか？"
+  ],
+  "Delete merged remote branch": [
+    "刪除已合併的遠端分支",
+    "删除已合并的远程分支",
+    "マージ済みのリモートブランチを削除"
+  ],
+  "Delete only the reviewed remote tag. The local tag, if present, is retained.": [
+    "僅刪除已檢閱的遠端 Tag，保留現有本機 Tag。",
+    "仅删除已检查的远程标签，保留现有本地标签。",
+    "確認済みのリモートタグのみ削除します。ローカルタグは保持します。"
+  ],
+  "Delete only this local tag. The commit and working files remain. No remote tag is deleted.": [
+    "僅刪除此本機 Tag。保留 Commit 和工作檔案，不會刪除遠端 Tag。",
+    "仅删除此本地标签。保留提交和工作文件，不会删除远程标签。",
+    "このローカルタグのみ削除します。コミットと作業ファイルを保持し、リモートタグは削除しません。"
+  ],
+  "Delete remote": [
+    "刪除遠端標籤",
+    "删除远程标签",
+    "リモートタグを削除"
+  ],
+  "Delete remote branch": [
+    "刪除遠端分支",
+    "删除远程分支",
+    "リモートブランチを削除"
+  ],
+  "Delete remote tag": [
+    "刪除遠端 Tag",
+    "删除远程标签",
+    "リモートタグを削除"
+  ],
+  "Deleted remote branch {name}.": [
+    "已刪除遠端分支 {name}。",
+    "已删除远程分支 {name}。",
+    "リモートブランチ {name} を削除しました。"
+  ],
+  "Deleted {name}.": [
+    "已刪除 {name}。",
+    "已删除 {name}。",
+    "{name} を削除しました。"
+  ],
+  "Description (optional)": [
+    "說明（選填）",
+    "说明（可选）",
+    "説明（任意）"
+  ],
+  "Detached or unborn HEAD": [
+    "分離或尚未建立的 HEAD",
+    "分离或尚未建立的 HEAD",
+    "分離または未作成の HEAD"
+  ],
+  "Different objects (no overwrite)": [
+    "物件不同（不覆寫）",
+    "对象不同（不覆写）",
+    "異なるオブジェクト（上書きなし）"
+  ],
+  "Different objects with the same tag name are never overwritten.": [
+    "同名但物件不同的 Tag 不會被覆寫。",
+    "同名但对象不同的标签不会被覆写。",
+    "同名でもオブジェクトが異なるタグは上書きしません。"
+  ],
+  "Drop": [
+    "移除",
+    "移除",
+    "削除"
+  ],
+  "Drop selected commit and replay descendants": [
+    "移除所選 Commit 並重播後續 Commit",
+    "移除所选提交并重放后续提交",
+    "選択したコミットを削除して後続を再適用"
+  ],
+  "Drop selected stash?": [
+    "移除選取的 Stash？",
+    "移除选中的 Stash？",
+    "選択した Stash を削除しますか？"
+  ],
+  "Drop selected stashes": [
+    "刪除所選 Stash",
+    "删除所选 Stash",
+    "選択したスタッシュを削除"
+  ],
+  "Drop selected stashes?": [
+    "移除選取的 Stash？",
+    "移除选中的 Stash？",
+    "選択した Stash を削除しますか？"
+  ],
+  "Drop stash": [
+    "刪除 Stash",
+    "删除 Stash",
+    "スタッシュを削除"
+  ],
+  "Drop {count} stashes": [
+    "移除 {count} 筆 Stash",
+    "移除 {count} 条 Stash",
+    "{count} 件の Stash を削除"
+  ],
+  "Drop: {id}": [
+    "移除：{id}",
+    "移除：{id}",
+    "削除：{id}"
+  ],
+  "Dropped {count} selected stashes.": [
+    "已刪除所選的 {count} 筆 Stash。",
+    "已删除所选的 {count} 笔 Stash。",
+    "選択したスタッシュ {count} 件を削除しました。"
+  ],
+  "Edit custom result": [
+    "編輯自訂結果",
+    "编辑自订结果",
+    "独自の結果を編集"
+  ],
+  "Edit custom result (selected)": [
+    "編輯自訂結果（已選）",
+    "编辑自订结果（已选）",
+    "独自の結果を編集（選択中）"
+  ],
+  "Edit working result": [
+    "編輯工作檔案結果",
+    "编辑工作文件结果",
+    "作業ファイルの結果を編集"
+  ],
+  "Existing working files will be preserved.": [
+    "將保留現有工作檔案。",
+    "将保留现有工作文件。",
+    "既存の作業ファイルを保持します。"
+  ],
+  "Export branch archive": [
+    "匯出分支封存檔",
+    "导出分支归档文件",
+    "ブランチをアーカイブに書き出す"
+  ],
+  "Fast-forward merge": [
+    "快轉合併",
+    "快进合并",
+    "早送りマージ"
+  ],
+  "Fast-forward {branch} from {target}? Local changes and divergent history will not be overwritten.": [
+    "要從 {target} 快轉 {branch} 嗎？不會覆寫本機變更或分歧的歷史。",
+    "要从 {target} 快进 {branch} 吗？不会覆写本地变更或分歧的历史。",
+    "{target} から {branch} を早送りしますか？ローカル変更や分岐した履歴は上書きしません。"
+  ],
+  "Favorite change not confirmed. Refresh before retrying.": [
+    "尚未確認收藏變更。請重新整理後再試。",
+    "尚未确认收藏更改。请刷新重试。",
+    "お気に入りの変更が未確認です。更新してから再試行してください。"
+  ],
+  "Favorite {branch}": [
+    "收藏 {branch}",
+    "收藏 {branch}",
+    "{branch} をお気に入りに追加"
+  ],
+  "Favorites only": [
+    "僅顯示收藏",
+    "仅显示收藏",
+    "お気に入りのみ"
+  ],
+  "Fetch": [
+    "擷取",
+    "获取",
+    "フェッチ"
+  ],
+  "Fetch / publish remote": [
+    "擷取／發布的遠端",
+    "获取／发布的远程",
+    "フェッチ／公開先のリモート"
+  ],
+  "Fetch and fast-forward only the selected local branch. No checkout or changes to the current worktree.": [
+    "僅擷取並快轉所選本機分支。不簽出，也不變更目前 Worktree。",
+    "仅获取并快进所选本地分支。不检出，也不变更当前工作树。",
+    "選択したローカルブランチのみフェッチして早送りします。チェックアウトや現在の作業ツリーの変更は行いません。"
+  ],
+  "Fetch and fast-forward the selected worktree: {name}. Local changes and divergent history are rejected.": [
+    "擷取並快轉所選 Worktree {name}。有本機變更或歷史分歧時會拒絕操作。",
+    "获取并快进所选工作树 {name}。有本地变更或历史分歧时会拒绝操作。",
+    "選択したワークツリー {name} をフェッチして早送りします。ローカル変更や履歴の分岐があれば拒否します。"
+  ],
+  "Fetch exact tag objects and create missing local tags only. Branches and existing tags are preserved.": [
+    "擷取指定的 Tag 物件，僅建立缺少的本機 Tag。保留分支與現有 Tag。",
+    "获取指定的标签对象，仅创建缺少的本地标签。保留分支与现有标签。",
+    "指定のタグオブジェクトを取得し、不足するローカルタグのみ作成します。ブランチと既存タグを保持します。"
+  ],
+  "Fetch missing tags": [
+    "擷取缺少的 Tag",
+    "获取缺少的标签",
+    "不足しているタグを取得"
+  ],
+  "Fetch missing tags ({count})": [
+    "擷取缺少的 Tag（{count}）",
+    "获取缺少的标签（{count}）",
+    "不足するタグを取得（{count}）"
+  ],
+  "Fetch tag": [
+    "擷取 Tag",
+    "获取标签",
+    "タグを取得"
+  ],
+  "Fetch the latest tip of {upstream} and fast-forward the current worktree ({branch}). The remote tip may be newer than the cached branch list. The upstream stays unchanged; local changes and divergent history are rejected.": [
+    "擷取 {upstream} 最新 Commit 並快轉目前 Worktree（{branch}）。遠端可能比快取清單更新。上游不變，有本機變更或歷史分歧時會拒絕操作。",
+    "获取 {upstream} 最新提交并快进当前工作树（{branch}）。远程可能比缓存列表更新。上游不变，有本地变更或历史分歧时会拒绝操作。",
+    "{upstream} の最新コミットを取得し現在のワークツリー（{branch}）を早送りします。リモートがキャッシュより新しい場合があります。上流は変更せず、ローカル変更や履歴の分岐があれば拒否します。"
+  ],
+  "Fetch, then fast-forward only to the reviewed commit. If the upstream changes, review again.": [
+    "擷取後僅快轉至已檢閱的 Commit。上游變更時須重新檢閱。",
+    "获取后仅快进至已检查的提交。上游变更时须重新检查。",
+    "フェッチ後に確認済みコミットまで早送りします。上流が変わった場合は再確認してください。"
+  ],
+  "File resolved and staged.": [
+    "已解決檔案衝突並暫存。",
+    "已解决文件冲突并暂存。",
+    "競合を解決してファイルをステージしました。"
+  ],
+  "Find branch or recent commit": [
+    "尋找分支或近期 Commit",
+    "寻找分支或近期提交",
+    "ブランチまたは最近のコミットを検索"
+  ],
+  "Find local branch or commit": [
+    "尋找本機分支或 Commit",
+    "寻找本地分支或提交",
+    "ローカルブランチまたはコミットを検索"
+  ],
+  "Find remote branch or commit": [
+    "尋找遠端分支或 Commit",
+    "寻找远程分支或提交",
+    "リモートブランチまたはコミットを検索"
+  ],
+  "Find stash message or ID": [
+    "尋找 Stash 訊息或 ID",
+    "查找 Stash 消息或 ID",
+    "Stash のメッセージまたは ID を検索"
+  ],
+  "Finish merge": [
+    "完成合併",
+    "完成合并",
+    "マージを完了"
+  ],
+  "Finish merge?": [
+    "完成合併？",
+    "完成合并？",
+    "マージを完了しますか？"
+  ],
+  "Finish other operations and commit or stash changes before hard reset.": [
+    "硬重設前請完成其他操作，並提交變更或存入 Stash。",
+    "硬重置前请完成其他操作，并提交变更或存入 Stash。",
+    "ハードリセットの前に他の操作を完了してコミットまたはスタッシュしてください。"
+  ],
+  "Finish the current Git operation before changing branches.": [
+    "請先完成目前的 Git 操作再切換分支。",
+    "请先完成当前的 Git 操作再切换分支。",
+    "現在の Git 操作を完了してからブランチを変更してください。"
+  ],
+  "Finish the current Git operation before syncing this branch.": [
+    "同步此分支前請先完成目前的 Git 操作。",
+    "同步此分支前请先完成当前的 Git 操作。",
+    "現在の Git 操作を完了してから同期してください。"
+  ],
+  "Finish the current Git operation first.": [
+    "請先完成目前的 Git 操作。",
+    "请先完成当前的 Git 操作。",
+    "現在の Git 操作を先に完了してください。"
+  ],
+  "First 512 supported branches only.": [
+    "僅顯示前 512 個支援的分支。",
+    "仅显示前 512 个支持的分支。",
+    "対応ブランチの先頭 512 件のみ表示します。"
+  ],
+  "Git abort discards in-progress integration changes. The reviewed files below may be reverted. No hard reset is used.": [
+    "中止 Git 操作會捨棄整合中的變更。下方已檢閱的檔案可能會還原。不會執行硬重設。",
+    "中止 Git 操作会舍弃整合中的变更。下方已检查的文件可能会还原。不会执行硬重置。",
+    "Git 操作を中止すると統合中の変更は破棄されます。以下の確認済みファイルが元に戻る場合があります。ハードリセットは行いません。"
+  ],
+  "Git operation completed.": [
+    "Git 操作已完成。",
+    "Git 操作已完成。",
+    "Git 操作が完了しました。"
+  ],
+  "Git operation not confirmed. Refresh and inspect the current state before retrying.": [
+    "尚未確認 Git 操作結果。請重新整理並檢查目前狀態後再試。",
+    "尚未确认 Git 操作结果。请刷新并检查当前状态后再试。",
+    "Git 操作の結果は未確認です。更新して状態を確認後に再試行してください。"
+  ],
+  "Git operation not confirmed. Refresh and inspect the current state.": [
+    "尚未確認 Git 操作結果。請重新整理並檢查目前狀態。",
+    "尚未确认 Git 操作结果。请刷新并检查当前状态。",
+    "Git 操作の結果は未確認です。更新して現在の状態を確認してください。"
+  ],
+  "Git recovery": [
+    "Git 復原",
+    "Git 恢复",
+    "Git の復旧"
+  ],
+  "Git will attempt to restore the pre-merge state. Merge resolutions may be lost.": [
+    "Git 會嘗試還原合併前的狀態。已解決的衝突內容可能遺失。",
+    "Git 会尝试还原合并前的状态。已解决的冲突内容可能遗失。",
+    "Git がマージ前の状態への復元を試みます。競合の解決内容が失われる場合があります。"
+  ],
+  "HEAD, index and working files have not changed.": [
+    "HEAD、索引和工作檔案均未變更。",
+    "HEAD、索引和工作文件均未变更。",
+    "HEAD、インデックス、作業ファイルは未変更です。"
+  ],
+  "Hard reset": [
+    "硬重設",
+    "硬重置",
+    "ハードリセット"
+  ],
+  "Hard — replace tracked files": [
+    "Hard — 取代已追蹤檔案",
+    "Hard — 取代已跟踪文件",
+    "Hard — 追跡ファイルを置換"
+  ],
+  "History rewrite blocked": [
+    "無法改寫歷史",
+    "无法改写历史",
+    "履歴の書き換えがブロックされました"
+  ],
+  "Host connection changed. Refresh before continuing.": [
+    "主機連線已變更，請重新整理後再繼續。",
+    "主机连接已更改，请刷新后继续。",
+    "ホスト接続が変更されました。続行する前に更新してください。"
+  ],
+  "Ignore file": [
+    "忽略檔案",
+    "忽略文件",
+    "ファイルを無視"
+  ],
+  "In use / protected": [
+    "使用中／受保護",
+    "使用中／受保护",
+    "使用中／保護対象"
+  ],
+  "In use: {name}": [
+    "使用中：{name}",
+    "使用中：{name}",
+    "使用中：{name}"
+  ],
+  "In use: {name} (archived)": [
+    "使用中：{name}（已封存）",
+    "使用中：{name}（已归档）",
+    "使用中：{name}（アーカイブ済み）"
+  ],
+  "Incoming": [
+    "傳入版本",
+    "传入版本",
+    "取り込み側"
+  ],
+  "Incoming: {id}": [
+    "傳入：{id}",
+    "传入：{id}",
+    "取り込み元：{id}"
+  ],
+  "Index preserved": [
+    "已保留索引",
+    "已保留索引",
+    "インデックスを保持"
+  ],
+  "Index replaced": [
+    "已取代索引",
+    "已取代索引",
+    "インデックスを置換"
+  ],
+  "Index will be preserved.": [
+    "會保留索引。",
+    "会保留索引。",
+    "インデックスを保持します。"
+  ],
+  "Index will be replaced by the reviewed result.": [
+    "將以已檢閱的結果取代索引。",
+    "将以已检查的结果取代索引。",
+    "確認した結果でインデックスを置き換えます。"
+  ],
+  "Inspect / recover existing operation": [
+    "檢查／復原現有操作",
+    "检查／恢复现有操作",
+    "進行中の操作を確認・復旧"
+  ],
+  "Integration completed.": [
+    "整合已完成。",
+    "整合已完成。",
+    "統合が完了しました。"
+  ],
+  "Integration result unconfirmed. Refresh before retrying. Inspect staged and working files if checkout was interrupted.": [
+    "整合結果尚未確認。請重新整理後再試。若簽出中斷，請檢查暫存和工作檔案。",
+    "整合结果尚未确认。请刷新后再试。若检出中断，请检查暂存和工作文件。",
+    "統合結果は未確認です。更新して再試行してください。チェックアウトが中断した場合はステージ内容と作業ファイルを確認してください。"
+  ],
+  "Integration review unavailable or changed. Refresh and review again.": [
+    "整合檢閱內容無法取得或已變更。請重新整理並再次檢閱。",
+    "整合检查内容无法获取或已变更。请刷新并再次检查。",
+    "統合内容を取得できないか変更されています。更新して再確認してください。"
+  ],
+  "Invalid Git branch name": [
+    "Git 分支名稱無效",
+    "Git 分支名称无效",
+    "無効な Git ブランチ名です"
+  ],
+  "Invalid tag name": [
+    "Tag 名稱無效",
+    "标签名称无效",
+    "無効なタグ名"
+  ],
+  "Keep ours": [
+    "保留我方版本",
+    "保留我方版本",
+    "自分側を保持"
+  ],
+  "Lightweight tag": [
+    "輕量 Tag",
+    "轻量标签",
+    "軽量タグ"
+  ],
+  "List limited to 100. Use desktop for changes.": [
+    "最多顯示 100 筆。請使用桌面版修改。",
+    "最多显示 100 笔。请使用桌面版修改。",
+    "最大 100 件です。変更はデスクトップ版で行ってください。"
+  ],
+  "Loading branches…": [
+    "正在載入分支…",
+    "正在加载分支…",
+    "ブランチを読み込み中…"
+  ],
+  "Loading stashes…": [
+    "正在載入 Stash…",
+    "正在加载 Stash…",
+    "Stash を読み込み中…"
+  ],
+  "Local HEAD": [
+    "本機 HEAD",
+    "本地 HEAD",
+    "ローカル HEAD"
+  ],
+  "Local branch tips and recent commits": [
+    "本機分支最新 Commit 及近期 Commit",
+    "本地分支最新提交及近期提交",
+    "ローカルブランチの先端と最近のコミット"
+  ],
+  "Local branches shared by all worktrees. Operations apply to the selected branch.": [
+    "所有 Worktree 共用本機分支。操作會套用至所選分支。",
+    "所有工作树共用本地分支。操作会应用至所选分支。",
+    "ローカルブランチは全ワークツリーで共有されます。操作は選択したブランチに適用されます。"
+  ],
+  "Local branches, remote-tracking tips and recent commits": [
+    "本機分支、遠端追蹤分支最新 Commit 及近期 Commit",
+    "本地分支、远程跟踪分支最新提交及近期提交",
+    "ローカルブランチ、リモート追跡ブランチの先端、最近のコミット"
+  ],
+  "Local only": [
+    "僅本機",
+    "仅本地",
+    "ローカルのみ"
+  ],
+  "Local source: {branch}": [
+    "本機來源：{branch}",
+    "本地来源：{branch}",
+    "ローカルの作成元：{branch}"
+  ],
+  "Local tag created.": [
+    "已建立本機 Tag。",
+    "已创建本地标签。",
+    "ローカルタグを作成しました。"
+  ],
+  "Local tag deleted.": [
+    "已刪除本機 Tag。",
+    "已删除本地标签。",
+    "ローカルタグを削除しました。"
+  ],
+  "Local: {name}": [
+    "本機：{name}",
+    "本地：{name}",
+    "ローカル：{name}"
+  ],
+  "Mainline parent": [
+    "主線父提交",
+    "主线父提交",
+    "メインラインの親"
+  ],
+  "Mainline parent: {index}": [
+    "主線父提交：{index}",
+    "主线父提交：{index}",
+    "メインラインの親：{index}"
+  ],
+  "Manage stashes": [
+    "管理 Stash",
+    "管理 Stash",
+    "Stash を管理"
+  ],
+  "Mark the reviewed working file as resolved and stage its current contents.": [
+    "將已檢閱的工作檔案標為已解決，並暫存目前內容。",
+    "将已检查的工作文件标为已解决，并暂存当前内容。",
+    "確認済みファイルを解決済みにして現在の内容をステージします。"
+  ],
+  "Maximum 50 selected": [
+    "最多選取 50 筆",
+    "最多选择 50 条",
+    "選択は最大 50 件"
+  ],
+  "Merge aborted.": [
+    "已中止合併。",
+    "已中止合并。",
+    "マージを中止しました。"
+  ],
+  "Merge commit created.": [
+    "已建立合併 Commit。",
+    "已创建合并提交。",
+    "マージコミットを作成しました。"
+  ],
+  "Merge commit message": [
+    "合併 Commit 訊息",
+    "合并提交消息",
+    "マージコミットメッセージ"
+  ],
+  "Merge has conflicts. Review each file before finishing.": [
+    "合併發生衝突。完成前請檢閱每個檔案。",
+    "合并发生冲突。完成前请检查每个文件。",
+    "マージで競合が発生しました。完了前に各ファイルを確認してください。"
+  ],
+  "Merge in progress": [
+    "正在合併",
+    "正在合并",
+    "マージ中"
+  ],
+  "Merge into current branch": [
+    "合併至目前分支",
+    "合并至当前分支",
+    "現在のブランチにマージ"
+  ],
+  "Merge the reviewed branch tip into the current branch. Conflicts will remain for review.": [
+    "將已檢閱的分支最新提交合併至目前分支。若有衝突會保留供檢閱。",
+    "将已检查的分支最新提交合并至当前分支。若有冲突会保留供检查。",
+    "確認済みのブランチ先端を現在のブランチにマージします。競合は確認のため残します。"
+  ],
+  "Merge the selected immutable commit into the current branch. Conflicts remain for review.": [
+    "將所選的固定 Commit 合併至目前分支。若有衝突會保留供檢閱。",
+    "将所选的固定提交合并至当前分支。若有冲突会保留供检查。",
+    "選択した固定コミットを現在のブランチにマージします。競合は確認のため残します。"
+  ],
+  "Merged": [
+    "已合併",
+    "已合并",
+    "マージ済み"
+  ],
+  "Merged into HEAD": [
+    "已合併至 HEAD",
+    "已合并至 HEAD",
+    "HEAD にマージ済み"
+  ],
+  "Mixed — keep working files": [
+    "Mixed — 保留工作檔案",
+    "Mixed — 保留工作文件",
+    "Mixed — 作業ファイルを保持"
+  ],
+  "More stash actions": [
+    "更多 Stash 操作",
+    "更多 Stash 操作",
+    "その他の Stash 操作"
+  ],
+  "Move HEAD and replace index": [
+    "移動 HEAD 並取代索引",
+    "移动 HEAD 并取代索引",
+    "HEAD を移動しインデックスを置換"
+  ],
+  "Move HEAD and reset staged entries; preserve working files.": [
+    "移動 HEAD 並重設暫存項目，保留工作檔案。",
+    "移动 HEAD 并重置暂存项目，保留工作文件。",
+    "HEAD を移動しステージをリセットします。作業ファイルは保持します。"
+  ],
+  "Move HEAD and reset the index. Keep working files unchanged; removed changes become unstaged or untracked.": [
+    "移動 HEAD 並重設索引。保留工作檔案，移除的變更會成為未暫存或未追蹤項目。",
+    "移动 HEAD 并重置索引。保留工作文件，移除的变更会成为未暂存或未跟踪项目。",
+    "HEAD を移動してインデックスをリセットします。作業ファイルを保持し、削除された変更は未ステージまたは未追跡になります。"
+  ],
+  "Move HEAD only": [
+    "僅移動 HEAD",
+    "仅移动 HEAD",
+    "HEAD のみ移動"
+  ],
+  "Move HEAD only. Keep the index and working files unchanged; removed commits become staged changes.": [
+    "僅移動 HEAD。保留索引和工作檔案，移除的 Commit 會成為暫存變更。",
+    "仅移动 HEAD。保留索引和工作文件，移除的提交会成为暂存变更。",
+    "HEAD のみ移動します。インデックスと作業ファイルを保持し、削除されたコミットはステージ済み変更になります。"
+  ],
+  "Move HEAD, index and working files": [
+    "移動 HEAD 並更新索引及工作檔案",
+    "移动 HEAD 并更新索引及工作文件",
+    "HEAD を移動しインデックスと作業ファイルを更新"
+  ],
+  "Move HEAD, reset the index and replace tracked working files. Requires a clean worktree. Local commit history will change.": [
+    "移動 HEAD、重設索引並取代已追蹤的工作檔案。Worktree 須無變更。本機 Commit 歷史將改變。",
+    "移动 HEAD、重置索引并取代已跟踪的工作文件。工作树须无变更。本地提交历史将改变。",
+    "HEAD を移動し、インデックスをリセットして追跡中のファイルを置き換えます。変更のない作業ツリーが必要です。ローカル履歴が変わります。"
+  ],
+  "Move HEAD; preserve the current index and working files.": [
+    "移動 HEAD，保留目前索引和工作檔案。",
+    "移动 HEAD，保留当前索引和工作文件。",
+    "HEAD を移動し、現在のインデックスと作業ファイルを保持します。"
+  ],
+  "Multi-step or unsupported operation. Use desktop recovery.": [
+    "多步驟或不支援的操作。請使用桌面版復原。",
+    "多步骤或不支持的操作。请使用桌面版恢复。",
+    "複数手順または未対応の操作です。デスクトップ版で復旧してください。"
+  ],
+  "Nested stashes": [
+    "巢狀儲存庫的 Stash",
+    "巢状仓库的 Stash",
+    "入れ子のスタッシュ"
+  ],
+  "New HEAD: {id}": [
+    "新 HEAD：{id}",
+    "新 HEAD：{id}",
+    "新しい HEAD：{id}"
+  ],
+  "New branch from HEAD": [
+    "從 HEAD 建立分支",
+    "从 HEAD 创建分支",
+    "HEAD からブランチを作成"
+  ],
+  "New branch name": [
+    "新分支名稱",
+    "新分支名称",
+    "新しいブランチ名"
+  ],
+  "New local branch: {name}": [
+    "新本機分支：{name}",
+    "新本地分支：{name}",
+    "新しいローカルブランチ：{name}"
+  ],
+  "No changes to apply": [
+    "沒有可套用的變更",
+    "没有可应用的变更",
+    "適用する変更はありません"
+  ],
+  "No commit": [
+    "沒有 Commit",
+    "没有提交",
+    "コミットなし"
+  ],
+  "No configured Git remotes. Add a remote on the Host.": [
+    "尚未設定 Git 遠端。請在主機新增遠端。",
+    "尚未设置 Git 远程。请在主机新增远程。",
+    "Git リモートが未設定です。ホストで追加してください。"
+  ],
+  "No configured remotes.": [
+    "未設定遠端。",
+    "未设置远程。",
+    "リモート未設定です。"
+  ],
+  "No matching local branches": [
+    "沒有相符的本機分支",
+    "没有匹配的本地分支",
+    "一致するローカルブランチはありません"
+  ],
+  "No matching remote branches": [
+    "沒有相符的遠端分支",
+    "没有相符的远程分支",
+    "一致するリモートブランチはありません"
+  ],
+  "No matching remote-tracking branches.": [
+    "沒有相符的遠端追蹤分支。",
+    "没有相符的远程跟踪分支。",
+    "一致するリモート追跡ブランチはありません。"
+  ],
+  "No matching stashes": [
+    "沒有符合的 Stash",
+    "没有匹配的 Stash",
+    "一致する Stash がありません"
+  ],
+  "No matching targets": [
+    "沒有相符的目標",
+    "没有相符的目标",
+    "一致する対象はありません"
+  ],
+  "No merge is in progress. Select a branch in Manage branches or a commit in History to start.": [
+    "目前沒有進行中的合併。請在分支管理選取分支，或在歷史中選取 Commit 以開始。",
+    "当前没有进行中的合并。请在分支管理选取分支，或在历史中选取提交以开始。",
+    "進行中のマージはありません。ブランチ管理でブランチを選択するか履歴でコミットを選択してください。"
+  ],
+  "No operation in progress": [
+    "目前沒有進行中的操作",
+    "当前没有进行中的操作",
+    "進行中の操作はありません"
+  ],
+  "No saved stashes.": [
+    "沒有已儲存的 Stash。",
+    "没有已保存的 Stash。",
+    "保存済み Stash がありません。"
+  ],
+  "No staged changes in this stash.": [
+    "此 Stash 沒有已暫存異動。",
+    "此 Stash 没有已暂存变更。",
+    "この Stash にステージ済みの変更はありません。"
+  ],
+  "No supported configured remotes.": [
+    "沒有已設定且支援的遠端。",
+    "没有已设置且支持的远程。",
+    "対応するリモートが設定されていません。"
+  ],
+  "No unstaged changes in this stash.": [
+    "此 Stash 沒有未暫存異動。",
+    "此 Stash 没有未暂存变更。",
+    "この Stash に未ステージの変更はありません。"
+  ],
+  "No upstream": [
+    "沒有上游",
+    "没有上游",
+    "上流なし"
+  ],
+  "No upstream configured": [
+    "未設定上游",
+    "未设置上游",
+    "上流未設定"
+  ],
+  "Nothing needs to be applied.": [
+    "沒有需要套用的內容。",
+    "没有需要应用的内容。",
+    "適用が必要な内容はありません。"
+  ],
+  "Open existing workspace: {name}": [
+    "開啟現有工作區：{name}",
+    "打开现有工作区：{name}",
+    "既存のワークスペースを開く：{name}"
+  ],
+  "Open existing worktree": [
+    "開啟現有 Worktree",
+    "打开现有工作树",
+    "既存のワークツリーを開く"
+  ],
+  "Open in a new workspace": [
+    "在新工作區開啟",
+    "在新工作区打开",
+    "新しいワークスペースで開く"
+  ],
+  "Open in new worktree?": [
+    "在新 Worktree 開啟？",
+    "在新工作树打开？",
+    "新しいワークツリーで開きますか？"
+  ],
+  "Operation aborted.": [
+    "操作已中止。",
+    "操作已中止。",
+    "操作を中止しました。"
+  ],
+  "Operation completed.": [
+    "操作已完成。",
+    "操作已完成。",
+    "操作が完了しました。"
+  ],
+  "Operation not confirmed. Review Git status and refresh stash list before retrying.": [
+    "無法確認操作結果，請先檢視 Git 狀態並重新整理 Stash 清單再重試。",
+    "无法确认操作结果，请先查看 Git 状态并刷新 Stash 列表再重试。",
+    "操作結果を確認できません。Git 状態と Stash 一覧を更新してから再試行してください。"
+  ],
+  "Operation receipt received, but current Git state could not be verified. Refresh.": [
+    "已收到操作回覆，但無法驗證目前 Git 狀態。請重新整理。",
+    "已收到操作回覆，但无法验证当前 Git 状态。请刷新。",
+    "操作の応答を受信しましたが、現在の Git 状態を確認できません。更新してください。"
+  ],
+  "Operation receipt received, but the current HEAD could not be confirmed. Refresh before continuing.": [
+    "已收到操作回覆，但無法確認目前 HEAD。請重新整理後再繼續。",
+    "已收到操作回覆，但无法确认当前 HEAD。请刷新后再继续。",
+    "操作の応答を受信しましたが現在の HEAD を確認できません。更新後に続行してください。"
+  ],
+  "Operation target": [
+    "操作目標",
+    "操作目标",
+    "操作対象"
+  ],
+  "Original branch is currently owned by another worktree.": [
+    "原分支目前正由其他 Worktree 使用。",
+    "原分支当前正由其他工作树使用。",
+    "元のブランチは別のワークツリーで使用中です。"
+  ],
+  "Parent {index}": [
+    "父提交 {index}",
+    "父提交 {index}",
+    "親 {index}"
+  ],
+  "Parent {index}: {id}": [
+    "父提交 {index}：{id}",
+    "父提交 {index}：{id}",
+    "親 {index}：{id}"
+  ],
+  "Permanently delete the reviewed remote branch only if it is unchanged, fully merged into the verified remote default branch, and not tracked by any local branch. Local branches are preserved.": [
+    "僅當已檢閱的遠端分支未變更、已完整合併至已驗證的遠端預設分支，且無本機分支追蹤時，才會永久刪除。保留本機分支。",
+    "仅当已检查的远程分支未变更、已完整合并至已验证的远程默认分支，且无本地分支跟踪时，才会永久删除。保留本地分支。",
+    "確認済みのリモートブランチに変更がなく、検証済みのリモート既定ブランチに完全にマージされ、ローカルで追跡されていない場合のみ完全に削除します。ローカルブランチは保持します。"
+  ],
+  "Permanently remove only the selected stash entries, including selections hidden by the search filter. Working files and the Git index stay unchanged.": [
+    "永久刪除所選 Stash，包含被搜尋條件隱藏的選取項目。工作檔案與 Git 索引不變。",
+    "永久删除所选 Stash，包含被搜索条件隐藏的选取项目。工作文件与 Git 索引不变。",
+    "検索で非表示になった選択項目を含め、選択したスタッシュを完全に削除します。作業ファイルと Git インデックスは変更しません。"
+  ],
+  "Permanently remove only this stash entry. Working files and the index are preserved.": [
+    "永久刪除此筆 Stash，保留工作檔案與索引。",
+    "永久删除此笔 Stash，保留工作文件与索引。",
+    "このスタッシュのみ完全に削除します。作業ファイルとインデックスは保持します。"
+  ],
+  "Permanently remove stash {sha} from the shared stash list? Working files and the index will not be changed.": [
+    "從共用 Stash 清單永久移除 Stash {sha}？工作檔案與索引不會變更。",
+    "从共用 Stash 列表永久移除 Stash {sha}？工作文件和索引不会更改。",
+    "共有 Stash 一覧から Stash {sha} を完全に削除しますか？作業ファイルとインデックスは変更されません。"
+  ],
+  "Permanently remove the reviewed remote branch. Local branches are preserved. The Host refuses deletion if the remote tip has changed.": [
+    "永久刪除已檢閱的遠端分支，保留本機分支。若遠端最新提交已變更，主機會拒絕刪除。",
+    "永久删除已检查的远程分支，保留本地分支。若远程最新提交已变更，主机会拒绝删除。",
+    "確認済みリモートブランチを完全に削除し、ローカルブランチを保持します。リモートの先端が変わった場合はホストが削除を拒否します。"
+  ],
+  "Permanently remove {count} selected stashes from the repository shared by all worktrees? Working files and the index will not be changed.": [
+    "永久移除所有 Worktree 共用儲存庫中的 {count} 筆選取 Stash？工作檔案及索引不會變更。",
+    "永久移除所有 Worktree 共用仓库中的 {count} 条选中 Stash？工作文件和索引不会更改。",
+    "全 Worktree で共有するリポジトリから選択した {count} 件の Stash を完全に削除しますか？作業ファイルとインデックスは変更されません。"
+  ],
+  "Pop": [
+    "Pop（套用並移除）",
+    "Pop（应用并移除）",
+    "Pop（適用して削除）"
+  ],
+  "Pop selected stash?": [
+    "套用並移除選取的 Stash？",
+    "应用并移除选中的 Stash？",
+    "選択した Stash を適用して削除しますか？"
+  ],
+  "Pop stash": [
+    "套用並移除 Stash",
+    "应用并移除 Stash",
+    "スタッシュを適用して削除"
+  ],
+  "Preview stash diff": [
+    "預覽 Stash 差異",
+    "预览 Stash 差异",
+    "Stash の差分をプレビュー"
+  ],
+  "Previous HEAD: {id}": [
+    "先前 HEAD：{id}",
+    "先前 HEAD：{id}",
+    "以前の HEAD：{id}"
+  ],
+  "Previous branch snapshot · Refresh to enable actions.": [
+    "目前顯示先前的分支快照，請重新整理以啟用操作。",
+    "当前显示先前的分支快照，请刷新以启用操作。",
+    "前回のブランチ一覧です。更新すると操作できます。"
+  ],
+  "Publish": [
+    "發布",
+    "发布",
+    "公開"
+  ],
+  "Publish branch": [
+    "發布分支",
+    "发布分支",
+    "ブランチを公開"
+  ],
+  "Publish new branch": [
+    "發布新分支",
+    "发布新分支",
+    "新しいブランチを公開"
+  ],
+  "Publish the reviewed commit and set its upstream. No checkout or force push.": [
+    "發布已檢閱的 Commit 並設定上游。不簽出或強制推送。",
+    "发布已检查的提交并设置上游。不检出或强制推送。",
+    "確認済みコミットを公開して上流を設定します。チェックアウトや強制プッシュは行いません。"
+  ],
+  "Publish this exact local commit only if the remote branch does not exist, then set its upstream. Never overwrite an existing branch.": [
+    "僅在遠端分支不存在時發布此本機 Commit 並設定上游，不會覆寫現有分支。",
+    "仅在远程分支不存在时发布此本地提交并设置上游，不会覆写现有分支。",
+    "リモートブランチが存在しない場合のみこのコミットを公開し、上流を設定します。既存のブランチは上書きしません。"
+  ],
+  "Pull": [
+    "Pull",
+    "拉取",
+    "プル"
+  ],
+  "Pull (fast-forward only)": [
+    "Pull（僅快轉）",
+    "拉取（仅快进）",
+    "プル（早送りのみ）"
+  ],
+  "Pull (fast-forward)": [
+    "Pull（僅快轉）",
+    "拉取（仅快进）",
+    "プル（早送りのみ）"
+  ],
+  "Pull branch": [
+    "Pull 分支",
+    "拉取分支",
+    "ブランチをプル"
+  ],
+  "Pull into Current Branch": [
+    "Pull 至目前分支",
+    "拉取至当前分支",
+    "現在のブランチにプル"
+  ],
+  "Pulled {branch} · {id}.": [
+    "已拉取 {branch} · {id}。",
+    "已拉取 {branch} · {id}。",
+    "{branch} をプルしました · {id}。"
+  ],
+  "Pulled {upstream} into {branch} · {id}.": [
+    "已將 {upstream} 拉取至 {branch} · {id}。",
+    "已将 {upstream} 拉取至 {branch} · {id}。",
+    "{upstream} を {branch} にプルしました · {id}。"
+  ],
+  "Push": [
+    "Push",
+    "推送",
+    "プッシュ"
+  ],
+  "Push branch": [
+    "Push 分支",
+    "推送分支",
+    "ブランチをプッシュ"
+  ],
+  "Push the reviewed commit to its upstream. No checkout or force push.": [
+    "將已檢閱的 Commit 推送至上游。不簽出或強制推送。",
+    "将已检查的提交推送至上游。不检出或强制推送。",
+    "確認済みコミットを上流にプッシュします。チェックアウトや強制プッシュは行いません。"
+  ],
+  "Push the reviewed local HEAD to the configured upstream. No force push.": [
+    "將已檢閱的本機 HEAD 推送至設定的上游，不會強制推送。",
+    "将已检查的本地 HEAD 推送至设置的上游，不会强制推送。",
+    "確認済みのローカル HEAD を設定された上流にプッシュします。強制プッシュは行いません。"
+  ],
+  "Pushed {branch} to {remote}/{target}.": [
+    "已將 {branch} 推送至 {remote}/{target}。",
+    "已将 {branch} 推送至 {remote}/{target}。",
+    "{branch} を {remote}/{target} にプッシュしました。"
+  ],
+  "Rebase": [
+    "Rebase",
+    "变基",
+    "リベース"
+  ],
+  "Rebase current branch onto this": [
+    "將目前分支 Rebase 至此分支",
+    "将当前分支变基至此分支",
+    "現在のブランチをこのブランチにリベース"
+  ],
+  "Rebase onto commit": [
+    "Rebase 至 Commit",
+    "变基至提交",
+    "コミットにリベース"
+  ],
+  "Recovery result unconfirmed. Refresh and inspect Git state before retrying.": [
+    "復原結果尚未確認。請重新整理並檢查 Git 狀態後再試。",
+    "恢复结果尚未确认。请刷新并检查 Git 状态后再试。",
+    "復旧結果は未確認です。更新して Git 状態を確認後に再試行してください。"
+  ],
+  "Recovery review changed or is unavailable. Refresh before retrying.": [
+    "復原檢閱內容已變更或無法取得。請重新整理後再試。",
+    "恢复检查内容已变更或无法获取。请刷新后再试。",
+    "復旧内容が変わったか取得できません。更新して再試行してください。"
+  ],
+  "Refresh Git integration": [
+    "重新整理 Git 整合狀態",
+    "刷新 Git 整合状态",
+    "Git 統合を更新"
+  ],
+  "Refresh Source Control before changing this repository.": [
+    "變更此儲存庫前請先重新整理原始碼控制。",
+    "变更此仓库前请先刷新源代码管理。",
+    "このリポジトリを変更する前にソース管理を更新してください。"
+  ],
+  "Refresh branch list": [
+    "重新整理分支清單",
+    "刷新分支列表",
+    "ブランチ一覧を更新"
+  ],
+  "Refresh checkout": [
+    "重新整理簽出狀態",
+    "刷新检出状态",
+    "チェックアウトを更新"
+  ],
+  "Refresh checkout state": [
+    "重新整理簽出狀態",
+    "刷新检出状态",
+    "チェックアウト状態を更新"
+  ],
+  "Refresh recovery state": [
+    "重新整理復原狀態",
+    "刷新恢复状态",
+    "復旧状態を更新"
+  ],
+  "Refresh remote state": [
+    "重新整理遠端狀態",
+    "刷新远程状态",
+    "リモート状態を更新"
+  ],
+  "Refresh remote tags": [
+    "重新整理遠端 Tag",
+    "刷新远程标签",
+    "リモートタグを更新"
+  ],
+  "Refresh remote-tracking refs": [
+    "重新整理遠端追蹤參照",
+    "刷新远程跟踪引用",
+    "リモート追跡参照を更新"
+  ],
+  "Refresh shared favorites": [
+    "重新整理共用收藏",
+    "刷新共享收藏",
+    "共有のお気に入りを更新"
+  ],
+  "Refresh stash selection": [
+    "重新整理 Stash 選取",
+    "刷新 Stash 选择",
+    "Stash の選択を更新"
+  ],
+  "Refresh stashes": [
+    "重新整理 Stash",
+    "刷新 Stash",
+    "Stash を更新"
+  ],
+  "Refresh tags": [
+    "重新整理 Tag",
+    "刷新标签",
+    "タグを更新"
+  ],
+  "Refresh the stash list": [
+    "重新整理 Stash 清單",
+    "刷新 Stash 列表",
+    "Stash 一覧を更新"
+  ],
+  "Registered branch tip: {id}": [
+    "已登錄分支最新提交：{id}",
+    "已登录分支最新提交：{id}",
+    "登録ブランチの先端：{id}"
+  ],
+  "Registered branch: {name}": [
+    "已登錄分支：{name}",
+    "已登录分支：{name}",
+    "登録ブランチ：{name}"
+  ],
+  "Remote branch operation not confirmed. Refresh and review before retrying.": [
+    "尚未確認遠端分支操作結果。請重新整理並檢閱後再試。",
+    "尚未确认远程分支操作结果。请刷新并检查后再试。",
+    "リモート操作の結果は未確認です。更新して再確認後に再試行してください。"
+  ],
+  "Remote branch: {name}": [
+    "遠端分支：{name}",
+    "远程分支：{name}",
+    "リモートブランチ：{name}"
+  ],
+  "Remote checkout unavailable. Check for local branch conflicts, uncommitted changes, and upstream configuration.": [
+    "無法簽出遠端分支。請檢查本機分支衝突、未提交的變更及上游設定。",
+    "无法检出远程分支。请检查本地分支冲突、未提交的变更及上游设置。",
+    "リモートブランチをチェックアウトできません。ローカルの競合、未コミットの変更、上流設定を確認してください。"
+  ],
+  "Remote only": [
+    "僅遠端",
+    "仅远程",
+    "リモートのみ"
+  ],
+  "Remote tag result unconfirmed. Refresh before retrying; the remote may have changed.": [
+    "遠端 Tag 操作結果尚未確認。遠端可能已變更，請重新整理後再試。",
+    "远程标签操作结果尚未确认。远程可能已变更，请刷新后再试。",
+    "リモートタグの操作結果は未確認です。リモートが変わった可能性があります。更新して再試行してください。"
+  ],
+  "Remote tag review changed or is unavailable. Refresh before retrying.": [
+    "遠端 Tag 檢閱內容已變更或無法取得。請重新整理後再試。",
+    "远程标签检查内容已变更或无法获取。请刷新后再试。",
+    "リモートタグの確認内容が変わったか取得できません。更新後に再試行してください。"
+  ],
+  "Remote tags": [
+    "遠端 Tag",
+    "远程标签",
+    "リモートタグ"
+  ],
+  "Remote tracking ref": [
+    "遠端追蹤參照",
+    "远程跟踪引用",
+    "リモート追跡参照"
+  ],
+  "Remote tracking: {branch}": [
+    "遠端追蹤：{branch}",
+    "远程跟踪：{branch}",
+    "リモート追跡：{branch}"
+  ],
+  "Remote-tracking catalog is incomplete. Fetch or inspect remotes on desktop.": [
+    "遠端追蹤清單不完整。請在桌面版擷取或檢查遠端。",
+    "远程跟踪列表不完整。请在桌面版获取或检查远程。",
+    "リモート追跡一覧が不完全です。デスクトップ版でフェッチするかリモートを確認してください。"
+  ],
+  "Remote-tracking refs from the last fetch. Creating a local tracking branch does not switch the current worktree.": [
+    "顯示上次擷取的遠端追蹤參照。建立本機追蹤分支不會切換目前 Worktree。",
+    "显示上次获取的远程跟踪引用。创建本地跟踪分支不会切换当前工作树。",
+    "前回フェッチしたリモート追跡参照です。追跡ブランチを作成しても現在のワークツリーは切り替わりません。"
+  ],
+  "Remote: {name}": [
+    "遠端：{name}",
+    "远程：{name}",
+    "リモート：{name}"
+  ],
+  "Remove a non-root, non-merge commit and replay its linear descendants. Local history only.": [
+    "移除非初始、非合併的 Commit 並重播其線性後續 Commit。僅影響本機歷史。",
+    "移除非初始、非合并的提交并重放其线性后续提交。仅影响本地历史。",
+    "ルートでもマージでもないコミットを削除し、後続の直線状のコミットを再適用します。ローカル履歴のみが対象です。"
+  ],
+  "Remove favorite {branch}": [
+    "取消收藏 {branch}",
+    "取消收藏 {branch}",
+    "{branch} をお気に入りから削除"
+  ],
+  "Remove the local branch \"{name}\" at {oid} only if its commits are reachable from {branch} ({head}). No force delete, remote deletion, or worktree changes.": [
+    "僅當從 {branch}（{head}）可到達本機分支「{name}」（{oid}）的所有 Commit 時才刪除此分支。不強制刪除、不刪除遠端分支，也不變更 Worktree。",
+    "仅当从 {branch}（{head}）可到达本地分支“{name}”（{oid}）的所有提交时才删除此分支。不强制删除、不删除远程分支，也不变更工作树。",
+    "{branch}（{head}）から全コミットに到達できる場合のみローカルブランチ「{name}」（{oid}）を削除します。強制削除、リモート削除、作業ツリーの変更は行いません。"
+  ],
+  "Remove this commit and replay its descendants on the current branch. Local commit IDs may change. Only linear, non-root history is supported.\n\nTarget: {oid}": [
+    "移除此 Commit 並在目前分支重播後續 Commit。本機 Commit ID 可能變更。僅支援線性歷史中的非初始 Commit。\n\n目標：{oid}",
+    "移除此提交并在当前分支重放后续提交。本地提交 ID 可能变更。仅支持线性历史中的非初始提交。\n\n目标：{oid}",
+    "このコミットを削除し、現在のブランチで後続を再適用します。ローカルのコミット ID が変わる場合があります。直線状の履歴でルート以外のコミットのみ対応します。\n\n対象：{oid}"
+  ],
+  "Rename the selected unused local branch, retaining its commit and tracking configuration. Existing worktrees are protected.": [
+    "重新命名所選的未使用本機分支，保留 Commit 和追蹤設定。現有 Worktree 受到保護。",
+    "重命名所选的未使用本地分支，保留提交和跟踪设置。现有工作树受到保护。",
+    "選択した未使用ブランチの名前を変更します。コミットと追跡設定を保持し、既存のワークツリーを保護します。"
+  ],
+  "Renamed {old} to {name}.": [
+    "已將 {old} 重新命名為 {name}。",
+    "已将 {old} 重命名为 {name}。",
+    "{old} を {name} に変更しました。"
+  ],
+  "Replace HEAD, index and working files. Requires a clean repository.": [
+    "取代 HEAD、索引及工作檔案。儲存庫須無變更。",
+    "取代 HEAD、索引及工作文件。仓库须无变更。",
+    "HEAD、インデックス、作業ファイルを置き換えます。リポジトリに変更がないことが必要です。"
+  ],
+  "Replace the working file with the selected version (or remove it if that version deleted it), and stage the result.": [
+    "以所選版本取代工作檔案（若該版本已刪除檔案則移除），並暫存結果。",
+    "以所选版本取代工作文件（若该版本已删除文件则移除），并暂存结果。",
+    "選択した版で作業ファイルを置き換え、その版で削除されていれば削除し、結果をステージします。"
+  ],
+  "Replay commits onto selected target": [
+    "在所選目標上重播 Commit",
+    "在所选目标上重放提交",
+    "選択した対象にコミットを再適用"
+  ],
+  "Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase.": [
+    "在已檢閱的目標上重播目前分支的 Commit。Commit ID 可能變更。若有衝突會中止 Rebase。",
+    "在已检查的目标上重放当前分支的提交。提交 ID 可能变更。若有冲突会中止变基。",
+    "確認した対象に現在のブランチをリベースします。コミット ID が変わる場合があります。競合時は中止します。"
+  ],
+  "Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.": [
+    "在指定 Commit 上重播目前分支。Commit ID 可能變更。若有衝突會中止 Rebase。",
+    "在指定提交上重放当前分支。提交 ID 可能变更。若有冲突会中止变基。",
+    "指定したコミットに現在のブランチをリベースします。コミット ID が変わる場合があります。競合時は中止します。"
+  ],
+  "Replay up to 50 linear commits. Conflicts or empty replays are blocked without changing the checkout.": [
+    "最多重播 50 筆線性 Commit。遇到衝突或空白重播會停止，不變更目前簽出內容。",
+    "最多重放 50 笔线性提交。遇到冲突或空白重放会停止，不变更当前检出内容。",
+    "直線状のコミットを最大 50 件再適用します。競合や空の結果があれば作業ツリーを変えずに停止します。"
+  ],
+  "Reset": [
+    "重設",
+    "重置",
+    "リセット"
+  ],
+  "Reset (Hard)": [
+    "重設（Hard）",
+    "重置（Hard）",
+    "リセット（Hard）"
+  ],
+  "Reset (Mixed)": [
+    "重設（Mixed）",
+    "重置（Mixed）",
+    "リセット（Mixed）"
+  ],
+  "Reset (Soft)": [
+    "重設（Soft）",
+    "重置（Soft）",
+    "リセット（Soft）"
+  ],
+  "Reset mode": [
+    "重設模式",
+    "重置模式",
+    "リセットモード"
+  ],
+  "Reset {branch} ({mode})?": [
+    "重設 {branch}（{mode}）？",
+    "重置 {branch}（{mode}）？",
+    "{branch} をリセットしますか（{mode}）？"
+  ],
+  "Resolve and stage file?": [
+    "解決衝突並暫存檔案？",
+    "解决冲突并暂存文件？",
+    "競合を解決してステージしますか？"
+  ],
+  "Resolve conflicts and stage all changes before continuing.": [
+    "請先解決衝突並暫存所有變更再繼續。",
+    "请先解决冲突并暂存所有变更再继续。",
+    "競合を解決し、すべての変更をステージしてから続行してください。"
+  ],
+  "Resolve current Git operation on desktop.": [
+    "請在桌面版完成目前的 Git 操作。",
+    "请在桌面版完成当前的 Git 操作。",
+    "現在の Git 操作はデスクトップ版で完了してください。"
+  ],
+  "Restore stash {sha} and its staged state into this worktree. The original stash is kept. Conflicts may need Git review.": [
+    "將 Stash {sha} 及其暫存狀態還原至此 Worktree。原始 Stash 會保留，衝突可能需要 Git 檢視。",
+    "将 Stash {sha} 及其暂存状态还原至此 Worktree。原始 Stash 会保留，冲突可能需要 Git 查看。",
+    "Stash {sha} とそのステージ状態をこの Worktree に復元します。元の Stash は保持されます。競合があれば Git での確認が必要な場合があります。"
+  ],
+  "Restore stash {sha} and its staged state, then remove the saved stash only if applying succeeds. Conflicts may require Git review.": [
+    "還原 Stash {sha} 及其暫存狀態，僅在套用成功後移除已儲存的 Stash。衝突可能需要 Git 檢視。",
+    "还原 Stash {sha} 及其暂存状态，仅在应用成功后移除已保存的 Stash。冲突可能需要 Git 查看。",
+    "Stash {sha} とステージ状態を復元し、適用が成功した場合のみ保存済み Stash を削除します。競合は Git で確認が必要な場合があります。"
+  ],
+  "Restore the reviewed stash including its staged changes. Keep the stash entry.": [
+    "還原已檢閱的 Stash，包含暫存變更，並保留此紀錄。",
+    "还原已检查的 Stash，包含暂存变更，并保留此记录。",
+    "確認したスタッシュをステージ済みの変更も含めて復元し、スタッシュを保持します。"
+  ],
+  "Restore the reviewed stash including its staged changes. Remove the entry only after a successful apply.": [
+    "還原已檢閱的 Stash，包含暫存變更，僅在套用成功後移除此紀錄。",
+    "还原已检查的 Stash，包含暂存变更，仅在应用成功后移除此记录。",
+    "ステージ済みの変更を含めて復元し、適用に成功した場合のみスタッシュを削除します。"
+  ],
+  "Restore the selected working file from the index.": [
+    "從索引還原所選工作檔案。",
+    "从索引还原所选工作文件。",
+    "選択した作業ファイルをインデックスから復元します。"
+  ],
+  "Result tree: {id}": [
+    "結果目錄樹：{id}",
+    "结果目录树：{id}",
+    "結果のツリー：{id}"
+  ],
+  "Return to {branch}": [
+    "返回 {branch}",
+    "返回 {branch}",
+    "{branch} に戻る"
+  ],
+  "Revert": [
+    "反轉提交",
+    "还原提交",
+    "リバート"
+  ],
+  "Review drop ({count})": [
+    "確認移除（{count}）",
+    "确认移除（{count}）",
+    "削除を確認（{count}）"
+  ],
+  "Review resolved result": [
+    "檢閱解決結果",
+    "检查解决结果",
+    "解決結果を確認"
+  ],
+  "Review selected drop": [
+    "檢閱待刪除項目",
+    "检查待删除项目",
+    "削除対象を確認"
+  ],
+  "Review {action}": [
+    "檢閱「{action}」",
+    "检查“{action}”",
+    "「{action}」の確認"
+  ],
+  "Reviewed changed files": [
+    "已檢閱的變更檔案",
+    "已检查的变更文件",
+    "確認済みの変更ファイル"
+  ],
+  "Reviewed new HEAD": [
+    "已檢閱的新 HEAD",
+    "已检查的新 HEAD",
+    "確認済みの新しい HEAD"
+  ],
+  "Reviewed paths ({count})": [
+    "已檢閱路徑（{count}）",
+    "已检查路径（{count}）",
+    "確認済みのパス（{count}）"
+  ],
+  "Reviewed remote commit": [
+    "已檢閱的遠端 Commit",
+    "已检查的远程提交",
+    "確認済みリモートコミット"
+  ],
+  "Same object": [
+    "相同物件",
+    "相同对象",
+    "同一オブジェクト"
+  ],
+  "Save current tracked staged and unstaged changes, then clean those changes from this worktree. Untracked files are kept.": [
+    "儲存目前已追蹤的暫存與未暫存異動，接著從此 Worktree 清除這些異動。未追蹤檔案會保留。",
+    "保存当前已跟踪的暂存与未暂存变更，然后从此 Worktree 清除这些变更。未跟踪文件会保留。",
+    "現在の追跡済みのステージ済み・未ステージ変更を保存し、この Worktree からそれらの変更を取り除きます。未追跡ファイルは保持されます。"
+  ],
+  "Save detached commit as branch": [
+    "將分離 Commit 儲存為分支",
+    "将分离提交保存为分支",
+    "分離したコミットをブランチに保存"
+  ],
+  "Save or commit tracked changes before applying another stash.": [
+    "套用其他 Stash 前，請先儲存或提交已追蹤異動。",
+    "应用其他 Stash 前，请先保存或提交已跟踪变更。",
+    "別の Stash を適用する前に追跡済み変更を保存またはコミットしてください。"
+  ],
+  "Save staged and unstaged tracked changes. Untracked files stay in the working tree.": [
+    "儲存已追蹤檔案的暫存與未暫存變更。未追蹤檔案會留在工作目錄。",
+    "保存已跟踪文件的暂存与未暂存变更。未跟踪文件会留在工作树。",
+    "追跡ファイルのステージ済みと未ステージの変更を保存します。未追跡ファイルは作業ツリーに残ります。"
+  ],
+  "Save stash": [
+    "儲存 Stash",
+    "保存 Stash",
+    "スタッシュを保存"
+  ],
+  "Save tracked stash": [
+    "暫存已追蹤的變更至 Stash",
+    "暂存已跟踪的变更至 Stash",
+    "追跡中の変更をスタッシュ"
+  ],
+  "Saved detached commit to {name}.": [
+    "已將分離的 Commit 儲存至 {name}。",
+    "已将分离的提交保存至 {name}。",
+    "分離したコミットを {name} に保存しました。"
+  ],
+  "Saved stashes ({count})": [
+    "已儲存的 Stash（{count}）",
+    "已保存的 Stash（{count}）",
+    "保存済み Stash（{count}）"
+  ],
+  "Search description or OID": [
+    "搜尋說明或 OID",
+    "搜索说明或 OID",
+    "説明または OID を検索"
+  ],
+  "Search remote branches": [
+    "搜尋遠端分支",
+    "搜索远程分支",
+    "リモートブランチを検索"
+  ],
+  "Search tag or OID": [
+    "搜尋 Tag 或 OID",
+    "搜索标签或 OID",
+    "タグまたは OID を検索"
+  ],
+  "Search targets": [
+    "搜尋目標",
+    "搜索目标",
+    "対象を検索"
+  ],
+  "Select configured remote": [
+    "選取已設定的遠端",
+    "选取已设置的远程",
+    "設定済みリモートを選択"
+  ],
+  "Select stashes": [
+    "選取 Stash",
+    "选取 Stash",
+    "スタッシュを選択"
+  ],
+  "Select the mainline parent of this merge commit": [
+    "選取此合併 Commit 的主線父 Commit",
+    "选取此合并提交的主线父提交",
+    "このマージコミットのメインラインの親を選択"
+  ],
+  "Select the parent used to replay this merge commit.": [
+    "選取重播此合併 Commit 時使用的父 Commit。",
+    "选取重放此合并提交时使用的父提交。",
+    "このマージコミットの再適用に使う親を選択してください。"
+  ],
+  "Selected commit": [
+    "所選 Commit",
+    "所选提交",
+    "選択したコミット"
+  ],
+  "Send the reviewed commit {id} to {target} using the Host Git credentials? No force push.": [
+    "要使用主機的 Git 認證資料將已檢閱的 Commit {id} 推送至 {target} 嗎？不會強制推送。",
+    "要使用主机的 Git 认证资料将已检查的提交 {id} 推送至 {target} 吗？不会强制推送。",
+    "ホストの Git 認証情報で確認済みのコミット {id} を {target} に送信しますか？強制プッシュは行いません。"
+  ],
+  "Set upstream": [
+    "設定上游",
+    "设置上游",
+    "上流を設定"
+  ],
+  "Shared repository stashes · all worktrees": [
+    "共用儲存庫 Stash · 所有 Worktree",
+    "共用仓库 Stash · 所有 Worktree",
+    "共有リポジトリの Stash · 全 Worktree"
+  ],
+  "Showing previous branches · Updating…": [
+    "正在更新，顯示先前的分支…",
+    "正在更新，显示先前的分支…",
+    "更新中 · 以前のブランチを表示しています…"
+  ],
+  "Showing the first 100 stashes.": [
+    "顯示前 100 筆 Stash。",
+    "显示前 100 条 Stash。",
+    "先頭 100 件の Stash を表示しています。"
+  ],
+  "Showing the first 100 stashes. Batch drop requires a complete list.": [
+    "顯示前 100 筆 Stash，批次移除需要完整清單。",
+    "显示前 100 条 Stash，批量移除需要完整列表。",
+    "先頭 100 件の Stash を表示。一括削除には完全な一覧が必要です。"
+  ],
+  "Showing the first 512 remote branches.": [
+    "僅顯示前 512 個遠端分支。",
+    "仅显示前 512 个远程分支。",
+    "先頭のリモートブランチ 512 件のみ表示しています。"
+  ],
+  "Showing up to 512 branches. Refresh from the Host; editing requires a complete catalog.": [
+    "最多顯示 512 個分支。請從主機重新整理，取得完整清單後才能編輯。",
+    "最多显示 512 个分支。请从主机刷新，获取完整列表后才能编辑。",
+    "最大 512 ブランチを表示します。編集にはホストから一覧全体を取得してください。"
+  ],
+  "Soft and Mixed reset preserve working files. Commit or stash changes before other integration operations.": [
+    "Soft 和 Mixed 重設會保留工作檔案。執行其他整合操作前請提交變更或存入 Stash。",
+    "Soft 和 Mixed 重置会保留工作文件。执行其他整合操作前请提交变更或存入 Stash。",
+    "Soft と Mixed では作業ファイルを保持します。他の統合操作の前にコミットまたはスタッシュしてください。"
+  ],
+  "Soft — keep staged": [
+    "Soft — 保留暫存內容",
+    "Soft — 保留暂存内容",
+    "Soft — ステージを保持"
+  ],
+  "Some tags are omitted or truncated ({count} omitted). Use desktop for mutations.": [
+    "部分 Tag 已略過或截短（略過 {count} 個）。請使用桌面版修改。",
+    "部分标签已略过或截短（略过 {count} 个）。请使用桌面版修改。",
+    "一部のタグが省略または短縮されました（省略 {count} 件）。変更はデスクトップ版で行ってください。"
+  ],
+  "Source: {name}": [
+    "來源：{name}",
+    "来源：{name}",
+    "作成元：{name}"
+  ],
+  "Stage edited file": [
+    "暫存編輯後的檔案",
+    "暂存编辑后的文件",
+    "編集済みファイルをステージ"
+  ],
+  "Stage exactly this full-file result. Other conflicts are preserved.": [
+    "將此完整檔案結果加入暫存區。其他衝突維持原狀。",
+    "将此完整文件结果加入暂存区。其他冲突维持原状。",
+    "このファイル全体をステージします。他の競合はそのまま残ります。"
+  ],
+  "Stage remaining changes and refresh before finishing the merge.": [
+    "請暫存剩餘變更並重新整理，再完成合併。",
+    "请暂存剩余变更并刷新，再完成合并。",
+    "残りの変更をステージして更新後にマージを完了してください。"
+  ],
+  "Stash": [
+    "Stash",
+    "Stash",
+    "Stash"
+  ],
+  "Stash actions": [
+    "Stash 操作",
+    "Stash 操作",
+    "スタッシュ操作"
+  ],
+  "Stash applied, but removal not confirmed. Review the refreshed list and Git status before retrying.": [
+    "已套用 Stash，但無法確認移除結果。請檢視更新後的清單與 Git 狀態再重試。",
+    "已应用 Stash，但无法确认移除结果。请查看更新后的列表与 Git 状态再重试。",
+    "Stash は適用されましたが削除は未確認です。更新された一覧と Git 状態を確認してから再試行してください。"
+  ],
+  "Stash applied; original retained": [
+    "已套用 Stash；保留原始 Stash",
+    "已应用 Stash；保留原始 Stash",
+    "Stash を適用しました。元の Stash は保持されています"
+  ],
+  "Stash catalog changed. Selection cleared; review again.": [
+    "Stash 清單已變更，已清除選取項目，請重新檢閱。",
+    "Stash 列表已变更，已清除选取项目，请重新检查。",
+    "スタッシュ一覧が変わり選択を解除しました。再確認してください。"
+  ],
+  "Stash description (optional)": [
+    "Stash 描述（選填）",
+    "Stash 描述（选填）",
+    "Stash の説明（任意）"
+  ],
+  "Stash details actions": [
+    "Stash 詳細操作",
+    "Stash 详情操作",
+    "Stash 詳細操作"
+  ],
+  "Stash dropped": [
+    "已移除 Stash",
+    "已移除 Stash",
+    "Stash を削除しました"
+  ],
+  "Stash popped": [
+    "已套用並移除 Stash",
+    "已应用并移除 Stash",
+    "Stash を適用して削除しました"
+  ],
+  "Stash result unconfirmed. Changes or conflicts may exist. Refresh before retrying; a failed apply does not automatically remove the stash.": [
+    "Stash 操作結果尚未確認。可能已有變更或衝突，請重新整理後再試。套用失敗不會自動移除 Stash。",
+    "Stash 操作结果尚未确认。可能已有变更或冲突，请刷新后再试。应用失败不会自动移除 Stash。",
+    "スタッシュの結果は未確認です。変更や競合の可能性があるため更新して再試行してください。適用失敗時にスタッシュは自動削除されません。"
+  ],
+  "Stash tracked changes": [
+    "Stash 已追蹤異動",
+    "Stash 已跟踪变更",
+    "追跡済み変更を Stash"
+  ],
+  "Stash tracked changes?": [
+    "Stash 已追蹤異動？",
+    "Stash 已跟踪变更？",
+    "追跡済み変更を Stash しますか？"
+  ],
+  "Stash {sha}": [
+    "Stash {sha}",
+    "Stash {sha}",
+    "Stash {sha}"
+  ],
+  "Stashes are shared across worktrees in this repository. Untracked files are not included.": [
+    "此儲存庫的 Stash 由所有 Worktree 共用，不包含未追蹤檔案。",
+    "此仓库的 Stash 由所有 Worktree 共用，不包含未跟踪文件。",
+    "このリポジトリの Stash は全 Worktree で共有します。未追跡ファイルは含まれません。"
+  ],
+  "Switch \"{name}\" from {from} to {to} in the same worktree? Existing terminals remain open and will use the changed working directory. Conflicting local changes are not overwritten.": [
+    "要在同一 Worktree 將「{name}」從 {from} 切換到 {to} 嗎？現有終端機會保持開啟並使用變更後的工作目錄。不會覆寫有衝突的本機變更。",
+    "要在同一工作树将“{name}”从 {from} 切换到 {to} 吗？现有终端会保持打开并使用更改后的工作目录。不会覆盖有冲突的本地更改。",
+    "同じワークツリーで「{name}」を {from} から {to} に切り替えますか？既存のターミナルは開いたまま変更後の作業ディレクトリを使います。競合するローカル変更は上書きしません。"
+  ],
+  "Switch branch in place?": [
+    "就地切換分支？",
+    "在原工作树切换分支？",
+    "同じワークツリーでブランチを切り替えますか？"
+  ],
+  "Switch current workspace": [
+    "切換目前工作區的分支",
+    "切换当前工作区的分支",
+    "現在のワークスペースで切り替える"
+  ],
+  "Switch from {branch} in this worktree.": [
+    "在此 Worktree 從 {branch} 切換分支。",
+    "在此工作树从 {branch} 切换分支。",
+    "このワークツリーで {branch} から切り替えます。"
+  ],
+  "Switched to {branch}": [
+    "已切換到 {branch}",
+    "已切换到 {branch}",
+    "{branch} に切り替えました"
+  ],
+  "Synchronization result not confirmed. Git state may have changed. Refresh before retrying.": [
+    "同步結果尚未確認。Git 狀態可能已變更，請重新整理後再試。",
+    "同步结果尚未确认。Git 状态可能已变更，请刷新后再试。",
+    "同期結果は未確認です。Git の状態が変わった可能性があります。更新後に再試行してください。"
+  ],
+  "Synchronize nested repository": [
+    "同步巢狀儲存庫",
+    "同步巢状仓库",
+    "入れ子のリポジトリを同期"
+  ],
+  "Tag changes unavailable in this Git state.": [
+    "目前 Git 狀態無法變更 Tag。",
+    "当前 Git 状态无法变更标签。",
+    "現在の Git 状態ではタグを変更できません。"
+  ],
+  "Tag object OID": [
+    "Tag 物件 OID",
+    "标签对象 OID",
+    "タグオブジェクト OID"
+  ],
+  "Tag result unconfirmed. Refresh before retrying.": [
+    "Tag 操作結果尚未確認。請重新整理後再試。",
+    "标签操作结果尚未确认。请刷新后再试。",
+    "タグ操作の結果は未確認です。更新して再試行してください。"
+  ],
+  "Tag writes unavailable in this Git state.": [
+    "目前 Git 狀態無法寫入 Tag。",
+    "当前 Git 状态无法写入标签。",
+    "現在の Git 状態ではタグを書き込めません。"
+  ],
+  "Take theirs": [
+    "採用對方版本",
+    "采用对方版本",
+    "相手側を採用"
+  ],
+  "Target commit": [
+    "目標 Commit",
+    "目标提交",
+    "対象コミット"
+  ],
+  "The Host supports up to 80 favorite branches.": [
+    "主機最多支援收藏 80 個分支。",
+    "主机最多支持收藏 80 个分支。",
+    "ホストでお気に入りにできるブランチは 80 件までです。"
+  ],
+  "The batch stops if the stash list or branch changes, or a reply is unconfirmed.": [
+    "若 Stash 清單或分支變更，或回覆未確認，批次作業會停止。",
+    "若 Stash 列表或分支更改，或回复未确认，批量作业会停止。",
+    "Stash 一覧またはブランチが変更された場合や応答が未確認の場合、一括処理を停止します。"
+  ],
+  "The operation applies to the current worktree only. No remote push is performed.": [
+    "僅套用至目前 Worktree，不會推送至遠端。",
+    "仅应用至当前工作树，不会推送至远程。",
+    "現在のワークツリーのみに適用し、リモートにはプッシュしません。"
+  ],
+  "The original branch, Workspace, Terminal and Agent tabs remain registered. Checking out a commit changes the files in this worktree.": [
+    "保留原分支、工作區、終端機和 Agent 分頁的登錄資訊。簽出 Commit 會變更此 Worktree 的檔案。",
+    "保留原分支、工作区、终端机和代理分页的登录信息。检出提交会变更此工作树的文件。",
+    "元のブランチ、ワークスペース、ターミナル、エージェントタブの登録は維持されます。チェックアウトするとこの作業ツリーのファイルが変わります。"
+  ],
+  "Theirs is the inverse-change side of the revert.": [
+    "反轉提交時，對方版本代表反向變更。",
+    "还原提交时，对方版本代表反向变更。",
+    "リバート時の相手側は逆方向の変更です。"
+  ],
+  "This detached commit is not saved to a local branch or tag. Save it before leaving Detached HEAD.": [
+    "此分離 Commit 尚未儲存至本機分支或 Tag。離開分離 HEAD 前請先儲存。",
+    "此分离提交尚未保存至本地分支或标签。离开分离 HEAD 前请先保存。",
+    "このコミットはローカルブランチやタグに保存されていません。分離 HEAD を離れる前に保存してください。"
+  ],
+  "This operation may rewrite local commit history. It does not push changes to a remote.": [
+    "此操作可能改寫本機 Commit 歷史，不會推送至遠端。",
+    "此操作可能改写本地提交历史，不会推送至远程。",
+    "ローカル履歴を書き換える可能性があります。リモートへのプッシュは行いません。"
+  ],
+  "This rewrites local history. Previous HEAD is recorded in ORIG_HEAD. Existing commit signatures are not retained when replayed. No remote refs will be changed.": [
+    "此操作會改寫本機歷史。先前的 HEAD 會記錄在 ORIG_HEAD。重播時不保留原 Commit 簽章，不會變更遠端參照。",
+    "此操作会改写本地历史。先前的 HEAD 会记录在 ORIG_HEAD。重放时不保留原提交签名，不会变更远程引用。",
+    "ローカル履歴を書き換え、以前の HEAD を ORIG_HEAD に記録します。再適用したコミットの元の署名は保持されません。リモート参照は変更しません。"
+  ],
+  "Too many parents for mobile. Use desktop.": [
+    "父提交數量超過手機版限制。請使用桌面版。",
+    "父提交数量超过手机版限制。请使用桌面版。",
+    "親がモバイル版の上限を超えています。デスクトップ版を使用してください。"
+  ],
+  "Track {target} from {branch}? This only changes branch tracking.": [
+    "要從 {branch} 追蹤 {target} 嗎？僅變更分支追蹤設定。",
+    "要从 {branch} 跟踪 {target} 吗？仅变更分支跟踪设置。",
+    "{branch} から {target} を追跡しますか？追跡設定のみ変更します。"
+  ],
+  "Tracked changes present. Apply and Pop require a clean tracked working tree.": [
+    "已追蹤檔案有變更。套用或套用並移除 Stash 前須先清理這些變更。",
+    "已跟踪文件有变更。应用或应用并移除 Stash 前须先清理这些变更。",
+    "追跡ファイルに変更があります。適用またはポップには追跡ファイルに変更がない状態が必要です。"
+  ],
+  "Tracked changes saved": [
+    "已儲存追蹤異動",
+    "已保存跟踪变更",
+    "追跡済み変更を保存しました"
+  ],
+  "Tracking branch": [
+    "追蹤分支",
+    "跟踪分支",
+    "追跡ブランチ"
+  ],
+  "Tracks {name}": [
+    "追蹤 {name}",
+    "跟踪 {name}",
+    "{name} を追跡"
+  ],
+  "Unmerged": [
+    "尚未合併",
+    "尚未合并",
+    "未マージ"
+  ],
+  "Unsupported Git operation": [
+    "不支援此 Git 操作",
+    "不支持此 Git 操作",
+    "未対応の Git 操作"
+  ],
+  "Unsupported upstream mapping": [
+    "不支援此上游對應",
+    "不支持此上游对应",
+    "未対応の上流設定"
+  ],
+  "Unused": [
+    "未使用",
+    "未使用",
+    "未使用"
+  ],
+  "Update this remote’s tracking branches only. No tags, pruning, or submodules.": [
+    "僅更新此遠端的追蹤分支。不擷取 Tag、不清除過期參照，也不更新子模組。",
+    "仅更新此远程的跟踪分支。不获取标签、不清除过期引用，也不更新子模组。",
+    "このリモートの追跡ブランチのみ更新します。タグ取得、不要な参照の削除、サブモジュール更新は行いません。"
+  ],
+  "Upstream": [
+    "上游",
+    "上游",
+    "上流"
+  ],
+  "Upstream not fetched: {name}": [
+    "尚未擷取上游：{name}",
+    "尚未获取上游：{name}",
+    "未取得の上流：{name}"
+  ],
+  "Upstream: {name}": [
+    "上游：{name}",
+    "上游：{name}",
+    "上流：{name}"
+  ],
+  "Use at most 512 bytes.": [
+    "最多 512 位元組。",
+    "最多 512 字节。",
+    "512 バイトまでです。"
+  ],
+  "Use current": [
+    "使用目前版本",
+    "使用当前版本",
+    "現在の版を使用"
+  ],
+  "Use incoming": [
+    "使用傳入版本",
+    "使用传入版本",
+    "取り込み側を使用"
+  ],
+  "Uses the last fetched remote-tracking commit. No automatic fetch, push or upstream changes.": [
+    "使用上次擷取的遠端追蹤 Commit。不會自動擷取、推送或變更上游。",
+    "使用上次获取的远程跟踪提交。不会自动获取、推送或变更上游。",
+    "前回取得したリモート追跡コミットを使います。自動フェッチ、プッシュ、上流の変更は行いません。"
+  ],
+  "View branch history": [
+    "查看分支歷史",
+    "查看分支历史",
+    "ブランチ履歴を表示"
+  ],
+  "Working files preserved": [
+    "已保留工作檔案",
+    "已保留工作文件",
+    "作業ファイルを保持"
+  ],
+  "Working files updated": [
+    "已更新工作檔案",
+    "已更新工作文件",
+    "作業ファイルを更新"
+  ],
+  "Working files will change to the reviewed tree.": [
+    "將依已檢閱的目錄樹更新工作檔案。",
+    "将依已检查的目录树更新工作文件。",
+    "確認したツリーに合わせて作業ファイルを更新します。"
+  ],
+  "Working tree has local changes. Commit or stash before pulling.": [
+    "工作目錄有本機變更。拉取前請先提交或存入 Stash。",
+    "工作树有本地变更。拉取前请先提交或存入 Stash。",
+    "ローカル変更があります。プルする前にコミットまたはスタッシュしてください。"
+  ],
+  "Worktree changed or is unavailable. Refresh branches.": [
+    "Worktree 已變更或無法使用。請重新整理分支。",
+    "工作树已变更或无法使用。请刷新分支。",
+    "ワークツリーが変わったか利用できません。ブランチを更新してください。"
+  ],
+  "Worktree creation not confirmed. Refresh before retrying.": [
+    "尚未確認 Worktree 是否建立。請重新整理後再試。",
+    "尚未确认工作树是否创建。请刷新后再试。",
+    "ワークツリーの作成は未確認です。更新して再試行してください。"
+  ],
+  "Worktree: {name}": [
+    "Worktree：{name}",
+    "工作树：{name}",
+    "ワークツリー：{name}"
+  ],
+  "{action} completed": [
+    "「{action}」已完成",
+    "“{action}”已完成",
+    "「{action}」が完了しました"
+  ],
+  "{action} completed.": [
+    "「{action}」已完成。",
+    "“{action}”已完成。",
+    "「{action}」が完了しました。"
+  ],
+  "{action} into {branch}?": [
+    "對 {branch} 執行「{action}」？",
+    "对 {branch} 执行“{action}”？",
+    "{branch} に対して「{action}」を実行しますか？"
+  ],
+  "{action} not confirmed. Refresh Git state before retrying; check local changes, remote and Host credentials.": [
+    "尚未確認「{action}」結果。請檢查本機變更、遠端及主機認證資料，重新整理 Git 狀態後再試。",
+    "尚未确认“{action}”结果。请检查本地变更、远程及主机认证资料，刷新 Git 状态后再试。",
+    "「{action}」の結果は未確認です。ローカル変更、リモート、ホストの認証情報を確認し、Git 状態を更新して再試行してください。"
+  ],
+  "{branch} · {count} stashes": [
+    "{branch} · {count} 筆 Stash",
+    "{branch} · {count} 笔 Stash",
+    "{branch} · スタッシュ {count} 件"
+  ],
+  "{confirmed} / {total} confirmed": [
+    "{confirmed} / {total} 已確認",
+    "{confirmed} / {total} 已确认",
+    "{confirmed} / {total} 確認済み"
+  ],
+  "{count} / {limit} selected": [
+    "已選 {count} / {limit}",
+    "已选 {count} / {limit}",
+    "選択中 {count} / {limit}"
+  ],
+  "{count} HEAD tree changes": [
+    "HEAD 目錄樹有 {count} 項變更",
+    "HEAD 目录树有 {count} 项变更",
+    "HEAD ツリーの変更 {count} 件"
+  ],
+  "{count} index changes": [
+    "{count} 項索引變更",
+    "{count} 项索引变更",
+    "インデックスの変更 {count} 件"
+  ],
+  "{count} local or remote tags": [
+    "{count} 個本機或遠端 Tag",
+    "{count} 个本地或远程标签",
+    "ローカルまたはリモートのタグ {count} 件"
+  ],
+  "{count} local tags · HEAD {id}": [
+    "{count} 個本機 Tag · HEAD {id}",
+    "{count} 个本地标签 · HEAD {id}",
+    "ローカルタグ {count} 件 · HEAD {id}"
+  ],
+  "{count} of {total} branches": [
+    "共 {total} 個分支，顯示 {count} 個",
+    "共 {total} 个分支，显示 {count} 个",
+    "全 {total} ブランチ中 {count} 件を表示"
+  ],
+  "{count} replayed commits": [
+    "已重播 {count} 筆 Commit",
+    "已重放 {count} 次提交",
+    "再適用したコミット {count} 件"
+  ],
+  "{count} selected outside filter": [
+    "有 {count} 筆已選取項目不在篩選結果中",
+    "有 {count} 条已选中项不在筛选结果中",
+    "フィルター外に {count} 件の選択"
+  ],
+  "{count} selected stashes": [
+    "已選 {count} 筆 Stash",
+    "已选 {count} 笔 Stash",
+    "選択したスタッシュ {count} 件"
+  ],
+  "{count} tag changes": [
+    "{count} 項 Tag 變更",
+    "{count} 项标签变更",
+    "タグの変更 {count} 件"
+  ],
+  "{count} unresolved conflicts": [
+    "尚有 {count} 個衝突未解決",
+    "尚有 {count} 个冲突未解决",
+    "未解決の競合 {count} 件"
+  ],
+  "{count} unsupported refs omitted.": [
+    "已略過 {count} 個不支援的參照。",
+    "已略过 {count} 个不支持的引用。",
+    "未対応の参照 {count} 件を省略しました。"
+  ],
+  "{description}\n\nTarget: {oid}\n\nNo remote push is performed.": [
+    "{description}\n\n目標：{oid}\n\n不會推送至遠端。",
+    "{description}\n\n目标：{oid}\n\n不会推送至远程。",
+    "{description}\n\n対象：{oid}\n\nリモートへのプッシュは行いません。"
+  ],
+  "{favorites} favorites · {branches} branches": [
+    "收藏 {favorites} 個 · {branches} 個分支",
+    "收藏 {favorites} 个 · {branches} 个分支",
+    "お気に入り {favorites} 件 · ブランチ {branches} 件"
+  ],
+  "{files} changed files, {conflicts} reviewed conflicts.": [
+    "{files} 個變更檔案，已檢閱 {conflicts} 個衝突。",
+    "{files} 个变更文件，已检查 {conflicts} 个冲突。",
+    "変更ファイル {files} 件、確認済みの競合 {conflicts} 件。"
+  ],
+  "{visible} of {total} stashes · {selected} selected": [
+    "{total} 筆 Stash 中顯示 {visible} 筆 · 已選取 {selected} 筆",
+    "{total} 条 Stash 中显示 {visible} 条 · 已选择 {selected} 条",
+    "{total} 件中 {visible} 件の Stash · {selected} 件選択"
+  ],
+  "↑ {ahead} ahead · ↓ {behind} behind": [
+    "↑ 領先 {ahead} · ↓ 落後 {behind}",
+    "↑ 领先 {ahead} · ↓ 落后 {behind}",
+    "↑ 先行 {ahead} · ↓ 遅れ {behind}"
+  ]
+}

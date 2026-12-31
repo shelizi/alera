@@ -1,0 +1,422 @@
+{
+  "AI": [
+    "AI",
+    "AI",
+    "AI"
+  ],
+  "About": [
+    "關於",
+    "关于",
+    "情報"
+  ],
+  "Account": [
+    "帳號",
+    "账号",
+    "アカウント"
+  ],
+  "Alera {version} is available. Downloading opens the APK in your device's browser, and Android asks to install it.": [
+    "Alera {version} 已推出。下載會在裝置瀏覽器開啟 APK，Android 將詢問是否安裝。",
+    "Alera {version} 已发布。下载会在设备浏览器打开 APK，Android 将询问是否安装。",
+    "Alera {version} が利用可能です。ダウンロードすると端末のブラウザーで APK が開き、Android がインストールの確認を表示します。"
+  ],
+  "App Language": [
+    "介面語言",
+    "界面语言",
+    "表示言語"
+  ],
+  "Ask before removing a managed workspace.": [
+    "移除受管理的工作區前詢問。",
+    "移除受管理的工作区前询问。",
+    "管理対象ワークスペースを削除する前に確認します。"
+  ],
+  "Ask before removing project metadata.": [
+    "移除專案中繼資料前詢問。",
+    "移除项目元数据前询问。",
+    "プロジェクトのメタデータを削除する前に確認します。"
+  ],
+  "Auto-Archive After Inactivity": [
+    "閒置後自動封存",
+    "闲置后自动归档",
+    "非アクティブ期間後に自動アーカイブ"
+  ],
+  "Autosave": [
+    "自動儲存",
+    "自动保存",
+    "自動保存"
+  ],
+  "Autosave Delay": [
+    "自動儲存延遲",
+    "自动保存延迟",
+    "自動保存の遅延"
+  ],
+  "Choose which hosts show quotas on Home": [
+    "選擇在首頁顯示額度的主機",
+    "选择在首页显示额度的主机",
+    "ホームにクォータを表示するホストを選択"
+  ],
+  "Cloud identity and notifications": [
+    "雲端身分與通知",
+    "云端身份与通知",
+    "クラウド ID と通知"
+  ],
+  "Configured on Host": [
+    "已在主機設定",
+    "已在主机配置",
+    "ホストで設定済み"
+  ],
+  "Confirm Project Removal": [
+    "移除專案前確認",
+    "移除项目前确认",
+    "プロジェクト削除前に確認"
+  ],
+  "Confirm Workspace Removal": [
+    "移除工作區前確認",
+    "移除工作区前确认",
+    "ワークスペース削除前に確認"
+  ],
+  "Copy Link": [
+    "複製連結",
+    "复制链接",
+    "リンクをコピー"
+  ],
+  "Could not export logs: {error}": [
+    "無法匯出日誌：{error}",
+    "无法导出日志：{error}",
+    "ログをエクスポートできません: {error}"
+  ],
+  "Could not load Agent Profiles. Close and retry.": [
+    "無法載入 Agent Profile。請關閉後再試。",
+    "无法加载 Agent 配置文件。请关闭后重试。",
+    "Agent プロファイルを読み込めませんでした。閉じて再試行してください。"
+  ],
+  "Could not open the download.": [
+    "無法開啟下載。",
+    "无法打开下载。",
+    "ダウンロードを開けませんでした。"
+  ],
+  "Could not restart runtime": [
+    "無法重新啟動 Runtime",
+    "无法重启 Runtime",
+    "Runtime を再起動できません"
+  ],
+  "Could not save Tab Size. Try again.": [
+    "無法儲存縮排寬度，請再試一次。",
+    "无法保存缩进宽度，请重试。",
+    "タブ幅を保存できませんでした。もう一度お試しください。"
+  ],
+  "Could not save autosave settings. Try again.": [
+    "無法儲存自動儲存設定，請再試一次。",
+    "无法保存自动保存设置，请重试。",
+    "自動保存の設定を保存できませんでした。もう一度お試しください。"
+  ],
+  "Could not save editor theme. Try again.": [
+    "無法儲存編輯器主題，請再試一次。",
+    "无法保存编辑器主题，请重试。",
+    "エディターのテーマを保存できませんでした。もう一度お試しください。"
+  ],
+  "Could not save language. Try again.": [
+    "無法儲存語言設定，請再試一次。",
+    "无法保存语言设置，请重试。",
+    "言語設定を保存できませんでした。もう一度お試しください。"
+  ],
+  "Crash Reports": [
+    "當機報告",
+    "崩溃报告",
+    "クラッシュレポート"
+  ],
+  "Current default is no longer available.": [
+    "目前的預設設定已無法使用。",
+    "当前的默认设置已不可用。",
+    "現在の既定値は利用できなくなりました。"
+  ],
+  "Days (0–365)": [
+    "天數（0–365）",
+    "天数（0–365）",
+    "日数（0–365）"
+  ],
+  "Days without activity before a workspace moves to Archived. Set 0 to disable automatic archiving.": [
+    "工作區移至封存前的閒置天數。設為 0 即停用自動封存。",
+    "工作区移至归档前的闲置天数。设为 0 即禁用自动归档。",
+    "ワークスペースをアーカイブするまでの非アクティブ日数です。0 で自動アーカイブを無効にします。"
+  ],
+  "Default Agent Profile": [
+    "預設 Agent Profile",
+    "默认 Agent 配置文件",
+    "既定の Agent プロファイル"
+  ],
+  "Diagnostics": [
+    "診斷",
+    "诊断",
+    "診断"
+  ],
+  "Disabled": [
+    "已停用",
+    "已禁用",
+    "無効"
+  ],
+  "Disabled by local-only privacy policy. Logs stay on this phone.": [
+    "依僅限本機隱私政策停用，日誌保留於此手機。",
+    "依仅限本地隐私政策禁用，日志保留于此手机。",
+    "ローカル限定のプライバシーポリシーにより無効化されています。ログはこの端末に保持されます。"
+  ],
+  "Download link copied.": [
+    "已複製下載連結。",
+    "已复制下载链接。",
+    "ダウンロードリンクをコピーしました。"
+  ],
+  "Editor Theme": [
+    "編輯器主題",
+    "编辑器主题",
+    "エディターのテーマ"
+  ],
+  "Editor indentation on this phone": [
+    "此手機的編輯器縮排",
+    "此手机的编辑器缩进",
+    "この端末のエディターのインデント"
+  ],
+  "Enter a whole number from 0 to 365.": [
+    "請輸入 0 至 365 的整數。",
+    "请输入 0 至 365 的整数。",
+    "0 から 365 までの整数を入力してください。"
+  ],
+  "Export Logs": [
+    "匯出日誌",
+    "导出日志",
+    "ログをエクスポート"
+  ],
+  "Follow System": [
+    "跟隨系統",
+    "跟随系统",
+    "システムに従う"
+  ],
+  "Font size, line spacing and margins": [
+    "字型大小、行距與邊距",
+    "字体大小、行距和边距",
+    "文字サイズ、行間、余白"
+  ],
+  "Force Restart": [
+    "強制重新啟動",
+    "强制重启",
+    "強制再起動"
+  ],
+  "Force Restart Runtime?": [
+    "強制重新啟動 Runtime？",
+    "强制重启 Runtime？",
+    "Runtime を強制再起動しますか？"
+  ],
+  "General": [
+    "一般",
+    "常规",
+    "一般"
+  ],
+  "Host default": [
+    "主機預設",
+    "主机默认",
+    "ホストの既定値"
+  ],
+  "Host settings sync live with every connected Alera client.": [
+    "主機設定會即時同步至所有已連線的 Alera 用戶端。",
+    "主机设置会实时同步至所有已连接的 Alera 客户端。",
+    "ホスト設定は接続中のすべての Alera クライアントにリアルタイムで同期されます。"
+  ],
+  "Idle seconds before saving": [
+    "閒置多久後儲存（秒）",
+    "空闲多久后保存（秒）",
+    "保存までのアイドル時間（秒）"
+  ],
+  "Later": [
+    "稍後",
+    "稍后",
+    "あとで"
+  ],
+  "Loading": [
+    "載入中",
+    "加载中",
+    "読み込み中"
+  ],
+  "Logs": [
+    "日誌",
+    "日志",
+    "ログ"
+  ],
+  "Logs And Crash Reports": [
+    "日誌與當機報告",
+    "日志和崩溃报告",
+    "ログとクラッシュレポート"
+  ],
+  "Manage": [
+    "管理",
+    "管理",
+    "管理"
+  ],
+  "Mobile Companion": [
+    "手機伴侶",
+    "手机伴侣",
+    "モバイルコンパニオン"
+  ],
+  "No default": [
+    "無預設",
+    "无默认",
+    "既定値なし"
+  ],
+  "No logs recorded yet.": [
+    "尚未記錄日誌。",
+    "尚未记录日志。",
+    "ログはまだ記録されていません。"
+  ],
+  "On this host": [
+    "在此主機",
+    "在此主机",
+    "このホスト"
+  ],
+  "On this phone": [
+    "此手機的設定",
+    "此手机的设置",
+    "この端末の設定"
+  ],
+  "Pair with desktop hosts to manage workspaces, terminals, and agent quotas from this phone.": [
+    "配對桌面主機，即可在此手機管理工作區、終端機及 Agent 額度。",
+    "配对桌面主机，即可在此手机管理工作区、终端和 Agent 额度。",
+    "デスクトップホストとペアリングし、この端末からワークスペース、ターミナル、Agent のクォータを管理できます。"
+  ],
+  "Report direct terminal agent status.": [
+    "回報直接終端機 Agent 狀態。",
+    "报告直接终端 Agent 状态。",
+    "直接ターミナルの Agent ステータスを報告します。"
+  ],
+  "Report status through the built-in Herdr integration on macOS and Linux.": [
+    "在 macOS 與 Linux 透過內建 Herdr 整合回報狀態。",
+    "在 macOS 与 Linux 通过内置 Herdr 集成报告状态。",
+    "macOS と Linux で組み込みの Herdr 連携によりステータスを報告します。"
+  ],
+  "Restart Runtime": [
+    "重新啟動 Runtime",
+    "重启 Runtime",
+    "Runtime を再起動"
+  ],
+  "Restart Runtime?": [
+    "重新啟動 Runtime？",
+    "重启 Runtime？",
+    "Runtime を再起動しますか？"
+  ],
+  "Restart the runtime host and reconnect this app.": [
+    "重新啟動 Runtime 主機並讓此 App 重新連線。",
+    "重启 Runtime 主机并让此 App 重新连接。",
+    "Runtime ホストを再起動し、このアプリを再接続します。"
+  ],
+  "Restarting disconnects every client. Active terminals, agents, and background jobs must stop first.": [
+    "重新啟動會中斷所有用戶端連線。執行中的終端機、Agent 與背景工作必須先停止。",
+    "重启会断开所有客户端连接。运行中的终端、Agent 与后台任务必须先停止。",
+    "再起動するとすべてのクライアントが切断されます。実行中のターミナル、Agent、バックグラウンドジョブを先に停止する必要があります。"
+  ],
+  "Retry autosave preferences": [
+    "重試讀取自動儲存設定",
+    "重试读取自动保存设置",
+    "自動保存設定の取得を再試行"
+  ],
+  "Retry editor preferences": [
+    "重試讀取編輯器設定",
+    "重试读取编辑器设置",
+    "エディター設定の取得を再試行"
+  ],
+  "Retry editor theme": [
+    "重試讀取編輯器主題",
+    "重试读取编辑器主题",
+    "テーマの取得を再試行"
+  ],
+  "Review, download and upload preferences": [
+    "檢視、下載及上傳偏好設定",
+    "查看、下载和上传偏好设置",
+    "設定の確認・ダウンロード・アップロード"
+  ],
+  "Runtime": [
+    "Runtime",
+    "Runtime",
+    "Runtime"
+  ],
+  "Runtime restarting": [
+    "Runtime 正在重新啟動",
+    "Runtime 正在重启",
+    "Runtime を再起動中"
+  ],
+  "Save idle edits to the paired Host, with conflict protection. Off by default.": [
+    "閒置時將編輯內容儲存至配對主機，並檢查衝突。預設關閉。",
+    "空闲时将编辑内容保存至配对主机，并检查冲突。默认关闭。",
+    "アイドル時に編集内容をペアリング済みホストへ保存し、競合を検出します。既定では無効です。"
+  ],
+  "Send Crash Reports": [
+    "傳送當機報告",
+    "发送崩溃报告",
+    "クラッシュレポートを送信"
+  ],
+  "Share the log files kept on this phone. Tokens are masked before anything is written.": [
+    "分享儲存於此手機的日誌檔案。權杖在寫入前已遮蔽。",
+    "分享保存在此手机的日志文件。令牌在写入前已遮蔽。",
+    "この端末に保存したログファイルを共有します。トークンは書き込み前にマスクされます。"
+  ],
+  "Status Hooks": [
+    "狀態 Hooks",
+    "状态 Hooks",
+    "ステータスフック"
+  ],
+  "Stay connected and hear from the group chat": [
+    "保持連線，收到群組聊天室的通知",
+    "保持连接，接收群组聊天室的通知",
+    "接続を保ち、グループチャットの通知を受け取ります"
+  ],
+  "System (adaptive)": [
+    "系統（自動調整）",
+    "系统（自动调整）",
+    "システム（自動調整）"
+  ],
+  "Tab Size": [
+    "縮排寬度",
+    "缩进宽度",
+    "タブ幅"
+  ],
+  "Terminal Display": [
+    "終端機顯示",
+    "终端显示",
+    "ターミナル表示"
+  ],
+  "Update available": [
+    "有可用更新",
+    "有可用更新",
+    "アップデートがあります"
+  ],
+  "Use Host Default": [
+    "使用主機預設",
+    "使用主机默认",
+    "ホストの既定値を使用"
+  ],
+  "Use This Folder": [
+    "使用此資料夾",
+    "使用此文件夹",
+    "このフォルダーを使用"
+  ],
+  "Workspace Directory": [
+    "工作區目錄",
+    "工作区目录",
+    "ワークスペースディレクトリ"
+  ],
+  "fx Status": [
+    "fx 狀態",
+    "fx 状态",
+    "fx ステータス"
+  ],
+  "{agent} Hooks": [
+    "{agent} Hooks",
+    "{agent} Hooks",
+    "{agent} フック"
+  ],
+  "{count} days": [
+    "{count} 天",
+    "{count} 天",
+    "{count} 日"
+  ],
+  "{size} spaces": [
+    "{size} 個空格",
+    "{size} 个空格",
+    "{size} スペース"
+  ]
+}

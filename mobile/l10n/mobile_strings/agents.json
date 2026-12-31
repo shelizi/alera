@@ -1,0 +1,1012 @@
+{
+  "Active tasks": [
+    "執行中的工作",
+    "运行中的任务",
+    "実行中のタスク"
+  ],
+  "Activity Actions": [
+    "動態操作",
+    "动态操作",
+    "アクティビティ操作"
+  ],
+  "Agent History": [
+    "Agent 歷程",
+    "Agent 历史",
+    "Agent 履歴"
+  ],
+  "Agent Type": [
+    "Agent 類型",
+    "Agent 类型",
+    "Agent の種類"
+  ],
+  "Agent actions": [
+    "Agent 操作",
+    "Agent 操作",
+    "Agent 操作"
+  ],
+  "Agent pinned on Host": [
+    "已在主機釘選 Agent",
+    "已在主机置顶 Agent",
+    "ホストで Agent をピン留めしました"
+  ],
+  "Agent started: {name}": [
+    "已啟動 Agent：{name}",
+    "已启动 Agent：{name}",
+    "Agent を起動しました: {name}"
+  ],
+  "Agent terminal closed": [
+    "Agent 終端機已關閉",
+    "Agent 终端已关闭",
+    "Agent ターミナルを閉じました"
+  ],
+  "Agent unpinned": [
+    "已取消釘選 Agent",
+    "已取消置顶 Agent",
+    "Agent のピン留めを解除しました"
+  ],
+  "Alera CLI Command": [
+    "Alera CLI 指令",
+    "Alera CLI 命令",
+    "Alera CLI コマンド"
+  ],
+  "Alera CLI Skill": [
+    "Alera CLI Skill",
+    "Alera CLI Skill",
+    "Alera CLI スキル"
+  ],
+  "Alera Orchestration Skill": [
+    "Alera 協調 Skill",
+    "Alera 协调 Skill",
+    "Alera オーケストレーションスキル"
+  ],
+  "All Projects": [
+    "所有專案",
+    "所有项目",
+    "すべてのプロジェクト"
+  ],
+  "All branches": [
+    "所有分支",
+    "所有分支",
+    "すべてのブランチ"
+  ],
+  "All providers": [
+    "所有供應商",
+    "所有供应商",
+    "すべてのプロバイダー"
+  ],
+  "All source accounts": [
+    "所有來源帳號",
+    "所有来源账号",
+    "すべてのソースアカウント"
+  ],
+  "All workspaces": [
+    "所有工作區",
+    "所有工作区",
+    "すべてのワークスペース"
+  ],
+  "Assigned": [
+    "派工",
+    "派工",
+    "割り当て"
+  ],
+  "Assistant": [
+    "助理",
+    "助手",
+    "アシスタント"
+  ],
+  "Change the filter or search.": [
+    "變更篩選或搜尋條件。",
+    "更改筛选或搜索条件。",
+    "フィルターまたは検索条件を変更してください。"
+  ],
+  "Checking registration": [
+    "正在檢查註冊狀態",
+    "正在检查注册状态",
+    "登録状態を確認中"
+  ],
+  "Clear Filter": [
+    "清除篩選",
+    "清除筛选",
+    "フィルターをクリア"
+  ],
+  "Clear Finished": [
+    "清除已結束",
+    "清除已结束",
+    "終了分を消去"
+  ],
+  "Clear agent filter": [
+    "清除 Agent 篩選條件",
+    "清除代理筛选条件",
+    "絞り込みを解除"
+  ],
+  "Clear history query": [
+    "清除歷程搜尋",
+    "清除历史搜索",
+    "履歴検索をクリア"
+  ],
+  "Close Agent Terminal": [
+    "關閉 Agent 終端機",
+    "关闭 Agent 终端",
+    "Agent ターミナルを閉じる"
+  ],
+  "Close message search": [
+    "關閉訊息搜尋",
+    "关闭消息搜索",
+    "メッセージ検索を閉じる"
+  ],
+  "Close the {agent} terminal?": [
+    "要關閉 {agent} 終端機嗎？",
+    "要关闭 {agent} 终端吗？",
+    "{agent} のターミナルを閉じますか？"
+  ],
+  "Collapse details": [
+    "收合詳細資訊",
+    "折叠详情",
+    "詳細を折りたたむ"
+  ],
+  "Collapse {group}": [
+    "收合 {group}",
+    "折叠 {group}",
+    "{group} を折りたたむ"
+  ],
+  "Context": [
+    "上下文",
+    "上下文",
+    "コンテキスト"
+  ],
+  "Copy message": [
+    "複製訊息",
+    "复制消息",
+    "メッセージをコピー"
+  ],
+  "Could not close agent terminal. Check the host connection and retry.": [
+    "無法關閉 Agent 終端機。請檢查主機連線後重試。",
+    "无法关闭 Agent 终端。请检查主机连接后重试。",
+    "Agent ターミナルを閉じられませんでした。ホストへの接続を確認して再試行してください。"
+  ],
+  "Could not close agent: {error}": [
+    "無法關閉 Agent：{error}",
+    "无法关闭 Agent：{error}",
+    "Agent を閉じられません: {error}"
+  ],
+  "Could not confirm launch: {error}": [
+    "無法確認啟動：{error}",
+    "无法确认启动：{error}",
+    "起動を確認できません: {error}"
+  ],
+  "Could not copy message": [
+    "無法複製訊息",
+    "无法复制消息",
+    "メッセージをコピーできませんでした"
+  ],
+  "Could not load agents. Refresh to retry.": [
+    "無法載入 Agent。請重新整理以重試。",
+    "无法加载代理。请刷新重试。",
+    "エージェントを読み込めません。更新して再試行してください。"
+  ],
+  "Could not open the web page.": [
+    "無法開啟網頁。",
+    "无法打开网页。",
+    "ウェブページを開けませんでした。"
+  ],
+  "Could not save the change. Try again.": [
+    "無法儲存變更，請再試一次。",
+    "无法保存更改，请重试。",
+    "変更を保存できませんでした。もう一度お試しください。"
+  ],
+  "Could not search the connected Host. Reconnect or try again.": [
+    "無法搜尋已連線的 Host。請重新連線或再試一次。",
+    "无法搜索已连接的 Host。请重新连接或再试一次。",
+    "接続中の Host を検索できません。再接続するか、もう一度お試しください。"
+  ],
+  "Could not verify the native session and authorization. Refresh to check again.": [
+    "無法驗證原生工作階段及授權。請重新整理再檢查。",
+    "无法验证原生会话和授权。请刷新后再检查。",
+    "ネイティブセッションと権限を確認できません。更新して再確認してください。"
+  ],
+  "Could not verify the selected native session or authorization.": [
+    "無法確認所選的工作階段或授權。",
+    "无法确认所选的会话或授权。",
+    "選択したセッションまたは認可を確認できませんでした。"
+  ],
+  "Dashboard unavailable": [
+    "儀表板無法使用",
+    "仪表板不可用",
+    "ダッシュボードを利用できません"
+  ],
+  "Details · Timeline ({count})": [
+    "詳細資訊 · 時間軸（{count}）",
+    "详情 · 时间轴（{count}）",
+    "詳細 · タイムライン（{count}）"
+  ],
+  "Discard pending launch?": [
+    "捨棄待確認啟動請求？",
+    "放弃待确认启动请求？",
+    "確認待ちの起動リクエストを破棄しますか？"
+  ],
+  "Exact saved Session confirmed. No new prompt was sent.": [
+    "已確認原先儲存的工作階段，未送出新提示詞。",
+    "已确认原先保存的会话，未发送新提示词。",
+    "保存された元のセッションを確認しました。新しいプロンプトは送信していません。"
+  ],
+  "Existing verified Tab found. No additional Agent needs to be started.": [
+    "已找到驗證過的現有分頁，無須另啟 Agent。",
+    "已找到验证过的现有标签页，无需另启代理。",
+    "確認済みのタブが見つかりました。追加のエージェントを起動する必要はありません。"
+  ],
+  "Expand details": [
+    "展開詳細資訊",
+    "展开详情",
+    "詳細を展開"
+  ],
+  "Expand {group}": [
+    "展開 {group}",
+    "展开 {group}",
+    "{group} を展開"
+  ],
+  "Filter agents and workspaces": [
+    "篩選 Agent 和工作區",
+    "筛选代理和工作区",
+    "エージェントとワークスペースを絞り込む"
+  ],
+  "Find existing Tab": [
+    "尋找現有分頁",
+    "查找现有标签页",
+    "既存のタブを探す"
+  ],
+  "Find in messages": [
+    "搜尋訊息",
+    "搜索消息",
+    "メッセージ内を検索"
+  ],
+  "Finished": [
+    "已結束",
+    "已结束",
+    "終了"
+  ],
+  "Generate overall summary": [
+    "產生整體摘要",
+    "生成整体摘要",
+    "全体要約を生成"
+  ],
+  "Generate report summary": [
+    "產生報告摘要",
+    "生成报告摘要",
+    "レポート要約を生成"
+  ],
+  "Goal": [
+    "目標",
+    "目标",
+    "目標"
+  ],
+  "Grouped list": [
+    "分組清單",
+    "分组列表",
+    "グループ化一覧"
+  ],
+  "Hidden": [
+    "已隱藏",
+    "已隐藏",
+    "非表示"
+  ],
+  "Hidden ({count})": [
+    "已隱藏（{count}）",
+    "已隐藏（{count}）",
+    "非表示（{count}）"
+  ],
+  "Hide card (keeps running)": [
+    "隱藏卡片（持續執行）",
+    "隐藏卡片（继续运行）",
+    "カードを非表示（実行は継続）"
+  ],
+  "Historical messages": [
+    "歷史訊息",
+    "历史消息",
+    "履歴メッセージ"
+  ],
+  "History access unavailable. Check the Host connection.": [
+    "無法存取歷史紀錄。請檢查主機連線。",
+    "无法访问历史记录。请检查主机连接。",
+    "履歴にアクセスできません。ホスト接続を確認してください。"
+  ],
+  "Host Tools": [
+    "主機工具",
+    "主机工具",
+    "ホストツール"
+  ],
+  "Host acknowledged instruction. Check the Agent status.": [
+    "主機已確認收到指令，請檢查 Agent 狀態。",
+    "主机已确认收到指令，请检查 Agent 状态。",
+    "ホストが指示を受理しました。Agent の状態を確認してください。"
+  ],
+  "Host connection changed. Reload messages.": [
+    "主機連線已變更，請重新載入訊息。",
+    "主机连接已更改，请重新加载消息。",
+    "ホスト接続が変更されました。メッセージを再読み込みしてください。"
+  ],
+  "Host connection changed. Search again.": [
+    "主機連線已變更，請重新搜尋。",
+    "主机连接已更改，请重新搜索。",
+    "ホスト接続が変更されました。再検索してください。"
+  ],
+  "Initial Prompt": [
+    "初始提示詞",
+    "初始提示词",
+    "初期プロンプト"
+  ],
+  "Install Or Update": [
+    "安裝或更新",
+    "安装或更新",
+    "インストールまたは更新"
+  ],
+  "Instruction": [
+    "指令",
+    "指令",
+    "指示"
+  ],
+  "Instruction not confirmed. Inspect the Agent before sending again.": [
+    "指令尚未確認，再次傳送前請檢查 Agent。",
+    "指令尚未确认，再次发送前请检查 Agent。",
+    "指示は未確認です。再送信前に Agent を確認してください。"
+  ],
+  "Interrupt": [
+    "中斷",
+    "中断",
+    "中断"
+  ],
+  "Interrupt Agent": [
+    "中斷 Agent",
+    "中断 Agent",
+    "Agent を中断"
+  ],
+  "Interrupt acknowledged for {count} of {total}. Last request unconfirmed. Refresh before another attempt.": [
+    "已確認 {total} 筆中的 {count} 筆中斷請求。最後一筆尚未確認，請重新整理後再試。",
+    "已确认 {total} 条中的 {count} 条中断请求。最后一条尚未确认，请刷新后重试。",
+    "中断要求 {total} 件中 {count} 件を確認しました。最後の要求は未確認です。更新して再試行してください。"
+  ],
+  "Interrupt acknowledged for {count} of {total}. Run changed or connection unavailable. Refresh before another attempt.": [
+    "已確認 {total} 筆中的 {count} 筆中斷請求。工作已變更或連線無法使用，請重新整理後再試。",
+    "已确认 {total} 条中的 {count} 条中断请求。任务已变化或连接不可用，请刷新后重试。",
+    "中断要求 {total} 件中 {count} 件を確認しました。タスクが変わったか接続できません。更新して再試行してください。"
+  ],
+  "Interrupt acknowledged for {count} tasks. Waiting for Agent status.": [
+    "已確認 {count} 個工作的中斷請求，正在等待 Agent 狀態。",
+    "已确认 {count} 个任务的中断请求，正在等待代理状态。",
+    "{count} 件の中断要求を確認しました。エージェントの状態を待っています。"
+  ],
+  "Interrupt not confirmed: {error}": [
+    "中斷尚未確認：{error}",
+    "中断尚未确认：{error}",
+    "中断は未確認です: {error}"
+  ],
+  "Interrupt selected agents?": [
+    "中斷所選 Agent？",
+    "中断所选代理？",
+    "選択したエージェントを中断しますか？"
+  ],
+  "Interrupt sent. Waiting for Agent status.": [
+    "已傳送中斷指令，等待 Agent 狀態。",
+    "已发送中断命令，等待 Agent 状态。",
+    "中断を送信しました。Agent の状態を確認中です。"
+  ],
+  "Interrupt tasks": [
+    "中斷工作",
+    "中断任务",
+    "タスクを中断"
+  ],
+  "Interrupt the current task of {agent} in {workspace}? The Terminal stays open.": [
+    "中斷 {workspace} 中 {agent} 的目前任務？終端機將保持開啟。",
+    "中断 {workspace} 中 {agent} 的当前任务？终端保持打开。",
+    "{workspace} の {agent} の現在のタスクを中断しますか？ターミナルは開いたままです。"
+  ],
+  "Interrupt {count} reviewed Agent tasks across workspaces. Terminals stay open.": [
+    "將跨工作區中斷 {count} 個已檢閱的 Agent 工作。終端機會保持開啟。",
+    "将跨工作区中断 {count} 个已查看的代理任务。终端将保持打开。",
+    "各ワークスペースの確認済みタスク {count} 件を中断します。ターミナルは開いたままです。"
+  ],
+  "Interrupted": [
+    "已中斷",
+    "已中断",
+    "中断済み"
+  ],
+  "Just now": [
+    "剛剛",
+    "刚刚",
+    "たった今"
+  ],
+  "Launch": [
+    "啟動",
+    "启动",
+    "起動"
+  ],
+  "Launch not yet confirmed. Retry the same request or discard it after checking the Host.": [
+    "啟動尚未確認。重試相同請求，或檢查主機後捨棄請求。",
+    "启动尚未确认。重试相同请求，或检查主机后放弃请求。",
+    "起動は未確認です。同じリクエストを再試行するか、ホストを確認して破棄してください。"
+  ],
+  "Live snapshot · Host checkpoint and summary actions are unavailable.": [
+    "即時快照 · 主機檢查點及摘要操作無法使用。",
+    "实时快照 · 主机检查点及摘要操作不可用。",
+    "ライブスナップショット · ホストのチェックポイントと要約操作は利用できません。"
+  ],
+  "Load older messages": [
+    "載入更早的訊息",
+    "加载更早的消息",
+    "以前のメッセージを読み込む"
+  ],
+  "Loading agents…": [
+    "正在載入 Agent…",
+    "正在加载代理…",
+    "エージェントを読み込み中…"
+  ],
+  "Locate existing Tab": [
+    "尋找現有分頁",
+    "查找现有标签页",
+    "既存のタブを検索"
+  ],
+  "Locate or recover session": [
+    "定位或復原 Session",
+    "定位或恢复 Session",
+    "セッションを特定または復元"
+  ],
+  "Locate or recover {title}": [
+    "定位或復原 {title}",
+    "定位或恢复 {title}",
+    "{title} を特定または復元"
+  ],
+  "Manage agents": [
+    "管理 Agent",
+    "管理 Agent",
+    "Agent を管理"
+  ],
+  "Mark All as Read": [
+    "全部標示為已讀",
+    "全部标记为已读",
+    "すべて既読にする"
+  ],
+  "Mark as read": [
+    "標示為已讀",
+    "标记为已读",
+    "既読にする"
+  ],
+  "Mark as unread": [
+    "標示為未讀",
+    "标记为未读",
+    "未読にする"
+  ],
+  "Mark selected read": [
+    "將所選項目標為已讀",
+    "将所选项标为已读",
+    "選択項目を既読にする"
+  ],
+  "Mark unread": [
+    "標為未讀",
+    "标为未读",
+    "未読にする"
+  ],
+  "Matched: {field}": [
+    "相符欄位：{field}",
+    "匹配字段：{field}",
+    "一致した項目：{field}"
+  ],
+  "Maximum {count} selected": [
+    "最多可選 {count} 項",
+    "最多可选 {count} 项",
+    "最大 {count} 件まで選択可能"
+  ],
+  "Message copied": [
+    "已複製訊息",
+    "已复制消息",
+    "メッセージをコピーしました"
+  ],
+  "Milestone": [
+    "里程碑",
+    "里程碑",
+    "マイルストーン"
+  ],
+  "Needs You": [
+    "需要您處理",
+    "需要您处理",
+    "要対応"
+  ],
+  "Needs You ({count})": [
+    "需要您處理（{count}）",
+    "需要您处理（{count}）",
+    "対応が必要（{count}）"
+  ],
+  "Needs review": [
+    "需要檢視",
+    "需要查看",
+    "確認が必要"
+  ],
+  "Next agent status": [
+    "下一個 Agent 狀態",
+    "下一个 Agent 状态",
+    "次の Agent ステータス"
+  ],
+  "Next message match": [
+    "下一筆訊息符合項目",
+    "下一条消息匹配项",
+    "次のメッセージ一致"
+  ],
+  "No Agent Context reported.": [
+    "尚無 Agent 上下文報告。",
+    "尚无 Agent 上下文报告。",
+    "Agent コンテキストの報告がありません。"
+  ],
+  "No Agent activity yet": [
+    "還沒有 Agent 動態",
+    "还没有 Agent 动态",
+    "Agent の動きはまだありません"
+  ],
+  "No agents in this status": [
+    "此狀態沒有 Agent",
+    "此状态没有 Agent",
+    "この状態の Agent がありません"
+  ],
+  "No eligible agents match": [
+    "沒有符合條件的 Agent",
+    "没有符合条件的代理",
+    "条件に合うエージェントはありません"
+  ],
+  "No loaded matches": [
+    "已載入訊息中沒有符合項目",
+    "已加载消息中没有匹配项",
+    "読み込み済みメッセージに一致なし"
+  ],
+  "No matching Claude/Codex Profile configured.": [
+    "尚未設定相符的 Claude/Codex Profile。",
+    "尚未设置匹配的 Claude/Codex 配置文件。",
+    "一致する Claude/Codex プロファイルが設定されていません。"
+  ],
+  "No matching agents": [
+    "沒有符合的 Agent",
+    "没有匹配的 Agent",
+    "一致する Agent がありません"
+  ],
+  "No matching agents need you": [
+    "沒有符合且需要您處理的 Agent",
+    "没有匹配且需要您处理的 Agent",
+    "対応が必要な Agent が見つかりません"
+  ],
+  "No matching items": [
+    "沒有符合的項目",
+    "没有匹配的项",
+    "一致する項目はありません"
+  ],
+  "No matching sessions": [
+    "沒有符合的 Session",
+    "没有匹配的 Session",
+    "一致するセッションがありません"
+  ],
+  "No running agents": [
+    "沒有執行中的 Agent",
+    "没有运行中的 Agent",
+    "実行中の Agent がありません"
+  ],
+  "No verified existing Tab found.": [
+    "找不到已驗證的現有分頁。",
+    "找不到已验证的现有标签页。",
+    "確認済みのタブが見つかりません。"
+  ],
+  "Open Agent": [
+    "開啟 Agent",
+    "打开 Agent",
+    "Agent を開く"
+  ],
+  "Open Terminal": [
+    "開啟終端機",
+    "打开终端",
+    "ターミナルを開く"
+  ],
+  "Open an agent terminal on the host.": [
+    "在主機上開啟 Agent 終端機。",
+    "在主机上打开 Agent 终端。",
+    "ホストで Agent ターミナルを開いてください。"
+  ],
+  "Pin Agent to top": [
+    "釘選 Agent 至頂端",
+    "置顶 Agent",
+    "Agent を上部にピン留め"
+  ],
+  "Pin not confirmed. Refresh before changing it again.": [
+    "釘選尚未確認，再次變更前請重新整理。",
+    "置顶尚未确认，再次更改前请刷新。",
+    "ピン留めは未確認です。再変更前に更新してください。"
+  ],
+  "Previous agent status": [
+    "上一個 Agent 狀態",
+    "上一个 Agent 状态",
+    "前の Agent ステータス"
+  ],
+  "Previous message match": [
+    "上一筆訊息符合項目",
+    "上一条消息匹配项",
+    "前のメッセージ一致"
+  ],
+  "Previous workspace": [
+    "先前工作區",
+    "之前的工作区",
+    "以前のワークスペース"
+  ],
+  "Progress": [
+    "進度",
+    "进度",
+    "進捗"
+  ],
+  "Provider": [
+    "供應商",
+    "供应商",
+    "プロバイダー"
+  ],
+  "Reached the mobile preview limit of 300 messages.": [
+    "已達手機預覽上限 300 筆訊息。",
+    "已达手机预览上限 300 条消息。",
+    "モバイルプレビューの上限 300 メッセージに達しました。"
+  ],
+  "Read": [
+    "已讀",
+    "已读",
+    "既読"
+  ],
+  "Read & hide": [
+    "標為已讀並隱藏",
+    "标为已读并隐藏",
+    "既読にして隠す"
+  ],
+  "Recent milestones": [
+    "近期里程碑",
+    "近期里程碑",
+    "最近のマイルストーン"
+  ],
+  "Refresh Agent Context": [
+    "重新整理 Agent 上下文",
+    "刷新 Agent 上下文",
+    "Agent コンテキストを更新"
+  ],
+  "Refresh agents": [
+    "重新整理 Agent",
+    "刷新 Agent",
+    "Agent を更新"
+  ],
+  "Refresh history search": [
+    "重新整理歷程搜尋",
+    "刷新历史搜索",
+    "履歴検索を更新"
+  ],
+  "Refresh selection": [
+    "重新整理選取項目",
+    "刷新所选项",
+    "選択を更新"
+  ],
+  "Regenerate overall summary": [
+    "重新產生整體摘要",
+    "重新生成整体摘要",
+    "全体要約を再生成"
+  ],
+  "Regenerate report summary": [
+    "重新產生報告摘要",
+    "重新生成报告摘要",
+    "レポート要約を再生成"
+  ],
+  "Register": [
+    "註冊",
+    "注册",
+    "登録"
+  ],
+  "Reload messages": [
+    "重新載入訊息",
+    "重新加载消息",
+    "メッセージを再読み込み"
+  ],
+  "Report": [
+    "報告",
+    "报告",
+    "レポート"
+  ],
+  "Requests stop on a changed run or an unconfirmed response. No automatic retries.": [
+    "執行狀態變更或回應未確認時會停止送出請求，不會自動重試。",
+    "运行状态变化或响应未确认时会停止发送请求，不会自动重试。",
+    "実行状態が変わるか応答を確認できない場合は送信を停止します。自動再試行はしません。"
+  ],
+  "Resume exact session": [
+    "恢復原工作階段",
+    "恢复原会话",
+    "元のセッションを再開"
+  ],
+  "Resume is unavailable for the current Host connection.": [
+    "目前的主機連線無法恢復工作階段。",
+    "当前主机连接无法恢复会话。",
+    "現在のホスト接続では再開できません。"
+  ],
+  "Resume not confirmed. Locate the existing Tab before retrying the same request.": [
+    "尚未確認復原結果。請先尋找現有分頁，再重試同一請求。",
+    "尚未确认恢复结果。请先查找现有标签页，再重试同一请求。",
+    "再開を確認できません。既存のタブを探してから同じ要求を再試行してください。"
+  ],
+  "Retry exact resume": [
+    "重試恢復原工作階段",
+    "重试恢复原会话",
+    "元のセッションの再開を再試行"
+  ],
+  "Retry same resume": [
+    "重試同一復原請求",
+    "重试同一恢复请求",
+    "同じ再開要求を再試行"
+  ],
+  "Review interrupts": [
+    "檢閱中斷請求",
+    "查看中断请求",
+    "中断内容を確認"
+  ],
+  "Run changed · select again": [
+    "執行狀態已變更 · 請重新選取",
+    "运行状态已变化 · 请重新选择",
+    "実行状態が変わりました · 再選択してください"
+  ],
+  "Runner": [
+    "執行工具",
+    "运行工具",
+    "ランナー"
+  ],
+  "Search Worktrees": [
+    "搜尋 Worktree",
+    "搜索 Worktree",
+    "Worktree を検索"
+  ],
+  "Search across all registered workspaces, or narrow by workspace and provider.": [
+    "搜尋所有已註冊工作區，或依工作區與供應商縮小範圍。",
+    "搜索所有已注册工作区，或按工作区与供应商缩小范围。",
+    "すべての登録済みワークスペースを検索するか、ワークスペースとプロバイダーで絞り込んでください。"
+  ],
+  "Search agents, terminals, projects, workspaces": [
+    "搜尋 Agent、終端機、專案、工作區",
+    "搜索 Agent、终端、项目、工作区",
+    "エージェント、ターミナル、プロジェクト、ワークスペースを検索"
+  ],
+  "Search covers {count} loaded messages only.": [
+    "僅搜尋已載入的 {count} 筆訊息。",
+    "仅搜索已加载的 {count} 条消息。",
+    "読み込み済みの {count} メッセージのみ検索します。"
+  ],
+  "Search indexed session previews": [
+    "搜尋已索引的 Session 預覽",
+    "搜索已索引的 Session 预览",
+    "インデックス済みセッションプレビューを検索"
+  ],
+  "Search loaded messages": [
+    "搜尋已載入訊息",
+    "搜索已加载消息",
+    "読み込み済みメッセージを検索"
+  ],
+  "Select Agent Profile": [
+    "選擇 Agent Profile",
+    "选择 Agent 配置文件",
+    "Agent プロファイルを選択"
+  ],
+  "Select Agent Type": [
+    "選擇 Agent 類型",
+    "选择 Agent 类型",
+    "Agent の種類を選択"
+  ],
+  "Select Workspace": [
+    "選擇工作區",
+    "选择工作区",
+    "ワークスペースを選択"
+  ],
+  "Select Worktree": [
+    "選擇 Worktree",
+    "选择 Worktree",
+    "Worktree を選択"
+  ],
+  "Select another status.": [
+    "選擇其他狀態。",
+    "选择其他状态。",
+    "別の状態を選択してください。"
+  ],
+  "Select matching Profile": [
+    "選取相符的 Profile",
+    "选择匹配的配置文件",
+    "一致するプロファイルを選択"
+  ],
+  "Selection changed. Clear or reselect the current runs.": [
+    "選取項目已變更。請清除或重新選取目前的工作。",
+    "所选项已变化。请清除或重新选择当前任务。",
+    "選択内容が変わりました。解除するか現在のタスクを選び直してください。"
+  ],
+  "Send instruction": [
+    "傳送指令",
+    "发送指令",
+    "指示を送信"
+  ],
+  "Send to this idle conversation without opening its Terminal.": [
+    "不開啟終端機，直接傳送至此閒置對話。",
+    "不打开终端，直接发送至此空闲对话。",
+    "ターミナルを開かずに、この待機中の会話へ送信します。"
+  ],
+  "Session recovery": [
+    "工作階段復原",
+    "会话恢复",
+    "セッションの復旧"
+  ],
+  "Show Activity List": [
+    "顯示動態清單",
+    "显示动态列表",
+    "アクティビティ一覧を表示"
+  ],
+  "Show Dashboard": [
+    "顯示儀表板",
+    "显示仪表板",
+    "ダッシュボードを表示"
+  ],
+  "Show card": [
+    "顯示卡片",
+    "显示卡片",
+    "カードを表示"
+  ],
+  "Show cards": [
+    "顯示卡片",
+    "显示卡片",
+    "カードを表示"
+  ],
+  "Source account (returned matches)": [
+    "來源帳號（符合結果）",
+    "来源账号（匹配结果）",
+    "ソースアカウント（一致結果）"
+  ],
+  "Start Agent with Prompt": [
+    "啟動 Agent 並送出指令",
+    "启动 Agent 并发送指令",
+    "プロンプト付きで Agent を開始"
+  ],
+  "Start the original {provider} conversation using its Host-verified {account}? Confirm the configured CLI account is correct. No new prompt will be sent.": [
+    "要以主機驗證的 {account} 恢復原本的 {provider} 對話嗎？請確認 CLI 設定的帳號正確。系統不會送出新提示詞。",
+    "要使用主机验证的 {account} 恢复原来的 {provider} 对话吗？请确认 CLI 配置的账号正确。系统不会发送新提示词。",
+    "ホストで確認済みの {account} で元の {provider} の会話を再開しますか？CLI のアカウント設定を確認してください。新しいプロンプトは送信されません。"
+  ],
+  "Status board": [
+    "狀態看板",
+    "状态看板",
+    "ステータスボード"
+  ],
+  "Status unknown": [
+    "狀態不明",
+    "状态不明",
+    "状態不明"
+  ],
+  "Steer": [
+    "引導",
+    "引导",
+    "指示"
+  ],
+  "Steer Agent": [
+    "引導 Agent",
+    "引导 Agent",
+    "Agent に指示"
+  ],
+  "Tab: {id}": [
+    "分頁：{id}",
+    "标签页：{id}",
+    "タブ：{id}"
+  ],
+  "The Host may already have started the agent. Refresh and check its terminals before starting another. This only discards the retry request.": [
+    "主機可能已啟動 Agent。啟動另一個前，請重新整理並檢查終端機。此操作僅捨棄重試請求。",
+    "主机可能已启动 Agent。启动另一个前，请刷新并检查终端。此操作仅放弃重试请求。",
+    "ホストがすでに Agent を起動している可能性があります。新規起動前に更新してターミナルを確認してください。再試行リクエストのみ破棄します。"
+  ],
+  "Title": [
+    "標題",
+    "标题",
+    "タイトル"
+  ],
+  "Too many unconfirmed resumes. Locate earlier requests first.": [
+    "未確認的復原請求過多。請先查找先前的請求。",
+    "未确认的恢复请求过多。请先查找之前的请求。",
+    "未確認の再開要求が多すぎます。先に以前の要求を確認してください。"
+  ],
+  "Unpin Agent": [
+    "取消釘選 Agent",
+    "取消置顶 Agent",
+    "Agent のピン留めを解除"
+  ],
+  "Unread": [
+    "未讀",
+    "未读",
+    "未読"
+  ],
+  "Unread Only": [
+    "只看未讀",
+    "只看未读",
+    "未読のみ"
+  ],
+  "Up to 4 KiB of plain text": [
+    "純文字上限 4 KiB",
+    "纯文本上限 4 KiB",
+    "プレーンテキスト最大 4 KiB"
+  ],
+  "Update": [
+    "更新",
+    "更新",
+    "更新"
+  ],
+  "Updated {count} of {total} completions locally.": [
+    "已在本機更新 {total} 筆完成紀錄中的 {count} 筆。",
+    "已在本地更新 {total} 条完成记录中的 {count} 条。",
+    "完了記録 {total} 件中 {count} 件をローカルで更新しました。"
+  ],
+  "Updated {count} of {total} completions locally. Changed runs were skipped.": [
+    "已在本機更新 {total} 筆完成紀錄中的 {count} 筆，略過已變更的工作。",
+    "已在本地更新 {total} 条完成记录中的 {count} 条，跳过已变化的任务。",
+    "完了記録 {total} 件中 {count} 件をローカルで更新し、変更されたタスクをスキップしました。"
+  ],
+  "Use the Host configured AI Assist model to summarize this retained Agent report? This may use your provider quota.": [
+    "使用主機設定的 AI Assist 模型摘要此保留的 Agent 報告？可能使用您的供應商額度。",
+    "使用主机设置的 AI Assist 模型摘要此保留的 Agent 报告？可能使用您的供应商额度。",
+    "ホストで設定した AI Assist モデルを使用して保持された Agent レポートを要約しますか？プロバイダーの利用枠を消費する場合があります。"
+  ],
+  "View Context": [
+    "檢視上下文",
+    "查看上下文",
+    "コンテキストを表示"
+  ],
+  "Waiting for input": [
+    "等待輸入",
+    "等待输入",
+    "入力待ち"
+  ],
+  "Worktree": [
+    "Worktree",
+    "Worktree",
+    "Worktree"
+  ],
+  "You": [
+    "您",
+    "您",
+    "あなた"
+  ],
+  "copied": [
+    "已複製",
+    "已复制",
+    "コピー"
+  ],
+  "{count} / {total} acknowledged": [
+    "已確認 {count} / {total}",
+    "已确认 {count} / {total}",
+    "確認済み {count} / {total}"
+  ],
+  "{count} changed selections": [
+    "已選項目中有 {count} 項變更",
+    "所选项中有 {count} 项变化",
+    "変更された選択項目 {count} 件"
+  ],
+  "{count} eligible · {selected} selected": [
+    "符合 {count} 項 · 已選 {selected} 項",
+    "符合 {count} 项 · 已选 {selected} 项",
+    "対象 {count} 件 · 選択中 {selected} 件"
+  ],
+  "{count} outside filter": [
+    "篩選範圍外有 {count} 項",
+    "筛选范围外有 {count} 项",
+    "絞り込み対象外 {count} 件"
+  ],
+  "{count} summary jobs pending": [
+    "{count} 個待處理摘要工作",
+    "{count} 个待处理摘要任务",
+    "{count} 件の要約ジョブが保留中"
+  ],
+  "{days}d Ago": [
+    "{days} 天前",
+    "{days} 天前",
+    "{days} 日前"
+  ],
+  "{title} · Context": [
+    "{title} · 上下文",
+    "{title} · 上下文",
+    "{title} · コンテキスト"
+  ],
+  "{visible} of {total} matches": [
+    "{total} 筆符合中顯示 {visible} 筆",
+    "{total} 条匹配中显示 {visible} 条",
+    "{total} 件中 {visible} 件一致"
+  ]
+}

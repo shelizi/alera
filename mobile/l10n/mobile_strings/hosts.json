@@ -1,0 +1,272 @@
+{
+  "A newer connection replaced this relay connection.": [
+    "這條中繼連線已被較新的連線取代。",
+    "这条中继连接已被较新的连接取代。",
+    "この中継接続は新しい接続に置き換えられました。"
+  ],
+  "Allow camera access or paste the pairing offer instead.": [
+    "允許相機存取，或改為貼上配對邀請。",
+    "允许相机访问，或改为粘贴配对邀请。",
+    "カメラへのアクセスを許可するか、オファーを貼り付けてください。"
+  ],
+  "Camera unavailable": [
+    "相機無法使用",
+    "相机不可用",
+    "カメラを利用できません"
+  ],
+  "Check that the runtime host is running and reachable from this phone, then try again.": [
+    "確認 Runtime 主機正在執行且此手機可連線，再重試。",
+    "确认 Runtime 主机正在运行且此手机可连接，再重试。",
+    "Runtime ホストが動作中で、このスマートフォンから接続可能か確認して再試行してください。"
+  ],
+  "Connecting": [
+    "連線中",
+    "连接中",
+    "接続中"
+  ],
+  "Connection": [
+    "連線",
+    "连接",
+    "接続"
+  ],
+  "Copy the offer JSON from the alera mobile --json pairing create command.": [
+    "複製 alera mobile --json pairing create 指令產生的邀請 JSON。",
+    "复制 alera mobile --json pairing create 命令生成的邀请 JSON。",
+    "alera mobile --json pairing create コマンドのオファー JSON をコピーしてください。"
+  ],
+  "Could not reach runtime": [
+    "無法連線至 Runtime",
+    "无法连接至 Runtime",
+    "Runtime に接続できません"
+  ],
+  "Could not reach the host": [
+    "無法連線到主機",
+    "无法连接到主机",
+    "ホストに接続できません"
+  ],
+  "Device ID": [
+    "裝置 ID",
+    "设备 ID",
+    "デバイス ID"
+  ],
+  "Device Name (Optional)": [
+    "裝置名稱（選填）",
+    "设备名称（选填）",
+    "デバイス名（任意）"
+  ],
+  "Discovery unavailable. Showing the last known host.": [
+    "無法探索主機，顯示上次已知的主機。",
+    "无法发现主机，显示上次已知的主机。",
+    "ホストを検出できないため、最後に確認したホストを表示しています。"
+  ],
+  "Endpoint": [
+    "端點",
+    "端点",
+    "エンドポイント"
+  ],
+  "Enter Code Manually": [
+    "手動輸入配對碼",
+    "手动输入配对码",
+    "コードを手動入力"
+  ],
+  "Expires in {time}": [
+    "有效時間剩餘 {time}",
+    "有效时间剩余 {time}",
+    "有効期限まで {time}"
+  ],
+  "Generate a fresh pairing offer on the runtime host and try again.": [
+    "請在 Runtime 主機產生新的配對邀請後再試。",
+    "请在 Runtime 主机生成新的配对邀请后重试。",
+    "Runtime ホストで新しいペアリングオファーを生成して再試行してください。"
+  ],
+  "Host": [
+    "主機",
+    "主机",
+    "ホスト"
+  ],
+  "Host Name": [
+    "主機名稱",
+    "主机名称",
+    "ホスト名"
+  ],
+  "How this phone appears on the runtime host": [
+    "此手機在 Runtime 主機上顯示的名稱",
+    "此手机在 Runtime 主机上显示的名称",
+    "Runtime ホストに表示されるこのスマートフォンの名前"
+  ],
+  "Invalid offer": [
+    "無效的配對邀請",
+    "无效的配对邀请",
+    "無効なオファー"
+  ],
+  "Leave empty to use the advertised host name": [
+    "留空以使用主機公告名稱",
+    "留空以使用主机公告名称",
+    "空欄にするとホストが通知した名前を使用します"
+  ],
+  "Loading Alera": [
+    "正在載入 Alera",
+    "正在加载 Alera",
+    "Alera を読み込み中"
+  ],
+  "Lost the connection to the host": [
+    "與主機的連線中斷",
+    "与主机的连接中断",
+    "ホストとの接続が切れました"
+  ],
+  "No paired hosts": [
+    "尚未配對主機",
+    "尚未配对主机",
+    "ペアリング済みホストがありません"
+  ],
+  "Offer expired": [
+    "配對邀請已過期",
+    "配对邀请已过期",
+    "オファーの有効期限切れ"
+  ],
+  "Open Automations": [
+    "開啟自動化",
+    "打开自动化",
+    "自動化を開く"
+  ],
+  "Open Projects": [
+    "開啟專案",
+    "打开项目",
+    "プロジェクトを開く"
+  ],
+  "Pair": [
+    "配對",
+    "配对",
+    "ペアリング"
+  ],
+  "Pair Host": [
+    "配對主機",
+    "配对主机",
+    "ホストをペアリング"
+  ],
+  "Pair This Phone": [
+    "配對此手機",
+    "配对此手机",
+    "このスマートフォンをペアリング"
+  ],
+  "Paired": [
+    "已配對",
+    "已配对",
+    "ペアリング済み"
+  ],
+  "Paired Devices": [
+    "已配對裝置",
+    "已配对设备",
+    "ペアリング済みデバイス"
+  ],
+  "Pairing": [
+    "配對中",
+    "配对中",
+    "ペアリング中"
+  ],
+  "Pairing Offer JSON": [
+    "配對邀請 JSON",
+    "配对邀请 JSON",
+    "ペアリングオファー JSON"
+  ],
+  "Paste Pairing Offer": [
+    "貼上配對邀請",
+    "粘贴配对邀请",
+    "ペアリングオファーを貼り付け"
+  ],
+  "Paste the offer from the alera mobile --json pairing create command.": [
+    "貼上 alera mobile --json pairing create 指令產生的配對邀請。",
+    "粘贴 alera mobile --json pairing create 命令生成的配对邀请。",
+    "alera mobile --json pairing create コマンドで生成したペアリングオファーを貼り付けてください。"
+  ],
+  "Point the camera at the pairing QR": [
+    "將相機對準配對 QR Code",
+    "将相机对准配对二维码",
+    "カメラをペアリング QR コードに向けてください"
+  ],
+  "Ready": [
+    "就緒",
+    "就绪",
+    "準備完了"
+  ],
+  "Ready via {transport}": [
+    "就緒（透過 {transport}）",
+    "就绪（通过 {transport}）",
+    "準備完了（{transport} 経由）"
+  ],
+  "Recovered in {seconds}s": [
+    "已於 {seconds} 秒恢復",
+    "已在 {seconds} 秒恢复",
+    "{seconds} 秒で復旧"
+  ],
+  "Recovery attempts: {count}": [
+    "恢復嘗試次數：{count}",
+    "恢复尝试次数：{count}",
+    "復旧試行回数: {count}"
+  ],
+  "Remove Host": [
+    "移除主機",
+    "移除主机",
+    "ホストを削除"
+  ],
+  "Retrying at {time}": [
+    "將於 {time} 重試",
+    "将于 {time} 重试",
+    "{time} に再試行"
+  ],
+  "Runtime ID": [
+    "Runtime ID",
+    "Runtime ID",
+    "Runtime ID"
+  ],
+  "Runtime mismatch": [
+    "Runtime 不符",
+    "Runtime 不匹配",
+    "Runtime が一致しません"
+  ],
+  "Scan Again": [
+    "重新掃描",
+    "重新扫描",
+    "再スキャン"
+  ],
+  "Sign-in or connection review required": [
+    "需要登入或檢查連線",
+    "需要登录或检查连接",
+    "サインインまたは接続の確認が必要です"
+  ],
+  "The endpoint answered for a different runtime than the offer promised. Check the network and generate a new offer.": [
+    "端點回應的 Runtime 與配對邀請不符。請檢查網路並產生新的邀請。",
+    "端点响应的 Runtime 与配对邀请不符。请检查网络并生成新邀请。",
+    "接続先の Runtime がオファーと一致しません。ネットワークを確認して新しいオファーを生成してください。"
+  ],
+  "The scanned code is not a valid Alera pairing offer.": [
+    "掃描的配對碼不是有效的 Alera 配對邀請。",
+    "扫描的配对码不是有效的 Alera 配对邀请。",
+    "スキャンしたコードは有効な Alera ペアリングオファーではありません。"
+  ],
+  "Toggle Torch": [
+    "切換手電筒",
+    "切换手电筒",
+    "ライトを切り替え"
+  ],
+  "Total": [
+    "總計",
+    "总计",
+    "合計"
+  ],
+  "Use This Offer": [
+    "使用此邀請",
+    "使用此邀请",
+    "このオファーを使用"
+  ],
+  "View schedules and start approved runs.": [
+    "檢視排程並啟動已核准的執行。",
+    "查看计划并启动已批准的运行。",
+    "スケジュールを確認し、承認済みの実行を開始します。"
+  ],
+  "{ms} ms RTT": [
+    "{ms} ms RTT",
+    "{ms} ms RTT",
+    "{ms} ms RTT"
+  ]
+}

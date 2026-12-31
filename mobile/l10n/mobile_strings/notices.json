@@ -1,0 +1,187 @@
+{
+  "Agents you opened yourself are included only after you added them to the group chat.": [
+    "你自己開的 Agent，加入群組聊天室後才會通知。",
+    "你自己打开的 Agent，加入群组聊天室后才会通知。",
+    "自分で開いた Agent は、グループチャットに追加した後だけ通知されます。"
+  ],
+  "Alera keeps a connection to your computers and tells you what happened in the group chat, also after a restart of the phone.": [
+    "Alera 會保持與電腦的連線，通知你群組聊天室裡發生的事，手機重新開機後也會繼續。",
+    "Alera 会保持与电脑的连接，通知你群组聊天室里发生的事，手机重启后也会继续。",
+    "Alera はコンピューターとの接続を保ち、グループチャットの出来事を知らせます。スマートフォンの再起動後も続きます。"
+  ],
+  "Alera keeps trying to reach your computer.": [
+    "Alera 會繼續嘗試連到你的電腦。",
+    "Alera 会继续尝试连接你的电脑。",
+    "Alera はコンピューターへの接続を試し続けます。"
+  ],
+  "Allow Background Use": [
+    "允許在背景使用",
+    "允许后台使用",
+    "バックグラウンドでの使用を許可"
+  ],
+  "Allow notifications for Alera in the settings of the phone first.": [
+    "請先在手機設定中允許 Alera 的通知。",
+    "请先在手机设置中允许 Alera 的通知。",
+    "先にスマートフォンの設定で Alera の通知を許可してください。"
+  ],
+  "An Agent of the group chat ended its work.": [
+    "群組聊天室裡的 Agent 結束了工作。",
+    "群组聊天室里的 Agent 结束了工作。",
+    "グループチャットの Agent が作業を終えました。"
+  ],
+  "Background Connection": [
+    "背景連線",
+    "后台连接",
+    "バックグラウンド接続"
+  ],
+  "Computers": [
+    "電腦",
+    "电脑",
+    "コンピューター"
+  ],
+  "Connected": [
+    "已連線",
+    "已连接",
+    "接続済み"
+  ],
+  "Could not save. Try again.": [
+    "無法儲存，請再試一次。",
+    "无法保存，请重试。",
+    "保存できませんでした。もう一度お試しください。"
+  ],
+  "Finished Or Failed Work": [
+    "完成或失敗的工作",
+    "完成或失败的工作",
+    "完了または失敗した作業"
+  ],
+  "Finished work, questions and replies.": [
+    "完成的工作、問題和回覆。",
+    "完成的工作、问题和回复。",
+    "完了した作業、質問、返信。"
+  ],
+  "No computer is paired.": [
+    "沒有配對的電腦。",
+    "没有配对的电脑。",
+    "ペアリング済みのコンピューターがありません。"
+  ],
+  "Not connected": [
+    "未連線",
+    "未连接",
+    "未接続"
+  ],
+  "Notify About": [
+    "通知項目",
+    "通知项目",
+    "通知する内容"
+  ],
+  "Open Alera to read it.": [
+    "打開 Alera 查看內容。",
+    "打开 Alera 查看内容。",
+    "Alera を開いて確認してください。"
+  ],
+  "Open the battery settings of the phone and choose Alera there.": [
+    "請開啟手機的電池設定，並在那裡選擇 Alera。",
+    "请打开手机的电池设置，并在那里选择 Alera。",
+    "スマートフォンのバッテリー設定を開き、Alera を選択してください。"
+  ],
+  "Questions": [
+    "問題",
+    "问题",
+    "質問"
+  ],
+  "Replies": [
+    "回覆",
+    "回复",
+    "返信"
+  ],
+  "Show Message Text On Lock Screen": [
+    "在鎖定畫面顯示訊息內容",
+    "在锁屏界面显示消息内容",
+    "ロック画面にメッセージ内容を表示"
+  ],
+  "Someone waits for your answer.": [
+    "有人在等你回答。",
+    "有人在等你回答。",
+    "あなたの回答を待っています。"
+  ],
+  "Stay Connected": [
+    "保持連線",
+    "保持连接",
+    "接続を維持"
+  ],
+  "The lead or a Bot answered in the group chat.": [
+    "負責人或 Bot 在群組聊天室裡回覆了。",
+    "负责人或 Bot 在群组聊天室里回复了。",
+    "リーダーまたは Bot がグループチャットで返信しました。"
+  ],
+  "The phone did not allow the background connection.": [
+    "手機不允許背景連線。",
+    "手机不允许后台连接。",
+    "スマートフォンがバックグラウンド接続を許可しませんでした。"
+  ],
+  "The phone saves battery and may close the connection. Allow Alera to run without that limit.": [
+    "手機為了省電可能會關閉連線。請允許 Alera 不受這項限制。",
+    "手机为了省电可能会关闭连接。请允许 Alera 不受此限制。",
+    "スマートフォンは節電のために接続を閉じることがあります。Alera をこの制限から除外してください。"
+  ],
+  "Update Alera on this computer to be notified.": [
+    "請更新這台電腦上的 Alera，才能收到通知。",
+    "请更新这台电脑上的 Alera，才能收到通知。",
+    "通知を受け取るには、このコンピューターの Alera を更新してください。"
+  ],
+  "When off, a locked phone shows only who has news.": [
+    "關閉時，鎖定的手機只顯示誰有新消息。",
+    "关闭时，锁定的手机只显示谁有新消息。",
+    "オフの場合、ロック中は誰からの新着かだけを表示します。"
+  ],
+  "{count} failed": [
+    "{count} 項失敗",
+    "{count} 项失败",
+    "失敗 {count} 件"
+  ],
+  "{count} finished": [
+    "{count} 項完成",
+    "{count} 项完成",
+    "完了 {count} 件"
+  ],
+  "{count} new messages in Alera": [
+    "Alera 有 {count} 則新訊息",
+    "Alera 有 {count} 条新消息",
+    "Alera に新しいメッセージが {count} 件あります"
+  ],
+  "{count} of {total} computers": [
+    "{total} 台電腦中的 {count} 台",
+    "{total} 台电脑中的 {count} 台",
+    "{total} 台中 {count} 台のコンピューター"
+  ],
+  "{count} replies": [
+    "{count} 則回覆",
+    "{count} 条回复",
+    "返信 {count} 件"
+  ],
+  "{count} waiting for your answer": [
+    "{count} 則等你回答",
+    "{count} 条等你回答",
+    "回答待ち {count} 件"
+  ],
+  "{name} failed": [
+    "{name} 失敗了",
+    "{name} 失败了",
+    "{name} が失敗しました"
+  ],
+  "{name} finished": [
+    "{name} 完成了",
+    "{name} 完成了",
+    "{name} が完了しました"
+  ],
+  "{name} is waiting for your answer": [
+    "{name} 在等你回答",
+    "{name} 在等你回答",
+    "{name} が回答を待っています"
+  ],
+  "{name} replied": [
+    "{name} 回覆了",
+    "{name} 回复了",
+    "{name} が返信しました"
+  ]
+}

@@ -1,0 +1,1127 @@
+{
+  "(no subject)": [
+    "（無主旨）",
+    "（无主题）",
+    "（件名なし）"
+  ],
+  "Actions for tag {name}": [
+    "Tag {name} 的操作",
+    "标签 {name} 的操作",
+    "タグ {name} の操作"
+  ],
+  "All branches · exact path · read-only": [
+    "所有分支 · 完整路徑相符 · 唯讀",
+    "所有分支 · 完整路径匹配 · 只读",
+    "全ブランチ · パス完全一致 · 読み取り専用"
+  ],
+  "Archive format": [
+    "封存格式",
+    "封存格式",
+    "アーカイブ形式"
+  ],
+  "Archive verified. Ready to save or share.": [
+    "封存檔已驗證，可儲存或分享。",
+    "归档文件已验证，可保存或分享。",
+    "アーカイブを検証しました。保存または共有できます。"
+  ],
+  "Back to branches": [
+    "返回分支清單",
+    "返回分支列表",
+    "ブランチ一覧に戻る"
+  ],
+  "Base: {name}": [
+    "基準：{name}",
+    "基准：{name}",
+    "基準：{name}"
+  ],
+  "Base: {name} (HEAD)": [
+    "基準：{name} (HEAD)",
+    "基准：{name} (HEAD)",
+    "基準：{name} (HEAD)"
+  ],
+  "Blame: {file}": [
+    "逐行歸屬：{file}",
+    "逐行归属：{file}",
+    "行の変更履歴：{file}"
+  ],
+  "Branch comparison": [
+    "分支比較",
+    "分支比较",
+    "ブランチの比較"
+  ],
+  "Branch name": [
+    "分支名稱",
+    "分支名称",
+    "ブランチ名"
+  ],
+  "Branch tips outside loaded history: {count}. Remote refs are local snapshots, not fetched live.": [
+    "已載入歷程之外的分支頂端：{count}。遠端參照為本機快照，未即時擷取。",
+    "已加载历史之外的分支顶端：{count}。远程引用为本地快照，未实时获取。",
+    "読み込み済み履歴外のブランチ先端: {count}。リモート参照はローカルスナップショットで、リアルタイム取得ではありません。"
+  ],
+  "Branch version → saved working file": [
+    "分支版本 → 已儲存的工作檔案",
+    "分支版本 → 已保存的工作文件",
+    "ブランチの版 → 保存済み作業ファイル"
+  ],
+  "Branch: {branch} · latest {count} commits": [
+    "分支：{branch} · 最近 {count} 筆 Commit",
+    "分支：{branch} · 最近 {count} 条 Commit",
+    "ブランチ: {branch} · 最新 {count} コミット"
+  ],
+  "Browse a branch": [
+    "瀏覽分支",
+    "浏览分支",
+    "ブランチを参照"
+  ],
+  "Browse tag history": [
+    "瀏覽 Tag 歷史",
+    "浏览标签历史",
+    "タグ履歴を表示"
+  ],
+  "Cancel export": [
+    "取消匯出",
+    "取消导出",
+    "書き出しをキャンセル"
+  ],
+  "Cancelling export…": [
+    "正在取消匯出…",
+    "正在取消导出…",
+    "書き出しをキャンセル中…"
+  ],
+  "Cancelling…": [
+    "正在取消…",
+    "正在取消…",
+    "キャンセル中…"
+  ],
+  "Cannot read Git patch: {error}": [
+    "無法讀取 Git Patch：{error}",
+    "无法读取 Git Patch：{error}",
+    "Git パッチを読み込めません: {error}"
+  ],
+  "Changed files": [
+    "變更的檔案",
+    "更改的文件",
+    "変更ファイル"
+  ],
+  "Changes in this commit": [
+    "此 Commit 的異動",
+    "此 Commit 的变更",
+    "このコミットの変更"
+  ],
+  "Cherry-pick into current branch": [
+    "Cherry-pick 至目前分支",
+    "Cherry-pick 至当前分支",
+    "現在のブランチへチェリーピック"
+  ],
+  "Choose another commit and select Compare.": [
+    "選擇另一筆 Commit 並執行比較。",
+    "选择另一条 Commit 并执行比较。",
+    "別のコミットを選択して比較してください。"
+  ],
+  "Commit\nCommit": [
+    "Commit\nCommit",
+    "Commit\nCommit",
+    "コミット\nコミット"
+  ],
+  "Commit change unavailable. Refresh blame and try again.": [
+    "無法取得 Commit 變更。請重新整理後再試。",
+    "无法获取提交更改。请刷新重试。",
+    "変更を取得できません。更新して再試行してください。"
+  ],
+  "Commit changes": [
+    "Commit 變更",
+    "提交变更",
+    "コミットの変更"
+  ],
+  "Commit details": [
+    "Commit 詳細資訊",
+    "Commit 详情",
+    "コミット詳細"
+  ],
+  "Commit versus first parent (or empty tree)": [
+    "比較 Commit 與第一個父 Commit（或空白樹）",
+    "比较提交与第一个父提交（或空白树）",
+    "最初の親コミット（または空のツリー）と比較"
+  ],
+  "Commit: {sha}": [
+    "Commit：{sha}",
+    "Commit：{sha}",
+    "コミット: {sha}"
+  ],
+  "Committed content at HEAD": [
+    "HEAD 的 Commit 內容",
+    "HEAD 的提交内容",
+    "HEAD のコミット内容"
+  ],
+  "Compare from {sha}": [
+    "從 {sha} 開始比較",
+    "从 {sha} 开始比较",
+    "{sha} を基準に比較"
+  ],
+  "Compare local branch": [
+    "比較本機分支",
+    "比较本地分支",
+    "ローカルブランチと比較"
+  ],
+  "Compare parent {index} · {id}": [
+    "比較父提交 {index} · {id}",
+    "比较父提交 {index} · {id}",
+    "親コミット {index} と比較 · {id}"
+  ],
+  "Compare with branch": [
+    "與分支比較",
+    "与分支比较",
+    "ブランチと比較"
+  ],
+  "Compare with selected base": [
+    "與選取基準比較",
+    "与选中基准比较",
+    "選択した基準と比較"
+  ],
+  "Compare: {file}": [
+    "比較：{file}",
+    "比较：{file}",
+    "比較：{file}"
+  ],
+  "Compared with parent {index} · {id}": [
+    "與父提交 {index} 比較 · {id}",
+    "与父提交 {index} 比较 · {id}",
+    "親コミット {index} との比較 · {id}"
+  ],
+  "Comparison unavailable. The branch may have changed, or the file is not supported. Return to branches to refresh the selection.": [
+    "無法比較。分支可能已變更或不支援此檔案。請返回分支清單重新選取。",
+    "无法比较。分支可能已变化或不支持此文件。请返回分支列表重新选择。",
+    "比較できません。ブランチが変わったか未対応のファイルです。ブランチ一覧に戻り選び直してください。"
+  ],
+  "Connection changed. Refresh before continuing.": [
+    "連線已變更。請重新整理後再繼續。",
+    "连接已变更。请刷新后再继续。",
+    "接続が変わりました。更新して続行してください。"
+  ],
+  "Copy SHA": [
+    "複製 SHA",
+    "复制 SHA",
+    "SHA をコピー"
+  ],
+  "Copy commit ID": [
+    "複製 Commit ID",
+    "复制提交 ID",
+    "コミット ID をコピー"
+  ],
+  "Copy commit SHA": [
+    "複製 Commit SHA",
+    "复制提交 SHA",
+    "コミットの SHA をコピー"
+  ],
+  "Copy commit subject": [
+    "複製 Commit 主旨",
+    "复制 Commit 主题",
+    "コミット件名をコピー"
+  ],
+  "Copy revision SHA": [
+    "複製版本 SHA",
+    "复制版本 SHA",
+    "リビジョンの SHA をコピー"
+  ],
+  "Copy tag object ID": [
+    "複製 Tag 物件 ID",
+    "复制标签对象 ID",
+    "タグオブジェクト ID をコピー"
+  ],
+  "Could not export or verify the archive. No partial file was saved.": [
+    "無法匯出或驗證封存檔，未儲存不完整的檔案。",
+    "无法导出或验证归档文件，未保存不完整的文件。",
+    "アーカイブの書き出しまたは検証に失敗しました。不完全なファイルは保存していません。"
+  ],
+  "Could not list branches: {error}": [
+    "無法列出分支：{error}",
+    "无法列出分支：{error}",
+    "ブランチを一覧表示できません: {error}"
+  ],
+  "Could not open Git Graph: {error}": [
+    "無法開啟 Git 圖譜：{error}",
+    "无法打开 Git 图谱：{error}",
+    "Git グラフを開けませんでした：{error}"
+  ],
+  "Could not open the share sheet. Try again.": [
+    "無法開啟分享選單。請重試。",
+    "无法打开分享选单。请重试。",
+    "共有メニューを開けません。再試行してください。"
+  ],
+  "Could not read commit history: {error}": [
+    "無法讀取 Commit 歷程：{error}",
+    "无法读取 Commit 历史：{error}",
+    "コミット履歴を読み込めません: {error}"
+  ],
+  "Could not verify Git state. Refresh to retry.": [
+    "無法驗證 Git 狀態。請重新整理後再試。",
+    "无法验证 Git 状态。请刷新后再试。",
+    "Git 状態を確認できません。更新して再試行してください。"
+  ],
+  "Create a new managed worktree and branch at this commit.": [
+    "在此 Commit 建立受管理的 Worktree 和分支。",
+    "在此提交创建受管理的工作树和分支。",
+    "このコミットに管理対象のワークツリーとブランチを作成します。"
+  ],
+  "Create branch at commit": [
+    "從 Commit 建立分支",
+    "从 Commit 创建分支",
+    "コミットからブランチを作成"
+  ],
+  "Create tag at commit": [
+    "從 Commit 建立 Tag",
+    "从 Commit 创建标签",
+    "コミットにタグを作成"
+  ],
+  "Create the local Git ref without changing the current checkout.": [
+    "建立本機 Git 參照，不變更目前簽出內容。",
+    "创建本地 Git 引用，不变更当前检出内容。",
+    "現在のチェックアウトを変えずにローカル Git 参照を作成します。"
+  ],
+  "Create worktree at commit": [
+    "從 Commit 建立 Worktree",
+    "从 Commit 创建 Worktree",
+    "コミットから Worktree を作成"
+  ],
+  "Created branch {name}. Current checkout unchanged.": [
+    "已建立分支 {name}。目前簽出狀態不變。",
+    "已创建分支 {name}。当前检出状态不变。",
+    "ブランチ {name} を作成しました。チェックアウトは変わりません。"
+  ],
+  "Created tag {name}.": [
+    "已建立 Tag {name}。",
+    "已创建标签 {name}。",
+    "タグ {name} を作成しました。"
+  ],
+  "Creation not confirmed. Refresh Git state and check existing refs or workspaces before retrying.": [
+    "尚未確認建立結果。請重新整理 Git 狀態並檢查現有參照或工作區後再試。",
+    "尚未确认创建结果。请刷新 Git 状态并检查现有引用或工作区后再试。",
+    "作成結果は未確認です。Git 状態を更新し、既存の参照やワークスペースを確認して再試行してください。"
+  ],
+  "Date: {date}": [
+    "日期：{date}",
+    "日期：{date}",
+    "日付: {date}"
+  ],
+  "Delete tag": [
+    "刪除 Tag",
+    "删除标签",
+    "タグを削除"
+  ],
+  "Deleted local tag {name}.": [
+    "已刪除本機 Tag {name}。",
+    "已删除本地标签 {name}。",
+    "ローカルタグ {name} を削除しました。"
+  ],
+  "Diff: {path}": [
+    "差異：{path}",
+    "差异：{path}",
+    "差分: {path}"
+  ],
+  "Download archive": [
+    "下載封存檔",
+    "下载归档文件",
+    "アーカイブをダウンロード"
+  ],
+  "Downloading archive…": [
+    "正在下載封存檔…",
+    "正在下载归档文件…",
+    "アーカイブをダウンロード中…"
+  ],
+  "Empty file.": [
+    "空白檔案。",
+    "空文件。",
+    "空のファイルです。"
+  ],
+  "Empty tree": [
+    "空白樹",
+    "空白树",
+    "空のツリー"
+  ],
+  "End of file": [
+    "檔案結尾",
+    "文件末尾",
+    "ファイルの末尾"
+  ],
+  "Enter a safe repository-relative file path.": [
+    "請輸入安全的儲存庫相對檔案路徑。",
+    "请输入安全的仓库相对文件路径。",
+    "安全なリポジトリ相対パスを入力してください。"
+  ],
+  "Export Git archive": [
+    "匯出 Git 封存檔",
+    "导出 Git 归档文件",
+    "Git アーカイブを書き出す"
+  ],
+  "Export Git archive?": [
+    "匯出 Git 封存檔？",
+    "导出 Git 归档文件？",
+    "Git アーカイブを書き出しますか？"
+  ],
+  "Export again": [
+    "再次匯出",
+    "再次导出",
+    "再度書き出す"
+  ],
+  "Export archive": [
+    "匯出壓縮檔",
+    "导出压缩文件",
+    "アーカイブをエクスポート"
+  ],
+  "Export cancelled.": [
+    "已取消匯出。",
+    "已取消导出。",
+    "書き出しをキャンセルしました。"
+  ],
+  "Export tag archive": [
+    "匯出 Tag 封存檔",
+    "导出标签归档文件",
+    "タグをアーカイブに書き出す"
+  ],
+  "Fetch tags": [
+    "擷取 Tag",
+    "获取标签",
+    "タグをフェッチ"
+  ],
+  "Fetch tags from {remote}. Existing different local tags will not be overwritten or pruned. No branches are fetched.": [
+    "從 {remote} 擷取 Tag。不會覆寫或清除指向不同物件的現有本機 Tag，也不會擷取分支。",
+    "从 {remote} 获取标签。不会覆写或清除指向不同对象的现有本地标签，也不会获取分支。",
+    "{remote} からタグを取得します。異なる既存のローカルタグは上書きも削除もせず、ブランチは取得しません。"
+  ],
+  "Fetched tags from {remote}.": [
+    "已從 {remote} 擷取 Tag。",
+    "已从 {remote} 获取标签。",
+    "{remote} からタグを取得しました。"
+  ],
+  "File change · {id}": [
+    "檔案變更 · {id}",
+    "文件更改 · {id}",
+    "ファイルの変更 · {id}"
+  ],
+  "File history unavailable.": [
+    "無法取得檔案歷史。",
+    "无法获取文件历史。",
+    "ファイル履歴を取得できません。"
+  ],
+  "File or HEAD changed, or the next page is unavailable. Refresh blame.": [
+    "檔案或 HEAD 已變更，或無法取得下一頁。請重新整理逐行歸屬。",
+    "文件或 HEAD 已变化，或无法获取下一页。请刷新逐行归属。",
+    "ファイルか HEAD が変わったか次のページを取得できません。履歴を更新してください。"
+  ],
+  "Find changed file": [
+    "尋找異動檔案",
+    "查找变更文件",
+    "変更ファイルを検索"
+  ],
+  "Find local or remote branch": [
+    "尋找本機或遠端分支",
+    "查找本地或远程分支",
+    "ローカルまたはリモートブランチを検索"
+  ],
+  "Find tag or commit": [
+    "尋找 Tag 或 Commit",
+    "寻找标签或提交",
+    "タグまたはコミットを検索"
+  ],
+  "Finish the current Git operation before changing refs.": [
+    "變更參照前請先完成目前的 Git 操作。",
+    "变更引用前请先完成当前的 Git 操作。",
+    "参照を変更する前に現在の Git 操作を完了してください。"
+  ],
+  "First 200 eligible changes only.": [
+    "僅顯示前 200 項符合條件的變更。",
+    "仅显示前 200 项符合条件的变更。",
+    "対象となる変更の先頭 200 件のみ表示します。"
+  ],
+  "First 512 local branches only.": [
+    "僅顯示前 512 個本機分支。",
+    "仅显示前 512 个本地分支。",
+    "先頭のローカルブランチ 512 件のみ表示します。"
+  ],
+  "Fit": [
+    "適合畫面",
+    "适合屏幕",
+    "画面に合わせる"
+  ],
+  "From {path}:{line}": [
+    "來源 {path}:{line}",
+    "来源 {path}:{line}",
+    "変更元 {path}:{line}"
+  ],
+  "Git archive export requires a connected, updated Host.": [
+    "匯出 Git 封存檔須連線至已更新的主機。",
+    "导出 Git 归档文件须连接至已更新的主机。",
+    "Git アーカイブの書き出しには更新済みホストへの接続が必要です。"
+  ],
+  "Git archive {id}": [
+    "Git 封存檔 {id}",
+    "Git 归档文件 {id}",
+    "Git アーカイブ {id}"
+  ],
+  "Git commit actions": [
+    "Git Commit 操作",
+    "Git Commit 操作",
+    "Git コミット操作"
+  ],
+  "Graph exceeds the mobile rendering budget. Commit list is still available.": [
+    "圖形超出手機繪製上限，仍可使用 Commit 清單。",
+    "图形超出手机渲染上限，仍可使用 Commit 列表。",
+    "グラフがモバイルの描画上限を超えています。コミット一覧は利用できます。"
+  ],
+  "Graph unavailable: history is not in topological order.": [
+    "無法顯示圖形：歷程未依拓撲排序。",
+    "无法显示图形：历史未按拓扑排序。",
+    "グラフを表示できません: 履歴がトポロジカル順序ではありません。"
+  ],
+  "HEAD → remote-tracking branch": [
+    "HEAD → 遠端追蹤分支",
+    "HEAD → 远程跟踪分支",
+    "HEAD → リモート追跡ブランチ"
+  ],
+  "HEAD → selected branch": [
+    "HEAD → 所選分支",
+    "HEAD → 所选分支",
+    "HEAD → 選択したブランチ"
+  ],
+  "HEAD → selected tag": [
+    "HEAD → 所選 Tag",
+    "HEAD → 所选标签",
+    "HEAD → 選択したタグ"
+  ],
+  "Hide creation form": [
+    "隱藏建立表單",
+    "隐藏创建表单",
+    "作成フォームを隠す"
+  ],
+  "History changed or the next page is unavailable. Refresh to review the file again.": [
+    "歷史已變更或無法取得下一頁。請重新整理後再查看。",
+    "历史已变化或无法获取下一页。请刷新后再查看。",
+    "履歴が変わったか次のページを取得できません。更新してください。"
+  ],
+  "History of {branch}": [
+    "{branch} 的歷史",
+    "{branch} 的历史",
+    "{branch} の履歴"
+  ],
+  "History: {file}": [
+    "歷史：{file}",
+    "历史：{file}",
+    "履歴：{file}"
+  ],
+  "History: {name}": [
+    "歷程：{name}",
+    "历史：{name}",
+    "履歴: {name}"
+  ],
+  "Host connection changed. Refresh Git history.": [
+    "主機連線已變更，請重新整理 Git 歷程。",
+    "主机连接已更改，请刷新 Git 历史。",
+    "ホスト接続が変更されました。Git 履歴を更新してください。"
+  ],
+  "Host connection changed. Refresh blame.": [
+    "主機連線已變更。請重新整理逐行歸屬。",
+    "主机连接已变化。请刷新逐行归属。",
+    "ホスト接続が変わりました。行の履歴を更新してください。"
+  ],
+  "Host connection changed. Refresh history.": [
+    "主機連線已變更。請重新整理歷史。",
+    "主机连接已变化。请刷新历史。",
+    "ホスト接続が変わりました。履歴を更新してください。"
+  ],
+  "Host connection changed. Refresh latest revision.": [
+    "主機連線已變更。請重新整理最新版本。",
+    "主机连接已变化。请刷新最新版本。",
+    "ホスト接続が変わりました。最新版を再取得してください。"
+  ],
+  "Host connection changed. Return to branches.": [
+    "主機連線已變更。請返回分支清單。",
+    "主机连接已变化。请返回分支列表。",
+    "ホスト接続が変わりました。ブランチ一覧に戻ってください。"
+  ],
+  "Host connection changed. Return to file history.": [
+    "主機連線已變更。請返回檔案歷史。",
+    "主机连接已变化。请返回文件历史。",
+    "ホスト接続が変わりました。ファイル履歴に戻ってください。"
+  ],
+  "Include a tag message": [
+    "加入 Tag 訊息",
+    "加入标签消息",
+    "タグメッセージを含める"
+  ],
+  "Invalid Git name": [
+    "Git 名稱無效",
+    "Git 名称无效",
+    "無効な Git 名"
+  ],
+  "Latest revision unavailable.": [
+    "無法取得最新版本。",
+    "无法获取最新版本。",
+    "最新版を取得できません。"
+  ],
+  "Latest revision unavailable. The file may have no revision at HEAD, the Host may have changed, or the file is not supported. Refresh to compare again.": [
+    "無法取得最新版本。HEAD 可能沒有此檔案、主機已變更或不支援此檔案。請重新整理再比較。",
+    "无法获取最新版本。HEAD 可能没有此文件、主机已变化或不支持此文件。请刷新后再比较。",
+    "最新版を取得できません。HEAD にファイルがない、ホストが変わった、または未対応の可能性があります。更新して再度比較してください。"
+  ],
+  "Latest: {file}": [
+    "最新版本：{file}",
+    "最新版本：{file}",
+    "最新版：{file}"
+  ],
+  "Line preview truncated": [
+    "行預覽已截短",
+    "行预览已截断",
+    "行のプレビューを省略しました"
+  ],
+  "Load more history": [
+    "載入更多歷史",
+    "加载更多历史",
+    "履歴をさらに読み込む"
+  ],
+  "Load next 100 commits": [
+    "載入接下來 100 筆 Commit",
+    "加载接下来 100 条 Commit",
+    "次の 100 コミットを読み込む"
+  ],
+  "Loading more commits…": [
+    "正在載入更多 Commit…",
+    "正在加载更多 Commit…",
+    "さらにコミットを読み込み中…"
+  ],
+  "Local Git tags. Deleting a tag here does not delete it from a remote.": [
+    "此處僅管理本機 Git Tag。刪除 Tag 不會刪除遠端 Tag。",
+    "此处仅管理本地 Git 标签。删除标签不会删除远程标签。",
+    "ローカル Git タグです。ここで削除してもリモートのタグは削除されません。"
+  ],
+  "Local branch": [
+    "本機分支",
+    "本地分支",
+    "ローカルブランチ"
+  ],
+  "Manage Git tags": [
+    "管理 Git Tag",
+    "管理 Git 标签",
+    "Git タグを管理"
+  ],
+  "Merge this commit": [
+    "合併此 Commit",
+    "合并此 Commit",
+    "このコミットをマージ"
+  ],
+  "Mobile limit reached (1,000 matching commits).": [
+    "已達手機版上限（1,000 筆相符的 Commit）。",
+    "已达手机版上限（1,000 条匹配的提交）。",
+    "モバイル版の上限（一致するコミット 1,000 件）に達しました。"
+  ],
+  "Nested Git history changed or is unavailable. Return to Source Control and refresh.": [
+    "巢狀 Git 歷史已變更或無法使用。請返回原始檔控制並重新整理。",
+    "巢状 Git 历史已变更或无法使用。请返回源代码管理并刷新。",
+    "入れ子の Git 履歴が変わったか取得できません。ソース管理に戻って更新してください。"
+  ],
+  "New tag": [
+    "新增 Tag",
+    "新增标签",
+    "新規タグ"
+  ],
+  "Next changed file": [
+    "下一個異動檔案",
+    "下一个变更文件",
+    "次の変更ファイル"
+  ],
+  "Next graph lanes": [
+    "下一組圖形軌道",
+    "下一组图形轨道",
+    "次のグラフレーン"
+  ],
+  "No blame available.": [
+    "沒有逐行歸屬資訊。",
+    "没有逐行归属信息。",
+    "行の履歴がありません。"
+  ],
+  "No branch catalog.": [
+    "沒有分支清單。",
+    "没有分支列表。",
+    "ブランチ一覧はありません。"
+  ],
+  "No commits": [
+    "沒有 Commit",
+    "没有 Commit",
+    "コミットがありません"
+  ],
+  "No commits for this file path.": [
+    "此檔案路徑沒有 Commit 紀錄。",
+    "此文件路径没有提交记录。",
+    "このパスにコミットはありません。"
+  ],
+  "No matching Git patch": [
+    "沒有符合的 Git Patch",
+    "没有匹配的 Git Patch",
+    "一致する Git パッチがありません"
+  ],
+  "No matching branches": [
+    "沒有符合的分支",
+    "没有匹配的分支",
+    "一致するブランチがありません"
+  ],
+  "No matching branches.": [
+    "沒有相符的分支。",
+    "没有匹配的分支。",
+    "一致するブランチはありません。"
+  ],
+  "No matching eligible changes.": [
+    "沒有相符且符合條件的變更。",
+    "没有相符且符合条件的变更。",
+    "一致する対象変更はありません。"
+  ],
+  "No matching loaded commits": [
+    "已載入的 Commit 中沒有符合項目",
+    "已加载的 Commit 中没有匹配项",
+    "読み込み済みコミットに一致がありません"
+  ],
+  "No matching loaded commits.": [
+    "已載入的 Commit 中沒有相符項目。",
+    "已加载的提交中没有相符项目。",
+    "読み込んだコミットに一致するものがありません。"
+  ],
+  "Only the selected committed tree is exported. Maximum archive size: 64 MiB.": [
+    "僅匯出所選 Commit 的目錄樹。封存檔上限為 64 MiB。",
+    "仅导出所选提交的目录树。归档文件上限为 64 MiB。",
+    "選択したコミットのツリーのみ書き出します。上限は 64 MiB です。"
+  ],
+  "Open worktree": [
+    "開啟 Worktree",
+    "打开工作树",
+    "ワークツリーを開く"
+  ],
+  "Original workspace branch remains registered.": [
+    "原工作區分支仍保留註冊。",
+    "原工作区分支仍保留注册。",
+    "元のワークスペースブランチは登録されたままです。"
+  ],
+  "Parents: {parents}": [
+    "父 Commit：{parents}",
+    "父 Commit：{parents}",
+    "親コミット: {parents}"
+  ],
+  "Preparing archive on Host…": [
+    "正在主機準備封存檔…",
+    "正在主机准备归档文件…",
+    "ホストでアーカイブを準備中…"
+  ],
+  "Previous changed file": [
+    "上一個異動檔案",
+    "上一个变更文件",
+    "前の変更ファイル"
+  ],
+  "Previous graph lanes": [
+    "上一組圖形軌道",
+    "上一组图形轨道",
+    "前のグラフレーン"
+  ],
+  "Previous history · Refresh to enable actions.": [
+    "先前歷程 · 重新整理以啟用操作。",
+    "之前的历史 · 刷新以启用操作。",
+    "以前の履歴 · 更新して操作を有効にしてください。"
+  ],
+  "Push tag to {remote}": [
+    "Push Tag 至 {remote}",
+    "推送标签至 {remote}",
+    "{remote} にタグをプッシュ"
+  ],
+  "Push {name} to {remote}.\n\nObject: {oid}\n\nExisting different remote tags will not be overwritten.": [
+    "將 {name} Push 至 {remote}。\n\n物件：{oid}\n\n不會覆寫指向不同物件的現有遠端 Tag。",
+    "将 {name} 推送至 {remote}。\n\n对象：{oid}\n\n不会覆写指向不同对象的现有远程标签。",
+    "{name} を {remote} にプッシュします。\n\nオブジェクト：{oid}\n\n異なるオブジェクトを指す既存のリモートタグは上書きしません。"
+  ],
+  "Pushed {name} to {remote}.": [
+    "已將 {name} 推送至 {remote}。",
+    "已将 {name} 推送至 {remote}。",
+    "{name} を {remote} にプッシュしました。"
+  ],
+  "Reached the mobile limit of 1,000 commits.": [
+    "已達手機端 1,000 筆 Commit 上限。",
+    "已达手机端 1,000 条 Commit 上限。",
+    "モバイルの上限 1,000 コミットに達しました。"
+  ],
+  "Rebase onto this commit": [
+    "Rebase 至此 Commit",
+    "Rebase 至此 Commit",
+    "このコミットへリベース"
+  ],
+  "Ref": [
+    "參照",
+    "引用",
+    "参照"
+  ],
+  "Refresh Git History": [
+    "重新整理 Git 歷程",
+    "刷新 Git 历史",
+    "Git 履歴を更新"
+  ],
+  "Refresh Git comparison": [
+    "重新整理 Git 比較",
+    "刷新 Git 比较",
+    "Git 比較を更新"
+  ],
+  "Refresh Git refs": [
+    "重新整理 Git 參照",
+    "刷新 Git 引用",
+    "Git 参照を更新"
+  ],
+  "Refresh blame": [
+    "重新整理逐行歸屬",
+    "刷新逐行归属",
+    "行の変更履歴を更新"
+  ],
+  "Refresh comparison": [
+    "重新整理比較結果",
+    "刷新比较结果",
+    "比較を更新"
+  ],
+  "Refresh file history": [
+    "重新整理檔案歷史",
+    "刷新文件历史",
+    "ファイル履歴を更新"
+  ],
+  "Refresh historical diff": [
+    "重新整理歷史差異",
+    "刷新历史差异",
+    "履歴差分を更新"
+  ],
+  "Refresh latest revision": [
+    "重新整理最新版本",
+    "刷新最新版本",
+    "最新版を再取得"
+  ],
+  "Remote branch comparison": [
+    "遠端分支比較",
+    "远程分支比较",
+    "リモートブランチの比較"
+  ],
+  "Remote branches use locally known tips; no fetch.": [
+    "遠端分支使用本機已知的最新提交，不會執行 fetch。",
+    "远程分支使用本地已知的最新提交，不会执行 fetch。",
+    "リモートブランチはローカルで把握した先端を使用し、フェッチは行いません。"
+  ],
+  "Remote tracking branch": [
+    "遠端追蹤分支",
+    "远程跟踪分支",
+    "リモート追跡ブランチ"
+  ],
+  "Repository-relative file path": [
+    "相對於儲存庫的檔案路徑",
+    "相对于仓库的文件路径",
+    "リポジトリからの相対ファイルパス"
+  ],
+  "Reset to this commit": [
+    "重設至此 Commit",
+    "重置至此 Commit",
+    "このコミットにリセット"
+  ],
+  "Revert commit": [
+    "還原 Commit",
+    "还原 Commit",
+    "コミットをリバート"
+  ],
+  "Revision {revision} · HEAD {head}": [
+    "版本 {revision} · HEAD {head}",
+    "版本 {revision} · HEAD {head}",
+    "リビジョン {revision} · HEAD {head}"
+  ],
+  "Root commit · new file": [
+    "初始 Commit · 新檔案",
+    "初始提交 · 新文件",
+    "ルートコミット · 新規ファイル"
+  ],
+  "Save or share archive": [
+    "儲存或分享封存檔",
+    "保存或分享归档文件",
+    "アーカイブを保存または共有"
+  ],
+  "Saved content · uncommitted lines marked separately": [
+    "已儲存內容 · 未提交的行另行標示",
+    "已保存内容 · 未提交的行单独标记",
+    "保存内容 · 未コミットの行は別途表示"
+  ],
+  "Saved file": [
+    "已儲存的檔案",
+    "已保存的文件",
+    "保存済みファイル"
+  ],
+  "Search branches": [
+    "搜尋分支",
+    "搜索分支",
+    "ブランチを検索"
+  ],
+  "Search changed files": [
+    "搜尋變更的檔案",
+    "搜索更改的文件",
+    "変更ファイルを検索"
+  ],
+  "Search commits, author, SHA": [
+    "搜尋 Commit、作者、SHA",
+    "搜索 Commit、作者、SHA",
+    "コミット、作成者、SHA を検索"
+  ],
+  "Search limit reached (20,000 commits). History may be incomplete.": [
+    "已達搜尋上限（20,000 筆 Commit）。歷史可能不完整。",
+    "已达搜索上限（20,000 条提交）。历史可能不完整。",
+    "検索上限（20,000 コミット）に達しました。履歴が不完全な場合があります。"
+  ],
+  "Search loaded commits": [
+    "搜尋已載入的 Commit",
+    "搜索已加载的提交",
+    "読み込んだコミットを検索"
+  ],
+  "Search results use list view to preserve graph topology.": [
+    "搜尋結果採用清單檢視以保留圖形拓撲。",
+    "搜索结果采用列表视图以保留图形拓扑。",
+    "検索結果はグラフのトポロジーを保持するため一覧表示します。"
+  ],
+  "Select as comparison base": [
+    "選為比較基準",
+    "选为比较基准",
+    "比較の基準に選択"
+  ],
+  "Select target branch": [
+    "選取目標分支",
+    "选取目标分支",
+    "対象ブランチを選択"
+  ],
+  "Show Git Graph": [
+    "顯示 Git Graph",
+    "显示 Git Graph",
+    "Git グラフを表示"
+  ],
+  "Show commit list": [
+    "顯示 Commit 清單",
+    "显示 Commit 列表",
+    "コミット一覧を表示"
+  ],
+  "Show up to 100 commits": [
+    "最多顯示 100 筆 Commit",
+    "最多显示 100 条 Commit",
+    "最大 100 コミットを表示"
+  ],
+  "Showing a bounded tag list. Use desktop for tags outside this list.": [
+    "Tag 清單僅顯示部分項目。其他 Tag 請使用桌面版。",
+    "标签列表仅显示部分项目。其他标签请使用桌面版。",
+    "タグ一覧の表示件数には上限があります。他のタグはデスクトップ版で確認してください。"
+  ],
+  "Showing previous history · Updating…": [
+    "顯示先前歷程 · 更新中…",
+    "显示之前的历史 · 更新中…",
+    "以前の履歴を表示 · 更新中…"
+  ],
+  "Showing the first 200 changed paths.": [
+    "顯示前 200 個變更路徑。",
+    "显示前 200 个更改路径。",
+    "変更されたパスの先頭 200 件を表示しています。"
+  ],
+  "Showing the latest 100 commits.": [
+    "顯示最近 100 筆 Commit。",
+    "显示最近 100 条 Commit。",
+    "最新 100 コミットを表示しています。"
+  ],
+  "Staged Changes": [
+    "已暫存異動",
+    "已暂存变更",
+    "ステージ済みの変更"
+  ],
+  "Swipe graph to pan": [
+    "滑動圖形以平移",
+    "滑动图形以平移",
+    "グラフをスワイプして移動"
+  ],
+  "Tag deletion not confirmed. Refresh tags before retrying.": [
+    "尚未確認 Tag 刪除結果。請重新整理 Tag 後再試。",
+    "尚未确认标签删除结果。请刷新标签后再试。",
+    "タグの削除は未確認です。更新して再試行してください。"
+  ],
+  "Tag message": [
+    "Tag 訊息",
+    "标签消息",
+    "タグメッセージ"
+  ],
+  "Tag or workspace changed. Go back and select the tag again.": [
+    "Tag 或工作區已變更。請返回並重新選取 Tag。",
+    "标签或工作区已变更。请返回并重新选取标签。",
+    "タグまたはワークスペースが変わりました。戻ってタグを選び直してください。"
+  ],
+  "Tag transfer not confirmed. Refresh Git tags and check the remote before retrying.": [
+    "尚未確認 Tag 傳輸結果。請重新整理 Git Tag 並檢查遠端後再試。",
+    "尚未确认标签传输结果。请刷新 Git 标签并检查远程后再试。",
+    "タグ転送の結果は未確認です。Git タグを更新しリモートを確認して再試行してください。"
+  ],
+  "Tag: {name}": [
+    "Tag：{name}",
+    "标签：{name}",
+    "タグ: {name}"
+  ],
+  "Unable to load blame. Check the selected file version and Host.": [
+    "無法載入逐行歸屬，請檢查檔案版本和主機。",
+    "无法加载逐行归属，请检查文件版本和主机。",
+    "行の変更履歴を取得できません。版とホストを確認してください。"
+  ],
+  "Unable to load branches. Check the Host and refresh.": [
+    "無法載入分支。請檢查主機並重新整理。",
+    "无法加载分支。请检查主机并刷新。",
+    "ブランチを取得できません。ホストを確認して更新してください。"
+  ],
+  "Unable to load file history. Check the Host and retry.": [
+    "無法載入檔案歷史，請檢查主機後重試。",
+    "无法加载文件历史，请检查主机后重试。",
+    "ファイル履歴を取得できません。ホストを確認して再試行してください。"
+  ],
+  "Unable to load this file revision.": [
+    "無法載入此檔案版本。",
+    "无法加载此文件版本。",
+    "この版を読み込めません。"
+  ],
+  "Uncommitted changes": [
+    "未提交的變更",
+    "未提交的更改",
+    "未コミットの変更"
+  ],
+  "Unknown date": [
+    "日期不詳",
+    "日期未知",
+    "日付不明"
+  ],
+  "Updating cached Git diff": [
+    "正在更新快取 Git 差異",
+    "正在更新缓存 Git 差异",
+    "キャッシュされた Git 差分を更新中"
+  ],
+  "Worktree created at the selected commit.": [
+    "已在所選 Commit 建立 Worktree。",
+    "已在所选提交创建工作树。",
+    "選択したコミットにワークツリーを作成しました。"
+  ],
+  "Zoom in graph": [
+    "放大圖形",
+    "放大图形",
+    "グラフを拡大"
+  ],
+  "Zoom out graph": [
+    "縮小圖形",
+    "缩小图形",
+    "グラフを縮小"
+  ],
+  "branch diff": [
+    "分支差異",
+    "分支差异",
+    "ブランチの差分"
+  ],
+  "commit diff": [
+    "Commit 差異",
+    "提交差异",
+    "コミットの差分"
+  ],
+  "remote diff": [
+    "遠端差異",
+    "远程差异",
+    "リモートの差分"
+  ],
+  "renamed from {path}": [
+    "原名：{path}",
+    "原名：{path}",
+    "変更前の名前：{path}"
+  ],
+  "tag diff": [
+    "Tag 差異",
+    "标签差异",
+    "タグの差分"
+  ],
+  "{count} / {total} lines · HEAD {head}": [
+    "{count} / {total} 行 · HEAD {head}",
+    "{count} / {total} 行 · HEAD {head}",
+    "{count} / {total} 行 · HEAD {head}"
+  ],
+  "{count} / {total} loaded commits": [
+    "{count} / 已載入 {total} 筆 Commit",
+    "{count} / 已加载 {total} 条 Commit",
+    "{count} / 読み込み済み {total} コミット"
+  ],
+  "{count} / {total} loaded files": [
+    "{count} / 已載入 {total} 個檔案",
+    "{count} / 已加载 {total} 个文件",
+    "{count} / 読み込み済み {total} ファイル"
+  ],
+  "{count} branches": [
+    "{count} 個分支",
+    "{count} 个分支",
+    "{count} ブランチ"
+  ],
+  "{count} commits loaded": [
+    "已載入 {count} 筆 Commit",
+    "已加载 {count} 笔提交",
+    "{count} コミットを読み込み済み"
+  ],
+  "{count} graph lanes continue beyond loaded history.": [
+    "有 {count} 條圖形軌道延伸至未載入歷程。",
+    "有 {count} 条图形轨道延伸至未加载历史。",
+    "{count} レーンが読み込み済み履歴の先へ続きます。"
+  ],
+  "{count} lanes visible": [
+    "顯示 {count} 條軌道",
+    "显示 {count} 条轨道",
+    "{count} レーンを表示"
+  ],
+  "{count} matching commits": [
+    "{count} 筆相符的 Commit",
+    "{count} 条匹配的提交",
+    "一致するコミット {count} 件"
+  ],
+  "{count} of {total} tags": [
+    "共 {total} 個 Tag，顯示 {count} 個",
+    "共 {total} 个标签，显示 {count} 个",
+    "全 {total} タグ中 {count} 件を表示"
+  ],
+  "{count} unsupported or protected paths omitted.": [
+    "已略過 {count} 個不支援或受保護的路徑。",
+    "已略过 {count} 个不支持或受保护的路径。",
+    "未対応または保護対象のパス {count} 件を省略しました。"
+  ],
+  "{id} · {branch} · saved file": [
+    "{id} · {branch} · 已儲存的檔案",
+    "{id} · {branch} · 已保存的文件",
+    "{id} · {branch} · 保存済みファイル"
+  ],
+  "{index}/{total} files": [
+    "{index}/{total} 個檔案",
+    "{index}/{total} 个文件",
+    "{index}/{total} ファイル"
+  ],
+  "{name}\n\nObject: {oid}\n\nThis does not delete a remote tag or change any commit.": [
+    "{name}\n\n物件：{oid}\n\n不會刪除遠端 Tag 或變更任何 Commit。",
+    "{name}\n\n对象：{oid}\n\n不会删除远程标签或变更任何提交。",
+    "{name}\n\nオブジェクト：{oid}\n\nリモートタグの削除やコミットの変更は行いません。"
+  ],
+  "{scope} graph · {count} lanes": [
+    "{scope} 圖形 · {count} 條軌道",
+    "{scope} 图形 · {count} 条轨道",
+    "{scope} グラフ · {count} レーン"
+  ],
+  "{scope} · {refs} refs · {count} commits": [
+    "{scope} · {refs} 個參照 · {count} 筆 Commit",
+    "{scope} · {refs} 个引用 · {count} 条 Commit",
+    "{scope} · {refs} 参照 · {count} コミット"
+  ],
+  "{target}\n\nCommit: {oid}\n\nDownload a {format} of the selected committed tree. Uncommitted and untracked files are excluded.": [
+    "{target}\n\nCommit：{oid}\n\n下載所選 Commit 的 {format} 封存檔。不包含未提交和未追蹤檔案。",
+    "{target}\n\n提交：{oid}\n\n下载所选提交的 {format} 归档文件。不包含未提交和未跟踪文件。",
+    "{target}\n\nコミット：{oid}\n\n選択したコミットのツリーを {format} で取得します。未コミットと未追跡のファイルは除外します。"
+  ],
+  "− Branch version   + Working file": [
+    "− 分支版本   + 工作檔案",
+    "− 分支版本   + 工作文件",
+    "− ブランチの版   + 作業ファイル"
+  ],
+  "− Latest revision   + Saved working file": [
+    "− 最新版本   + 已儲存的工作檔案",
+    "− 最新版本   + 已保存的工作文件",
+    "− 最新版   + 保存済み作業ファイル"
+  ]
+}

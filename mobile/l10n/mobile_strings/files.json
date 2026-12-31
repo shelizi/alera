@@ -1,0 +1,3752 @@
+{
+  "(delete)": [
+    "（刪除）",
+    "（删除）",
+    "（削除）"
+  ],
+  "1 not confirmed. Refresh and check the original path before trying again.": [
+    "1 個項目尚未確認，請重新整理並確認原始路徑後再試。",
+    "1 个项尚未确认，请刷新并确认原始路径后再试。",
+    "1 件が未確認です。更新して元のパスを確認してから再試行してください。"
+  ],
+  "1 not confirmed. Refresh before trying again.": [
+    "1 個項目尚未確認，請重新整理後再試。",
+    "1 个项尚未确认，请刷新後再试。",
+    "1 件が未確認です。更新してから再試行してください。"
+  ],
+  "10,000-entry scan limit reached": [
+    "已達 10,000 個項目的掃描上限",
+    "已达 10,000 项扫描上限",
+    "スキャン上限の 10,000 件に達しました"
+  ],
+  "32-level folder depth limit reached": [
+    "已達資料夾深度上限 32 層",
+    "已达文件夹深度上限 32 层",
+    "フォルダーの深さが上限の 32 階層に達しました"
+  ],
+  "A delivered request may still complete after you leave.": [
+    "離開後，已送達的要求仍可能完成。",
+    "离开后，已送达的请求仍可能完成。",
+    "送信済みの要求は、この画面を離れた後に完了する場合があります。"
+  ],
+  "A file may have been created. Return to Explorer and refresh before retrying; remaining files were not sent.": [
+    "檔案可能已建立，其餘檔案未傳送。請返回檔案總管重新整理後再試。",
+    "文件可能已创建，其余文件未发送。请返回文件管理器刷新后重试。",
+    "ファイルが作成された可能性があります。残りは未送信です。エクスプローラーで更新後に再試行してください。"
+  ],
+  "A file or folder already has this name. Enter a different name and review again.": [
+    "已有同名檔案或資料夾。請改名後重新檢查。",
+    "已存在同名文件或文件夹。请改名后重新检查。",
+    "同名のファイルかフォルダーがあります。名前を変えて再確認してください。"
+  ],
+  "A restore was blocked. Its backup was retained.": [
+    "有一項還原遭阻擋，備份仍保留。",
+    "有一项恢复遭阻止，备份仍保留。",
+    "復元がブロックされました。バックアップは保持されています。"
+  ],
+  "Action": [
+    "操作",
+    "操作",
+    "操作"
+  ],
+  "Add current folder to favorites": [
+    "將目前資料夾加入收藏",
+    "将当前文件夹加入收藏",
+    "現在のフォルダーをお気に入りに追加"
+  ],
+  "All included files were confirmed by the Host.": [
+    "主機已確認所有納入的檔案。",
+    "主机已确认所有包含的文件。",
+    "対象ファイルすべてをホストで確認しました。"
+  ],
+  "All items": [
+    "所有項目",
+    "所有项目",
+    "すべての項目"
+  ],
+  "All selected destinations reviewed. Confirm to start transferring files.": [
+    "已檢查所有目的地。確認後開始傳輸。",
+    "已检查所有目标位置。确认后开始传输。",
+    "すべての保存先を確認しました。確定すると転送を開始します。"
+  ],
+  "Applies to every item in this folder before paging. The Explorer search field searches filenames across the whole workspace.": [
+    "分頁前套用至此資料夾的所有項目。檔案總管搜尋欄會搜尋整個工作區的檔名。",
+    "分页前应用于此文件夹的所有项目。文件浏览器搜索框会搜索整个工作区的文件名。",
+    "ページ分割前にこのフォルダーの全項目に適用されます。エクスプローラーの検索欄はワークスペース全体のファイル名を検索します。"
+  ],
+  "Apply verified replacements": [
+    "套用已驗證的取代內容",
+    "应用已验证的替换内容",
+    "検証済みの置換を適用"
+  ],
+  "Apply verified replacements?": [
+    "要套用已驗證的取代內容嗎？",
+    "要应用已验证的替换内容吗？",
+    "検証済みの置換を適用しますか？"
+  ],
+  "Applying ({completed}/{total})": [
+    "正在套用（{completed}/{total}）",
+    "正在应用（{completed}/{total}）",
+    "適用中（{completed}/{total}）"
+  ],
+  "Approximate declarations in this draft, not LSP symbols.": [
+    "依草稿內容推測的宣告，未使用 LSP 符號。",
+    "根据草稿内容推断的声明，未使用 LSP 符号。",
+    "下書きから推定した宣言です。LSP のシンボルは使用していません。"
+  ],
+  "Archive contents changed. Review again before downloading.": [
+    "壓縮檔內容已變更。請重新檢查後再下載。",
+    "压缩包内容已变化。请重新检查后再下载。",
+    "アーカイブの内容が変わりました。再確認してからダウンロードしてください。"
+  ],
+  "Archive review exceeds the limits. Select fewer items.": [
+    "壓縮檔檢查超過限制。請減少選取項目。",
+    "压缩包检查超过限制。请减少所选项。",
+    "アーカイブの確認が上限を超えました。選択を減らしてください。"
+  ],
+  "At least {value}": [
+    "至少 {value}",
+    "至少 {value}",
+    "{value} 以上"
+  ],
+  "Audio channels": [
+    "聲道數",
+    "声道数",
+    "音声チャンネル数"
+  ],
+  "Audio codec": [
+    "音訊編解碼器",
+    "音频编解码器",
+    "音声コーデック"
+  ],
+  "Autosave paused · use Save to retry": [
+    "自動儲存已暫停 · 使用儲存重試",
+    "自动保存已暂停 · 使用保存重试",
+    "自動保存を一時停止 · 保存で再試行"
+  ],
+  "Back to selection": [
+    "返回選取畫面",
+    "返回选择页面",
+    "選択画面に戻る"
+  ],
+  "Batch actions require items in the same folder.": [
+    "批次操作需要同一資料夾中的項目。",
+    "批量操作需要同一文件夹中的项目。",
+    "一括操作には同じフォルダー内の項目が必要です。"
+  ],
+  "Batch exceeds 256 MiB. Exclude some files.": [
+    "此批超過 256 MiB。請排除部分檔案。",
+    "此批超过 256 MiB。请排除部分文件。",
+    "合計が 256 MiB を超えています。一部を除外してください。"
+  ],
+  "Batch limited to {limit} loaded items.": [
+    "每批最多處理 {limit} 個已載入項目。",
+    "每批最多处理 {limit} 个已加载项。",
+    "一括処理は読み込み済みの {limit} 件までです。"
+  ],
+  "Batch rename": [
+    "批次重新命名",
+    "批次重命名",
+    "一括名前変更"
+  ],
+  "Batch result is unconfirmed. Refresh the Host folder before retrying.": [
+    "批次結果尚未確認。請重新整理主機資料夾後再試。",
+    "批量操作结果尚未确认。请刷新主机文件夹后重试。",
+    "一括転送の結果が未確認です。ホストのフォルダーを更新して再試行してください。"
+  ],
+  "Batch review failed. No items were changed. Check the source and destination.": [
+    "批次檢查失敗，未變更任何項目。請確認來源與目的地。",
+    "批次检查失败，未变更任何项。请确认来源与目的地。",
+    "一括確認に失敗しました。項目は変更されていません。移動元と保存先を確認してください。"
+  ],
+  "Batch stopped before publication of the failed file. Review remaining files before retrying.": [
+    "批次上傳已停止，失敗的檔案尚未發布。重試前請檢查剩餘檔案。",
+    "批量上传已停止，失败的文件尚未发布。重试前请检查剩余文件。",
+    "失敗したファイルを公開する前に停止しました。再試行の前に残りを確認してください。"
+  ],
+  "Batch stopped. Confirmed files are kept; remaining files can be reviewed again.": [
+    "批次上傳已停止。已確認的檔案會保留，其餘檔案可重新檢查。",
+    "批量上传已停止。已确认的文件会保留，其余文件可重新检查。",
+    "一括転送を停止しました。確認済みのファイルは保持され、残りは再確認できます。"
+  ],
+  "Batch upload": [
+    "批次上傳",
+    "批量上传",
+    "一括アップロード"
+  ],
+  "Before/after fragments show each selected change independently.": [
+    "前後片段會分別顯示每項選取的變更。",
+    "前后片段会分别显示每项选中的更改。",
+    "変更前後の断片を各選択項目ごとに表示します。"
+  ],
+  "Buffering media…": [
+    "正在緩衝媒體…",
+    "正在缓冲媒体…",
+    "メディアをバッファリング中…"
+  ],
+  "Calculate folder size": [
+    "計算資料夾大小",
+    "计算文件夹大小",
+    "フォルダーサイズを計算"
+  ],
+  "Cancel batch": [
+    "取消批次上傳",
+    "取消批量上传",
+    "一括転送をキャンセル"
+  ],
+  "Cancel download": [
+    "取消下載",
+    "取消下载",
+    "ダウンロードをキャンセル"
+  ],
+  "Cancel language navigation": [
+    "取消語言導覽",
+    "取消语言导航",
+    "言語ナビゲーションをキャンセル"
+  ],
+  "Cancel preview": [
+    "取消預覽",
+    "取消预览",
+    "プレビューをキャンセル"
+  ],
+  "Cancel remaining restores": [
+    "取消剩餘還原",
+    "取消剩余恢复",
+    "残りの復元をキャンセル"
+  ],
+  "Cancel remaining writes": [
+    "取消剩餘寫入",
+    "取消剩余写入",
+    "残りの書き込みをキャンセル"
+  ],
+  "Cancel upload": [
+    "取消上傳",
+    "取消上传",
+    "アップロードをキャンセル"
+  ],
+  "Cancel workspace search": [
+    "取消工作區搜尋",
+    "取消工作区搜索",
+    "ワークスペース検索をキャンセル"
+  ],
+  "Cancelled before publication": [
+    "發布前已取消",
+    "发布前已取消",
+    "公開前にキャンセル"
+  ],
+  "Cannot review copy. Reload the source or choose another destination.": [
+    "無法確認複製內容，請重新載入來源或選擇其他目的地。",
+    "无法确认复制内容，请重新加载来源或选择其他目标。",
+    "コピーを確認できません。元を再読み込みするか別の宛先を選択してください。"
+  ],
+  "Cannot review {path}. No files were changed.": [
+    "無法檢查 {path}，未變更任何檔案。",
+    "无法检查 {path}，未变更任何文件。",
+    "{path} を確認できません。ファイルは変更されていません。"
+  ],
+  "Cannot verify the recovery list. No items restored.": [
+    "無法驗證復原清單，未還原任何項目。",
+    "无法验证恢复列表，未恢复任何项。",
+    "復元一覧を検証できません。項目は復元されていません。"
+  ],
+  "Capture metadata unavailable for these results. Update the Host or use literal replacement.": [
+    "這些結果沒有擷取群組中繼資料。請更新主機或使用字面取代。",
+    "这些结果没有捕获组元数据。请更新主机或使用字面替换。",
+    "これらの結果にはキャプチャ情報がありません。ホストを更新するか、リテラル置換を使用してください。"
+  ],
+  "Case-only rename is not supported.": [
+    "不支援僅變更大小寫的重新命名。",
+    "不支持仅变更大小写的重命名。",
+    "大文字と小文字のみの名前変更は非対応です。"
+  ],
+  "Check Host folder before retrying": [
+    "重試前請檢查主機資料夾",
+    "重试前请检查主机文件夹",
+    "再試行前にホストのフォルダーを確認"
+  ],
+  "Checking archive scope…": [
+    "正在檢查壓縮檔範圍…",
+    "正在检查压缩包范围…",
+    "アーカイブの範囲を確認中…"
+  ],
+  "Checking cached filenames · Read-only": [
+    "正在檢查快取檔名 · 唯讀",
+    "正在检查缓存文件名 · 只读",
+    "キャッシュされたファイル名を確認中 · 読み取り専用"
+  ],
+  "Checking cached matches…": [
+    "正在檢查快取結果…",
+    "正在检查缓存结果…",
+    "キャッシュ結果を確認中…"
+  ],
+  "Checking file snapshots ({completed}/{total})": [
+    "正在檢查檔案快照（{completed}/{total}）",
+    "正在检查文件快照（{completed}/{total}）",
+    "ファイルのスナップショットを確認中（{completed}/{total}）"
+  ],
+  "Checking file… · Cached read-only preview": [
+    "正在檢查檔案… · 快取唯讀預覽",
+    "正在检查文件… · 缓存只读预览",
+    "ファイルを確認中… · キャッシュされた読み取り専用プレビュー"
+  ],
+  "Checking folder… · Cached read-only list": [
+    "正在檢查資料夾… · 快取唯讀清單",
+    "正在检查文件夹… · 缓存只读列表",
+    "フォルダーを確認中… · キャッシュされた読み取り専用一覧"
+  ],
+  "Choose PNG, JPEG, GIF, or WebP images to continue.": [
+    "請選擇 PNG、JPEG、GIF 或 WebP 圖片。",
+    "请选择 PNG、JPEG、GIF 或 WebP 图片。",
+    "PNG、JPEG、GIF、WebP のいずれかの画像を選択してください。"
+  ],
+  "Choose a different destination folder": [
+    "請選擇其他目的資料夾",
+    "请选择其他目标文件夹",
+    "別の宛先フォルダーを選択してください"
+  ],
+  "Choose a different single filename.": [
+    "請選擇不同的單一檔名。",
+    "请选择不同的单个文件名。",
+    "別のファイル名を指定してください。"
+  ],
+  "Choose a file up to 64 MiB.": [
+    "請選擇不超過 64 MiB 的檔案。",
+    "请选择不超过 64 MiB 的文件。",
+    "64 MiB 以下のファイルを選択してください。"
+  ],
+  "Choose another file": [
+    "選擇其他檔案",
+    "选择其他文件",
+    "別のファイルを選択"
+  ],
+  "Choose desktop window": [
+    "選擇桌面視窗",
+    "选择桌面窗口",
+    "デスクトップウィンドウを選択"
+  ],
+  "Choose destination folder": [
+    "選擇目的資料夾",
+    "选择目的文件夹",
+    "保存先フォルダーを選択"
+  ],
+  "Choose file": [
+    "選擇檔案",
+    "选择文件",
+    "ファイルを選択"
+  ],
+  "Choose folder": [
+    "選擇資料夾",
+    "选择文件夹",
+    "フォルダーを選択"
+  ],
+  "Choose multiple files": [
+    "選擇多個檔案",
+    "选择多个文件",
+    "複数ファイルを選択"
+  ],
+  "Choose up to 50 files at a time.": [
+    "每次最多選取 50 個檔案。",
+    "每次最多选择 50 个文件。",
+    "一度に選択できるのは 50 ファイルまでです。"
+  ],
+  "Cleanup may be incomplete. Inspect: {path}": [
+    "清理可能未完成，請檢查：{path}",
+    "清理可能未完成，请检查：{path}",
+    "クリーンアップが不完全な可能性があります。確認先：{path}"
+  ],
+  "Clear all saved searches": [
+    "清除所有已儲存的搜尋",
+    "清除所有已保存的搜索",
+    "保存した検索をすべて消去"
+  ],
+  "Clear all saved searches?": [
+    "清除所有已儲存的搜尋？",
+    "清除所有已保存的搜索？",
+    "保存した検索をすべて消去しますか？"
+  ],
+  "Clear batch clipboard": [
+    "清除批次剪貼簿",
+    "清除批量剪贴板",
+    "一括クリップボードをクリア"
+  ],
+  "Clear copied file": [
+    "清除已複製的檔案",
+    "清除已复制的文件",
+    "コピーしたファイルをクリア"
+  ],
+  "Clear copied folder": [
+    "清除已複製的資料夾",
+    "清除已复制的文件夹",
+    "コピーしたフォルダーをクリア"
+  ],
+  "Clear cut file": [
+    "清除剪下的檔案",
+    "清除剪切的文件",
+    "切り取ったファイルをクリア"
+  ],
+  "Clear cut folder": [
+    "清除剪下的資料夾",
+    "清除剪切的文件夹",
+    "切り取ったフォルダーをクリア"
+  ],
+  "Clear file search": [
+    "清除檔案搜尋",
+    "清除文件搜索",
+    "ファイル検索をクリア"
+  ],
+  "Clear filename filter": [
+    "清除檔名篩選",
+    "清除文件名筛选",
+    "ファイル名フィルターを解除"
+  ],
+  "Clear filter": [
+    "清除篩選",
+    "清除筛选",
+    "フィルターを解除"
+  ],
+  "Clear recent": [
+    "清除最近紀錄",
+    "清除最近记录",
+    "最近の履歴を消去"
+  ],
+  "Clear recent searches": [
+    "清除近期搜尋",
+    "清除最近搜索",
+    "最近の検索を消去"
+  ],
+  "Clear recent searches?": [
+    "清除近期搜尋？",
+    "清除最近搜索？",
+    "最近の検索を消去しますか？"
+  ],
+  "Clear text search": [
+    "清除文字搜尋",
+    "清除文本搜索",
+    "テキスト検索をクリア"
+  ],
+  "Close file browser": [
+    "關閉檔案總管",
+    "关闭文件浏览器",
+    "ファイルブラウザーを閉じる"
+  ],
+  "Close find and replace": [
+    "關閉搜尋與取代",
+    "关闭搜索与替换",
+    "検索と置換を閉じる"
+  ],
+  "Close folder places": [
+    "關閉資料夾捷徑",
+    "关闭文件夹快捷位置",
+    "フォルダーの場所を閉じる"
+  ],
+  "Close language results": [
+    "關閉語言服務結果",
+    "关闭语言服务结果",
+    "結果を閉じる"
+  ],
+  "Close original diff": [
+    "關閉原始差異",
+    "关闭原始差异",
+    "元の差分を閉じる"
+  ],
+  "Close outline": [
+    "關閉大綱",
+    "关闭大纲",
+    "アウトラインを閉じる"
+  ],
+  "Collapse all results": [
+    "收合所有結果",
+    "折叠所有结果",
+    "すべての結果を折りたたむ"
+  ],
+  "Comma-separated workspace-relative glob patterns. Existing ignore rules still apply.": [
+    "以逗號分隔工作區相對路徑的 glob 樣式，原有忽略規則仍適用。",
+    "以逗号分隔工作区相对路径的 glob 模式，现有忽略规则仍适用。",
+    "ワークスペース相対の glob パターンをカンマ区切りで指定します。既存の除外規則も適用されます。"
+  ],
+  "Compact": [
+    "精簡",
+    "紧凑",
+    "コンパクト"
+  ],
+  "Compare With Latest Git Revision": [
+    "與最新 Git 版本比較",
+    "与最新 Git 版本比较",
+    "最新の Git リビジョンと比較"
+  ],
+  "Compressing and verifying on Host…": [
+    "正在主機壓縮與驗證…",
+    "正在主机压缩与验证…",
+    "ホストで圧縮・検証中…"
+  ],
+  "Confirm file copy": [
+    "確認複製檔案",
+    "确认复制文件",
+    "ファイルのコピーを確認"
+  ],
+  "Confirm folder copy": [
+    "確認複製資料夾",
+    "确认复制文件夹",
+    "フォルダーのコピーを確認"
+  ],
+  "Confirm folder rename": [
+    "確認重新命名資料夾",
+    "确认重命名文件夹",
+    "フォルダー名の変更を確認"
+  ],
+  "Confirm rename": [
+    "確認重新命名",
+    "确认重命名",
+    "名前の変更を確認"
+  ],
+  "Confirmed on Host": [
+    "主機已確認",
+    "主机已确认",
+    "ホストで確認済み"
+  ],
+  "Conflict — file changed, skipped": [
+    "發生衝突：檔案已變更，已略過",
+    "发生冲突：文件已更改，已跳过",
+    "競合：ファイルが変更されたためスキップしました"
+  ],
+  "Connection or folder changed. Close and reopen this dialog.": [
+    "連線或資料夾已變更，請關閉並重新開啟此視窗。",
+    "连线或文件夹已变更，请关闭并重新开启此视窗。",
+    "接続またはフォルダーが変わりました。このダイアログを開き直してください。"
+  ],
+  "Connection or folder changed. Reopen the file to export.": [
+    "連線或資料夾已變更。請重新開啟檔案再匯出。",
+    "连接或文件夹已变化。请重新打开文件再导出。",
+    "接続かフォルダーが変わりました。ファイルを開き直して書き出してください。"
+  ],
+  "Connection or folder changed. Reopen the image.": [
+    "連線或資料夾已變更，請重新開啟圖片。",
+    "连接或文件夹已更改，请重新打开图片。",
+    "接続またはフォルダーが変わりました。画像を開き直してください。"
+  ],
+  "Connection or folder changed. Reopen the media.": [
+    "連線或資料夾已變更，請重新開啟媒體。",
+    "连线或文件夹已变更，请重新开启媒体。",
+    "接続またはフォルダーが変わりました。メディアを開き直してください。"
+  ],
+  "Continue searching": [
+    "繼續搜尋",
+    "继续搜索",
+    "検索を続行"
+  ],
+  "Copied {path}": [
+    "已複製 {path}",
+    "已复制 {path}",
+    "{path} をコピーしました"
+  ],
+  "Copies preserve file bytes, not all original filesystem metadata.": [
+    "複製會保留檔案位元組，但不一定保留所有原始檔案系統中繼資料。",
+    "复制会保留文件字节，但不一定保留所有原始文件系统元数据。",
+    "コピーではファイルのバイト列を保持しますが、すべてのメタデータの保持は保証されません。"
+  ],
+  "Copy": [
+    "複製",
+    "复制",
+    "コピー"
+  ],
+  "Copy filename": [
+    "副本檔名",
+    "副本文件名",
+    "コピーのファイル名"
+  ],
+  "Copy folder name": [
+    "副本資料夾名稱",
+    "副本文件夹名称",
+    "コピーのフォルダー名"
+  ],
+  "Copy full Host path": [
+    "複製主機完整路徑",
+    "复制主机完整路径",
+    "ホストのフルパスをコピー"
+  ],
+  "Copy line": [
+    "複製此行",
+    "复制此行",
+    "行をコピー"
+  ],
+  "Copy not confirmed. Refresh before retrying.": [
+    "無法確認複製結果，請重新整理後再試。",
+    "无法确认复制结果，请刷新后重试。",
+    "コピー結果を確認できませんでした。更新してから再試行してください。"
+  ],
+  "Copy path": [
+    "複製路徑",
+    "复制路径",
+    "パスをコピー"
+  ],
+  "Copy relative path": [
+    "複製相對路徑",
+    "复制相对路径",
+    "相対パスをコピー"
+  ],
+  "Could not download the complete file. No partial export is available.": [
+    "無法下載完整檔案，無法匯出部分內容。",
+    "无法下载完整文件，无法导出部分内容。",
+    "ファイル全体を取得できませんでした。一部のみの書き出しはできません。"
+  ],
+  "Could not inspect ZIP. Unsupported, changed, corrupt or unsafe archives are refused.": [
+    "無法檢查 ZIP。不支援、已變更、損毀或不安全的壓縮檔將被拒絕。",
+    "无法检查 ZIP。不支持、已变更、损毁或不安全的压缩档将被拒绝。",
+    "ZIP を検査できません。非対応、変更済み、破損または安全でないアーカイブは拒否されます。"
+  ],
+  "Could not open local search history.": [
+    "無法開啟本機搜尋紀錄。",
+    "无法打开本地搜索记录。",
+    "ローカル検索履歴を開けませんでした。"
+  ],
+  "Could not open the selected file.": [
+    "無法開啟選取的檔案。",
+    "无法打开选中的文件。",
+    "選択したファイルを開けませんでした。"
+  ],
+  "Could not open the system file action. Try again.": [
+    "無法開啟系統檔案操作。請重試。",
+    "无法打开系统文件操作。请重试。",
+    "システムのファイル操作を開けません。再試行してください。"
+  ],
+  "Could not prepare replacements.": [
+    "無法準備取代內容。",
+    "无法准备替换内容。",
+    "置換を準備できませんでした。"
+  ],
+  "Could not read local outline.": [
+    "無法讀取本機程式大綱。",
+    "无法读取本地代码大纲。",
+    "ローカルアウトラインを読み込めませんでした。"
+  ],
+  "Could not read the selected device file.": [
+    "無法讀取裝置上選取的檔案。",
+    "无法读取设备上所选的文件。",
+    "端末で選択したファイルを読み込めません。"
+  ],
+  "Could not read the selected device files.": [
+    "無法讀取裝置上選取的檔案。",
+    "无法读取设备上所选的文件。",
+    "端末で選択したファイルを読み込めません。"
+  ],
+  "Could not restore saved files.": [
+    "無法還原已儲存的檔案。",
+    "无法恢复已保存的文件。",
+    "保存済みファイルを復元できませんでした。"
+  ],
+  "Could not review ZIP. Check the selection, destination and size limits.": [
+    "無法檢查 ZIP，請確認選取項目、目的地與大小限制。",
+    "无法检查 ZIP，请确认选取项、目的地与大小限制。",
+    "ZIP を確認できません。選択内容、保存先、サイズ制限を確認してください。"
+  ],
+  "Could not review destination. Inspect the ZIP again if it changed.": [
+    "無法檢查目的地。若 ZIP 已變更，請重新檢查 ZIP。",
+    "无法检查目的地。若 ZIP 已变更，请重新检查 ZIP。",
+    "保存先を確認できません。ZIP が変わった場合は再検査してください。"
+  ],
+  "Could not review the complete eligible selection. Nothing was downloaded.": [
+    "無法完整檢查符合條件的項目，未下載任何內容。",
+    "无法完整检查符合条件的项目，未下载任何内容。",
+    "対象項目をすべて確認できませんでした。何もダウンロードしていません。"
+  ],
+  "Could not save folder places. Try again.": [
+    "無法儲存資料夾捷徑，請再試一次。",
+    "无法保存文件夹快捷位置，请重试。",
+    "フォルダーの場所を保存できませんでした。再試行してください。"
+  ],
+  "Could not save local search history.": [
+    "無法儲存本機搜尋紀錄。",
+    "无法保存本地搜索记录。",
+    "ローカル検索履歴を保存できませんでした。"
+  ],
+  "Could not save text changes. Autosave is paused. Use Save to retry.": [
+    "無法儲存文字變更，自動儲存已暫停。請使用「儲存」重試。",
+    "无法保存文本更改，自动保存已暂停。请使用“保存”重试。",
+    "テキストの変更を保存できませんでした。自動保存は一時停止中です。「保存」から再試行してください。"
+  ],
+  "Could not update local search history.": [
+    "無法更新本機搜尋紀錄。",
+    "无法更新本地搜索记录。",
+    "ローカル検索履歴を更新できませんでした。"
+  ],
+  "Could not write replacement files.": [
+    "無法寫入取代後的檔案。",
+    "无法写入替换后的文件。",
+    "置換後のファイルを書き込めませんでした。"
+  ],
+  "Create ZIP": [
+    "建立 ZIP",
+    "创建 ZIP",
+    "ZIP を作成"
+  ],
+  "Create ZIP on Host": [
+    "在主機建立 ZIP",
+    "在主机创建 ZIP",
+    "ホストに ZIP を作成"
+  ],
+  "Create a copy of the reviewed contents in the same folder. Existing files will not be overwritten. File metadata is not copied.": [
+    "在同一資料夾建立已檢視內容的副本，不覆寫既有檔案，且不複製檔案中繼資料。",
+    "在同一文件夹创建已查看内容的副本，不覆盖现有文件，且不复制文件元数据。",
+    "確認した内容のコピーを同じフォルダーに作成します。既存ファイルは上書きせず、メタデータはコピーしません。"
+  ],
+  "Create copy": [
+    "建立副本",
+    "创建副本",
+    "コピーを作成"
+  ],
+  "Create failed. Check the host connection and retry.": [
+    "建立失敗。請檢查主機連線後重試。",
+    "创建失败。请检查主机连接后重试。",
+    "作成できませんでした。ホストへの接続を確認して再試行してください。"
+  ],
+  "Create folder": [
+    "建立資料夾",
+    "创建文件夹",
+    "フォルダーを作成"
+  ],
+  "Create new file on host?": [
+    "要在主機上建立新檔案嗎？",
+    "要在主机上创建新文件吗？",
+    "ホストに新しいファイルを作成しますか？"
+  ],
+  "Create text file": [
+    "建立文字檔",
+    "创建文本文件",
+    "テキストファイルを作成"
+  ],
+  "Create {path}? A file with the same name will not be replaced.": [
+    "要建立 {path} 嗎？不會取代同名檔案。",
+    "要创建 {path} 吗？不会替换同名文件。",
+    "{path} を作成しますか？同名ファイルは置き換えません。"
+  ],
+  "Create: {path}": [
+    "將建立：{path}",
+    "将创建：{path}",
+    "作成先：{path}"
+  ],
+  "Created {path}": [
+    "已建立 {path}",
+    "已创建 {path}",
+    "{path} を作成しました"
+  ],
+  "Created: /{path}": [
+    "已建立：/{path}",
+    "已创建：/{path}",
+    "作成済み：/{path}"
+  ],
+  "Created: /{path} · {size}": [
+    "已建立：/{path} · {size}",
+    "已创建：/{path} · {size}",
+    "作成済み：/{path} · {size}"
+  ],
+  "Creates a new file only. Existing files are never replaced. Up to 64 MiB.": [
+    "僅建立新檔案，不會覆寫現有檔案。上限為 64 MiB。",
+    "仅创建新文件，不会覆盖现有文件。上限为 64 MiB。",
+    "新規ファイルのみ作成し、既存ファイルは上書きしません。上限は 64 MiB です。"
+  ],
+  "Cross-volume copy": [
+    "跨磁碟區複製",
+    "跨卷复制",
+    "ボリュームをまたぐコピー"
+  ],
+  "Cross-volume recovery verifies a complete copy first. ACLs, timestamps and filesystem metadata may differ.": [
+    "跨磁碟區復原會先驗證完整副本。ACL、時間戳記與檔案系統中繼資料可能不同。",
+    "跨卷恢复会先验证完整副本。ACL、时间戳记与文件系统元数据可能不同。",
+    "ボリュームをまたぐ復元では完全なコピーを先に検証します。ACL、タイムスタンプ、ファイルシステムのメタデータが異なる場合があります。"
+  ],
+  "Cross-volume restoration verifies file contents before retiring the backup. ACLs, timestamps and filesystem metadata may differ.": [
+    "跨磁碟區還原會先驗證檔案內容，再移除備份。ACL、時間戳記及檔案系統中繼資料可能不同。",
+    "跨卷恢复会先验证文件内容，再移除备份。ACL、时间戳及文件系统元数据可能不同。",
+    "ボリュームをまたぐ復元ではバックアップを削除する前にファイル内容を検証します。ACL、タイムスタンプ、ファイルシステムのメタデータが異なる場合があります。"
+  ],
+  "Cross-volume restoration verifies the copy before retiring the backup. Original ACLs, timestamps and filesystem metadata may differ.": [
+    "跨磁碟區還原會先驗證副本，再移除備份。原始 ACL、時間戳記及檔案系統中繼資料可能不同。",
+    "跨卷恢复会先验证副本，再移除备份。原始 ACL、时间戳及文件系统元数据可能不同。",
+    "ボリュームをまたぐ復元ではバックアップを削除する前にコピーを検証します。元の ACL、タイムスタンプ、ファイルシステムのメタデータが異なる場合があります。"
+  ],
+  "Current file · Line {line}": [
+    "目前檔案 · 第 {line} 行",
+    "当前文件 · 第 {line} 行",
+    "現在のファイル · {line} 行目"
+  ],
+  "Current query saved": [
+    "已儲存目前搜尋",
+    "已保存当前搜索",
+    "現在の検索は保存済み"
+  ],
+  "Current: {name}": [
+    "目前：{name}",
+    "当前：{name}",
+    "現在：{name}"
+  ],
+  "Cut": [
+    "剪下",
+    "剪切",
+    "切り取り"
+  ],
+  "Descending": [
+    "遞減",
+    "降序",
+    "降順"
+  ],
+  "Desktop confirmed the file is open.": [
+    "桌面端已確認檔案已開啟。",
+    "桌面端已确认文件已打开。",
+    "デスクトップでファイルが開いたことを確認しました。"
+  ],
+  "Desktop confirmed the file is revealed in Explorer.": [
+    "桌面端已確認檔案已顯示於檔案總管。",
+    "桌面端已确认文件已在资源管理器中显示。",
+    "デスクトップのエクスプローラーでファイルの表示を確認しました。"
+  ],
+  "Desktop could not confirm the file is visible.": [
+    "桌面端無法確認檔案是否可見。",
+    "桌面端无法确认文件是否可见。",
+    "デスクトップでファイルの表示を確認できませんでした。"
+  ],
+  "Desktop could not find the selected file or workspace.": [
+    "桌面端找不到所選檔案或工作區。",
+    "桌面端找不到所选文件或工作区。",
+    "デスクトップで選択したファイルまたはワークスペースが見つかりません。"
+  ],
+  "Desktop did not confirm in time. Check the desktop.": [
+    "桌面端確認逾時，請查看桌面。",
+    "桌面端确认超时，请查看桌面。",
+    "確認がタイムアウトしました。デスクトップを確認してください。"
+  ],
+  "Desktop did not confirm navigation. Check the selected window.": [
+    "桌面端未確認導覽結果，請查看所選視窗。",
+    "桌面端未确认导航结果，请查看所选窗口。",
+    "移動を確認できません。選択したウィンドウを確認してください。"
+  ],
+  "Desktop disconnected before confirmation. Check the desktop.": [
+    "確認前桌面端已中斷連線，請查看桌面。",
+    "确认前桌面端已断开连接，请查看桌面。",
+    "確認前に接続が切れました。デスクトップを確認してください。"
+  ],
+  "Desktop navigation": [
+    "桌面導覽",
+    "桌面导航",
+    "デスクトップナビゲーション"
+  ],
+  "Destination already exists. Choose a different folder name.": [
+    "目的地已存在，請選擇其他資料夾名稱。",
+    "目的地已存在，请选择其他文件夹名称。",
+    "保存先が既に存在します。別のフォルダー名を選択してください。"
+  ],
+  "Destination already exists. Choose another ZIP name.": [
+    "目的地已存在，請選擇其他 ZIP 名稱。",
+    "目的地已存在，请选择其他 ZIP 名称。",
+    "保存先が既に存在します。別の ZIP 名を選択してください。"
+  ],
+  "Destination already exists. Choose another filename.": [
+    "目的檔案已存在，請選擇其他檔名。",
+    "目标文件已存在，请选择其他文件名。",
+    "宛先が存在します。別のファイル名を指定してください。"
+  ],
+  "Destination could not be reviewed. No file was uploaded.": [
+    "無法檢查目的地，未上傳任何檔案。",
+    "无法检查目标位置，未上传任何文件。",
+    "保存先を確認できず、ファイルはアップロードされませんでした。"
+  ],
+  "Destination filename": [
+    "目的檔名",
+    "目标文件名",
+    "保存先のファイル名"
+  ],
+  "Destination folder": [
+    "目的資料夾",
+    "目标文件夹",
+    "保存先フォルダー"
+  ],
+  "Destination folder: /{path}. No existing path will be overwritten.": [
+    "目的資料夾：/{path}。不會覆寫任何現有路徑。",
+    "目的文件夹：/{path}。不会覆盖任何现有路径。",
+    "保存先：/{path}。既存パスは上書きされません。"
+  ],
+  "Destination ready": [
+    "目的地已就緒",
+    "目标位置已就绪",
+    "保存先の準備完了"
+  ],
+  "Destination review failed": [
+    "目的地檢查失敗",
+    "目标位置检查失败",
+    "保存先の確認に失敗"
+  ],
+  "Destination review failed. Refresh the folder and try again.": [
+    "無法檢查目的地。請重新整理資料夾後再試。",
+    "无法检查目标位置。请刷新文件夹后重试。",
+    "保存先を確認できません。フォルダーを更新して再試行してください。"
+  ],
+  "Destination review stopped. No file data was sent during this review.": [
+    "已停止檢查目的地。檢查期間未傳送檔案內容。",
+    "已停止检查目标位置。检查期间未发送文件内容。",
+    "保存先の確認を停止しました。確認中にファイルのデータは送信していません。"
+  ],
+  "Destination: {path}": [
+    "目的地：{path}",
+    "目的地：{path}",
+    "保存先：{path}"
+  ],
+  "Details": [
+    "詳細資料",
+    "详细信息",
+    "詳細"
+  ],
+  "Discard edits": [
+    "捨棄編輯",
+    "放弃编辑",
+    "編集を破棄"
+  ],
+  "Discard edits?": [
+    "捨棄編輯？",
+    "放弃编辑？",
+    "編集を破棄しますか？"
+  ],
+  "Discard new file draft?": [
+    "要捨棄新檔案草稿嗎？",
+    "要丢弃新文件草稿吗？",
+    "新しいファイルの下書きを破棄しますか？"
+  ],
+  "Display": [
+    "顯示方式",
+    "显示方式",
+    "表示方法"
+  ],
+  "Download / export file": [
+    "下載／匯出檔案",
+    "下载／导出文件",
+    "ファイルをダウンロード・エクスポート"
+  ],
+  "Download / open with system": [
+    "下載／使用系統開啟",
+    "下载／使用系统打开",
+    "ダウンロード・システムで開く"
+  ],
+  "Download ZIP": [
+    "下載 ZIP",
+    "下载 ZIP",
+    "ZIP をダウンロード"
+  ],
+  "Download and share a ZIP": [
+    "下載並分享 ZIP",
+    "下载并分享 ZIP",
+    "ZIP をダウンロードして共有"
+  ],
+  "Download cancelled.": [
+    "已取消下載。",
+    "已取消下载。",
+    "ダウンロードをキャンセルしました。"
+  ],
+  "Download complete. Choose what to do with the local copy.": [
+    "下載完成。請選擇如何處理本機副本。",
+    "下载完成。请选择如何处理本地副本。",
+    "ダウンロード完了。端末上のコピーの操作を選択してください。"
+  ],
+  "Download file": [
+    "下載檔案",
+    "下载文件",
+    "ファイルをダウンロード"
+  ],
+  "Download the original file, not its preview. Nothing is sent to another app until you choose an action.": [
+    "下載的是原始檔案。選擇操作前不會將檔案傳給其他應用程式。",
+    "下载的是原始文件。选择操作前不会将文件传给其他应用。",
+    "元のファイルをダウンロードします。操作を選ぶまで他のアプリには送信しません。"
+  ],
+  "Downloading preview… {percent}%": [
+    "正在下載預覽… {percent}%",
+    "正在下载预览… {percent}%",
+    "プレビューをダウンロード中… {percent}%"
+  ],
+  "Downloads this file to a temporary preview on your device. Playback does not start automatically.": [
+    "將檔案下載至裝置的暫存預覽，不會自動開始播放。",
+    "将文件下载至装置的临时预览，不会自动开始播放。",
+    "端末に一時プレビューをダウンロードします。自動再生は行いません。"
+  ],
+  "Draft is too large for local outline.": [
+    "草稿過大，無法產生本機程式大綱。",
+    "草稿过大，无法生成本地代码大纲。",
+    "下書きが大きすぎるため、ローカルアウトラインを作成できません。"
+  ],
+  "Duplicate destination.": [
+    "目的地重複。",
+    "目的地重复。",
+    "保存先が重複しています。"
+  ],
+  "Duplicate file": [
+    "複製檔案副本",
+    "创建文件副本",
+    "ファイルを複製"
+  ],
+  "Duplicate folder": [
+    "複製資料夾副本",
+    "创建文件夹副本",
+    "フォルダーを複製"
+  ],
+  "Duplicate requires complete verified UTF-8 text.": [
+    "複製副本需要完整且已驗證的 UTF-8 文字。",
+    "创建副本需要完整且已验证的 UTF-8 文本。",
+    "複製には検証済みの完全な UTF-8 テキストが必要です。"
+  ],
+  "Duplicate text file": [
+    "複製文字檔副本",
+    "创建文本文件副本",
+    "テキストファイルを複製"
+  ],
+  "Duplicate text file?": [
+    "複製文字檔副本？",
+    "创建文本文件副本？",
+    "テキストファイルを複製しますか？"
+  ],
+  "Duration": [
+    "時長",
+    "时长",
+    "再生時間"
+  ],
+  "Duration: {duration}": [
+    "長度：{duration}",
+    "长度：{duration}",
+    "再生時間：{duration}"
+  ],
+  "Edit at match": [
+    "從符合處開始編輯",
+    "从匹配处开始编辑",
+    "一致箇所から編集"
+  ],
+  "Edit at review line": [
+    "從審查行開始編輯",
+    "从审查行开始编辑",
+    "レビュー行から編集"
+  ],
+  "Edit diff: {path}": [
+    "編輯差異：{path}",
+    "编辑差异：{path}",
+    "差分を編集: {path}"
+  ],
+  "Edit text": [
+    "編輯文字",
+    "编辑文本",
+    "テキストを編集"
+  ],
+  "Edit {path}": [
+    "編輯 {path}",
+    "编辑 {path}",
+    "{path} を編集"
+  ],
+  "Edits must remain below 256 KiB.": [
+    "編輯內容必須小於 256 KiB。",
+    "编辑内容必须小于 256 KiB。",
+    "編集内容は 256 KiB 未満にしてください。"
+  ],
+  "Eligible files": [
+    "符合條件的檔案",
+    "符合条件的文件",
+    "対象ファイル"
+  ],
+  "Eligible subfolders": [
+    "符合條件的子資料夾",
+    "符合条件的子文件夹",
+    "対象サブフォルダー"
+  ],
+  "Empty text deletes selected matches": [
+    "留空會刪除選取的符合文字",
+    "留空会删除选中的匹配文本",
+    "空欄にすると選択した一致を削除します"
+  ],
+  "Enter a line between 1 and {count}": [
+    "請輸入 1 到 {count} 之間的行號",
+    "请输入 1 到 {count} 之间的行号",
+    "1 から {count} までの行番号を入力してください"
+  ],
+  "Enter a safe filename": [
+    "請輸入安全的檔名",
+    "请输入安全的文件名",
+    "安全なファイル名を入力してください"
+  ],
+  "Enter a safe new folder name": [
+    "輸入有效的新資料夾名稱",
+    "输入有效的新文件夹名称",
+    "有効な新規フォルダー名を入力してください"
+  ],
+  "Enter at most 256 code units on one line": [
+    "請輸入單行且不超過 256 個字碼單位",
+    "请输入单行且不超过 256 个代码单元",
+    "1 行で最大 256 コード単位を入力"
+  ],
+  "Enter text to find": [
+    "輸入要搜尋的文字",
+    "输入要搜索的文本",
+    "検索する文字列を入力"
+  ],
+  "Enter text to find.": [
+    "輸入要搜尋的文字。",
+    "输入要搜索的文字。",
+    "検索文字列を入力してください。"
+  ],
+  "Exclude: {paths}": [
+    "排除：{paths}",
+    "排除：{paths}",
+    "除外: {paths}"
+  ],
+  "Excluded": [
+    "已排除",
+    "已排除",
+    "除外済み"
+  ],
+  "Excluded entries": [
+    "已排除的項目",
+    "已排除的项目",
+    "除外項目"
+  ],
+  "Excludes hidden files": [
+    "排除隱藏檔案",
+    "排除隐藏文件",
+    "隠しファイルを除外"
+  ],
+  "Excludes hidden names, protected metadata, links and nested Git roots.": [
+    "排除隱藏項目、受保護的中繼資料、連結和巢狀 Git 根目錄。",
+    "排除隐藏项、受保护的元数据、链接和嵌套 Git 根目录。",
+    "隠し項目、保護されたメタデータ、リンク、入れ子の Git ルートを除外します。"
+  ],
+  "Existing UTF-8 file · 256 KiB maximum · conflict protected": [
+    "既有 UTF-8 檔案 · 上限 256 KiB · 衝突保護",
+    "现有 UTF-8 文件 · 上限 256 KiB · 冲突保护",
+    "既存の UTF-8 ファイル · 最大 256 KiB · 競合保護あり"
+  ],
+  "Existing files and folders are never replaced. The ZIP source is preserved.": [
+    "不會覆寫現有檔案或資料夾，原始 ZIP 會保留。",
+    "不会覆盖现有文件或文件夹，原始 ZIP 会保留。",
+    "既存のファイルやフォルダーは上書きされません。元の ZIP は保持されます。"
+  ],
+  "Existing files and folders will not be replaced.": [
+    "不會取代現有的檔案和資料夾。",
+    "不会替换现有文件和文件夹。",
+    "既存のファイルやフォルダーは置き換えません。"
+  ],
+  "Exit recovery selection": [
+    "離開復原項目選取模式",
+    "退出恢复项选择模式",
+    "復元項目の選択を終了"
+  ],
+  "Expand all results": [
+    "展開所有結果",
+    "展开所有结果",
+    "すべての結果を展開"
+  ],
+  "Expand regex captures": [
+    "展開正規表示式擷取群組",
+    "展开正则表达式捕获组",
+    "正規表現のキャプチャを展開"
+  ],
+  "Expanded size: {size}": [
+    "解壓縮大小：{size}",
+    "解压大小：{size}",
+    "展開サイズ：{size}"
+  ],
+  "Export ZIP": [
+    "匯出 ZIP",
+    "导出 ZIP",
+    "ZIP を書き出す"
+  ],
+  "Export ZIP to device": [
+    "匯出 ZIP 至裝置",
+    "导出 ZIP 到设备",
+    "端末に ZIP をエクスポート"
+  ],
+  "Export folder as ZIP": [
+    "將資料夾匯出為 ZIP",
+    "将文件夹导出为 ZIP",
+    "フォルダーを ZIP で書き出す"
+  ],
+  "Extension": [
+    "副檔名",
+    "扩展名",
+    "拡張子"
+  ],
+  "Extension (e.g. png or tar.gz)": [
+    "副檔名（例如 png 或 tar.gz）",
+    "扩展名（例如 png 或 tar.gz）",
+    "拡張子（例: png または tar.gz）"
+  ],
+  "Extract ZIP": [
+    "解壓縮 ZIP",
+    "解压 ZIP",
+    "ZIP を展開"
+  ],
+  "Extract into a new folder": [
+    "解壓縮至新資料夾",
+    "解压至新文件夹",
+    "新規フォルダーに展開"
+  ],
+  "Extracting and verifying on Host…": [
+    "正在主機解壓縮與驗證…",
+    "正在主机解压与验证…",
+    "ホストで展開・検証中…"
+  ],
+  "Extraction result is not confirmed. Return to Explorer and refresh before retrying.": [
+    "尚未確認解壓縮結果，請返回檔案總管重新整理後再試。",
+    "尚未确认解压结果，请返回文件总管刷新後再试。",
+    "展開結果を確認できません。エクスプローラーに戻って更新してから再試行してください。"
+  ],
+  "Extraction result is unconfirmed. Refresh the original Host.": [
+    "尚未確認解壓縮結果，請重新整理原本的主機。",
+    "尚未确认解压结果，请刷新原本的主机。",
+    "展開結果を確認できません。元のホストを更新してください。"
+  ],
+  "Failed before publication": [
+    "發布前失敗",
+    "发布前失败",
+    "公開前に失敗"
+  ],
+  "Favorite queries will be kept.": [
+    "收藏的搜尋將保留。",
+    "收藏的搜索将保留。",
+    "お気に入りの検索は保持されます。"
+  ],
+  "Favorites ({count}/{limit})": [
+    "收藏（{count}/{limit}）",
+    "收藏（{count}/{limit}）",
+    "お気に入り（{count}/{limit}）"
+  ],
+  "File": [
+    "檔案",
+    "文件",
+    "ファイル"
+  ],
+  "File action unavailable. Refresh and try again.": [
+    "檔案操作無法使用，請重新整理後再試。",
+    "文件操作不可用，请刷新后重试。",
+    "ファイル操作を利用できません。更新して再試行してください。"
+  ],
+  "File actions": [
+    "檔案操作",
+    "文件操作",
+    "ファイル操作"
+  ],
+  "File changed on host. Reload before moving it.": [
+    "主機檔案已變更，請重新載入後再移動。",
+    "主机文件已更改，请重新加载后再移动。",
+    "ホストのファイルが変更されました。移動前に再読み込みしてください。"
+  ],
+  "File changed or destination already exists. Reopen and retry.": [
+    "檔案已變更或目的地已存在，請重新開啟後再試。",
+    "文件已更改或目标已存在，请重新打开后重试。",
+    "ファイルが変更されたか宛先が存在します。開き直して再試行してください。"
+  ],
+  "File details": [
+    "檔案詳細資料",
+    "文件详情",
+    "ファイルの詳細"
+  ],
+  "File exceeds 64 MiB or is unavailable": [
+    "檔案超過 64 MiB 或無法使用",
+    "文件超过 64 MiB 或不可用",
+    "64 MiB を超えているか利用できないファイルです"
+  ],
+  "File export requires a safe filename and a file up to 256 MiB.": [
+    "匯出需要安全的檔名，檔案不得超過 256 MiB。",
+    "导出需要安全的文件名，文件不得超过 256 MiB。",
+    "書き出しには安全なファイル名と 256 MiB 以下のファイルが必要です。"
+  ],
+  "File list may be out of date.": [
+    "檔案清單可能已過期。",
+    "文件列表可能已过期。",
+    "ファイル一覧が最新でない可能性があります。"
+  ],
+  "File name": [
+    "檔案名稱",
+    "文件名",
+    "ファイル名"
+  ],
+  "File saved": [
+    "檔案已儲存",
+    "文件已保存",
+    "ファイルを保存しました"
+  ],
+  "Filename: {name}": [
+    "檔名：{name}",
+    "文件名：{name}",
+    "ファイル名: {name}"
+  ],
+  "Files and folders: limit {limit} items / {size} MiB.": [
+    "檔案與資料夾：上限 {limit} 個項目／{size} MiB。",
+    "文件与文件夹：上限 {limit} 个项／{size} MiB。",
+    "ファイルとフォルダー：上限 {limit} 件／{size} MiB。"
+  ],
+  "Files changed · {count} previous matches · updating…": [
+    "檔案已變更 · {count} 筆先前結果 · 更新中…",
+    "文件已更改 · {count} 条先前结果 · 更新中…",
+    "ファイルが変更されました · 以前の一致 {count} 件 · 更新中…"
+  ],
+  "Files to exclude": [
+    "排除的檔案",
+    "排除的文件",
+    "対象から除外するファイル"
+  ],
+  "Files to include": [
+    "包含的檔案",
+    "包含的文件",
+    "対象に含めるファイル"
+  ],
+  "Filter result paths": [
+    "篩選結果路徑",
+    "筛选结果路径",
+    "パスで絞り込む"
+  ],
+  "Filter symbols": [
+    "篩選符號",
+    "筛选符号",
+    "シンボルを絞り込む"
+  ],
+  "Filtered": [
+    "已篩選",
+    "已筛选",
+    "絞り込み済み"
+  ],
+  "Find and replace": [
+    "搜尋與取代",
+    "搜索与替换",
+    "検索と置換"
+  ],
+  "Find in draft": [
+    "在草稿中搜尋",
+    "在草稿中搜索",
+    "下書き内を検索"
+  ],
+  "Find in file": [
+    "在檔案中搜尋",
+    "在文件中搜索",
+    "ファイル内を検索"
+  ],
+  "Find references": [
+    "尋找參照",
+    "查找引用",
+    "参照を検索"
+  ],
+  "Find text": [
+    "搜尋文字",
+    "搜索文本",
+    "テキストを検索"
+  ],
+  "Find text across files": [
+    "跨檔案搜尋文字",
+    "跨文件搜索文本",
+    "ファイルを横断してテキスト検索"
+  ],
+  "Finding files…": [
+    "正在尋找檔案…",
+    "正在查找文件…",
+    "ファイルを検索中…"
+  ],
+  "Folder": [
+    "資料夾",
+    "文件夹",
+    "フォルダー"
+  ],
+  "Folder actions": [
+    "資料夾操作",
+    "文件夹操作",
+    "フォルダー操作"
+  ],
+  "Folder created: {path}": [
+    "已建立資料夾：{path}",
+    "已创建文件夹：{path}",
+    "フォルダーを作成しました: {path}"
+  ],
+  "Folder details": [
+    "資料夾詳細資料",
+    "文件夹详情",
+    "フォルダーの詳細"
+  ],
+  "Folder listing changed. Refresh to retry.": [
+    "資料夾清單已變更，請重新整理後重試。",
+    "文件夹清单已变更，请刷新後重试。",
+    "フォルダー一覧が変わりました。更新して再試行してください。"
+  ],
+  "Folder name": [
+    "資料夾名稱",
+    "文件夹名称",
+    "フォルダー名"
+  ],
+  "Folder places": [
+    "資料夾捷徑",
+    "文件夹快捷位置",
+    "フォルダーの場所"
+  ],
+  "Folder size not calculated": [
+    "尚未計算資料夾大小",
+    "尚未计算文件夹大小",
+    "フォルダーサイズは未計算です"
+  ],
+  "Folder view": [
+    "資料夾檢視",
+    "文件夹视图",
+    "フォルダー表示"
+  ],
+  "Folder: /{path} · no overwrites · max 256 KiB": [
+    "資料夾：/{path} · 不覆寫 · 上限 256 KiB",
+    "文件夹：/{path} · 不覆盖 · 上限 256 KiB",
+    "フォルダー：/{path} · 上書きなし · 最大 256 KiB"
+  ],
+  "Folders": [
+    "資料夾",
+    "文件夹",
+    "フォルダー"
+  ],
+  "Folders first": [
+    "資料夾優先",
+    "文件夹优先",
+    "フォルダーを先に表示"
+  ],
+  "Forget last nested repository": [
+    "清除最近的巢狀儲存庫",
+    "清除最近的嵌套仓库",
+    "最後のネストリポジトリを消去"
+  ],
+  "From": [
+    "來源",
+    "来源",
+    "元"
+  ],
+  "From {name}": [
+    "來源：{name}",
+    "来源：{name}",
+    "元の名前：{name}"
+  ],
+  "From: {path}": [
+    "來源：{path}",
+    "来源：{path}",
+    "元: {path}"
+  ],
+  "From: {source}\nTo: {destination}\n\nThe original file will only be removed after its SHA-256 is rechecked and the destination is reserved without overwriting. Both folders must be on the same filesystem.": [
+    "來源：{source}\n目的地：{destination}\n\n重新檢查 SHA-256 並保留不覆寫的目的地後，才會移除原檔。兩個資料夾必須在同一檔案系統。",
+    "来源：{source}\n目标：{destination}\n\n重新检查 SHA-256 并保留不覆盖的目标后，才会移除原文件。两个文件夹必须位于同一文件系统。",
+    "元: {source}\n先: {destination}\n\nSHA-256 の再確認と上書きしない宛先の確保後に元のファイルを削除します。両方のフォルダーは同じファイルシステムにある必要があります。"
+  ],
+  "Full Host path": [
+    "主機完整路徑",
+    "主机完整路径",
+    "ホストのフルパス"
+  ],
+  "Git Blame": [
+    "Git Blame",
+    "Git Blame",
+    "Git Blame"
+  ],
+  "Go to definition": [
+    "前往定義",
+    "转到定义",
+    "定義へ移動"
+  ],
+  "Go to implementation": [
+    "前往實作",
+    "转到实现",
+    "実装へ移動"
+  ],
+  "Go to line": [
+    "前往行號",
+    "转到行号",
+    "行へ移動"
+  ],
+  "Grid": [
+    "格狀",
+    "网格",
+    "グリッド"
+  ],
+  "Hidden entries are excluded.": [
+    "已排除隱藏項目。",
+    "已排除隐藏项。",
+    "隠し項目を除外します。"
+  ],
+  "Hide hidden files": [
+    "隱藏隱藏檔",
+    "隐藏隐藏文件",
+    "隠しファイルを非表示"
+  ],
+  "Highlight the file in Alera’s Explorer": [
+    "在 Alera 檔案總管中反白顯示檔案",
+    "在 Alera 资源管理器中高亮显示文件",
+    "Alera のエクスプローラーでファイルを強調表示します"
+  ],
+  "Host details unavailable. The entry may have changed or crossed a workspace boundary.": [
+    "無法取得主機詳細資料。項目可能已變更或超出工作區範圍。",
+    "无法获取主机详情。项目可能已变化或超出工作区范围。",
+    "ホストの詳細を取得できません。項目が変更されたかワークスペースの範囲外です。"
+  ],
+  "Host image preview supports files up to 32 MiB.": [
+    "主機支援預覽最大 32 MiB 的圖片。",
+    "主机支持预览最大 32 MiB 的图片。",
+    "ホストの画像プレビューは 32 MiB までです。"
+  ],
+  "Host media inspection unavailable. Playback may still be supported.": [
+    "主機無法檢查媒體，仍可能支援播放。",
+    "主机无法检查媒体，仍可能支持播放。",
+    "ホストでメディアを調べられません。再生できる可能性はあります。"
+  ],
+  "Host or file changed. Reopen desktop navigation.": [
+    "主機或檔案已變更，請重新開啟桌面導覽。",
+    "主机或文件已更改，请重新打开桌面导航。",
+    "ホストまたはファイルが変わりました。デスクトップナビゲーションを開き直してください。"
+  ],
+  "Host or folder changed. Confirmed files are kept on the original Host.": [
+    "主機或資料夾已變更。已確認的檔案會保留在原主機。",
+    "主机或文件夹已变化。已确认的文件会保留在原主机。",
+    "ホストかフォルダーが変わりました。確認済みのファイルは元のホストに残ります。"
+  ],
+  "Host or folder changed. No further files will be uploaded.": [
+    "主機或資料夾已變更。已停止後續上傳。",
+    "主机或文件夹已变化。已停止后续上传。",
+    "ホストかフォルダーが変わりました。以降のアップロードを停止します。"
+  ],
+  "Host or folder changed. Reopen details.": [
+    "主機或資料夾已變更。請重新開啟詳細資料。",
+    "主机或文件夹已变化。请重新打开详情。",
+    "ホストまたはフォルダーが変わりました。詳細を開き直してください。"
+  ],
+  "Host or folder changed. Reopen the ZIP.": [
+    "主機或資料夾已變更，請重新開啟 ZIP。",
+    "主机或文件夹已变更，请重新开启 ZIP。",
+    "ホストまたはフォルダーが変わりました。ZIP を開き直してください。"
+  ],
+  "Host or folder changed. Reopen the upload screen.": [
+    "主機或資料夾已變更。請重新開啟上傳畫面。",
+    "主机或文件夹已变化。请重新打开上传界面。",
+    "ホストかフォルダーが変わりました。アップロード画面を開き直してください。"
+  ],
+  "Host or selection changed. Reopen ZIP creation.": [
+    "主機或選取項目已變更，請重新開啟 ZIP 建立畫面。",
+    "主机或选取项已变更，请重新开启 ZIP 创建画面。",
+    "ホストまたは選択内容が変わりました。ZIP 作成画面を開き直してください。"
+  ],
+  "If a request fails, the remaining items will not be attempted. Completed restores are not rolled back.": [
+    "若要求失敗，將停止還原剩餘項目，已完成的還原不會回復。",
+    "若请求失败，将停止恢复剩余项，已完成的恢复不会回滚。",
+    "要求が失敗すると残りの項目は処理されません。完了した復元はロールバックされません。"
+  ],
+  "Ignore case": [
+    "忽略大小寫",
+    "忽略大小写",
+    "大文字と小文字を区別しない"
+  ],
+  "Image dimensions": [
+    "圖片尺寸",
+    "图片尺寸",
+    "画像のサイズ"
+  ],
+  "Image preview is limited to 4 MiB.": [
+    "圖片預覽上限為 4 MiB。",
+    "图片预览上限为 4 MiB。",
+    "画像プレビューは 4 MiB までです。"
+  ],
+  "Image preview unavailable. Refresh the folder if the file changed.": [
+    "無法預覽圖片。若檔案已變更，請重新整理資料夾。",
+    "无法预览图片。如果文件已更改，请刷新文件夹。",
+    "画像をプレビューできません。ファイルが変更された場合はフォルダーを更新してください。"
+  ],
+  "In-app media streaming is limited to 1 GiB.": [
+    "應用程式內串流播放上限為 1 GiB。",
+    "应用内流媒体播放上限为 1 GiB。",
+    "アプリ内のストリーミング上限は 1 GiB です。"
+  ],
+  "Include {name}": [
+    "納入 {name}",
+    "包含 {name}",
+    "{name} を含める"
+  ],
+  "Include: {paths}": [
+    "包含：{paths}",
+    "包含：{paths}",
+    "対象: {paths}"
+  ],
+  "Includes eligible hidden entries.": [
+    "包含符合條件的隱藏項目。",
+    "包含符合条件的隐藏项。",
+    "対象の隠し項目を含みます。"
+  ],
+  "Includes eligible hidden files": [
+    "包含符合條件的隱藏檔案",
+    "包含符合条件的隐藏文件",
+    "対象となる隠しファイルを含む"
+  ],
+  "Includes eligible hidden names. Protected metadata, links and nested Git roots are excluded.": [
+    "包含符合條件的隱藏項目。排除受保護的中繼資料、連結和巢狀 Git 根目錄。",
+    "包含符合条件的隐藏项。排除受保护的元数据、链接和嵌套 Git 根目录。",
+    "対象の隠し項目を含み、保護されたメタデータ、リンク、入れ子の Git ルートを除外します。"
+  ],
+  "Indent": [
+    "增加縮排",
+    "增加缩进",
+    "インデントを増やす"
+  ],
+  "Index avoided reading {count} files · {size} KiB read": [
+    "索引省略讀取 {count} 個檔案 · 已讀取 {size} KiB",
+    "索引避免读取 {count} 个文件 · 已读取 {size} KiB",
+    "インデックスにより {count} ファイルの読み取りを省略 · {size} KiB 読み込み"
+  ],
+  "Insert indented newline": [
+    "插入自動縮排換行",
+    "插入自动缩进换行",
+    "インデント付き改行を挿入"
+  ],
+  "Inspect ZIP": [
+    "檢查 ZIP",
+    "检查 ZIP",
+    "ZIP を検査"
+  ],
+  "Inspect again": [
+    "重新檢查",
+    "重新检查",
+    "再検査"
+  ],
+  "Invalid filename search": [
+    "檔名搜尋格式無效",
+    "文件名搜索格式无效",
+    "無効なファイル名検索"
+  ],
+  "Invalid or too long filename.": [
+    "檔名無效或過長。",
+    "文件名无效或过长。",
+    "ファイル名が無効か長すぎます。"
+  ],
+  "Invalid path filter length or characters.": [
+    "路徑篩選的長度或字元無效。",
+    "路径筛选的长度或字符无效。",
+    "パスフィルターの長さまたは文字が無効です。"
+  ],
+  "Invalid regular expression or search pattern.": [
+    "正規表示式或搜尋模式無效。",
+    "正则表达式或搜索模式无效。",
+    "正規表現または検索パターンが無効です。"
+  ],
+  "Items are processed one at a time. If a request fails, remaining items are not attempted. Completed items are not rolled back.": [
+    "逐一處理項目。若要求失敗，將停止處理剩餘項目，已完成的項目不會復原。",
+    "逐一处理项。若要求失败，将停止处理剩余项，已完成的项不会恢复。",
+    "項目を順番に処理します。失敗した場合は残りを処理せず、完了済みの項目をロールバックしません。"
+  ],
+  "Items will be recoverable on the Host. No existing path will be overwritten.": [
+    "項目可在主機上復原，不會覆寫任何現有路徑。",
+    "项可在主机上恢复，不会覆盖任何现有路径。",
+    "項目はホストで復元できます。既存パスは上書きされません。"
+  ],
+  "Keep file extensions": [
+    "保留副檔名",
+    "保留副文件名",
+    "拡張子を保持"
+  ],
+  "Language navigation": [
+    "語言導覽",
+    "语言导航",
+    "言語ナビゲーション"
+  ],
+  "Language navigation failed or became stale. Refresh and retry.": [
+    "語言導覽失敗或結果已過期，請重新整理後再試。",
+    "语言导航失败或结果已过期，请刷新后重试。",
+    "言語ナビゲーションに失敗したか結果が古くなりました。更新して再試行してください。"
+  ],
+  "Language navigation is not approved for this language on the Host.": [
+    "主機尚未核准此語言的語言導覽。",
+    "主机尚未批准此语言的语言导航。",
+    "ホストでこの言語のナビゲーションが許可されていません。"
+  ],
+  "Language navigation is not approved on the Host.": [
+    "主機尚未核准語言導覽。",
+    "主机尚未批准语言导航。",
+    "ホストで言語ナビゲーションが許可されていません。"
+  ],
+  "Language navigation requires a valid UTF-8 draft under 256 KiB and a valid caret.": [
+    "語言導覽需要有效的 UTF-8 草稿（小於 256 KiB），且游標位置必須有效。",
+    "语言导航需要有效的 UTF-8 草稿（小于 256 KiB），且光标位置必须有效。",
+    "言語ナビゲーションには、256 KiB 未満の有効な UTF-8 下書きと有効なカーソル位置が必要です。"
+  ],
+  "Last nested repository": [
+    "最近的巢狀儲存庫",
+    "最近的嵌套仓库",
+    "最後に開いたネストリポジトリ"
+  ],
+  "Line number": [
+    "行號",
+    "行号",
+    "行番号"
+  ],
+  "Line {line} · Column {column}": [
+    "第 {line} 行 · 第 {column} 欄",
+    "第 {line} 行 · 第 {column} 列",
+    "{line} 行 · {column} 列"
+  ],
+  "Line {line} · Column {column} · Unchanged": [
+    "第 {line} 行 · 第 {column} 欄 · 未變更",
+    "第 {line} 行 · 第 {column} 列 · 未更改",
+    "{line} 行 · {column} 列 · 変更なし"
+  ],
+  "Line {line}, column {column}": [
+    "第 {line} 行，第 {column} 欄",
+    "第 {line} 行，第 {column} 列",
+    "{line} 行 {column} 列"
+  ],
+  "Literal": [
+    "純文字",
+    "纯文本",
+    "リテラル"
+  ],
+  "Load Host properties": [
+    "載入主機屬性",
+    "加载主机属性",
+    "ホストのプロパティを読み込む"
+  ],
+  "Load larger preview": [
+    "載入較大預覽圖",
+    "加载更大预览图",
+    "大きいプレビューを読み込む"
+  ],
+  "Load larger video preview": [
+    "載入較大影片預覽",
+    "加载更大视频预览",
+    "大きい動画プレビューを読み込む"
+  ],
+  "Load media information": [
+    "載入媒體資訊",
+    "加载媒体信息",
+    "メディア情報を読み込む"
+  ],
+  "Load more files": [
+    "載入更多檔案",
+    "加载更多文件",
+    "さらにファイルを読み込む"
+  ],
+  "Load more folders": [
+    "載入更多資料夾",
+    "加载更多文件夹",
+    "さらにフォルダーを読み込む"
+  ],
+  "Load more results": [
+    "載入更多結果",
+    "加载更多结果",
+    "さらに結果を読み込む"
+  ],
+  "Load preview": [
+    "載入預覽",
+    "加载预览",
+    "プレビューを読み込む"
+  ],
+  "Load video preview": [
+    "載入影片預覽",
+    "加载视频预览",
+    "動画プレビューを読み込む"
+  ],
+  "Local file export is available on Android and iOS.": [
+    "Android 和 iOS 支援匯出至本機。",
+    "Android 和 iOS 支持导出到本地。",
+    "端末への書き出しは Android と iOS で利用できます。"
+  ],
+  "Local outline": [
+    "本機程式大綱",
+    "本地代码大纲",
+    "ローカルアウトライン"
+  ],
+  "Logical file sizes, not disk allocation. Contents can change during calculation.": [
+    "顯示檔案邏輯大小，與磁碟占用空間可能不同。計算期間內容可能變更。",
+    "显示文件逻辑大小，可能与磁盘占用空间不同。计算期间内容可能变化。",
+    "論理ファイルサイズを表示します。ディスク使用量とは異なる場合があります。計算中に内容が変わることがあります。"
+  ],
+  "Manage search history": [
+    "管理搜尋紀錄",
+    "管理搜索记录",
+    "検索履歴を管理"
+  ],
+  "Match {index} / {total} loaded": [
+    "符合項目 {index} / 已載入 {total}",
+    "匹配项 {index} / 已加载 {total}",
+    "一致 {index} / 読み込み済み {total}"
+  ],
+  "Media could not be loaded. Refresh the folder if it changed, or try a supported codec.": [
+    "無法載入媒體。若檔案已變更，請重新整理資料夾，或嘗試支援的編解碼器。",
+    "无法加载媒体。若文件已变更，请刷新文件夹，或尝试支持的编解码器。",
+    "メディアを読み込めません。フォルダーが変わった場合は更新するか、対応コーデックを試してください。"
+  ],
+  "Media playback is available on Android and iOS.": [
+    "Android 與 iOS 支援媒體播放。",
+    "Android 与 iOS 支持媒体播放。",
+    "メディア再生は Android と iOS で利用できます。"
+  ],
+  "Media stream interrupted. Refresh the folder or retry.": [
+    "媒體串流已中斷，請重新整理資料夾或重試。",
+    "媒体流式传输已中断，请刷新文件夹或重试。",
+    "メディアストリームが中断しました。フォルダーを更新するか再試行してください。"
+  ],
+  "Media streaming is limited to 1 GiB per file.": [
+    "媒體串流每個檔案最多 1 GiB。",
+    "媒体流式传输每个文件最多 1 GiB。",
+    "メディアストリーミングは 1 ファイルあたり最大 1 GiB です。"
+  ],
+  "Media type": [
+    "媒體類型",
+    "媒体类型",
+    "メディアの種類"
+  ],
+  "Minimum digits": [
+    "最少位數",
+    "最少位数",
+    "最小桁数"
+  ],
+  "More than 5,000 matches. Refine the search for Replace all.": [
+    "超過 5,000 筆符合。縮小搜尋範圍後才能全部取代。",
+    "超过 5,000 条匹配。缩小搜索范围后才能全部替换。",
+    "5,000 件を超える一致があります。すべて置換するには検索条件を絞り込んでください。"
+  ],
+  "Move": [
+    "移動",
+    "移动",
+    "移動"
+  ],
+  "Move cut file?": [
+    "移動剪下的檔案？",
+    "移动剪切的文件？",
+    "切り取ったファイルを移動しますか？"
+  ],
+  "Move cut folder?": [
+    "移動剪下的資料夾？",
+    "移动剪切的文件夹？",
+    "切り取ったフォルダーを移動しますか？"
+  ],
+  "Move failed: {error}": [
+    "移動失敗：{error}",
+    "移动失败：{error}",
+    "移動に失敗しました: {error}"
+  ],
+  "Move file to recovery?": [
+    "將檔案移至復原區？",
+    "将文件移至恢复区？",
+    "ファイルを復元領域へ移動しますか？"
+  ],
+  "Move folder to recovery?": [
+    "將資料夾移至復原區？",
+    "将文件夹移至恢复区？",
+    "フォルダーを復元領域へ移動しますか？"
+  ],
+  "Move requires the same filesystem.": [
+    "移動需要在同一個檔案系統內進行。",
+    "移动需要在同一个文件系统内进行。",
+    "移動には同一ファイルシステムが必要です。"
+  ],
+  "Move text file to recovery storage?": [
+    "將文字檔移至復原區？",
+    "将文本文件移至恢复区？",
+    "テキストファイルを復元領域に移動しますか？"
+  ],
+  "Move this text file on host?": [
+    "移動主機上的此文字檔？",
+    "移动主机上的此文本文件？",
+    "ホスト上のこのテキストファイルを移動しますか？"
+  ],
+  "Move to folder": [
+    "移至資料夾",
+    "移至文件夹",
+    "フォルダーへ移動"
+  ],
+  "Move to recovery": [
+    "移至復原區",
+    "移至恢复区",
+    "復元領域へ移動"
+  ],
+  "Move to recovery failed: {error}": [
+    "移至復原區失敗：{error}",
+    "移至恢复区失败：{error}",
+    "復元領域への移動に失敗しました: {error}"
+  ],
+  "Name already exists on Host": [
+    "主機已有同名項目",
+    "主机已有同名项",
+    "ホストに同名の項目があります"
+  ],
+  "Name already exists.": [
+    "名稱已存在。",
+    "名称已存在。",
+    "名前が既に存在します。"
+  ],
+  "Name contains": [
+    "名稱包含",
+    "名称包含",
+    "名前に含む"
+  ],
+  "Name is also used by another selected file": [
+    "另一個已選檔案也使用此名稱",
+    "另一个已选文件也使用此名称",
+    "選択した別のファイルと同名です"
+  ],
+  "Name on Host": [
+    "主機上的名稱",
+    "主机上的名称",
+    "ホスト上の名前"
+  ],
+  "Native recovery": [
+    "原生復原",
+    "原生恢复",
+    "ネイティブ復元"
+  ],
+  "Navigation is unconfirmed. Check the desktop before trying again.": [
+    "尚未確認導覽結果，請先查看桌面再重試。",
+    "尚未确认导航结果，请先查看桌面再重试。",
+    "移動を確認できません。再試行する前にデスクトップを確認してください。"
+  ],
+  "Navigation is unconfirmed. Check the original desktop window.": [
+    "尚未確認導覽結果，請查看原本的桌面視窗。",
+    "尚未确认导航结果，请查看原来的桌面窗口。",
+    "移動を確認できません。元のデスクトップウィンドウを確認してください。"
+  ],
+  "Needs destination review": [
+    "需要檢查目的地",
+    "需要检查目标位置",
+    "保存先の確認が必要"
+  ],
+  "New filename": [
+    "新檔名",
+    "新文件名",
+    "新しいファイル名"
+  ],
+  "New folder": [
+    "新增資料夾",
+    "新建文件夹",
+    "新規フォルダー"
+  ],
+  "New folder name": [
+    "新資料夾名稱",
+    "新文件夹名称",
+    "新しいフォルダー名"
+  ],
+  "New text file": [
+    "新增文字檔",
+    "新建文本文件",
+    "新規テキストファイル"
+  ],
+  "Next draft match": [
+    "下一筆草稿符合項目",
+    "下一条草稿匹配项",
+    "下書き内の次の一致"
+  ],
+  "Next search page unavailable. Retry or return to results.": [
+    "無法取得下一頁搜尋結果，請重試或返回結果。",
+    "无法获取下一页搜索结果，请重试或返回结果。",
+    "次の検索ページを取得できません。再試行するか結果一覧に戻ってください。"
+  ],
+  "Next search result": [
+    "下一筆搜尋結果",
+    "下一条搜索结果",
+    "次の検索結果"
+  ],
+  "No common batch action for the selected items.": [
+    "選取的項目沒有共用的批次操作。",
+    "选中的项目没有共同的批量操作。",
+    "選択した項目に共通する一括操作がありません。"
+  ],
+  "No compatible system file action is available.": [
+    "沒有相容的系統檔案操作。",
+    "没有兼容的系统文件操作。",
+    "対応するシステムのファイル操作がありません。"
+  ],
+  "No connected Alera desktop window. Open Classic or GPUI on the Host, then refresh.": [
+    "沒有已連線的 Alera 桌面視窗。請在主機開啟 Classic 或 GPUI，再重新整理。",
+    "没有已连接的 Alera 桌面窗口。请在主机上打开 Classic 或 GPUI，然后刷新。",
+    "接続中の Alera ウィンドウがありません。ホストで Classic または GPUI を開いてから更新してください。"
+  ],
+  "No favorites": [
+    "沒有收藏",
+    "没有收藏",
+    "お気に入りはありません"
+  ],
+  "No items match the filter": [
+    "沒有符合篩選條件的項目",
+    "没有符合筛选条件的项目",
+    "フィルターに一致する項目がありません"
+  ],
+  "No language navigation locations found.": [
+    "找不到語言導覽位置。",
+    "未找到语言导航位置。",
+    "言語ナビゲーションの場所が見つかりません。"
+  ],
+  "No local declarations found.": [
+    "找不到本機宣告。",
+    "未找到本地声明。",
+    "ローカルの宣言が見つかりません。"
+  ],
+  "No matches": [
+    "沒有符合項目",
+    "没有匹配项",
+    "一致なし"
+  ],
+  "No matching filenames": [
+    "沒有符合的檔名",
+    "没有匹配的文件名",
+    "一致するファイル名がありません"
+  ],
+  "No matching files": [
+    "沒有符合的檔案",
+    "没有匹配的文件",
+    "一致するファイルがありません"
+  ],
+  "No matching locations.": [
+    "沒有符合的位置。",
+    "没有匹配的位置。",
+    "一致する場所はありません。"
+  ],
+  "No matching symbols.": [
+    "沒有符合的符號。",
+    "没有匹配的符号。",
+    "一致するシンボルがありません。"
+  ],
+  "No new results yet. Try Next again.": [
+    "目前沒有新結果，請再按下一筆。",
+    "目前没有新结果，请再次点击下一项。",
+    "新しい結果はまだありません。次へを再試行してください。"
+  ],
+  "No recent searches": [
+    "沒有近期搜尋",
+    "没有最近搜索",
+    "最近の検索はありません"
+  ],
+  "No recoverable files": [
+    "沒有可復原的檔案",
+    "没有可恢复的文件",
+    "復元可能なファイルがありません"
+  ],
+  "No verified locations. The Host returned partial results.": [
+    "沒有已驗證的位置。主機只回傳部分結果。",
+    "没有已验证的位置。主机只返回了部分结果。",
+    "確認済みの場所がありません。ホストから部分的な結果が返されました。"
+  ],
+  "Not attempted": [
+    "尚未處理",
+    "尚未处理",
+    "未実行"
+  ],
+  "Not confirmed": [
+    "尚未確認",
+    "尚未确认",
+    "未確認"
+  ],
+  "Not reviewed": [
+    "尚未檢查",
+    "尚未检查",
+    "未確認"
+  ],
+  "Not started": [
+    "尚未開始",
+    "尚未开始",
+    "未開始"
+  ],
+  "Numbering": [
+    "編號",
+    "编号",
+    "連番"
+  ],
+  "Numbers follow the preview order.": [
+    "編號依預覽順序排列。",
+    "编号依预览顺序排列。",
+    "番号はプレビューの順序に従います。"
+  ],
+  "Only UTF-8 text up to 256 KiB, without NUL characters.": [
+    "只能建立不含 NUL 字元且大小不超過 256 KiB 的 UTF-8 文字檔。",
+    "只能创建不含 NUL 字符且大小不超过 256 KiB 的 UTF-8 文本文件。",
+    "NUL 文字を含まない、256 KiB 以下の UTF-8 テキストのみ作成できます。"
+  ],
+  "Only eligible regular files and folders are included. Protected paths and symlinks are excluded by the Host.": [
+    "僅包含符合條件的一般檔案和資料夾。主機會排除受保護路徑和符號連結。",
+    "仅包含符合条件的普通文件和文件夹。主机会排除受保护路径和符号链接。",
+    "対象の通常ファイルとフォルダーのみ含めます。ホストは保護パスとシンボリックリンクを除外します。"
+  ],
+  "Only loaded matches are available. Search is partial; more matches may exist.": [
+    "只能使用已載入的符合項目。搜尋結果不完整，可能還有其他項目。",
+    "只能使用已加载的匹配项。搜索结果不完整，可能还有其他结果。",
+    "読み込み済みの一致のみ選択できます。検索結果は不完全で、ほかにも一致がある場合があります。"
+  ],
+  "Only the filename changes. Existing destinations are never overwritten.": [
+    "僅變更檔名，不覆寫既有目的檔案。",
+    "仅更改文件名，不覆盖现有目标文件。",
+    "ファイル名のみ変更します。既存の宛先は上書きしません。"
+  ],
+  "Only the first 5,000 matches are shown. Refine your search.": [
+    "僅顯示前 5,000 筆結果，請縮小搜尋範圍。",
+    "仅显示前 5,000 个结果，请缩小搜索范围。",
+    "最初の 5,000 件のみ表示します。検索条件を絞り込んでください。"
+  ],
+  "Only the listed changed names will be renamed. Unchanged items are skipped.": [
+    "僅重新命名清單中有變更的項目，略過未變更的項目。",
+    "仅重命名清单中有变更的项，略过未变更的项。",
+    "変更対象の名前のみ変更し、未変更の項目はスキップします。"
+  ],
+  "Only the reviewed match ranges will be replaced.": [
+    "只會取代已檢查的符合範圍。",
+    "只会替换已检查的匹配范围。",
+    "確認済みの一致範囲のみ置換します。"
+  ],
+  "Only the selected loaded search results were checked.": [
+    "只檢查了選取且已載入的搜尋結果。",
+    "只检查了选中且已加载的搜索结果。",
+    "選択済みの読み込み結果のみ確認しました。"
+  ],
+  "Open current file": [
+    "開啟目前檔案",
+    "打开当前文件",
+    "現在のファイルを開く"
+  ],
+  "Open folder": [
+    "開啟資料夾",
+    "打开文件夹",
+    "フォルダーを開く"
+  ],
+  "Open full file": [
+    "開啟完整檔案",
+    "打开完整文件",
+    "ファイル全体を開く"
+  ],
+  "Open in another app": [
+    "使用其他應用程式開啟",
+    "用其他应用打开",
+    "別のアプリで開く"
+  ],
+  "Open media": [
+    "開啟媒體",
+    "打开媒体",
+    "メディアを開く"
+  ],
+  "Open or reuse Alera’s built-in editor tab": [
+    "開啟或重用 Alera 內建編輯器的分頁",
+    "打开或复用 Alera 内置编辑器的标签页",
+    "Alera 内蔵エディターのタブを開くか、既存のタブを再利用します"
+  ],
+  "Original diff reference": [
+    "原始差異參考",
+    "原始差异参考",
+    "元の差分の参照"
+  ],
+  "Original diff · read-only snapshot": [
+    "原始差異 · 唯讀快照",
+    "原始差异 · 只读快照",
+    "元の差分 · 読み取り専用スナップショット"
+  ],
+  "Original size: {size}": [
+    "原始大小：{size}",
+    "原始大小：{size}",
+    "元のサイズ：{size}"
+  ],
+  "Outdent": [
+    "減少縮排",
+    "减少缩进",
+    "インデントを減らす"
+  ],
+  "Page unavailable. Retry or restart the search.": [
+    "無法載入此頁，請重試或重新搜尋。",
+    "无法加载此页，请重试或重新搜索。",
+    "ページを読み込めません。再試行するか検索をやり直してください。"
+  ],
+  "Parent folder": [
+    "上一層資料夾",
+    "上级文件夹",
+    "親フォルダー"
+  ],
+  "Parent: /{path}": [
+    "上層資料夾：/{path}",
+    "父文件夹：/{path}",
+    "親フォルダー：/{path}"
+  ],
+  "Partial result · {reason}": [
+    "部分結果 · {reason}",
+    "部分结果 · {reason}",
+    "一部の結果のみ · {reason}"
+  ],
+  "Partial results": [
+    "部分結果",
+    "部分结果",
+    "一部の結果のみ"
+  ],
+  "Paste file": [
+    "貼上檔案",
+    "粘贴文件",
+    "ファイルを貼り付け"
+  ],
+  "Paste filename": [
+    "貼上的檔名",
+    "粘贴的文件名",
+    "貼り付け先のファイル名"
+  ],
+  "Paste folder": [
+    "貼上資料夾",
+    "粘贴文件夹",
+    "フォルダーを貼り付け"
+  ],
+  "Paste here": [
+    "貼上至此",
+    "粘贴到此处",
+    "ここに貼り付け"
+  ],
+  "Paste into this folder": [
+    "貼上至此資料夾",
+    "粘贴到此文件夹",
+    "このフォルダーに貼り付け"
+  ],
+  "Path filters": [
+    "路徑篩選",
+    "路径筛选",
+    "パスフィルター"
+  ],
+  "Path filters (active)": [
+    "路徑篩選（啟用）",
+    "路径筛选（启用）",
+    "パスフィルター（有効）"
+  ],
+  "Photo Library": [
+    "相片圖庫",
+    "照片图库",
+    "写真ライブラリ"
+  ],
+  "Play": [
+    "播放",
+    "播放",
+    "再生"
+  ],
+  "Playback unavailable for this media.": [
+    "此媒體無法播放。",
+    "此媒体无法播放。",
+    "このメディアは再生できません。"
+  ],
+  "Prefix": [
+    "前綴",
+    "前缀",
+    "接頭辞"
+  ],
+  "Prefix / suffix": [
+    "前綴／後綴",
+    "前缀／後缀",
+    "接頭辞／接尾辞"
+  ],
+  "Preparing media stream…": [
+    "正在準備媒體串流…",
+    "正在准备媒体流式传输…",
+    "メディアストリームを準備中…"
+  ],
+  "Preparing player…": [
+    "正在準備播放器…",
+    "正在准备播放器…",
+    "プレーヤーを準備中…"
+  ],
+  "Preview": [
+    "預覽",
+    "预览",
+    "プレビュー"
+  ],
+  "Preview (loaded names only). The Host checks all destinations before execution.": [
+    "預覽僅包含已載入的名稱。主機會在執行前檢查所有目的地。",
+    "预览仅包含已加载的名称。主机会在执行前检查所有目的地。",
+    "プレビューは読み込み済みの名前のみです。実行前にホストがすべての保存先を確認します。"
+  ],
+  "Preview cancelled.": [
+    "已取消預覽。",
+    "已取消预览。",
+    "プレビューをキャンセルしました。"
+  ],
+  "Preview cancelled. Finishing current read…": [
+    "已取消預覽，正在完成目前的讀取…",
+    "已取消预览，正在完成当前读取…",
+    "プレビューをキャンセルしました。現在の読み取りを完了しています…"
+  ],
+  "Preview only — no files are written.": [
+    "僅供預覽，不會寫入檔案。",
+    "仅供预览，不会写入文件。",
+    "プレビューのみです。ファイルには書き込みません。"
+  ],
+  "Preview replacements": [
+    "預覽取代",
+    "预览替换",
+    "置換をプレビュー"
+  ],
+  "Preview selected replacements": [
+    "預覽選取的取代內容",
+    "预览选中的替换内容",
+    "選択した置換をプレビュー"
+  ],
+  "Preview unavailable. The file may have changed or exceeded preview limits.": [
+    "無法預覽。檔案可能已變更或超過預覽限制。",
+    "无法预览。文件可能已变化或超过预览限制。",
+    "プレビューできません。ファイルが変更されたかプレビューの上限を超えています。"
+  ],
+  "Previous draft match": [
+    "上一筆草稿符合項目",
+    "上一条草稿匹配项",
+    "下書き内の前の一致"
+  ],
+  "Previous search result": [
+    "上一筆搜尋結果",
+    "上一条搜索结果",
+    "前の検索結果"
+  ],
+  "Publishing {name}": [
+    "正在發布 {name}",
+    "正在发布 {name}",
+    "{name} を公開中"
+  ],
+  "Quick Open File": [
+    "快速開啟檔案",
+    "快速打开文件",
+    "ファイルをすばやく開く"
+  ],
+  "Quick image preview": [
+    "快速預覽圖片",
+    "快速预览图片",
+    "画像の簡易プレビュー"
+  ],
+  "Quick image preview supports files up to 4 MiB. Update the Host for large images.": [
+    "快速預覽支援最大 4 MiB 的圖片。請更新主機以預覽較大的圖片。",
+    "快速预览支持最大 4 MiB 的图片。请更新主机以预览更大的图片。",
+    "簡易プレビューは 4 MiB までです。大きな画像にはホストを更新してください。"
+  ],
+  "Recalculate folder size": [
+    "重新計算資料夾大小",
+    "重新计算文件夹大小",
+    "フォルダーサイズを再計算"
+  ],
+  "Recent folders": [
+    "最近的資料夾",
+    "最近的文件夹",
+    "最近のフォルダー"
+  ],
+  "Recent searches": [
+    "近期搜尋",
+    "最近搜索",
+    "最近の検索"
+  ],
+  "Recoverable files": [
+    "可復原檔案",
+    "可恢复文件",
+    "復元可能なファイル"
+  ],
+  "Recovery": [
+    "復原",
+    "恢复",
+    "復元"
+  ],
+  "Recovery list changed. No items restored. Review the refreshed list.": [
+    "復原清單已變更，未還原任何項目。請檢查更新後的清單。",
+    "恢复列表已更改，未恢复任何项。请检查刷新后的列表。",
+    "復元一覧が変わりました。項目は復元されていません。更新された一覧を確認してください。"
+  ],
+  "Redo": [
+    "重做",
+    "重做",
+    "やり直す"
+  ],
+  "Refresh Folder": [
+    "重新整理資料夾",
+    "刷新文件夹",
+    "フォルダーを更新"
+  ],
+  "Refresh Host properties": [
+    "重新整理主機屬性",
+    "刷新主机属性",
+    "ホストのプロパティを更新"
+  ],
+  "Refresh desktop windows": [
+    "重新整理桌面視窗清單",
+    "刷新桌面窗口列表",
+    "デスクトップウィンドウ一覧を更新"
+  ],
+  "Refresh recovered files": [
+    "重新整理復原檔案",
+    "刷新恢复文件",
+    "復元ファイルを更新"
+  ],
+  "Regex": [
+    "正規表示式",
+    "正则表达式",
+    "正規表現"
+  ],
+  "Regex (.*)": [
+    "正規表示式 (.*)",
+    "正则表达式 (.*)",
+    "正規表現 (.*)"
+  ],
+  "Relative path": [
+    "相對路徑",
+    "相对路径",
+    "相対パス"
+  ],
+  "Relative path copied": [
+    "已複製相對路徑",
+    "已复制相对路径",
+    "相対パスをコピーしました"
+  ],
+  "Reload file": [
+    "重新載入檔案",
+    "重新加载文件",
+    "ファイルを再読み込み"
+  ],
+  "Remove current folder from favorites": [
+    "從收藏移除目前資料夾",
+    "从收藏移除当前文件夹",
+    "現在のフォルダーをお気に入りから削除"
+  ],
+  "Remove favorite": [
+    "移除收藏",
+    "移除收藏",
+    "お気に入りから削除"
+  ],
+  "Remove favorite {path}": [
+    "移除收藏 {path}",
+    "移除收藏 {path}",
+    "お気に入りから {path} を削除"
+  ],
+  "Remove recent and favorite queries from this workspace on this device.": [
+    "移除此裝置上此工作區的近期與收藏搜尋。",
+    "移除此设备上该工作区的最近和收藏搜索。",
+    "この端末のワークスペースから最近の検索とお気に入りを削除します。"
+  ],
+  "Remove recent search": [
+    "移除近期搜尋",
+    "移除最近搜索",
+    "最近の検索を削除"
+  ],
+  "Remove recent {path}": [
+    "移除近期紀錄 {path}",
+    "移除最近记录 {path}",
+    "最近の履歴から {path} を削除"
+  ],
+  "Rename failed: {error}": [
+    "重新命名失敗：{error}",
+    "重命名失败：{error}",
+    "名前の変更に失敗しました: {error}"
+  ],
+  "Rename file": [
+    "重新命名檔案",
+    "重命名文件",
+    "ファイル名を変更"
+  ],
+  "Rename folder": [
+    "重新命名資料夾",
+    "重命名文件夹",
+    "フォルダー名を変更"
+  ],
+  "Rename rule": [
+    "重新命名規則",
+    "重命名规则",
+    "名前変更ルール"
+  ],
+  "Rename text file on host?": [
+    "重新命名主機上的文字檔？",
+    "重命名主机上的文本文件？",
+    "ホストのテキストファイルの名前を変更しますか？"
+  ],
+  "Rename {name}": [
+    "重新命名 {name}",
+    "重命名 {name}",
+    "{name} の名前を変更"
+  ],
+  "Replace all": [
+    "全部取代",
+    "全部替换",
+    "すべて置換"
+  ],
+  "Replace all matches?": [
+    "取代所有符合項目？",
+    "替换所有匹配项？",
+    "すべての一致を置換しますか？"
+  ],
+  "Replace preview": [
+    "取代預覽",
+    "替换预览",
+    "置換のプレビュー"
+  ],
+  "Replace text": [
+    "取代文字",
+    "替换文字",
+    "テキストを置換"
+  ],
+  "Replace with": [
+    "取代為",
+    "替换为",
+    "置換文字列"
+  ],
+  "Replace {count} matches in the current draft? The host file will not change until you save.": [
+    "取代目前草稿中的 {count} 筆符合？儲存前不會修改主機檔案。",
+    "替换当前草稿中的 {count} 条匹配？保存前不会修改主机文件。",
+    "現在の下書きの {count} 件を置換しますか？保存するまでホストのファイルは変更されません。"
+  ],
+  "Replacement is literal.": [
+    "取代內容會以字面文字處理。",
+    "替换内容按字面文本处理。",
+    "置換文字はリテラルとして扱われます。"
+  ],
+  "Replacement would exceed the 256 KiB edit limit.": [
+    "取代內容會超過 256 KiB 編輯限制。",
+    "替换内容将超过 256 KiB 编辑限制。",
+    "置換後の内容が 256 KiB の編集上限を超えます。"
+  ],
+  "Requires an updated host": [
+    "需要更新主機",
+    "需要更新主机",
+    "ホストの更新が必要です"
+  ],
+  "Reset image zoom": [
+    "重設圖片縮放",
+    "重置图片缩放",
+    "画像のズームをリセット"
+  ],
+  "Reset view": [
+    "重設檢視",
+    "重置视图",
+    "表示をリセット"
+  ],
+  "Restoration draft": [
+    "還原草稿",
+    "恢复草稿",
+    "復元用の下書き"
+  ],
+  "Restore blocked: a file already exists at this path.": [
+    "還原遭阻擋：此路徑已有檔案。",
+    "恢复遭阻止：此路径已有文件。",
+    "復元がブロックされました：このパスには既にファイルがあります。"
+  ],
+  "Restore each item to its original path. Existing files will not be overwritten. The Host checks each backup before restoration.": [
+    "將各項目還原至原始路徑，不會覆寫現有檔案。主機會在還原前檢查每份備份。",
+    "将各项恢复至原始路径，不会覆盖现有文件。主机会在恢复前检查每份备份。",
+    "各項目を元のパスに復元します。既存ファイルは上書きされません。復元前にホストが各バックアップを確認します。"
+  ],
+  "Restore not confirmed. Refresh and check the original path before retrying.": [
+    "尚未確認還原結果，請重新整理並確認原始路徑後再試。",
+    "尚未确认恢复结果，请刷新并确认原始路径后再试。",
+    "復元結果を確認できません。更新して元のパスを確認してから再試行してください。"
+  ],
+  "Restore overlapping paths separately.": [
+    "請分開還原重疊的路徑。",
+    "请分别恢复重叠的路径。",
+    "重複するパスは個別に復元してください。"
+  ],
+  "Restore results": [
+    "還原結果",
+    "恢复结果",
+    "復元結果"
+  ],
+  "Restore selected": [
+    "還原選取項目",
+    "恢复选中项",
+    "選択項目を復元"
+  ],
+  "Restore this file?": [
+    "要還原此檔案嗎？",
+    "要恢复此文件吗？",
+    "このファイルを復元しますか？"
+  ],
+  "Restore this folder?": [
+    "要還原此資料夾嗎？",
+    "要恢复此文件夹吗？",
+    "このフォルダーを復元しますか？"
+  ],
+  "Restore this text file?": [
+    "要還原此文字檔嗎？",
+    "要恢复此文本文件吗？",
+    "このテキストファイルを復元しますか？"
+  ],
+  "Restore {count} confirmed saved files. Files edited since replacement are skipped. Unconfirmed writes are not undone. Cancel stops after the current restore.": [
+    "還原已確認儲存的 {count} 個檔案。取代後又經編輯的檔案會略過，未確認的寫入不會復原。取消後會完成目前的還原。",
+    "恢复已确认保存的 {count} 个文件。替换后又编辑过的文件会跳过，未确认的写入不会撤销。取消后会完成当前恢复。",
+    "保存を確認済みの {count} ファイルを復元します。置換後に編集されたファイルと未確認の書き込みは対象外です。キャンセル後も現在の復元は完了します。"
+  ],
+  "Restore {count} items?": [
+    "要還原 {count} 個項目嗎？",
+    "要恢复 {count} 个项吗？",
+    "{count} 件を復元しますか？"
+  ],
+  "Restore {path} to the original folder? An existing path will not be overwritten. The recovery item is retained if restoration is blocked.": [
+    "要將 {path} 還原至原始資料夾嗎？不會覆寫現有路徑。若還原遭阻擋，復原項目仍會保留。",
+    "要将 {path} 恢复至原始文件夹吗？不会覆盖现有路径。若恢复遭阻止，恢复项仍会保留。",
+    "{path} を元のフォルダーに復元しますか？既存パスは上書きされません。復元がブロックされた場合は復元項目を保持します。"
+  ],
+  "Restored": [
+    "已還原",
+    "已恢复",
+    "復元済み"
+  ],
+  "Restored {path}": [
+    "已還原 {path}",
+    "已恢复 {path}",
+    "{path} を復元しました"
+  ],
+  "Restoring ({completed}/{total})": [
+    "正在還原（{completed}/{total}）",
+    "正在恢复（{completed}/{total}）",
+    "復元中（{completed}/{total}）"
+  ],
+  "Retry connection": [
+    "重試連線",
+    "重试连接",
+    "接続を再試行"
+  ],
+  "Retry page": [
+    "重試分頁",
+    "重试分页",
+    "ページを再試行"
+  ],
+  "Retry preview": [
+    "重試預覽",
+    "重试预览",
+    "プレビューを再試行"
+  ],
+  "Review ZIP": [
+    "檢查 ZIP",
+    "检查 ZIP",
+    "ZIP を確認"
+  ],
+  "Review ZIP contents": [
+    "檢查 ZIP 內容",
+    "检查 ZIP 内容",
+    "ZIP の内容を確認"
+  ],
+  "Review again": [
+    "重新檢查",
+    "重新检查",
+    "再確認"
+  ],
+  "Review before writing.": [
+    "寫入前請先檢查。",
+    "写入前请先检查。",
+    "書き込み前に確認してください。"
+  ],
+  "Review cancelled.": [
+    "已取消檢查。",
+    "已取消检查。",
+    "確認をキャンセルしました。"
+  ],
+  "Review destination": [
+    "檢查目的地",
+    "检查目标位置",
+    "保存先を確認"
+  ],
+  "Review destinations": [
+    "檢查目的地",
+    "检查目标位置",
+    "保存先を確認"
+  ],
+  "Review line in the current working file; content may differ from the PR revision.": [
+    "這是目前工作檔案中的審查行，內容可能與 PR 版本不同。",
+    "这是当前工作文件中的审查行，内容可能与 PR 版本不同。",
+    "現在の作業ファイルのレビュー行です。PR のリビジョンと内容が異なる場合があります。"
+  ],
+  "Review remaining files": [
+    "檢查剩餘檔案",
+    "检查剩余文件",
+    "残りのファイルを確認"
+  ],
+  "Reviewed destination": [
+    "已檢查的目的地",
+    "已检查的目标位置",
+    "確認済みの保存先"
+  ],
+  "Reviewed destination is free. Confirm to extract the complete ZIP into a new folder.": [
+    "已確認目的地可用，請確認將完整 ZIP 解壓縮至新資料夾。",
+    "已确认目的地可用，请确认将完整 ZIP 解压至新文件夹。",
+    "保存先が空いていることを確認しました。ZIP 全体を新規フォルダーに展開してください。"
+  ],
+  "Reviewing ZIP contents · {count} entries": [
+    "正在檢查 ZIP 內容 · {count} 項",
+    "正在检查 ZIP 内容 · {count} 项",
+    "ZIP の内容を確認中 · {count} 件"
+  ],
+  "Root": [
+    "根目錄",
+    "根目录",
+    "ルート"
+  ],
+  "Rust regex syntax · single-line matches · no look-around or backreferences": [
+    "Rust 正規表示式語法 · 單行比對 · 不支援環視或反向參照",
+    "Rust 正则表达式语法 · 单行匹配 · 不支持环视或反向引用",
+    "Rust 正規表現構文 · 単一行の一致 · 先読み・後読みや後方参照は非対応"
+  ],
+  "Sample rate": [
+    "取樣率",
+    "采样率",
+    "サンプリング周波数"
+  ],
+  "Save an archive in the workspace": [
+    "將壓縮檔儲存在工作區",
+    "将压缩文件保存到工作区",
+    "アーカイブをワークスペースに保存"
+  ],
+  "Save archive in": [
+    "壓縮檔儲存位置",
+    "压缩档保存位置",
+    "アーカイブの保存先"
+  ],
+  "Save changes to host?": [
+    "儲存異動至主機？",
+    "保存更改至主机？",
+    "変更をホストに保存しますか？"
+  ],
+  "Save copy as": [
+    "另存副本",
+    "另存副本",
+    "コピーを別名で保存"
+  ],
+  "Save current query": [
+    "儲存目前搜尋",
+    "保存当前搜索",
+    "現在の検索を保存"
+  ],
+  "Save failed. The selected destination may contain a partial file.": [
+    "儲存失敗。所選位置可能留有不完整的檔案。",
+    "保存失败。所选位置可能留有不完整的文件。",
+    "保存に失敗しました。保存先に不完全なファイルが残っている可能性があります。"
+  ],
+  "Save favorite": [
+    "加入收藏",
+    "加入收藏",
+    "お気に入りに保存"
+  ],
+  "Save file": [
+    "儲存檔案",
+    "保存文件",
+    "ファイルを保存"
+  ],
+  "Save to device": [
+    "儲存至裝置",
+    "保存到设备",
+    "端末に保存"
+  ],
+  "Save {path}? If another agent or editor changed the file, saving will be refused.": [
+    "儲存 {path}？若其他 Agent 或編輯器已修改檔案，將拒絕儲存。",
+    "保存 {path}？若其他 Agent 或编辑器已修改文件，将拒绝保存。",
+    "{path} を保存しますか？他の Agent またはエディターが変更した場合は保存を拒否します。"
+  ],
+  "Saved": [
+    "已儲存",
+    "已保存",
+    "保存済み"
+  ],
+  "Saved heading is not present in the loaded preview.": [
+    "載入的預覽中找不到已儲存的標題。",
+    "加载的预览中找不到已保存的标题。",
+    "読み込んだプレビューに保存済みの見出しがありません。"
+  ],
+  "Saved heading is not present in this document.": [
+    "此文件中找不到已儲存的標題。",
+    "此文档中找不到已保存的标题。",
+    "この文書に保存済みの見出しがありません。"
+  ],
+  "Saved to the selected location.": [
+    "已儲存至所選位置。",
+    "已保存到所选位置。",
+    "選択した場所に保存しました。"
+  ],
+  "Scan limit reached": [
+    "已達掃描上限",
+    "已达扫描上限",
+    "スキャンの上限に達しました"
+  ],
+  "Scan time limit reached": [
+    "已達掃描時間上限",
+    "已达扫描时间上限",
+    "スキャンの制限時間に達しました"
+  ],
+  "Search covers only the first 512 KiB of this file.": [
+    "僅搜尋此檔案開頭的 512 KiB。",
+    "仅搜索此文件开头的 512 KiB。",
+    "このファイルの先頭 512 KiB のみ検索します。"
+  ],
+  "Search failed. Retry when the host is available.": [
+    "搜尋失敗。主機恢復連線後請重試。",
+    "搜索失败。主机恢复连接后请重试。",
+    "検索に失敗しました。ホストに接続できる状態で再試行してください。"
+  ],
+  "Search stopped on device · {count} partial matches": [
+    "裝置已停止搜尋 · {count} 筆部分結果",
+    "设备已停止搜索 · {count} 条部分结果",
+    "端末で検索を停止 · {count} 件の部分一致"
+  ],
+  "Search workspace": [
+    "搜尋工作區",
+    "搜索工作区",
+    "ワークスペースを検索"
+  ],
+  "Search workspace filenames": [
+    "搜尋工作區檔名",
+    "搜索工作区文件名",
+    "ワークスペースのファイル名を検索"
+  ],
+  "Searching on host…": [
+    "正在主機搜尋…",
+    "正在主机搜索…",
+    "ホストで検索中…"
+  ],
+  "Select all loaded": [
+    "選取所有已載入項目",
+    "选择所有已加载项",
+    "読み込み済みをすべて選択"
+  ],
+  "Select at most 32 files per preview.": [
+    "每次預覽最多選取 32 個檔案。",
+    "每次预览最多选择 32 个文件。",
+    "プレビューごとに選択できるファイルは最大 32 件です。"
+  ],
+  "Select at most {limit} items per batch.": [
+    "每批最多選取 {limit} 個項目。",
+    "每批最多选取 {limit} 个项。",
+    "一括選択は最大 {limit} 件です。"
+  ],
+  "Select at most {limit} recovery items.": [
+    "最多選取 {limit} 個復原項目。",
+    "最多选择 {limit} 个恢复项。",
+    "復元項目は最大 {limit} 件まで選択できます。"
+  ],
+  "Select items": [
+    "選取項目",
+    "选择项目",
+    "項目を選択"
+  ],
+  "Select loaded items": [
+    "選取已載入項目",
+    "选择已加载项目",
+    "読み込み済み項目を選択"
+  ],
+  "Select loaded matches or entire file groups.": [
+    "選取已載入的符合項目或整個檔案群組。",
+    "选择已加载的匹配项或整个文件组。",
+    "読み込み済みの一致またはファイルグループ全体を選択してください。"
+  ],
+  "Select only one backup for each path. Restore overlapping folders and files separately.": [
+    "每個路徑僅能選取一份備份。請分開還原路徑重疊的資料夾與檔案。",
+    "每个路径只能选择一份备份。请分别恢复路径重叠的文件夹与文件。",
+    "各パスにつきバックアップは 1 件のみ選択してください。重複するフォルダーとファイルは個別に復元してください。"
+  ],
+  "Select recovery items": [
+    "選取復原項目",
+    "选择恢复项",
+    "復元項目を選択"
+  ],
+  "Select restorable items": [
+    "選取可還原項目",
+    "选择可恢复项",
+    "復元可能な項目を選択"
+  ],
+  "Select this folder": [
+    "選擇此資料夾",
+    "选择此文件夹",
+    "このフォルダーを選択"
+  ],
+  "Select {name}": [
+    "選取 {name}",
+    "选择 {name}",
+    "{name} を選択"
+  ],
+  "Select {path}": [
+    "選取 {path}",
+    "选择 {path}",
+    "{path} を選択"
+  ],
+  "Selected items changed. Return to Explorer and refresh the folder.": [
+    "所選項目已變更。請返回檔案總管重新整理資料夾。",
+    "所选项已变化。请返回文件管理器刷新文件夹。",
+    "選択項目が変わりました。エクスプローラーに戻りフォルダーを更新してください。"
+  ],
+  "Selected snapshots verified. No files written.": [
+    "已驗證選取檔案快照，尚未寫入任何檔案。",
+    "已验证所选文件快照，尚未写入任何文件。",
+    "選択したスナップショットを検証しました。ファイルはまだ書き込まれていません。"
+  ],
+  "Selected {count} of {total} restorable items. Overlapping paths and the {limit}-item limit are respected.": [
+    "已選取 {total} 個可復原項目中的 {count} 個，並遵守路徑重疊及 {limit} 個項目的限制。",
+    "已选择 {total} 个可恢复项中的 {count} 个，并遵守路径重叠及 {limit} 个项的限制。",
+    "復元可能な {total} 件中 {count} 件を選択しました。パスの重複と {limit} 件の上限を考慮しています。"
+  ],
+  "Selection and destination reviewed. Confirm to create the ZIP on Host.": [
+    "已檢查選取項目與目的地，請確認在主機建立 ZIP。",
+    "已检查选取项与目的地，请确认在主机创建 ZIP。",
+    "選択内容と保存先を確認しました。ホストで ZIP を作成してください。"
+  ],
+  "Selection or destination changed. Review again.": [
+    "選取項目或目的地已變更，請重新檢查。",
+    "选取项或目的地已变更，请重新检查。",
+    "選択内容または保存先が変わりました。再確認してください。"
+  ],
+  "Send to desktop": [
+    "傳送至桌面",
+    "发送到桌面",
+    "デスクトップに送信"
+  ],
+  "Sending navigation to desktop…": [
+    "正在傳送導覽要求至桌面…",
+    "正在向桌面发送导航请求…",
+    "デスクトップに移動要求を送信中…"
+  ],
+  "Separator": [
+    "分隔符號",
+    "分隔符号",
+    "区切り文字"
+  ],
+  "Share file": [
+    "分享檔案",
+    "分享文件",
+    "ファイルを共有"
+  ],
+  "Show hidden files": [
+    "顯示隱藏檔",
+    "显示隐藏文件",
+    "隠しファイルを表示"
+  ],
+  "Show list": [
+    "顯示清單",
+    "显示列表",
+    "一覧を表示"
+  ],
+  "Show tree": [
+    "顯示樹狀結構",
+    "显示树状结构",
+    "ツリーを表示"
+  ],
+  "Showing the first 512 KiB (read-only).": [
+    "僅顯示前 512 KiB（唯讀）。",
+    "仅显示前 512 KiB（只读）。",
+    "先頭 512 KiB を表示（読み取り専用）。"
+  ],
+  "Size": [
+    "大小",
+    "大小",
+    "サイズ"
+  ],
+  "Some destinations need attention. Rename or exclude those files, then review again.": [
+    "部分目的地需要處理。請重新命名或排除這些檔案，再重新檢查。",
+    "部分目标位置需要处理。请重命名或排除这些文件，再重新检查。",
+    "一部の保存先に問題があります。該当ファイルを改名または除外し、再確認してください。"
+  ],
+  "Sort and filter": [
+    "排序與篩選",
+    "排序和筛选",
+    "並べ替えと絞り込み"
+  ],
+  "Sort by": [
+    "排序依據",
+    "排序依据",
+    "並べ替え"
+  ],
+  "Source": [
+    "原始碼",
+    "源代码",
+    "ソース"
+  ],
+  "Source changed or unavailable. Reload and review before copying.": [
+    "來源已變更或無法取得，請重新載入並確認後再複製。",
+    "来源已更改或不可用，请重新加载并确认后再复制。",
+    "コピー元が変更されたか利用できません。再読み込みして確認してください。"
+  ],
+  "Source: {path}": [
+    "來源：{path}",
+    "来源：{path}",
+    "元: {path}"
+  ],
+  "Star a folder from its breadcrumb to keep it here.": [
+    "在資料夾麵包屑列點選星號即可加入收藏。",
+    "在文件夹路径导航栏点击星标即可收藏。",
+    "パンくずリストのスターを押すと、フォルダーをここに保存できます。"
+  ],
+  "Start number": [
+    "起始編號",
+    "起始编号",
+    "開始番号"
+  ],
+  "Start: 0–999999; digits: 1–6.": [
+    "起始值：0–999999；位數：1–6。",
+    "起始值：0–999999；位数：1–6。",
+    "開始値：0–999999、桁数：1–6。"
+  ],
+  "Stop after current file": [
+    "目前檔案完成後停止",
+    "当前文件完成后停止",
+    "現在のファイルの完了後に停止"
+  ],
+  "Stopping after current write…": [
+    "目前寫入完成後停止…",
+    "当前写入完成后停止…",
+    "現在の書き込み後に停止します…"
+  ],
+  "Stopping…": [
+    "正在停止…",
+    "正在停止…",
+    "停止中…"
+  ],
+  "Stored on the paired host, outside the workspace. No automatic purge or permanent-delete control.": [
+    "儲存於配對主機的工作區之外，沒有自動清除或永久刪除控制項。",
+    "存储于配对主机的工作区之外，没有自动清除或永久删除控件。",
+    "関連付けられたホストのワークスペース外に保存されます。自動消去や完全削除の操作はありません。"
+  ],
+  "Stored only on this device. Select a query to restore its search options.": [
+    "僅儲存在此裝置。選取搜尋項目可還原其搜尋選項。",
+    "仅保存在此设备。选择搜索项可恢复其搜索选项。",
+    "この端末のみに保存されます。検索を選ぶと検索オプションを復元できます。"
+  ],
+  "Streaming from Host · no complete local file": [
+    "從主機串流 · 無完整本機檔案",
+    "从主机流式传输 · 无完整本机文件",
+    "ホストからストリーミング中 · 完全なローカルファイルなし"
+  ],
+  "Streams only the requested parts of this file from the Host. Playback does not start automatically.": [
+    "僅從主機串流要求的檔案片段，不會自動開始播放。",
+    "仅从主机流式传输要求的文件片段，不会自动开始播放。",
+    "ホストから要求された部分だけをストリーミングします。自動再生は行いません。"
+  ],
+  "Suffix": [
+    "後綴",
+    "後缀",
+    "接尾辞"
+  ],
+  "Supported byte count limit reached": [
+    "已達支援的位元組數上限",
+    "已达支持的字节数上限",
+    "対応バイト数の上限に達しました"
+  ],
+  "Syntax highlighting": [
+    "語法高亮",
+    "语法高亮",
+    "構文ハイライト"
+  ],
+  "System file action cancelled.": [
+    "已取消系統檔案操作。",
+    "已取消系统文件操作。",
+    "システムのファイル操作をキャンセルしました。"
+  ],
+  "System file action opened.": [
+    "已開啟系統檔案操作。",
+    "已打开系统文件操作。",
+    "システムのファイル操作を開きました。"
+  ],
+  "System share action completed.": [
+    "系統分享已完成。",
+    "系统分享已完成。",
+    "システムの共有が完了しました。"
+  ],
+  "Temporary export cache is full. Try again after older exports expire.": [
+    "匯出暫存空間已滿。請等舊檔案過期後再試。",
+    "导出缓存已满。请等旧文件过期后重试。",
+    "書き出し用キャッシュが満杯です。古いファイルの期限が切れてから再試行してください。"
+  ],
+  "Temporary local preview": [
+    "本機暫存預覽",
+    "本机临时预览",
+    "一時ローカルプレビュー"
+  ],
+  "Text backup": [
+    "文字檔備份",
+    "文本文件备份",
+    "テキストバックアップ"
+  ],
+  "Text backups: limit {limit} files / {size} MiB.": [
+    "文字檔備份：上限 {limit} 個檔案／{size} MiB。",
+    "文本文件备份：上限 {limit} 个文件／{size} MiB。",
+    "テキストバックアップ：上限 {limit} ファイル／{size} MiB。"
+  ],
+  "Text content": [
+    "文字內容",
+    "文本内容",
+    "テキスト内容"
+  ],
+  "The device cannot decode this video.": [
+    "裝置無法解碼此影片。",
+    "装置无法解码此影片。",
+    "端末でこの動画をデコードできません。"
+  ],
+  "The draft changed. Reopen the outline.": [
+    "草稿已變更，請重新開啟大綱。",
+    "草稿已更改，请重新打开大纲。",
+    "下書きが変更されました。アウトラインを開き直してください。"
+  ],
+  "The draft changed. Run language navigation again.": [
+    "草稿已變更，請重新執行語言導覽。",
+    "草稿已更改，请重新运行语言导航。",
+    "下書きが変更されました。言語ナビゲーションを再実行してください。"
+  ],
+  "The draft or search changed. Review the matches again.": [
+    "草稿或搜尋條件已變更，請重新檢查符合項目。",
+    "草稿或搜索条件已更改，请重新检查匹配项。",
+    "下書きまたは検索条件が変更されました。一致箇所を確認し直してください。"
+  ],
+  "The file changed or the destination exists. Reopen and retry.": [
+    "檔案已變更或目的檔案已存在，請重新開啟後再試。",
+    "文件已更改或目标文件已存在，请重新打开后重试。",
+    "ファイルが変更されたか宛先が存在します。開き直して再試行してください。"
+  ],
+  "The filename and unsaved text will be lost.": [
+    "檔名與未儲存的文字都會遺失。",
+    "文件名和未保存的文本都将丢失。",
+    "ファイル名と未保存のテキストは失われます。"
+  ],
+  "The host never overwrites an existing file.": [
+    "主機不會覆寫現有檔案。",
+    "主机不会覆盖现有文件。",
+    "ホストは既存のファイルを上書きしません。"
+  ],
+  "The original cleanup may be incomplete. The Host will not discard unreviewed data.": [
+    "原始清理可能未完成。主機不會丟棄未經檢查的資料。",
+    "原始清理可能未完成。主机不会丢弃未经检查的数据。",
+    "元のクリーンアップが不完全な可能性があります。ホストは未確認のデータを破棄しません。"
+  ],
+  "The original stays unchanged. Existing files will not be overwritten.": [
+    "原檔保持不變，不覆寫既有檔案。",
+    "原文件保持不变，不覆盖现有文件。",
+    "元のファイルは変更せず、既存ファイルを上書きしません。"
+  ],
+  "The requested line no longer exists.": [
+    "指定的行已不存在。",
+    "请求的行已不存在。",
+    "指定した行は存在しません。"
+  ],
+  "The review line is unavailable in the current file preview. Open the current file to inspect it.": [
+    "目前的檔案預覽沒有這一行，請開啟目前檔案查看。",
+    "当前文件预览中没有该审查行，请打开当前文件查看。",
+    "現在のプレビューにレビュー対象の行がありません。現在のファイルを開いて確認してください。"
+  ],
+  "The saved Markdown file is not text.": [
+    "儲存的 Markdown 檔案不是文字。",
+    "保存的 Markdown 文件不是文本。",
+    "保存された Markdown ファイルはテキストではありません。"
+  ],
+  "The search result no longer matches the current file. Search again or open the current file.": [
+    "搜尋結果已與目前檔案不符，請重新搜尋或開啟目前檔案。",
+    "搜索结果与当前文件不符，请重新搜索或打开当前文件。",
+    "検索結果が現在のファイルと一致しません。再検索するか、現在のファイルを開いてください。"
+  ],
+  "The selected match changed. Search again.": [
+    "選取的符合項目已變更，請重新搜尋。",
+    "选中的匹配项已更改，请重新搜索。",
+    "選択した一致箇所が変更されました。再検索してください。"
+  ],
+  "The selected tree will be checked again before and after transfer. No files are modified on the Host.": [
+    "傳輸前後都會重新檢查所選目錄樹，不會修改主機檔案。",
+    "传输前后都会重新检查所选目录树，不会修改主机文件。",
+    "転送の前後に選択したツリーを再確認します。ホストのファイルは変更しません。"
+  ],
+  "The system receives a local copy. Editing it does not change the Host file.": [
+    "系統會收到本機副本。編輯副本不會變更主機檔案。",
+    "系统会收到本地副本。编辑副本不会更改主机文件。",
+    "システムに端末上のコピーを渡します。編集してもホストのファイルは変わりません。"
+  ],
+  "The target already has an open editor or draft. Return to that editor first.": [
+    "目標檔案已有開啟的編輯器或草稿，請先返回該編輯器。",
+    "目标文件已有打开的编辑器或草稿，请先返回该编辑器。",
+    "対象ファイルはすでにエディターで開かれているか下書きがあります。先にそのエディターに戻ってください。"
+  ],
+  "The target editor is unavailable or already has an unsaved draft.": [
+    "目標編輯器無法使用，或已有未儲存的草稿。",
+    "目标编辑器不可用，或已有未保存的草稿。",
+    "対象エディターを使用できないか、未保存の下書きがあります。"
+  ],
+  "The target file changed. Run language navigation again.": [
+    "目標檔案已變更，請重新執行語言導覽。",
+    "目标文件已更改，请重新运行语言导航。",
+    "対象ファイルが変更されました。言語ナビゲーションを再実行してください。"
+  ],
+  "This binary file type cannot be previewed.": [
+    "無法預覽此二進位檔案類型。",
+    "无法预览此二进制文件类型。",
+    "このバイナリファイル形式はプレビューできません。"
+  ],
+  "This changes the selected desktop window, not the phone. No external application or command is launched.": [
+    "此操作只會變更所選桌面視窗，手機畫面不受影響。系統不會啟動外部應用程式或執行指令。",
+    "此操作只会更改所选桌面窗口，手机屏幕不受影响。系统不会启动外部应用或执行命令。",
+    "選択したデスクトップウィンドウだけが変わります。スマートフォンの表示は変わりません。外部アプリの起動やコマンドの実行はありません。"
+  ],
+  "This file cannot be previewed.": [
+    "無法預覽此檔案。",
+    "无法预览此文件。",
+    "このファイルはプレビューできません。"
+  ],
+  "This file changed on the host. Copy your draft and reopen it before saving.": [
+    "主機上的檔案已變更。請複製草稿並重新開啟檔案，再進行儲存。",
+    "主机上的文件已更改。请复制草稿并重新打开文件，再进行保存。",
+    "ホスト上のファイルが変更されました。下書きをコピーしてファイルを開き直してから保存してください。"
+  ],
+  "This filename already exists on the host. Choose another.": [
+    "主機上已有同名檔案，請改用其他名稱。",
+    "主机上已有同名文件，请使用其他名称。",
+    "同じ名前のファイルがホストにあります。別の名前を指定してください。"
+  ],
+  "This folder is empty": [
+    "此資料夾是空的",
+    "此文件夹为空",
+    "このフォルダーは空です"
+  ],
+  "This image cannot be decoded.": [
+    "無法解碼此圖片。",
+    "无法解码此图片。",
+    "この画像をデコードできません。"
+  ],
+  "This is the current folder. Choose a different destination.": [
+    "這是目前的資料夾，請選擇其他目的地。",
+    "这是当前的文件夹，请选择其他目的地。",
+    "現在のフォルダーです。別の保存先を選択してください。"
+  ],
+  "This media uses on-demand streaming.": [
+    "此媒體採用隨選串流播放。",
+    "此媒体采用按需流式播放。",
+    "このメディアはオンデマンドで再生されます。"
+  ],
+  "This shortcut requires a complete supported UTF-8 text file.": [
+    "此捷徑需要完整且支援的 UTF-8 文字檔。",
+    "此快捷操作需要完整且受支持的 UTF-8 文本文件。",
+    "このショートカットには対応する完全な UTF-8 テキストファイルが必要です。"
+  ],
+  "To": [
+    "目的地",
+    "目标",
+    "先"
+  ],
+  "To folder: {path}": [
+    "目的資料夾：{path}",
+    "目标文件夹：{path}",
+    "宛先フォルダー: {path}"
+  ],
+  "To: /{path}": [
+    "至：/{path}",
+    "至：/{path}",
+    "宛先：/{path}"
+  ],
+  "To: {path}": [
+    "目的地：{path}",
+    "目标：{path}",
+    "先: {path}"
+  ],
+  "Toggle comment": [
+    "切換註解",
+    "切换注释",
+    "コメントを切り替え"
+  ],
+  "Too many matches. Refine the search first.": [
+    "符合項目過多，請先縮小搜尋範圍。",
+    "匹配项过多，请先缩小搜索范围。",
+    "一致が多すぎます。先に検索を絞り込んでください。"
+  ],
+  "Type": [
+    "類型",
+    "类型",
+    "種類"
+  ],
+  "Type filter": [
+    "類型篩選",
+    "类型筛选",
+    "種類で絞り込み"
+  ],
+  "Unable to find connected desktop windows. Refresh to try again.": [
+    "找不到已連線的桌面視窗，請重新整理再試。",
+    "找不到已连接的桌面窗口，请刷新重试。",
+    "接続中のデスクトップウィンドウが見つかりません。更新して再試行してください。"
+  ],
+  "Unable to list native recovery items.": [
+    "無法列出原生復原項目。",
+    "无法列出原生恢复项。",
+    "ネイティブ復元項目を一覧表示できません。"
+  ],
+  "Unable to list recovery files: {error}": [
+    "無法列出復原檔案：{error}",
+    "无法列出恢复文件：{error}",
+    "復元ファイルを一覧表示できません：{error}"
+  ],
+  "Unable to list text recovery files.": [
+    "無法列出文字檔備份。",
+    "无法列出文本文件备份。",
+    "テキストバックアップを一覧表示できません。"
+  ],
+  "Unable to preview image: {error}": [
+    "無法預覽圖片：{error}",
+    "无法预览图片：{error}",
+    "画像をプレビューできません: {error}"
+  ],
+  "Unable to read file: {error}": [
+    "無法讀取檔案：{error}",
+    "无法读取文件：{error}",
+    "ファイルを読み込めません: {error}"
+  ],
+  "Unavailable on this Host": [
+    "此主機無法提供",
+    "此主机无法提供",
+    "このホストでは取得できません"
+  ],
+  "Unchanged": [
+    "未變更",
+    "未变更",
+    "変更なし"
+  ],
+  "Unconfirmed — check Host folder": [
+    "尚未確認，請檢查主機資料夾",
+    "尚未确认，请检查主机文件夹",
+    "未確認。ホストのフォルダーを確認してください"
+  ],
+  "Undo": [
+    "復原",
+    "撤销",
+    "元に戻す"
+  ],
+  "Undo is available while this preview is open.": [
+    "此預覽開啟期間可以復原。",
+    "此预览打开期间可以撤销。",
+    "このプレビューを開いている間は元に戻せます。"
+  ],
+  "Undo saved files": [
+    "復原已儲存的檔案",
+    "撤销已保存的文件",
+    "保存済みファイルを元に戻す"
+  ],
+  "Undo saved replacements?": [
+    "要復原已儲存的取代內容嗎？",
+    "要撤销已保存的替换内容吗？",
+    "保存済みの置換を元に戻しますか？"
+  ],
+  "Unexpected folder response. Refresh to check the host.": [
+    "資料夾回應不符預期，請重新整理以確認主機狀態。",
+    "文件夹响应不符预期，请刷新以确认主机状态。",
+    "予期しないフォルダー応答です。更新してホストを確認してください。"
+  ],
+  "Unsaved changes · conflict protected": [
+    "未儲存異動 · 已啟用衝突保護",
+    "未保存更改 · 已启用冲突保护",
+    "未保存の変更 · 競合保護あり"
+  ],
+  "Up to 50 files, 64 MiB each, 256 MiB per batch. Existing files are never replaced.": [
+    "最多 50 個檔案，每個上限 64 MiB，每批上限 256 MiB。不會覆寫現有檔案。",
+    "最多 50 个文件，每个上限 64 MiB，每批上限 256 MiB。不会覆盖现有文件。",
+    "最大 50 ファイル、各 64 MiB、一括で 256 MiB までです。既存ファイルは上書きしません。"
+  ],
+  "Up to 50 selected items, 1,024 entries and 256 MiB. Existing files are never replaced.": [
+    "最多選取 50 個項目、包含 1,024 個項目及 256 MiB。不會覆寫現有檔案。",
+    "最多选取 50 个项、包含 1,024 个项及 256 MiB。不会覆盖现有文件。",
+    "選択は最大 50 件、内容は最大 1,024 項目、256 MiB です。既存ファイルは上書きしません。"
+  ],
+  "Update the paired Host for language navigation.": [
+    "請更新已配對的主機，以使用語言導覽。",
+    "请更新已配对的主机，以使用语言导航。",
+    "言語ナビゲーションを使うには、ペアリング済みホストを更新してください。"
+  ],
+  "Update the paired Host to enable sorting and filtering. Display modes work with this Host.": [
+    "更新配對主機以啟用排序與篩選。此主機已支援顯示模式。",
+    "更新配对主机以启用排序和筛选。此主机已支持显示模式。",
+    "並べ替えと絞り込みを有効にするにはホストを更新してください。表示モードは現在のホストでも使用できます。"
+  ],
+  "Upload cancelled. No completion request was sent.": [
+    "已取消上傳，未送出完成請求。",
+    "已取消上传，未发送完成请求。",
+    "アップロードをキャンセルしました。完了要求は送信していません。"
+  ],
+  "Upload complete. The Host confirmed the exact file and SHA-256.": [
+    "上傳完成。主機已核對檔案及 SHA-256。",
+    "上传完成。主机已核对文件及 SHA-256。",
+    "アップロード完了。ホストでファイルと SHA-256 を確認しました。"
+  ],
+  "Upload file": [
+    "上傳檔案",
+    "上传文件",
+    "ファイルをアップロード"
+  ],
+  "Upload from device": [
+    "從裝置上傳",
+    "从设备上传",
+    "端末からアップロード"
+  ],
+  "Upload result is unconfirmed. Refresh the original Host folder before retrying.": [
+    "上傳結果尚未確認。請重新整理原主機的資料夾後再試。",
+    "上传结果尚未确认。请刷新原主机的文件夹后重试。",
+    "アップロード結果が未確認です。元のホストのフォルダーを更新してから再試行してください。"
+  ],
+  "Upload result is unconfirmed. Refresh the original Host folder.": [
+    "上傳結果尚未確認。請重新整理原主機資料夾。",
+    "上传结果尚未确认。请刷新原主机文件夹。",
+    "アップロード結果が未確認です。元のホストのフォルダーを更新してください。"
+  ],
+  "Upload result is unconfirmed. Return to Explorer and refresh before retrying.": [
+    "上傳結果尚未確認。請返回檔案總管重新整理後再試。",
+    "上传结果尚未确认。请返回文件管理器刷新后重试。",
+    "アップロード結果が未確認です。エクスプローラーに戻り更新してから再試行してください。"
+  ],
+  "Upload stopped. Review the destination again before retrying.": [
+    "上傳已停止。重試前請重新檢查目的地。",
+    "上传已停止。重试前请重新检查目标位置。",
+    "アップロードを停止しました。再試行の前に保存先を再確認してください。"
+  ],
+  "Upload {count} files": [
+    "上傳 {count} 個檔案",
+    "上传 {count} 个文件",
+    "{count} ファイルをアップロード"
+  ],
+  "Uploading {size}": [
+    "正在上傳 {size}",
+    "正在上传 {size}",
+    "アップロード中 {size}"
+  ],
+  "Use a .zip name outside the selected folders": [
+    "請使用 .zip 檔名，且目的地須在所選資料夾之外",
+    "请使用 .zip 文件名，且目的地须在所选文件夹之外",
+    "選択フォルダーの外に .zip 名を指定してください"
+  ],
+  "Use a valid filename fragment and extension without a leading dot.": [
+    "請輸入有效的檔名片段及不含開頭小數點的副檔名。",
+    "请输入有效的文件名片段及不含前导点的扩展名。",
+    "有効なファイル名の一部と、先頭にドットのない拡張子を入力してください。"
+  ],
+  "Use one safe folder name (up to 255 UTF-8 bytes).": [
+    "請輸入單一有效的資料夾名稱（UTF-8 最多 255 位元組）。",
+    "请输入单个有效的文件夹名称（UTF-8 最多 255 字节）。",
+    "有効なフォルダー名を 1 つ入力してください（UTF-8 で最大 255 バイト）。"
+  ],
+  "Use one valid file name, without path separators.": [
+    "請輸入有效的單一檔名，不可包含路徑分隔符號。",
+    "请输入有效的单个文件名，不可包含路径分隔符。",
+    "パス区切りを含まない有効なファイル名を 1 つ入力してください。"
+  ],
+  "Use single-line UTF-8 replacement text up to 512 bytes.": [
+    "請使用單行 UTF-8 取代文字，最多 512 位元組。",
+    "请使用单行 UTF-8 替换文本，最多 512 字节。",
+    "置換文字は 1 行の UTF-8 で最大 512 バイトです。"
+  ],
+  "Verified folders appear here after you open them.": [
+    "開啟並驗證過的資料夾會顯示於此。",
+    "打开并验证过的文件夹会显示在此处。",
+    "開いて確認したフォルダーがここに表示されます。"
+  ],
+  "Verifying SHA-256 and publishing…": [
+    "正在驗證 SHA-256 並發布…",
+    "正在验证 SHA-256 并发布…",
+    "SHA-256 を検証して公開中…"
+  ],
+  "Verifying and publishing": [
+    "正在驗證並發布",
+    "正在验证并发布",
+    "検証して公開中"
+  ],
+  "Video codec": [
+    "視訊編解碼器",
+    "视频编解码器",
+    "映像コーデック"
+  ],
+  "Video dimensions": [
+    "影片尺寸",
+    "视频尺寸",
+    "動画のサイズ"
+  ],
+  "Video frame unavailable; media information is still available.": [
+    "無法取得影片畫格，仍可查看媒體資訊。",
+    "无法获取视频帧，仍可查看媒体信息。",
+    "動画フレームは取得できませんが、メディア情報は確認できます。"
+  ],
+  "View Git Changes": [
+    "檢視 Git 異動",
+    "查看 Git 变更",
+    "Git の変更を表示"
+  ],
+  "View ZIP contents": [
+    "檢視 ZIP 內容",
+    "查看 ZIP 内容",
+    "ZIP の内容を表示"
+  ],
+  "View archive contents": [
+    "查看壓縮檔內容",
+    "查看压缩包内容",
+    "アーカイブの内容を表示"
+  ],
+  "Waiting for the desktop window to confirm…": [
+    "正在等候桌面視窗確認…",
+    "正在等待桌面窗口确认…",
+    "デスクトップウィンドウの確認待ち…"
+  ],
+  "Whole word": [
+    "完整單字",
+    "全词匹配",
+    "単語全体"
+  ],
+  "Workspace File": [
+    "工作區檔案",
+    "工作区文件",
+    "ワークスペースのファイル"
+  ],
+  "Workspace files": [
+    "工作區檔案",
+    "工作区文件",
+    "ワークスペースファイル"
+  ],
+  "Workspace files could not be loaded.": [
+    "無法載入工作區檔案。",
+    "无法加载工作区文件。",
+    "ワークスペースのファイルを読み込めませんでした。"
+  ],
+  "Workspace root": [
+    "工作區根目錄",
+    "工作区根目录",
+    "ワークスペースのルート"
+  ],
+  "Write unconfirmed — search again before retrying": [
+    "寫入結果未確認，請重新搜尋後再試",
+    "写入结果未确认，请重新搜索后重试",
+    "書き込み結果を確認できません。再試行前に検索してください"
+  ],
+  "Write {count} changes in {total} files. Files changed since preview will be skipped. {issues} unverified files are excluded. Cancellation stops after the current file; saved files are not rolled back.": [
+    "將在 {total} 個檔案中寫入 {count} 項變更。預覽後已變更的檔案會略過，{issues} 個未驗證檔案不會處理。取消後會完成目前檔案，已儲存的檔案不會回復。",
+    "将在 {total} 个文件中写入 {count} 项更改。预览后已更改的文件会跳过，{issues} 个未验证文件不会处理。取消后会完成当前文件，已保存的文件不会回滚。",
+    "{total} ファイルに {count} 件の変更を書き込みます。プレビュー後に変更されたファイルと未検証の {issues} 件はスキップします。キャンセル後も現在のファイルは完了し、保存済みファイルはロールバックされません。"
+  ],
+  "ZIP complete. Choose what to do with the local archive.": [
+    "ZIP 已完成。請選擇如何處理本機壓縮檔。",
+    "ZIP 已完成。请选择如何处理本地压缩包。",
+    "ZIP が完成しました。端末上のアーカイブの操作を選択してください。"
+  ],
+  "ZIP contents · {count} entries": [
+    "ZIP 內容 · {count} 項",
+    "ZIP 内容 · {count} 项",
+    "ZIP の内容 · {count} 件"
+  ],
+  "ZIP created on Host. Original files are unchanged.": [
+    "已在主機建立 ZIP，原始檔案保持不變。",
+    "已在主机创建 ZIP，原始文件保持不变。",
+    "ホストで ZIP を作成しました。元のファイルに変更はありません。"
+  ],
+  "ZIP extracted. The source archive was kept.": [
+    "ZIP 已解壓縮，原始壓縮檔已保留。",
+    "ZIP 已解压，原始压缩档已保留。",
+    "ZIP を展開しました。元のアーカイブは保持されました。"
+  ],
+  "ZIP filename": [
+    "ZIP 檔名",
+    "ZIP 文件名",
+    "ZIP ファイル名"
+  ],
+  "ZIP preview": [
+    "ZIP 預覽",
+    "ZIP 预览",
+    "ZIP プレビュー"
+  ],
+  "ZIP result is unconfirmed. Refresh the original Host.": [
+    "尚未確認 ZIP 建立結果，請重新整理原本的主機。",
+    "尚未确认 ZIP 创建结果，请刷新原本的主机。",
+    "ZIP の作成結果を確認できません。元のホストを更新してください。"
+  ],
+  "ZIP result is unconfirmed. Return to Explorer and refresh before retrying.": [
+    "尚未確認 ZIP 建立結果，請返回檔案總管並重新整理後再試。",
+    "尚未确认 ZIP 创建结果，请返回文件总管并刷新後再试。",
+    "ZIP の作成結果を確認できません。エクスプローラーに戻って更新してから再試行してください。"
+  ],
+  "ZIP review exceeds the size, entry, depth or time limit. Select fewer items.": [
+    "ZIP 檢查超過大小、項目數、深度或時間限制。請減少選取項目。",
+    "ZIP 检查超过大小、项目数、深度或时间限制。请减少所选项。",
+    "ZIP の確認がサイズ、項目数、深さ、時間のいずれかの上限を超えました。選択を減らしてください。"
+  ],
+  "ZIP size: {size}": [
+    "ZIP 大小：{size}",
+    "ZIP 大小：{size}",
+    "ZIP サイズ：{size}"
+  ],
+  "ZIP size: {size} (no compression)": [
+    "ZIP 大小：{size}（未壓縮）",
+    "ZIP 大小：{size}（未压缩）",
+    "ZIP サイズ：{size}（無圧縮）"
+  ],
+  "heading": [
+    "標題",
+    "标题",
+    "見出し"
+  ],
+  "{action} results": [
+    "{action}結果",
+    "{action}结果",
+    "{action}の結果"
+  ],
+  "{action} {count} items?": [
+    "要對 {count} 個項目執行「{action}」嗎？",
+    "要对 {count} 个项执行「{action}」吗？",
+    "{count} 件に「{action}」を実行しますか？"
+  ],
+  "{action}: {count} items": [
+    "{action}：{count} 個項目",
+    "{action}：{count} 个项目",
+    "{action}: {count} 件"
+  ],
+  "{action}: {name}": [
+    "{action}：{name}",
+    "{action}：{name}",
+    "{action}: {name}"
+  ],
+  "{changed} to rename · {unchanged} unchanged · {conflicts} conflicts": [
+    "{changed} 個待重新命名 · {unchanged} 個不變 · {conflicts} 個衝突",
+    "{changed} 个待重命名 · {unchanged} 个不变 · {conflicts} 个冲突",
+    "{changed} 件変更予定 · {unchanged} 件変更なし · {conflicts} 件競合"
+  ],
+  "{changed}/{total} changes · {original} → {new} bytes": [
+    "{changed}/{total} 項變更 · {original} → {new} 位元組",
+    "{changed}/{total} 项更改 · {original} → {new} 字节",
+    "{changed}/{total} 件の変更 · {original} → {new} バイト"
+  ],
+  "{changes} changes in {files} verified files": [
+    "{files} 個已驗證檔案中有 {changes} 項變更",
+    "{files} 个已验证文件中有 {changes} 项更改",
+    "検証済み {files} ファイルに {changes} 件の変更"
+  ],
+  "{confirmed} / {count} confirmed · {sent} / {total} transferred": [
+    "已確認 {confirmed} / {count} · 已傳輸 {sent} / {total}",
+    "已确认 {confirmed} / {count} · 已传输 {sent} / {total}",
+    "確認済み {confirmed} / {count} · 転送済み {sent} / {total}"
+  ],
+  "{confirmed} of {total} confirmed": [
+    "已確認 {total} 個項目中的 {confirmed} 個",
+    "已确认 {total} 个项中的 {confirmed} 个",
+    "{total} 件中 {confirmed} 件を確認済み"
+  ],
+  "{count} (may include whole subtrees)": [
+    "{count}（可能包含整個子目錄樹）",
+    "{count}（可能包含整个子目录树）",
+    "{count}（サブツリー全体を含む場合があります）"
+  ],
+  "{count} bytes": [
+    "{count} 位元組",
+    "{count} 字节",
+    "{count} バイト"
+  ],
+  "{count} confirmed on Host": [
+    "主機已確認 {count} 個",
+    "主机已确认 {count} 个",
+    "ホストで {count} 件確認済み"
+  ],
+  "{count} entries": [
+    "{count} 個項目",
+    "{count} 个项",
+    "{count} 項目"
+  ],
+  "{count} entries · {bytes} bytes": [
+    "{count} 個項目 · {bytes} 位元組",
+    "{count} 个项 · {bytes} 字节",
+    "{count} 項目 · {bytes} バイト"
+  ],
+  "{count} files": [
+    "{count} 個檔案",
+    "{count} 个文件",
+    "{count} ファイル"
+  ],
+  "{count} files filtered by path": [
+    "依路徑篩除 {count} 個檔案",
+    "按路径筛除 {count} 个文件",
+    "パスにより {count} ファイルを除外"
+  ],
+  "{count} items selected. Open a destination folder and tap Paste here.": [
+    "已選取 {count} 個項目。開啟目的資料夾並點選「貼在這裡」。",
+    "已选取 {count} 个项。开启目的文件夹并点选「贴在这里」。",
+    "{count} 件を選択しました。保存先フォルダーを開き、「ここに貼り付け」を押してください。"
+  ],
+  "{count} matches": [
+    "{count} 筆符合",
+    "{count} 条匹配",
+    "{count} 件一致"
+  ],
+  "{count} matches · {scanned} text files searched · {skipped} skipped": [
+    "{count} 筆符合 · 已搜尋 {scanned} 個文字檔 · 略過 {skipped} 個",
+    "{count} 条匹配 · 已搜索 {scanned} 个文本文件 · 跳过 {skipped} 个",
+    "{count} 件一致 · {scanned} ファイルを検索 · {skipped} 件スキップ"
+  ],
+  "{count} not attempted": [
+    "{count} 個尚未處理",
+    "{count} 个尚未处理",
+    "{count} 件未実行"
+  ],
+  "{count} of {total} locations": [
+    "共 {total} 個位置，顯示 {count} 個",
+    "共 {total} 个位置，显示 {count} 个",
+    "全 {total} 件中 {count} 件を表示"
+  ],
+  "{count} of {total} restored": [
+    "已還原 {total} 個項目中的 {count} 個",
+    "已恢复 {total} 个项中的 {count} 个",
+    "{total} 件中 {count} 件を復元済み"
+  ],
+  "{count} pending · {size}": [
+    "待處理 {count} 個 · {size}",
+    "待处理 {count} 个 · {size}",
+    "保留中 {count} 件 · {size}"
+  ],
+  "{count} rejected": [
+    "已拒絕 {count} 個",
+    "已拒绝 {count} 个",
+    "拒否 {count} 件"
+  ],
+  "{count} selected items": [
+    "已選取 {count} 個項目",
+    "已选取 {count} 个项",
+    "{count} 件選択済み"
+  ],
+  "{count} selected · /{path}": [
+    "已選 {count} 項 · /{path}",
+    "已选 {count} 项 · /{path}",
+    "{count} 件選択 · /{path}"
+  ],
+  "{count} selected · max {limit}": [
+    "已選取 {count} 個 · 上限 {limit}",
+    "已选择 {count} 个 · 上限 {limit}",
+    "{count} 件選択 · 最大 {limit} 件"
+  ],
+  "{count} symbols": [
+    "{count} 個符號",
+    "{count} 个符号",
+    "シンボル {count} 件"
+  ],
+  "{count} symbols · First 1,000 only": [
+    "{count} 個符號 · 僅列出前 1,000 個",
+    "{count} 个符号 · 仅列出前 1,000 个",
+    "シンボル {count} 件 · 先頭 1,000 件のみ"
+  ],
+  "{description} · review and Save manually": [
+    "{description} · 請檢視後手動儲存",
+    "{description} · 请查看后手动保存",
+    "{description} · 確認して手動で保存"
+  ],
+  "{extension} file": [
+    "{extension} 檔案",
+    "{extension} 文件",
+    "{extension} ファイル"
+  ],
+  "{files} files could not be verified. Preview is incomplete; no files written.": [
+    "有 {files} 個檔案無法驗證。預覽不完整，尚未寫入任何檔案。",
+    "有 {files} 个文件无法验证。预览不完整，尚未写入任何文件。",
+    "{files} ファイルを検証できませんでした。プレビューは未完了で、ファイルは書き込まれていません。"
+  ],
+  "{files} files · {folders} folders": [
+    "{files} 個檔案 · {folders} 個資料夾",
+    "{files} 个文件 · {folders} 个文件夹",
+    "ファイル {files} 件 · フォルダー {folders} 件"
+  ],
+  "{index} / {total} · Line {line}": [
+    "{index} / {total} · 第 {line} 行",
+    "{index} / {total} · 第 {line} 行",
+    "{index} / {total} · {line} 行"
+  ],
+  "{kind} · Line {line}": [
+    "{kind} · 第 {line} 行",
+    "{kind} · 第 {line} 行",
+    "{kind} · {line} 行目"
+  ],
+  "{matches} matches in {files} files selected": [
+    "已選取 {matches} 個符合項目，分布於 {files} 個檔案",
+    "已选择 {matches} 个匹配项，分布于 {files} 个文件",
+    "一致 {matches} 件、ファイル {files} 件を選択"
+  ],
+  "{mode} search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.": [
+    "以{mode}搜尋不超過 512 KiB 的 UTF-8 檔案。忽略檔案與建置目錄不列入搜尋。",
+    "以{mode}搜索不超过 512 KiB 的 UTF-8 文件。忽略文件和构建目录不参与搜索。",
+    "512 KiB 以下の UTF-8 ファイルを{mode}検索します。除外ファイルとビルドディレクトリは対象外です。"
+  ],
+  "{path} will be removed from the workspace only after a verified backup is saved by the paired Runtime. You can restore it from Recoverable Files. Changes made after opening will block this action.": [
+    "配對 Runtime 儲存並驗證備份後，才會將 {path} 從工作區移除。可從可復原檔案還原；開啟後的檔案變更將阻止此操作。",
+    "配对 Runtime 保存并验证备份后，才会将 {path} 从工作区移除。可从可恢复文件还原；打开后的文件更改将阻止此操作。",
+    "ペアリング済み Runtime が検証済みバックアップを保存した後にのみ、{path} をワークスペースから削除します。復元可能なファイルから復元できます。開いた後に変更があれば操作は中止されます。"
+  ],
+  "{restored} restored · {conflicts} conflicts · {unconfirmed} unconfirmed · {notAttempted} not attempted.": [
+    "{restored} 個已還原 · {conflicts} 個衝突 · {unconfirmed} 個未確認 · {notAttempted} 個未處理。",
+    "{restored} 个已恢复 · {conflicts} 个冲突 · {unconfirmed} 个未确认 · {notAttempted} 个未执行。",
+    "復元済み {restored} 件 · 競合 {conflicts} 件 · 未確認 {unconfirmed} 件 · 未実行 {notAttempted} 件。"
+  ],
+  "{whole} whole match · {group} group · {named} named group · {dollar} literal dollar": [
+    "{whole} 完整比對 · {group} 群組 · {named} 命名群組 · {dollar} 美元符號字元",
+    "{whole} 完整匹配 · {group} 捕获组 · {named} 命名组 · {dollar} 美元符号字符",
+    "{whole} 一致全体 · {group} グループ · {named} 名前付きグループ · {dollar} ドル記号そのもの"
+  ],
+  "{width} × {height} px · {type}\nReduced Host preview, not the original image.": [
+    "{width} × {height} px · {type}\n主機提供的縮小預覽，並非原圖。",
+    "{width} × {height} px · {type}\n主机提供的缩小预览，并非原图。",
+    "{width} × {height} px · {type}\nホストで縮小したプレビューです。元の画像とは異なります。"
+  ]
+}

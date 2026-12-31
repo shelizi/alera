@@ -1,0 +1,382 @@
+{
+  "(Removed)": [
+    "（已移除）",
+    "（已移除）",
+    "（削除済み）"
+  ],
+  "Account added": [
+    "已新增帳號",
+    "已添加账号",
+    "アカウントを追加しました"
+  ],
+  "Account refreshed": [
+    "已重新整理帳號",
+    "已刷新账号",
+    "アカウントを更新しました"
+  ],
+  "Accounts": [
+    "帳號",
+    "账号",
+    "アカウント"
+  ],
+  "Accounts unavailable": [
+    "無法取得帳號",
+    "无法获取账号",
+    "アカウントを利用できません"
+  ],
+  "Action Name": [
+    "動作名稱",
+    "操作名称",
+    "アクション名"
+  ],
+  "Active: {url}": [
+    "目前使用：{url}",
+    "当前使用：{url}",
+    "使用中: {url}"
+  ],
+  "Add Another Account": [
+    "新增其他帳號",
+    "添加其他账号",
+    "別のアカウントを追加"
+  ],
+  "Add From Paired Runtime": [
+    "從已配對 Runtime 新增",
+    "从已配对 Runtime 添加",
+    "ペアリング済み Runtime から追加"
+  ],
+  "Alera Account": [
+    "Alera 帳號",
+    "Alera 账号",
+    "Alera アカウント"
+  ],
+  "Apply And Upload": [
+    "套用並上傳",
+    "应用并上传",
+    "適用してアップロード"
+  ],
+  "Apply To Device": [
+    "套用至裝置",
+    "应用至设备",
+    "端末に適用"
+  ],
+  "Approve it in the Alera desktop app": [
+    "請在 Alera 桌面版核准",
+    "请在 Alera 桌面版批准",
+    "Alera デスクトップアプリで承認してください"
+  ],
+  "Approved": [
+    "已核准",
+    "已批准",
+    "承認済み"
+  ],
+  "Attention": [
+    "需要注意",
+    "需要注意",
+    "要対応"
+  ],
+  "Both sides changed this value. Choose what to keep.": [
+    "兩端都修改了此值，請選擇要保留的值。",
+    "两端都修改了此值，请选择要保留的值。",
+    "両側で値が変更されています。保持する値を選択してください。"
+  ],
+  "Browsers and Phones": [
+    "瀏覽器與手機",
+    "浏览器与手机",
+    "ブラウザーとスマートフォン"
+  ],
+  "Choose A Paired Host": [
+    "選擇已配對的主機",
+    "选择已配对的主机",
+    "ペアリング済みホストを選択"
+  ],
+  "Choose A Value": [
+    "選擇值",
+    "选择值",
+    "値を選択"
+  ],
+  "Cloud Server": [
+    "雲端伺服器",
+    "云端服务器",
+    "クラウドサーバー"
+  ],
+  "Compare": [
+    "比較",
+    "比较",
+    "比較"
+  ],
+  "Configuration is stored in your Alera account and can be read by the service. Review custom commands and prompts for embedded secrets. Credentials and device permissions stay local.": [
+    "設定儲存於 Alera 帳號且服務可讀取。請檢查自訂指令與提示詞是否包含機敏資訊。憑證與裝置權限留在本機。",
+    "设置保存在 Alera 账号且服务可读取。请检查自定义命令与提示词是否包含敏感信息。凭据与设备权限留在本地。",
+    "設定は Alera アカウントに保存され、サービスが読み取れます。カスタムコマンドやプロンプトに機密情報が含まれていないか確認してください。認証情報と端末権限はローカルに保持されます。"
+  ],
+  "Connected Device: {name}": [
+    "已連線裝置：{name}",
+    "已连接设备：{name}",
+    "接続済み端末: {name}"
+  ],
+  "Could not read the saved server setting.": [
+    "無法讀取已儲存的伺服器設定。",
+    "无法读取已保存的服务器设置。",
+    "保存済みのサーバー設定を読み込めませんでした。"
+  ],
+  "Could not save the server setting.": [
+    "無法儲存伺服器設定。",
+    "无法保存服务器设置。",
+    "サーバー設定を保存できませんでした。"
+  ],
+  "Desktop": [
+    "桌面",
+    "桌面",
+    "デスクトップ"
+  ],
+  "Devices": [
+    "裝置",
+    "设备",
+    "デバイス"
+  ],
+  "Disable Cloud": [
+    "停用雲端",
+    "禁用云端",
+    "クラウドを無効化"
+  ],
+  "Empty": [
+    "空白",
+    "空白",
+    "空"
+  ],
+  "Enter an HTTPS server origin, without a path or credentials.": [
+    "請輸入 HTTPS 伺服器來源網址，不含路徑或憑證。",
+    "请输入 HTTPS 服务器源地址，不含路径或凭据。",
+    "パスや認証情報を含まない HTTPS サーバーのオリジンを入力してください。"
+  ],
+  "Enter your own private cloud server.": [
+    "請輸入您自己的私有雲端伺服器。",
+    "请输入您自己的私有云端服务器。",
+    "ご自身のプライベートクラウドサーバーを入力してください。"
+  ],
+  "HTTPS is required (HTTP is allowed only on loopback).": [
+    "必須使用 HTTPS（僅 Loopback 允許 HTTP）。",
+    "必须使用 HTTPS（仅 Loopback 允许 HTTP）。",
+    "HTTPS が必要です（HTTP はループバックのみ許可されます）。"
+  ],
+  "Has not finished signing in": [
+    "尚未完成登入",
+    "尚未完成登录",
+    "サインインが完了していません"
+  ],
+  "Invalid server port.": [
+    "無效的伺服器連接埠。",
+    "无效的服务器端口。",
+    "無効なサーバーポートです。"
+  ],
+  "Keep All Local": [
+    "全部保留本機",
+    "全部保留本地",
+    "すべてローカルを保持"
+  ],
+  "Keep All Remote": [
+    "全部保留遠端",
+    "全部保留远程",
+    "すべてリモートを保持"
+  ],
+  "Keep Local": [
+    "保留本機",
+    "保留本地",
+    "ローカルを保持"
+  ],
+  "Keep Remote": [
+    "保留遠端",
+    "保留远程",
+    "リモートを保持"
+  ],
+  "Leaving this screen without applying keeps your configuration unchanged. If upload fails after applying, local changes remain pending.": [
+    "未套用即離開此畫面，設定保持不變。若套用後上傳失敗，本機異動將保留為待處理。",
+    "未应用即离开此界面，设置保持不变。若应用后上传失败，本地变更将保留为待处理。",
+    "適用せずに画面を離れると設定は変更されません。適用後のアップロードに失敗した場合、ローカル変更は保留されます。"
+  ],
+  "Local: {value}": [
+    "本機：{value}",
+    "本地：{value}",
+    "ローカル: {value}"
+  ],
+  "No accounts": [
+    "沒有帳號",
+    "没有账号",
+    "アカウントがありません"
+  ],
+  "No active subscriptions": [
+    "沒有啟用的訂閱",
+    "没有启用的订阅",
+    "有効な購読がありません"
+  ],
+  "No devices found.": [
+    "找不到任何裝置。",
+    "找不到任何设备。",
+    "デバイスが見つかりません。"
+  ],
+  "No enrolled runtimes": [
+    "沒有已註冊的 Runtime",
+    "没有已注册的 Runtime",
+    "登録済み Runtime がありません"
+  ],
+  "Pair a host before adding its account": [
+    "新增帳號前請先配對主機",
+    "添加账号前请先配对主机",
+    "アカウントを追加する前にホストをペアリングしてください"
+  ],
+  "Phone": [
+    "手機",
+    "手机",
+    "スマートフォン"
+  ],
+  "Push is unavailable": [
+    "推播無法使用",
+    "推送不可用",
+    "プッシュ通知を利用できません"
+  ],
+  "Push ready": [
+    "推播已就緒",
+    "推送已就绪",
+    "プッシュ通知準備完了"
+  ],
+  "Refresh Account": [
+    "重新整理帳號",
+    "刷新账号",
+    "アカウントを更新"
+  ],
+  "Remote: {value}": [
+    "遠端：{value}",
+    "远程：{value}",
+    "リモート: {value}"
+  ],
+  "Remove Account": [
+    "移除帳號",
+    "移除账号",
+    "アカウントを削除"
+  ],
+  "Remove From This Phone": [
+    "從此手機移除",
+    "从此手机移除",
+    "このスマートフォンから削除"
+  ],
+  "Remove {email} and its push subscriptions from this phone?": [
+    "從此手機移除 {email} 及其推播訂閱？",
+    "从此手机移除 {email} 及其推送订阅？",
+    "このスマートフォンから {email} とそのプッシュ通知購読を削除しますか？"
+  ],
+  "Result: {value}": [
+    "結果：{value}",
+    "结果：{value}",
+    "結果: {value}"
+  ],
+  "Retry Pending Upload": [
+    "重試待處理上傳",
+    "重试待处理上传",
+    "保留中のアップロードを再試行"
+  ],
+  "Review Changes": [
+    "檢視異動",
+    "查看变更",
+    "変更を確認"
+  ],
+  "Save and fully restart Alera Mobile to switch servers. Each server has separate accounts and relay keys. Existing local host pairings are unchanged.": [
+    "儲存後完全重新啟動 Alera Mobile 以切換伺服器。各伺服器使用獨立帳號與 Relay 金鑰。現有本機主機配對不受影響。",
+    "保存后完全重启 Alera Mobile 以切换服务器。各服务器使用独立账号与 Relay 密钥。现有本地主机配对不受影响。",
+    "保存して Alera Mobile を完全に再起動するとサーバーが切り替わります。サーバーごとにアカウントと Relay キーは独立しています。既存のローカルホストのペアリングは変更されません。"
+  ],
+  "Server URL": [
+    "伺服器網址",
+    "服务器网址",
+    "サーバー URL"
+  ],
+  "Server saved. Fully restart Alera Mobile to apply.": [
+    "伺服器設定已儲存。請完全重新啟動 Alera Mobile 以套用。",
+    "服务器设置已保存。请完全重启 Alera Mobile 以应用。",
+    "サーバー設定を保存しました。Alera Mobile を完全に再起動して適用してください。"
+  ],
+  "Shared version: {version} • Comparing: {source}": [
+    "共用版本：{version} • 比較：{source}",
+    "共享版本：{version} • 比较：{source}",
+    "共有バージョン: {version} • 比較: {source}"
+  ],
+  "Sign In With GitHub": [
+    "使用 GitHub 登入",
+    "使用 GitHub 登录",
+    "GitHub でサインイン"
+  ],
+  "Sign In With Google": [
+    "使用 Google 登入",
+    "使用 Google 登录",
+    "Google でサインイン"
+  ],
+  "Sign in directly or add an account from a paired runtime.": [
+    "直接登入，或從已配對的 Runtime 新增帳號。",
+    "直接登录，或从已配对的 Runtime 添加账号。",
+    "直接サインインするか、ペアリング済み Runtime からアカウントを追加してください。"
+  ],
+  "Sign in from Alera Accounts to synchronize configuration.": [
+    "請從 Alera 帳號登入以同步設定。",
+    "请从 Alera 账号登录以同步设置。",
+    "Alera アカウントからサインインして設定を同期してください。"
+  ],
+  "Syncing push settings": [
+    "正在同步推播設定",
+    "正在同步推送设置",
+    "プッシュ通知設定を同期中"
+  ],
+  "Target Device": [
+    "目標裝置",
+    "目标设备",
+    "対象端末"
+  ],
+  "Target: {target}": [
+    "目標：{target}",
+    "目标：{target}",
+    "対象: {target}"
+  ],
+  "Terminal Exit": [
+    "終端機結束",
+    "终端退出",
+    "ターミナル終了"
+  ],
+  "These changes apply only to {target}.": [
+    "這些異動僅套用至 {target}。",
+    "这些变更仅应用至 {target}。",
+    "これらの変更は {target} にのみ適用されます。"
+  ],
+  "This Phone": [
+    "此手機",
+    "此手机",
+    "このスマートフォン"
+  ],
+  "Unpaired runtime": [
+    "未配對的 Runtime",
+    "未配对的 Runtime",
+    "未ペアリングの Runtime"
+  ],
+  "Unresolved": [
+    "未解決",
+    "未解决",
+    "未解決"
+  ],
+  "Update the private server to view devices here.": [
+    "請更新私有伺服器，才能在這裡檢視裝置。",
+    "请更新私有服务器，才能在这里查看设备。",
+    "ここでデバイスを表示するには、プライベートサーバーを更新してください。"
+  ],
+  "Version {revision} • {device}": [
+    "版本 {revision} • {device}",
+    "版本 {revision} • {device}",
+    "バージョン {revision} • {device}"
+  ],
+  "Waiting for Approval": [
+    "等待核准",
+    "等待批准",
+    "承認待ち"
+  ],
+  "{count} differences • {unresolved} unresolved": [
+    "{count} 筆差異 • {unresolved} 筆未解決",
+    "{count} 条差异 • {unresolved} 条未解决",
+    "差分 {count} 件 • 未解決 {unresolved} 件"
+  ]
+}
