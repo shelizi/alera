@@ -22,7 +22,23 @@ flutter build web --release --no-web-resources-cdn
 node tool/local_stack.mjs start <alera-cloud> <alera> <new-empty-dir>
 ```
 
-The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command, which signs the Host out and removes its credential from the system keyring.
+The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command. The debug Host stores the test login in its runtime directory, and stop signs it out and clears the credential.
+
+### Several Hosts on one computer
+
+Use a private cloud binary with peer support (`GET /v1/runtime/peers`) and trusted debug Host binaries built with `isolated-host-conformance`. You can reuse existing binaries and web assets.
+
+```sh
+node tool/local_stack.mjs start <alera-cloud> <alera> <empty-run-dir> 18480 --hosts 2 --web-root <existing-build/web>
+node tool/local_stack.mjs restart-host <run-dir> 2
+node tool/local_stack.mjs stop <run-dir>
+```
+
+`--host-exe 2=<other-isolated-alera>` overrides a numbered Host's binary. Each Host has its own name and Git project under `hosts/<number>/sample-project`, home directory, runtime control file and login. The web and cloud ports are the base and base + 1. Mobile listeners use base + 2 and up. The Host control ports are assigned by the OS. All listeners are on loopback. Each Host enrolls separately in the same disposable account. Restart keeps its runtime identity and login. Stop signs out every Host, closes the web and cloud servers, and removes the multi Host run data. Keep logs outside the run directory and omit the generated password when sharing logs.
+
+For peer dispatch, enable Accept Work From Other Computers on the recipient, select its sample project and a fixture Agent profile, and confirm the matching pairing code on both Hosts. The private cloud approval that the script performs is separate from that pairing. Use fake Agents that run locally and have no external credentials.
+
+This setup can exercise discovery, pairing, dispatch, reports, attachments and reconnection with compatible binaries. It does not represent WAN latency or loss, firewall or NAT behavior, separate machines or OS accounts, different operating systems, or real Agent login and hooks.
 
 ## Build for a server
 
