@@ -331,10 +331,8 @@ impl ServerActor {
                 profile_id: profile.id,
                 profile_revision: profile.revision,
                 profile_name: profile.name,
-                choice: WorkerChoice {
-                    model: None,
-                    effort: None,
-                },
+                // Checked when the task came, before its files.
+                choice: WorkerChoice::of(&serde_json::from_str(&pending.body).unwrap_or_default())?,
             };
             let report_format = store.bot_report_format().await.unwrap_or_default();
             let report_language = self.current_report_language().await;

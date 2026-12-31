@@ -298,6 +298,7 @@ mobile.management.postRoomMessage	phone	Core	Conflicts	None	-
 mobile.management.preferences	local	Core	Available	None	-
 mobile.management.prompt	phone	Core	Conflicts	None	-
 mobile.management.recallRoomMessage	phone	Core	Conflicts	None	-
+mobile.management.remoteAgentModels	phone	Core	Available	None	-
 mobile.management.remoteProjects	phone	Core	Available	None	-
 mobile.management.resolveBotCreationQuestion	phone	Core	Conflicts	None	-
 mobile.management.retryRoomMessage	phone	Core	Conflicts	None	-

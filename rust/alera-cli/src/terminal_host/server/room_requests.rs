@@ -24,6 +24,7 @@ const FEATURES: &[&str] = &[
     "board",
     "commands",
     "stopAnswer",
+    "remoteModelChoice",
     "changes",
     "search",
     "fuzzySearch",
@@ -573,7 +574,8 @@ impl ServerActor {
         // Before anything is looked up for a phone.
         let phone = request_type.starts_with("mobile.");
         if phone {
-            self.admit_phone_files(client_id, "mobile.management.postRoomMessage", payload).await?;
+            self.admit_phone_files(client_id, "mobile.management.postRoomMessage", payload)
+                .await?;
         }
         let request: Post = parse(payload)?;
         if self.remote_work_asked(&request).await?.is_none() {
@@ -612,7 +614,8 @@ impl ServerActor {
             .get(&client_id)
             .is_some_and(|client| client.kind == ClientKind::Mobile);
         if phone {
-            self.admit_phone_files(client_id, "mobile.management.postRoomMessage", payload).await?;
+            self.admit_phone_files(client_id, "mobile.management.postRoomMessage", payload)
+                .await?;
         }
         let request: Post = parse(payload)?;
         let work = self.remote_work_asked(&request).await?;

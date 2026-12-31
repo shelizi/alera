@@ -9,7 +9,9 @@ use super::room_attachments::check_worker_text;
 use super::room_page::{start_of, MAX_START};
 use super::room_requests::{check_text, parse, stored};
 use super::{ServerActor, ServerCommand};
+use crate::management_actions::WorkerChoice;
 use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::peer_access::PEER_MODEL_CHOICE_FEATURE;
 use crate::terminal_host::peer_access::{
     connection::PeerError, scope::Catalog, shown_name, PEER_LEAD_WORK_FEATURE,
 };
@@ -51,6 +53,9 @@ pub struct StartRemote {
     pub(super) profile_id: String,
     pub(super) text: String,
     pub(super) attachments: Option<Value>,
+    /// Like those of `startRoomWorker`, for this start only.
+    pub(super) model: Option<String>,
+    pub(super) effort: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -309,6 +314,9 @@ fn show(
     if !files.is_empty() {
         remote["files"] = json!(files);
     }
+    // What the other computer was asked for, which it takes or refuses.
+    remote["model"] = json!(work.model);
+    remote["effort"] = json!(work.effort);
     json!({"id":work.command,"botId":USER_ASSIGNMENTS,"chatId":"",
         "title":format!("{host} / {}", work.title),"workerBotId":null,
         "state":work.state,"projectId":work.project,"workspaceId":"",
@@ -506,6 +514,8 @@ impl ServerActor {
                 "state":state,"problem":answer.and_then(state_problem),
                 "catalogAt":target.catalog_at,
                 "supportsAttachments":supports_attachments,
+                "supportsModelChoice":target.features.iter()
+                    .any(|feature| feature == PEER_MODEL_CHOICE_FEATURE),
                 "projects":catalog.get("projects").cloned().unwrap_or(json!([])),
                 "profiles":catalog.get("profiles").cloned().unwrap_or(json!([]))})
         });
@@ -658,6 +668,25 @@ impl ServerActor {
         });
         // An older computer refuses a field it does not know.
         let features = &target.features;
+        let choice = WorkerChoice {
+            model: request.model.clone(),
+            effort: request.effort.clone(),
+        };
+        if !choice.is_empty() {
+            if !features.iter().any(|it| it == PEER_MODEL_CHOICE_FEATURE) {
+                return Err(HostError::state(super::remote_agent_models::UPDATE_THERE));
+            }
+            let chosen = [&choice.model, &choice.effort].into_iter().flatten();
+            if !chosen
+                .into_iter()
+                .all(|value| super::peer_work::is_choice(value))
+            {
+                return Err(HostError::format(
+                    "Expected the name of a model or a thinking level.",
+                ));
+            }
+            choice.add_to(&mut body);
+        }
         if features.iter().any(|it| it == PEER_LEAD_WORK_FEATURE) {
             body["origin"] = json!(PeerActor::User);
         }

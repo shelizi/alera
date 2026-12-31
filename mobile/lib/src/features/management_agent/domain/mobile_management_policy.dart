@@ -98,6 +98,7 @@ const mobileManagementControls = {
   'stopAssignment',
   'takeBackRemoteWork',
   'remoteProjects',
+  'remoteAgentModels',
   'startRemoteRoomWorker',
   'takeOverPeerWork',
   'handBackPeerWork',

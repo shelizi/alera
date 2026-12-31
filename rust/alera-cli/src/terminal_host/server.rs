@@ -336,6 +336,7 @@ mod peer_dispatch_shell;
 mod peer_file_writing;
 mod peer_files;
 mod peer_lead_work;
+mod peer_model_choice;
 mod peer_startup;
 mod peer_work;
 mod pi_resume_checkpoint;
@@ -362,6 +363,7 @@ mod reconnected_agents;
 #[cfg(test)]
 mod relay_catch_up_tests;
 mod remote_files;
+mod remote_agent_models;
 mod remote_lead_courier;
 mod remote_lead_files;
 mod remote_lead_orders;

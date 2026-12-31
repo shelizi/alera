@@ -148,6 +148,20 @@ pub(super) async fn exchange(
             }
         }
         let page = response.map_err(|e| peer_failure(&e))?;
+        // It has no work then, and says in words which values it takes.
+        if let Some(why) = page["modelRefused"]
+            .as_str()
+            .filter(|_| kind == "peer.dispatch")
+        {
+            if let Some(attempt) = attempt {
+                let gone = store.remote_never_arrived(&target, &id, attempt).await;
+                gone.map_err(stored)?;
+            }
+            peer.close().await;
+            return Err(HostError::state(super::remote_agent_models::refusal_words(
+                why,
+            )));
+        }
         // It waits for files and has nothing to report yet.
         if page["awaitingFiles"] == true {
             peer.close().await;

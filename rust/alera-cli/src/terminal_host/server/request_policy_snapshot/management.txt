@@ -28,6 +28,7 @@ pinRoomMessage	messageId,pinned	-	-	Control,Review
 postRoomMessage	messageId,projectId,workspaceId,text,replyTo,target,alsoTo,note,attachments,undo,confirmed	-	-	Control,Review
 prompt	managementSessionId,generation,text,attachments,meanwhile,projectId	session	generation	Control,Review
 recallRoomMessage	messageId	-	-	Control,Review
+remoteAgentModels	runtimeId,profileId	-	-	Control,Review
 remoteProjects	refresh	-	-	Control,Review
 resolveBotCreationQuestion	messageId,questionId,approved	-	-	Control,Review
 retryRoomMessage	messageId,confirmed	-	-	Control,Review
@@ -65,7 +66,7 @@ setRoomLiveReplies	live	-	-	Control,Review
 setRoomReminder	minutes	-	-	Control,Review
 setRoomSearchFuzzy	enabled	-	-	Control,Review
 setRoomUndo	enabled	-	-	Control,Review
-startRemoteRoomWorker	messageId,runtimeId,projectId,workspaceId,profileId,text,attachments	-	-	Control,Review
+startRemoteRoomWorker	messageId,runtimeId,projectId,workspaceId,profileId,text,attachments,model,effort	-	-	Control,Review
 startRoomWorker	messageId,projectId,workspaceId,profileId,text,attachments,model,effort	-	-	Control,Review
 startSession	managementSessionId	session	-	Control,Review
 stop	managementSessionId,generation	session	generation	Control,Review
