@@ -131,10 +131,14 @@ void main() {
   ) async {
     final rooms = Board();
     await _enter(tester, rooms, width: 390, phone: true);
-    expect(find.text('Collapse'), findsNothing);
+    // A phone keeps only the arrow of the button.
+    final collapse = find.byWidgetPredicate(
+      (widget) => widget is Icon && widget.semanticLabel == 'Collapse',
+    );
+    expect(collapse, findsNothing);
     await tester.tap(find.byKey(const Key('management-room-working-all')));
     await animate(tester);
-    expect(find.text('Collapse').hitTestable(), findsOneWidget);
+    expect(collapse.hitTestable(), findsOneWidget);
     expect(tester.getSize(_line).height, greaterThanOrEqualTo(40));
     double most() => tester
         .widget<ConstrainedBox>(
@@ -146,7 +150,7 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await animate(tester);
     expect(most(), lessThan(high));
-    await tester.tap(find.text('Collapse'));
+    await tester.tap(collapse);
     await animate(tester);
     expect(_list, findsNothing);
     expect(tester.takeException(), isNull);

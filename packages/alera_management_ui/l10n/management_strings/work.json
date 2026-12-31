@@ -904,6 +904,11 @@
     "这个 worktree 已经删除，没有内容可以显示。",
     "このワークツリーは削除されたため、表示するものがありません。"
   ],
+  "To Confirm {count}": [
+    "待確認 {count}",
+    "待确认 {count}",
+    "要確認 {count}"
+  ],
   "Uncommitted": [
     "未提交",
     "未提交",
@@ -938,6 +943,11 @@
     "檢視變更",
     "查看更改",
     "変更を表示"
+  ],
+  "Waiting for Review ({count})": [
+    "待驗收（{count}）",
+    "待验收（{count}）",
+    "確認待ち（{count}）"
   ],
   "Waiting for You ({count})": [
     "待你確認（{count}）",
@@ -1068,6 +1078,11 @@
     "{count} 項尚未標記完成",
     "{count} 项尚未标记完成",
     "{count} 件が未完了"
+  ],
+  "{count} Waiting for Review": [
+    "{count} 項待驗收",
+    "{count} 项待验收",
+    "{count} 件が確認待ち"
   ],
   "{count} Waiting for You": [
     "{count} 件待你確認",

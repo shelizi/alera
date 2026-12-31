@@ -440,62 +440,79 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 ? (pin) => unawaited(_rooms.pin(pin.id, pinned: false))
                 : null,
           ),
+        // An open list of work takes its room from the messages, and no more
+        // than they have.
         Expanded(
-          child: ManagementRoomArea(
-            approval: _approval(),
-            children: [
-              // They stay where they were read.
-              Visibility(
-                visible: panel == null,
-                maintainState: true,
-                child: _list ??= ManagementRoomMessages(
-                  key: _messages,
-                  controller: _rooms,
-                  places: widget.memory.places,
-                  covered: () => _covered != null,
-                  touch: widget.touch,
-                  builder: _entry,
+          child: LayoutBuilder(
+            builder: (_, room) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ManagementRoomArea(
+                    approval: _approval(),
+                    children: [
+                      // They stay where they were read.
+                      Visibility(
+                        visible: panel == null,
+                        maintainState: true,
+                        child: _list ??= ManagementRoomMessages(
+                          key: _messages,
+                          controller: _rooms,
+                          places: widget.memory.places,
+                          covered: () => _covered != null,
+                          touch: widget.touch,
+                          builder: _entry,
+                        ),
+                      ),
+                      ?panel,
+                    ],
+                  ),
                 ),
-              ),
-              ?panel,
-            ],
+                if (busy.isNotEmpty ||
+                    reports.isNotEmpty ||
+                    questions.isNotEmpty ||
+                    approvals.isNotEmpty ||
+                    otherRunning.isNotEmpty ||
+                    _rooms.todos.isNotEmpty)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: room.maxHeight),
+                    child: ManagementRoomWorking(
+                      questions: questions,
+                      approvals: approvals,
+                      busy: busy,
+                      reports: reports,
+                      otherAgentsSection: otherRunning.isEmpty
+                          ? null
+                          : ManagementRoomOtherAgentsSection(
+                              agents: _rooms.openAgents,
+                              items: otherRunning,
+                              touch: widget.touch,
+                              canControl: widget.canControl,
+                              agentIcon: widget.agentIcon,
+                            ),
+                      hasOtherAgents: otherRunning.isNotEmpty,
+                      leadTodoCount: _rooms.todos.length,
+                      leadTodoDone: _rooms.todos
+                          .where((todo) => todo.status == .completed)
+                          .length,
+                      leadTodoRows: _rooms.todos.isEmpty
+                          ? null
+                          : _todoRows(context),
+                      askLead: widget.canControl
+                          ? (item) => unawaited(_rooms.finish(item))
+                          : null,
+                      isAsking: _rooms.isAccepting,
+                      touch: widget.touch,
+                      openBoard:
+                          _covered != _Panel.board && _rooms.offers('board')
+                          ? () => _show(_Panel.board)
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
-        if (busy.isNotEmpty ||
-            reports.isNotEmpty ||
-            questions.isNotEmpty ||
-            approvals.isNotEmpty ||
-            otherRunning.isNotEmpty ||
-            _rooms.todos.isNotEmpty)
-          ManagementRoomWorking(
-            questions: questions,
-            approvals: approvals,
-            busy: busy,
-            reports: reports,
-            otherAgentsSection: otherRunning.isEmpty
-                ? null
-                : ManagementRoomOtherAgentsSection(
-                    agents: _rooms.openAgents,
-                    items: otherRunning,
-                    touch: widget.touch,
-                    canControl: widget.canControl,
-                    agentIcon: widget.agentIcon,
-                  ),
-            hasOtherAgents: otherRunning.isNotEmpty,
-            leadTodoCount: _rooms.todos.length,
-            leadTodoDone: _rooms.todos
-                .where((todo) => todo.status == .completed)
-                .length,
-            leadTodoRows: _rooms.todos.isEmpty ? null : _todoRows(context),
-            askLead: widget.canControl
-                ? (item) => unawaited(_rooms.finish(item))
-                : null,
-            isAsking: _rooms.isAccepting,
-            touch: widget.touch,
-            openBoard: _covered != _Panel.board && _rooms.offers('board')
-                ? () => _show(_Panel.board)
-                : null,
-          ),
         if (_rooms.leftBehind case (:final name, :final closing))
           Padding(
             key: const Key('management-room-left-behind'),
