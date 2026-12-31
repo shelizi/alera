@@ -64,6 +64,11 @@ const managementStrings = <String, List<String>>{
     '这项工作是组长派到另一台电脑的，请在电脑上操作。',
     'リードが別のコンピューターに出した作業です。コンピューターで操作してください。',
   ],
+  'A message can go to at most 10 Bots.': [
+    '一則訊息最多發給 10 個 Bot。',
+    '一条消息最多发给 10 个 Bot。',
+    '1 件のメッセージの宛先は Bot 10 個までです。',
+  ],
   'A message can hold 10 attachments.': [
     '一則訊息最多可附加 10 個檔案。',
     '一条消息最多可附加 10 个文件。',
@@ -3363,6 +3368,36 @@ const managementStrings = <String, List<String>>{
       ],
   'This Branch': ['這個分支', '这个分支', 'このブランチ'],
   'This Computer': ['這台電腦', '这台电脑', 'このコンピューター'],
+  'This Host cannot add Agents now. Choose someone else.': [
+    '這個 Host 目前不能納入 Agent。請改選其他對象。',
+    '这个 Host 目前不能纳入 Agent。请改选其他对象。',
+    'この Host は今 Agent を追加できません。別の宛先を選んでください。',
+  ],
+  'This Host cannot add Agents now. Write to someone else.': [
+    '這個 Host 目前不能納入 Agent。請改發給其他對象。',
+    '这个 Host 目前不能纳入 Agent。请改发给其他对象。',
+    'この Host は今 Agent を追加できません。別の宛先に送ってください。',
+  ],
+  'This Host does not take files now. Remove them to send only the text.': [
+    '這個 Host 目前不收檔案。移除檔案後才能只送文字。',
+    '这个 Host 目前不接收文件。移除文件后才能只发送文字。',
+    'この Host は今ファイルを受け取れません。ファイルを削除すると文章だけ送れます。',
+  ],
+  'This Host does not take files now. Write the message again without them.': [
+    '這個 Host 目前不收檔案。請不附檔案重新寫一則。',
+    '这个 Host 目前不接收文件。请不附文件重新写一条。',
+    'この Host は今ファイルを受け取れません。ファイルなしで書き直してください。',
+  ],
+  'This Host sends to one Bot at a time. Keep only one.': [
+    '這個 Host 一次只能發給一個 Bot。請只保留一個。',
+    '这个 Host 一次只能发给一个 Bot。请只保留一个。',
+    'この Host は一度に 1 つの Bot にしか送れません。1 つだけ残してください。',
+  ],
+  'This Host sends to one Bot at a time. Write to each Bot on its own.': [
+    '這個 Host 一次只能發給一個 Bot。請分開發給每個 Bot。',
+    '这个 Host 一次只能发给一个 Bot。请分开发给每个 Bot。',
+    'この Host は一度に 1 つの Bot にしか送れません。Bot ごとに送ってください。',
+  ],
   'This Terminal was moved from another worktree. Close its tab instead.': [
     '這個終端機是從別的 Worktree 移過來的，請改為關閉它的分頁。',
     '这个终端是从别的工作树移过来的，请改为关闭它的标签页。',
@@ -3601,6 +3636,11 @@ const managementStrings = <String, List<String>>{
     '這個 worktree 已經刪除，沒有內容可以顯示。',
     '这个 worktree 已经删除，没有内容可以显示。',
     'このワークツリーは削除されたため、表示するものがありません。',
+  ],
+  'Those who are not on this Host were removed. Choose again.': [
+    '這個 Host 上沒有的對象已移除。請重新選擇。',
+    '这个 Host 上没有的对象已移除。请重新选择。',
+    'この Host にない宛先は外しました。選び直してください。',
   ],
   'Thought': ['思考過程', '思考过程', '思考'],
   'Thursday': ['星期四', '星期四', '木曜日'],

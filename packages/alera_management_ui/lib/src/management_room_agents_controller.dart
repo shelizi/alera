@@ -24,6 +24,7 @@ class ManagementRoomAgents extends ChangeNotifier {
 
   late final StreamSubscription<Object?>? _changes;
   List<ManagementRoomAgent>? _items;
+  ManagementAgentClient? _itemsFrom;
   final _changing = <String>{};
   String? _error;
   Timer? _soon;
@@ -35,6 +36,9 @@ class ManagementRoomAgents extends ChangeNotifier {
 
   /// Null until they were read once.
   List<ManagementRoomAgent>? get items => _items;
+
+  /// Whether they were read through [client].
+  bool get current => identical(_itemsFrom, _client);
 
   /// Whether the last look failed, as with an older Host.
   bool get failed => _failed;
@@ -70,7 +74,10 @@ class ManagementRoomAgents extends ChangeNotifier {
     final client = _client;
     try {
       final items = await client.roomAgents();
-      if (identical(client, _client)) _items = items;
+      if (identical(client, _client)) {
+        _items = items;
+        _itemsFrom = client;
+      }
       _failed = false;
     } catch (_) {
       // What was read before stays.

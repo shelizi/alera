@@ -680,6 +680,7 @@ impl NativeManagementPanel {
                 && !empty
                 && !files.uploading()
                 && self.remote_start_problem().is_none()
+                && self.unsendable_now().is_none()
         };
         let cache = self.lead_cache_time(cx);
         // Its tooltip tells the size too, where there is room for only one.
@@ -766,6 +767,7 @@ impl NativeManagementPanel {
             .children(several)
             .children(self.editor_context_bar(cx))
             .children(self.draft_files(&self.rooms.files, false, cx))
+            .children(self.recipient_note())
             .child(draft)
             .child(
                 div()

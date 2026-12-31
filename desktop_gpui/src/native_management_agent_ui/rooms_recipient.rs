@@ -71,9 +71,6 @@ pub(super) struct RoomOffer {
     pub join: Option<RoomAgent>,
 }
 
-/// How many Bots one message can have, as the Host counts them.
-const MAX_BOTS: usize = 10;
-
 impl RoomOffer {
     pub fn matches(&self, wanted: &str) -> bool {
         self.target.name.to_lowercase().contains(wanted)
@@ -92,6 +89,7 @@ impl NativeManagementPanel {
         self.rooms.worker.menu = false;
         self.rooms.join = None;
         self.rooms.remote.selected = None;
+        self.rooms.recipient_notice = None;
     }
 
     /// Everyone the message is for, when somebody was chosen.
@@ -107,7 +105,6 @@ impl NativeManagementPanel {
             && !offer.starts
             && offer.join.is_none()
             && self.rooms.target.as_ref().is_some_and(|target| target.bot)
-            && self.recipients().count() < MAX_BOTS
     }
 
     pub(super) fn drop_recipient(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -116,6 +113,7 @@ impl NativeManagementPanel {
         let rest = left.collect();
         self.rooms.target = first;
         self.rooms.also_to = rest;
+        self.rooms.recipient_notice = None;
         self.load_room_commands(cx);
         cx.notify();
     }
@@ -462,7 +460,10 @@ impl NativeManagementPanel {
                     self.rooms.about = Some(offer.target.id);
                 }
             } else if self.joins_recipients(&offer) {
-                if self.recipients().all(|target| target.id != offer.target.id) {
+                let chosen = self.recipients().map(|target| target.id.as_str());
+                let room = rooms_unsendable::has_room(chosen, &offer.target.id);
+                self.rooms.recipient_notice = (!room).then_some(rooms_unsendable::TOO_MANY_BOTS);
+                if room && self.recipients().all(|target| target.id != offer.target.id) {
                     self.rooms.also_to.push(offer.target);
                 }
             } else {
