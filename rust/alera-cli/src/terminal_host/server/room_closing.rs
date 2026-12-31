@@ -211,6 +211,26 @@ impl ServerActor {
         }
     }
 
+    /// The Agent of a Terminal that sent no report to this Host, as
+    /// `alera.list_agents` shows it: its process is below the shell, or it was
+    /// just launched there. A Host that takes over Terminals hears nothing
+    /// from an idle Agent.
+    fn silent_agent(&self, session: &str) -> Option<&'static str> {
+        let live = self.sessions.get(session)?;
+        live.unreported_agent()
+            .or_else(|| Self::restored_unreported_agent(live))
+    }
+
+    /// Whether only the shell is left in a Terminal without work of a Bot.
+    fn holds_no_agent(&self, session: &str) -> bool {
+        self.agent_presence.get(session).is_none()
+            && self.silent_agent(session).is_none()
+            && self
+                .sessions
+                .get(session)
+                .is_some_and(|live| live.agent_identity.detected.is_none())
+    }
+
     async fn closable(&self, id: &str) -> HostResult<BotAssignment> {
         let item = self
             .runtime_store
@@ -287,7 +307,10 @@ impl ServerActor {
             .ok_or_else(|| HostError::state("This Terminal is not running there."))?;
         let session_instance = session.instance_id();
         let work = self.work_of(&session_id, session_instance).await?;
-        if work.is_empty() && self.agent_presence.get(&session_id).is_none() {
+        if work.is_empty()
+            && self.agent_presence.get(&session_id).is_none()
+            && self.silent_agent(&session_id).is_none()
+        {
             return Err(HostError::state(
                 "This Terminal has not reported an Agent, so it is not closed.",
             ));
@@ -469,13 +492,15 @@ impl ServerActor {
             tab.as_ref()
                 .map_or_else(String::new, |tab| tab.title.clone())
         });
-        let agent_type = self.agent_presence.get(&agent.session_id);
+        let agent_type = self
+            .agent_presence
+            .get(&agent.session_id)
+            .map(|seen| seen.agent_type.clone())
+            .or_else(|| self.silent_agent(&agent.session_id).map(str::to_owned));
         let name = match (work, agent_type) {
             (Some(item), _) => item.profile_name.clone(),
-            (None, Some(seen)) => agent_descriptor(&seen.agent_type).map_or_else(
-                || seen.agent_type.clone(),
-                |known| known.display_name.into(),
-            ),
+            (None, Some(agent_type)) => agent_descriptor(&agent_type)
+                .map_or_else(|| agent_type.clone(), |known| known.display_name.into()),
             (None, None) => "this Agent".into(),
         };
         let asked = question(
@@ -603,8 +628,12 @@ impl ServerActor {
                         .await?;
                     let now =
                         self.working_on(&agent.session_id, work.first().map(|item| item.state));
-                    (now.is_some() && now != agent.working_on)
-                        .then(|| HostError::state(BUSY_ELSEWHERE))
+                    if work.is_empty() && self.holds_no_agent(&agent.session_id) {
+                        Some(HostError::state(ENDED))
+                    } else {
+                        (now.is_some() && now != agent.working_on)
+                            .then(|| HostError::state(BUSY_ELSEWHERE))
+                    }
                 }
             };
             if let Some(error) = refused {

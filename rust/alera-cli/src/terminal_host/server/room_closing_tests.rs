@@ -7,6 +7,7 @@ use super::room_closing::resumable;
 use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, page};
 use super::ServerCommand;
 use crate::terminal_host::host_error::HostResult;
+use crate::terminal_host::session::Session;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentState as State, ManagementMobileAccess, WorkspaceTabRecord,
 };
@@ -267,6 +268,94 @@ async fn only_a_chat_of_the_group_chat_closes_for_the_user() {
     let mut fixture = working("claude").await;
     let refused = lead_closes(&mut fixture, Some(0)).await;
     assert!(refused.unwrap_err().to_string().contains("group chat"));
+}
+
+/// A Terminal the Host took over: no work of a Bot and no report since.
+/// `detected` is the Agent process below its shell.
+async fn taken_over(detected: Option<&'static str>) -> Fixture {
+    let mut fixture = Fixture::new(true).await;
+    let store = fixture.actor.runtime_store.clone();
+    let own = fixture.chat.clone();
+    store
+        .edit_management_bots(None, |all| {
+            all.bots[0].own_session_ids = vec![own];
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store
+        .set_room_chat(&fixture.bot, &fixture.chat)
+        .await
+        .unwrap();
+    store
+        .set_metadata("settings.agents.agentStatusHooks", r#"{"codex":true}"#)
+        .await
+        .unwrap();
+    let mut session = Session::driver_test_stub("recipient", 80, 24);
+    session.agent_identity.unheard = true;
+    session.agent_identity.declared = Some("codex".into());
+    session.agent_identity.detected = detected;
+    let mut tab = resumable_tab("codex");
+    tab.payload = json!({"terminalSessionId":"recipient","agentType":"codex"});
+    store.upsert_workspace_tab(tab).await.unwrap();
+    fixture.actor.sessions.insert("recipient".into(), session);
+    fixture
+}
+
+#[tokio::test]
+async fn a_silent_agent_of_the_last_host_is_closed_only_after_a_yes() {
+    for agent in ["codex", "grok", "devin"] {
+        let mut fixture = taken_over(Some(agent)).await;
+        // Nobody knows whether it works, so it is never closed at once.
+        let asked = lead_closes(&mut fixture, Some(0)).await.unwrap();
+        assert_eq!(asked["kind"], "closeQuestionAsked", "{agent}");
+        assert_eq!(fixture.actor.sessions.len(), 1);
+        let messages = page(&mut fixture).await["messages"].clone();
+        let question = &messages.as_array().unwrap().last().unwrap()["question"];
+        let text = question["items"][0]["question"].as_str().unwrap();
+        assert!(!text.contains("this Agent"), "{text}");
+        choose(&mut fixture, &asked["questionId"], 0).await.unwrap();
+        assert!(no_tab_left(&fixture).await, "{agent}");
+    }
+}
+
+#[tokio::test]
+async fn a_terminal_with_only_a_shell_is_not_closed() {
+    // The Agent ended, or there never was one.
+    let mut fixture = taken_over(None).await;
+    let refused = lead_closes(&mut fixture, Some(0)).await;
+    assert!(refused
+        .unwrap_err()
+        .to_string()
+        .contains("not reported an Agent"));
+
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.agent_identity.unheard = false;
+    session.agent_identity.declared = None;
+    let refused = lead_closes(&mut fixture, Some(0)).await;
+    assert!(refused
+        .unwrap_err()
+        .to_string()
+        .contains("not reported an Agent"));
+    assert_eq!(fixture.actor.sessions.len(), 1);
+}
+
+#[tokio::test]
+async fn a_yes_comes_too_late_for_a_silent_agent() {
+    let mut fixture = taken_over(Some("codex")).await;
+    let asked = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    let refused = choose(&mut fixture, &asked["questionId"], 0).await;
+    assert!(refused.unwrap_err().contains("other work"));
+    assert_eq!(fixture.actor.sessions.len(), 1);
+
+    let mut fixture = taken_over(Some("codex")).await;
+    let asked = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.agent_identity.detected = None;
+    let refused = choose(&mut fixture, &asked["questionId"], 0).await;
+    assert!(refused.unwrap_err().contains("already ended"));
+    assert_eq!(fixture.actor.sessions.len(), 1);
 }
 
 pub(super) fn resumable_tab(launcher: &str) -> WorkspaceTabRecord {
