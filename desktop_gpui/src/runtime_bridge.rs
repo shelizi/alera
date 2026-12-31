@@ -23,6 +23,9 @@ use std::time::{Duration, Instant};
 #[path = "runtime_bridge_account_devices.rs"]
 mod account_devices;
 
+#[path = "runtime_bridge_polled_reads.rs"]
+mod polled_reads;
+
 #[path = "runtime_bridge_settings_responses.rs"]
 mod settings_responses;
 use settings_responses::{
@@ -102,6 +105,7 @@ pub struct RuntimeCliBridge {
     runtime_dir: PathBuf,
     management_relay: crate::management_runtime_bridge::ManagementRelay,
     rpc_client: crate::native_rpc_client::NativeRpcClient,
+    last_workspaces: polled_reads::LastWorkspaces,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,6 +175,7 @@ impl RuntimeCliBridge {
             runtime_dir,
             management_relay,
             rpc_client,
+            last_workspaces: polled_reads::LastWorkspaces::default(),
         }
     }
 
@@ -260,6 +265,35 @@ impl RuntimeCliBridge {
                 "Classic Runtime Host is not running",
             ));
         }
+        let result = polled_reads::host_or_cli(
+            self.rpc_client.request_with_timeout(
+                "agentQuota.snapshot",
+                serde_json::json!({
+                    "forceRefresh": force_refresh,
+                    "provider": provider,
+                    "accountId": account_id,
+                }),
+                QUOTA_TIMEOUT,
+            ),
+            polled_reads::quota_cli_shape,
+            || self.agent_quota_snapshot_cli(force_refresh, provider, account_id),
+        )
+        .map_err(polled_reads::ReadFailure::into_io)?;
+        if !result.get("snapshots").is_some_and(Value::is_array) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Invalid quota snapshot payload",
+            ));
+        }
+        Ok(result)
+    }
+
+    fn agent_quota_snapshot_cli(
+        &self,
+        force_refresh: bool,
+        provider: Option<&str>,
+        account_id: Option<&str>,
+    ) -> io::Result<Value> {
         let mut args = vec![
             OsString::from("quota"),
             OsString::from("--no-start"),
@@ -315,15 +349,8 @@ impl RuntimeCliBridge {
                 "Quota response exceeds 512 KiB",
             ));
         }
-        let result: Value = serde_json::from_slice(&bytes)
-            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
-        if !result.get("snapshots").is_some_and(Value::is_array) {
-            return Err(io::Error::new(
-                ErrorKind::InvalidData,
-                "Invalid quota snapshot payload",
-            ));
-        }
-        Ok(result)
+        serde_json::from_slice(&bytes)
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
     }
 
     /// Retrieve the existing Host's read-only daily usage projection. The
@@ -1303,7 +1330,7 @@ impl RuntimeCliBridge {
         use alera_core::language_navigation::approval::{
             DesktopApprovalSnapshot, WorkspaceRequest,
         };
-        let workspaces = self.list_registered_workspaces()?;
+        let workspaces = self.current_registered_workspaces()?;
         let workspace_id = crate::terminal::select_registered_host_workspace(root, &workspaces)?;
         let request = WorkspaceRequest { workspace_id };
         request.validate()?;

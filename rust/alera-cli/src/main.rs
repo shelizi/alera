@@ -328,17 +328,13 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
             .request_value("workspace.listAll", &json!({}))
             .await
         {
-            Ok(serde_json::Value::Array(items)) if items.len() <= 256 => {
-                print_value(
-                    &json!({"items": items}),
-                    command.output.json,
-                    "Host workspaces listed",
-                );
-                0
-            }
-            Ok(_) => print_error(anyhow::anyhow!(
-                "Host workspace list is malformed or exceeds the 256 item limit"
-            )),
+            Ok(rows) => match workspace_registration::listed_workspaces(rows) {
+                Ok(listed) => {
+                    print_value(&listed, command.output.json, "Host workspaces listed");
+                    0
+                }
+                Err(error) => print_error(error),
+            },
             Err(error) => print_error(error),
         },
         TerminalAction::CreateAgent(args) => {

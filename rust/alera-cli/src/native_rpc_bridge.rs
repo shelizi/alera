@@ -2,7 +2,9 @@
 //! Keeps Host credentials and the single persistent TCP socket inside the CLI.
 //! Never starts a Host, accepts arbitrary RPCs, or leaks raw Host paths/tokens.
 use crate::{
-    agent_quota_commands::quota_display_config,
+    agent_quota_commands::{
+        quota_display_config, valid_quota_filter, validate_quota_response, QUOTA_DEADLINE_MS,
+    },
     cli::RuntimeDirArgs,
     desktop_settings_commands::hook_cas_contract::native_agent_hooks_projection,
     mcp::{read_mcp_line, McpLine},
@@ -11,7 +13,6 @@ use crate::{
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use std::sync::Arc;
-#[cfg(test)]
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, Mutex, Semaphore};
@@ -368,6 +369,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "resize" => &["sessionId", "cols", "rows"],
         "desktopSettings.compareAndSet" => &["path", "expectedValue", "value"],
         "resources.snapshot" => &["appPid", "intervalMs", "appCreationFiletime"],
+        "agentQuota.snapshot" => &["forceRefresh", "provider", "accountId"],
         "gitFavorites.forWorkspace" => &["rootPath"],
         "gitFavorites.forDirectory" => &["rootPath", "directory"],
         "tab.pin.list" => &["workspaceId", "includeTitles", "includeTitleGeneration"],
@@ -409,6 +411,13 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 .is_some_and(|value| !value.is_boolean())
             {
                 return Err(anyhow!("Invalid includeNetworkStatus"));
+            }
+        }
+        "agentQuota.snapshot" => {
+            if !payload["forceRefresh"].is_boolean()
+                || !valid_quota_filter(&payload["provider"], &payload["accountId"])
+            {
+                return Err(anyhow!("Invalid quota filter"));
             }
         }
         "tab.list" => {
@@ -729,6 +738,7 @@ fn translate_method(method: &str) -> &'static str {
         "desktopSettings.get" => "desktopSettings.get",
         "desktopSettings.compareAndSet" => "desktopSettings.compareAndSet",
         "resources.snapshot" => "resources.snapshot",
+        "agentQuota.snapshot" => "agentQuota.snapshot",
         "gitFavorites.forWorkspace" => "gitFavorites.forWorkspace",
         "gitFavorites.forDirectory" => "gitFavorites.forDirectory",
         "tab.pin.list" => "tab.pin.list",
@@ -771,12 +781,24 @@ fn translate_method(method: &str) -> &'static str {
     }
 }
 
+/// Reading quotas asks the providers, which takes longer than a stored value.
+fn request_timeout(method: &str) -> Duration {
+    match method {
+        "agentQuota.snapshot" => Duration::from_millis(QUOTA_DEADLINE_MS),
+        _ => REQUEST_TIMEOUT,
+    }
+}
+
 fn project_response(method: &str, data: Value) -> Result<Value, (&'static str, &'static str)> {
     match method {
         "runtimeSettings.agentHooksGet" => native_agent_hooks_projection(&data)
             .map_err(|_| ("invalid_response", "Host hook settings projection failed")),
         "runtimeSettings.quotaConfigGet" => quota_display_config(&data)
             .map_err(|_| ("invalid_response", "Host quota config projection failed")),
+        "agentQuota.snapshot" => match validate_quota_response(&data) {
+            Ok(()) => Ok(data),
+            Err(message) => Err(("invalid_response", message)),
+        },
         "resources.snapshot" => {
             if data["sessions"].is_array() && data["host"].is_object() {
                 Ok(data)
@@ -928,7 +950,8 @@ async fn run_with_session(
         tasks.spawn(async move {
             let _permit = permit;
             let started = tokio::time::Instant::now();
-            let frame = match session.request(host_method, payload, REQUEST_TIMEOUT).await {
+            let timeout = request_timeout(&method);
+            let frame = match session.request(host_method, payload, timeout).await {
                 Ok(data) => {
                     let elapsed_ms = started.elapsed().as_millis() as u64;
                     match project_response(&method, data) {
@@ -1278,6 +1301,44 @@ mod tests {
         let projected_audit = project_response("peerAccess.audit", audit).unwrap();
         assert!(!projected_audit.to_string().contains("C:/secret"));
         assert_eq!(projected_audit["items"][0]["action"], "peerAccess.revoke");
+    }
+
+    #[test]
+    fn polled_reads_carry_what_the_cli_prints() {
+        let data: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/polled_host_reads.json")).unwrap();
+        for (method, name) in [
+            ("workspace.listAll", "workspaces"),
+            ("agentQuota.snapshot", "quota"),
+        ] {
+            let host = data[name]["host"].clone();
+            assert_eq!(project_response(method, host.clone()).unwrap(), host);
+        }
+        assert_eq!(data["quota"]["host"], data["quota"]["cli"]);
+        assert!(project_response("agentQuota.snapshot", json!({"error":"x"})).is_err());
+    }
+
+    #[test]
+    fn quota_reads_take_one_known_account_and_more_time() {
+        let accepts = |payload: Value| {
+            validate_envelope(&json!({"id":1,"method":"agentQuota.snapshot","payload":payload}))
+                .is_ok()
+        };
+        assert!(accepts(json!({"forceRefresh":false,"provider":null,"accountId":null})));
+        assert!(accepts(json!({"forceRefresh":true,"provider":"claude","accountId":"work"})));
+        for payload in [
+            json!({}),
+            json!({"forceRefresh":"yes"}),
+            json!({"forceRefresh":true,"provider":"unknown"}),
+            json!({"forceRefresh":true,"provider":"claude","accountId":" "}),
+            json!({"forceRefresh":true,"accountId":"work"}),
+            json!({"forceRefresh":true,"environmentValues":{}}),
+        ] {
+            assert!(!accepts(payload.clone()), "{payload}");
+        }
+        assert_eq!(translate_method("agentQuota.snapshot"), "agentQuota.snapshot");
+        assert_eq!(request_timeout("agentQuota.snapshot"), Duration::from_secs(60));
+        assert_eq!(request_timeout("workspace.listAll"), REQUEST_TIMEOUT);
     }
 
     #[test]

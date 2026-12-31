@@ -1,0 +1,130 @@
+{
+  "workspaces": {
+    "host": [
+      {
+        "id": "ws-main",
+        "instanceId": "instance-main",
+        "hostId": "local",
+        "projectId": "project-1",
+        "name": "Main",
+        "branch": "main",
+        "path": "D:\\work\\sample",
+        "createdAt": "2026-12-01T08:00:00Z",
+        "updatedAt": "2026-12-31T08:00:00Z",
+        "kind": "main",
+        "status": "active",
+        "sourceBranch": null,
+        "reusesExistingBranch": false,
+        "isPinned": true,
+        "tagIds": [],
+        "tagNames": [],
+        "sectionId": null,
+        "parentWorkspaceId": null,
+        "childCount": 1,
+        "archivedAt": null
+      },
+      {
+        "id": "ws-linked",
+        "instanceId": "instance-linked",
+        "hostId": "local",
+        "projectId": "project-1",
+        "name": "工作區",
+        "branch": "feat/sample",
+        "path": "/home/user/工作 區",
+        "createdAt": "2026-12-02T08:00:00Z",
+        "updatedAt": "2026-12-30T08:00:00Z",
+        "kind": "linked",
+        "status": "active",
+        "sourceBranch": "main",
+        "reusesExistingBranch": true,
+        "isPinned": false,
+        "tagIds": ["tag-1"],
+        "tagNames": ["urgent"],
+        "sectionId": "section-1",
+        "parentWorkspaceId": "ws-main",
+        "childCount": 0,
+        "archivedAt": "2026-12-31T09:00:00Z"
+      }
+    ],
+    "cli": {
+      "items": [
+        {
+          "id": "ws-main",
+          "instanceId": "instance-main",
+          "hostId": "local",
+          "projectId": "project-1",
+          "name": "Main",
+          "branch": "main",
+          "path": "D:\\work\\sample",
+          "createdAt": "2026-12-01T08:00:00Z",
+          "updatedAt": "2026-12-31T08:00:00Z",
+          "kind": "main",
+          "status": "active",
+          "sourceBranch": null,
+          "reusesExistingBranch": false,
+          "isPinned": true,
+          "tagIds": [],
+          "tagNames": [],
+          "sectionId": null,
+          "parentWorkspaceId": null,
+          "childCount": 1,
+          "archivedAt": null
+        },
+        {
+          "id": "ws-linked",
+          "instanceId": "instance-linked",
+          "hostId": "local",
+          "projectId": "project-1",
+          "name": "工作區",
+          "branch": "feat/sample",
+          "path": "/home/user/工作 區",
+          "createdAt": "2026-12-02T08:00:00Z",
+          "updatedAt": "2026-12-30T08:00:00Z",
+          "kind": "linked",
+          "status": "active",
+          "sourceBranch": "main",
+          "reusesExistingBranch": true,
+          "isPinned": false,
+          "tagIds": ["tag-1"],
+          "tagNames": ["urgent"],
+          "sectionId": "section-1",
+          "parentWorkspaceId": "ws-main",
+          "childCount": 0,
+          "archivedAt": "2026-12-31T09:00:00Z"
+        }
+      ]
+    }
+  },
+  "quota": {
+    "host": {
+      "snapshots": [
+        {
+          "provider": "claude",
+          "accountId": "work",
+          "displayName": "Work",
+          "status": "ok",
+          "windows": [{ "label": "5h", "usedPercent": 12.5, "resetsAt": 1798700000000 }],
+          "buckets": [],
+          "amounts": [],
+          "updatedAt": 1798690000000
+        },
+        { "provider": "codex", "status": "error", "error": "Sign in again" }
+      ]
+    },
+    "cli": {
+      "snapshots": [
+        {
+          "provider": "claude",
+          "accountId": "work",
+          "displayName": "Work",
+          "status": "ok",
+          "windows": [{ "label": "5h", "usedPercent": 12.5, "resetsAt": 1798700000000 }],
+          "buckets": [],
+          "amounts": [],
+          "updatedAt": 1798690000000
+        },
+        { "provider": "codex", "status": "error", "error": "Sign in again" }
+      ]
+    }
+  }
+}
