@@ -3,7 +3,8 @@
 
 use super::*;
 use alera_gpui_desktop::workbench_toast::{
-    is_inline_confirmation, status_tone, Toast, ToastQueue, ToastTone, TOAST_DURATION, TOAST_EXIT_DURATION,
+    is_inline_confirmation, status_tone, Toast, ToastPlacement, ToastQueue, ToastTone,
+    TOAST_DURATION, TOAST_EXIT_DURATION,
 };
 use gpui::{Animation, AnimationExt as _};
 use gpui_kit::component::Icon;
@@ -29,7 +30,21 @@ impl ToastHost {
     }
 
     pub(super) fn push(&mut self, tone: ToastTone, message: &str, cx: &mut Context<Self>) {
-        if let Some(id) = self.queue.push(tone, message) {
+        self.push_at(tone, message, ToastPlacement::BottomRight, cx);
+    }
+
+    pub(super) fn push_scratch_conflict(&mut self, message: &str, cx: &mut Context<Self>) {
+        self.push_at(ToastTone::Error, message, ToastPlacement::BottomLeft, cx);
+    }
+
+    fn push_at(
+        &mut self,
+        tone: ToastTone,
+        message: &str,
+        placement: ToastPlacement,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = self.queue.push_at(tone, message, placement) {
             self.expire_later(id, cx);
             cx.notify();
         }
@@ -92,12 +107,45 @@ fn toast_card(toast: &Toast) -> gpui::AnyElement {
 impl Render for ToastHost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let toasts = self.queue.visible();
-        div().absolute().right(px(16.0)).bottom(px(16.0)).when(!toasts.is_empty(), |layer| {
-            layer.child(gpui::deferred(
-                div().absolute().right_0().bottom_0().w(px(380.0)).flex().flex_col().items_end().gap(px(8.0))
-                    .children(toasts.iter().map(toast_card)),
-            ).with_priority(TOAST_PRIORITY))
-        })
+        let bottom_right = toasts
+            .iter()
+            .filter(|toast| toast.placement == ToastPlacement::BottomRight)
+            .collect::<Vec<_>>();
+        let bottom_left = toasts
+            .iter()
+            .filter(|toast| toast.placement == ToastPlacement::BottomLeft)
+            .collect::<Vec<_>>();
+        div()
+            .absolute()
+            .inset_0()
+            .when(!bottom_right.is_empty(), |layer| {
+                layer.child(gpui::deferred(
+                    div()
+                        .absolute()
+                        .right(px(16.0))
+                        .bottom(px(16.0))
+                        .w(px(380.0))
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .gap(px(8.0))
+                        .children(bottom_right.into_iter().map(toast_card)),
+                ).with_priority(TOAST_PRIORITY))
+            })
+            .when(!bottom_left.is_empty(), |layer| {
+                layer.child(gpui::deferred(
+                    div()
+                        .absolute()
+                        .left(px(16.0))
+                        .bottom(px(16.0))
+                        .w(px(380.0))
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap(px(8.0))
+                        .children(bottom_left.into_iter().map(toast_card)),
+                ).with_priority(TOAST_PRIORITY))
+            })
     }
 }
 

@@ -1,4 +1,5 @@
-use super::{hook, tool, working, Fixture};
+use super::super::bot_worker_tracking_tests::working_on;
+use super::{hook, tool, Fixture};
 use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::buffer::ScrollbackBuffer;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
@@ -8,9 +9,10 @@ use serde_json::json;
 
 const IDLE: &[u8] = include_bytes!("first_message_samples/agy-idle.ansi");
 const LOADING: &[u8] = include_bytes!("first_message_samples/agy-loading.ansi");
+const ASSIGNMENT: &str = "00000000-0000-4000-8000-000000000001";
 
 fn instruct(text: &str) -> serde_json::Value {
-    json!({"assignmentId":"assignment","text":text})
+    json!({"assignmentId":ASSIGNMENT,"text":text})
 }
 
 fn control() -> serde_json::Value {
@@ -52,7 +54,7 @@ fn mark_done(fixture: &mut Fixture) {
 /// Working because `fullyIdle` is false, with whatever screen the caller paints.
 async fn background(screen: &[u8]) -> Fixture {
     let native = uuid::Uuid::new_v4().to_string();
-    let mut fixture = working("agy").await;
+    let mut fixture = working_on(ASSIGNMENT, "agy").await;
     fixture.actor.rooms.enabled = true;
     fixture
         .actor
@@ -118,7 +120,7 @@ async fn an_empty_composer_takes_one_message_while_background_work_runs() {
     let item = fixture
         .actor
         .runtime_store
-        .bot_assignment("assignment")
+        .bot_assignment(ASSIGNMENT)
         .await
         .unwrap()
         .unwrap();
@@ -195,7 +197,7 @@ async fn stopping_background_agy_does_not_send_ctrl_c() {
     let stopped = tool(
         &mut fixture,
         "alera.stop_assignment",
-        json!({"assignmentId":"assignment"}),
+        json!({"assignmentId":ASSIGNMENT}),
     )
     .await
     .unwrap();
@@ -204,7 +206,7 @@ async fn stopping_background_agy_does_not_send_ctrl_c() {
     let again = tool(
         &mut fixture,
         "alera.stop_assignment",
-        json!({"assignmentId":"assignment"}),
+        json!({"assignmentId":ASSIGNMENT}),
     )
     .await
     .unwrap_err();

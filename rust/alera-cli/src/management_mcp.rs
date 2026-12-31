@@ -1309,7 +1309,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 79);
+        assert_eq!(tools.len(), 80);
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({})).is_ok());
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({"token": "x"})).is_err());
         for tool in tools {

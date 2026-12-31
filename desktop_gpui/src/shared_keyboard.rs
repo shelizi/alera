@@ -181,6 +181,17 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         connected: true,
     },
     ClassicShortcut {
+        id: "findInRoom",
+        label: "Find in Group Chat",
+        group: "Global",
+        description: "Open the group chat message search.",
+        keywords: &["search", "messages", "room"],
+        other: &["Mod+F"],
+        mac: &["Mod+F"],
+        allow_in_terminal: true,
+        connected: false,
+    },
+    ClassicShortcut {
         id: "findInTerminal",
         label: "Find in Terminal",
         group: "Global",

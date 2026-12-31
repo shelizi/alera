@@ -11,6 +11,12 @@ final _closing = RegExp(
   r'|(Git could not tell whether its worktree has open changes\.)))?$',
 );
 
+final _botCreationQuestion = RegExp(r'^Create Bot "(.*)"\?$');
+final _botCreated = RegExp(r'^Bot "(.*)" was created\.$');
+final _botCreationCancelled = RegExp(
+  r'^Bot creation for "(.*)" was cancelled\.$',
+);
+
 /// Posted by the Host for a lead whose turn ended without words.
 const _noAnswer = 'This turn ended without an answer.';
 
@@ -38,6 +44,22 @@ String managementHostWords(BuildContext context, String text) {
   }
   if (text.trim() == _noAnswer) {
     return managementText(context, _noAnswer);
+  }
+  final created = _botCreated.firstMatch(text);
+  if (created != null) {
+    return managementText(
+      context,
+      'Bot "{name}" was created.',
+      {'name': created[1]},
+    );
+  }
+  final cancelled = _botCreationCancelled.firstMatch(text);
+  if (cancelled != null) {
+    return managementText(
+      context,
+      'Bot creation for "{name}" was cancelled.',
+      {'name': cancelled[1]},
+    );
   }
   final changed = _modelChangeNotice(context, text);
   if (changed != null) return changed;
@@ -90,6 +112,14 @@ bool managementAsksToClose(String text) =>
 
 /// The question in the language of the app. Anything else stays as it is.
 String managementCloseQuestion(BuildContext context, String text) {
+  final creation = _botCreationQuestion.firstMatch(text);
+  if (creation != null) {
+    return managementText(
+      context,
+      'Create Bot "{name}"?',
+      {'name': creation[1]},
+    );
+  }
   final peer = _peerStop.firstMatch(text);
   if (peer != null) {
     final turnedOff = peer[1] != null;

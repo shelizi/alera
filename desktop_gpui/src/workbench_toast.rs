@@ -1,5 +1,5 @@
-//! Classic's toast rules without any UI: at most three visible at a time, the
-//! rest queued, four seconds each, and one tone per message.
+//! Classic's toast rules without any UI: at most three visible per placement,
+//! the rest queued, four seconds each, and one tone per message.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -16,18 +16,26 @@ pub enum ToastTone {
     Info,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToastPlacement {
+    #[default]
+    BottomRight,
+    BottomLeft,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Toast {
     pub id: u64,
     pub message: String,
     pub tone: ToastTone,
+    pub placement: ToastPlacement,
     pub exiting: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct ToastQueue {
     visible: Vec<Toast>,
-    pending: VecDeque<(ToastTone, String)>,
+    pending: VecDeque<(ToastTone, String, ToastPlacement)>,
     next_id: u64,
 }
 
@@ -40,18 +48,34 @@ impl ToastQueue {
     /// message already on screen or waiting is not repeated, because several
     /// workbench owners report one result.
     pub fn push(&mut self, tone: ToastTone, message: &str) -> Option<u64> {
+        self.push_at(tone, message, ToastPlacement::BottomRight)
+    }
+
+    pub fn push_at(
+        &mut self,
+        tone: ToastTone,
+        message: &str,
+        placement: ToastPlacement,
+    ) -> Option<u64> {
         let message = message.trim();
         if message.is_empty()
             || self.visible.iter().any(|toast| !toast.exiting && toast.message == message)
-            || self.pending.iter().any(|(_, waiting)| waiting == message)
+            || self.pending.iter().any(|(_, waiting, _)| waiting == message)
         {
             return None;
         }
-        if self.visible.len() >= MAX_VISIBLE_TOASTS {
-            self.pending.push_back((tone, message.to_owned()));
+        if self
+            .visible
+            .iter()
+            .filter(|toast| toast.placement == placement)
+            .count()
+            >= MAX_VISIBLE_TOASTS
+        {
+            self.pending
+                .push_back((tone, message.to_owned(), placement));
             return None;
         }
-        Some(self.show(tone, message.to_owned()))
+        Some(self.show(tone, message.to_owned(), placement))
     }
 
     pub fn begin_exit(&mut self, id: u64) -> bool {
@@ -71,13 +95,20 @@ impl ToastQueue {
         if self.visible.len() == before {
             return None;
         }
-        let (tone, message) = self.pending.pop_front()?;
-        Some(self.show(tone, message))
+        let index = self.pending.iter().position(|(_, _, placement)| {
+            self.visible
+                .iter()
+                .filter(|toast| toast.placement == *placement)
+                .count()
+                < MAX_VISIBLE_TOASTS
+        })?;
+        let (tone, message, placement) = self.pending.remove(index)?;
+        Some(self.show(tone, message, placement))
     }
 
-    fn show(&mut self, tone: ToastTone, message: String) -> u64 {
+    fn show(&mut self, tone: ToastTone, message: String, placement: ToastPlacement) -> u64 {
         self.next_id = self.next_id.wrapping_add(1);
-        self.visible.push(Toast { id: self.next_id, message, tone, exiting: false });
+        self.visible.push(Toast { id: self.next_id, message, tone, placement, exiting: false });
         self.next_id
     }
 }
@@ -173,6 +204,24 @@ mod tests {
         assert_eq!(queue.push(ToastTone::Info, "  "), None);
         queue.begin_exit(id);
         assert!(queue.push(ToastTone::Error, "Same").is_some());
+    }
+
+    #[test]
+    fn shows_a_safe_toast_even_when_the_other_stack_is_full() {
+        let mut queue = ToastQueue::default();
+        queue.push(ToastTone::Info, "one").unwrap();
+        queue.push(ToastTone::Info, "two").unwrap();
+        queue.push(ToastTone::Info, "three").unwrap();
+        let conflict_id = queue
+            .push_at(ToastTone::Error, "conflict", ToastPlacement::BottomLeft)
+            .unwrap();
+        let conflict = queue
+            .visible()
+            .iter()
+            .find(|toast| toast.message == "conflict")
+            .unwrap();
+        assert_eq!(conflict.placement, ToastPlacement::BottomLeft);
+        assert_eq!(conflict.id, conflict_id);
     }
 
     #[test]

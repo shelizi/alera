@@ -12,7 +12,6 @@ alera-cli/src/ai_commit_commands.rs clippy::field_reassign_with_default 1
 alera-cli/src/ai_text_action_commands.rs clippy::field_reassign_with_default 1
 alera-cli/src/bot_worker.rs dead_code 1
 alera-cli/src/desktop_quota_settings.rs clippy::field_reassign_with_default 1
-alera-cli/src/local_dictation_commands.rs clippy::chunks_exact_to_as_chunks 1
 alera-cli/src/local_dictation_commands.rs clippy::manual_is_multiple_of 1
 alera-cli/src/local_dictation_commands.rs dead_code 2
 alera-cli/src/main.rs clippy::needless_question_mark 1
@@ -54,7 +53,6 @@ alera-cli/src/terminal_host/server/agent_session_history_requests.rs clippy::nee
 alera-cli/src/terminal_host/server/agent_session_history_requests.rs clippy::op_ref 1
 alera-cli/src/terminal_host/server/agent_title_events.rs clippy::large_enum_variant 1
 alera-cli/src/terminal_host/server/ai_dictation_openai.rs clippy::too_many_arguments 1
-alera-cli/src/terminal_host/server/ai_dictation_remote_requests.rs clippy::chunks_exact_to_as_chunks 1
 alera-cli/src/terminal_host/server/automation_definition_requests.rs clippy::collapsible_if 1
 alera-cli/src/terminal_host/server/automation_manual_execution.rs clippy::collapsible_if 1
 alera-cli/src/terminal_host/server/bot_work_requests_tests.rs clippy::cloned_ref_to_slice_refs 1
@@ -100,10 +98,8 @@ alera-cli/src/terminal_host/session/driver_test_stub.rs clippy::type_complexity 
 alera-cli/src/terminal_host/session/portable_checkpoint.rs clippy::disallowed_methods 1
 alera-cli/src/terminal_host/session/portable_checkpoint.rs clippy::manual_div_ceil 2
 alera-cli/src/terminal_host/session/portable_checkpoint.rs clippy::manual_is_multiple_of 1
-alera-cli/src/terminal_host/session/tests.rs clippy::chunks_exact_to_as_chunks 1
 alera-core/src/git/merge_operations.rs clippy::manual_flatten 1
 alera-core/src/git_intraline.rs clippy::single_range_in_vec_init 5
-alera-core/src/git_line_alignment.rs clippy::manual_isolate_lowest_one 1
 alera-core/src/git_line_alignment.rs clippy::needless_range_loop 1
 alera-core/src/git_line_alignment.rs clippy::useless_vec 2
 alera-core/src/language_navigation/server.rs dead_code 1
@@ -122,7 +118,6 @@ alera-core/src/workspace_files/desktop_listing.rs clippy::manual_is_multiple_of 
 alera-core/src/workspace_files/media_preview.rs clippy::disallowed_methods 3
 alera-core/src/workspace_files/quick_open.rs clippy::too_many_arguments 1
 alera-core/src/workspace_files/quick_open/tests.rs clippy::cloned_ref_to_slice_refs 1
-alera-core/src/workspace_files/trash_cross_volume.rs clippy::chunks_exact_to_as_chunks 1
 alera-core/src/workspace_files/trash_cross_volume.rs clippy::manual_is_multiple_of 2
 alera-core/src/workspace_files/trash_cross_volume.rs clippy::redundant_pattern_matching 1
 alera-core/src/workspace_files/zip_create.rs clippy::manual_range_contains 1

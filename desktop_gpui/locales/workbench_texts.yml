@@ -1,5 +1,30 @@
 _version: 2
 # editor_ui.rs
+"Scratch Title":
+  en: "Scratch Title"
+  zh-TW: "草稿標題"
+  zh-CN: "草稿标题"
+  ja: "スクラッチのタイトル"
+"Change Scratch Title":
+  en: "Change Scratch Title"
+  zh-TW: "變更草稿標題"
+  zh-CN: "更改草稿标题"
+  ja: "スクラッチのタイトルを変更"
+"Tab title changed; reopen the dialog":
+  en: "Tab title changed; reopen the dialog"
+  zh-TW: "分頁標題已變更，請重新開啟對話框"
+  zh-CN: "标签页标题已更改，请重新打开对话框"
+  ja: "タブのタイトルが変更されました。ダイアログを開き直してください"
+"Scratch tab title changed":
+  en: "Scratch tab title changed"
+  zh-TW: "草稿分頁標題已變更"
+  zh-CN: "草稿标签页标题已更改"
+  ja: "スクラッチタブのタイトルを変更しました"
+"Scratch title unavailable; refresh and retry":
+  en: "Scratch title unavailable; refresh and retry"
+  zh-TW: "草稿標題無法使用，請重新整理後再試"
+  zh-CN: "草稿标题不可用，请刷新后重试"
+  ja: "スクラッチのタイトルを利用できません。更新して再試行してください"
 "Recovered local unsaved edit; review before saving":
   en: "Recovered local unsaved edit; review before saving"
   zh-TW: "已復原本機未儲存的編輯，請先檢查再儲存"

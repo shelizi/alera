@@ -648,6 +648,10 @@ fn search_step(
         }
         window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-f").unwrap(), cx);
     }
+    if step == 9 {
+        // Escape synchronously re-enters the panel, so dispatch outside its update borrow.
+        window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
+    }
     page.update(cx, |panel, cx| match step {
         0 => {
             let pin = |id: &str, text: &str| {
@@ -659,6 +663,8 @@ fn search_step(
             let room = json!({"workers":[one],"showsRelations":true,"features":["search","pins"],
                 "pins":[pin("m2", "Release on Friday"),pin("m9", "Ask before the release")]});
             show_room(panel, room, cx);
+            panel.rooms.focus = true;
+            panel.focus_room(window, cx);
             let message = |panel: &NativeManagementPanel, at: usize| {
                 panel.pinned(&panel.rooms.page.messages[at])
             };
@@ -799,6 +805,29 @@ fn search_step(
                 "a link to an old message does nothing",
             );
         }
+        7 => {
+            let old = panel.rooms.page.messages.first().unwrap().clone();
+            panel.open_room_search(window, cx);
+            panel.open_room_search_result(&old, window, cx);
+            check(
+                panel.room_panel() == rooms_board::RoomPanel::Messages,
+                "a search result stays covered",
+            );
+        }
+        8 => {
+            let focused = panel
+                .room_draft()
+                .is_some_and(|draft| draft.read(cx).focus_handle(cx).is_focused(window));
+            check(focused, "a search result does not return focus to the composer");
+            panel.open_room_search(window, cx);
+        }
+        9 => {}
+        10 => {
+            let focused = panel
+                .room_draft()
+                .is_some_and(|draft| draft.read(cx).focus_handle(cx).is_focused(window));
+            check(focused, "Escape does not return focus to the composer");
+        }
         _ => {}
     });
     page.update(cx, |_, cx| cx.notify());
@@ -809,7 +838,7 @@ fn search_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_search_hidden_window() {
-    run_steps("room-search", 7, view("ready"), transcript(), search_step);
+    run_steps("room-search", 11, view("ready"), transcript(), search_step);
 }
 
 fn projects_step(
