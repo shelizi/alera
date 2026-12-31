@@ -9,6 +9,7 @@ String? managementHostReason(Object error) {
   final said = switch (error) {
     // The user is asked about this one, which says it already.
     ManagementCodedFailure(code: 'taken_over') => null,
+    ManagementUnanswered() => null,
     ManagementCodedFailure(:final message) => message,
     StateError(:final message) => message,
     _ => null,

@@ -39,7 +39,7 @@ class _QuotaPanelHeaderState extends ConsumerState<_QuotaPanelHeader> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final tickerEnabled = TickerMode.of(context);
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
     if (tickerEnabled == _tickerEnabled &&
         (_relativeTimeTimer != null) == tickerEnabled) {
       return;

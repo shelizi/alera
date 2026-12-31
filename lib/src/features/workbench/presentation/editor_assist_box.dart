@@ -327,7 +327,11 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
                         'Copy',
                         () => Clipboard.setData(ClipboardData(text: proposal)),
                       ),
-                    action('Discard', _discard),
+                    action('Discard', () {
+                      _discard();
+                      // The click took the keyboard from the box.
+                      widget.focusNode.requestFocus();
+                    }),
                   ],
                   if (runner.busy) action('Cancel', runner.cancelCurrent),
                   if (runner.sessionId case final id?)
@@ -338,6 +342,7 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
                   action('Clear and Start Over', () {
                     _discard();
                     runner.startOver();
+                    widget.focusNode.requestFocus();
                   }),
                   action('Close', widget.onClose),
                 ],

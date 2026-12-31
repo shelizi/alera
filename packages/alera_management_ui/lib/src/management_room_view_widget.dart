@@ -35,6 +35,8 @@ class ManagementRoomView extends StatefulWidget {
     required this.memory,
     this.request,
     this.canControl = true,
+    this.mayWrite,
+    this.offline = false,
     this.otherComputers = true,
     this.remoteResults = true,
     this.canDecide = true,
@@ -64,6 +66,13 @@ class ManagementRoomView extends StatefulWidget {
   /// [memory] knows.
   final Object? request;
   final bool canControl;
+
+  /// Whether this person may write, also while [canControl] is false because
+  /// the Host is unreachable. Null where the two are the same.
+  final bool? mayWrite;
+
+  /// Says beside the composer why nothing can be sent.
+  final bool offline;
 
   /// Whether work can be given to another computer here, and work of another
   /// one taken over.

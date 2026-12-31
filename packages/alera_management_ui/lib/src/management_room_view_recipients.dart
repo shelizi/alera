@@ -191,7 +191,7 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     return _draft.text.isEmpty &&
             _leadAnswers &&
             _replyTo == null &&
-            widget.canControl &&
+            _mayWrite &&
             lead?.works != true &&
             text != _oldSuggestion
         ? text

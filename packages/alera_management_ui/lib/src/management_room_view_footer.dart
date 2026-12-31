@@ -200,7 +200,7 @@ extension _RoomViewFooter on _ManagementRoomViewState {
         key: const Key('management-room-send'),
         stops: stop != null,
         touch: widget.touch,
-        onPressed: stop ?? (_empty || !_canStart ? null : _send),
+        onPressed: stop ?? (_empty || !_canStart || !_sends ? null : _send),
       ),
     );
     if (!twoLines) {

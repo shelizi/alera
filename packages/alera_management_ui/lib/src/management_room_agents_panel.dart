@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_room_agents_controller.dart';
 import 'management_room_board.dart';
@@ -273,7 +274,10 @@ class _AgentRow extends StatelessWidget {
       _ when agent.lost => 'Does Not Report to the Chat',
       _ => null,
     };
-    final busy = agents.isChanging(agent.tabId);
+    // Shown as they were, and out of reach until the Host is back.
+    final busy =
+        agents.isChanging(agent.tabId) ||
+        ManagementLinkScope.offlineOf(context);
     final buttonStyle = compact
         ? FilledButton.styleFrom(
             visualDensity: VisualDensity.compact,

@@ -97,7 +97,7 @@ extension _PanelFind on _ManagementAgentPanelState {
     if (messages[index].kind == 'thought') _remember(_openThoughts, key);
     for (final row in managementTranscriptRows(
       messages,
-      live: _working && _fresh,
+      live: _working && _shown,
     )) {
       if ((row.kind == ManagementRowKind.turn ||
               row.kind == ManagementRowKind.routine ||

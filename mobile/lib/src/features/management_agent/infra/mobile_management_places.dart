@@ -7,6 +7,13 @@ class MobileManagementPlaces implements ManagementPlaceStore {
     : _key = 'alera.mobile.managementPlaces.$chats',
       _given = preferences;
 
+  /// The same kind of record for the messages that wait for the Host.
+  MobileManagementPlaces.waiting(
+    String chats, {
+    SharedPreferencesAsync? preferences,
+  }) : _key = 'alera.mobile.managementWaiting.$chats',
+       _given = preferences;
+
   final String _key;
   final SharedPreferencesAsync? _given;
   late final _preferences = _given ?? SharedPreferencesAsync();

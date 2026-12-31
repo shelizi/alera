@@ -336,19 +336,26 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
         !identical(_usableClient(), connection) ||
         !type.startsWith(prefix) ||
         !_allowed(type.substring(prefix.length))) {
-      throw StateError(
+      throw ManagementUnanswered(
         'Management session is not authorized on this connection',
       );
     }
     final epoch = _epoch;
-    final result = await connection.request(type, payload, timeout);
+    final Object? result;
+    try {
+      result = await connection.request(type, payload, timeout);
+    } catch (error, stack) {
+      Error.throwWithStackTrace(mobileManagementFailure(error), stack);
+    }
     if (!mounted ||
         epoch != _epoch ||
         !_foreground ||
         !identical(_authorizedClient, connection) ||
         !identical(_usableClient(), connection) ||
         !_allowed(type.substring(prefix.length))) {
-      throw StateError('Management request outcome requires verification');
+      throw ManagementUnanswered(
+        'Management request outcome requires verification',
+      );
     }
     return result;
   }

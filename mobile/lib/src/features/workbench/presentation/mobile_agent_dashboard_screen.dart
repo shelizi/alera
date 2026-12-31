@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_offline_list_notice.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -1233,8 +1234,14 @@ class _MobileAgentDashboardScreenState
         : null;
     final sameSource =
         data != null && client != null && identical(data.source, client);
-    final showList = sameSource && !snapshot.hasError;
-    final verified = showList && snapshot is AsyncData && !snapshot.isLoading;
+    // What was loaded stays readable while the Host is unreachable.
+    final showList = data != null;
+    final unreachable = snapshot.hasError || clientState.hasError;
+    final verified =
+        sameSource &&
+        !unreachable &&
+        snapshot is AsyncData &&
+        !snapshot.isLoading;
     if (!showList) {
       _indexedSnapshot = null;
       _dashboardIndex = null;
@@ -1350,7 +1357,7 @@ class _MobileAgentDashboardScreenState
                   ),
                 ),
                 Expanded(
-                  child: snapshot.hasError
+                  child: snapshot.hasError && !showList
                       ? AleraEmptyState(
                           title: mobileText(context, 'Dashboard unavailable'),
                           message: mobileText(
@@ -1394,7 +1401,16 @@ class _MobileAgentDashboardScreenState
               ],
             ),
             // Overlay progress without pushing the search bar or cards down.
-            if (_mutating || changesTabs || (showList && !verified))
+            if (showList && unreachable)
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: MobileOfflineListNotice(),
+              ),
+            if (_mutating ||
+                changesTabs ||
+                (showList && !verified && !unreachable))
               const Positioned(
                 top: 0,
                 left: 0,

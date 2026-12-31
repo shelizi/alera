@@ -32,10 +32,44 @@ extension _RoomViewSending on _ManagementRoomViewState {
     _focus.requestFocus();
   }
 
+  /// Starting or adding an Agent is not queued: it needs the Host now.
+  bool get _needsHost => _starts || _remote != null || _join != null;
+
+  /// Offline it can still be sent, and then waits.
+  bool get _sends =>
+      _mayWrite && (widget.canControl || widget.offline && !_needsHost);
+
+  /// Puts a waiting message back into the composer.
+  void _editWaiting(String id) {
+    final taken = _rooms.takeWaiting(id);
+    if (taken == null) return;
+    final written = _draft.words.text;
+    final words = taken.text;
+    _draft.words = TextEditingValue(
+      text: written.isEmpty ? words : '$written\n\n$words',
+      selection: TextSelection.collapsed(
+        offset: (written.isEmpty ? 0 : written.length + 2) + words.length,
+      ),
+    );
+    if (taken.attachments.isNotEmpty) _files.add(taken.attachments);
+    setState(() {
+      _clearRecipient();
+      _target = taken.target;
+      _alsoTo = taken.alsoTo;
+      _replyTo = switch (taken.replyTo) {
+        final replied? => _rooms.message(replied),
+        null => null,
+      };
+      _about = taken.projectId.isEmpty ? null : taken.projectId;
+    });
+    _tagRecipient();
+    _focus.requestFocus();
+  }
+
   /// The message shows at once, so the composer is free for the next one.
   void _send() {
     final text = _draft.words.text.trim();
-    if (_empty || !widget.canControl || !_canStart) return;
+    if (_empty || !_sends || !_canStart) return;
     final remote = _remote;
     final agent = remote?.profile(_remoteHost);
     final suggested = _rooms.lead?.suggestion;

@@ -71,7 +71,7 @@ final class ManagementDraftsProvider
   }
 }
 
-String _$managementDraftsHash() => r'57441b792ca2da414b004c759020a030f47f31b9';
+String _$managementDraftsHash() => r'c426f32184c5bdde956b19a3dd450b23c0759453';
 
 final class ManagementDraftsFamily extends $Family
     with $FunctionalFamilyOverride<ManagementDrafts, String> {
@@ -147,7 +147,7 @@ final class ManagementAccessProvider
   }
 }
 
-String _$managementAccessHash() => r'7416693ebdbac7e225afe4b38401d85357e10d4a';
+String _$managementAccessHash() => r'9a22f7e4c8f6a8bfa122062250275086cc0d4072';
 
 /// Asks the Host for management access and keeps asking while a page shows it.
 /// Bots and the group chat never talk to the Host around it.

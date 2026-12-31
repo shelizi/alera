@@ -67,9 +67,7 @@ extension _RoomViewWorkOrders on _ManagementRoomViewState {
 
   /// Asks the other computer now. Only this computer reaches it.
   VoidCallback? _checkOf(ManagementAssignment? item) =>
-      item?.remote?.canCheck == true &&
-          widget.canControl &&
-          !_rooms.client.isRemote
+      item?.remote?.canCheck == true && _mayWrite && !_rooms.client.isRemote
       ? () => unawaited(_rooms.checkRemote(item!))
       : null;
 
