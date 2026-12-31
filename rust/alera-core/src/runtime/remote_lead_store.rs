@@ -1,6 +1,7 @@
 //! What this computer keeps about work it leads on another one: which Bot gave
 //! it out, who is in charge there, what waits to be sent, and the questions of
 //! its Agent. The other computer decides; here is only what it said.
+use super::room_delivery_states::RoomDeliveryEvent;
 use super::{
     bot_assignment_models::BotAssignmentState,
     bot_reminder_store::{insert_reminder, BotReminderKind},
@@ -228,6 +229,7 @@ async fn say(
 
 /// Messages nobody will read any more.
 async fn end_messages(connection: &mut SqliteConnection, command: &str) -> Result<()> {
+    // "The work ended", for all messages of the work at once.
     sqlx::query("UPDATE roomMessages SET delivery='failed',problem=? WHERE delivery IN ('queued','sending') AND id IN (SELECT id FROM remoteMessages WHERE command=?)")
         .bind(ENDED)
         .bind(command)
@@ -311,6 +313,8 @@ pub(super) async fn take_in(
             };
             let problem = (delivery != RoomDelivery::Delivered)
                 .then(|| why_not(detail["reason"].as_str().unwrap_or_default()));
+            // "It says what became of the message". Only one of this work may
+            // change, so the states are named here.
             sqlx::query("UPDATE roomMessages SET delivery=?1,problem=?2 WHERE id=?3 AND delivery IN ('queued','sending','uncertain','failed') AND id IN (SELECT id FROM remoteMessages WHERE command=?4)")
                 .bind(to_column(delivery)?)
                 .bind(problem)
@@ -553,11 +557,8 @@ impl RuntimeStore {
     /// ended meanwhile.
     pub async fn begin_remote_message(&self, id: &str) -> Result<Option<i64>> {
         let mut tx = self.begin_write().await?;
-        let moved = sqlx::query("UPDATE roomMessages SET delivery='sending',problem=NULL WHERE id=? AND delivery IN ('queued','sending')")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        if moved.rows_affected() != 1 {
+        let change = RoomDeliveryEvent::CourierTakes.change().problem(None);
+        if !change.apply(&mut *tx, id).await? {
             return Ok(None);
         }
         let attempt = sqlx::query_scalar("SELECT attempt FROM remoteMessages WHERE id=?")
@@ -578,20 +579,15 @@ impl RuntimeStore {
 
     /// The other computer refused it, so it surely did nothing.
     pub async fn refuse_remote_message(&self, id: &str, problem: &str) -> Result<()> {
-        sqlx::query("UPDATE roomMessages SET delivery='failed',problem=? WHERE id=? AND delivery IN ('queued','sending')")
-            .bind(problem)
-            .bind(id)
-            .execute(self.pool())
-            .await?;
+        let change = RoomDeliveryEvent::RemoteRefused.change();
+        change.problem(Some(problem)).apply(self.pool(), id).await?;
         Ok(())
     }
 
     /// The other computer answered that it did nothing yet, so it waits.
     pub async fn wait_remote_message(&self, id: &str) -> Result<()> {
-        sqlx::query("UPDATE roomMessages SET delivery='queued' WHERE id=? AND delivery='sending'")
-            .bind(id)
-            .execute(self.pool())
-            .await?;
+        let change = RoomDeliveryEvent::NotSent.change();
+        change.apply(self.pool(), id).await?;
         Ok(())
     }
 
@@ -610,6 +606,7 @@ impl RuntimeStore {
             .bind(format_timestamp(now - Duration::minutes(WAITS_MINUTES)))
             .execute(self.pool())
             .await?;
+        // "The deadline passed", for every message that is late at once.
         let expired: Vec<(String, String)> = sqlx::query_as("UPDATE roomMessages SET problem=CASE delivery WHEN 'queued' THEN ?1 ELSE ?2 END,delivery=CASE delivery WHEN 'queued' THEN 'failed' ELSE 'uncertain' END
             WHERE delivery IN ('queued','sending') AND id IN (SELECT id FROM remoteMessages WHERE arrived=0 AND deadline<=?3
                 AND NOT EXISTS(SELECT 1 FROM remoteOutgoingFiles f WHERE f.command=remoteMessages.id AND f.updatedAt>?4))
@@ -642,11 +639,8 @@ impl RuntimeStore {
         if (arrived || taken_back) && files {
             bail!("The other computer no longer has the files. Send it as a new message.");
         }
-        let moved = sqlx::query("UPDATE roomMessages SET delivery='queued',problem=NULL WHERE id=? AND delivery IN ('failed','uncertain')")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        if moved.rows_affected() != 1 {
+        let change = RoomDeliveryEvent::RetriedElsewhere.change().problem(None);
+        if !change.apply(&mut *tx, id).await? {
             return Ok(false);
         }
         sqlx::query(
@@ -677,10 +671,8 @@ impl RuntimeStore {
             Some(("sending", true)) => true,
             _ => return Ok(false),
         };
-        sqlx::query("UPDATE roomMessages SET delivery='cancelled',problem=NULL WHERE id=?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        let change = RoomDeliveryEvent::Withdrawn.change().problem(None);
+        change.apply(&mut *tx, id).await?;
         sqlx::query("UPDATE remoteMessages SET withdraw=? WHERE id=?")
             .bind(withdraw)
             .bind(id)
