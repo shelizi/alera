@@ -64,6 +64,16 @@ void main() {
     expect(await read('.git/config', entry: entry), isNull);
   });
 
+  test('a workspace that comes back later is found', () async {
+    final later = p.join(folder.path, 'later');
+    final files = WebPreviewFiles(workspacePath: later);
+    Future<String?> page() =>
+        files.resolve(entry: 'a.html', requested: 'a.html');
+    expect(await page(), isNull);
+    await File(p.join(later, 'a.html')).create(recursive: true);
+    expect(await page(), isNotNull);
+  });
+
   test('a link does not lead out of the workspace', () async {
     try {
       await Link(p.join(workspace, 'site', 'out'))

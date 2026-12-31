@@ -8,8 +8,6 @@ import 'package:path/path.dart' as p;
 /// not trusted, so the rules are the ones of `web_preview_file` in
 /// `rust/alera-core/src/web_preview.rs`.
 class WebPreviewFiles({required final String workspacePath}) {
-  Future<String>? _root;
-
   /// The full path of [requested], which is relative to the workspace and
   /// already decoded, or null when the page of [entry] may not have it.
   ///
@@ -27,8 +25,7 @@ class WebPreviewFiles({required final String workspacePath}) {
     folder.removeLast();
     if (_showsHidden(folder, parts)) return null;
     try {
-      final root = await (_root ??= Directory(workspacePath)
-          .resolveSymbolicLinks());
+      final root = await Directory(workspacePath).resolveSymbolicLinks();
       final file = await File(p.joinAll([root, ...parts]))
           .resolveSymbolicLinks();
       final inside = relativePathWithin(root: root, path: file);
