@@ -1,6 +1,8 @@
 //! Rendered terminal screen snapshots, key encoding, and fail-closed safety
 //! classification for the lead's key-sending tool.
-use super::agent_screen::{CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES};
+use super::agent_screen::{
+    parse, CONFIRM_PHRASES, HOOK_REVIEW_PHRASES, LOGIN_PHRASES, TRUST_PHRASES,
+};
 use super::folder_trust_prompt::folder_trust_prompt;
 use super::terminal_model_picker::{open_picker, Page};
 use alera_core::runtime::redact_known_patterns;
@@ -177,13 +179,10 @@ impl ScreenDecision {
 pub(super) fn render_terminal_screen(
     session_instance_id: u64,
     raw: &[u8],
-    (cols, rows): (u16, u16),
+    dims: (u16, u16),
 ) -> Result<RenderedScreen, &'static str> {
-    if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
-        return Err("Terminal dimensions are unavailable.");
-    }
-    let mut parser = vt100::Parser::new(rows, cols, 0);
-    parser.process(raw);
+    let cols = dims.0;
+    let parser = parse(raw, dims).ok_or("Terminal dimensions are unavailable.")?;
     let screen = parser.screen();
     let application_cursor = screen.application_cursor();
     let mut raw_lines: Vec<String> = screen
