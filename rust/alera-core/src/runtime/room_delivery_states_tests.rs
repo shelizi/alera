@@ -286,3 +286,48 @@ async fn a_turn_that_did_not_finish_interrupts_only_what_it_answers() {
         assert_eq!(now(&store, &message).await, expected, "from {from:?}");
     }
 }
+
+#[test]
+fn each_event_takes_and_gives_the_states_of_the_table() {
+    use RoomDeliveryEvent as E;
+    let rules: [(E, &[RoomDelivery], RoomDelivery); 22] = [
+        (E::Taken, &[Queued], Sending),
+        (E::CourierTakes, &[Queued, Sending], Sending),
+        (E::RemoteWorkRetried, &[Failed], Sending),
+        (E::BotTook, &[Sending], Answering),
+        (E::NotSent, &[Sending], Queued),
+        (E::Written, &[Sending], Delivered),
+        (E::SendFailed, &[Sending], Failed),
+        (E::SendUnknown, &[Sending], Uncertain),
+        (E::Unreachable, &[Queued], Failed),
+        (E::RemoteRefused, &[Queued, Sending], Failed),
+        (E::TurnAnswered, &[Answering], Answered),
+        (E::TurnBroke, &[Answering], Interrupted),
+        (E::QuotaRefused, &[Answering], Queued),
+        (E::ReportAnswered, &[Delivered], Answered),
+        (E::TakenBack, &[Queued], Cancelled),
+        (E::Withdrawn, &[Queued, Sending], Cancelled),
+        (E::Retried, &[Failed], Queued),
+        (E::RetriedElsewhere, &[Failed, Uncertain], Queued),
+        (E::RemoteProgress, &[Sending, Uncertain, Failed], Delivered),
+        (
+            E::RemoteReported,
+            &[Sending, Uncertain, Failed, Delivered],
+            Answered,
+        ),
+        (E::HeardStopped, &[Sending, Answering], Interrupted),
+        (E::HeardUnsent, &[Sending, Answering], Queued),
+    ];
+    for (event, from, to) in rules {
+        assert_eq!(event.rule(), (Some(from), Some(to)), "{event:?}");
+    }
+    for (event, to) in [
+        (E::PeerTaskStarts, Some(Sending)),
+        (E::IgnoreSettled, Some(Answering)),
+        (E::PeerTaskCancelled, Some(Cancelled)),
+        (E::PeerTaskFailed, Some(Failed)),
+        (E::Explained, None),
+    ] {
+        assert_eq!(event.rule(), (None, to), "{event:?}");
+    }
+}

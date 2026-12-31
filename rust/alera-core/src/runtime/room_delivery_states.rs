@@ -1,6 +1,10 @@
-//! How a message of the group chat gets from one state to another, as it is
-//! today. A state that is not named under From is left as it is. "any" means
-//! that the update itself asks for no state.
+//! How a message of the group chat gets from one state to another. A state
+//! that is not named under From is left as it is. "any" means that the update
+//! itself asks for no state.
+//!
+//! A change of one message goes through `RoomDeliveryChange`, and `rule` below
+//! is the only place that says which states it takes and gives. A statement
+//! that changes several messages keeps its own SQL and names its rows here.
 //!
 //! "Where" names the function that changes `roomMessages.delivery`.
 //!
@@ -113,3 +117,169 @@
 //! | the worker refused it | sending | queued or failed | `recall_from_worker` |
 //! | the worker is gone during the write | sending | uncertain | `carry_room_recalls` |
 //! | the Host ended during the write | sending | uncertain | `settle_interrupted_room_messages` |
+
+use super::bot_wake_store::to_column;
+use super::room_store::RoomDelivery;
+use anyhow::Result;
+use RoomDelivery::{
+    Answered, Answering, Cancelled, Delivered, Failed, Interrupted, Queued, Sending, Uncertain,
+};
+
+/// What happens to one message of the group chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoomDeliveryEvent {
+    /// Taken to be sent or typed.
+    Taken,
+    CourierTakes,
+    RemoteWorkRetried,
+    PeerTaskStarts,
+    BotTook,
+    /// Nothing reached the reader, so it waits again.
+    NotSent,
+    /// The worker has it.
+    Written,
+    SendFailed,
+    SendUnknown,
+    /// It cannot be sent at all.
+    Unreachable,
+    RemoteRefused,
+    TurnAnswered,
+    TurnBroke,
+    QuotaRefused,
+    ReportAnswered,
+    /// What became of the request to ignore it is told in an answer.
+    IgnoreSettled,
+    TakenBack,
+    /// Taken back while it went to another computer.
+    Withdrawn,
+    Retried,
+    /// The other computer keeps the ID, so it does the message once.
+    RetriedElsewhere,
+    PeerTaskCancelled,
+    PeerTaskFailed,
+    /// An event of work on another computer proves that it arrived.
+    RemoteProgress,
+    RemoteReported,
+    /// A new Host hears that the user stopped it.
+    HeardStopped,
+    /// A new Host hears that the Bot never got it.
+    HeardUnsent,
+    /// Only why it waits or failed is new.
+    Explained,
+}
+
+/// The states an event takes, `None` for any, and the state it gives, `None`
+/// for the one the message has.
+type Rule = (Option<&'static [RoomDelivery]>, Option<RoomDelivery>);
+
+impl RoomDeliveryEvent {
+    pub fn rule(self) -> Rule {
+        use RoomDeliveryEvent as E;
+        let (from, to): (&'static [RoomDelivery], RoomDelivery) = match self {
+            E::Taken => (&[Queued], Sending),
+            E::CourierTakes => (&[Queued, Sending], Sending),
+            E::RemoteWorkRetried => (&[Failed], Sending),
+            E::PeerTaskStarts => return (None, Some(Sending)),
+            E::BotTook => (&[Sending], Answering),
+            E::NotSent => (&[Sending], Queued),
+            E::Written => (&[Sending], Delivered),
+            E::SendFailed => (&[Sending], Failed),
+            E::SendUnknown => (&[Sending], Uncertain),
+            E::Unreachable => (&[Queued], Failed),
+            E::RemoteRefused => (&[Queued, Sending], Failed),
+            E::TurnAnswered => (&[Answering], Answered),
+            E::TurnBroke => (&[Answering], Interrupted),
+            E::QuotaRefused => (&[Answering], Queued),
+            E::ReportAnswered => (&[Delivered], Answered),
+            E::IgnoreSettled => return (None, Some(Answering)),
+            E::TakenBack => (&[Queued], Cancelled),
+            E::Withdrawn => (&[Queued, Sending], Cancelled),
+            E::Retried => (&[Failed], Queued),
+            E::RetriedElsewhere => (&[Failed, Uncertain], Queued),
+            E::PeerTaskCancelled => return (None, Some(Cancelled)),
+            E::PeerTaskFailed => return (None, Some(Failed)),
+            E::RemoteProgress => (&[Sending, Uncertain, Failed], Delivered),
+            E::RemoteReported => (&[Sending, Uncertain, Failed, Delivered], Answered),
+            E::HeardStopped => (&[Sending, Answering], Interrupted),
+            E::HeardUnsent => (&[Sending, Answering], Queued),
+            E::Explained => return (None, None),
+        };
+        (Some(from), Some(to))
+    }
+
+    pub fn change<'a>(self) -> RoomDeliveryChange<'a> {
+        RoomDeliveryChange {
+            event: self,
+            problem: None,
+            seen: None,
+            chat: None,
+            in_chat: None,
+        }
+    }
+}
+
+/// One event for one message. The state is checked by the update itself.
+#[derive(Clone, Copy, Debug)]
+pub struct RoomDeliveryChange<'a> {
+    event: RoomDeliveryEvent,
+    problem: Option<Option<&'a str>>,
+    seen: Option<RoomDelivery>,
+    chat: Option<&'a str>,
+    in_chat: Option<&'a str>,
+}
+
+impl<'a> RoomDeliveryChange<'a> {
+    /// Replaces the problem, which stays as it is without this.
+    pub fn problem(mut self, problem: Option<&'a str>) -> Self {
+        self.problem = Some(problem);
+        self
+    }
+
+    /// Only when the message still has the state that was read before.
+    pub fn seen(mut self, state: RoomDelivery) -> Self {
+        self.seen = Some(state);
+        self
+    }
+
+    /// Remembers where it is answered.
+    pub fn to_chat(mut self, chat: &'a str) -> Self {
+        self.chat = Some(chat);
+        self
+    }
+
+    /// Only while it belongs to this chat.
+    pub fn in_chat(mut self, chat: &'a str) -> Self {
+        self.in_chat = Some(chat);
+        self
+    }
+
+    /// False when the message was in another state by then.
+    pub async fn apply<'e, E>(self, executor: E, id: &str) -> Result<bool>
+    where
+        E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    {
+        let (from, to) = self.event.rule();
+        let from = match (from, self.seen) {
+            (Some(from), Some(seen)) if !from.contains(&seen) => return Ok(false),
+            (_, Some(seen)) => Some(serde_json::to_string(&[seen])?),
+            (Some(from), None) => Some(serde_json::to_string(from)?),
+            (None, None) => None,
+        };
+        let changed = sqlx::query(
+            "UPDATE roomMessages SET delivery=COALESCE(?1,delivery),
+             problem=CASE WHEN ?2 THEN ?3 ELSE problem END, chatId=COALESCE(?4,chatId)
+             WHERE id=?5 AND (?6 IS NULL OR delivery IN (SELECT value FROM json_each(?6)))
+             AND (?7 IS NULL OR chatId=?7)",
+        )
+        .bind(to.map(to_column).transpose()?)
+        .bind(self.problem.is_some())
+        .bind(self.problem.flatten())
+        .bind(self.chat)
+        .bind(id)
+        .bind(from)
+        .bind(self.in_chat)
+        .execute(executor)
+        .await?;
+        Ok(changed.rows_affected() == 1)
+    }
+}

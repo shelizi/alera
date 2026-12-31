@@ -119,6 +119,7 @@ pub use super::room_question_end_store::{
 pub use super::room_question_store::{
     check_room_ask, check_room_questions, RoomAnsweredBy, RoomOption, RoomQuestion, RoomQuestions,
 };
+pub use super::room_delivery_states::{RoomDeliveryChange, RoomDeliveryEvent};
 pub use super::room_reading_store::RoomWorktree;
 pub use super::room_remote_store::{
     remote_project_key, NewRemoteRoomWork, RemoteRoomProject, RemoteRoomWork,
