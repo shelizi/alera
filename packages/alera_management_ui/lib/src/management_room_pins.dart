@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
 
 import 'management_close_question.dart';
@@ -69,7 +70,7 @@ class _ManagementRoomPinsState extends State<ManagementRoomPins> {
                             ? managementText(context, 'Pinned Messages')
                             : managementHostWords(
                                 context,
-                                widget.pins.first.text.trim(),
+                                chatCardWords(widget.pins.first.text).trim(),
                               ).split('\n').first,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

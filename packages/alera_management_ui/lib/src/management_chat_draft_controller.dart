@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
@@ -243,7 +244,7 @@ final class ManagementChatDraftController {
 
   void quote(String text) {
     final before = draft.text.trimRight();
-    final quoted = text.trim().split('\n').map((line) => '> $line').join('\n');
+    final quoted = chatCardWords(text).trim().split('\n').map((line) => '> $line').join('\n');
     final next = '${before.isEmpty ? '' : '$before\n\n'}$quoted\n\n';
     draft.value = TextEditingValue(
       text: next,

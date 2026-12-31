@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

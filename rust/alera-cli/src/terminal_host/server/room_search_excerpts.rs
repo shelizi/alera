@@ -57,7 +57,8 @@ pub(super) fn answer(
     let mut last = None;
     for (message, about) in found {
         if let Some(about) = about {
-            let (text, truncated) = excerpt(&message.text, words, most);
+            let (text, truncated) =
+                excerpt(&alera_core::chat_card::words(&message.text), words, most);
             let mut item = without_empty(about);
             item["text"] = json!(text);
             if truncated {

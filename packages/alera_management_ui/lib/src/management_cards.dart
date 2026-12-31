@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:alera_shared/chat_card_words.dart';
+
 /// The `alera-card` block of a chat: what an Agent wrote, checked before it is
 /// drawn. The Rust side checks the same way; `chat_card/cases.json` of
 /// alera-core holds both to it. Every string is plain text.
@@ -91,13 +93,8 @@ String managementPercent(num value) => value == value.roundToDouble()
 ManagementCardBlock? readManagementCard(String source) {
   final length = utf8.encode(source).length;
   if (length > _most) return null;
-  final Object? card;
-  try {
-    card = jsonDecode(source);
-  } on FormatException {
-    return null;
-  }
-  if (card is! Map<String, Object?>) return null;
+  final card = readCardObject(source);
+  if (card == null) return null;
   final text = _string(card['text'], _long);
   String? title;
   try {
@@ -188,13 +185,16 @@ ManagementCard _card(Map<String, Object?> card, String? title) {
           final row = _object(value);
           final best = row['best'];
           if (best != null &&
-              (best is! int || best < 0 || best >= options.length)) {
+              (best is! num ||
+                  best != best.truncateToDouble() ||
+                  best < 0 ||
+                  best >= options.length)) {
             throw _Wrong();
           }
           return (
             label: _need(row['label']),
             values: _list(row['values'], options.length, options.length, _need),
-            best: best as int?,
+            best: (best as num?)?.toInt(),
           );
         }),
       );

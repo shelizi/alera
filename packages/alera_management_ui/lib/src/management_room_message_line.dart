@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
 
 import 'management_assignment_card.dart';
@@ -76,7 +77,10 @@ class ManagementRoomMessageLine extends StatelessWidget {
                     ),
                     body ??
                         Text(
-                          managementHostWords(context, message.text.trim()),
+                          managementHostWords(
+                            context,
+                            chatCardWords(message.text).trim(),
+                          ),
                           maxLines: maxLines,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyMedium,

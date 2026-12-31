@@ -4,6 +4,9 @@
 
 use serde_json::{Map, Value};
 
+mod words;
+pub use words::words;
+
 pub const LANGUAGE: &str = "alera-card";
 pub const MAX_PER_MESSAGE: usize = 8;
 const MAX_BYTES: usize = 8 * 1024;
@@ -103,7 +106,8 @@ pub fn read(source: &str) -> Block {
     };
     let title = optional(&card, "title", SHORT);
     let text = string(card.get("text"), LONG);
-    let fits = source.len() <= MAX_BYTES && card.get("v").and_then(Value::as_u64) == Some(1);
+    // `1.0` is one too: a browser cannot tell them apart.
+    let fits = source.len() <= MAX_BYTES && card.get("v").and_then(Value::as_f64) == Some(1.);
     match (fits, &title, &text, body(&card)) {
         (true, Some(title), Some(_), Some(body)) => Block::Card {
             title: title.clone(),
@@ -193,8 +197,9 @@ fn body(card: &Map<String, Value>) -> Option<Body> {
                     None | Some(Value::Null) => None,
                     Some(value) => Some(
                         value
-                            .as_u64()
-                            .and_then(|best| usize::try_from(best).ok())
+                            .as_f64()
+                            .filter(|best| best.fract() == 0. && *best >= 0.)
+                            .map(|best| best as usize)
                             .filter(|best| *best < options.len())?,
                     ),
                 };

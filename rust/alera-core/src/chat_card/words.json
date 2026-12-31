@@ -1,0 +1,16 @@
+[
+{"name":"no card","source":"plain\nwords","words":"plain\nwords"},
+{"name":"title and text","source":"```alera-card\n{\"text\":\"三個通過\",\"v\":1,\"type\":\"table\",\"title\":\"結果\",\"columns\":[\"a\"],\"rows\":[]}\n```","words":"結果\n三個通過"},
+{"name":"between words","source":"前\n\n```alera-card\n{\"text\":\"三個通過\",\"v\":1,\"type\":\"table\",\"title\":\"結果\",\"columns\":[\"a\"],\"rows\":[]}\n```\n\n後","words":"前\n\n結果\n三個通過\n\n後"},
+{"name":"text only","source":"~~~alera-card\n{\"text\":\"t\",\"v\":9}\n~~~","words":"t"},
+{"name":"in a quote","source":"> ```alera-card\n> {\"text\":\"三個通過\",\"v\":1,\"type\":\"table\",\"title\":\"結果\",\"columns\":[\"a\"],\"rows\":[]}\n> ```","words":"> 結果\n> 三個通過"},
+{"name":"neither","source":"a\n```alera-card\n{\"v\":1}\n```\nb","words":"a\nb"},
+{"name":"broken stays","source":"```alera-card\n{\"text\":\n```","words":"```alera-card\n{\"text\":\n```"},
+{"name":"another language","source":"```json\n{\"text\":\"t\"}\n```\nalera-card","words":"```json\n{\"text\":\"t\"}\n```\nalera-card"},
+{"name":"inside a longer fence","source":"````md\n```alera-card\n{\"text\":\"三個通過\",\"v\":1,\"type\":\"table\",\"title\":\"結果\",\"columns\":[\"a\"],\"rows\":[]}\n```\n````","words":"````md\n```alera-card\n{\"text\":\"三個通過\",\"v\":1,\"type\":\"table\",\"title\":\"結果\",\"columns\":[\"a\"],\"rows\":[]}\n```\n````"},
+{"name":"cut off","source":"```alera-card\n{\"text\":\"一半的\\n句子\",\"v\":1,\"type\":\"ta","words":"一半的\n句子"},
+{"name":"cut inside the text","source":"```alera-card\n{\"text\":\"說到一半","words":"說到一半"},
+{"name":"cut inside an escape","source":"```alera-card\n{\"text\":\"a\\u4e","words":"a"},
+{"name":"cut before the text","source":"```alera-card\n{\"te","words":""},
+{"name":"two cards","source":"```alera-card\n{\"text\":\"三個通過\",\"v\":1,\"type\":\"table\",\"title\":\"結果\",\"columns\":[\"a\"],\"rows\":[]}\n```\n```alera-card\n{\"text\":\"三個通過\",\"v\":1,\"type\":\"table\",\"title\":\"結果\",\"columns\":[\"a\"],\"rows\":[]}\n```","words":"結果\n三個通過\n結果\n三個通過"}
+]

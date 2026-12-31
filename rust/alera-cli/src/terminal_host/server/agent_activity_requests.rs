@@ -30,6 +30,7 @@ fn preview(presence: &AgentPresence) -> String {
         .as_deref()
         .filter(|text| !text.trim().is_empty())
         .unwrap_or(&presence.prompt);
+    let text = alera_core::chat_card::words(text);
     let mut line = String::new();
     let mut left = MAX_PREVIEW_CHARS;
     for word in text.split_whitespace() {

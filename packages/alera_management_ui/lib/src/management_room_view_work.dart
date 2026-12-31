@@ -39,7 +39,7 @@ extension _RoomViewWork on _ManagementRoomViewState {
               sent.target.bot)
             sent.target.id: (
               sent.target.name,
-              message.text.trim().split('\n').first,
+              chatCardWords(message.text).trim().split('\n').first,
             ),
     };
     // Named by the Host among those that wait.

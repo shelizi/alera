@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -73,7 +74,9 @@ class _ManagementRowActionsState extends State<_ManagementRowActions> {
   }
 
   void _copy() {
-    unawaited(Clipboard.setData(ClipboardData(text: widget.text)));
+    unawaited(
+      Clipboard.setData(ClipboardData(text: chatCardWords(widget.text))),
+    );
     _copied?.cancel();
     setState(() {
       _copied = Timer(const Duration(milliseconds: 1500), () {

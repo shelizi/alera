@@ -1,11 +1,20 @@
 //! Who works on something in the group chat, and what they say meanwhile.
 use super::{
+    busy_motion::{BusySign, Motion},
+    center_tabs::BotChatEvent,
+    markdown_view::markdown_blocks,
+    rooms_board::RoomPanel,
+    rooms_kinds::EntryKind,
+    rooms_undo::undo_items,
     rooms_waiting::{spot, MOST_LIST},
-    busy_motion::{BusySign, Motion}, center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, rooms_kinds::EntryKind, rooms_undo::undo_items, transcript_rows::duration_text,
-    transcript_view::column, *,
+    transcript_rows::duration_text,
+    transcript_view::column,
+    *,
 };
 use alera_gpui_desktop::{
-    management_bot_work::{Assignment, AssignmentState}, management_cache::Cache, management_rooms::{RoomMessage, RoomState},
+    management_bot_work::{Assignment, AssignmentState},
+    management_cache::Cache,
+    management_rooms::{RoomMessage, RoomState},
     visual_tokens::AGENT_WORKING,
 };
 use gpui_kit::component::menu::DropdownMenu as _;
@@ -27,7 +36,11 @@ pub(super) enum WorkPart {
 
 /// Whether the list is open and what it shows after a press on a part of the
 /// line, or on the button for all. The same again closes it.
-fn pressed(open: bool, shown: Option<WorkPart>, part: Option<WorkPart>) -> (bool, Option<WorkPart>) {
+fn pressed(
+    open: bool,
+    shown: Option<WorkPart>,
+    part: Option<WorkPart>,
+) -> (bool, Option<WorkPart>) {
     let same = open && shown == part;
     (!same, part.filter(|_| !same))
 }
@@ -65,10 +78,14 @@ impl RoomBusy {
             title: item.title.clone(),
             waits: item.waits(),
             since: item.active_since.clone().filter(|_| item.is_busy()),
-            place: item.tab_id.clone().filter(|_| !gone).map(|tab| RoomPlace::Terminal {
-                workspace: item.workspace_id.clone(),
-                tab,
-            }),
+            place: item
+                .tab_id
+                .clone()
+                .filter(|_| !gone)
+                .map(|tab| RoomPlace::Terminal {
+                    workspace: item.workspace_id.clone(),
+                    tab,
+                }),
             bot: None,
             item: Some(item.clone()),
             cache: item.cache.clone(),
@@ -116,7 +133,7 @@ impl NativeManagementPanel {
     /// Everyone who works, the lead and the Bots first. Whoever needs the user
     /// is in the section above instead.
     pub(super) fn room_busy(&self) -> Vec<RoomBusy> {
-        let mut bots = Vec::<(String, String, &str)>::new();
+        let mut bots = Vec::<(String, String, String)>::new();
         for message in &self.rooms.page.messages {
             let sent = message.sent().into_iter();
             for target in sent.filter(|each| each.answers()).map(|each| each.target) {
@@ -124,24 +141,36 @@ impl NativeManagementPanel {
                     continue;
                 }
                 bots.retain(|(id, ..)| *id != target.id);
-                let title = message.text.trim().lines().next().unwrap_or_default();
-                bots.push((target.id, target.name, title));
+                let said = alera_core::chat_card::words(&message.text);
+                let title = said.trim().lines().next().unwrap_or_default();
+                bots.push((target.id, target.name, title.to_owned()));
             }
         }
         let lead = self.known_lead().filter(|lead| lead.works);
         if let Some(lead) = lead {
             if bots.iter().all(|(id, ..)| *id != lead.id) {
-                bots.insert(0, (lead.id.clone(), lead.name.clone(), ""));
+                bots.insert(0, (lead.id.clone(), lead.name.clone(), String::new()));
             }
         }
-        let asks = self.rooms.state.as_ref().map(RoomState::waiting_for_approval);
+        let asks = self
+            .rooms
+            .state
+            .as_ref()
+            .map(RoomState::waiting_for_approval);
         let asks = asks.unwrap_or_default();
         bots.retain(|(id, ..)| asks.iter().all(|one| one.bot != *id));
         let bots = bots.into_iter().map(|(id, name, title)| RoomBusy {
             name,
-            title: title.to_owned(),
-            place: self.rooms.page.chat_of("", &id).cloned().map(RoomPlace::Chat),
-            cache: lead.filter(|lead| lead.id == id).and_then(|lead| lead.cache.clone()),
+            title,
+            place: self
+                .rooms
+                .page
+                .chat_of("", &id)
+                .cloned()
+                .map(RoomPlace::Chat),
+            cache: lead
+                .filter(|lead| lead.id == id)
+                .and_then(|lead| lead.cache.clone()),
             bot: Some(id),
             ..Default::default()
         });
@@ -246,7 +275,10 @@ impl NativeManagementPanel {
             }
             several => {
                 let count = several.len().to_string();
-                parts.push((self.tf("{count} Working", &[("count", &count)]), AGENT_WORKING));
+                parts.push((
+                    self.tf("{count} Working", &[("count", &count)]),
+                    AGENT_WORKING,
+                ));
             }
         }
         parts
@@ -289,14 +321,18 @@ impl NativeManagementPanel {
             return None;
         }
         // What waits for the user, who asks the lead, or ends it without one.
-        let (waits, checked): (Vec<_>, Vec<_>) =
-            reports.iter().cloned().partition(|(item, _)| item.waits_for_user());
-        let (checking, asked): (Vec<_>, Vec<_>) =
-            checked.into_iter().partition(|(item, _)| item.is_being_checked());
+        let (waits, checked): (Vec<_>, Vec<_>) = reports
+            .iter()
+            .cloned()
+            .partition(|(item, _)| item.waits_for_user());
+        let (checking, asked): (Vec<_>, Vec<_>) = checked
+            .into_iter()
+            .partition(|(item, _)| item.is_being_checked());
         let checks = !checking.is_empty();
         let tint = if waits.is_empty() { MUTED } else { AGENT_DONE };
-        let (unchecked, own): (Vec<_>, Vec<_>) =
-            waits.into_iter().partition(|(item, _)| item.lead_check.is_some());
+        let (unchecked, own): (Vec<_>, Vec<_>) = waits
+            .into_iter()
+            .partition(|(item, _)| item.lead_check.is_some());
         let finished = [
             (
                 WorkPart::Checking,
@@ -332,7 +368,10 @@ impl NativeManagementPanel {
         let mut parts = Vec::<(WorkPart, Vec<(String, u32)>)>::new();
         let mut asked_words = self.working_summary(&busy);
         let working = asked_words.split_off(self.waiting_summary(busy.is_empty()).len());
-        for (kind, words) in [(WorkPart::Waiting, asked_words), (WorkPart::Working, working)] {
+        for (kind, words) in [
+            (WorkPart::Waiting, asked_words),
+            (WorkPart::Working, working),
+        ] {
             if !words.is_empty() {
                 parts.push((kind, words));
             }
@@ -528,7 +567,9 @@ impl NativeManagementPanel {
             .text_xs()
             .text_color(rgb(MUTED))
             .child(match idle && waiting == 0 {
-                true => icon(UiIcon::Checks, 14., tint).flex_shrink_0().into_any_element(),
+                true => icon(UiIcon::Checks, 14., tint)
+                    .flex_shrink_0()
+                    .into_any_element(),
                 false => self.busy_sign(waiting > 0),
             })
             .child(
@@ -546,7 +587,9 @@ impl NativeManagementPanel {
         let board = (self.room_can("board") && !covered).then(|| {
             action("management-room-board", self.t("Board"), true)
                 .xsmall()
-                .on_click(cx.listener(|panel, _, _, cx| panel.show_room_panel(RoomPanel::Board, cx)))
+                .on_click(
+                    cx.listener(|panel, _, _, cx| panel.show_room_panel(RoomPanel::Board, cx)),
+                )
         });
         let line = div()
             .flex()
@@ -571,7 +614,12 @@ impl NativeManagementPanel {
         ))
     }
 
-    pub(super) fn working_row(&self, index: usize, one: &RoomBusy, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn working_row(
+        &self,
+        index: usize,
+        one: &RoomBusy,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let (label, _) = busy_label(one.waits);
         let state = self.t(label);
         let sign = div()
@@ -601,7 +649,11 @@ impl NativeManagementPanel {
         let narrow = self.rooms.narrow.get();
         let (behind, below) = if narrow { (None, place) } else { (place, None) };
         // The title needs the room more than the time of the cache.
-        let (cache, cache_below) = if below.is_some() { (None, cache) } else { (cache, None) };
+        let (cache, cache_below) = if below.is_some() {
+            (None, cache)
+        } else {
+            (cache, None)
+        };
         // What stands behind only gets what the title leaves.
         let rest = div().flex_1().min_w_0().truncate().children(behind);
         let line = div()
@@ -723,12 +775,12 @@ impl NativeManagementPanel {
                     .child(self.busy_mark(&RoomBusy::default())),
             )
             .when(!blocks.is_empty(), |entry| {
-                entry.child(
-                    div()
-                        .min_w_0()
-                        .pl(px(20.))
-                        .child(markdown_blocks(self.locale, blocks, &prefix, cx)),
-                )
+                entry.child(div().min_w_0().pl(px(20.)).child(markdown_blocks(
+                    self.locale,
+                    blocks,
+                    &prefix,
+                    cx,
+                )))
             })
             .when(!said.tool.is_empty(), |entry| {
                 entry.child(

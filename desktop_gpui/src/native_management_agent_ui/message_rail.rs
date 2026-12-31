@@ -14,6 +14,7 @@ fn ticks(count: usize) -> impl Iterator<Item = usize> {
 
 /// How a message begins, for the hint of its tick.
 fn preview(text: &str) -> String {
+    let text = alera_core::chat_card::words(text);
     let text = text.trim();
     let mut preview = text.chars().take(160).collect::<String>();
     if preview.len() < text.len() {

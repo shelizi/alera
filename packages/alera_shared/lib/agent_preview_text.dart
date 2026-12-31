@@ -1,3 +1,5 @@
+import 'chat_card_words.dart';
+
 /// A prompt or message of an Agent as the plain text of a preview.
 ///
 /// A startup command that could not be pasted reaches the Agent with ` ⏎ `
@@ -8,10 +10,12 @@
 String agentPreviewText(String source) {
   final lines = <String>[];
   var fenced = false;
-  final broken = source
-      .replaceAll(' \u23CE ', '\n')
-      .replaceAll('<LF>', '\n')
-      .replaceAll('<TAB>', ' ');
+  final broken = chatCardWords(
+    source
+        .replaceAll(' \u23CE ', '\n')
+        .replaceAll('<LF>', '\n')
+        .replaceAll('<TAB>', ' '),
+  );
   for (final raw in broken.split('\n')) {
     if (raw.trimLeft().startsWith('```')) {
       fenced = !fenced;

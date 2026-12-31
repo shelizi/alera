@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
@@ -91,7 +92,7 @@ class ManagementRoomSentLine extends StatelessWidget {
       color: colors.onSurfaceVariant,
     );
     final tint = managementDeliveryTint(colors, message.delivery);
-    final start = message.text
+    final start = chatCardWords(message.text)
         .split('\n')
         .map((line) => line.trim())
         .firstWhere((line) => line.isNotEmpty, orElse: () => '');

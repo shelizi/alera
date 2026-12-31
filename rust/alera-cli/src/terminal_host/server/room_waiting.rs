@@ -51,7 +51,8 @@ impl ServerActor {
         let mut shown = self.with_quotes(&open).await?;
         // Its questions hold the same words.
         for (value, message) in shown.iter_mut().zip(&open) {
-            value["text"] = json!(one_line(&message.text, MAX_TITLE_CHARS));
+            let said = alera_core::chat_card::words(&message.text);
+            value["text"] = json!(one_line(&said, MAX_TITLE_CHARS));
         }
         Ok(shown)
     }

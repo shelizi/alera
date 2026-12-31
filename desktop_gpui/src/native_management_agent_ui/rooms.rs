@@ -1,11 +1,21 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
+    center_tabs::BotChatEvent,
+    chat_completion::CompletionChoice,
+    chat_list::{adjacent, at_end, keep_place},
+    chat_reader::ChatReader,
+    prompt_queue::PromptRecall,
+    rooms_board::{RoomBoard, RoomPanel},
+    rooms_kept::{ask_page, ask_rooms},
+    rooms_lead::LeadForm,
+    rooms_lead_model::LeadOptions,
+    rooms_outgoing::RoomOutgoing,
     rooms_peer,
-    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::{show_row, RoomRelations, RoomSeek}, chat_list::{adjacent, at_end, keep_place}, chat_reader::ChatReader, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
-    rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
-    rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, rooms_view::NOT_INTERRUPTED, *,
+    rooms_relations::{show_row, RoomRelations, RoomSeek},
+    rooms_view::NOT_INTERRUPTED,
+    rooms_work::RoomClosing,
+    *,
 };
-use alera_gpui_desktop::{management_citations::cite, message_file_links::link_files};
 use alera_gpui_desktop::management_room_accepted::AcceptedOnCards;
 use alera_gpui_desktop::management_room_notices::{RoomNotice, RoomNotices};
 use alera_gpui_desktop::{
@@ -16,6 +26,7 @@ use alera_gpui_desktop::{
         RoomTarget,
     },
 };
+use alera_gpui_desktop::{management_citations::cite, message_file_links::link_files};
 use std::{
     collections::{BTreeSet, VecDeque},
     rc::Rc,
@@ -327,7 +338,8 @@ fn room_row(key: String, layout: u64) -> ManagementHistoryRow {
 
 /// The words of a message as `text` puts them, with what is known about those it refers to.
 pub(super) fn cited_words(message: &RoomMessage, text: &str) -> Vec<MarkdownBlock> {
-    let mut words = management_markdown::parse(alera_gpui_desktop::editor_chat_context::words_only(text));
+    let mut words =
+        management_markdown::parse(alera_gpui_desktop::editor_chat_context::words_only(text));
     cite(&mut words, &message.citations);
     link_files(&mut words, &message.file_links);
     words
@@ -349,7 +361,10 @@ fn became(
         return None;
     }
     let last = before.messages.last().map_or(0, |message| message.sequence);
-    let newer = page.messages.iter().filter(|message| message.sequence > last);
+    let newer = page
+        .messages
+        .iter()
+        .filter(|message| message.sequence > last);
     let mut said = newer.filter(|message| message.author_id.as_deref() == Some(bot));
     said.next().map(|message| message.id.clone())
 }
@@ -510,6 +525,7 @@ impl NativeManagementPanel {
         .unwrap_or_else(|| {
             super::rooms_close_question::own_answer_words(self.locale, &message.text)
         });
+        let words = alera_core::chat_card::words(&words);
         let start = words.trim().lines().next().unwrap_or_default();
         let quote = (id.to_owned(), start.to_owned(), message.project_id.clone());
         self.clear_recipient();
@@ -668,10 +684,8 @@ impl NativeManagementPanel {
         let listed = self.spreads() || self.mode == Mode::Sessions;
         // The dock counts what is new for the tab, also while it is closed.
         let counts = !self.open && !self.center && !self.hub;
-        let shown = self.open
-            && self.in_room()
-            && self.mode == Mode::Chat
-            && self.room_window_visible();
+        let shown =
+            self.open && self.in_room() && self.mode == Mode::Chat && self.room_window_visible();
         let notice = self.relay.changes().rooms();
         let notice_changed = notice != self.rooms.notice_seen;
         let notice_due = alera_gpui_desktop::management_session_changes::notice_refresh_due(
@@ -737,7 +751,9 @@ impl NativeManagementPanel {
                     });
                     let workers = state.as_ref().map_or(&[][..], |state| &state.workers);
                     let ended = notices.misses(workers);
-                    let ended = ended.then(|| read_page(&relay, "", None, None).ok()).flatten();
+                    let ended = ended
+                        .then(|| read_page(&relay, "", None, None).ok())
+                        .flatten();
                     let ended = ended.into_iter().flat_map(|page| page.messages);
                     let ended = ended
                         .filter_map(|message| message.assignment_id.zip(message.event))
@@ -817,11 +833,24 @@ impl NativeManagementPanel {
         self.load_room_commands(cx);
         self.note_ask(cx);
         // Which project the words will belong to is known when they are posted.
-        let shown = self.rooms.state.iter().filter(|_| self.shows_all_projects());
-        let told = shown.flat_map(|state| state.live.clone()).collect::<Vec<_>>();
-        let newest = look.page.as_ref().and_then(|page| page.as_ref().ok()?.0.as_ref());
+        let shown = self
+            .rooms
+            .state
+            .iter()
+            .filter(|_| self.shows_all_projects());
+        let told = shown
+            .flat_map(|state| state.live.clone())
+            .collect::<Vec<_>>();
+        let newest = look
+            .page
+            .as_ref()
+            .and_then(|page| page.as_ref().ok()?.0.as_ref());
         let newest = newest.unwrap_or(&self.rooms.page);
-        let live = self.rooms.source.saying.shown(&told, newest, Instant::now());
+        let live = self
+            .rooms
+            .source
+            .saying
+            .shown(&told, newest, Instant::now());
         // Reading the same words again would cost time with every look.
         let mut known = std::mem::take(&mut self.rooms.live);
         for said in live {
@@ -853,7 +882,12 @@ impl NativeManagementPanel {
                     let mut messages = next.messages.iter();
                     messages.any(|message| message.id == *id && message.is_any(&["queued"]))
                 };
-                if self.rooms.not_sent_now.as_ref().is_some_and(|id| !waits(id)) {
+                if self
+                    .rooms
+                    .not_sent_now
+                    .as_ref()
+                    .is_some_and(|id| !waits(id))
+                {
                     self.rooms.not_sent_now = None;
                     if self.rooms.error == Some(NOT_INTERRUPTED) {
                         self.rooms.error = None;
@@ -895,7 +929,9 @@ impl NativeManagementPanel {
     pub(super) fn show_page(&mut self, mut page: RoomPage) {
         let open = self.rooms.open.clone().unwrap_or_default();
         let worktree = self.rooms.worktree.clone();
-        self.rooms.outgoing.show_in(&mut page, &open, worktree.as_deref());
+        self.rooms
+            .outgoing
+            .show_in(&mut page, &open, worktree.as_deref());
         if self.is_drawing_place() {
             // The rows follow with the next frame.
             self.rooms.page = page;
@@ -978,7 +1014,11 @@ impl NativeManagementPanel {
         let first = first.sequence;
         let near_top = self.rooms.rows.logical_scroll_top().item_ix < 5
             && !self.rooms.rows.is_following_tail();
-        let seeks = self.rooms.seek.as_ref().is_some_and(RoomSeek::can_be_reached);
+        let seeks = self
+            .rooms
+            .seek
+            .as_ref()
+            .is_some_and(RoomSeek::can_be_reached);
         let wanted = near_top || seeks || self.rooms.reading.reaches();
         if !self.rooms.page.has_more || !wanted || self.rooms.polling {
             return;
@@ -1117,16 +1157,16 @@ impl NativeManagementPanel {
                     .filter(|_| {
                         elsewhere
                             || matches!(
-                            method,
-                            "answerRoomQuestion"
-                                | "dismissRoomQuestion"
-                                | "sendRoomMessageNow"
-                                | "stopAssignment"
-                                | "takeBackRemoteWork"
-                                | "takeOverPeerWork"
-                                | "handBackPeerWork"
-                                | "askLeadForPeerWork"
-                        )
+                                method,
+                                "answerRoomQuestion"
+                                    | "dismissRoomQuestion"
+                                    | "sendRoomMessageNow"
+                                    | "stopAssignment"
+                                    | "takeBackRemoteWork"
+                                    | "takeOverPeerWork"
+                                    | "handBackPeerWork"
+                                    | "askLeadForPeerWork"
+                            )
                     })
                     .map(|reason| (failure, reason));
                 panel.rooms.not_sent_now = sent_now.filter(|_| done.is_none());
@@ -1241,7 +1281,10 @@ impl NativeManagementPanel {
                     .map(|target| target.id.as_str())
                     .chain(self.rooms.also_to.iter().map(|_| ""))
                     .collect();
-                let key = alera_gpui_desktop::editor_assist::room_sent_key(&recipients, self.rooms.starts);
+                let key = alera_gpui_desktop::editor_assist::room_sent_key(
+                    &recipients,
+                    self.rooms.starts,
+                );
                 self.with_shown_editor(&text, key.as_deref(), max, cx)
             }
         };
@@ -1266,7 +1309,11 @@ impl NativeManagementPanel {
         };
         self.rooms.sent_here.push(message.id.clone());
         self.rooms.panel = RoomPanel::Messages;
-        let lead = self.rooms.state.as_ref().and_then(|room| room.lead.as_ref());
+        let lead = self
+            .rooms
+            .state
+            .as_ref()
+            .and_then(|room| room.lead.as_ref());
         self.rooms.old_suggestion = lead.and_then(|lead| lead.suggestion.clone());
         draft.update(cx, |input, cx| input.set_query("", cx));
         self.clear_recipient();

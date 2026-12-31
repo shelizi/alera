@@ -1,12 +1,11 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
-    rooms_folded,
-    rooms_peer,
     center_tabs::BotChatEvent,
     chat_list::{at_end, jump_button},
     composer_view::round_button,
     rooms::NOT_SENT,
     rooms_board::RoomPanel,
+    rooms_folded, rooms_peer,
     rooms_projects::ProjectList,
     transcript_view::column,
     *,
@@ -19,17 +18,20 @@ use alera_gpui_desktop::{
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveRight, MoveUp};
 use gpui_kit::component::menu::DropdownMenu as _;
 
-pub(super) const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
+pub(super) const NOT_STOPPED: &str =
+    "The worker could not be stopped. Open its Terminal to check it.";
 /// Below this a heading has no room for a second label.
 const NARROW: f32 = 520.;
 pub(super) const ON_ITS_WAY: &str = "The message is already on its way.";
-pub(super) const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
+pub(super) const NOT_INTERRUPTED: &str =
+    "The worker could not be interrupted. Its state may have changed.";
 
 /// The color of links in what an Agent writes.
 pub(super) const LINK: u32 = 0x8bb5ed;
 
 pub(super) fn first_line(text: &str) -> String {
-    text.trim().lines().next().unwrap_or_default().to_owned()
+    let said = alera_core::chat_card::words(text);
+    said.trim().lines().next().unwrap_or_default().to_owned()
 }
 
 pub(super) fn event_tint(event: Option<AssignmentState>) -> u32 {
@@ -452,8 +454,8 @@ impl NativeManagementPanel {
             .filter(|item| item.remote.as_ref().is_some_and(|remote| remote.can_check))
             .map(|item| item.id.clone())
         {
-            buttons.push(button("Check Again").on_click(cx.listener(
-                move |panel, _, _, cx| {
+            buttons.push(
+                button("Check Again").on_click(cx.listener(move |panel, _, _, cx| {
                     panel.change_room(
                         "checkRemoteWork",
                         json!({"assignmentId":id}),
@@ -461,14 +463,12 @@ impl NativeManagementPanel {
                         |_, _, _| {},
                         cx,
                     );
-                },
-            )));
+                })),
+            );
         }
         let remote = worker
             .or(told)
-            .filter(|item| {
-                item.remote.is_some() && item.state != AssignmentState::Unknown
-            })
+            .filter(|item| item.remote.is_some() && item.state != AssignmentState::Unknown)
             .cloned();
         if let Some(item) = remote {
             let name = item
@@ -478,24 +478,22 @@ impl NativeManagementPanel {
             let label = self.tf("Open On {name}", &[("name", name)]);
             let id = gpui::SharedString::from(format!("room-open-remote-{}", message.id));
             let open = rooms_folded::open_button(id, label, true, true)
-            .disabled(!enabled)
-            .on_click(cx.listener(move |panel, _, window, cx| {
-                panel.open_remote_place(&item, window, cx);
-            }));
+                .disabled(!enabled)
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    panel.open_remote_place(&item, window, cx);
+                }));
             open_worker = Some(open);
         } else if let Some((workspace, tab)) = tab {
             let id = gpui::SharedString::from(format!("room-open-{}", message.id));
             let label = self.t(link_label(message));
             let open = rooms_folded::open_button(id, label, true, true).disabled(!enabled);
-            open_worker = Some(open.on_click(cx.listener(
-                move |panel, _, _, cx| {
-                    panel.rooms.peek = None;
-                    cx.emit(BotChatEvent::OpenWorker {
-                        workspace: workspace.clone(),
-                        tab: tab.clone(),
-                    });
-                },
-            )));
+            open_worker = Some(open.on_click(cx.listener(move |panel, _, _, cx| {
+                panel.rooms.peek = None;
+                cx.emit(BotChatEvent::OpenWorker {
+                    workspace: workspace.clone(),
+                    tab: tab.clone(),
+                });
+            })));
         }
         if message.wakes.is_some() && self.has_checks() {
             buttons.push(
@@ -538,9 +536,9 @@ impl NativeManagementPanel {
             let stopping = item.remote.as_ref().is_some_and(|remote| remote.stopping);
             if item.state.is_active() && !stopping {
                 let item = item.clone();
-                buttons.push(button("Stop").on_click(cx.listener(
-                    move |panel, _, window, cx| panel.stop_work(&item, window, cx),
-                )));
+                buttons.push(button("Stop").on_click(
+                    cx.listener(move |panel, _, window, cx| panel.stop_work(&item, window, cx)),
+                ));
             }
         }
         // A task another computer did not take, to choose something else.
@@ -552,11 +550,9 @@ impl NativeManagementPanel {
                 .is_some_and(|work| work.remote.is_some());
         if failed && message.mine() && elsewhere && !rooms_peer::is_further_remote(message) {
             let task = message.clone();
-            buttons.push(
-                button("Change and Send Again").on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.send_elsewhere_again(task.clone(), cx)
-                })),
-            );
+            buttons.push(button("Change and Send Again").on_click(
+                cx.listener(move |panel, _, _, cx| panel.send_elsewhere_again(task.clone(), cx)),
+            ));
         }
         if !message.confirmed() {
             if failed {
@@ -654,7 +650,9 @@ impl NativeManagementPanel {
         let several = self.several_recipients(cx);
         let one = several.is_none();
         let chosen = one
-            && (target.is_some() || self.rooms.reply.is_some() || self.rooms.remote.selected.is_some());
+            && (target.is_some()
+                || self.rooms.reply.is_some()
+                || self.rooms.remote.selected.is_some());
         let (to, tint) = match target.or(lead) {
             Some(name) => {
                 let label = if self.rooms.starts || self.rooms.remote.selected.is_some() {

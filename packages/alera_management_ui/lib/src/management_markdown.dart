@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -135,7 +136,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     final color = gone ? muted : ManagementColors.link;
     final said = [
       ?cited?.author,
-      ?cited?.text.trim().split('\n').first,
+      if (cited != null) chatCardWords(cited.text).trim().split('\n').first,
     ].where((part) => part.isNotEmpty).join(': ');
     final label = words.isNotEmpty
         ? words

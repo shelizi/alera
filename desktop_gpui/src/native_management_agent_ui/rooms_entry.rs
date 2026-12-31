@@ -1,18 +1,24 @@
 //! How one message of the group chat looks. Everything about it lies in its
 //! card: the heading, the words, the files, and then what became of it.
-use alera_gpui_desktop::editor_chat_context::{split_editor_context, words_only};
 use super::{
-    rooms_peer,
+    center_tabs::BotChatEvent,
+    markdown_view::markdown_blocks,
+    rooms_accept::evidence,
     rooms_close_question::{
         asks_to_close, card_choice_words, host_words, is_no_answer, own_answer_words,
     },
-    center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
-    rooms_accept::evidence, rooms_relations::card_answer_question, rooms_undo::taken_back_label,
+    rooms_kinds::EntryKind,
+    rooms_peer,
+    rooms_relations::card_answer_question,
+    rooms_undo::taken_back_label,
     rooms_view::{event_tint, first_line, LINK},
-    transcript_view::column, *,
+    transcript_view::column,
+    *,
 };
+use alera_gpui_desktop::editor_chat_context::{split_editor_context, words_only};
 use alera_gpui_desktop::{
-    management_bot_schedules::local_time, management_bot_work::AssignmentState,
+    management_bot_schedules::local_time,
+    management_bot_work::AssignmentState,
     management_rooms::{RoomAuthor, RoomMessage, RoomSent},
 };
 
@@ -80,11 +86,7 @@ impl NativeManagementPanel {
         };
         let when = local_time(message.created_at.as_deref()).unwrap_or_default();
         let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
-        let mut entry = div()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(2.));
+        let mut entry = div().min_w_0().flex().flex_col().gap(px(2.));
         let project = self.room_name(&message.project_id);
         let project = project
             .filter(|_| {
@@ -122,7 +124,11 @@ impl NativeManagementPanel {
         };
         let label = label.map(|label| {
             let label = muted().text_color(rgb(tint)).child(self.t(label));
-            if progress { label.flex_shrink_0() } else { label.truncate() }
+            if progress {
+                label.flex_shrink_0()
+            } else {
+                label.truncate()
+            }
         });
         // Where there is little room, they get a line of their own.
         let narrow = self.rooms.narrow.get() && label.is_some();
@@ -138,7 +144,11 @@ impl NativeManagementPanel {
         let about = label.into_iter().map(IntoElement::into_any_element);
         let about = about.chain(project).chain(from);
         let about = about.collect::<Vec<_>>();
-        let (beside, below) = if narrow { (Vec::new(), about) } else { (about, Vec::new()) };
+        let (beside, below) = if narrow {
+            (Vec::new(), about)
+        } else {
+            (about, Vec::new())
+        };
         let glyph = match message.author {
             RoomAuthor::User => None,
             RoomAuthor::Worker if kind == EntryKind::Progress => Some(UiIcon::More),
@@ -250,16 +260,21 @@ impl NativeManagementPanel {
             let chosen = self.remote_model_note(worker);
             entry = entry.children(chosen.map(|note| muted().pl(px(20.)).child(note)));
             entry = entry.children(self.remote_status_note(worker).map(|note| {
-                muted().pl(px(20.)).text_color(rgb(AGENT_BLOCKED)).child(note)
+                muted()
+                    .pl(px(20.))
+                    .text_color(rgb(AGENT_BLOCKED))
+                    .child(note)
             }));
         }
         let owner = worker.filter(|_| page.is_newest_of_worker(message, &self.rooms.accepted));
-        entry = entry.children(owner.and_then(|worker| self.peer_owner_note(worker)).map(|note| {
-            muted().pl(px(20.)).child(note)
-        }));
-        let away = message.while_away.then(|| {
-            local_time(message.remote_at.as_deref())
-        });
+        entry = entry.children(
+            owner
+                .and_then(|worker| self.peer_owner_note(worker))
+                .map(|note| muted().pl(px(20.)).child(note)),
+        );
+        let away = message
+            .while_away
+            .then(|| local_time(message.remote_at.as_deref()));
         entry = entry.children(away.flatten().map(|time| {
             let words = self.tf(
                 "Happened at {time}, while this computer was not connected.",
@@ -284,7 +299,11 @@ impl NativeManagementPanel {
         }
         if let (_, Some(context)) = split_editor_context(&message.text) {
             let id = format!("management-room-editor-{}", message.id);
-            entry = entry.child(div().flex().child(self.editor_context_card(&id, &context, cx)));
+            entry = entry.child(
+                div()
+                    .flex()
+                    .child(self.editor_context_card(&id, &context, cx)),
+            );
         }
         let changes = self.room_changes(message, cx);
         entry = entry.children(changes.map(|card| card.when(!mine, |card| card.pl(px(20.)))));
@@ -309,7 +328,10 @@ impl NativeManagementPanel {
             let work = work.and_then(|target| page.workers.get(&target.id));
             let note = work.and_then(|work| self.remote_message_note(work, &message.id));
             entry = entry.children(note.map(|note| {
-                muted().pl(px(20.)).text_color(rgb(AGENT_BLOCKED)).child(note)
+                muted()
+                    .pl(px(20.))
+                    .text_color(rgb(AGENT_BLOCKED))
+                    .child(note)
             }));
         }
         // What a Bot tells a worker is on its way like a message of the user.
@@ -323,7 +345,13 @@ impl NativeManagementPanel {
             } else {
                 to_worker("told", line.text_color(rgb(linked)), cx).into_any_element()
             };
-            let line = div().max_w_full().min_w_0().flex().gap_2().pl(px(20.)).child(line);
+            let line = div()
+                .max_w_full()
+                .min_w_0()
+                .flex()
+                .gap_2()
+                .pl(px(20.))
+                .child(line);
             entry = entry.child(line.children(busy.as_ref().map(|busy| self.busy_mark(busy))));
         }
         let (busy, delivery) = match mine && !apart {
@@ -331,10 +359,12 @@ impl NativeManagementPanel {
             false => (None, None),
         };
         let taken_back = message.taken_back.filter(|_| !apart).map(taken_back_label);
-        let taken_back = taken_back.map(|(label, tint)| {
-            muted().text_color(rgb(tint)).child(self.t(label))
-        });
-        let last = message.assignment_id.as_ref().filter(|_| page.is_last_report(message));
+        let taken_back =
+            taken_back.map(|(label, tint)| muted().text_color(rgb(tint)).child(self.t(label)));
+        let last = message
+            .assignment_id
+            .as_ref()
+            .filter(|_| page.is_last_report(message));
         let checked = last.and_then(|id| {
             let accepted = self.accepted_words(&message.id);
             let words = accepted.map(|accepted| accepted.text.trim());
@@ -363,7 +393,10 @@ impl NativeManagementPanel {
             );
         }
         if let Some(reason) = self.not_accepted(message) {
-            let reason = div().text_xs().text_color(rgb(AGENT_BLOCKED)).child(self.t(reason));
+            let reason = div()
+                .text_xs()
+                .text_color(rgb(AGENT_BLOCKED))
+                .child(self.t(reason));
             entry = entry.child(reason.pl(px(20.)));
         }
         if peeked {
@@ -388,7 +421,9 @@ impl NativeManagementPanel {
             let id = gpui::SharedString::from(format!("room-{part}-{}", message.id));
             icon_button(id, kind, self.t(label), false).xsmall()
         };
-        let text = self.said(message).trim().to_owned();
+        let text = alera_core::chat_card::words(&self.said(message))
+            .trim()
+            .to_owned();
         let copy = (!text.is_empty()).then(|| {
             button("copy", UiIcon::Copy, "Copy message").on_click(move |_, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
@@ -417,14 +452,20 @@ impl NativeManagementPanel {
     ) -> gpui::AnyElement {
         let id = message.id.clone();
         let replies = self.can_reply(message);
-        let text = self.said(message).trim().to_owned();
+        let text = alera_core::chat_card::words(&self.said(message))
+            .trim()
+            .to_owned();
         let (reply, copy) = (self.t("Reply"), self.t("Copy message"));
         let related = message.confirmed() && self.shows_relations();
         let relations = related.then(|| self.t("Show Related Messages"));
         let marked = self.rooms.marked.as_ref() == Some(&id);
         let pinned = self.pinned(message);
         let pin = pinned.map(|pinned| {
-            self.t(if pinned { "Unpin Message" } else { "Pin Message" })
+            self.t(if pinned {
+                "Unpin Message"
+            } else {
+                "Pin Message"
+            })
         });
         let owner = cx.entity().downgrade();
         let (pin_owner, pin_id) = (owner.clone(), id.clone());
@@ -580,7 +621,9 @@ impl NativeManagementPanel {
         };
         div()
             .min_w_0()
-            .when(message.author != RoomAuthor::User, |words| words.pl(px(20.)))
+            .when(message.author != RoomAuthor::User, |words| {
+                words.pl(px(20.))
+            })
             .child(self.words_with_files(
                 format!("room-{}-text", message.id),
                 text,

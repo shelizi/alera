@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
 
 import 'management_editor_context_card.dart';
@@ -199,7 +200,7 @@ class ManagementRoomEntry extends StatelessWidget {
         ? (answers?.authorName, answers?.text)
         : (quote.author, quote.text);
     if (author == null || text == null) return null;
-    return (author, text.trim().split('\n').first);
+    return (author, chatCardWords(text).trim().split('\n').first);
   }
 
   Widget _quoted(
@@ -561,7 +562,7 @@ class ManagementRoomEntry extends StatelessWidget {
                       each.id,
                       each.text,
                     ) ??
-                    each.text.trim().split('\n').first,
+                    chatCardWords(each.text).trim().split('\n').first,
                 switch (actions.showAlso) {
                   final show? => () => show(each.id),
                   null => null,

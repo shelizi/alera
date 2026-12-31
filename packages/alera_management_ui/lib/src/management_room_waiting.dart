@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
 
 import 'management_close_question.dart';
@@ -27,7 +28,7 @@ typedef ManagementRoomWaitingApproval = ({
 /// The first line of what is asked, in the language of the app.
 String managementQuestionTitle(BuildContext context, ManagementRoomMessage it) {
   final first = it.question?.items.firstOrNull?.question ?? it.text;
-  return managementCloseQuestion(context, first.trim().split('\n').first);
+  return managementCloseQuestion(context, chatCardWords(first).trim().split('\n').first);
 }
 
 class ManagementRoomWaitingQuestionRow extends StatelessWidget {

@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/background_notices/domain/room_notice.dart';
+import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/widgets.dart' show Locale;
 
 const _longestText = 240;
@@ -18,7 +19,7 @@ String roomNoticeTitle(Locale locale, RoomNotice notice) => translateMobile(
 
 /// What was said, as plain text.
 String roomNoticeText(Locale locale, RoomNotice notice) {
-  final said = notice.text
+  final said = chatCardWords(notice.text)
       .replaceAll(RegExp(r'^\s{0,3}#{1,6}\s+', multiLine: true), '')
       .replaceAll('**', '')
       .replaceAll('`', '')

@@ -20,7 +20,7 @@ impl NativeManagementPanel {
             newest.map(|at| at + 1) == Some(index) && !self.turn_live()
         });
         let copied = self.copied.as_deref() == Some(message.key.as_str());
-        let text = message.text.clone();
+        let text = alera_core::chat_card::words(&message.text).into_owned();
         let button = |name: &str, kind, label: &str, enabled: bool| {
             let label = chat_text(
                 self.locale,

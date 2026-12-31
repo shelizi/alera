@@ -74,6 +74,12 @@ pub struct RoomNotices {
     pub earlier: i64,
 }
 
+/// A card is told by its words, which are read before the text is cut.
+fn beginning(text: String) -> String {
+    let said = crate::chat_card::words(&text);
+    said.chars().take(MAX_TEXT as usize).collect()
+}
+
 pub(super) async fn note(
     connection: &mut SqliteConnection,
     message: &str,
@@ -109,7 +115,7 @@ impl RuntimeStore {
                 earlier: 0,
             });
         };
-        let rows = sqlx::query("SELECT n.sequence,n.kind,n.messageId,COALESCE(m.assignmentId,m.id) AS about,m.authorName,COALESCE(a.title,w.title) AS title,COALESCE(p.name,w.hostName||' / '||w.projectName) AS projectName,substr(m.text,1,?3) AS text,m.createdAt,
+        let rows = sqlx::query("SELECT n.sequence,n.kind,n.messageId,COALESCE(m.assignmentId,m.id) AS about,m.authorName,COALESCE(a.title,w.title) AS title,COALESCE(p.name,w.hostName||' / '||w.projectName) AS projectName,CASE WHEN instr(m.text,'alera-card')>0 THEN m.text ELSE substr(m.text,1,?3) END AS text,m.createdAt,
                 (m.sequence<=COALESCE((SELECT readSequence FROM roomState WHERE id=1),0)
                  OR m.sequence<=COALESCE(r.readSequence,0)
                  OR EXISTS(SELECT 1 FROM roomQuestions q WHERE q.messageId=m.id AND q.closedAt IS NOT NULL)
@@ -143,7 +149,7 @@ impl RuntimeStore {
                     author_name: row.try_get("authorName")?,
                     title: row.try_get("title")?,
                     project_name: row.try_get("projectName")?,
-                    text: row.try_get("text")?,
+                    text: beginning(row.try_get("text")?),
                     created_at: row.try_get("createdAt")?,
                     settled: row.try_get("settled")?,
                 })
