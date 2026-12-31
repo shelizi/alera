@@ -9,6 +9,7 @@ import 'management_available_agents.dart';
 import 'management_host_reason.dart';
 import 'management_remote_hosts.dart';
 import 'management_room_agents_controller.dart';
+import 'management_room_answers.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_history.dart';
 import 'management_room_pinning.dart';
@@ -1485,20 +1486,12 @@ class ManagementRoomsController extends ChangeNotifier {
     if (_error == failed.error) _error = null;
   }
 
+  late final _answers = ManagementRoomAnswers(client: () => client, act: _act);
   Future<bool> answer(
     ManagementRoomMessage message,
     List<List<int>> choices, [
     List<String?> own = const [],
-  ]) => _act(
-    () => client.answerRoomQuestion(
-      id: const Uuid().v4(),
-      questionId: message.id,
-      choices: choices,
-      own: own,
-    ),
-    'The answer could not be sent. The question may be closed.',
-    reasons: true,
-  );
+  ]) => _answers.answer(message, choices, own);
 
   /// Everything that waits for the user, whatever project is shown.
   List<ManagementRoomMessage> get questions => _state?.questions ?? const [];
@@ -1512,28 +1505,13 @@ class ManagementRoomsController extends ChangeNotifier {
       (message.assignmentId == null ||
           worker(message.assignmentId)?.workerBotId != null);
 
-  Future<bool> dismiss(ManagementRoomMessage message, String text) => _act(
-    () => client.dismissRoomQuestion(
-      id: const Uuid().v4(),
-      questionId: message.id,
-      text: text,
-    ),
-    'The question could not be closed. It may be closed already.',
-    reasons: true,
-  );
+  Future<bool> dismiss(ManagementRoomMessage message, String text) =>
+      _answers.dismiss(message, text);
 
   Future<bool> resolveBotCreation(
     ManagementRoomMessage message,
     bool approved,
-  ) => _act(
-    () => client.resolveBotCreationQuestion(
-      id: const Uuid().v4(),
-      questionId: message.id,
-      approved: approved,
-    ),
-    'The Bot preview could not be resolved. Check the settings and try again.',
-    reasons: true,
-  );
+  ) => _answers.resolveBotCreation(message, approved);
 
   /// Set by the view. Without it nothing is confirmed.
   ManagementTakenOverQuestion? confirmTakenOver;
