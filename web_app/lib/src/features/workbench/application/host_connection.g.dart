@@ -53,7 +53,7 @@ final class HostConnectionProvider
   }
 }
 
-String _$hostConnectionHash() => r'099aaecd31634664275bd3e9fb5ed6b78d0aedb7';
+String _$hostConnectionHash() => r'8278e8d2200cf9c920d0242b4d33e4cde01bcbf0';
 
 /// The live client of one Host. A lost transport reconnects with backoff.
 

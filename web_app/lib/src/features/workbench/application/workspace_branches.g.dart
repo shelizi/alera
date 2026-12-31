@@ -265,7 +265,7 @@ final class BranchFavoritesProvider
   }
 }
 
-String _$branchFavoritesHash() => r'cdb131d7fb32732cad4fb7f49ec1cd86eb62079a';
+String _$branchFavoritesHash() => r'6cea09710a7e6173ea6752d6e2d734fa362c5db1';
 
 /// Null when the Host does not share favorites.
 

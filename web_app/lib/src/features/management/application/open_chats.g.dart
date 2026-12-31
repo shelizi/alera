@@ -81,7 +81,7 @@ final class ManagementBotsProvider
   }
 }
 
-String _$managementBotsHash() => r'c0f3d6cfecbe5fcbcc78f3f855e94eaf4a9c7ff1';
+String _$managementBotsHash() => r'7a82bd94d7d3f901a08b1e87bb8d295f3eaa4264';
 
 /// The Bots of a Host, read again while something shows them. Without access
 /// there is nothing in it.
