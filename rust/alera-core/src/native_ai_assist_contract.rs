@@ -102,12 +102,13 @@ pub enum NativeAiAssistOperation {
     AgentTitle,
     AgentWorkReport,
     SpeechMessage,
+    EditorAssist,
 }
 
 impl NativeAiAssistOperation {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::MergeConflicts, Self::PullRequestDetails, Self::ReadingDiff,
-        Self::WorkspaceIdentity, Self::AgentTitle, Self::AgentWorkReport, Self::SpeechMessage,
+        Self::WorkspaceIdentity, Self::AgentTitle, Self::AgentWorkReport, Self::SpeechMessage, Self::EditorAssist,
     ];
 
     pub fn key(self) -> &'static str {
@@ -119,6 +120,7 @@ impl NativeAiAssistOperation {
             Self::AgentTitle => "agentTitle",
             Self::AgentWorkReport => "agentWorkReport",
             Self::SpeechMessage => "speechMessage",
+            Self::EditorAssist => "editorAssist",
         }
     }
 
@@ -131,6 +133,7 @@ impl NativeAiAssistOperation {
             Self::AgentTitle => "Agent Titles",
             Self::AgentWorkReport => "Agent Work Reports",
             Self::SpeechMessage => "Speech Messages",
+            Self::EditorAssist => "Editor Assistant",
         }
     }
 
