@@ -28,8 +28,10 @@ import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/agent_history_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
+import 'package:alera_web/src/features/workbench/presentation/archived_workspaces_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/collapsed_projects.dart';
 import 'package:alera_web/src/features/workbench/presentation/command_palette.dart';
+import 'package:alera_web/src/features/workbench/presentation/host_details_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/host_settings_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/phone_workbench.dart';
@@ -349,6 +351,65 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     ),
   );
 
+  Future<void> _showArchived() async {
+    final catalog = ref.read(hostCatalogProvider(_host.id)).value;
+    if (catalog == null) return;
+    final chosen = await showDialog<WorkspaceSummary>(
+      context: context,
+      builder: (_) => ArchivedWorkspacesDialog(catalog: catalog),
+    );
+    if (chosen != null && mounted) await _workspaceCommands?.restore(chosen);
+  }
+
+  void _showHostDetails() => unawaited(
+    showDialog<void>(
+      context: context,
+      builder: (_) => HostDetailsDialog(host: _host),
+    ),
+  );
+
+  /// This Host among the devices of the account. Null with an older server,
+  /// which cannot rename it either.
+  CloudDevice? _hostDevice() => ref
+      .read(accountDevicesProvider)
+      .value
+      ?.where((device) => device.isHost && device.id == _host.id)
+      .firstOrNull;
+
+  /// Renames it for the whole account, as the list of devices does.
+  Future<void> _renameHost(CloudDevice device) async {
+    final name = await askName(
+      context,
+      title: 'Rename Host',
+      current: device.name,
+      // Matches the limit in `cloud/src/relay/devices.rs`.
+      maxLength: 64,
+    );
+    if (name == null || !mounted) return;
+    try {
+      await ref
+          .read(webAccountControllerProvider)
+          ?.changeDevice(device, .rename, value: name);
+    } on Object catch (error) {
+      if (mounted) showError(context, error);
+      return;
+    }
+    if (!mounted) return;
+    ref
+      ..invalidate(accountDevicesProvider)
+      ..invalidate(onlineHostsProvider);
+    if (_host.id != device.id) return;
+    setState(
+      () => _host = .new(
+        id: _host.id,
+        name: name,
+        lastSeenAt: _host.lastSeenAt,
+        relayPublicKey: _host.relayPublicKey,
+        relayKeyVersion: _host.relayKeyVersion,
+      ),
+    );
+  }
+
   void _showQuickOpen(String workspaceId) => unawaited(
     showDialog<void>(
       context: context,
@@ -430,6 +491,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         _openWorkspace(clicked.workspaceId, tabId: clicked.tabId);
       }
     });
+    // Read before the menu opens, which cannot wait for it.
+    if (_phone) ref.watch(accountDevicesProvider);
     final openLink = ref.watch(linkOpenerProvider);
     final fixedSidebar = _fixedSidebar;
     final fixedPanel = _fixedPanel;
@@ -639,8 +702,14 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     );
   }
 
-  void _showMore(BuildContext button, WorkspaceSummary? workspace) => unawaited(
-    showMenuBelow(button, [
+  void _showMore(BuildContext button, WorkspaceSummary? workspace) {
+    final workspaces = _workspaceCommands;
+    final archives =
+        workspaces != null &&
+        workspaces.canChange &&
+        workspaces.client.supportsWorkspaceArchive;
+    final device = _hostDevice();
+    final entries = <MenuEntry>[
       if (workspace != null)
         .new(
           label: 'Quick Open',
@@ -652,6 +721,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         icon: LucideIcons.calendarClock,
         onSelected: () => _showView(.automations),
       ),
+      if (archives)
+        .new(
+          label: 'Archived Workspaces',
+          icon: LucideIcons.archive,
+          onSelected: () => unawaited(_showArchived()),
+        ),
       .new(
         label: 'Command Palette',
         icon: LucideIcons.keyboard,
@@ -663,12 +738,24 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         onSelected: _showSettings,
       ),
       .new(
+        label: 'Host Details',
+        icon: LucideIcons.monitor,
+        onSelected: _showHostDetails,
+      ),
+      if (device != null)
+        .new(
+          label: 'Rename Host',
+          icon: LucideIcons.pencil,
+          onSelected: () => unawaited(_renameHost(device)),
+        ),
+      .new(
         label: 'My Hosts',
         icon: LucideIcons.monitor,
         onSelected: _showHosts,
       ),
-    ]),
-  );
+    ];
+    unawaited(showMenuBelow(button, entries));
+  }
 
   Widget _collapsedProjects(WorkspaceSummary? workspace) => CollapsedProjects(
     runtimeId: _host.id,

@@ -11,6 +11,7 @@ import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/quotas/application/agent_quotas.dart';
 import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
 import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/link_opener.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
@@ -18,6 +19,8 @@ import 'package:alera_web/src/features/workbench/application/workbench_place_con
 import 'package:alera_web/src/features/workbench/domain/agent_alert.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
+import 'package:alera_web/src/features/workbench/presentation/archived_workspaces_dialog.dart';
+import 'package:alera_web/src/features/workbench/presentation/host_details_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/phone_workbench.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_page.dart';
 import 'package:alera_web/src/features/workbench/presentation/workspace_side_panel.dart';
@@ -77,6 +80,8 @@ class _Client extends FixtureClient {
     },
   ];
 
+  @override
+  bool supportsWorkspaceArchive = true;
   @override
   bool get isConnectionUsable => true;
   @override
@@ -168,6 +173,9 @@ void _testWorkbench(
   Size size = _phone,
   bool opened = true,
   bool chats = true,
+
+  /// Whether the server lists the devices of the account.
+  bool devices = false,
 }) => testWidgets(name, (tester) async {
   tester.view
     ..physicalSize = size
@@ -183,7 +191,11 @@ void _testWorkbench(
   final client = _Client(
     snapshotOf(
       projects: [project('alera')],
-      workspaces: [workspace('main', main: true)],
+      workspaces: [
+        workspace('main', main: true),
+        workspace('old', archived: true),
+        workspace('older', archived: true),
+      ],
       agents: [
         for (final (index, type) in const [
           'claude',
@@ -208,6 +220,19 @@ void _testWorkbench(
       fileSaverProvider.overrideWithValue((_, _) {}),
       onlineHostsProvider.overrideWith((_) async => [host]),
       agentQuotasProvider.overrideWithBuild((_, _) async => null),
+      accountDevicesProvider.overrideWith(
+        (_) async => [
+          if (devices)
+            .new(
+              id: fixtureHost,
+              isHost: true,
+              name: 'Studio PC',
+              approved: true,
+              online: true,
+              lastIp: '192.0.2.7',
+            ),
+        ],
+      ),
     ],
   );
   await tester.pumpWidget(
@@ -324,6 +349,98 @@ void main() {
       chats: chats,
     );
   }
+
+  _testWorkbench('an archived workspace comes back from the menu', (
+    tester,
+    container,
+  ) async {
+    await tester.tap(find.byTooltip('More Actions'));
+    await _settle(tester);
+    await tester.tap(find.text('Archived Workspaces'));
+    await _settle(tester);
+    Finder inDialog(String text) => find.descendant(
+      of: find.byType(ArchivedWorkspacesDialog),
+      matching: find.text(text),
+    );
+    expect(inDialog('old'), findsOneWidget);
+    expect(inDialog('main'), findsNothing);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(ArchivedWorkspacesDialog),
+        matching: find.byType(TextField),
+      ),
+      'OLDER',
+    );
+    await _settle(tester);
+    expect(inDialog('old'), findsNothing);
+    await tester.tap(inDialog('Restore'));
+    await _settle(tester);
+    expect(find.byType(ArchivedWorkspacesDialog), findsNothing);
+    final client = await container.read(
+      hostConnectionProvider(fixtureHost).future,
+    );
+    expect((client as _Client).calls, ['restore older']);
+    expect(
+      container.read(workbenchPlaceControllerProvider)?.workspaceId,
+      'older',
+    );
+  });
+
+  _testWorkbench('the menu tells about the Host and offers a new name', (
+    tester,
+    container,
+  ) async {
+    Future<void> choose(String entry) async {
+      await tester.tap(find.byTooltip('More Actions'));
+      await _settle(tester);
+      await tester.tap(find.text(entry));
+      await _settle(tester);
+    }
+
+    await choose('Host Details');
+    final details = find.byType(HostDetailsDialog);
+    for (final text in ['Studio PC', 'Online', '192.0.2.7', fixtureHost]) {
+      expect(
+        find.descendant(of: details, matching: find.text(text)),
+        findsOneWidget,
+        reason: text,
+      );
+    }
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Close'));
+    await _settle(tester);
+
+    await choose('Rename Host');
+    expect(
+      tester
+          .widget<TextField>(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(TextField),
+            ),
+          )
+          .controller!
+          .text,
+      'Studio PC',
+    );
+    await tester.tap(find.text('Cancel'));
+    await _settle(tester);
+  }, devices: true);
+
+  _testWorkbench('what the Host or the server cannot do is left out', (
+    tester,
+    container,
+  ) async {
+    final client = await container.read(
+      hostConnectionProvider(fixtureHost).future,
+    );
+    (client as _Client).supportsWorkspaceArchive = false;
+    await tester.tap(find.byTooltip('More Actions'));
+    await _settle(tester);
+    expect(find.text('Host Details'), findsOneWidget);
+    expect(find.text('Archived Workspaces'), findsNothing);
+    expect(find.text('Rename Host'), findsNothing);
+  });
 
   _testWorkbench('back takes one step to the page that led here', (
     tester,
