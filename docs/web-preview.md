@@ -4,7 +4,7 @@ A tab can show an HTML file of the workspace or a web address. It uses the brows
 
 ## How to open one
 
-- **Open Preview** in the editor of an `.html` or `.htm` file. **Open Source** in the preview leads back to the editor. The preview shows the saved file and loads again after a file it uses was saved.
+- **Open Preview** in the editor of an `.html` or `.htm` file. **Open Source** in the preview leads back to the editor. The preview shows the saved file and loads again after a file it uses was saved. A web page that was reached from it does not load again, so nothing typed there is lost.
 - **New Web Preview** in the menu of the button for a new tab takes a web address or the path of an HTML file in the workspace. An address without a scheme gets `https`, and `http` for this computer.
 - A web link in a terminal or a Markdown preview offers **Preview in Alera** and **Open in Default Browser** on a right click. The normal click stays as it was. In a terminal whose program reads the mouse, hold Shift. A web link in a chat with a Bot or in the group chat shows the same choice on a click.
 

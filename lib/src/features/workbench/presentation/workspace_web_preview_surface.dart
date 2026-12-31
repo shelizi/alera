@@ -115,9 +115,7 @@ class _WorkspaceWebPreviewSurfaceState
     final watch = _watch = WebPreviewFileWatch(
       files: ref.read(workspaceFileServiceProvider),
       workspacePath: widget.workspace.path,
-      onChanged: () {
-        if (mounted) unawaited(_missing ? _show() : _browser?.reload());
-      },
+      onChanged: _filesChanged,
     );
     browser.page.addListener(_pageChanged);
     unawaited(_open(browser, watch));
@@ -169,6 +167,19 @@ class _WorkspaceWebPreviewSurfaceState
         if (!mounted || _browser != browser || _shown != target) return;
         setState(() => _missing = found == null);
         if (found != null) await browser.showFile(target.path);
+    }
+  }
+
+  /// A page of the network does not depend on the file, and loading it again
+  /// would lose what was typed there.
+  void _filesChanged() {
+    final browser = _browser;
+    if (!mounted || browser == null) return;
+    final page = browser.page.value;
+    if (_missing) {
+      unawaited(_show());
+    } else if (page.file != null || page.address == null) {
+      unawaited(browser.reload());
     }
   }
 

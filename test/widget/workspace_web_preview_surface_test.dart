@@ -19,6 +19,7 @@ class _Browser implements WebPreviewBrowser {
   _Browser({this.problem});
   final WebPreviewUnavailable? problem;
   final calls = <String>[];
+  late ValueChanged<String> onServed;
 
   @override
   final page = ValueNotifier(const WebPreviewPage());
@@ -29,6 +30,7 @@ class _Browser implements WebPreviewBrowser {
     required ValueChanged<String> onServed,
   }) async {
     if (problem case final problem?) throw problem;
+    this.onServed = onServed;
     calls.add('open');
   }
 
@@ -55,10 +57,19 @@ class _Browser implements WebPreviewBrowser {
 }
 
 class _Files extends WorkspaceFileService {
-  final events = StreamController<native.WorkspaceExplorerWatchBatch>();
+  final events =
+      StreamController<native.WorkspaceExplorerWatchBatch>.broadcast();
   final watched = <List<String>>[];
   int starts = 0;
   int stops = 0;
+
+  void changed(List<String> paths) => events.add(
+    native.WorkspaceExplorerWatchBatch(
+      directoryRelativePaths: const [],
+      changedRelativePaths: paths,
+      coalescedEventCount: paths.length,
+    ),
+  );
 
   @override
   Future<native.WorkspaceExplorerWatcherHandle> startExplorerWatcher({
@@ -111,8 +122,10 @@ void main() {
   late List<_Browser> browsers;
   WebPreviewUnavailable? problem;
   late PageStorageBucket bucket;
+  late _Files files;
 
   setUp(() {
+    files = _Files();
     browsers = [];
     bucket = PageStorageBucket();
     problem = null;
@@ -125,7 +138,7 @@ void main() {
   }) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [workspaceFileServiceProvider.overrideWithValue(_Files())],
+        overrides: [workspaceFileServiceProvider.overrideWithValue(files)],
         child: MaterialApp(
           home: Scaffold(
             body: PageStorage(
@@ -241,8 +254,31 @@ void main() {
     expect(browsers.first.calls.last, 'close');
   });
 
+  testWidgets('saving a file renews only a page of the workspace', (
+    tester,
+  ) async {
+    await show(tester, _tab('https://alera.test/'));
+    final browser = browsers.single;
+    browser.onServed('site/index.html');
+    browser.page.value = WebPreviewPage(
+      address: Uri.parse('https://resource-1.webview.invalid/site/index.html'),
+      file: 'site/index.html',
+    );
+    await tester.pump();
+    files.changed(['site/index.html']);
+    await tester.pump(const Duration(seconds: 1));
+    expect(browser.calls.where((call) => call == 'reload'), hasLength(1));
+
+    browser.page.value = WebPreviewPage(
+      address: Uri.parse('https://alera.test/form'),
+    );
+    await tester.pump();
+    files.changed(['site/index.html']);
+    await tester.pump(const Duration(seconds: 1));
+    expect(browser.calls.where((call) => call == 'reload'), hasLength(1));
+  });
+
   testWidgets('saving a file the page read renews it once', (tester) async {
-    final files = _Files();
     var changes = 0;
     final watch = WebPreviewFileWatch(
       files: files,
@@ -257,13 +293,7 @@ void main() {
     expect(files.starts, 1);
     expect(files.watched.last, ['site', '']);
 
-    void changed(List<String> paths) => files.events.add(
-      native.WorkspaceExplorerWatchBatch(
-        directoryRelativePaths: const [],
-        changedRelativePaths: paths,
-        coalescedEventCount: paths.length,
-      ),
-    );
+    final changed = files.changed;
     changed(['site/other.js']);
     await tester.pump(const Duration(seconds: 1));
     expect(changes, 0);
