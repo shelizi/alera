@@ -83,7 +83,7 @@ impl InventoryKind {
 
 pub(crate) fn catalog() -> Value {
     let descriptions=[
-        ("alera.list_projects","List registered Alera projects.",json!({}),vec![]),
+        ("alera.list_projects","List registered Alera projects. The lead of the group chat also sees hosts, the other computers it may give work to. With the hostId of one, lists its projects with their worktrees and the Agent profiles it allows, as that computer offered them last.",json!({"hostId":{"type":"string","maxLength":256}}),vec![]),
         ("alera.list_workspaces","List active workspaces, or include archived ones.",json!({"projectId":{"type":"string"},"includeArchived":{"type":"boolean","default":false}}),vec![]),
         ("alera.list_tabs","List persisted tabs in the exact active workspace (does not open or read tab content).",json!({"workspaceId":{"type":"string","minLength":1}}),vec!["workspaceId"]),
         ("alera.list_terminals","List live Host terminal metadata across workspaces, including Agent state when available. No terminal output or input.",json!({"workspaceId":{"type":"string"}}),vec![]),
@@ -204,6 +204,12 @@ pub(crate) enum ExtraRequest {
         title: Option<String>,
         text: String,
         despite_low_memory: bool,
+        /// Another computer whose Agent does the work.
+        host_id: Option<String>,
+        /// What the other computer is told about the task, beside it.
+        background: Option<String>,
+        /// A message of the group chat whose files go along.
+        attachments_from: Option<String>,
     },
     ResumeSession {
         provider: String,
@@ -235,6 +241,8 @@ pub(crate) enum ExtraRequest {
         assignment_id: String,
         title: Option<String>,
         text: String,
+        /// A message of the group chat whose files go to another computer.
+        attachments_from: Option<String>,
     },
     ShowTerminal {
         workspace_id: String,
@@ -300,8 +308,8 @@ fn extra_catalog() -> Vec<Value> {
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
         schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_worker","Hand one task to a new Agent. For more work on something an Agent did before, use alera.message_worker with that work, also when it was accepted. Pass profileId (from alera.list_agent_profiles) to start that exact Agent without auto-swapping. Omit profileId to let Alera pick the first available Agent from agents.dispatchOrder, skipping Agents that are not installed, waiting at a confirmation screen, or known to be out of quota; the receipt reports who was selected, who was skipped, and why. The optional title names the task for the user in a few words, in its tab and in the group chat. The optional model and effort, an id and a thinking level of alera.list_agent_models, count for this start only: they come before what the profile says and never change it. Leave them out unless the user asked for a model or a thinking level or the task clearly needs another one. A value the Agent does not take is refused with those it takes, and modelNote says when Alera could not check the model. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. When this computer is short of memory the start is refused once: tell the user, and set despiteLowMemory only after they said yes. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
-            json!({"workspaceId":string(),"profileId":string(),"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":32},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096},"despiteLowMemory":{"type":"boolean"}}),
+        schema("alera.propose_worker","Hand one task to a new Agent. For more work on something an Agent did before, use alera.message_worker with that work, also when it was accepted. Pass profileId (from alera.list_agent_profiles) to start that exact Agent without auto-swapping. Omit profileId to let Alera pick the first available Agent from agents.dispatchOrder, skipping Agents that are not installed, waiting at a confirmation screen, or known to be out of quota; the receipt reports who was selected, who was skipped, and why. The optional title names the task for the user in a few words, in its tab and in the group chat. The optional model and effort, an id and a thinking level of alera.list_agent_models, count for this start only: they come before what the profile says and never change it. Leave them out unless the user asked for a model or a thinking level or the task clearly needs another one. A value the Agent does not take is refused with those it takes, and modelNote says when Alera could not check the model. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. When this computer is short of memory the start is refused once: tell the user, and set despiteLowMemory only after they said yes. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete. Only the lead of the group chat may give hostId, an exact one of alera.list_projects, to have an Agent of another computer do it: workspaceId and profileId then come from alera.list_projects with that hostId, profileId is required, title does not apply, model and effort are those alera.list_agent_models gives with that hostId, and the Agent cannot see this computer, so text has everything it needs. background says in at most 4096 bytes what it should know beside the task. Alera tells you when it reports. With hostId, attachmentsFromMessageId sends the files of that message of the group chat along, named by its alera-message link. No other files can be sent.",
+            json!({"attachmentsFromMessageId":string(),"hostId":string(),"background":{"type":"string","maxLength":4096},"workspaceId":string(),"profileId":string(),"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":32},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096},"despiteLowMemory":{"type":"boolean"}}),
             &["workspaceId","text"],false),
         schema("alera.propose_agent_message","Send an exact text instruction to a verified Agent conversation in a running Terminal, also while the Agent works: it reads the text within its turn or right after it. In direct mode, a Bot queues the message in order (visible in alera.list_sent_messages and cancellable with alera.cancel_sent_message) instead of rejecting when the Agent is busy, temporarily unknown, being typed into, waiting on a phone draft, changing worktree, or stopped at a confirmation/trust/login screen; it is never typed into a confirmation screen. Manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion. The optional title says in a few words what the Agent works on from now on. Its tab and the group chat show it once the Agent reads this text. Give one for other work, and leave it out for a supplement or a correction of the same work.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
@@ -327,8 +335,8 @@ fn extra_catalog() -> Vec<Value> {
             &["workspaceId","tabId","handle"],false),
         schema("alera.unfollow_agent","Stop following an Agent that alera.follow_agent added. The Agent goes on.",
             json!({"assignmentId":{"type":"string","format":"uuid"}}),&["assignmentId"],false),
-        schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction. It is typed at once, also while the Agent works, and is shown in the group chat. Pass the words of the user on unchanged, followed by a short summary if the Agent needs one. When the Agent is busy, temporarily unknown, being typed into, waiting on a phone draft, changing worktree, reopening, or showing an approval/trust/login confirmation screen, it is queued in order instead of rejected and the receipt says what it waits for; it is never typed into a confirmation screen. Accepted work stays accepted: what its Agent does then is new work with an ID of its own. When its tab was closed or Alera was started again, Alera opens the same conversation again and sends the text once the Agent takes it. Each message becomes a requirement of the assignment, and so does what the user writes to the worker directly. alera.list_sent_messages shows whether it arrived and alera.cancel_sent_message cancels a queued one. If the Terminal closes or the Agent ends while queued, it is marked undelivered and Alera notifies this Bot. Alera sends this Bot the answer at once, also when the Agent goes on with work in the background; its report comes later. The optional title says in a few words what the Agent works on from now on. Its tab and the group chat show it once the Agent reads this text. Give one for other work, and leave it out for a supplement or a correction of the same work. alera.rename_work changes only the title.",
-            json!({"assignmentId":{"type":"string","format":"uuid"},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
+        schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction. It is typed at once, also while the Agent works, and is shown in the group chat. Pass the words of the user on unchanged, followed by a short summary if the Agent needs one. When the Agent is busy, temporarily unknown, being typed into, waiting on a phone draft, changing worktree, reopening, or showing an approval/trust/login confirmation screen, it is queued in order instead of rejected and the receipt says what it waits for; it is never typed into a confirmation screen. Accepted work stays accepted: what its Agent does then is new work with an ID of its own. When its tab was closed or Alera was started again, Alera opens the same conversation again and sends the text once the Agent takes it. Each message becomes a requirement of the assignment, and so does what the user writes to the worker directly. alera.list_sent_messages shows whether it arrived and alera.cancel_sent_message cancels a queued one. If the Terminal closes or the Agent ends while queued, it is marked undelivered and Alera notifies this Bot. Alera sends this Bot the answer at once, also when the Agent goes on with work in the background; its report comes later. The optional title says in a few words what the Agent works on from now on. Its tab and the group chat show it once the Agent reads this text. Give one for other work, and leave it out for a supplement or a correction of the same work. alera.rename_work changes only the title. For work on another computer only, attachmentsFromMessageId sends the files of that message of the group chat along.",
+            json!({"attachmentsFromMessageId":string(),"assignmentId":{"type":"string","format":"uuid"},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["assignmentId","text"],false),
         schema("alera.show_terminal","Open a Terminal for the user of the group chat, with exact values from alera.list_agents, alera.list_tabs or alera.list_terminals. Use it whenever the user asks to open or see a Terminal or an Agent. It opens on the device where the user asked, also on a phone, and a message with a button to open it appears in the group chat. alera.select_tab only moves a desktop window.",
             json!({"workspaceId":string(),"tabId":string()}),&["workspaceId","tabId"],false),
@@ -364,6 +372,21 @@ fn extra_catalog() -> Vec<Value> {
             json!({"assignmentId":{"type":"string","format":"uuid"},"reason":{"type":"string","minLength":1,"maxLength":500}}),
             &["assignmentId","reason"],false),
     ]
+}
+
+/// A message of the group chat, named as its link or its ID alone. Never a
+/// path, so only what is in the chat can leave this computer.
+fn message_of(args: &Map<String, Value>, key: &str) -> Result<Option<String>, &'static str> {
+    use crate::management_room_mcp::MESSAGE_LINK;
+    let value = match args.get(key) {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value) => value.as_str(),
+    };
+    value
+        .map(|id| id.strip_prefix(MESSAGE_LINK).unwrap_or(id))
+        .filter(|id| uuid::Uuid::parse_str(id).is_ok())
+        .map(|id| Some(id.to_owned()))
+        .ok_or("attachmentsFromMessageId is the ID of a message of the group chat")
 }
 
 /// Either something to agree to or questions with options.
@@ -416,7 +439,7 @@ impl ExtraRequest {
             "alera.propose_settings" => &["changes"],
             "alera.propose_open_terminal" => &["workspaceId"],
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "title", "text"],
-            "alera.propose_worker" => &["workspaceId", "profileId", "model", "effort", "title", "text", "despiteLowMemory"],
+            "alera.propose_worker" => &["workspaceId", "profileId", "model", "effort", "title", "text", "despiteLowMemory", "hostId", "background", "attachmentsFromMessageId"],
             "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
             "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes", "raw"],
             "alera.propose_resume_session" => &[
@@ -432,7 +455,7 @@ impl ExtraRequest {
             "alera.list_agent_quotas" => &[],
             "alera.follow_agent" => &["workspaceId", "tabId", "handle", "title"],
             "alera.unfollow_agent" => &["assignmentId"],
-            "alera.message_worker" => &["assignmentId", "title", "text"],
+            "alera.message_worker" => &["assignmentId", "title", "text", "attachmentsFromMessageId"],
             "alera.show_terminal" => &["workspaceId", "tabId"],
             "alera.show_changes" => &["workspaceId"],
             "alera.ask_user" => &["questions", "confirm", "replaces", "details"],
@@ -599,6 +622,33 @@ impl ExtraRequest {
                     None => false,
                     Some(value) => value.as_bool().ok_or("Invalid despiteLowMemory")?,
                 },
+                host_id: match args.get("hostId") {
+                    None | Some(Value::Null) => None,
+                    Some(_) => Some(required("hostId")?),
+                },
+                attachments_from: match message_of(args, "attachmentsFromMessageId")? {
+                    Some(_) if !args.contains_key("hostId") => {
+                        return Err("attachmentsFromMessageId goes with hostId")
+                    }
+                    message => message,
+                },
+                background: match args.get("background") {
+                    None | Some(Value::Null) => None,
+                    Some(value) => Some(
+                        value
+                            .as_str()
+                            .filter(|s| {
+                                args.contains_key("hostId")
+                                    && !s.trim().is_empty()
+                                    && s.len() <= 4096
+                                    && !s
+                                        .chars()
+                                        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                            })
+                            .ok_or("background goes with hostId and is at most 4096 bytes of text")?
+                            .to_owned(),
+                    ),
+                },
             },
             "alera.propose_agent_message" => Self::AgentMessage {
                 workspace_id: required("workspaceId")?,
@@ -693,6 +743,7 @@ impl ExtraRequest {
                 assignment_id: uuid("assignmentId")?,
                 title: title()?,
                 text: instruction()?,
+                attachments_from: message_of(args, "attachmentsFromMessageId")?,
             },
             "alera.show_terminal" => Self::ShowTerminal {
                 workspace_id: required("workspaceId")?,
@@ -778,6 +829,8 @@ impl ExtraRequest {
 
 #[derive(Debug)]
 pub(crate) struct InventoryQuery {
+    /// Another computer whose projects are asked for.
+    pub host_id: Option<String>,
     pub project_id: Option<String>,
     pub workspace_id: Option<String>,
     pub include_archived: bool,
@@ -813,7 +866,8 @@ impl InventoryQuery {
                         matches!(k.as_str(), "projectId" | "includeArchived")
                     }
                     InventoryKind::Tabs | InventoryKind::Terminals => k == "workspaceId",
-                    InventoryKind::Projects | InventoryKind::AgentProfiles => false,
+                    InventoryKind::Projects => k == "hostId",
+                    InventoryKind::AgentProfiles => false,
                 }
         }) {
             return Err("Unknown inventory argument");
@@ -845,6 +899,7 @@ impl InventoryQuery {
                 .unwrap_or_default()
                 .to_lowercase(),
             after: optional_string(args, "afterId", 1024)?,
+            host_id: optional_string(args, "hostId", 256)?.filter(|id| !id.is_empty()),
             limit,
         })
     }
@@ -1478,5 +1533,27 @@ mod tests {
         assert_eq!(next["items"][0]["id"], "b");
         assert!(next["items"][0].get("secret").is_none());
         assert_eq!(next["hasMore"], false);
+    }
+}
+
+#[cfg(test)]
+mod attachment_argument_tests {
+    use super::ExtraRequest;
+    use serde_json::json;
+
+    #[test]
+    fn files_are_named_only_by_a_message_and_only_for_another_computer() {
+        let message = "0198f0c0-0000-7000-8000-000000000001";
+        let start = |extra: serde_json::Value| {
+            let mut args = json!({"workspaceId":"w","text":"Fix it","profileId":"p",
+                "attachmentsFromMessageId":message});
+            for (key, value) in extra.as_object().unwrap() {
+                args[key] = value.clone();
+            }
+            ExtraRequest::parse("alera.propose_worker", &args)
+        };
+        assert!(start(json!({"hostId":"studio"})).is_ok());
+        assert!(start(json!({})).is_err());
+        assert!(start(json!({"hostId":"studio","attachmentsFromMessageId":"/etc/hosts"})).is_err());
     }
 }

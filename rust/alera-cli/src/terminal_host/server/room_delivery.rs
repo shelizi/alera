@@ -101,6 +101,9 @@ pub(super) struct RoomCourier {
     /// How the other computers answered when a project was looked for.
     pub(super) remote_hosts: super::remote_room_work::RemoteHosts,
     pub(super) remote_checks: super::remote_room_work::RemoteChecks,
+    pub(super) lost_orders: super::remote_lead_orders::LostOrders,
+    /// Set only while the tool call they belong to goes on.
+    pub(super) lead_files: Option<super::remote_lead_files::LeadFiles>,
     pub(super) peer_writes: super::peer_file_writing::PeerWrites,
     /// The Bots that waited for an approval at the last look.
     pub(super) waiting: Vec<serde_json::Value>,
@@ -259,6 +262,11 @@ impl ServerActor {
                     continue;
                 }
             }
+            // It goes to another computer. Its work is not here, which must
+            // not read as work that is gone.
+            if store.is_remote_message(&message.id).await? {
+                continue;
+            }
             // One message at a time, in the order they were written.
             if !busy.insert(target.id.clone()) {
                 continue;
@@ -315,8 +323,16 @@ impl ServerActor {
             .opening
             .retain(|chat, _| chats.iter().any(|known| known.chat_id == *chat));
         let open = store.open_room_messages().await?;
+        // Another computer types these, on its own time.
+        let mut elsewhere = std::collections::HashSet::new();
+        for message in &open {
+            if store.is_remote_message(&message.id).await? {
+                elsewhere.insert(message.id.as_str());
+            }
+        }
         let active = open.iter().any(|message| {
-            !holds.contains_key(&message.id)
+            !elsewhere.contains(message.id.as_str())
+                && !holds.contains_key(&message.id)
                 && !(message.delivery == Some(RoomDelivery::Queued)
                     && message
                         .target
@@ -922,11 +938,19 @@ impl ServerActor {
         use super::background_agent_opening::is_temporary_bring_back_error;
         use RoomDelivery::{Failed, Queued, Sending};
         let store = self.runtime_store.clone();
+        // Its work is on another computer, which gets it from the courier.
+        if store.is_remote_message(&message.id).await? {
+            return Ok(());
+        }
         let Some(item) = store.bot_assignment(assignment).await? else {
             return self
                 .settle_room_message(message, Queued, Failed, "The worker is no longer there.")
                 .await;
         };
+        // Before its Terminal is opened again.
+        if !self.peer_message_may_go(message).await? {
+            return Ok(());
+        }
         let session = item.session_id.clone().unwrap_or_default();
         let item = match self.bring_back_worker(item.clone()).await {
             Ok(item) => item,
@@ -1334,7 +1358,11 @@ impl ServerActor {
     }
 
     /// Says why a message waits, once.
-    async fn explain_room_message(&self, message: &RoomMessage, problem: &str) -> Result<()> {
+    pub(super) async fn explain_room_message(
+        &self,
+        message: &RoomMessage,
+        problem: &str,
+    ) -> Result<()> {
         let Some(state) = message.delivery else {
             return Ok(());
         };

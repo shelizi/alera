@@ -8,6 +8,7 @@ use super::{
     bot_assignment_models::{BotAssignment, NewBotAssignment, USER_ASSIGNMENTS},
     bot_assignment_store::{insert as insert_assignment, refuse_busy_worktree},
     bot_wake_store::to_column,
+    peer_control_store::begin_control,
     room_attachment_store::RoomAttachment,
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
@@ -306,8 +307,46 @@ fn told_problem(code: &str) -> Option<&'static str> {
     }
 }
 
+/// What another computer announced. `command` is the task or the message the
+/// files came with, and `place` the work and its message here.
+pub(super) async fn insert_incoming_files(
+    connection: &mut SqliteConnection,
+    (source, command): (&str, &str),
+    (assignment, message): (&str, &str),
+    files: &[NewPeerIncomingFile],
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let at = format_timestamp(now);
+    for file in files {
+        sqlx::query(
+            "INSERT INTO peerIncomingFiles(
+                source,command,assignmentId,messageId,fileId,slot,
+                originalName,safeName,relPath,expectedSize,expectedSha256,
+                receivedBytes,isImage,state,problem,createdAt,updatedAt
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,'receiving',NULL,?,?)",
+        )
+        .bind(source)
+        .bind(command)
+        .bind(assignment)
+        .bind(message)
+        .bind(&file.file_id)
+        .bind(file.slot)
+        .bind(&file.original_name)
+        .bind(&file.safe_name)
+        .bind(&file.rel_path)
+        .bind(i64::try_from(file.expected_size).context("file size overflow")?)
+        .bind(&file.expected_sha256)
+        .bind(i64::from(file.is_image))
+        .bind(&at)
+        .bind(&at)
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
 /// The chat keeps the names and says that the files are gone.
-async fn mark_files_removed(
+pub(super) async fn mark_files_removed(
     connection: &mut SqliteConnection,
     message_id: &str,
     file_ids: &std::collections::HashSet<String>,
@@ -402,31 +441,14 @@ impl RuntimeStore {
         .bind(&expires)
         .execute(&mut *tx)
         .await?;
-        for file in &new.files {
-            sqlx::query(
-                "INSERT INTO peerIncomingFiles(
-                    source,command,assignmentId,messageId,fileId,slot,
-                    originalName,safeName,relPath,expectedSize,expectedSha256,
-                    receivedBytes,isImage,state,problem,createdAt,updatedAt
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,'receiving',NULL,?,?)",
-            )
-            .bind(&new.source)
-            .bind(&new.command)
-            .bind(&new.assignment_id)
-            .bind(&new.message_id)
-            .bind(&file.file_id)
-            .bind(file.slot)
-            .bind(&file.original_name)
-            .bind(&file.safe_name)
-            .bind(&file.rel_path)
-            .bind(i64::try_from(file.expected_size).context("file size overflow")?)
-            .bind(&file.expected_sha256)
-            .bind(i64::from(file.is_image))
-            .bind(&at)
-            .bind(&at)
-            .execute(&mut *tx)
-            .await?;
-        }
+        insert_incoming_files(
+            &mut tx,
+            (&new.source, &new.command),
+            (&new.assignment_id, &new.message_id),
+            &new.files,
+            now,
+        )
+        .await?;
         // Leave delivery NULL so open_room_messages and crash recovery skip it.
         sqlx::query(
             "INSERT INTO roomMessages(
@@ -714,6 +736,7 @@ impl RuntimeStore {
         .bind(&pending.message_id)
         .execute(&mut *tx)
         .await?;
+        begin_control(&mut tx, &new.id, &pending.body, now).await?;
         let created = insert_assignment(&mut tx, &new, now).await?;
         sqlx::query(
             "UPDATE peerPendingDispatches SET state='started', updatedAt=?
@@ -964,6 +987,8 @@ impl RuntimeStore {
         rows.iter().map(outgoing_row).collect()
     }
 
+    /// By the work they belong to: those it was given out with, under its own
+    /// ID, then those of its later messages, under theirs.
     pub async fn remote_outgoing_files_named(
         &self,
         commands: &[&str],
@@ -972,9 +997,10 @@ impl RuntimeStore {
             return Ok(std::collections::HashMap::new());
         }
         let rows = sqlx::query(
-            "SELECT * FROM remoteOutgoingFiles
-             WHERE command IN (SELECT value FROM json_each(?))
-             ORDER BY command, slot, fileId",
+            "SELECT f.*, coalesce(r.command, f.command) AS work
+             FROM remoteOutgoingFiles f LEFT JOIN remoteMessages r ON r.id=f.command
+             WHERE coalesce(r.command, f.command) IN (SELECT value FROM json_each(?))
+             ORDER BY work, coalesce(r.sequence, 0), f.slot, f.fileId",
         )
         .bind(serde_json::to_string(commands)?)
         .fetch_all(self.pool())
@@ -983,7 +1009,8 @@ impl RuntimeStore {
             std::collections::HashMap::new();
         for row in rows {
             let file = outgoing_row(&row)?;
-            grouped.entry(file.command.clone()).or_default().push(file);
+            let work: String = row.try_get("work")?;
+            grouped.entry(work).or_default().push(file);
         }
         Ok(grouped)
     }

@@ -45,10 +45,18 @@ pub enum ServerCommand {
         written: Box<super::peer_file_writing::PeerFileWritten>,
         reply: super::peer_file_writing::PeerReply,
     },
+    RemoteMessagePrepared {
+        client_id: u64,
+        request_id: i64,
+        payload: Value,
+        prepared: crate::terminal_host::host_error::HostResult<super::remote_files::PreparedFiles>,
+    },
     RemoteFilesPrepared {
         client_id: u64,
         request_id: i64,
         request: Box<super::remote_room_work::StartRemote>,
+        /// What a phone sent, to admit it again.
+        phone: Option<Box<serde_json::Value>>,
         prepared: HostResult<super::remote_files::PreparedFiles>,
     },
     PeerHostAsked {
@@ -142,6 +150,8 @@ pub enum ServerCommand {
     /// The models of the Agent that a worker start named are known now.
     ReconnectedAgents(Vec<super::reconnected_agents::Reconnected>),
     HeldWorkerStart(super::worker_choices::HeldStart),
+    /// The files of a lead for another computer were read.
+    HeldLeadFiles(super::remote_lead_files::HeldLeadFiles),
     /// How much in the worktree of an Agent is not committed, or None when Git
     /// could not tell.
     AgentChangesCounted {

@@ -90,7 +90,7 @@ pub(super) fn never_came(kind: &str, code: &str) -> bool {
 }
 
 /// `attempt` is the one a question is about. Sending counts a new one.
-async fn exchange(
+pub(super) async fn exchange(
     service: &AleraAccountService,
     store: &RuntimeStore,
     account: &str,
@@ -148,6 +148,20 @@ async fn exchange(
             }
         }
         let page = response.map_err(|e| peer_failure(&e))?;
+        // It has no work then, and says in words which values it takes.
+        if let Some(why) = page["modelRefused"]
+            .as_str()
+            .filter(|_| kind == "peer.dispatch")
+        {
+            if let Some(attempt) = attempt {
+                let gone = store.remote_never_arrived(&target, &id, attempt).await;
+                gone.map_err(stored)?;
+            }
+            peer.close().await;
+            return Err(HostError::state(super::remote_agent_models::refusal_words(
+                why,
+            )));
+        }
         // It waits for files and has nothing to report yet.
         if page["awaitingFiles"] == true {
             peer.close().await;
@@ -214,6 +228,11 @@ pub(super) async fn local(
         .into_iter()
         .find(|t| runtime == t.runtime_id)
         .ok_or_else(|| HostError::state("Computer not paired."))?;
+    // Only this Host says who gave work out.
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("origin");
+        fields.remove("background");
+    }
     to_target(service, store, account, &t, kind, body).await
 }
 
@@ -396,6 +415,8 @@ impl ServerActor {
                                         &inbox,
                                     )
                                     .await;
+                                    super::remote_room_work::tell_lead_of_failure(&store, &id)
+                                        .await;
                                 });
                                 break;
                             }

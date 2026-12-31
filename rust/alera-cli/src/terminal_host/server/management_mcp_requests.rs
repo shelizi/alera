@@ -97,6 +97,13 @@ impl ServerActor {
         };
         let query =
             InventoryQuery::parse(kind, &payload["arguments"]).map_err(HostError::format)?;
+        if let Some(host) = &query.host_id {
+            let catalog = self.lead_host_projects(generation, host).await?;
+            if !self.management_agent.authorize_mcp(generation, token, true) {
+                return Err(denied());
+            }
+            return Ok(catalog);
+        }
         let items=match kind{
             InventoryKind::Projects=>self.runtime_store.list_projects().await
                 .map_err(|_|HostError::state("Project inventory unavailable."))?
@@ -133,7 +140,11 @@ impl ServerActor {
         if !self.management_agent.authorize_mcp(generation, token, true) {
             return Err(denied());
         }
-        Ok(query.page(kind, items))
+        let mut page = query.page(kind, items);
+        if kind == InventoryKind::Projects {
+            self.add_lead_hosts(generation, &mut page).await?;
+        }
+        Ok(page)
     }
 }
 

@@ -87,7 +87,7 @@ fn read_frame(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
 
 /// Why the Host refused, in a sentence it wrote for the user.
 #[derive(Debug)]
-pub struct HostReason(pub String);
+pub struct HostReason(pub String, pub Option<String>);
 
 impl fmt::Display for HostReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -96,6 +96,12 @@ impl fmt::Display for HostReason {
 }
 
 impl std::error::Error for HostReason {}
+
+/// Which refusal it is, such as `taken_over`. A bridge or Host that names none
+/// leaves only the sentence.
+pub fn host_code(error: &io::Error) -> Option<&str> {
+    error.get_ref()?.downcast_ref::<HostReason>()?.1.as_deref()
+}
 
 pub fn host_reason(error: &io::Error) -> Option<&str> {
     let reason = error.get_ref()?.downcast_ref::<HostReason>()?;
@@ -108,8 +114,11 @@ fn error_from_response(response: &Value) -> io::Error {
         Some("not_running" | "disconnected" | "heartbeat_exhausted") => ErrorKind::NotConnected,
         _ => ErrorKind::Other,
     };
-    if let Some(reason) = response["reason"].as_str() {
-        return io::Error::new(kind, HostReason(reason.to_owned()));
+    let code = response["errorCode"].as_str().map(str::to_owned);
+    // The code is kept also when the sentence could not be shown.
+    let unsaid = code.is_some().then_some("Alera refused the request.");
+    if let Some(reason) = response["reason"].as_str().or(unsaid) {
+        return io::Error::new(kind, HostReason(reason.to_owned(), code));
     }
     let message = response["error"]
         .as_str()
@@ -378,6 +387,10 @@ mod tests {
         assert_eq!(host_reason(&told), Some("The worktree is being changed."));
         let silent = refused(json!({"id":1,"error":"x","reason":null}));
         assert_eq!(host_reason(&silent), None);
+        assert_eq!(host_code(&told), None);
+        let named = refused(json!({"id":1,"error":"x","errorKind":"host_error",
+            "reason":"Confirm to go on anyway.","errorCode":"taken_over"}));
+        assert_eq!(host_code(&named), Some("taken_over"));
     }
 
     #[test]

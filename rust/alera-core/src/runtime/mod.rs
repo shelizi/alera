@@ -93,6 +93,7 @@ mod orchestration_task_store;
 mod peer_access_store;
 #[cfg(test)]
 mod peer_access_store_tests;
+mod peer_control_store;
 mod peer_files_store;
 #[cfg(test)]
 mod peer_files_store_tests;
@@ -103,6 +104,7 @@ mod quota_reading_store;
 mod quota_recovery_store;
 mod quota_threshold_store;
 mod quota_use_up_store;
+mod remote_lead_store;
 mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
@@ -252,6 +254,10 @@ pub use peer_access_store::{
     PeerAccessSettings, PeerAuditEntry, PeerAuditRecord, PeerSource, PeerSourceState, PeerTarget,
     MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
 };
+pub use peer_control_store::{
+    peer_background, NewPeerMessage, PeerActor, PeerControl, PeerMessage, PeerOwner,
+    MAX_WAITING_PEER_MESSAGES,
+};
 pub use peer_files_store::{
     NewPeerIncomingFile, NewPeerPendingDispatch, NewRemoteOutgoingFile, PeerIncomingFile,
     PeerPendingDispatch, RemoteOutgoingFile, WaitingPeerWork,
@@ -266,6 +272,9 @@ pub use quota_threshold_store::{
     lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
 };
 pub use quota_use_up_store::NewQuotaUseUp;
+pub use remote_lead_store::{
+    NewRemoteMessage, RemoteLead, RemoteMessage, RemoteOrder, RemoteWithdrawal,
+};
 pub use room_attachment_store::{comparable_source_path, RoomAttachment};
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_handoff_store::{HandedOver, RoomHandoff};

@@ -173,6 +173,12 @@ impl ServerActor {
             }
         }
         if self
+            .hold_lead_files(client_id, request_id, request_type, payload)
+            .await?
+        {
+            return Ok(true);
+        }
+        if self
             .hold_worker_start(client_id, request_id, request_type, payload)
             .await?
         {
@@ -194,6 +200,14 @@ impl ServerActor {
         }
         if matches!(
             request_type,
+            "managementAgent.remoteAgentModels" | "mobile.management.remoteAgentModels"
+        ) {
+            let models = self.remote_agent_models(client_id, request_type, payload).await?;
+            self.start_deferred_request(client_id, request_id, request_type, models)?;
+            return Ok(true);
+        }
+        if matches!(
+            request_type,
             "managementAgent.roomReview" | "mobile.management.roomReview"
         ) {
             let view = self.room_review(client_id, request_type, payload).await?;
@@ -209,10 +223,27 @@ impl ServerActor {
                 .start_fuzzy_room_search(client_id, request_id, request_type, payload)
                 .await;
         }
-        if request_type == "managementAgent.startRemoteRoomWorker"
-            && payload["attachments"].as_array().is_some_and(|files| !files.is_empty())
+        if matches!(
+            request_type,
+            "managementAgent.startRemoteRoomWorker" | "mobile.management.startRemoteRoomWorker"
+        ) && payload["attachments"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty())
         {
-            self.start_remote_files(client_id, request_id, payload).await?;
+            self.start_remote_files(client_id, request_id, request_type, payload)
+                .await?;
+            return Ok(true);
+        }
+        if matches!(
+            request_type,
+            "managementAgent.postRoomMessage" | "mobile.management.postRoomMessage"
+        ) && payload["attachments"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty())
+            && self
+                .start_remote_message_files(client_id, request_id, request_type, payload)
+                .await?
+        {
             return Ok(true);
         }
         if request_type == "managementAgent.closeRoomWorker" && payload["confirmed"] != true {

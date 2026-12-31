@@ -18,6 +18,10 @@ mod tests;
 
 pub(crate) const PEER_PROTOCOL_VERSION: u32 = 1;
 pub(crate) const PEER_FILES_FEATURE: &str = "peerFilesV1";
+/// Who is in charge of work, and messages, answers and more to running work.
+pub(crate) const PEER_LEAD_WORK_FEATURE: &str = "peerLeadWorkV1";
+/// A model and thinking level for new work, and `peer.models`.
+pub(crate) const PEER_MODEL_CHOICE_FEATURE: &str = "peerModelChoiceV1";
 const MAX_NAME: usize = 64;
 
 /// Who is at the other end. The encrypted connection proved it.
@@ -51,7 +55,7 @@ pub(crate) fn shown_name(name: &str) -> String {
     visible(name).chars().take(MAX_NAME).collect()
 }
 
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     let hidden = |c: &char| {
         c.is_control()
             || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')

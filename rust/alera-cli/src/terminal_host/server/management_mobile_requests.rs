@@ -32,6 +32,16 @@ fn canonical(value: &Value) -> bool {
         .as_str()
         .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok_and(|u| u.to_string() == s))
 }
+/// A phone names a file by its upload, never by a path of this computer.
+fn refuse_paths(payload: &Value) -> HostResult<()> {
+    let named = payload["attachments"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item.get("path").is_some()));
+    match named {
+        true => Err(denied()),
+        false => Ok(()),
+    }
+}
 fn validate(method: &str, payload: &Value) -> HostResult<()> {
     let (fields, session, live) = mobile_fields(method).ok_or_else(denied)?;
     if payload
@@ -177,6 +187,19 @@ impl ServerActor {
         Ok((method, stored))
     }
 
+    /// A request of a phone with files, which is taken up outside the usual
+    /// handler.
+    pub(super) async fn admit_phone_files(
+        &self,
+        client_id: u64,
+        request: &str,
+        payload: &Value,
+    ) -> HostResult<()> {
+        self.admit_mobile_management(client_id, request, payload)
+            .await?;
+        refuse_paths(payload)
+    }
+
     pub(super) async fn handle_mobile_management_request(
         &mut self,
         client_id: u64,
@@ -208,19 +231,11 @@ impl ServerActor {
                 "Mobile cannot enable MCP beyond the Host's configured default.",
             ));
         }
-        if matches!(method, "prompt" | "postRoomMessage" | "startRoomWorker")
-            && payload["attachments"]
-                .as_array()
-                .is_some_and(|items| items.iter().any(|item| item.get("path").is_some()))
-        {
-            return Err(denied());
-        }
-        // Only the computer sends work to another one.
-        if method == "retryRoomMessage" {
-            let id = payload["messageId"].as_str().unwrap_or_default();
-            if self.is_remote_work(id).await? {
-                return Err(HostError::state("Send this again on the computer."));
-            }
+        if matches!(
+            method,
+            "prompt" | "postRoomMessage" | "startRoomWorker" | "startRemoteRoomWorker"
+        ) {
+            refuse_paths(payload)?;
         }
         if method == "actionDecision" {
             // Exact named generation and one-time turn/action receipt are
@@ -268,7 +283,10 @@ impl ServerActor {
                 // Accounts are synchronized at the computer.
                 if let Some(room) = result["room"].as_object_mut() {
                     room.remove("settingsNews");
-                    room.remove("peers");
+                    // Only for a phone that may give work to them.
+                    if !permitted(mode, "startRemoteRoomWorker") {
+                        room.remove("peers");
+                    }
                 }
                 if let Some(features) = result["room"]["features"].as_array_mut() {
                     features.retain(|name| {
@@ -277,11 +295,17 @@ impl ServerActor {
                     });
                 }
             }
-            "roomMessages" | "roomRelations" | "searchRoomMessages" | "postRoomMessage"
-            | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage"
-            | "retryRoomMessage" | "recallRoomMessage" | "answerRoomQuestion" => {
-                super::room_attachments::hide_paths(&mut result)
-            }
+            "roomMessages"
+            | "roomRelations"
+            | "searchRoomMessages"
+            | "postRoomMessage"
+            | "startRoomWorker"
+            | "startRemoteRoomWorker"
+            | "sendRoomMessageNow"
+            | "cancelRoomMessage"
+            | "retryRoomMessage"
+            | "recallRoomMessage"
+            | "answerRoomQuestion" => super::room_attachments::hide_paths(&mut result),
             "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {
                 if let Some(obj) = result.as_object_mut() {

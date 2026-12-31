@@ -19,13 +19,13 @@ use serde_json::{json, Value};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Answer {
-    message_id: String,
-    question_id: String,
+    pub(super) message_id: String,
+    pub(super) question_id: String,
     /// The chosen positions of each question.
-    choices: Vec<Vec<usize>>,
+    pub(super) choices: Vec<Vec<usize>>,
     /// What the user wrote for a question. An older app sends none.
     #[serde(default)]
-    own: Vec<Option<String>>,
+    pub(super) own: Vec<Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +119,10 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         let text = check_text(&request.message_id, &text)?;
+        let elsewhere = store.remote_question(&request.question_id).await;
+        if let Some((command, asked)) = elsewhere.map_err(stored)? {
+            return self.answer_remote_question(&command, &asked, request).await;
+        }
         let question = store
             .room_message(&request.question_id)
             .await

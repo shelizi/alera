@@ -101,6 +101,8 @@ pub(crate) enum WorkRequest {
     AgentModels {
         profile_id: String,
         query: Option<String>,
+        /// Another computer, whose profile it then is.
+        host_id: Option<String>,
     },
     GetAgentModel {
         assignment_id: String,
@@ -212,8 +214,8 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"assignmentId":id()}),&["assignmentId"],true),
         tool(CLOSE,"Close an Agent the user asked to close: its program ends and its tab goes away, while its files and its conversation stay. Use the exact values from alera.list_agents or alera.list_assignments, and only for an Agent the user named; never decide yourself which one to close, and ask when it is not clear which one is meant. When the Agent still works or waits for an answer, Alera asks the user in the group chat and closes it only after they agreed. Otherwise it is closed at once, also when its worktree has uncommitted changes, which stay as they are: the answer says how many files, so tell the user. Works only in a chat of the group chat. To only interrupt an Agent use alera.propose_terminal_input instead.",
             json!({"workspaceId":name(),"tabId":name(),"handle":name()}),&["workspaceId","tabId","handle"],false),
-        tool(MODELS,"List the models and thinking levels one Agent of alera.list_agent_profiles can be started with, for model and effort of alera.propose_worker. Look here before you name a model, because the lists change. query keeps the models whose id or name contains it. The first look asks the program of the Agent and can take some seconds.",
-            json!({"profileId":name(),"query":name()}),&["profileId"],true),
+        tool(MODELS,"List the models and thinking levels one Agent of alera.list_agent_profiles can be started with, for model and effort of alera.propose_worker. Look here before you name a model, because the lists change. query keeps the models whose id or name contains it. The first look asks the program of the Agent and can take some seconds. Only the lead may give hostId of alera.list_projects, with a profileId of that computer, to see what it offers.",
+            json!({"profileId":name(),"query":name(),"hostId":name()}),&["profileId"],true),
         tool(GET_MODEL,"Read the current model, thinking level, available options, and live switch support of one assignment of this Bot (worker, followed Agent, or assigned Bot).",
             json!({"assignmentId":id()}),&["assignmentId"],true),
         tool(SET_MODEL,"Switch the model and/or thinking level for one assignment of this Bot only, without changing user defaults or profiles. Waits until the current turn finishes when busy. Unsupported agents and invalid models are refused.",
@@ -268,7 +270,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         CHANGES => &["assignmentId"],
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
-        MODELS => &["profileId", "query"],
+        MODELS => &["profileId", "query", "hostId"],
         GET_MODEL => &["assignmentId"],
         SET_MODEL => &["assignmentId", "model", "effort"],
         RENAME => &["assignmentId", "title"],
@@ -391,6 +393,7 @@ impl WorkRequest {
             MODELS => Self::AgentModels {
                 profile_id: exact("profileId")?,
                 query: args.get("query").map(|_| exact("query")).transpose()?,
+                host_id: args.get("hostId").map(|_| exact("hostId")).transpose()?,
             },
             CHECK => Self::CheckAssignment {
                 assignment_id: assignment_id()?,

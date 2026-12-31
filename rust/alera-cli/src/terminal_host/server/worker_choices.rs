@@ -63,7 +63,7 @@ impl WorkerChoice {
     }
 }
 
-fn kind(profile: &AgentProfile) -> &str {
+pub(super) fn kind(profile: &AgentProfile) -> &str {
     agent_descriptor(&profile.agent_type).map_or(&profile.agent_type, |agent| agent.id)
 }
 
@@ -77,7 +77,7 @@ pub(super) fn launch_choices(profile: &AgentProfile) -> (bool, &'static [&'stati
 }
 
 /// Some Agents offer hundreds of models, too many for one answer.
-fn for_reading(mut view: Value, query: Option<&str>) -> Value {
+pub(super) fn for_reading(mut view: Value, query: Option<&str>) -> Value {
     let wanted = query.unwrap_or_default().to_lowercase();
     let fits = |model: &Value| {
         ["id", "name"].iter().any(|key| {
@@ -248,6 +248,10 @@ impl ServerActor {
                     (Some(generation), Some(token))
                         if cli && self.management_agent.authorize_mcp(generation, token, true));
                 if !allowed {
+                    return Ok(false);
+                }
+                // Another computer chooses from its own profiles.
+                if !payload["arguments"]["hostId"].is_null() {
                     return Ok(false);
                 }
                 &payload["arguments"]

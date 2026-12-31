@@ -16,6 +16,7 @@ async fn sending(store: &RuntimeStore, command: &str) -> RemoteOutgoingFile {
         agent_type: "codex".into(),
         text: "Look at this".into(),
         body: json!({"commandId":command}).to_string(),
+        lead: None,
     };
     let file = NewRemoteOutgoingFile {
         command: command.into(),

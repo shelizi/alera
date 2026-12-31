@@ -336,6 +336,8 @@ mod peer_access_requests;
 mod peer_dispatch_shell;
 mod peer_file_writing;
 mod peer_files;
+mod peer_lead_work;
+mod peer_model_choice;
 mod peer_startup;
 mod peer_work;
 mod pi_resume_checkpoint;
@@ -362,10 +364,20 @@ mod reconnected_agents;
 #[cfg(test)]
 mod relay_catch_up_tests;
 mod remote_files;
+mod remote_agent_models;
+mod remote_lead_courier;
+mod remote_lead_files;
+mod remote_lead_orders;
+mod remote_lead_tools;
+mod remote_lead_work;
+#[cfg(test)]
+mod remote_model_choice_tests;
 mod remote_relay;
 mod remote_room_work;
 #[cfg(test)]
 mod remote_room_work_tests;
+#[cfg(test)]
+mod remote_room_phone_tests;
 mod remote_work;
 mod report_pictures;
 #[cfg(test)]
@@ -701,16 +713,36 @@ impl ServerActor {
                 client_id,
                 request_id,
                 request,
+                phone,
                 prepared,
             } => {
-                let result = Box::pin(self.finish_remote_files(*request, prepared)).await;
+                let finished = self.finish_remote_files(client_id, phone, *request, prepared);
+                let result = Box::pin(finished).await;
+                self.finish_deferred_request(client_id, request_id, result);
+            }
+            ServerCommand::RemoteMessagePrepared {
+                client_id,
+                request_id,
+                payload,
+                prepared,
+            } => {
+                let result = Box::pin(self.finish_remote_message_files(client_id, &payload, prepared))
+                    .await;
                 self.finish_deferred_request(client_id, request_id, result);
             }
             ServerCommand::PeerPoll => {
                 self.cleanup_peer_files_if_due().await;
+                self.look_at_peer_work().await;
+                self.expire_remote_messages().await;
+                self.settle_lost_orders().await;
+                self.tell_remote_leads().await;
+                self.carry_remote_messages();
                 self.poll_peer_work();
             }
-            ServerCommand::RemoteWorkChanged => self.notice_room(None),
+            ServerCommand::RemoteWorkChanged => {
+                self.tell_remote_leads().await;
+                self.notice_room(None);
+            }
             ServerCommand::RemoteHostSeen {
                 account,
                 runtime_id,
@@ -877,6 +909,7 @@ impl ServerActor {
             }
             ServerCommand::ReconnectedAgents(found) => self.restore_reconnected_agents(found).await,
             ServerCommand::HeldWorkerStart(held) => self.finish_held_worker_start(held).await,
+            ServerCommand::HeldLeadFiles(held) => Box::pin(self.finish_held_lead_files(held)).await,
             ServerCommand::AgentChangesCounted {
                 client_id,
                 request_id,

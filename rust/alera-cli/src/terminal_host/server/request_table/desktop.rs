@@ -18,7 +18,6 @@ pub(super) const REQUESTS: &[Request] = &[
         &["provider", "expectedRevision"],
     ),
     desktop("managementAgent.providers", &[]),
-    desktop("managementAgent.remoteProjects", &["refresh"]),
     desktop("managementAgent.reopenRoomWorker", &["assignmentId"]).desktop_waits(Long),
     desktop("managementAgent.setBotWorkPaused", &["botId", "paused"]),
     desktop(
@@ -30,19 +29,6 @@ pub(super) const REQUESTS: &[Request] = &[
         &["managementSessionId", "botId", "name", "purpose"],
     )
     .desktop_of_session(),
-    desktop(
-        "managementAgent.startRemoteRoomWorker",
-        &[
-            "messageId",
-            "runtimeId",
-            "projectId",
-            "workspaceId",
-            "profileId",
-            "text",
-            "attachments",
-        ],
-    )
-    .desktop_waits(Long),
     desktop(
         "orchestration.nativeExecutionPlans",
         &["workspace", "includeStages", "includeReview"],

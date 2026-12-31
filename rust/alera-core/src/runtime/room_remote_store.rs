@@ -4,9 +4,11 @@
 //! for it.
 use super::{
     bot_assignment_models::BotAssignmentState,
-    bot_assignment_store::title,
+    bot_assignment_store::{refuse_dispatch, title},
     bot_wake_store::from_column,
+    peer_control_store::PeerOwner,
     peer_files_store::{insert_outgoing_files, NewRemoteOutgoingFile},
+    remote_lead_store::{begin_lead, note_time, take_in, RemoteLead},
     room_attachment_store::RoomAttachment,
     room_notice_store::{note, RoomNoticeKind},
     room_store::{find, post, shorten, NewRoomMessage, RoomDelivery, RoomMessage},
@@ -66,6 +68,8 @@ pub struct NewRemoteRoomWork {
     pub text: String,
     /// What the other computer is asked, word for word, also in a retry.
     pub body: String,
+    /// None when the user gives it out.
+    pub lead: Option<RemoteLead>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +105,19 @@ pub struct RemoteRoomWork {
     pub attempt: i64,
     /// The other computer keeps it for an earlier key of this one.
     pub out_of_reach: bool,
+    /// The Bot that gave it out, and its chat.
+    pub bot_id: Option<String>,
+    pub chat_id: Option<String>,
+    pub background: Option<String>,
+    /// None when the other computer does not know who is in charge.
+    pub owner: Option<PeerOwner>,
+    pub owner_since: Option<String>,
+    pub accepted_by: Option<PeerOwner>,
+    /// Chosen for its start. None is what the profile there says.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The other computer started it without having checked the model.
+    pub model_note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,8 +133,11 @@ const WORK: &str = "SELECT w.*,
     COALESCE(a.pending,0) AS pending,
     COALESCE(a.attempt,0) AS attempt,
     COALESCE(a.outOfReach,0) AS outOfReach,
+    json_extract(a.body,'$.model') AS model,
+    json_extract(a.body,'$.effort') AS effort,
+    (SELECT json_extract(event,'$.detail.note') FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.kind')='model' ORDER BY seq DESC LIMIT 1) AS modelNote,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command ORDER BY seq DESC LIMIT 1) AS lastEvent,
-    (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.state')='reported' ORDER BY seq DESC LIMIT 1) AS lastReport,
+    (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.state')='reported' AND json_extract(event,'$.kind') IS NULL ORDER BY seq DESC LIMIT 1) AS lastReport,
     (SELECT id FROM roomMessages e WHERE e.assignmentId=w.command AND e.event='reported' ORDER BY sequence DESC LIMIT 1) AS reportMessageId
     FROM roomRemoteWork w
     LEFT JOIN roomMessages m ON m.id=w.command
@@ -134,6 +154,10 @@ fn work(row: &SqliteRow) -> Result<RemoteRoomWork> {
             Some(text) => serde_json::from_str(&text)?,
             None => Value::Null,
         })
+    };
+    let some = |column: &str| -> Result<Option<String>> {
+        let text: Option<String> = row.try_get(column)?;
+        Ok(text.filter(|text| !text.is_empty()))
     };
     let last = event("lastEvent")?;
     let report = event("lastReport")?;
@@ -157,6 +181,9 @@ fn work(row: &SqliteRow) -> Result<RemoteRoomWork> {
         workspace_name: row.try_get("workspaceName")?,
         profile_name: row.try_get("profileName")?,
         agent_type: row.try_get("agentType")?,
+        model: some("model")?,
+        effort: some("effort")?,
+        model_note: some("modelNote")?,
         title: row.try_get("title")?,
         created_at: row.try_get("createdAt")?,
         stopping: row.try_get("stopping")?,
@@ -171,6 +198,12 @@ fn work(row: &SqliteRow) -> Result<RemoteRoomWork> {
         attempt: row.try_get("attempt")?,
         out_of_reach: row.try_get("outOfReach")?,
         version: last["seq"].as_i64().unwrap_or(0),
+        bot_id: some("botId")?,
+        chat_id: some("chatId")?,
+        background: some("background")?,
+        owner: some("owner")?.map(from_column).transpose()?,
+        owner_since: some("ownerSince")?,
+        accepted_by: some("acceptedBy")?.map(from_column).transpose()?,
     })
 }
 
@@ -205,6 +238,9 @@ pub(super) async fn post_remote_event(
         .bind(command)
         .execute(&mut *connection)
         .await?;
+    if take_in(connection, command, event, now).await? {
+        return Ok(());
+    }
     // A newer Alera may know more states. The work shows them as they are.
     let Ok(state) = from_column::<State>(raw.to_owned()) else {
         return Ok(());
@@ -253,8 +289,11 @@ pub(super) async fn post_remote_event(
         .bind(format_timestamp(now))
         .execute(&mut *connection)
         .await?;
-    if let Some(kind) = RoomNoticeKind::of_event(state).filter(|_| stored.rows_affected() == 1) {
-        note(connection, &id, kind).await?;
+    if stored.rows_affected() == 1 {
+        note_time(connection, &id, event, now).await?;
+        if let Some(kind) = RoomNoticeKind::of_event(state) {
+            note(connection, &id, kind).await?;
+        }
     }
     Ok(())
 }
@@ -277,7 +316,7 @@ impl RuntimeStore {
         for statement in ROOM_REMOTE_TABLES {
             sqlx::query(*statement).execute(self.pool()).await?;
         }
-        Ok(())
+        super::remote_lead_store::migrate(self).await
     }
 
     /// Stores the message as on its way, before anything leaves this computer.
@@ -314,6 +353,10 @@ impl RuntimeStore {
             );
             return Ok((known, false));
         }
+        if let Some(lead) = &new.lead {
+            // Work on another computer holds a place of the Bot like any other.
+            refuse_dispatch(&mut tx, &lead.bot_id, "").await?;
+        }
         let message = NewRoomMessage {
             id: new.message_id.clone(),
             text: new.text.clone(),
@@ -341,7 +384,9 @@ impl RuntimeStore {
             .bind(format_timestamp(now))
             .execute(&mut *tx)
             .await?;
+        begin_lead(&mut tx, &new.message_id, new.lead.as_ref(), &new.body, now).await?;
         insert_outgoing_files(&mut tx, files, now).await?;
+        let message = find(&mut tx, &new.message_id).await?.unwrap_or(message);
         tx.commit().await?;
         Ok((message, true))
     }
@@ -517,8 +562,8 @@ impl RuntimeStore {
         Ok(rows.into_iter().collect())
     }
 
-    /// The same for the messages such work began with. What the user of this
-    /// computer told the Agent later is not from there.
+    /// The same for the messages that came from there, the first one and later
+    /// ones. What the user of this computer told the Agent is not from there.
     pub async fn peer_message_sources(&self, ids: &[&str]) -> Result<HashMap<String, String>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
@@ -533,7 +578,11 @@ impl RuntimeStore {
              SELECT p.messageId,coalesce(s.name,'Removed computer') FROM peerPendingDispatches p
              LEFT JOIN peerSources s ON s.accountId=json_extract(p.source,'$[0]') AND s.runtimeId=json_extract(p.source,'$[1]')
              WHERE p.state IN ('waiting','starting','cancelled','failed')
-             AND p.messageId IN (SELECT value FROM json_each(?1))",
+             AND p.messageId IN (SELECT value FROM json_each(?1))
+             UNION ALL
+             SELECT p.room,coalesce(s.name,'Removed computer') FROM peerMessages p
+             LEFT JOIN peerSources s ON s.accountId=json_extract(p.source,'$[0]') AND s.runtimeId=json_extract(p.source,'$[1]')
+             WHERE p.room IN (SELECT value FROM json_each(?1))",
         )
         .bind(serde_json::to_string(ids)?)
         .fetch_all(self.pool())

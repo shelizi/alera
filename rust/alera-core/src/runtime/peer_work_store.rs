@@ -2,7 +2,7 @@ use super::{
     bot_assignment_models::BotAssignmentState,
     room_question_store::{keep, written_text, RoomOption, RoomQuestion},
     room_remote_store::post_remote_event,
-    store::format_timestamp,
+    store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
 use anyhow::{ensure, Result};
@@ -32,7 +32,8 @@ pub struct PeerStopQuestion {
 
 impl RuntimeStore {
     pub(super) async fn migrate_peer_work(&self) -> Result<()> {
-        // Capture changes in the originating transaction, including recovery and local stops.
+        // The triggers of `peer_control_store.rs` write each event in the
+        // transaction that caused it, including recovery and local stops.
         for sql in [
             "CREATE TABLE IF NOT EXISTS peerCommands(
                 source TEXT NOT NULL, command TEXT NOT NULL, body TEXT NOT NULL,
@@ -60,21 +61,6 @@ impl RuntimeStore {
                 assignmentIds TEXT NOT NULL,
                 runtimeId TEXT NOT NULL,
                 sourceName TEXT NOT NULL)",
-            "CREATE TRIGGER IF NOT EXISTS peerStart AFTER INSERT ON botAssignments
-             WHEN EXISTS(SELECT 1 FROM peerCommands WHERE assignment=new.id)
-             BEGIN
-                INSERT INTO peerEvents VALUES(new.id,1,new.state,NULL,0,new.createdAt);
-             END",
-            "CREATE TRIGGER IF NOT EXISTS peerChange AFTER UPDATE OF state,report,reportedAt ON botAssignments
-             WHEN (old.state IS NOT new.state OR old.report IS NOT new.report OR old.reportedAt IS NOT new.reportedAt)
-             AND EXISTS(SELECT 1 FROM peerCommands WHERE assignment=new.id)
-             BEGIN
-                INSERT INTO peerEvents
-                SELECT new.id,max(seq)+1,new.state,
-                    CASE WHEN new.report IS NOT old.report OR new.reportedAt IS NOT old.reportedAt THEN new.report END,
-                    new.reportTruncated,new.updatedAt
-                FROM peerEvents WHERE assignment=new.id;
-             END",
         ] {
             sqlx::query(sql)
             .execute(self.pool()).await?;
@@ -122,6 +108,10 @@ impl RuntimeStore {
     pub async fn forget_unstarted_peer_work(&self, assignment: &str, message: &str) -> Result<()> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query("DELETE FROM peerEvents WHERE assignment=?")
+            .bind(assignment)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM peerControl WHERE assignment=?")
             .bind(assignment)
             .execute(&mut *tx)
             .await?;
@@ -322,10 +312,21 @@ impl RuntimeStore {
         .transpose()
     }
     pub async fn peer_events(&self, assignment: &str, after: i64) -> Result<Value> {
-        let rows: Vec<(i64, String, Option<String>, bool, String, bool)> = sqlx::query_as(
+        type Row = (
+            i64,
+            String,
+            Option<String>,
+            bool,
+            String,
+            bool,
+            Option<String>,
+            Option<String>,
+        );
+        let rows: Vec<Row> = sqlx::query_as(
             "SELECT seq,state,report,truncated,at,
                 EXISTS(SELECT 1 FROM botAssignments WHERE id=peerEvents.assignment
-                       AND lastError='prompt_not_deliverable')
+                       AND lastError='prompt_not_deliverable'),
+                kind,detail
              FROM peerEvents WHERE assignment=? AND seq>? ORDER BY seq LIMIT 8",
         )
         .bind(assignment)
@@ -336,13 +337,32 @@ impl RuntimeStore {
             .bind(assignment)
             .fetch_one(self.pool())
             .await?;
+        // A computer that did not say who gave the work out gets the events it
+        // always got.
+        let controlled: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM peerControl WHERE assignment=?)")
+                .bind(assignment)
+                .fetch_one(self.pool())
+                .await?;
+        let now = Utc::now();
         let events: Vec<_> = rows
             .into_iter()
-            .map(|(seq, state, report, truncated, at, undelivered)| {
+            .map(|(seq, state, report, truncated, at, undelivered, kind, detail)| {
                 let mut event =
                     json!({"seq":seq,"state":state,"report":report,"truncated":truncated,"at":at});
                 if state == "failed" && undelivered {
                     event["code"] = json!("prompt_not_deliverable");
+                }
+                if controlled {
+                    // The clocks of two computers differ.
+                    event["age"] = json!((now - parse_timestamp(&at)).num_seconds().max(0));
+                    if let Some(kind) = kind {
+                        event["kind"] = json!(kind);
+                    }
+                    let detail = detail.and_then(|text| serde_json::from_str::<Value>(&text).ok());
+                    if let Some(detail) = detail {
+                        event["detail"] = detail;
+                    }
                 }
                 event
             })

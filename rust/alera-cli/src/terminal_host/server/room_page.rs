@@ -116,6 +116,8 @@ impl ServerActor {
         let terminals = store.room_terminals(&ids).await.map_err(stored)?;
         let worktrees = store.shown_worktrees(&ids).await.map_err(stored)?;
         let handoffs = store.room_handoffs(&ids).await.map_err(stored)?;
+        // When another computer saw what this one only heard of later.
+        let remote_times = store.remote_times(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
         let report_sources = match files.is_empty() {
             true => HashMap::new(),
@@ -312,6 +314,10 @@ impl ServerActor {
             if let Some(handoff) = handoffs.get(&message.id) {
                 value["handoff"] = json!(handoff);
             }
+            if let Some((at, while_away)) = remote_times.get(&message.id) {
+                value["remoteAt"] = json!(at);
+                value["whileAway"] = json!(while_away);
+            }
             value
         };
         Ok(messages.iter().map(with).collect())
@@ -377,12 +383,26 @@ impl ServerActor {
         let mut titles = self.shown_titles(found).await?;
         let sources = self.runtime_store.peer_work_sources(&ids).await;
         let sources = sources.map_err(stored)?;
+        let controls = self.runtime_store.peer_controls(&ids).await;
+        let controls = controls.map_err(stored)?;
         for (value, item) in shown.iter_mut().zip(found) {
             if let Some(title) = titles.remove(&item.id) {
                 value["title"] = json!(title);
             }
             if let Some(source) = sources.get(&item.id) {
                 value["from"] = json!(source);
+            }
+            if let Some(control) = controls.get(&item.id) {
+                let open = !matches!(
+                    item.state,
+                    BotAssignmentState::Accepted
+                        | BotAssignmentState::Stopped
+                        | BotAssignmentState::Failed
+                );
+                value["peerControl"] = json!({"owner":control.owner,"since":control.since,
+                    "background":control.background,"acceptedBy":control.accepted_by,
+                    "canTakeOver":open && !control.owner.is_here(),
+                    "canHandBack":open && control.owner.is_here()});
             }
             if let Some((state, problem)) = checks.remove(&item.id) {
                 value["leadCheck"] = json!(state);

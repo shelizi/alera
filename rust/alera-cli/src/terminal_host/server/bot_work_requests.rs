@@ -8,7 +8,7 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     assignment_omission_note, extract_worker_summary, filter_assignments_by_completion,
     page_report, BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState,
-    BotProgress,
+    BotProgress, PeerActor,
 };
 use anyhow::Result;
 use chrono::Utc;
@@ -43,11 +43,15 @@ struct Paused {
 struct Accept {
     assignment_id: String,
     evidence: String,
+    #[serde(default)]
+    confirmed: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Stop {
     assignment_id: String,
+    #[serde(default)]
+    confirmed: bool,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
@@ -354,7 +358,7 @@ impl ServerActor {
         Ok(json!({"kind":"assignment","assignment":value}))
     }
 
-    async fn accept(
+    pub(super) async fn accept(
         &self,
         id: &str,
         by: BotAssignmentAccepter,
@@ -407,22 +411,29 @@ impl ServerActor {
             "managementAgent.acceptAssignment" => {
                 let request: Accept = parse(payload)?;
                 if self.is_remote_work(&request.assignment_id).await? {
-                    return Err(HostError::state(
-                        "Accept this work on the computer it runs on.",
-                    ));
+                    let id = &request.assignment_id;
+                    let (by, confirmed) = (PeerActor::User, request.confirmed);
+                    self.accept_remote_work(id, by, request.evidence, confirmed)
+                        .await?;
+                    alera_core::runtime::USER_ASSIGNMENTS.to_owned()
+                } else {
+                    self.accept(
+                        &request.assignment_id,
+                        BotAssignmentAccepter::User,
+                        request.evidence,
+                    )
+                    .await?
+                    .bot_id
                 }
-                self.accept(
-                    &request.assignment_id,
-                    BotAssignmentAccepter::User,
-                    request.evidence,
-                )
-                .await?
-                .bot_id
             }
             "managementAgent.stopAssignment" => {
-                let id = parse::<Stop>(payload)?.assignment_id;
+                let Stop {
+                    assignment_id: id,
+                    confirmed,
+                } = parse(payload)?;
                 if self.is_remote_work(&id).await? {
-                    self.stop_remote_work(&id).await?;
+                    self.stop_remote_work(&id, PeerActor::User, confirmed)
+                        .await?;
                     alera_core::runtime::USER_ASSIGNMENTS.to_owned()
                 } else {
                     self.stop_worker(&id).await?

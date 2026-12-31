@@ -13,7 +13,7 @@ pub(super) const REQUESTS: &[Request] = &[
         "mobile.management.acceptAssignment",
         MOBILE_CONFLICT,
         Control,
-        &["assignmentId", "evidence"],
+        &["assignmentId", "evidence", "confirmed"],
     )
     .needs("mobileManagementRoomsV1")
     .on_desktop(),
@@ -50,6 +50,14 @@ pub(super) const REQUESTS: &[Request] = &[
         &["messageId", "questionId", "choices", "own"],
     )
     .needs("mobileManagementRoomsV1")
+    .on_desktop(),
+    management(
+        "mobile.management.askLeadForPeerWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileRemoteDispatchV1")
     .on_desktop(),
     management(
         "mobile.management.askLeadToCheck",
@@ -181,6 +189,14 @@ pub(super) const REQUESTS: &[Request] = &[
     .of_session()
     .needs("mobileManagementBotsV1")
     .on_desktop(),
+    management(
+        "mobile.management.handBackPeerWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileRemoteDispatchV1")
+    .on_desktop(),
     management("mobile.management.leadTodos", MOBILE, Read, &["botId"])
         .needs("mobileManagementBotsV1"),
     management(
@@ -229,6 +245,7 @@ pub(super) const REQUESTS: &[Request] = &[
             "note",
             "attachments",
             "undo",
+            "confirmed",
         ],
     )
     .needs("mobileManagementRoomsV1")
@@ -258,6 +275,23 @@ pub(super) const REQUESTS: &[Request] = &[
     .needs("mobileManagementRoomsV1")
     .on_desktop(),
     management(
+        "mobile.management.remoteAgentModels",
+        MOBILE,
+        Control,
+        &["runtimeId", "profileId"],
+    )
+    .needs("mobileRemoteDispatchV1")
+    .on_desktop()
+    .desktop_waits(Long),
+    management(
+        "mobile.management.remoteProjects",
+        MOBILE,
+        Control,
+        &["refresh"],
+    )
+    .needs("mobileRemoteDispatchV1")
+    .on_desktop(),
+    management(
         "mobile.management.resolveBotCreationQuestion",
         MOBILE_CONFLICT,
         Control,
@@ -269,7 +303,7 @@ pub(super) const REQUESTS: &[Request] = &[
         "mobile.management.retryRoomMessage",
         MOBILE_CONFLICT,
         Control,
-        &["messageId"],
+        &["messageId", "confirmed"],
     )
     .needs("mobileManagementRoomsV1")
     .on_desktop(),
@@ -580,6 +614,25 @@ pub(super) const REQUESTS: &[Request] = &[
     .needs("mobileManagementRoomsV1")
     .on_desktop(),
     management(
+        "mobile.management.startRemoteRoomWorker",
+        MOBILE_CONFLICT,
+        Control,
+        &[
+            "messageId",
+            "runtimeId",
+            "projectId",
+            "workspaceId",
+            "profileId",
+            "text",
+            "attachments",
+            "model",
+            "effort",
+        ],
+    )
+    .needs("mobileRemoteDispatchV1")
+    .on_desktop()
+    .desktop_waits(Long),
+    management(
         "mobile.management.startRoomWorker",
         MOBILE_CONFLICT,
         Control,
@@ -619,7 +672,7 @@ pub(super) const REQUESTS: &[Request] = &[
         "mobile.management.stopAssignment",
         MOBILE_CONFLICT,
         Control,
-        &["assignmentId"],
+        &["assignmentId", "confirmed"],
     )
     .needs("mobileManagementRoomsV1")
     .on_desktop(),
@@ -639,6 +692,22 @@ pub(super) const REQUESTS: &[Request] = &[
     )
     .of_session()
     .needs("mobileManagementAgentV1")
+    .on_desktop(),
+    management(
+        "mobile.management.takeBackRemoteWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
+    management(
+        "mobile.management.takeOverPeerWork",
+        MOBILE_CONFLICT,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileRemoteDispatchV1")
     .on_desktop(),
     management(
         "mobile.management.toolDetail",

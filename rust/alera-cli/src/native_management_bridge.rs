@@ -137,6 +137,14 @@ fn host_rejection_reason(message: &str) -> Option<String> {
     reason(trimmed)
 }
 
+/// Only a plain name passes, never something that could hold a path.
+fn stable_code(code: &str) -> bool {
+    (1..=64).contains(&code.len())
+        && code
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 fn refused(id: u64) -> Value {
     json!({
         "id": id,
@@ -253,16 +261,18 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
                         "Management request rejected or outcome unknown"
                     };
                     // Only a sentence the Host wrote for the user passes.
-                    let reason = match &error {
-                        MultiplexError::HostRejected { message, .. } => {
-                            host_rejection_reason(message)
-                        }
-                        _ => None,
+                    let (reason, code) = match &error {
+                        MultiplexError::HostRejected { message, code, .. } => (
+                            host_rejection_reason(message),
+                            code.as_deref().filter(|code| stable_code(code)),
+                        ),
+                        _ => (None, None),
                     };
                     json!({
                         "id": id,
                         "error": message,
                         "reason": reason,
+                        "errorCode": code,
                         "errorKind": error_kind,
                         "elapsedMs": elapsed_ms,
                     })

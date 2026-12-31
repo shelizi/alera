@@ -9,7 +9,7 @@ use super::peer_files::{
 use super::peer_work::{authorize, task};
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
-use alera_core::runtime::{PeerAuditEntry, PeerIncomingFile, PeerPendingDispatch};
+use alera_core::runtime::{PeerAuditEntry, PeerIncomingFile, RoomDelivery};
 use base64::Engine as _;
 use chrono::Utc;
 use serde::Deserialize;
@@ -90,7 +90,52 @@ impl PeerFileWrite {
     }
 }
 
+/// What a file belongs to: a task that has not started, or a later message.
+struct Place {
+    assignment: String,
+    project: String,
+    /// Whether anything still waits for the file.
+    waits: bool,
+    /// Its message here, when it is not the task itself.
+    message: Option<String>,
+}
+
 impl ServerActor {
+    /// Looks at the permission as well, which may have changed since the last
+    /// part.
+    async fn peer_file_place(
+        &self,
+        owner: &str,
+        command: &str,
+        catalog: &Catalog,
+    ) -> Result<Place, &'static str> {
+        let store = &self.runtime_store;
+        let unavailable = |_| "unavailable";
+        let pending = store.peer_pending_dispatch(owner, command).await;
+        if let Some(pending) = pending.map_err(unavailable)? {
+            authorize_body(catalog, &pending.body)?;
+            return Ok(Place {
+                waits: pending.state == "waiting",
+                assignment: pending.assignment_id,
+                project: pending.project_id,
+                message: None,
+            });
+        }
+        let message = store.peer_message(owner, command).await;
+        let message = message.map_err(unavailable)?.ok_or("not_found")?;
+        let work = store.peer_command_of(&message.assignment).await;
+        let (_, body) = work.map_err(unavailable)?.ok_or("not_found")?;
+        authorize_body(catalog, &body)?;
+        let shown = store.peer_message_in_room(&message.room).await;
+        let shown = shown.map_err(unavailable)?.ok_or("not_found")?;
+        Ok(Place {
+            assignment: message.assignment,
+            project: shown.project_id.unwrap_or_default(),
+            waits: shown.delivery == Some(RoomDelivery::Queued),
+            message: Some(message.room),
+        })
+    }
+
     pub(super) async fn take_peer_request(
         &mut self,
         peer: PeerIdentity,
@@ -98,6 +143,18 @@ impl ServerActor {
         payload: Value,
         reply: PeerReply,
     ) {
+        if kind == "peer.models" {
+            self.answer_peer_models(peer, payload, reply).await;
+            return;
+        }
+        let (peer, payload, reply) = if kind == "peer.dispatch" {
+            let Some(held) = self.hold_peer_dispatch(peer, payload, reply).await else {
+                return;
+            };
+            held
+        } else {
+            (peer, payload, reply)
+        };
         if kind != "peer.file" {
             let _ = reply.send(self.peer_work(peer, kind, payload).await);
             return;
@@ -160,14 +217,16 @@ impl ServerActor {
             return Err("invalid_request");
         }
         let store = self.runtime_store.clone();
+        let place = self
+            .peer_file_place(&owner, &chunk.command_id, &catalog)
+            .await?;
+        let now = Utc::now();
         let pending = store
             .peer_pending_dispatch(&owner, &chunk.command_id)
             .await
-            .map_err(|_| "unavailable")?
-            .ok_or("not_found")?;
-        authorize_pending(&catalog, &pending)?;
-        let now = Utc::now();
-        if pending.state == "waiting" && pending.expires_at <= now {
+            .map_err(|_| "unavailable")?;
+        let late = pending.filter(|it| it.state == "waiting" && it.expires_at <= now);
+        if let Some(pending) = late {
             let expired = Some("attachments_expired");
             let ended = store
                 .end_peer_pending_dispatch(&owner, &chunk.command_id, "failed", expired, now)
@@ -187,7 +246,7 @@ impl ServerActor {
             let told = self.answer_ready_file(&owner, &file, &catalog).await?;
             return Ok(PeerFileStep::Told(told));
         }
-        if pending.state != "waiting" {
+        if !place.waits {
             return Err("not_waiting");
         }
         if file.state != "receiving" {
@@ -195,7 +254,7 @@ impl ServerActor {
         }
         // The other computer goes on later from what is stored then.
         let writes = &mut self.rooms.peer_writes.0;
-        if !writes.insert(pending.assignment_id) {
+        if !writes.insert(place.assignment) {
             return Err("unavailable");
         }
         Ok(PeerFileStep::Write(Box::new(PeerFileWrite {
@@ -216,20 +275,25 @@ impl ServerActor {
         let WrittenFor { peer, owner, file } = about;
         self.rooms.peer_writes.0.remove(&file.assignment_id);
         let store = self.runtime_store.clone();
+        // It may have ended, and this part may have made its folder again.
         let pending = store
             .peer_pending_dispatch(&owner, &file.command)
             .await
-            .map_err(|_| "unavailable")?
-            .ok_or("not_found")?;
-        if pending.state != "waiting" {
-            // It ended, and this part may have made its folder again.
-            if pending.state != "started" {
-                self.discard_peer_files(file.assignment_id);
-            }
+            .map_err(|_| "unavailable")?;
+        if pending.is_some_and(|it| it.state != "waiting" && it.state != "started") {
+            self.discard_peer_files(file.assignment_id);
             return Err("not_waiting");
         }
         let (source_name, catalog) = self.peer_file_scope(&peer).await?;
-        authorize_pending(&catalog, &pending)?;
+        let place = self
+            .peer_file_place(&owner, &file.command, &catalog)
+            .await?;
+        if !place.waits {
+            if let Some(message) = place.message {
+                self.discard_peer_message_files(file.assignment_id, message);
+            }
+            return Err("not_waiting");
+        }
         let restart = match &outcome {
             Err("hash_mismatch") => Some((Some("hash_mismatch"), "hash_mismatch")),
             // The other computer asks again where to go on.
@@ -289,7 +353,11 @@ impl ServerActor {
                 reason: None,
             })
             .await;
-        self.notice_room(Some(&pending.project_id));
+        self.notice_room(
+            Some(&place.project)
+                .filter(|id| !id.is_empty())
+                .map(|id| &**id),
+        );
         let file = PeerIncomingFile {
             is_image: outcome.is_image,
             ..file
@@ -308,6 +376,20 @@ impl ServerActor {
         let files = store.peer_incoming_files(owner, &file.command).await;
         let files = files.map_err(|_| "unavailable")?;
         let all_ready = files.iter().all(|file| file.state == "ready");
+        let later = store.peer_message(owner, &file.command).await;
+        if later.map_err(|_| "unavailable")?.is_some() {
+            if all_ready {
+                self.look_at_rooms();
+            }
+            return Ok(json!({
+                "fileId": file.file_id,
+                "receivedBytes": file.expected_size,
+                "state": "ready",
+                "image": file.is_image,
+                "allReady": all_ready,
+                "started": false,
+            }));
+        }
         let started = all_ready
             && self
                 .start_ready_peer_dispatch(owner, &file.command, catalog)
@@ -332,7 +414,7 @@ impl ServerActor {
     }
 }
 
-fn authorize_pending(catalog: &Catalog, pending: &PeerPendingDispatch) -> Result<(), &'static str> {
-    let saved: Value = serde_json::from_str(&pending.body).map_err(|_| "unavailable")?;
+fn authorize_body(catalog: &Catalog, body: &str) -> Result<(), &'static str> {
+    let saved: Value = serde_json::from_str(body).map_err(|_| "unavailable")?;
     authorize(catalog, &task(saved)?)
 }

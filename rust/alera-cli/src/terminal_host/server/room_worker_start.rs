@@ -171,6 +171,9 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(refusal(&error)))?;
         if created.is_some() {
+            if peer.is_some() {
+                self.note_peer_choice(&id, &profile, &choice).await;
+            }
             let target = WorkerTarget {
                 workspace,
                 provider: profile.agent_type,
@@ -325,16 +328,17 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(refusal(&error)))?;
         if created.is_some() {
+            // Checked when the task came, before its files.
+            let body = serde_json::from_str(&pending.body).unwrap_or_default();
+            let choice = WorkerChoice::of(&body)?;
+            self.note_peer_choice(&id, &profile, &choice).await;
             let target = WorkerTarget {
                 workspace,
                 provider: profile.agent_type,
                 profile_id: profile.id,
                 profile_revision: profile.revision,
                 profile_name: profile.name,
-                choice: WorkerChoice {
-                    model: None,
-                    effort: None,
-                },
+                choice,
             };
             let report_format = store.bot_report_format().await.unwrap_or_default();
             let report_language = self.current_report_language().await;
@@ -473,6 +477,9 @@ impl ServerActor {
                 (Some(Queued), Some(problem)) => Err(HostError::state(problem.clone())),
                 _ => Ok(message),
             };
+        }
+        if !self.peer_message_may_go(&message).await.map_err(stored)? {
+            return Err(HostError::state("The message cannot be sent now."));
         }
         let session = self.room_worker_input(&item).await?;
         // The key that interrupts could also answer what it shows.

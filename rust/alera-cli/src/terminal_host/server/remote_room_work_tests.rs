@@ -9,12 +9,12 @@ use std::time::Duration as Elapsed;
 
 const PROJECT: &str = "peer:1a2b-studio:p1";
 
-fn command() -> String {
+pub(super) fn command() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
 /// No test here reaches a server: what would leave is stored, not sent.
-async fn actor(paired: bool) -> (tempfile::TempDir, ServerActor) {
+pub(super) async fn actor(paired: bool) -> (tempfile::TempDir, ServerActor) {
     let dir = tempfile::Builder::new()
         .prefix("remote-work-")
         .tempdir()
@@ -69,6 +69,7 @@ async fn begin(store: &RuntimeStore, id: &str) -> String {
         agent_type: "codex".into(),
         text: "Fix the page".into(),
         body: json!({"commandId":id}).to_string(),
+        lead: None,
     };
     store
         .begin_remote_room_work(&work, Utc::now())
@@ -77,7 +78,11 @@ async fn begin(store: &RuntimeStore, id: &str) -> String {
     target
 }
 
-async fn call(actor: &mut ServerActor, method: &str, payload: Value) -> Result<Value, String> {
+pub(super) async fn call(
+    actor: &mut ServerActor,
+    method: &str,
+    payload: Value,
+) -> Result<Value, String> {
     let method = format!("managementAgent.{method}");
     let answer = Box::pin(actor.dispatch_management_agent(&method, &payload)).await;
     answer.map_err(|error| error.to_string())
@@ -114,7 +119,7 @@ fn full_catalog() -> Value {
     catalog(json!([project]), json!([profile()]))
 }
 
-fn request(id: &str) -> Value {
+pub(super) fn request(id: &str) -> Value {
     json!({"messageId":id,"runtimeId":"1a2b-studio","projectId":"p1",
         "workspaceId":"w1","profileId":"codex","text":"Fix the page"})
 }
@@ -135,7 +140,7 @@ async fn refused(actor: &mut ServerActor, problem: &str) {
     assert!(store.room_message(&id).await.unwrap().is_none());
 }
 
-async fn messages(actor: &mut ServerActor) -> usize {
+pub(super) async fn messages(actor: &mut ServerActor) -> usize {
     let page = call(actor, "roomMessages", json!({"projectId": PROJECT})).await;
     page.unwrap()["messages"].as_array().unwrap().len()
 }
@@ -474,13 +479,14 @@ async fn work_there_takes_no_decision_and_no_message_from_here() {
         .unwrap();
     let late = call(&mut actor, "stopAssignment", json!({"assignmentId":id})).await;
     assert!(late.unwrap_err().contains("not active any more"));
+    // Nothing said who is in charge, so only a stop goes there.
     let accept = json!({"assignmentId":id,"evidence":"Seen"});
     let accept = call(&mut actor, "acceptAssignment", accept).await;
-    assert!(accept.unwrap_err().contains("on the computer it runs on"));
+    assert!(accept.unwrap_err().contains("cannot be done from here"));
     let post = json!({"messageId":command(),"projectId":"","text":"And now?",
         "target":{"kind":"assignment","id":id}});
     let post = call(&mut actor, "postRoomMessage", post).await;
-    assert!(post.unwrap_err().contains("takes no further messages yet"));
+    assert!(post.unwrap_err().contains("cannot be done from here"));
     let retry = call(&mut actor, "retryRoomMessage", json!({"messageId":id})).await;
     assert!(retry.unwrap_err().contains("no longer in that state"));
 }
@@ -641,7 +647,7 @@ async fn files_for_another_computer_are_read_beside_the_host() {
                 break (request, prepared);
             }
         };
-        let answer = actor.finish_remote_files(*request, prepared).await;
+        let answer = actor.finish_remote_files(1, None, *request, prepared).await;
         assert_eq!(answer.is_ok(), sent);
         if let Err(error) = answer {
             // With a code the apps would not show the reason.
@@ -656,4 +662,314 @@ async fn files_for_another_computer_are_read_beside_the_host() {
     let request = request(&command());
     let plain = actor.try_start_deferred_request(1, 8, method, &request);
     assert!(!Box::pin(plain).await.unwrap());
+}
+
+#[tokio::test]
+async fn after_a_takeover_there_an_order_from_here_needs_to_be_confirmed() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let target = json!(["account", "1a2b-studio", "key"]).to_string();
+    let work = NewRemoteRoomWork {
+        message_id: id.clone(),
+        target: target.clone(),
+        runtime_id: "1a2b-studio".into(),
+        project_id: "p1".into(),
+        host_name: "Studio".into(),
+        project_name: "website".into(),
+        workspace_name: "main".into(),
+        profile_name: "Codex".into(),
+        agent_type: "codex".into(),
+        text: "Fix the page".into(),
+        body: json!({"commandId":id,"origin":"user"}).to_string(),
+        lead: None,
+    };
+    store
+        .begin_remote_room_work(&work, Utc::now())
+        .await
+        .unwrap();
+    let mut taken = event(2, "reported");
+    taken["kind"] = json!("control");
+    taken["detail"] = json!({"owner":"hostUser"});
+    store
+        .save_remote_events(&target, &id, 0, &[event(1, "reported"), taken])
+        .await
+        .unwrap();
+    for (method, payload) in [
+        (
+            "acceptAssignment",
+            json!({"assignmentId":id,"evidence":"Seen"}),
+        ),
+        (
+            "postRoomMessage",
+            json!({"messageId":command(),"projectId":"","text":"And now?",
+                "target":{"kind":"assignment","id":id}}),
+        ),
+    ] {
+        let refused = call(&mut actor, method, payload).await;
+        assert!(refused.unwrap_err().contains("was taken over"), "{method}");
+    }
+}
+
+/// Work another computer reported, taken over there, and a paired phone as
+/// client 2. A `lead` gave the work out instead of the user.
+async fn taken_over_with_a_phone(lead: bool) -> (tempfile::TempDir, ServerActor, String) {
+    let (dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    store
+        .save_peer_target_features(
+            "account",
+            "1a2b-studio",
+            "key",
+            &[crate::terminal_host::peer_access::PEER_LEAD_WORK_FEATURE.to_owned()],
+        )
+        .await
+        .unwrap();
+    let id = command();
+    let target = json!(["account", "1a2b-studio", "key"]).to_string();
+    let origin = if lead { "lead" } else { "user" };
+    let work = NewRemoteRoomWork {
+        message_id: id.clone(),
+        target: target.clone(),
+        runtime_id: "1a2b-studio".into(),
+        project_id: "p1".into(),
+        host_name: "Studio".into(),
+        project_name: "website".into(),
+        workspace_name: "main".into(),
+        profile_name: "Codex".into(),
+        agent_type: "codex".into(),
+        text: "Fix the page".into(),
+        body: json!({"commandId":id,"origin":origin}).to_string(),
+        lead: lead.then(|| alera_core::runtime::RemoteLead {
+            bot_id: command(),
+            chat_id: command(),
+            bot_name: "Bot".into(),
+            background: None,
+        }),
+    };
+    store
+        .begin_remote_room_work(&work, Utc::now())
+        .await
+        .unwrap();
+    let mut taken = event(2, "reported");
+    taken["kind"] = json!("control");
+    taken["detail"] = json!({"owner":"hostUser"});
+    store
+        .save_remote_events(&target, &id, 0, &[event(1, "reported"), taken])
+        .await
+        .unwrap();
+    pair_phone(&mut actor).await;
+    (dir, actor, id)
+}
+
+/// A paired phone with full control as client 2, allowed to control.
+pub(super) async fn pair_phone(actor: &mut ServerActor) {
+    let store = actor.runtime_store.clone();
+    store
+        .upsert_mobile_device(alera_core::runtime::MobileDevice {
+            id: "phone".into(),
+            display_name: "Phone".into(),
+            token_hash: "hash".into(),
+            public_key_b64: None,
+            permission: alera_core::runtime::MobileDevicePermission::FullControl,
+            paired_at: Utc::now(),
+            last_seen_at: None,
+            last_ip: None,
+            revoked_at: None,
+        })
+        .await
+        .unwrap();
+    let mut settings = store.management_preferences().await.unwrap();
+    settings.preferences.mobile_access = alera_core::runtime::ManagementMobileAccess::Control;
+    store
+        .compare_and_set_management_preferences(settings.revision, settings.preferences)
+        .await
+        .unwrap();
+    let (client, _output) = ClientHandle::test_channels();
+    actor
+        .clients
+        .insert(2, super::actor_test_harness::mobile_client(client, "phone"));
+}
+
+async fn phone_accepts(actor: &mut ServerActor, id: &str, confirmed: bool) -> Option<String> {
+    let mut payload = json!({"assignmentId":id,"evidence":"Seen"});
+    if confirmed {
+        payload["confirmed"] = json!(true);
+    }
+    let method = "mobile.management.acceptAssignment";
+    let answer = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    answer.err().map(|error| error.to_string())
+}
+
+#[tokio::test]
+async fn a_phone_is_asked_before_it_goes_on_after_a_takeover() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    // Also what an older phone gets, which never confirms.
+    let refused = phone_accepts(&mut actor, &id, false).await.unwrap();
+    assert!(refused.contains("was taken over"), "{refused}");
+    assert_eq!(phone_accepts(&mut actor, &id, true).await, None);
+}
+
+#[tokio::test]
+async fn a_revoked_phone_cannot_confirm_anything() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    actor
+        .runtime_store
+        .revoke_mobile_device("phone")
+        .await
+        .unwrap();
+    let refused = phone_accepts(&mut actor, &id, true).await.unwrap();
+    assert!(!refused.contains("was taken over"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_phone_that_was_never_approved_cannot_confirm_anything() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let (client, _output) = ClientHandle::test_channels();
+    let stranger = super::actor_test_harness::mobile_client(client, "stranger");
+    actor.clients.insert(2, stranger);
+    let refused = phone_accepts(&mut actor, &id, true).await.unwrap();
+    assert!(!refused.contains("was taken over"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_phone_does_for_the_work_of_a_lead_what_the_computer_does() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(true).await;
+    let refused = phone_accepts(&mut actor, &id, false).await.unwrap();
+    assert!(refused.contains("was taken over"), "{refused}");
+    assert_eq!(phone_accepts(&mut actor, &id, true).await, None);
+}
+
+#[tokio::test]
+async fn a_phone_takes_back_and_sends_again_like_the_computer() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let method = "mobile.management.takeBackRemoteWork";
+    let payload = json!({"assignmentId":id});
+    let taken = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    assert_eq!(taken.unwrap(), json!({"saved":true}));
+    // It is still on its way, which is what the computer would hear too.
+    let method = "mobile.management.retryRoomMessage";
+    let payload = json!({"messageId":id});
+    let again = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    let refused = again.unwrap_err().to_string();
+    assert!(refused.contains("no longer in that state"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_revoked_phone_cannot_take_work_back() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let store = actor.runtime_store.clone();
+    store.revoke_mobile_device("phone").await.unwrap();
+    let method = "mobile.management.takeBackRemoteWork";
+    let payload = json!({"assignmentId":id});
+    let taken = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+    assert!(taken.is_err());
+}
+
+#[tokio::test]
+async fn sending_again_after_a_takeover_needs_to_be_confirmed() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let method = "mobile.management.retryRoomMessage";
+    for (confirmed, expected) in [
+        (false, "was taken over"),
+        // Past the question, to what stands about the message itself.
+        (true, "no longer in that state"),
+    ] {
+        let mut payload = json!({"messageId":id});
+        if confirmed {
+            payload["confirmed"] = json!(true);
+        }
+        let phone = Box::pin(actor.handle_mobile_management_request(2, method, &payload)).await;
+        let refused = phone.unwrap_err().to_string();
+        assert!(refused.contains(expected), "{refused}");
+        let desktop = call(&mut actor, "retryRoomMessage", payload).await;
+        assert!(desktop.unwrap_err().contains(expected));
+    }
+}
+
+#[tokio::test]
+async fn files_of_the_work_and_of_a_later_message_name_their_message() {
+    let (dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let store = actor.runtime_store.clone();
+    store
+        .save_peer_target_features(
+            "account",
+            "1a2b-studio",
+            "key",
+            &[
+                crate::terminal_host::peer_access::PEER_LEAD_WORK_FEATURE.to_owned(),
+                crate::terminal_host::peer_access::PEER_FILES_FEATURE.to_owned(),
+            ],
+        )
+        .await
+        .unwrap();
+    // Uploaded by the phone, so it names an upload and no path.
+    let upload = command();
+    let folder = dir.path().join("none").join("attachments");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(format!("{upload}-notes.txt")), b"text").unwrap();
+    let message = command();
+    let payload = json!({"messageId":message,"projectId":"","text":"See this",
+        "target":{"kind":"assignment","id":id},"attachments":[{"id":upload}],"confirmed":true});
+    let method = "mobile.management.postRoomMessage";
+    Box::pin(actor.handle_mobile_management_request(2, method, &payload))
+        .await
+        .unwrap();
+    // Over the wire its files are read beside the actor, for a paired phone only.
+    let mut again = payload.clone();
+    again["messageId"] = json!(command());
+    let held = actor.try_start_deferred_request(2, 1, method, &again);
+    assert!(Box::pin(held).await.unwrap());
+    store.revoke_mobile_device("phone").await.unwrap();
+    let held = actor.try_start_deferred_request(2, 2, method, &again);
+    assert!(Box::pin(held).await.is_err());
+    let files = store.remote_outgoing_files_named(&[&id]).await.unwrap();
+    assert_eq!(files[&id].len(), 1);
+    assert_eq!(files[&id][0].command, message);
+}
+
+#[tokio::test]
+async fn an_order_while_another_is_on_its_way_is_refused_and_not_lost() {
+    let (_dir, mut actor, id) = taken_over_with_a_phone(false).await;
+    let held = actor.rooms.remote_checks.begin(&id).unwrap();
+    let refused = phone_accepts(&mut actor, &id, true).await.unwrap();
+    assert!(refused.contains("Try again in a moment"), "{refused}");
+    assert!(actor
+        .runtime_store
+        .remote_orders()
+        .await
+        .unwrap()
+        .is_empty());
+    drop(held);
+    assert_eq!(phone_accepts(&mut actor, &id, true).await, None);
+}
+
+#[tokio::test]
+async fn a_model_for_another_computer_needs_one_that_takes_it() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let mut chosen = request(&id);
+    chosen["model"] = json!("gpt");
+    chosen["effort"] = json!("high");
+    let refused = call(&mut actor, "startRemoteRoomWorker", chosen.clone()).await;
+    assert!(refused.unwrap_err().contains("Update it there"));
+    assert!(store.room_message(&id).await.unwrap().is_none());
+    let feature = crate::terminal_host::peer_access::PEER_MODEL_CHOICE_FEATURE.to_owned();
+    store
+        .save_peer_target_features("account", "1a2b-studio", "key", &[feature])
+        .await
+        .unwrap();
+    // The same ID again keeps one message with the same choice.
+    for _ in 0..2 {
+        let sent = call(&mut actor, "startRemoteRoomWorker", chosen.clone()).await;
+        assert_eq!(sent.unwrap()["message"]["id"], id.as_str());
+    }
+    let work = store.remote_room_work(&id).await.unwrap().unwrap();
+    assert_eq!(work.model.as_deref(), Some("gpt"));
+    assert_eq!(work.effort.as_deref(), Some("high"));
+    chosen["model"] = json!("other");
+    assert!(call(&mut actor, "startRemoteRoomWorker", chosen)
+        .await
+        .is_err());
 }

@@ -655,6 +655,17 @@ pub(super) fn delete_peer_assignment_dir(runtime_dir: &Path, assignment_id: &str
     remove_plain_tree(&root, &target);
 }
 
+/// Only the files of one message. The others of the work are still read.
+pub(super) fn delete_peer_message_dir(runtime_dir: &Path, assignment_id: &str, message_id: &str) {
+    if !is_canonical_uuid(assignment_id) || !is_canonical_uuid(message_id) {
+        return;
+    }
+    let Ok(root) = canonical_root(runtime_dir, false) else {
+        return;
+    };
+    remove_plain_tree(&root, &root.join(assignment_id).join(message_id));
+}
+
 fn remove_plain_tree(root: &Path, target: &Path) {
     if !target.starts_with(root) || target == root {
         return;
@@ -823,8 +834,10 @@ pub(super) fn read_outgoing_peer_chunk(
     if offset >= expected_size {
         return Err("invalid_request");
     }
-    let (mut file, size, _) = open_verified_outgoing_file(raw_name, path, strip_root)?;
-    if size != expected_size {
+    let (mut file, size, now) = open_verified_outgoing_file(raw_name, path, strip_root)?;
+    // `path` is where it truly lay when it was hashed. A folder above it that
+    // is a link by now leads somewhere else.
+    if size != expected_size || now != path {
         return Err("file_changed");
     }
     let len = (expected_size - offset).min(OUTGOING_CHUNK_BYTES as u64) as usize;
