@@ -7910,9 +7910,13 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
               _lineHeight +
               _getVirtualRemovedVisualOffset(last + 1) -
               _getVirtualRemovedVisualOffset(last);
+    // Virtual rows right above belong to the range too.
+    final above = first > 0 ? _getVirtualRemovedVisualOffset(first - 1) : 0.0;
     return Rect.fromLTRB(
       left,
-      _getTextLineTop(first, folds) + shift,
+      _getTextLineTop(first, folds) -
+          (_getVirtualRemovedVisualOffset(first) - above) +
+          shift,
       size.width,
       bottom + shift,
     );

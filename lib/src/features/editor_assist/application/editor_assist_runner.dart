@@ -9,6 +9,9 @@ typedef EditorAssistChoice = ({
   String? provider,
   String? model,
   String? thinking,
+
+  /// The model is for one request, after which the earlier one comes back.
+  bool once,
 });
 
 class EditorAssistRequest {
@@ -70,6 +73,8 @@ class EditorAssistRunner extends ChangeNotifier {
   /// Changes that were discarded, which a box does not show again.
   final discarded = <String>{};
 
+  /// The option and model to give back after a request that borrowed it.
+  (String, String)? _borrowed;
   ManagementScope? _scope;
   String? _turn;
   int _run = 0;
@@ -118,7 +123,27 @@ class EditorAssistRunner extends ChangeNotifier {
     current = null;
     needsApproval = false;
     _changed();
-    if (scope != null && turn != null) await client.cancel(scope, turn);
+    if (scope == null || turn == null) return;
+    try {
+      await client.cancel(scope, turn);
+      await _giveBack(scope);
+    } catch (failure) {
+      // What waits goes on, after the turn that could not be stopped.
+      error = '$failure';
+      _changed();
+    }
+  }
+
+  Future<void> _giveBack(ManagementScope scope) async {
+    final borrowed = _borrowed;
+    if (borrowed == null) return;
+    try {
+      await client.setConfigOption(scope, borrowed.$1, borrowed.$2);
+      _borrowed = null;
+      model = borrowed.$2;
+    } catch (_) {
+      // Refused while a turn runs. The next request gives it back.
+    }
   }
 
   /// The next request begins a conversation without the old one.
@@ -275,6 +300,7 @@ class EditorAssistRunner extends ChangeNotifier {
       rethrow;
     }
     await _wait(id, run, const {'queued', 'running', 'cancelling'});
+    await _giveBack(scope);
     await client.flushHistory(id);
     final messages = (ManagementSessionCache(
       id,
@@ -331,9 +357,17 @@ class EditorAssistRunner extends ChangeNotifier {
           (value: '${one['value']}', name: '${one['name']}'),
       ];
       var current = '${option['currentValue']}';
-      final wanted = isModel ? choice.model : choice.thinking;
+      var wanted = isModel ? choice.model : choice.thinking;
+      // A model that was borrowed and could not be given back yet.
+      if (isModel && _borrowed != null) {
+        wanted ??= _borrowed!.$2;
+        if (!choice.once) _borrowed = null;
+      }
       if (wanted != null && wanted != current) {
         if (offered.any((one) => one.value == wanted)) {
+          if (isModel && choice.once) {
+            _borrowed ??= ('${option['id']}', current);
+          }
           await client.setConfigOption(scope, '${option['id']}', wanted);
           current = wanted;
         } else if (isModel) {

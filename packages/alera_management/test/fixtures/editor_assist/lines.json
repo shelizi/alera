@@ -1,0 +1,121 @@
+[
+  {
+    "name": "replacing a whole line",
+    "text": "a\nb\nc\n",
+    "start": 2,
+    "end": 4,
+    "inserted": "B\n",
+    "line": 1,
+    "removed": [
+      "b"
+    ],
+    "added": [
+      "B"
+    ]
+  },
+  {
+    "name": "part of a line",
+    "text": "a\nfoo bar\n",
+    "start": 6,
+    "end": 9,
+    "inserted": "baz",
+    "line": 1,
+    "removed": [
+      "foo bar"
+    ],
+    "added": [
+      "foo baz"
+    ]
+  },
+  {
+    "name": "insertion before a line",
+    "text": "a\nb\n",
+    "start": 2,
+    "end": 2,
+    "inserted": "x\n",
+    "line": 1,
+    "removed": [],
+    "added": [
+      "x"
+    ]
+  },
+  {
+    "name": "insertion at the start of the file",
+    "text": "a\n",
+    "start": 0,
+    "end": 0,
+    "inserted": "x\n",
+    "line": 0,
+    "removed": [],
+    "added": [
+      "x"
+    ]
+  },
+  {
+    "name": "insertion at the end of the file",
+    "text": "a\n",
+    "start": 2,
+    "end": 2,
+    "inserted": "x",
+    "line": 1,
+    "removed": [],
+    "added": [
+      "x"
+    ]
+  },
+  {
+    "name": "deleting lines",
+    "text": "a\nb\nc\nd\n",
+    "start": 2,
+    "end": 6,
+    "inserted": "",
+    "line": 1,
+    "removed": [
+      "b",
+      "c"
+    ],
+    "added": []
+  },
+  {
+    "name": "unchanged lines around the change are left out",
+    "text": "a\nb\nc\n",
+    "start": 0,
+    "end": 6,
+    "inserted": "a\nB\nc\n",
+    "line": 1,
+    "removed": [
+      "b"
+    ],
+    "added": [
+      "B"
+    ]
+  },
+  {
+    "name": "after an emoji",
+    "text": "😀\nold\n",
+    "start": 3,
+    "end": 6,
+    "inserted": "new",
+    "line": 1,
+    "removed": [
+      "old"
+    ],
+    "added": [
+      "new"
+    ]
+  },
+  {
+    "name": "windows line breaks",
+    "text": "a\r\nb\r\n",
+    "start": 3,
+    "end": 6,
+    "inserted": "c\r\n",
+    "line": 1,
+    "removed": [
+      "b"
+    ],
+    "added": [
+      "c"
+    ]
+  }
+]

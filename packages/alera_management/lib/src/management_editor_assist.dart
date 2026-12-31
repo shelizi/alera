@@ -27,20 +27,28 @@ final _editTag = RegExp(r'^alera-edit:([A-Za-z0-9-]+)[ \t]*$');
   var opened = 0;
   var info = '';
   ({int first, int last, String id})? found;
+  var size = 0;
+  var endedEarly = false;
   for (final (index, raw) in lines.indexed) {
     final match = _fence.firstMatch(raw.trimRight());
     if (match == null) continue;
     final length = match[1]!.length;
     if (fence == 0) {
       (fence, opened, info) = (length, index, match[2]!);
+      // Such a block after a change was probably its real closing fence.
+      if (found != null && info.isEmpty && length >= size) endedEarly = true;
     } else if (length >= fence && match[2]!.isEmpty) {
       final tag = fence >= 4 ? _editTag.firstMatch(info) : null;
-      if (tag != null) found = (first: opened, last: index, id: tag[1]!);
+      if (tag != null) {
+        found = (first: opened, last: index, id: tag[1]!);
+        size = fence;
+        endedEarly = false;
+      }
       fence = 0;
     }
   }
   // A fence left over means that the content ended somewhere else than meant.
-  if (found == null || fence != 0) {
+  if (found == null || fence != 0 || endedEarly) {
     return (answer: reply, proposal: null, editId: null);
   }
   return (
@@ -70,9 +78,25 @@ final _editTag = RegExp(r'^alera-edit:([A-Za-z0-9-]+)[ \t]*$');
     if (to < captured.length) to = _lineEnd(captured, to + 1);
   }
   final anchor = captured.substring(from, to);
-  final at = current.indexOf(anchor);
-  if (at < 0 || current.indexOf(anchor, at + 1) >= 0) return null;
-  return (at + start - from, at + end - from);
+  int? found;
+  for (
+    var at = current.indexOf(anchor);
+    at >= 0;
+    at = current.indexOf(anchor, at + 1)
+  ) {
+    // Whole lines only, or a short file matches inside of one.
+    final after = at + anchor.length;
+    final whole =
+        (at == 0 || current[at - 1] == '\n') &&
+        (after == current.length ||
+            anchor.endsWith('\n') ||
+            current[after] == '\n' ||
+            current[after] == '\r');
+    if (!whole) continue;
+    if (found != null) return null;
+    found = at;
+  }
+  return found == null ? null : (found + start - from, found + end - from);
 }
 
 int _lineStart(String text, int at) =>

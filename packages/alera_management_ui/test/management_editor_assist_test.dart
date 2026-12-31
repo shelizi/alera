@@ -68,9 +68,14 @@ void main() {
   });
 
   test('tells the lines that go and come', () {
-    final lines = managementEditLines('a\nb\nc\n', 2, 4, 'B\n');
-    expect((lines.line, lines.removed, lines.added), (1, ['b'], ['B']));
-    final added = managementEditLines('a\nb\n', 2, 2, 'x\n');
-    expect((added.line, added.removed, added.added), (1, <String>[], ['x']));
+    for (final one in _fixture('lines')) {
+      final text = one['text'] as String;
+      final (start, end) = (one['start'] as int, one['end'] as int);
+      final inserted = one['inserted'] as String;
+      final lines = managementEditLines(text, start, end, inserted);
+      expect(lines.line, one['line'], reason: '${one['name']}');
+      expect(lines.removed, one['removed'], reason: '${one['name']}');
+      expect(lines.added, one['added'], reason: '${one['name']}');
+    }
   });
 }
