@@ -202,7 +202,7 @@ final class AppWindowLifecycleCoordinatorProvider
 }
 
 String _$appWindowLifecycleCoordinatorHash() =>
-    r'a62031c707c9849390954eea37c7302559a08803';
+    r'1bf9c7c31d52ffa96fa5d679d78697edf781448b';
 
 /// Observes the app lifecycle so recurring work can park while nobody can see
 /// its results.

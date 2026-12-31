@@ -147,7 +147,7 @@ final class ManagementAccessProvider
   }
 }
 
-String _$managementAccessHash() => r'95d340a100265b650d9b9ac9ff5925406d1bd0a5';
+String _$managementAccessHash() => r'7416693ebdbac7e225afe4b38401d85357e10d4a';
 
 /// Asks the Host for management access and keeps asking while a page shows it.
 /// Bots and the group chat never talk to the Host around it.

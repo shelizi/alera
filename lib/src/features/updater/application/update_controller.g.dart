@@ -42,7 +42,7 @@ final class AleraUpdateControllerProvider
 }
 
 String _$aleraUpdateControllerHash() =>
-    r'9f33ce0157b7450944cc48b3498d6cf30d64ac51';
+    r'e58172bf1399759d8df75546d2c2b9875ae40308';
 
 abstract class _$AleraUpdateController extends $Notifier<AleraUpdateState> {
   AleraUpdateState build();
