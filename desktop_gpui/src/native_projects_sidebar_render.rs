@@ -141,6 +141,7 @@ impl Workbench {
         let worktree_create_input = self.worktree_create_input.clone();
         let worktree_create_root = self.worktree_create_root.clone();
         let worktree_create_from_existing = self.worktree_create_from_existing;
+        let source_branches = self.render_source_branches(cx);
 
         let show_agent_tab_titles = self.settings_extra_values
             .get("agents.showTabTitlesInSidebar")
@@ -1014,6 +1015,7 @@ impl Workbench {
                                 cx.notify();
                             }))
                     )
+                    .when(!worktree_create_from_existing, |form| form.child(source_branches))
                     .child(
                         native_components::action_button(
                             "worktree-create-confirm",

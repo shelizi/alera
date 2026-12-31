@@ -2081,3 +2081,39 @@ _version: 2
   zh-TW: "這項 Bot 設定必須由具備聊天室控制權的使用者確認。"
   zh-CN: "这项 Bot 设置必须由具备聊天室控制权的用户确认。"
   ja: "この Bot 設定は、ルームを操作できるユーザーの確認が必要です。"
+# native_source_branch_ui.rs and managed workspace creation
+"No source branches match \"{query}\"":
+  en: "No source branches match \"{query}\""
+  zh-TW: "沒有符合「{query}」的來源分支"
+  zh-CN: "没有匹配“{query}”的来源分支"
+  ja: "「{query}」に一致するソースブランチはありません"
+"Source branch \"{branch}\" does not exist":
+  en: "Source branch \"{branch}\" does not exist"
+  zh-TW: "來源分支「{branch}」不存在"
+  zh-CN: "来源分支“{branch}”不存在"
+  ja: "ソースブランチ「{branch}」は存在しません"
+"Branch \"{branch}\" already exists":
+  en: "Branch \"{branch}\" already exists"
+  zh-TW: "分支「{branch}」已存在"
+  zh-CN: "分支“{branch}”已存在"
+  ja: "ブランチ「{branch}」はすでに存在します"
+"Branch \"{branch}\" does not exist":
+  en: "Branch \"{branch}\" does not exist"
+  zh-TW: "分支「{branch}」不存在"
+  zh-CN: "分支“{branch}”不存在"
+  ja: "ブランチ「{branch}」は存在しません"
+"A workspace for branch \"{branch}\" already exists":
+  en: "A workspace for branch \"{branch}\" already exists"
+  zh-TW: "分支「{branch}」已經有工作區"
+  zh-CN: "分支“{branch}”已经有工作区"
+  ja: "ブランチ「{branch}」のワークスペースはすでにあります"
+"A workspace already exists at \"{path}\"":
+  en: "A workspace already exists at \"{path}\""
+  zh-TW: "「{path}」已經有工作區"
+  zh-CN: "“{path}”已经有工作区"
+  ja: "「{path}」にはすでにワークスペースがあります"
+"Invalid branch name \"{branch}\"":
+  en: "Invalid branch name \"{branch}\""
+  zh-TW: "分支名稱「{branch}」無效"
+  zh-CN: "分支名称“{branch}”无效"
+  ja: "ブランチ名「{branch}」は無効です"

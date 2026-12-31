@@ -161,6 +161,7 @@ pub mod shown_places;
 pub mod sidebar_manual_order;
 pub mod sidebar_tab_order;
 pub mod skill_install;
+pub mod source_branch;
 pub mod syntax_highlighting;
 pub mod terminal;
 pub mod terminal_bootstrap;

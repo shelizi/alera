@@ -392,6 +392,7 @@ pub(super) fn workbench_state(
         worktree_create_input: None,
         worktree_create_root: None,
         worktree_create_from_existing: false,
+        source_branches: Default::default(),
         picking_workspace: false,
         external_workspace_launch_busy: false,
         quick_open: None,

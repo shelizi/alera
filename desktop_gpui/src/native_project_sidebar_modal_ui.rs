@@ -951,6 +951,9 @@ impl Workbench {
                             cx.notify();
                         })),
                 )
+                .when(!self.worktree_create_from_existing, |body| {
+                    body.child(self.render_source_branches(cx))
+                })
                 .child(
                     div()
                         .flex()

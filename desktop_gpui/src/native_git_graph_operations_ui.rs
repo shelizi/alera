@@ -9,7 +9,8 @@ use std::{cell::Cell, rc::Rc};
 /// Where a new workspace takes its branch from.
 #[derive(Clone, Debug)]
 pub(super) enum WorkspaceBranch {
-    New,
+    /// Without a source only a project the Host does not know starts from HEAD.
+    New { source: Option<String> },
     Existing,
     AtCommit(String),
     /// Remote-tracking branch `origin/x`; the new branch follows it.
@@ -21,7 +22,7 @@ impl WorkspaceBranch {
     fn prepare(&self, root: &Path, branch: &str) -> Result<bool, String> {
         let failed = |_| format!("The branch {branch} could not be created. Check the name and try again.");
         match self {
-            Self::New => Ok(false),
+            Self::New { .. } => Ok(false),
             Self::Existing => Ok(true),
             Self::AtCommit(oid) => {
                 let operation = GraphOperation::CreateBranch { name: branch.to_owned(), commit: oid.clone() };
@@ -308,18 +309,32 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if registered.is_some() && matches!(source, WorkspaceBranch::New { source: None }) {
+            self.model.set_status("Source branch is required");
+            self.worktree_error = Some("Source branch is required".into());
+            cx.notify();
+            return;
+        }
         let bridge = self.runtime_bridge.clone();
         let generation = self.workspace_generation;
         self.worktree_busy = true;
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {
                 let existing = source.prepare(&root, &branch)?;
+                let start = match &source {
+                    WorkspaceBranch::New { source } => source.as_deref(),
+                    _ => None,
+                };
                 if let Some(project_id) = registered {
                     let bridge = bridge.ok_or("Classic Host required for managed worktree")?;
-                    bridge.create_managed_workspace(&project_id, &root, &branch, existing)
+                    bridge.create_managed_workspace(&project_id, &root, &branch, existing, start)
                 } else {
                     WorktreeManager::discover(&root)
-                        .and_then(|manager| if existing { manager.create_existing(&branch) } else { manager.create(&branch) })
+                        .and_then(|manager| match start {
+                            _ if existing => manager.create_existing(&branch),
+                            Some(start) => manager.create_from(&branch, start),
+                            None => manager.create(&branch),
+                        })
                 }.map_err(|error| error.to_string())
             }).await;
             view.update(cx, |view, cx| {
