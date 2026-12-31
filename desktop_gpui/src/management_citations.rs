@@ -52,6 +52,7 @@ pub struct CitedLine {
     pub spans: Vec<(Range<usize>, CitedStyle)>,
     pub links: Vec<(Range<usize>, String)>,
     pub files: Vec<(Range<usize>, Arc<FileLink>)>,
+    pub web_links: Vec<(Range<usize>, String)>,
 }
 
 /// Tells every link what is known about its message.
@@ -144,6 +145,12 @@ fn take(
             out.files.push((words, file.clone()));
         }
     }
+    for (words, url) in &line.web_links {
+        if part.start <= words.start && words.end <= part.end {
+            let words = words.start - part.start + to..words.end - part.start + to;
+            out.web_links.push((words, url.clone()));
+        }
+    }
     for (span, inline) in &line.spans {
         let (start, end) = (span.start.max(part.start), span.end.min(part.end));
         if start < end {
@@ -213,5 +220,17 @@ mod tests {
             panic!("no text");
         };
         assert_eq!(cited_line(inline, str::to_owned).text, "See this.");
+    }
+
+    #[test]
+    fn management_citations_keep_external_web_link_ranges() {
+        let blocks = parse("See [the report](alera-message:a) and [docs](https://example.test).");
+        let Block::Text { inline, .. } = &blocks[0] else {
+            panic!("no text");
+        };
+        let line = cited_line(inline, str::to_owned);
+        let (range, url) = &line.web_links[0];
+        assert_eq!(&line.text[range.clone()], "docs");
+        assert_eq!(url, "https://example.test");
     }
 }

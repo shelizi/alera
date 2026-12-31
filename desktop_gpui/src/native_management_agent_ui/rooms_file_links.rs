@@ -78,7 +78,7 @@ impl NativeManagementPanel {
             .map(|(words, link)| file_link(self.locale, words.clone(), link));
         let shown = shown.collect();
         let owner = cx.entity().downgrade();
-        text.with_links(shown, move |at, position, window, cx| {
+        text.with_links(shown, move |at, position, _, window, cx| {
             let _ = owner.update(cx, |panel, cx| {
                 panel.follow_file_link(&found[at].1, position, window, cx)
             });

@@ -66,14 +66,32 @@ fn markdown_inline(
         tooltip: None,
     });
     let files = line.files.iter().map(|(words, link)| file_link(locale, words.clone(), link));
-    let links = messages.chain(files).collect();
+    let web_links = line.web_links.iter().map(|(words, _)| TextLink {
+        words: words.clone(),
+        tooltip: Some(
+            tr(
+                locale,
+                "Click to open in the default browser; Ctrl or Command-click to open in Alera Preview",
+            )
+            .into(),
+        ),
+    });
+    let links = messages.chain(files).chain(web_links).collect();
     let owner = cx.entity().downgrade();
-    text.with_links(links, move |at, position, window, cx| {
+    text.with_links(links, move |at, position, modifiers, window, cx| {
         let _ = owner.update(cx, |panel, cx| match line.links.get(at) {
             Some((_, id)) => panel.peek_message(id, cx),
-            None => {
+            None if at < line.links.len() + line.files.len() => {
                 let (_, link) = &line.files[at - line.links.len()];
                 panel.follow_file_link(link, position, window, cx)
+            }
+            None => {
+                let (_, url) = &line.web_links[at - line.links.len() - line.files.len()];
+                if modifiers.control || modifiers.platform {
+                    panel.emit(BotChatEvent::OpenWebPreview(url.clone()));
+                } else {
+                    cx.open_url(url);
+                }
             }
         });
     })

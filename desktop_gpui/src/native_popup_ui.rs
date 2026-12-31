@@ -82,7 +82,7 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, _window, cx| {
-            let (locale, has_selection, can_paste) = owner
+            let (locale, has_selection, can_paste, hovered_link) = owner
                 .upgrade()
                 .map(|entity| {
                     let view = entity.read(cx);
@@ -91,7 +91,8 @@ impl Workbench {
                         .terminal_index_in_pane(pane)
                         .and_then(|i| view.terminals.context_target_at(i))
                         .is_some_and(|target| view.terminals.context_target_is_live(&target));
-                    (view.settings_menu_locale, has_selection, can_paste)
+                    let hovered_link = view.hovered_terminal_link_url(pane);
+                    (view.settings_menu_locale, has_selection, can_paste, hovered_link)
                 })
                 .unwrap_or_default();
             if has_selection {
@@ -124,6 +125,18 @@ impl Workbench {
                             view.paste_clipboard_into_terminal_pane(pane, cx);
                         });
                     }),
+                );
+            }
+            if let Some(uri) = hovered_link {
+                let preview_owner = owner.clone();
+                menu = menu.separator().item(
+                    PopupMenuItem::new(tr(locale, "Open in Alera Preview")).on_click(
+                        move |_, _, cx| {
+                            let _ = preview_owner.update(cx, |view, cx| {
+                                view.open_web_preview_url(&uri, pane, cx);
+                            });
+                        },
+                    ),
                 );
             }
             if has_selection {
@@ -173,6 +186,30 @@ impl Workbench {
                                 .still_valid(view.workspace_generation, &view.mixed_panes)
                             {
                                 view.new_editor_in_pane(new_file_target.pane(), cx);
+                            } else {
+                                view.model.set_info_status(tr(
+                                    view.settings_menu_locale,
+                                    "Pane changed; reopen New Tab",
+                                ));
+                                cx.notify();
+                            }
+                        });
+                    }),
+            );
+            let new_web_preview_owner = owner.clone();
+            let new_web_preview_target = target.clone();
+            menu = menu.item(
+                PopupMenuItem::new(tr(locale, "New Web Preview"))
+                    .on_click(move |_, window, cx| {
+                        let _ = new_web_preview_owner.update(cx, |view, cx| {
+                            if new_web_preview_target
+                                .still_valid(view.workspace_generation, &view.mixed_panes)
+                            {
+                                view.open_web_preview_prompt(
+                                    new_web_preview_target.pane(),
+                                    window,
+                                    cx,
+                                );
                             } else {
                                 view.model.set_info_status(tr(
                                     view.settings_menu_locale,

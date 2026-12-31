@@ -32,6 +32,8 @@ pub struct Inline {
     pub cited: Vec<Citation>,
     /// The words that name a file.
     pub files: Vec<(Range<usize>, Arc<FileLink>)>,
+    /// The words that can open a safe HTTP(S) URL.
+    pub web_links: Vec<(Range<usize>, String)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -60,6 +62,14 @@ fn linked_message(url: &str) -> Option<&str> {
         && id.len() <= 64
         && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
     sound.then_some(id)
+}
+fn safe_web_link(value: &str) -> bool {
+    url::Url::parse(value).ok().is_some_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
 }
 fn push(out: &mut Inline, text: &str, style: InlineStyle) {
     let start = out.text.len();
@@ -106,6 +116,13 @@ fn inline(node: &Node, source: &str, out: &mut Inline, mut style: InlineStyle, d
             }
             match linked_message(&n.url) {
                 Some(id) => out.messages.push((start..out.text.len(), id.to_owned())),
+                None if safe_web_link(&n.url) => {
+                    if out.text[start..].trim().is_empty() {
+                        push(out, &n.url, link_style);
+                    }
+                    out.web_links.push((start..out.text.len(), n.url.clone()));
+                    push(out, &format!(" ({})", n.url), style);
+                }
                 None => push(out, &format!(" ({})", n.url), style),
             }
         }
@@ -422,13 +439,15 @@ mod tests {
         }
     }
     #[test]
-    fn management_links_lead_only_to_messages() {
+    fn management_links_separate_message_and_web_targets() {
         let source = "See [the **plan**](alera-message:0a-1), [docs](https://a.test) and [x](alera-message:../y).";
         let Block::Text { inline, .. } = &parse(source)[0] else {
             panic!("no text");
         };
         assert!(inline.text.starts_with("See the plan, docs (https://a.test) and x ("));
         assert_eq!(inline.messages, [(4..12, "0a-1".to_owned())]);
+        assert_eq!(inline.web_links, [(14..18, "https://a.test".to_owned())]);
+        assert!(!safe_web_link("https://user:secret@a.test"));
     }
     #[test]
     fn safe_markdown_renders_structured_content_and_inert_links() {

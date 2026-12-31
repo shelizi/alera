@@ -1,0 +1,117 @@
+# GPUI system web-preview controls and states.
+_version: 2
+"New Web Preview":
+  en: "New Web Preview"
+  zh-TW: "新增網頁預覽"
+  zh-CN: "新建网页预览"
+  ja: "新しいウェブプレビュー"
+"Web address or workspace HTML file":
+  en: "Web address or workspace HTML file"
+  zh-TW: "網址或工作區 HTML 檔案"
+  zh-CN: "网址或工作区 HTML 文件"
+  ja: "ウェブアドレスまたはワークスペース内の HTML ファイル"
+"Open a web preview":
+  en: "Open a web preview"
+  zh-TW: "開啟網頁預覽"
+  zh-CN: "打开网页预览"
+  ja: "ウェブプレビューを開く"
+"Back":
+  en: "Back"
+  zh-TW: "上一頁"
+  zh-CN: "上一页"
+  ja: "戻る"
+"Forward":
+  en: "Forward"
+  zh-TW: "下一頁"
+  zh-CN: "下一页"
+  ja: "進む"
+"Reload":
+  en: "Reload"
+  zh-TW: "重新整理"
+  zh-CN: "重新加载"
+  ja: "再読み込み"
+"Go":
+  en: "Go"
+  zh-TW: "前往"
+  zh-CN: "前往"
+  ja: "移動"
+"Source":
+  en: "Source"
+  zh-TW: "原始碼"
+  zh-CN: "源代码"
+  ja: "ソース"
+"Open in Default Browser":
+  en: "Open in Default Browser"
+  zh-TW: "用預設瀏覽器開啟"
+  zh-CN: "用默认浏览器打开"
+  ja: "既定のブラウザーで開く"
+"This saved web preview is invalid or unsupported":
+  en: "This saved web preview is invalid or unsupported"
+  zh-TW: "已儲存的網頁預覽無效或不受支援"
+  zh-CN: "已保存的网页预览无效或不受支持"
+  ja: "保存されたウェブプレビューが無効か、サポートされていません"
+"System web previews are not available on Linux; use the default browser":
+  en: "System web previews are not available on Linux; use the default browser"
+  zh-TW: "Linux 不支援系統網頁預覽，請改用預設瀏覽器"
+  zh-CN: "Linux 不支持系统网页预览，请改用默认浏览器"
+  ja: "Linux ではシステムウェブプレビューを利用できません。既定のブラウザーを使用してください"
+"Open this page in the default browser":
+  en: "Open this page in the default browser"
+  zh-TW: "在預設瀏覽器中開啟此頁面"
+  zh-CN: "在默认浏览器中打开此页面"
+  ja: "このページを既定のブラウザーで開く"
+"Enter a workspace HTML file or a valid HTTP or HTTPS address":
+  en: "Enter a workspace HTML file or a valid HTTP or HTTPS address"
+  zh-TW: "請輸入工作區內的 HTML 檔案路徑，或有效的 HTTP／HTTPS 網址"
+  zh-CN: "请输入工作区内的 HTML 文件路径，或有效的 HTTP／HTTPS 网址"
+  ja: "ワークスペース内の HTML ファイルまたは有効な HTTP／HTTPS アドレスを入力してください"
+"Web preview needs an available Alera Host workspace":
+  en: "Web preview needs an available Alera Host workspace"
+  zh-TW: "網頁預覽需要可用的 Alera Host 工作區"
+  zh-CN: "网页预览需要可用的 Alera Host 工作区"
+  ja: "ウェブプレビューには利用可能な Alera Host ワークスペースが必要です"
+"Alera Host connection is unavailable":
+  en: "Alera Host connection is unavailable"
+  zh-TW: "無法連線至 Alera Host"
+  zh-CN: "无法连接到 Alera Host"
+  ja: "Alera Host に接続できません"
+"Could not load web preview tabs from Alera Host":
+  en: "Could not load web preview tabs from Alera Host"
+  zh-TW: "無法從 Alera Host 載入網頁預覽分頁"
+  zh-CN: "无法从 Alera Host 加载网页预览标签页"
+  ja: "Alera Host からウェブプレビュータブを読み込めませんでした"
+"This Alera Host version does not support web previews":
+  en: "This Alera Host version does not support web previews"
+  zh-TW: "此版本的 Alera Host 不支援網頁預覽"
+  zh-CN: "此版本的 Alera Host 不支持网页预览"
+  ja: "このバージョンの Alera Host はウェブプレビューに対応していません"
+"Could not save web preview tab in Alera Host":
+  en: "Could not save web preview tab in Alera Host"
+  zh-TW: "無法將網頁預覽分頁儲存至 Alera Host"
+  zh-CN: "无法将网页预览标签页保存到 Alera Host"
+  ja: "ウェブプレビュータブを Alera Host に保存できませんでした"
+"Could not remove web preview tab from Alera Host":
+  en: "Could not remove web preview tab from Alera Host"
+  zh-TW: "無法從 Alera Host 移除網頁預覽分頁"
+  zh-CN: "无法从 Alera Host 删除网页预览标签页"
+  ja: "Alera Host からウェブプレビュータブを削除できませんでした"
+"Could not display the system web preview":
+  en: "Could not display the system web preview"
+  zh-TW: "無法顯示系統網頁預覽"
+  zh-CN: "无法显示系统网页预览"
+  ja: "システムウェブプレビューを表示できませんでした"
+"Loading web preview tabs from Alera Host":
+  en: "Loading web preview tabs from Alera Host"
+  zh-TW: "正在從 Alera Host 載入網頁預覽分頁"
+  zh-CN: "正在从 Alera Host 加载网页预览标签页"
+  ja: "Alera Host からウェブプレビュータブを読み込み中"
+"Open in Alera Preview":
+  en: "Open in Alera Preview"
+  zh-TW: "在 Alera 預覽中開啟"
+  zh-CN: "在 Alera 预览中打开"
+  ja: "Alera のプレビューで開く"
+"Click to open in the default browser; Ctrl or Command-click to open in Alera Preview":
+  en: "Click to open in the default browser; Ctrl or Command-click to open in Alera Preview"
+  zh-TW: "按一下以用預設瀏覽器開啟；按住 Ctrl 或 Command 再按一下可在 Alera 預覽中開啟"
+  zh-CN: "单击以用默认浏览器打开；按住 Ctrl 或 Command 再单击可在 Alera 预览中打开"
+  ja: "クリックすると既定のブラウザーで開きます。Ctrl または Command を押しながらクリックすると Alera のプレビューで開きます"
