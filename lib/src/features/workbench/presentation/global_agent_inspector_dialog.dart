@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_controller.dart';
 import 'package:alera/src/features/workbench/application/global_agent_live_projection.dart';
@@ -155,24 +156,34 @@ class _GlobalAgentInspectorDialogState
     return ListView(
       padding: const EdgeInsets.all(14),
       children: <Widget>[
-        Text('Objective', style: Theme.of(context).textTheme.titleSmall),
+        Text(
+          context.tr('Objective'),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
         const SizedBox(height: 8),
         SelectableText(row.goal.isEmpty ? row.tab.title : row.goal),
         const SizedBox(height: 18),
-        Text('Latest progress', style: Theme.of(context).textTheme.titleSmall),
+        Text(
+          context.tr('Latest progress'),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
         const SizedBox(height: 8),
         SelectableText(
-          row.progress.isEmpty ? 'No progress update yet.' : row.progress,
+          row.progress.isEmpty
+              ? context.tr('No progress update yet.')
+              : row.progress,
           style: muted,
         ),
         const SizedBox(height: 18),
         Text(
-          'Progress timeline (${row.timeline.length})',
+          context.trTemplate('Progress timeline ({count})', {
+            'count': '${row.timeline.length}',
+          }),
           style: Theme.of(context).textTheme.titleSmall,
         ),
         const SizedBox(height: 8),
         if (row.timeline.isEmpty)
-          Text('No verified milestones yet.', style: muted)
+          Text(context.tr('No verified milestones yet.'), style: muted)
         else
           for (final event in row.timeline.take(24)) ...[
             Text('${event.kind} · ${event.at.toLocal()}', style: muted),
@@ -244,14 +255,22 @@ class _GlobalAgentInspectorDialogState
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               Text(
-                                '${row.status.agentType.key} · ${row.status.state.key} · Live Session',
+                                [
+                                  row.status.agentType.key,
+                                  context.tr(
+                                    GlobalAgentDashboardGroup.forStatus(
+                                      row.status,
+                                    ).label,
+                                  ),
+                                  context.tr('Live Session'),
+                                ].join(' · '),
                                 style: muted,
                               ),
                             ],
                           ),
                         ),
                         PopupMenuButton<String>(
-                          tooltip: 'Session options',
+                          tooltip: context.tr('Session options'),
                           onSelected: (value) {
                             if (value == 'terminate')
                               unawaited(_terminateSession());
@@ -261,15 +280,17 @@ class _GlobalAgentInspectorDialogState
                               value: 'terminate',
                               enabled: verified && !_terminating,
                               child: Text(
-                                _confirmTerminate
-                                    ? 'Confirm terminate'
-                                    : 'Terminate Session…',
+                                context.tr(
+                                  _confirmTerminate
+                                      ? 'Confirm terminate'
+                                      : 'Terminate Session…',
+                                ),
                               ),
                             ),
                           ],
                         ),
                         IconButton(
-                          tooltip: 'Close Agent inspector',
+                          tooltip: context.tr('Close Agent inspector'),
                           onPressed: () => Navigator.of(context).pop(),
                           icon: const Icon(Icons.close),
                         ),
@@ -277,14 +298,18 @@ class _GlobalAgentInspectorDialogState
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Type directly in the Terminal. Esc reaches the Agent; close with ×.',
+                      context.tr(
+                        'Type directly in the Terminal. Esc reaches the Agent; close with ×.',
+                      ),
                       style: muted,
                     ),
                     if (!verified)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
                         child: Text(
-                          'Agent identity is no longer verified; input is disabled.',
+                          context.tr(
+                            'Agent identity is no longer verified; input is disabled.',
+                          ),
                         ),
                       ),
                     const SizedBox(height: 12),
@@ -350,7 +375,7 @@ class _GlobalAgentInspectorDialogState
                     ),
                     if (_feedback != null) ...[
                       const SizedBox(height: 6),
-                      Text(_feedback!, style: muted),
+                      Text(context.tr(_feedback!), style: muted),
                     ],
                   ],
                 ),
