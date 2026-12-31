@@ -1063,6 +1063,7 @@ impl NativeManagementPanel {
             || files.uploading()
             || draft.read(cx).composing()
             || self.needs_worktree()
+            || self.remote_start_problem().is_some()
         {
             return;
         }
