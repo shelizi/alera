@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'management_room_agents_test.dart' show Agents;
 import 'management_room_several_bots_test.dart' hide main;
 import 'management_rooms_test.dart' hide main;
 
@@ -11,6 +12,7 @@ const _takesNoFiles =
     'This Host does not take files now. Remove them to send only the text.';
 const _oneBot = 'This Host sends to one Bot at a time. Keep only one.';
 const _tooMany = 'A message can go to at most 10 Bots.';
+const _noAgents = 'This Host cannot add Agents now. Choose someone else.';
 
 final _attach = find.byKey(const Key('management-room-attach'));
 final _removeFile = find.byTooltip('Remove Attachment');
@@ -123,6 +125,29 @@ void main() {
     await name(tester, '@Bot10', 'Bot10');
     expect(chip(ids.first), findsOneWidget);
     expect(chip(ids[9]), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('an Agent is not added by a Host that no longer can', (
+    tester,
+  ) async {
+    final rooms = Agents()..host.memory.selectedRoom = '';
+    await _open(tester, rooms.panel());
+    await _write(tester, 'Go on @tidy');
+    await settle(tester);
+    await tester.tap(find.text('Tidy the docs'));
+    await settle(tester);
+    await _offers(tester, rooms, const []);
+    expect(find.text(_noAgents), findsOneWidget);
+    await send(tester);
+    expect(rooms.followed, isEmpty);
+    expect(rooms.posted, isEmpty);
+    expect(written(tester), 'Go on ');
+    await tester.tap(find.byTooltip('Remove Recipient'));
+    await settle(tester);
+    expect(find.text(_noAgents), findsNothing);
+    await send(tester);
+    expect(rooms.posted.single['target'], isNull);
     await close(tester);
   });
 }

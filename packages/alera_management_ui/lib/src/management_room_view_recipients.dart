@@ -25,6 +25,9 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     if (_alsoTo.isNotEmpty && !_rooms.offers('severalBots')) {
       return 'This Host sends to one Bot at a time. Keep only one.';
     }
+    if (_join != null && !_rooms.offers('followAgents')) {
+      return 'This Host cannot add Agents now. Choose someone else.';
+    }
     return null;
   }
 

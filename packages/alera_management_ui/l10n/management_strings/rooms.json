@@ -1004,6 +1004,11 @@
     "这台电脑",
     "このコンピューター"
   ],
+  "This Host cannot add Agents now. Choose someone else.": [
+    "這個 Host 目前不能納入 Agent。請改選其他對象。",
+    "这个 Host 目前不能纳入 Agent。请改选其他对象。",
+    "この Host は今 Agent を追加できません。別の宛先を選んでください。"
+  ],
   "This Host does not take files now. Remove them to send only the text.": [
     "這個 Host 目前不收檔案。移除檔案後才能只送文字。",
     "这个 Host 目前不接收文件。移除文件后才能只发送文字。",
