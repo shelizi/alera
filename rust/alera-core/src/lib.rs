@@ -21,6 +21,7 @@ pub mod process_shell;
 pub mod reading_diff;
 #[cfg(feature = "runtime")]
 pub mod runtime;
+pub mod web_preview;
 pub mod windows_terminal_shell;
 pub mod whisper_models;
 pub mod native_remote_dictation_contract;
