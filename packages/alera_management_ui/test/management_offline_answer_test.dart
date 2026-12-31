@@ -1,8 +1,10 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'management_room_peek_test.dart' hide main;
+import 'management_chat_flow_test.dart' show id;
 import 'management_rooms_test.dart' hide main;
 
 Finder _choice(Finder card) => find.descendant(
@@ -103,6 +105,40 @@ void main() {
       ),
       findsOneWidget,
     );
+    await close(tester);
+  });
+
+  testWidgets('it leaves from a chat that follows no group chat', (
+    tester,
+  ) async {
+    final rooms = _asked();
+    rooms.host.memory.roomAnswers['asked'] = (
+      id: 'mine',
+      questionId: 'asked',
+      choices: [
+        [0],
+      ],
+      own: [null],
+    );
+    Widget chat({required bool connected}) => MaterialApp(
+      home: Scaffold(
+        body: ManagementAgentPanel(
+          client: rooms.host.client,
+          memory: rooms.host.memory,
+          onlySessionId: id,
+          connected: connected,
+          onClose: () {},
+          platform: ManagementChatPlatform(roomChanges: rooms.changes.stream),
+        ),
+      ),
+    );
+    await tester.pumpWidget(chat(connected: false));
+    await settle(tester);
+    expect(rooms.answered, isEmpty);
+    await tester.pumpWidget(chat(connected: true));
+    await settle(tester);
+    expect(rooms.answered.single['messageId'], 'mine');
+    expect(rooms.host.memory.roomAnswers, isEmpty);
     await close(tester);
   });
 

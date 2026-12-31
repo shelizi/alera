@@ -577,6 +577,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         )
         ..hold(offline: !widget.connected, forbidden: !_mayWrite);
     }
+    unawaited(_sendWaitingAnswers());
     _draft
       ..addListener(_rememberDraft)
       ..addListener(_suggest);
@@ -775,6 +776,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _rooms?.client = widget.client;
     _rooms?.hold(offline: !widget.connected, forbidden: !_mayWrite);
     _peeking?.hold(offline: !widget.connected, forbidden: !_mayWrite);
+    if (widget.connected && !oldWidget.connected) {
+      unawaited(_sendWaitingAnswers());
+    }
     _attend();
     if (widget.groupRequest != oldWidget.groupRequest &&
         (!_inRoom || _showSessions)) {
@@ -2365,6 +2369,36 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// The one that only reads for a dialog. It has to hear of the link too.
   ManagementRoomsController? _peeking;
 
+  bool _flushing = false;
+
+  /// An answer given in a dialog of a chat that follows no group chat would
+  /// otherwise wait until one is opened.
+  Future<void> _sendWaitingAnswers() async {
+    if (_flushing) return;
+    _flushing = true;
+    await _memory.waitingReady;
+    if (mounted &&
+        _rooms == null &&
+        _peeking == null &&
+        widget.connected &&
+        _mayWrite &&
+        _memory.roomAnswers.isNotEmpty) {
+      final rooms =
+          ManagementRoomsController(widget.client, const Stream.empty())
+            ..keepOutgoing(
+              _memory.roomOutgoing,
+              answers: _memory.roomAnswers,
+              kept: _memory.saveWaiting,
+            );
+      final notice = await rooms.flushAnswers();
+      rooms.dispose();
+      if (mounted && notice != null) {
+        setState(() => _error = managementText(context, notice));
+      }
+    }
+    _flushing = false;
+  }
+
   /// Shows it above the chat. A phone follows no group chat here, so it reads
   /// the message by itself.
   Future<void> _peekRoomMessage(String id, ValueChanged<String> jump) async {
@@ -2396,6 +2430,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
     if (identical(_peeking, own)) _peeking = null;
     own?.dispose();
+    if (own != null && mounted) unawaited(_sendWaitingAnswers());
   }
 
   Widget _conversation({bool inlineSessionSelector = false}) =>

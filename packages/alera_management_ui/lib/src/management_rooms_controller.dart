@@ -656,6 +656,15 @@ class ManagementRoomsController extends ChangeNotifier {
     send.forEach(_send);
   }
 
+  /// Sends what waits where no group chat is shown, and tells why an answer
+  /// was not sent after all.
+  Future<String?> flushAnswers() async {
+    await _loadRooms();
+    _sendWaiting();
+    await _line;
+    return _answerNotice;
+  }
+
   /// Whether it has not reached the Host.
   bool isOutgoing(ManagementRoomMessage message) =>
       message.sequence == ManagementRoomOutgoing.sequence;
