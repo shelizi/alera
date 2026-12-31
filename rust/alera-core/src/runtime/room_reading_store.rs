@@ -121,7 +121,7 @@ impl RuntimeStore {
     /// What a Bot asked in the group chat and nobody answered yet, the newest
     /// first. Without a Bot, those of all. Their text is the question alone.
     pub async fn open_room_questions(&self, bot: Option<&str>, limit: i64) -> Result<Vec<RoomMessage>> {
-        let found: Result<Vec<RoomMessage>> = sqlx::query("SELECT m.* FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE q.closedAt IS NULL AND m.author='bot' AND m.authorId=COALESCE(?,m.authorId) ORDER BY m.sequence DESC LIMIT ?")
+        let found: Result<Vec<RoomMessage>> = sqlx::query("SELECT m.* FROM roomMessages m WHERE m.id IN (SELECT messageId FROM roomQuestions WHERE closedAt IS NULL) AND m.author='bot' AND m.authorId=COALESCE(?,m.authorId) ORDER BY m.sequence DESC LIMIT ?")
             .bind(bot)
             .bind(limit)
             .fetch_all(self.pool())

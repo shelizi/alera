@@ -33,6 +33,9 @@ class ManagementRoomSearchState {
   Object? asked;
   double offset = 0;
 
+  /// The Host did not get to the older messages yet, but goes on when asked.
+  bool get unfinished => searchLimited && hasMore;
+
   void focusAndSelectAll() {
     focus.requestFocus();
     text.selection = TextSelection(
@@ -151,7 +154,8 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     _typing?.cancel();
     final request = ++_request;
     final (from, until) = _range;
-    final fuzzy = _state.fuzzy == true;
+    // Without words there is nothing to misspell.
+    final fuzzy = _state.fuzzy == true && _text.isNotEmpty;
     if (_text.isEmpty &&
         _state.author == null &&
         _state.project == null &&
@@ -160,7 +164,8 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
       setState(() {
         _state
           ..found = null
-          ..hasMore = false;
+          ..hasMore = false
+          ..searchLimited = false;
         _failed = _loading = false;
       });
       return;
@@ -197,7 +202,10 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
           ..searchLimited = page.searchLimited
           ..found = [...page.messages, if (more) ...?_state.found];
       } else if (!more) {
-        _state.found = null;
+        _state
+          ..found = null
+          ..hasMore = false
+          ..searchLimited = false;
       }
     });
     if (!more && _results.hasClients) _results.jumpTo(0);
@@ -273,6 +281,16 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
       text: TextSpan(style: style, children: spans),
     );
   }
+
+  Widget _more(TextStyle? muted) => _loading
+      ? ManagementText('Loading…', style: muted)
+      : TextButton(
+          key: const Key('management-room-search-more'),
+          onPressed: () => _search(more: true),
+          child: ManagementText(
+            _state.unfinished ? 'Search Older Messages' : 'Show Older',
+          ),
+        );
 
   Future<void> _chooseTime(_Time time) async {
     if (time == _Time.dates) {
@@ -425,7 +443,9 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: ManagementText(
-                'Search results are limited for speed. Refine your query to see older messages.',
+                _state.unfinished
+                    ? 'Older messages have not been searched yet.'
+                    : 'Search results are limited for speed. Refine your query to see older messages.',
                 style: muted,
               ),
             ),
@@ -434,16 +454,25 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: ManagementText(
-                        _loading
-                            ? 'Loading…'
-                            : _failed
-                            ? 'The search did not work. Try again.'
-                            : found == null
-                            ? 'Write something or choose a filter.'
-                            : 'Nothing was found.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ManagementText(
+                            _loading
+                                ? 'Loading…'
+                                : _failed
+                                ? 'The search did not work. Try again.'
+                                : found == null
+                                ? 'Write something or choose a filter.'
+                                : _state.unfinished
+                                ? 'Nothing was found so far.'
+                                : 'Nothing was found.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          if (found != null && _state.hasMore && !_loading)
+                            _more(muted),
+                        ],
                       ),
                     ),
                   )
@@ -456,15 +485,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                     separatorBuilder: (_, _) => const SizedBox(height: 4),
                     itemBuilder: (context, index) {
                       if (index == found.length) {
-                        return Align(
-                          child: _loading
-                              ? ManagementText('Loading…', style: muted)
-                              : TextButton(
-                                  key: const Key('management-room-search-more'),
-                                  onPressed: () => _search(more: true),
-                                  child: const ManagementText('Show Older'),
-                                ),
-                        );
+                        return Align(child: _more(muted));
                       }
                       // The newest comes first.
                       final message = found[found.length - 1 - index];

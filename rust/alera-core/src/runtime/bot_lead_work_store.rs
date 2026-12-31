@@ -10,7 +10,7 @@ use super::{
     bot_wake_store::{enqueue_answered, from_column, to_column},
     management_bot_store::bots_in,
     room_question_store::close_of_work,
-    room_store::{find as find_message, insert_step, prune, shorten, RoomDelivery, RoomMessage},
+    room_store::{find as find_message, insert_step, shorten, RoomDelivery, RoomMessage},
     store::format_timestamp,
     RuntimeStore,
 };
@@ -213,13 +213,6 @@ impl RuntimeStore {
             .bind(&lead.name).bind(&new.task).bind(about).bind(&id).bind(&known.name)
             .bind(to_column(RoomDelivery::Queued)?).bind(format_timestamp(now))
             .execute(&mut *tx).await?;
-        prune(
-            &mut tx,
-            Some(&new.project_id)
-                .filter(|id| !id.is_empty())
-                .map(String::as_str),
-        )
-        .await?;
         let item = find(&mut tx, &id).await?.context("Assignment not found")?;
         let message = find_message(&mut tx, &message)
             .await?

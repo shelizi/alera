@@ -683,6 +683,83 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a search that did not reach older messages goes on', (
+    tester,
+  ) async {
+    final rooms = _Searched(features: ['search', 'pins', 'fuzzySearch'])
+      ..fuzzySearch = true
+      ..say('Plan the release')
+      ..say('Plan the docs');
+    rooms._tell();
+    ManagementJson page(List<ManagementJson> messages, [int? snapshot]) => {
+      'messages': messages,
+      'hasMore': snapshot != null,
+      'searchLimited': snapshot != null,
+      'searchSnapshot': ?snapshot,
+      if (snapshot != null) 'nextSearchOffset': 0,
+    };
+    final asked = <ManagementJson>[];
+    rooms.host.answers['searchRoomMessages'] = (request) {
+      asked.add(request);
+      return switch (request['searchSnapshot']) {
+        null => page([], 40),
+        40 => page([rooms.messages[1]], 20),
+        _ => page([rooms.messages[0]]),
+      };
+    };
+    await _open(tester, rooms);
+    await tester.tap(_button);
+    await settle(tester);
+    await tester.enterText(_field, 'Plam');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    final more = find.byKey(const Key('management-room-search-more'));
+    final note = find.text('Older messages have not been searched yet.');
+    expect(find.text('Nothing was found so far.'), findsOneWidget);
+    expect(note, findsOneWidget);
+    expect(find.text('Search Older Messages'), findsOneWidget);
+
+    await tester.tap(more);
+    await settle(tester);
+    expect(asked.last['searchSnapshot'], 40);
+    expect(asked.last['searchOffset'], 0);
+    expect(_found(2), findsOneWidget);
+    expect(note, findsOneWidget);
+
+    await tester.tap(more);
+    await settle(tester);
+    expect(asked.last['searchSnapshot'], 20);
+    // What comes from further back stands below.
+    expect(
+      tester.getTopLeft(_found(2)).dy,
+      lessThan(tester.getTopLeft(_found(1)).dy),
+    );
+    expect(note, findsNothing);
+    expect(more, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('older messages without words come after the shown ones', (
+    tester,
+  ) async {
+    final rooms = _Searched(features: ['search', 'pins', 'fuzzySearch'])
+      ..fuzzySearch = true
+      ..say('Plan the release')
+      ..say('Plan the docs')
+      ..say('Plan the tests');
+    rooms._tell();
+    await _open(tester, rooms);
+    await tester.tap(_button);
+    await settle(tester);
+    await _choose(tester, 'author', 'You');
+    expect(rooms.searched.last.containsKey('fuzzy'), isFalse);
+    await tester.tap(find.byKey(const Key('management-room-search-more')));
+    await settle(tester);
+    expect(rooms.searched.last['beforeSequence'], 2);
+    expect(_found(1), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a fuzzy switch that was not saved is told', (tester) async {
     final rooms = _Searched(features: ['search', 'pins', 'fuzzySearch'])
       ..say('Plan the release');

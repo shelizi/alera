@@ -406,6 +406,7 @@ mod room_delivery_accepted_tests;
 #[cfg(test)]
 mod room_delivery_tests;
 mod room_file_links;
+mod room_fuzzy_search;
 mod room_handoff;
 mod room_lead;
 mod room_lead_changes;
@@ -831,6 +832,15 @@ impl ServerActor {
                 result,
             } => {
                 self.finish_deferred_request(client_id, request_id, result);
+            }
+            ServerCommand::RoomMessagesFound {
+                client_id,
+                request_id,
+                for_phone,
+                found,
+            } => {
+                self.handle_room_messages_found(client_id, request_id, for_phone, *found)
+                    .await
             }
             ServerCommand::ManagementHistorySearchFinished {
                 client_id,

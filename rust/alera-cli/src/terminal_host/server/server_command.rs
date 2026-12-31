@@ -112,6 +112,13 @@ pub enum ServerCommand {
         request_id: i64,
         result: HostResult<Value>,
     },
+    /// A search beside the Host ended. The page still needs the Host.
+    RoomMessagesFound {
+        client_id: u64,
+        request_id: i64,
+        for_phone: bool,
+        found: Box<HostResult<super::room_fuzzy_search::FoundRoomMessages>>,
+    },
     ManagementHistorySearchFinished {
         client_id: u64,
         request_id: i64,

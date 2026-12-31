@@ -194,6 +194,15 @@ impl ServerActor {
             self.start_deferred_request(client_id, request_id, request_type, view)?;
             return Ok(true);
         }
+        if matches!(
+            request_type,
+            "managementAgent.searchRoomMessages" | "mobile.management.searchRoomMessages"
+        ) && payload["fuzzy"] == true
+        {
+            return self
+                .start_fuzzy_room_search(client_id, request_id, request_type, payload)
+                .await;
+        }
         if request_type == "managementAgent.startRemoteRoomWorker"
             && payload["attachments"].as_array().is_some_and(|files| !files.is_empty())
         {

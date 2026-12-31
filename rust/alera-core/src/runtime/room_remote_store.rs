@@ -9,7 +9,7 @@ use super::{
     peer_files_store::{insert_outgoing_files, NewRemoteOutgoingFile},
     room_attachment_store::RoomAttachment,
     room_notice_store::{note, RoomNoticeKind},
-    room_store::{find, post, prune, shorten, NewRoomMessage, RoomDelivery, RoomMessage},
+    room_store::{find, post, shorten, NewRoomMessage, RoomDelivery, RoomMessage},
     store::format_timestamp,
     RuntimeStore,
 };
@@ -256,7 +256,7 @@ pub(super) async fn post_remote_event(
     if let Some(kind) = RoomNoticeKind::of_event(state).filter(|_| stored.rows_affected() == 1) {
         note(connection, &id, kind).await?;
     }
-    prune(connection, None).await
+    Ok(())
 }
 
 /// Before the other messages of a Host that ended: one that never left is no

@@ -12,6 +12,8 @@ pwsh -File tool/development/switch_runtime_host.ps1 -NewBuild F:\builds\alera -A
 
 `-NewBuild` is the folder that holds the new `Alera.exe`; without it, the Release build of the current checkout is used. Put each build in a new folder, because running terminals keep the files of the build that started them in use.
 
+With `-RestoreRoomMessages BACKUP_SQLITE`, older group chat messages come back from a backup in the moment in which no Host runs. See [room-message-restore.md](room-message-restore.md).
+
 ## What It Does
 
 1. Finds the Host of the installed profile and lists its terminals and Bot conversations. It refuses to continue when a terminal has no recovery record, or when the Host runs other work that would be interrupted. A Bot conversation is such work when the running Host or the new build is older than 1.8.0. `-InterruptOtherWork` overrides only the latter.

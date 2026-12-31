@@ -34,7 +34,6 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize, Serializer};
 use sqlx::{sqlite::SqliteRow, Row, SqliteConnection, SqlitePool};
 
-const KEEP_PER_PROJECT: i64 = 2000;
 pub const MAX_ROOM_TEXT_BYTES: usize = 16 * 1024;
 
 macro_rules! message_columns {
@@ -180,6 +179,15 @@ const ROOM_INDEXES: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS roomMessageDeliveryIdx ON roomMessages(delivery) WHERE delivery IS NOT NULL;",
     // Read with each look at the Bots. Without it every message is read, texts included.
     "CREATE INDEX IF NOT EXISTS roomMessageUserIdx ON roomMessages(createdAt) WHERE author='user' AND targetKind IS NOT NULL;",
+    // Messages stay for good, so whatever looks for a few of them needs one of
+    // these. What was sent to each work:
+    "CREATE INDEX IF NOT EXISTS roomMessageWorkIdx ON roomMessages(targetId,sequence) WHERE targetKind='assignment';",
+    // What each Bot sent to its work.
+    "CREATE INDEX IF NOT EXISTS roomMessageSentIdx ON roomMessages(authorId,sequence) WHERE author='bot' AND targetKind='assignment';",
+    "CREATE INDEX IF NOT EXISTS roomMessageReplyIdx ON roomMessages(replyTo,sequence) WHERE replyTo IS NOT NULL;",
+    "CREATE INDEX IF NOT EXISTS roomMessageWorkspaceIdx ON roomMessages(workspaceId,sequence) WHERE workspaceId IS NOT NULL;",
+    "CREATE INDEX IF NOT EXISTS roomQuestionOpenIdx ON roomQuestions(messageId) WHERE closedAt IS NULL;",
+    "CREATE INDEX IF NOT EXISTS roomQuestionUntoldIdx ON roomQuestions(messageId) WHERE ended IS NOT NULL AND toldAt IS NULL;",
 ];
 
 const ROOM_TABLES: &[&str] = &[
@@ -432,14 +440,7 @@ pub(super) fn shorten(text: &str) -> String {
     format!("{}\n[...]", &text[..end])
 }
 
-/// A message that is still on its way always stays, and so do all copies of
-/// it and a question that waits for the user. They go together.
-pub(super) async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
-    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND id NOT IN (SELECT messageId FROM roomQuestions WHERE closedAt IS NULL) AND id NOT IN (SELECT messageId FROM roomMessageCopies) AND id NOT IN (SELECT c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId WHERE m.delivery IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
-        .bind(project).bind(project).bind(KEEP_PER_PROJECT)
-        .execute(connection).await?;
-    Ok(())
-}
+pub(super) const LAST_TOLD: &str = "SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND (delivery IS NULL OR delivery NOT IN ('queued','failed','cancelled')) ORDER BY sequence DESC LIMIT 1";
 
 /// What news about a worker belongs to: the last thing it was told, or else its
 /// start.
@@ -447,8 +448,10 @@ pub(super) async fn origin_of(
     connection: &mut SqliteConnection,
     assignment: &str,
 ) -> Result<Option<String>> {
-    let told: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND (delivery IS NULL OR delivery NOT IN ('queued','failed','cancelled')) ORDER BY sequence DESC LIMIT 1")
-        .bind(assignment).fetch_optional(&mut *connection).await?;
+    let told: Option<String> = sqlx::query_scalar(LAST_TOLD)
+        .bind(assignment)
+        .fetch_optional(&mut *connection)
+        .await?;
     if told.is_some() {
         return Ok(told);
     }
@@ -494,7 +497,7 @@ async fn answer_delivered(
     let Unanswered::Messages(open) = unanswered else {
         return Ok(Answered::default());
     };
-    let delivered: Vec<(String, String)> = sqlx::query_as("SELECT id,author FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
+    let delivered: Vec<(String, String)> = sqlx::query_as("SELECT id,author FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND +delivery='delivered' ORDER BY sequence")
         .bind(assignment)
         .fetch_all(&mut *connection)
         .await?;
@@ -528,7 +531,6 @@ pub(super) async fn insert_step(
         .bind(&item.id).bind(&item.profile_name).bind(text).bind(origin).bind(&item.id)
         .bind(format_timestamp(now)).bind(&item.project_id)
         .execute(&mut *connection).await?;
-    prune(connection, item.project()).await?;
     Ok((stored.rows_affected() == 1).then_some(id))
 }
 
@@ -606,7 +608,7 @@ pub(super) async fn post_assignment_event(
     };
     // What it said last may already be there as one of its steps.
     if item.state == State::Reported && !text.trim().is_empty() {
-        let last: Option<(String, String)> = sqlx::query_as("SELECT id,text FROM roomMessages WHERE event IS NULL AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=? AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions UNION SELECT messageId FROM roomPins)")
+        let last: Option<(String, String)> = sqlx::query_as("SELECT id,text FROM roomMessages WHERE event IS NULL AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=? AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions) AND id NOT IN (SELECT messageId FROM roomPins)")
             .bind(&item.id).fetch_optional(&mut *connection).await?;
         // A long report keeps less of the text than a step does.
         if let Some((id, _)) = last.filter(|(_, step)| excerpt(step).0 == text.trim()) {
@@ -632,7 +634,7 @@ pub(super) async fn post_assignment_event(
     {
         note(connection, &id, kind).await?;
     }
-    prune(connection, item.project()).await
+    Ok(())
 }
 
 /// Stores what the user wrote. False when it was stored before.
@@ -666,7 +668,6 @@ pub(super) async fn post(
         .bind(delivery.map(to_column).transpose()?).bind(format_timestamp(now))
         .execute(&mut *connection).await?;
     attach(connection, &new.id, &new.attachments).await?;
-    prune(connection, new.project_id.as_deref()).await?;
     let stored = find(connection, &new.id)
         .await?
         .context("Room message was not stored")?;
@@ -735,7 +736,7 @@ async fn insert_answer(
         .bind(&chat.bot_id).bind(answer.bot_name).bind(shorten(&answer.text))
         .bind(quoted.as_ref().map(|quoted| &quoted.id)).bind(format_timestamp(now))
         .execute(&mut *connection).await?;
-    prune(connection, project.as_deref()).await
+    Ok(())
 }
 
 pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> Result<()> {
@@ -786,10 +787,32 @@ impl RuntimeStore {
 
     /// The newest messages before a point, oldest first.
     pub async fn room_messages(&self, page: RoomPage<'_>) -> Result<Vec<RoomMessage>> {
-        let mut messages = sqlx::query("SELECT * FROM roomMessages WHERE (?1 IS NULL OR projectId=?1 OR IFNULL(assignmentId,id) IN (SELECT command FROM roomRemoteWork WHERE project=?1)) AND (?2 IS NULL OR workspaceId=?2) AND (?3 IS NULL OR sequence<?3) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence DESC LIMIT ?4")
-            .bind(page.project).bind(page.workspace).bind(page.before).bind(page.limit)
-            .fetch_all(self.pool()).await?
-            .iter().map(message).collect::<Result<Vec<_>>>()?;
+        // Each part ends after one page, however few messages of all fit.
+        const PART: &str = "(?2 IS NULL OR workspaceId=?2) AND sequence<COALESCE(?3,9223372036854775807) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence DESC LIMIT ?4";
+        const REMOTE: &str = "(SELECT command FROM roomRemoteWork WHERE project=?1)";
+        let query = match (page.project, page.workspace) {
+            (Some(_), _) => format!(
+                "SELECT * FROM roomMessages WHERE sequence IN (
+                   SELECT * FROM (SELECT sequence FROM roomMessages WHERE projectId=?1 AND {PART})
+                   UNION SELECT * FROM (SELECT sequence FROM roomMessages WHERE assignmentId IN {REMOTE} AND {PART})
+                   UNION SELECT * FROM (SELECT sequence FROM roomMessages WHERE id IN {REMOTE} AND +assignmentId IS NULL AND {PART}))
+                 ORDER BY sequence DESC LIMIT ?4"
+            ),
+            (None, Some(_)) => {
+                format!("SELECT * FROM roomMessages WHERE ?1 IS NULL AND workspaceId=?2 AND {PART}")
+            }
+            (None, None) => format!("SELECT * FROM roomMessages WHERE ?1 IS NULL AND {PART}"),
+        };
+        let mut messages = sqlx::query(sqlx::AssertSqlSafe(query))
+            .bind(page.project)
+            .bind(page.workspace)
+            .bind(page.before)
+            .bind(page.limit)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(message)
+            .collect::<Result<Vec<_>>>()?;
         messages.reverse();
         Ok(messages)
     }
@@ -829,16 +852,18 @@ impl RuntimeStore {
     pub async fn room_relations(&self, id: &str, limit: usize) -> Result<Vec<RoomMessage>> {
         let mut story: Vec<RoomMessage> = sqlx::query(
             // The copies for further Bots join their answers to the message.
-            "WITH RECURSIVE link(id,sequence,parent) AS MATERIALIZED (
-               SELECT id,sequence,replyTo FROM roomMessages
-               UNION ALL SELECT m.id,m.sequence,c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId
-               UNION ALL SELECT m.id,m.sequence,a.answeredId FROM roomAlsoAnswered a JOIN roomMessages m ON m.id=a.messageId),
-             before(id,sequence,parent) AS (
-               SELECT id,sequence,parent FROM link WHERE id=?1
-               UNION SELECT l.id,l.sequence,l.parent FROM link l JOIN before b ON l.id=b.parent AND l.sequence<b.sequence),
+            // Every step goes from one message to the next by an index, which
+            // `CROSS JOIN` keeps in this order.
+            "WITH RECURSIVE before(id,sequence) AS (
+               SELECT id,sequence FROM roomMessages WHERE id=?1
+               UNION SELECT p.id,p.sequence FROM before b CROSS JOIN roomMessages m ON m.id=b.id CROSS JOIN roomMessages p ON p.id=m.replyTo WHERE p.sequence<b.sequence
+               UNION SELECT p.id,p.sequence FROM before b CROSS JOIN roomMessageCopies c ON c.messageId=b.id CROSS JOIN roomMessages p ON p.id=c.originalId WHERE p.sequence<b.sequence
+               UNION SELECT p.id,p.sequence FROM before b CROSS JOIN roomAlsoAnswered a ON a.messageId=b.id CROSS JOIN roomMessages p ON p.id=a.answeredId WHERE p.sequence<b.sequence),
              story(id,sequence) AS (
                SELECT id,sequence FROM before
-               UNION SELECT l.id,l.sequence FROM link l JOIN story s ON l.parent=s.id AND l.sequence>s.sequence)
+               UNION SELECT n.id,n.sequence FROM story s CROSS JOIN roomMessages n ON n.replyTo=s.id WHERE n.sequence>s.sequence
+               UNION SELECT n.id,n.sequence FROM story s CROSS JOIN roomMessageCopies c ON c.originalId=s.id CROSS JOIN roomMessages n ON n.id=c.messageId WHERE n.sequence>s.sequence
+               UNION SELECT n.id,n.sequence FROM story s CROSS JOIN roomAlsoAnswered a ON a.answeredId=s.id CROSS JOIN roomMessages n ON n.id=a.messageId WHERE n.sequence>s.sequence)
              SELECT * FROM roomMessages WHERE id IN (SELECT id FROM story) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence",
         )
         .bind(id)
@@ -937,7 +962,7 @@ impl RuntimeStore {
         &self,
         assignment: &str,
     ) -> Result<Vec<DeliveredMessage>> {
-        let rows: Vec<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
+        let rows: Vec<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND +delivery='delivered' ORDER BY sequence")
             .bind(assignment)
             .fetch_all(self.pool())
             .await?;
@@ -1224,7 +1249,6 @@ impl RuntimeStore {
         sqlx::query("INSERT INTO roomMessages(id,author,authorId,authorName,text,createdAt) VALUES(?,'bot',?,?,?,?)")
             .bind(uuid::Uuid::new_v4().to_string()).bind(bot).bind(name).bind(text)
             .bind(format_timestamp(now)).execute(&mut *tx).await?;
-        prune(&mut tx, None).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1254,7 +1278,6 @@ impl RuntimeStore {
             .bind(format_timestamp(now))
             .execute(&mut *tx)
             .await?;
-        prune(&mut tx, project_id).await?;
         tx.commit().await?;
         Ok(())
     }

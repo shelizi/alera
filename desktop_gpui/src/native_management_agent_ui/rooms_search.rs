@@ -91,9 +91,73 @@ pub(super) struct RoomSearch {
     failed: bool,
     loading: bool,
     fuzzy_initialized: bool,
-    search_limited: bool,
+    /// Not every message was compared. With `more` the next page goes on with
+    /// the older ones.
+    pub search_limited: bool,
     /// Only the answer to the last question counts.
     asked: u64,
+}
+
+impl RoomSearch {
+    /// The line above the results, when they are not all there are.
+    pub(super) fn note(&self) -> Option<&'static str> {
+        match (self.search_limited, self.more) {
+            (true, true) => Some("Older messages have not been searched yet."),
+            (true, false) => Some(
+                "Search results are limited for speed. Refine your query to see older messages.",
+            ),
+            (false, _) => None,
+        }
+    }
+
+    /// In place of results.
+    pub(super) fn nothing(&self) -> &'static str {
+        if self.loading {
+            "Loading…"
+        } else if self.failed {
+            "The search did not work. Try again."
+        } else if self.found.is_none() {
+            "Write something or choose a filter."
+        } else if self.search_limited && self.more {
+            "Nothing was found so far."
+        } else {
+            "Nothing was found."
+        }
+    }
+
+    /// The button that goes on, when there is one.
+    pub(super) fn older(&self) -> Option<&'static str> {
+        let found = self.found.as_ref()?;
+        if !self.more && (!self.failed || found.is_empty()) {
+            None
+        } else if self.loading {
+            Some("Loading…")
+        } else if self.search_limited && self.more {
+            Some("Search Older Messages")
+        } else {
+            Some("Show Older")
+        }
+    }
+
+    pub(super) fn take(&mut self, page: Option<RoomPage>, older: bool) {
+        self.loading = false;
+        self.failed = page.is_none();
+        match page {
+            Some(page) => {
+                self.more = page.has_more;
+                self.query.search_snapshot = page.search_snapshot;
+                self.query.search_offset = page.next_search_offset;
+                self.search_limited = page.search_limited;
+                let known = self.found.take().filter(|_| older).unwrap_or_default();
+                self.found = Some(page.messages.into_iter().chain(known).collect());
+            }
+            None if !older => {
+                self.found = None;
+                (self.more, self.search_limited) = (false, false);
+            }
+            None => {}
+        }
+    }
 }
 
 fn filter_button(id: &'static str, kind: UiIcon, label: String) -> Button {
@@ -224,7 +288,8 @@ impl NativeManagementPanel {
         cx.notify();
         let Some(request) = search.query.request(chrono::Local::now(), before) else {
             search.found = None;
-            (search.failed, search.loading, search.more) = (false, false, false);
+            (search.failed, search.loading) = (false, false);
+            (search.more, search.search_limited) = (false, false);
             return;
         };
         search.loading = true;
@@ -248,23 +313,10 @@ impl NativeManagementPanel {
 
     pub(super) fn take_found(&mut self, page: Option<RoomPage>, older: bool) {
         let search = &mut self.rooms.search;
-        search.loading = false;
-        search.failed = page.is_none();
         if !older {
             search.scroll.set_offset(Default::default());
         }
-        match page {
-            Some(page) => {
-                search.more = page.has_more;
-                search.query.search_snapshot = page.search_snapshot;
-                search.query.search_offset = page.next_search_offset;
-                search.search_limited = page.search_limited;
-                let known = search.found.take().filter(|_| older).unwrap_or_default();
-                search.found = Some(page.messages.into_iter().chain(known).collect());
-            }
-            None if !older => search.found = None,
-            None => {}
-        }
+        search.take(page, older);
     }
 
     fn toggle_room_search_fuzzy(&mut self, cx: &mut Context<Self>) {
@@ -421,16 +473,24 @@ impl NativeManagementPanel {
                 .child(text)
         };
         let found = search.found.as_deref().unwrap_or_default();
+        let older = search.older().map(|label| {
+            action(
+                "management-room-search-more",
+                self.t(label),
+                !search.loading,
+            )
+            .xsmall()
+            .on_click(cx.listener(|panel, _, _, cx| panel.search_room(true, cx)))
+        });
         let body = if found.is_empty() {
-            note(if search.loading {
-                "Loading…"
-            } else if search.failed {
-                "The search did not work. Try again."
-            } else if search.found.is_none() {
-                "Write something or choose a filter."
-            } else {
-                "Nothing was found."
-            })
+            // The words above say already that it loads.
+            let older = older.filter(|_| !search.loading);
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(note(search.nothing()))
+                .children(older)
         } else {
             // The newest comes first.
             let lines = found.iter().rev().enumerate().map(|(index, message)| {
@@ -441,20 +501,6 @@ impl NativeManagementPanel {
                 }))
             });
             let lines = lines.collect::<Vec<_>>();
-            let older = (search.more || search.failed).then(|| {
-                let label = if search.loading {
-                    "Loading…"
-                } else {
-                    "Show Older"
-                };
-                action(
-                    "management-room-search-more",
-                    self.t(label),
-                    !search.loading,
-                )
-                .xsmall()
-                .on_click(cx.listener(|panel, _, _, cx| panel.search_room(true, cx)))
-            });
             div()
                 .px_3()
                 .py_1()
@@ -496,9 +542,7 @@ impl NativeManagementPanel {
             )
             .children(fuzzy)
             .children(dates)
-            .when(search.search_limited, |panel| {
-                panel.child(note("Search results are limited for speed. Refine your query to see older messages."))
-            })
+            .children(search.note().map(note))
             .child(
                 div()
                     .id("management-room-search-results")

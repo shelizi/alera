@@ -20,6 +20,9 @@ param(
     [switch]$InterruptOtherWork,
     [string]$RuntimeDir = (Join-Path $env:APPDATA 'dev.leynier\Alera\terminal_host'),
     [string]$BackupRoot = (Join-Path $env:LOCALAPPDATA 'Alera\host-switch-backups'),
+    # A runtime.sqlite of a backup whose older group chat messages come back while no Host runs.
+    # Only for a new Host of version 1.33 or later. See docs/room-message-restore.md.
+    [string]$RestoreRoomMessages,
     # Start only the Host and leave every app alone. For isolated tests.
     [switch]$HostOnly
 )
@@ -87,6 +90,13 @@ if (-not (Test-Path -LiteralPath $newHost)) { throw "No Host found at $newHost" 
 if (-not $HostOnly -and -not (Test-Path -LiteralPath $app)) { throw "No app found at $app" }
 $python = (Get-Command python -ErrorAction Ignore).Source
 if (-not $python) { throw 'Python is needed for the rehearsal and the database backup.' }
+
+$restore = Join-Path $PSScriptRoot 'restore_room_messages.py'
+if ($RestoreRoomMessages) {
+    $RestoreRoomMessages = (Resolve-Path -LiteralPath $RestoreRoomMessages).Path
+    & $python $restore --database (Join-Path $RuntimeDir 'runtime.sqlite') --from $RestoreRoomMessages
+    if ($LASTEXITCODE -ne 0) { throw 'The messages of the backup cannot be restored. Nothing was changed.' }
+}
 
 Write-Host '1/5 Checking the running Host and its terminals'
 $all = Get-AleraProcess
@@ -203,6 +213,12 @@ if ($bots -and -not $keepsBots) {
     & $oldExe __alera-stop-bot-workers $RuntimeDir
     if ($LASTEXITCODE -ne 0) { Write-Warning 'Some Bots did not end by themselves.' }
     $bots = @()
+}
+if ($RestoreRoomMessages) {
+    Wait-Process -Id $oldHost.ProcessId -Timeout 15 -ErrorAction Ignore
+    & $python $restore --database (Join-Path $RuntimeDir 'runtime.sqlite') --from $RestoreRoomMessages --write
+    # The switch goes on either way: the terminals wait for the new Host.
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'The messages of the backup were not restored. The database is unchanged.' }
 }
 $started = Get-Date
 # WMI starts it outside this shell, with none of this shell's variables.

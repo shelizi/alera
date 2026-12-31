@@ -434,3 +434,22 @@ async fn the_last_message_of_the_user_is_found_without_reading_the_others() {
         "{plan:?}"
     );
 }
+
+/// Asked while an event of a worker is written, however many messages there are.
+#[tokio::test]
+async fn the_message_of_a_work_is_found_without_reading_the_others() {
+    let (_dir, store) = room().await;
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {}",
+        super::room_store::LAST_TOLD
+    )))
+    .bind("work")
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    assert!(
+        plan.iter()
+            .any(|step| step.3.contains("INDEX roomMessageWorkIdx")),
+        "{plan:?}"
+    );
+}
