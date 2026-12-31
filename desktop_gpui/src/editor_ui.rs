@@ -925,6 +925,28 @@ impl NativeEditor {
         self.tabs.content_for_instance(instance).map(alera_gpui_desktop::native_language_server::navigation_text_hash)
     }
 
+    /// The file in front, for the chat at the lower right. None for scratch
+    /// text and while input is still on its way into the document.
+    pub fn chat_view(&self, cx: &App) -> Option<(u64, alera_gpui_desktop::editor_chat_context::EditorView<'_>)> {
+        let instance = self.active_tab_instance()?;
+        if self.kit_has_pending_input(cx) {
+            return None;
+        }
+        let path = self.tabs.file_path_for_instance(instance)?.to_path_buf();
+        let document = self.tabs.document()?;
+        let visible = self.kit_editor.as_ref().and_then(|kit| kit.state.read(cx).visible_row_range());
+        Some((
+            instance,
+            alera_gpui_desktop::editor_chat_context::EditorView {
+                path,
+                content: document.content(),
+                selection: document.selection(),
+                visible,
+                dirty: document.is_dirty(),
+            },
+        ))
+    }
+
     pub fn status_text(&self) -> &str {
         &self.status
     }

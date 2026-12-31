@@ -1,4 +1,5 @@
 //! Transcript rows: one centered reading column without cards around messages.
+use alera_gpui_desktop::editor_chat_context::split_editor_context;
 use super::{
     markdown_view::markdown_blocks,
     chat_project::project_tag,
@@ -232,7 +233,8 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let key = format!("management-message-{id}-{}", message.key);
-        let folded = folded_prompt(&message.text);
+        let (words, attached) = split_editor_context(&message.text);
+        let folded = folded_prompt(words);
         let full = self
             .local
             .get(id)
@@ -244,11 +246,14 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .gap_2()
+            .children(attached.as_ref().map(|context| {
+                self.editor_context_card(&format!("{key}-editor"), context, cx)
+            }))
             .children(files)
-            .when(!message.text.is_empty(), |bubble| {
+            .when(!words.is_empty(), |bubble| {
                 let shown = match folded {
                     Some(start) if !full => format!("{start} …"),
-                    _ => message.text.clone(),
+                    _ => words.to_owned(),
                 };
                 bubble.child(markdown_view::plain_web_links(
                     self.locale,
@@ -375,7 +380,7 @@ impl NativeManagementPanel {
         prompt: &Prompt,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let text = prompt.text.as_str();
+        let (text, _) = split_editor_context(&prompt.text);
         let known = self.local.get(id).map(|local| &local.chat.files);
         let files =
             known.and_then(|known| self.sent_files(known, "management-sending", &prompt.files, cx));

@@ -138,7 +138,8 @@ impl NativeManagementPanel {
         if !draft.update(cx, |input, cx| input.form_action_ready(window, cx)) {
             return;
         }
-        let text = draft.read(cx).query().to_owned();
+        let words = draft.read(cx).query().to_owned();
+        let text = self.with_shown_editor(&words, 65536);
         draft.update(cx, |input, cx| input.set_query("", cx));
         let chat = &mut self.local.get_mut(&id).unwrap().chat;
         chat.recall = PromptRecall::default();

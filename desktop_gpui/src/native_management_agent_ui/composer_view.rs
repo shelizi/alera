@@ -246,6 +246,7 @@ impl NativeManagementPanel {
                     panel.drop_paths(paths.paths(), window, cx);
                 }),
             )
+            .children(self.editor_context_bar(cx))
             .children(self.draft_files(&local.chat.files, links_only, cx))
             .child(focused)
             .child(

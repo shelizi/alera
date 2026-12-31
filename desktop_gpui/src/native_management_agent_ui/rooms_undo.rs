@@ -1,5 +1,6 @@
 //! Getting back what was sent: before it leaves, and by asking its reader to
 //! ignore it afterwards.
+use alera_gpui_desktop::editor_chat_context::words_only;
 use super::{rooms_view::ON_ITS_WAY, *};
 use alera_gpui_desktop::management_rooms::{RoomMessage, TakenBack};
 use gpui_kit::component::{button::Button, menu::PopupMenu};
@@ -89,8 +90,8 @@ impl NativeManagementPanel {
         let files = made.map_or(message.attachments, |made| made.attachments);
         self.rooms.files.ready.splice(0..0, files);
         let text = match since.trim().is_empty() {
-            true => message.text,
-            false => format!("{}\n{since}", message.text),
+            true => words_only(&message.text).to_owned(),
+            false => format!("{}\n{since}", words_only(&message.text)),
         };
         draft.update(cx, |input, cx| input.set_query(&text, cx));
         self.rooms.focus = true;

@@ -309,7 +309,7 @@ fn room_row(key: String, layout: u64) -> ManagementHistoryRow {
 
 /// The words of a message as `text` puts them, with what is known about those it refers to.
 pub(super) fn cited_words(message: &RoomMessage, text: &str) -> Vec<MarkdownBlock> {
-    let mut words = management_markdown::parse(text);
+    let mut words = management_markdown::parse(alera_gpui_desktop::editor_chat_context::words_only(text));
     cite(&mut words, &message.citations);
     link_files(&mut words, &message.file_links);
     words
@@ -1076,6 +1076,15 @@ impl NativeManagementPanel {
         }
         let to_worker = self.rooms.target.as_ref().is_some_and(|target| !target.bot);
         let filter = self.rooms.worktree.clone();
+        // What the editor shows stays on this computer for work done elsewhere.
+        let text = match self.remote_start() {
+            Some(_) => text,
+            // The most that the Host takes for a worker and for a Bot.
+            None => {
+                let to_new = to_worker || self.rooms.starts;
+                self.with_shown_editor(&text, if to_new { 4096 } else { 16 * 1024 })
+            }
+        };
         let message = RoomDraft {
             id: uuid::Uuid::new_v4().to_string(),
             workspace_id: filter.filter(|_| !to_worker && project == room),

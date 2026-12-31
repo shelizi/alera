@@ -2444,6 +2444,46 @@
     "附加文件",
     "ファイルを添付"
   ],
+  "{name}, line {start}": [
+    "{name} 第 {start} 行",
+    "{name} 第 {start} 行",
+    "{name} の {start} 行目"
+  ],
+  "{name}, lines {start}-{end}": [
+    "{name} 第 {start}–{end} 行",
+    "{name} 第 {start}–{end} 行",
+    "{name} の {start}～{end} 行目"
+  ],
+  "Unsaved": [
+    "未儲存",
+    "未保存",
+    "未保存"
+  ],
+  "Selection not attached": [
+    "未附選取文字",
+    "未附选中文字",
+    "選択テキストは添付しません"
+  ],
+  "Selected Text": [
+    "選取文字",
+    "选中文字",
+    "選択テキスト"
+  ],
+  "Instruction": [
+    "指令",
+    "指令",
+    "指示"
+  ],
+  "Proposed Change": [
+    "建議修改",
+    "建议修改",
+    "提案された変更"
+  ],
+  "Leave Out This Time": [
+    "這次不帶",
+    "本次不带",
+    "今回は含めない"
+  ],
   "Searching…": [
     "搜尋中…",
     "搜索中…",
