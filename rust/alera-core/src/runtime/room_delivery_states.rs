@@ -70,6 +70,9 @@
 //! | the report of the worker answers it | delivered | answered | `answer_delivered` |
 //! | the Bot was asked to ignore it and says what became of it | answering, delivered, answered, interrupted, uncertain | answering | `wait_for_room_answer` |
 //!
+//! An answered message goes back to answering on purpose: the user asks to have
+//! it ignored after the turn ended, and the Bot answers once more below it.
+//!
 //! # The user or the Bot
 //!
 //! | Event | From | To | Where |
