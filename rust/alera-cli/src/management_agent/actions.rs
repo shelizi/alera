@@ -50,7 +50,11 @@ impl ManagementAgent {
     }
 
     pub(crate) fn decide_action_with_source(
-        &self, generation: &str, turn: &str, id: &str, approved: bool,
+        &self,
+        generation: &str,
+        turn: &str,
+        id: &str,
+        approved: bool,
         authorization_source: &'static str,
     ) -> Result<Decision, ManagerError> {
         let run = self.exact(generation)?;

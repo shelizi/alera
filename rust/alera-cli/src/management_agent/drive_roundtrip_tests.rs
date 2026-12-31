@@ -26,10 +26,18 @@ async fn management_permission_review_roundtrips_exact_acp_response() {
         let mock = tokio::spawn(async move {
             let init = read_rpc(&mut adapter_read).await;
             assert_eq!(init["method"], "initialize");
-            write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}})).await;
+            write_rpc(
+                &mut adapter_write,
+                json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}}),
+            )
+            .await;
             let new = read_rpc(&mut adapter_read).await;
             assert_eq!(new["method"], "session/new");
-            write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"native-test"}})).await;
+            write_rpc(
+                &mut adapter_write,
+                json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"native-test"}}),
+            )
+            .await;
 
             // Reuse the same toolCallId across two turns, as real ACP
             // adapters may do. The second review must use new evidence.
@@ -37,40 +45,59 @@ async fn management_permission_review_roundtrips_exact_acp_response() {
                 let prompt = read_rpc(&mut adapter_read).await;
                 assert_eq!(prompt["method"], "session/prompt");
                 let request_id = if changed { 12 } else { 11 };
-                write_rpc(&mut adapter_write, json!({
-                    "jsonrpc":"2.0","method":"session/update","params":{
-                        "sessionId":"native-test","update":{
-                            "sessionUpdate":"tool_call","toolCallId":"call",
-                            "title":"diagnostic_ping","rawInput":{"turn":request_id}
-                        }
-                    }
-                })).await;
-                write_rpc(&mut adapter_write, json!({
-                    "jsonrpc":"2.0","id":request_id,"method":"session/request_permission",
-                    "params":{"sessionId":"native-test","toolCall":{"toolCallId":"call"},
-                        "options":[
-                            {"optionId":"once","kind":"allow_once","name":"Allow once"},
-                            {"optionId":"always","kind":"allow_always","name":"Always allow"}
-                        ]}
-                })).await;
-                if changed {
-                    write_rpc(&mut adapter_write, json!({
+                write_rpc(
+                    &mut adapter_write,
+                    json!({
                         "jsonrpc":"2.0","method":"session/update","params":{
                             "sessionId":"native-test","update":{
-                                "sessionUpdate":"tool_call_update","toolCallId":"call",
-                                "rawInput":{"turn":99}
+                                "sessionUpdate":"tool_call","toolCallId":"call",
+                                "title":"diagnostic_ping","rawInput":{"turn":request_id}
                             }
                         }
-                    })).await;
+                    }),
+                )
+                .await;
+                write_rpc(
+                    &mut adapter_write,
+                    json!({
+                        "jsonrpc":"2.0","id":request_id,"method":"session/request_permission",
+                        "params":{"sessionId":"native-test","toolCall":{"toolCallId":"call"},
+                            "options":[
+                                {"optionId":"once","kind":"allow_once","name":"Allow once"},
+                                {"optionId":"always","kind":"allow_always","name":"Always allow"}
+                            ]}
+                    }),
+                )
+                .await;
+                if changed {
+                    write_rpc(
+                        &mut adapter_write,
+                        json!({
+                            "jsonrpc":"2.0","method":"session/update","params":{
+                                "sessionId":"native-test","update":{
+                                    "sessionUpdate":"tool_call_update","toolCallId":"call",
+                                    "rawInput":{"turn":99}
+                                }
+                            }
+                        }),
+                    )
+                    .await;
                 }
                 let reply = read_rpc(&mut adapter_read).await;
-                assert_eq!(reply, json!({
-                    "jsonrpc":"2.0","id":request_id,"result":{"outcome":
-                        if changed { json!({"outcome":"cancelled"}) }
-                        else { json!({"outcome":"selected","optionId":"always"}) }
-                    }
-                }));
-                write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"end_turn"}})).await;
+                assert_eq!(
+                    reply,
+                    json!({
+                        "jsonrpc":"2.0","id":request_id,"result":{"outcome":
+                            if changed { json!({"outcome":"cancelled"}) }
+                            else { json!({"outcome":"selected","optionId":"always"}) }
+                        }
+                    })
+                );
+                write_rpc(
+                    &mut adapter_write,
+                    json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"end_turn"}}),
+                )
+                .await;
             }
             let mut line = String::new();
             assert_eq!(adapter_read.read_line(&mut line).await.unwrap(), 0);
@@ -90,21 +117,34 @@ async fn management_permission_review_roundtrips_exact_acp_response() {
         let driver_shared = shared.clone();
         let (commands, receiver) = mpsc::channel(4);
         let task = tokio::spawn(async move {
-            drive(&driver_shared, &mut session, receiver, None).await.unwrap();
+            drive(&driver_shared, &mut session, receiver, None)
+                .await
+                .unwrap();
         });
         let mut manager = ManagementAgent {
-            run: Some(Run { shared, commands, task, persistence: None }),
+            run: Some(Run {
+                shared,
+                commands,
+                task,
+                persistence: None,
+            }),
             ..Default::default()
         };
 
         let mut previous_turn: Option<String> = None;
         for changed in [false, true] {
             let turn = manager.prompt(&generation, "diagnostic".into()).unwrap()["turnId"]
-                .as_str().unwrap().to_owned();
+                .as_str()
+                .unwrap()
+                .to_owned();
             let review = loop {
                 let status = manager.status();
                 let pending = &status["permissions"][0];
-                let reason = if changed { "toolEvidenceChanged" } else { "ready" };
+                let reason = if changed {
+                    "toolEvidenceChanged"
+                } else {
+                    "ready"
+                };
                 if pending["review"]["reason"] == reason {
                     break pending.clone();
                 }
@@ -112,18 +152,34 @@ async fn management_permission_review_roundtrips_exact_acp_response() {
             };
             let key = review["key"].as_str().unwrap();
             assert_eq!(review["review"]["toolCall"]["title"], "diagnostic_ping");
-            assert_eq!(review["review"]["toolCall"]["rawInput"]["turn"],
-                if changed { 12 } else { 11 });
+            assert_eq!(
+                review["review"]["toolCall"]["rawInput"]["turn"],
+                if changed { 12 } else { 11 }
+            );
             if let Some(old) = &previous_turn {
-                assert_eq!(manager.permission(&generation, old, key, None), Err(ManagerError::Stale));
+                assert_eq!(
+                    manager.permission(&generation, old, key, None),
+                    Err(ManagerError::Stale)
+                );
             }
             if changed {
-                assert_eq!(manager.permission(&generation, &turn, key, Some("always".into())), Err(ManagerError::Input));
-                assert_eq!(manager.permission(&generation, &turn, key, Some("once".into())), Err(ManagerError::Input));
+                assert_eq!(
+                    manager.permission(&generation, &turn, key, Some("always".into())),
+                    Err(ManagerError::Input)
+                );
+                assert_eq!(
+                    manager.permission(&generation, &turn, key, Some("once".into())),
+                    Err(ManagerError::Input)
+                );
                 manager.permission(&generation, &turn, key, None).unwrap();
             } else {
-                assert_eq!(review["review"]["selectableOptionIds"], json!(["once","always"]));
-                manager.permission(&generation, &turn, key, Some("always".into())).unwrap();
+                assert_eq!(
+                    review["review"]["selectableOptionIds"],
+                    json!(["once", "always"])
+                );
+                manager
+                    .permission(&generation, &turn, key, Some("always".into()))
+                    .unwrap();
             }
             while manager.status()["phase"] != "ready" {
                 tokio::task::yield_now().await;
@@ -135,5 +191,7 @@ async fn management_permission_review_roundtrips_exact_acp_response() {
         let mut run = manager.run.take().unwrap();
         (&mut run.task).await.unwrap();
         mock.await.unwrap();
-    }).await.expect("bounded ACP permission roundtrip");
+    })
+    .await
+    .expect("bounded ACP permission roundtrip");
 }

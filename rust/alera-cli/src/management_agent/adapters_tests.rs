@@ -67,8 +67,7 @@ async fn management_adapter_probe_invalidates_changed_file_and_finishes_before_c
     let changed = AdapterFileStamp::read(&path).unwrap();
     assert_ne!(stamp, changed);
     assert_eq!(
-        manager.probe_status(ManagementProvider::Codex, 1, Some(&path), Some(&changed))
-            ["status"],
+        manager.probe_status(ManagementProvider::Codex, 1, Some(&path), Some(&changed))["status"],
         "notTested"
     );
     let observed = result.clone();

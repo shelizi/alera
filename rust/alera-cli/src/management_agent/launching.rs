@@ -233,22 +233,22 @@ pub(super) async fn finish_process(
     mut process: AcpProcess,
     result: &Result<(), AcpError>,
 ) {
-        // Explicit Stop remains stopping until cleanup completes. An
-        // unexpected failure closes admission immediately as before.
-        if state(shared).phase != Phase::Stopping {
-            close_run_admission(shared, result);
-        }
-        let _ = timeout(Duration::from_secs(2), process.session.prepare_shutdown()).await;
-        let grace = if state(shared).discarded {
-            ACP_DISCARD_GRACE
-        } else {
-            ACP_SHUTDOWN_GRACE
-        };
-        let outcome = process.shutdown_gracefully(grace).await;
-        {
-            let mut s = state(shared);
-            s.shutdown_outcome = Some(outcome.map_or("unconfirmed", |outcome| outcome.wire()));
-        }
+    // Explicit Stop remains stopping until cleanup completes. An
+    // unexpected failure closes admission immediately as before.
+    if state(shared).phase != Phase::Stopping {
+        close_run_admission(shared, result);
+    }
+    let _ = timeout(Duration::from_secs(2), process.session.prepare_shutdown()).await;
+    let grace = if state(shared).discarded {
+        ACP_DISCARD_GRACE
+    } else {
+        ACP_SHUTDOWN_GRACE
+    };
+    let outcome = process.shutdown_gracefully(grace).await;
+    {
+        let mut s = state(shared);
+        s.shutdown_outcome = Some(outcome.map_or("unconfirmed", |outcome| outcome.wire()));
+    }
 }
 
 pub(super) async fn settle_run(
@@ -381,12 +381,13 @@ impl ManagementAgent {
         options: RunStartOptions,
         on_finished: impl FnOnce() + Send + 'static,
     ) -> Result<Run, ManagerError> {
-        if options.executable
+        if options
+            .executable
             .as_ref()
             .is_some_and(|p| !valid_preset_path(options.provider, p))
-            || options.resume
-                .as_ref()
-                .is_some_and(|(s, _)| s.is_empty() || s.len() > 1024 || s.chars().any(char::is_control))
+            || options.resume.as_ref().is_some_and(|(s, _)| {
+                s.is_empty() || s.len() > 1024 || s.chars().any(char::is_control)
+            })
             || !options.cwd.is_absolute()
         {
             return Err(ManagerError::Input);

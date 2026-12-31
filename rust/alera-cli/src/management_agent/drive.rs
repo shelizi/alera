@@ -105,11 +105,14 @@ pub(super) async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         }
         // What was stopped while it waited has just begun.
         if std::mem::take(&mut state(shared).stop_now) {
-            match timeout(WRITE_TIMEOUT,session.cancel()).await.map_err(|_|AcpError::Timeout)? {
-                Ok(()) | Err(AcpError::InvalidState)=>{}
-                Err(error)=>return Err(error),
+            match timeout(WRITE_TIMEOUT, session.cancel())
+                .await
+                .map_err(|_| AcpError::Timeout)?
+            {
+                Ok(()) | Err(AcpError::InvalidState) => {}
+                Err(error) => return Err(error),
             }
-            cancelling_until=Some(tokio::time::Instant::now()+CANCEL_TIMEOUT);
+            cancelling_until = Some(tokio::time::Instant::now() + CANCEL_TIMEOUT);
         }
         keeping::follow(shared, session).await;
         tokio::select! {

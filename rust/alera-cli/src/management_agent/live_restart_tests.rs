@@ -30,12 +30,7 @@ async fn acp_live_devin_persisted_owner_restart() {
         .expect("management run readiness deadline")
     }
 
-    fn text_chunks(
-        owner: &ManagementAgent,
-        generation: &str,
-        replay: bool,
-        kind: &str,
-    ) -> String {
+    fn text_chunks(owner: &ManagementAgent, generation: &str, replay: bool, kind: &str) -> String {
         let run = owner
             .exact(generation)
             .expect("missing management generation");
@@ -83,7 +78,8 @@ async fn acp_live_devin_persisted_owner_restart() {
     let cwd = root.path().join("adapter");
     std::fs::create_dir(&cwd).unwrap();
     let provider = ManagementProvider::Devin;
-    let executable = resolve_preset(provider, None, &std::env::var_os("PATH").unwrap()).expect("Devin adapter unavailable");
+    let executable = resolve_preset(provider, None, &std::env::var_os("PATH").unwrap())
+        .expect("Devin adapter unavailable");
     let id = uuid::Uuid::new_v4().to_string();
     let nonce = format!("ALERA-DIAGNOSTIC-{}", uuid::Uuid::new_v4().simple());
 
@@ -140,9 +136,7 @@ async fn acp_live_devin_persisted_owner_restart() {
         }),
         "missing persisted first prompt"
     );
-    println!(
-        "MANAGEMENT_ACP_RESTART firstPrompt=true firstGraceful=true historyPersisted=true"
-    );
+    println!("MANAGEMENT_ACP_RESTART firstPrompt=true firstGraceful=true historyPersisted=true");
 
     let mut second = ManagementAgent::default();
     second

@@ -1,11 +1,11 @@
 //! Host-owned, global ACP conversation. UI connections are observers, not
 //! process owners. No Terminal handle or Workspace identity is manufactured.
-pub(crate) use about_project::AboutProject;
 use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession, Steering};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
 use crate::management_native::{find_launch, Launch, NativeProblem, Patience};
 use crate::management_permission_review::{self, ToolReviewCache};
 use crate::management_tool_access::Caller;
+pub(crate) use about_project::AboutProject;
 use alera_core::management_acp::{
     self as acp, ManagementConfigOption, ManagementConnection, ManagementProvider,
 };
@@ -54,16 +54,25 @@ pub(crate) mod own_turns;
 mod requests;
 mod updates;
 
-use conversation::{Phase, RetainedEvent, Permission, State, Shared, state};
-pub(crate) use requests::ManagementSearchLease;
-use drive::{Command, drive};
-use launching::{Run, RunStartOptions, FinishGuard, finish_process, settle_run, revoke_run_admission, management_mcp_servers};
+pub(crate) use adapters::{
+    adapter_discovery_details, find_installed_program, installed_programs, resolve_preset,
+    AdapterFileStamp,
+};
+use adapters::{valid_preset_path, AdapterProbe};
+use conversation::{state, Permission, Phase, RetainedEvent, Shared, State};
+use drive::{drive, Command};
+pub(crate) use history::history_event;
+use history::{
+    apply_reported_management_title, bind_opened_management_session, checkpoint_history,
+    flush_history, SessionPersistence,
+};
 #[cfg(test)]
 use launching::close_run_admission;
-pub(crate) use history::history_event;
-use history::{SessionPersistence, checkpoint_history, flush_history, bind_opened_management_session, apply_reported_management_title};
-pub(crate) use adapters::{AdapterFileStamp, resolve_preset, find_installed_program, installed_programs, adapter_discovery_details};
-use adapters::{AdapterProbe, valid_preset_path};
+use launching::{
+    finish_process, management_mcp_servers, revoke_run_admission, settle_run, FinishGuard, Run,
+    RunStartOptions,
+};
+pub(crate) use requests::ManagementSearchLease;
 
 const COMMAND_CAPACITY: usize = 16;
 const MAX_EVENTS: usize = 2048;

@@ -23,7 +23,10 @@ impl ManagementSearchLease {
 }
 
 impl ManagementAgent {
-    pub(crate) fn mcp_session_owner(&self, generation: &str) -> Result<Option<String>, ManagerError> {
+    pub(crate) fn mcp_session_owner(
+        &self,
+        generation: &str,
+    ) -> Result<Option<String>, ManagerError> {
         let run = self.exact(generation)?;
         let s = state(&run.shared);
         if !matches!(s.phase, Phase::Running | Phase::Queued) || s.mcp_token.is_none() {
@@ -136,7 +139,15 @@ impl ManagementAgent {
         text: String,
         about: Value,
     ) -> Result<Value, ManagerError> {
-        self.prompt_from(generation, text, Vec::new(), Some("wake"), None, None, about)
+        self.prompt_from(
+            generation,
+            text,
+            Vec::new(),
+            Some("wake"),
+            None,
+            None,
+            about,
+        )
     }
 
     pub(crate) fn prompt_with(

@@ -84,8 +84,7 @@ pub(crate) fn resolve_preset(
             Err(AcpError::InvalidLaunch)
         };
     }
-    find_installed_program(provider.launch_preset().executable, path)
-        .ok_or(AcpError::InvalidLaunch)
+    find_installed_program(provider.launch_preset().executable, path).ok_or(AcpError::InvalidLaunch)
 }
 
 pub(crate) fn find_installed_program(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
@@ -224,10 +223,12 @@ impl ManagementAgent {
                         provider, &launch, &cwd,
                     )
                     .await;
-                    let after = tokio::task::spawn_blocking(move || AdapterFileStamp::read(&launch.executable))
-                        .await
-                        .ok()
-                        .flatten();
+                    let after = tokio::task::spawn_blocking(move || {
+                        AdapterFileStamp::read(&launch.executable)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
                     if after.as_ref() == Some(&stamp) {
                         (Some(stamp), outcome)
                     } else {

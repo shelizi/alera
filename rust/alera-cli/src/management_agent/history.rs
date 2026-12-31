@@ -32,9 +32,12 @@ pub(crate) fn history_event(value: &Value) -> Option<Value> {
             let update = &value["update"];
             match update["sessionUpdate"].as_str()? {
                 "agent_message_chunk" | "agent_thought_chunk"
-                    if update["content"]["type"] == "text" => Some(
-                    json!({"kind":"update","update":{"sessionUpdate":update["sessionUpdate"],"content":{"type":"text","text":update["content"]["text"].as_str()?}}}),
-                ),
+                    if update["content"]["type"] == "text" =>
+                {
+                    Some(
+                        json!({"kind":"update","update":{"sessionUpdate":update["sessionUpdate"],"content":{"type":"text","text":update["content"]["text"].as_str()?}}}),
+                    )
+                }
                 "tool_call" | "tool_call_update" => Some(json!({"kind":"update","update":
                     alera_core::management_tool_summary::project_tool_update(update)
                 })),
@@ -45,7 +48,10 @@ pub(crate) fn history_event(value: &Value) -> Option<Value> {
     }
 }
 
-pub(super) async fn checkpoint_history(shared: &Shared, p: &SessionPersistence) -> Result<bool, AcpError> {
+pub(super) async fn checkpoint_history(
+    shared: &Shared,
+    p: &SessionPersistence,
+) -> Result<bool, AcpError> {
     let _gate = p.gate.lock().await;
     let (generation, next, events) = {
         let s = state(shared);
@@ -54,7 +60,9 @@ pub(super) async fn checkpoint_history(shared: &Shared, p: &SessionPersistence) 
             return Ok(false);
         }
         let limit = (known - s.saved_cursor).min(64) as usize;
-        let page = s.page(s.saved_cursor, limit).map_err(|_| AcpError::Storage)?;
+        let page = s
+            .page(s.saved_cursor, limit)
+            .map_err(|_| AcpError::Storage)?;
         let next = page["nextCursor"].as_u64().ok_or(AcpError::Storage)?;
         let mut events = Vec::new();
         if page["historyGap"] == true {
