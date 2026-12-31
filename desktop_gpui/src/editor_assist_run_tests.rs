@@ -87,6 +87,8 @@ fn a_failed_cancel_still_gives_the_borrowed_model_back() {
 /// conversation lives.
 #[test]
 fn the_answer_is_read_once_the_host_has_saved_all_of_it() {
+    // History rows are refused unless the generation is a UUID.
+    let generation = "00000000-0000-4000-8000-000000000001";
     let events = RefCell::new(Vec::<Value>::new());
     let saved = Cell::new(0);
     let running = Cell::new(false);
@@ -105,7 +107,7 @@ fn the_answer_is_read_once_the_host_has_saved_all_of_it() {
                     saved.set((saved.get() + 100).min(events.borrow().len()));
                     "ready"
                 };
-                json!({"live":{"phase":phase,"generation":"g",
+                json!({"live":{"phase":phase,"generation":generation,
                     "latestCursor":events.borrow().len(),
                     "historySavedThroughCursor":saved.get()}})
             }
@@ -128,7 +130,7 @@ fn the_answer_is_read_once_the_host_has_saved_all_of_it() {
                 let start = end.saturating_sub(payload["limit"].as_u64().unwrap() as usize);
                 let items: Vec<Value> = (start..end)
                     .map(|n| {
-                        json!({"sequence":n + 1,"cursor":n + 1,"generation":"g",
+                        json!({"sequence":n + 1,"cursor":n + 1,"generation":generation,
                             "event":events.borrow()[n]})
                     })
                     .collect();
