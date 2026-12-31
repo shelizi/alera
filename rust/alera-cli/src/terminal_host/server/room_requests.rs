@@ -7,8 +7,8 @@ use super::{ClientKind, ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, NewRoomMessage, PeerOwner, RoomAuthor, RoomDelivery,
-    RoomDeliveryEvent, RoomMessage, RoomPage, RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
+    BotAssignment, BotAssignmentState, NewRoomMessage, PeerOwner, RoomAuthor, RoomDeliveryEvent,
+    RoomMessage, RoomPage, RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
 };
 use chrono::Utc;
 use serde::Deserialize;

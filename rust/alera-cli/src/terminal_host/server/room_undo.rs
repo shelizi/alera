@@ -84,7 +84,7 @@ impl ServerActor {
     }
 
     async fn recall_from_one(&mut self, id: &str) -> HostResult<()> {
-        use RoomDelivery::{Cancelled, Failed, Queued};
+        use RoomDelivery::{Cancelled, Failed};
         let store = self.runtime_store.clone();
         let missing = || HostError::state("Message not found.");
         let find = || async {

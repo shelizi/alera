@@ -704,7 +704,6 @@ impl ServerActor {
         chat: &str,
         generation: &str,
     ) -> Result<()> {
-        use RoomDelivery::{Answering, Queued, Sending};
         let store = self.runtime_store.clone();
         let work = self.lead_work_of(&message.id).await?;
         let continuing = message.problem.as_deref() == Some(super::lead_rotation::CONTINUATION);
@@ -941,7 +940,6 @@ impl ServerActor {
         assignment: &str,
     ) -> Result<()> {
         use super::background_agent_opening::is_temporary_bring_back_error;
-        use RoomDelivery::{Failed, Queued, Sending};
         let store = self.runtime_store.clone();
         // Its work is on another computer, which gets it from the courier.
         if store.is_remote_message(&message.id).await? {

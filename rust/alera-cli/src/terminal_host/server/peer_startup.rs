@@ -9,7 +9,7 @@ use crate::terminal_host::{
     },
     session::PtyWriteCompletion,
 };
-use alera_core::runtime::{BotAssignmentEvent, RoomDelivery, RoomDeliveryEvent};
+use alera_core::runtime::{BotAssignmentEvent, RoomDeliveryEvent};
 use chrono::Utc;
 use serde_json::Value;
 use std::time::{Duration, Instant};

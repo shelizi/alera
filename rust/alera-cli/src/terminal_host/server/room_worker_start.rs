@@ -426,7 +426,7 @@ impl ServerActor {
         id: &str,
         answers: bool,
     ) -> HostResult<RoomMessage> {
-        use RoomDelivery::{Queued, Sending};
+        use RoomDelivery::Queued;
         let store = self.runtime_store.clone();
         let message = store
             .room_message(id)
