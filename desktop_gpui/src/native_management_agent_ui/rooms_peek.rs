@@ -3,7 +3,7 @@
 use super::{bots::bot_button, rooms::cited_words, *};
 use alera_gpui_desktop::{
     management_citations::CitationState,
-    management_rooms::{RoomMessage, RoomPage},
+    management_rooms::{RoomMessage, RoomPage, RoomQuestions},
 };
 
 const LOOK_AGAIN: Duration = Duration::from_secs(4);
@@ -190,7 +190,7 @@ impl NativeManagementPanel {
     pub(super) fn peek_title(&self) -> String {
         let title = self.t("Referenced Message");
         let asked = self.peeked().and_then(|message| message.question.as_ref());
-        match asked.is_some_and(|asked| asked.open) {
+        match asked.is_some_and(RoomQuestions::waits) {
             true => format!("{title} · {}", self.t(CitationState::Asks.label())),
             false => title,
         }

@@ -292,6 +292,7 @@ mod room_outbound;
 mod room_outline;
 mod room_page;
 mod room_prompt;
+mod room_question_state;
 mod room_questions;
 mod room_questions_tests;
 mod room_requests;

@@ -241,7 +241,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
     final state = managementCitationState(
       message == null
           ? null
-          : message.question?.open ?? false
+          : message.question?.waits ?? false
           ? ManagementRoomCitationState.asks
           : report &&
                 worker.remote == null &&

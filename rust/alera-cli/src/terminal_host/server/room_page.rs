@@ -304,6 +304,7 @@ impl ServerActor {
             }
             if let Some(question) = questions.get(&message.id) {
                 value["question"] = json!(question);
+                super::room_question_state::mark(&mut value["question"]);
             }
             if let Some(terminal) = terminals.get(&message.id) {
                 value["opensTerminal"] = json!(terminal);

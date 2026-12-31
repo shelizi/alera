@@ -1544,7 +1544,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// lets it go on.
   bool canDismiss(ManagementRoomMessage message) =>
       offers('waiting') &&
-      (message.question?.open ?? false) &&
+      (message.question?.waits ?? false) &&
       (message.assignmentId == null ||
           worker(message.assignmentId)?.workerBotId != null);
 

@@ -566,6 +566,10 @@ pub struct RoomQuestions {
     /// their content is already represented by `answers` and `own`.
     /// An older Host does not tell.
     pub answered_by: Option<RoomAnsweredBy>,
+    /// Where it stands and whether it only asks to agree, as the Host says.
+    /// Absent from an older Host.
+    pub host_state: Option<QuestionState>,
+    pub host_confirmation: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -621,12 +625,19 @@ impl RoomQuestions {
                 id,
                 text: value["answeredBy"]["text"].as_str().map(str::to_owned),
             }),
+            host_state: QuestionState::read(&value["state"]),
+            host_confirmation: value["confirmation"].as_bool(),
         })
     }
 
     /// Whether the user answered it, with its card or in words.
     pub fn was_answered(&self) -> bool {
-        !self.open && (self.answers.is_some() || self.answered_by.is_some())
+        self.state() == QuestionState::Answered
+    }
+
+    /// Whether it waits for the user.
+    pub fn waits(&self) -> bool {
+        self.state() == QuestionState::Waiting
     }
 
     /// The exact stored message sent by this card, when it is known.
@@ -637,8 +648,10 @@ impl RoomQuestions {
 
     /// One question with the two choices of the Host, to agree or not.
     pub fn is_confirmation(&self) -> bool {
-        let two = matches!(&self.items[..], [only] if only.options.len() == 2);
-        two && self.affects.is_some()
+        self.host_confirmation.unwrap_or_else(|| {
+            let two = matches!(&self.items[..], [only] if only.options.len() == 2);
+            two && self.affects.is_some()
+        })
     }
 }
 
@@ -1384,6 +1397,9 @@ impl RoomDraft {
 #[path = "management_room_outbound.rs"]
 mod outbound;
 pub use outbound::RoomOutbound;
+#[path = "management_room_question_state.rs"]
+mod question_state;
+pub use question_state::QuestionState;
 
 #[cfg(test)]
 #[path = "management_rooms_tests.rs"]

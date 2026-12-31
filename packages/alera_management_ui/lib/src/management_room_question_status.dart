@@ -18,21 +18,28 @@ class ManagementQuestionStatus extends StatelessWidget {
     final answered = asked.answered;
     final by = asked.ended?.by ?? '';
     final reason = asked.ended?.reason ?? '';
-    final (icon, words) = switch (asked.ended?.how) {
-      _ when answered => (Icons.check_circle, 'You answered'),
-      ManagementRoomQuestionEnd.withdrawn => (
+    final (icon, words) = switch (asked.state) {
+      ManagementRoomQuestionState.answered => (
+        Icons.check_circle,
+        'You answered',
+      ),
+      ManagementRoomQuestionState.withdrawn => (
         Icons.undo,
         by.isEmpty ? 'Withdrawn: {reason}' : 'Withdrawn by {name}: {reason}',
       ),
-      ManagementRoomQuestionEnd.notNeeded => (
+      ManagementRoomQuestionState.notNeeded => (
         Icons.block,
         'Marked as not needed',
       ),
-      ManagementRoomQuestionEnd.replaced => (
+      ManagementRoomQuestionState.replaced => (
         Icons.refresh,
         'Asked again in a newer message',
       ),
-      null => (Icons.lock_outline, 'This question is closed.'),
+      ManagementRoomQuestionState.closed ||
+      ManagementRoomQuestionState.waiting => (
+        Icons.lock_outline,
+        'This question is closed.',
+      ),
     };
     final color = answered
         ? ManagementColors.done
