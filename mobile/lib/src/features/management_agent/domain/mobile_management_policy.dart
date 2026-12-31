@@ -76,6 +76,7 @@ const mobileManagementReads = {
   'leadTodos',
   'toolDetail',
   'attachmentContent',
+  'renderDiagram',
 };
 const mobileManagementReviews = {'permission', 'actionDecision'};
 const mobileManagementControls = {

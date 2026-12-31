@@ -8,6 +8,8 @@ publish = false
 default = []
 # The async spawn helper, for crates that only need `child_process`.
 async-process = ["dep:tokio"]
+# Drawing Mermaid diagrams. Only programs that draw need it; a phone does not.
+chat-diagram = ["dep:merman", "dep:usvg"]
 language-navigation = ["dep:notify", "dep:url"]
 runtime = ["async-process", "dep:anyhow", "dep:chrono", "dep:chrono-tz", "dep:sqlx", "dep:thiserror", "dep:url", "tokio/sync"]
 
@@ -21,6 +23,7 @@ chrono-tz = { version = "0.10.4", optional = true }
 git2 = { version = "0.21.0", default-features = false }
 hex = "0.4.3"
 ignore = "0.4.33"
+merman = { version = "0.7.0", optional = true, default-features = false, features = ["render"] }
 notify = { version = "8.2.0", optional = true }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 same-file = "1.0.6"
@@ -37,6 +40,7 @@ sqlx = { version = "0.9.0", default-features = false, features = [
 thiserror = { version = "2.0.20", optional = true }
 tokio = { version = "1.53.1", features = ["process"], optional = true }
 url = { version = "2.5.8", optional = true }
+usvg = { version = "0.45.1", optional = true, default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 uuid = { version = "1.26.0", features = ["v4", "serde"] }
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 

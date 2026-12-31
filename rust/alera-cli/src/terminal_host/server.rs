@@ -89,6 +89,7 @@ mod bot_wake_limit;
 mod bot_wake_message;
 mod bot_wake_queue;
 mod bot_wake_queue_tests;
+mod chat_diagram_requests;
 mod bot_work_requests;
 mod bot_work_requests_tests;
 mod bot_work_tools;

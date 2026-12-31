@@ -182,6 +182,7 @@ managementAgent.probeProvider	local	Core	Available	None	-
 managementAgent.prompt	local	Core	Available	None	-
 managementAgent.providers	local	Core	Available	None	-
 managementAgent.recallRoomMessage	local	Core	Available	None	-
+managementAgent.renderDiagram	local	Core	Available	None	-
 managementAgent.reopenRoomWorker	local	Core	Available	None	-
 managementAgent.resolveBotCreationQuestion	local	Core	Available	None	-
 managementAgent.retryRoomMessage	local	Core	Available	None	-
@@ -304,6 +305,7 @@ mobile.management.remoteAgentModels	phone	Core	Available	None	-
 mobile.management.remoteProjects	phone	Core	Available	None	-
 mobile.management.remoteResultDiff	phone	Core	Available	None	-
 mobile.management.remoteResults	phone	Core	Available	None	-
+mobile.management.renderDiagram	phone	Core	Available	None	-
 mobile.management.resolveBotCreationQuestion	phone	Core	Conflicts	None	-
 mobile.management.retryRoomMessage	phone	Core	Conflicts	None	-
 mobile.management.rewindSession	phone	Core	Conflicts	None	-
