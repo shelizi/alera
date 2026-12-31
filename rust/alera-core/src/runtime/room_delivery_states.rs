@@ -59,7 +59,7 @@
 //! | the Agent stopped and its history is complete | answering | interrupted | `watch_room_bot` |
 //! | the turn was refused for quota | answering | queued | `requeue_lead_turn` |
 //! | the report of the worker answers it | delivered | answered | `answer_delivered` |
-//! | the Bot was asked to ignore it and says what became of it | any | answering | `wait_for_room_answer` |
+//! | the Bot was asked to ignore it and says what became of it | answering, delivered, answered, interrupted, uncertain | answering | `wait_for_room_answer` |
 //!
 //! # The user or the Bot
 //!
@@ -194,7 +194,10 @@ impl RoomDeliveryEvent {
             E::TurnBroke => (&[Answering], Interrupted),
             E::QuotaRefused => (&[Answering], Queued),
             E::ReportAnswered => (&[Delivered], Answered),
-            E::IgnoreSettled => return (None, Some(Answering)),
+            E::IgnoreSettled => (
+                &[Answering, Delivered, Answered, Interrupted, Uncertain],
+                Answering,
+            ),
             E::TakenBack => (&[Queued], Cancelled),
             E::Withdrawn => (&[Queued, Sending], Cancelled),
             E::Retried => (&[Failed], Queued),

@@ -166,7 +166,10 @@ async fn each_event_changes_only_the_states_of_the_table() {
         let message = say(&store, n, (RoomTargetKind::Bot, id(1))).await;
         put(&store, &message, column).await;
         apply(&store, Event::RecallTold, &message).await;
-        assert_eq!(now(&store, &message).await, Answering, "from {from:?}");
+        // One that did not reach its reader stays as it is.
+        let kept = matches!(from, Queued | Sending | Failed | Cancelled);
+        let expected = if kept { from } else { Answering };
+        assert_eq!(now(&store, &message).await, expected, "from {from:?}");
     }
 }
 
@@ -294,7 +297,7 @@ async fn a_turn_that_did_not_finish_interrupts_only_what_it_answers() {
 #[test]
 fn each_event_takes_and_gives_the_states_of_the_table() {
     use RoomDeliveryEvent as E;
-    let rules: [(E, &[RoomDelivery], RoomDelivery); 22] = [
+    let rules: [(E, &[RoomDelivery], RoomDelivery); 23] = [
         (E::Taken, &[Queued], Sending),
         (E::CourierTakes, &[Queued, Sending], Sending),
         (E::RemoteWorkRetried, &[Failed], Sending),
@@ -321,13 +324,17 @@ fn each_event_takes_and_gives_the_states_of_the_table() {
         ),
         (E::HeardStopped, &[Sending, Answering], Interrupted),
         (E::HeardUnsent, &[Sending, Answering], Queued),
+        (
+            E::IgnoreSettled,
+            &[Answering, Delivered, Answered, Interrupted, Uncertain],
+            Answering,
+        ),
     ];
     for (event, from, to) in rules {
         assert_eq!(event.rule(), (Some(from), Some(to)), "{event:?}");
     }
     for (event, to) in [
         (E::PeerTaskStarts, Some(Sending)),
-        (E::IgnoreSettled, Some(Answering)),
         (E::PeerTaskCancelled, Some(Cancelled)),
         (E::PeerTaskFailed, Some(Failed)),
         (E::Explained, None),
