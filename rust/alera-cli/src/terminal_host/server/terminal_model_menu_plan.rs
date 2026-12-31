@@ -343,7 +343,8 @@ mod tests {
         let empty = b"\x1b[2J\x1b[20;1H> \x1b[20;3H";
         assert_eq!(composer_has_user_text(empty, (80, 24)), Some(false));
 
-        let placeholder = b"\x1b[2J\x1b[20;1H\xe2\x80\xba Ask Codex to do anything\x1b[20;3H";
+        let placeholder =
+            b"\x1b[2J\x1b[20;1H\xe2\x80\xba \x1b[2mAsk Codex to do anything\x1b[22m\x1b[20;3H";
         assert_eq!(composer_has_user_text(placeholder, (80, 24)), Some(false));
 
         let typed = b"\x1b[2J\x1b[20;1H> fix the failing test\x1b[20;23H";
@@ -399,6 +400,46 @@ mod tests {
                 assert_eq!(holds, Some(true), "{agent}");
             }
         }
+    }
+
+    #[test]
+    fn a_draft_that_begins_like_a_placeholder_is_not_typed_over() {
+        let claude = IDLE[2].1;
+        for draft in [
+            "send a message to Bob",
+            "ask anything else",
+            "try \"cargo\"",
+        ] {
+            let typed = format!("\x1b[m{draft}\x1b[K");
+            let screen = [claude, typed.as_bytes()].concat();
+            assert_eq!(
+                composer_has_user_text(&screen, (80, 24)),
+                Some(true),
+                "{draft}"
+            );
+            assert_eq!(
+                input_wait_reason("claude", &screen, (80, 24)),
+                Some("inputNotEmpty"),
+                "{draft}"
+            );
+        }
+    }
+
+    #[test]
+    fn grey_placeholders_of_recorded_screens_are_empty_inputs() {
+        for index in [0, 2, 3] {
+            let (agent, idle) = IDLE[index];
+            assert_eq!(
+                composer_has_user_text(idle, (80, 24)),
+                Some(false),
+                "{agent}"
+            );
+        }
+        let boxed = "\x1b[2J\x1b[10;5H│ > \x1b[2mType a message\x1b[22m    │\x1b[10;9H";
+        assert_eq!(
+            composer_has_user_text(boxed.as_bytes(), (80, 24)),
+            Some(false)
+        );
     }
 
     #[test]
