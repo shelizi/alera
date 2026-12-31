@@ -30,4 +30,5 @@ pub(crate) const WORKBENCH_SOURCE: &str = concat!(
     include_str!("native_host_terminal_sessions.rs"),
     include_str!("native_terminal_stream_pump.rs"),
     include_str!("native_terminal_polling.rs"),
+    include_str!("native_agent_hook_status.rs"),
 );
