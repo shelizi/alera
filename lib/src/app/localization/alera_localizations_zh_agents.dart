@@ -192,7 +192,7 @@ const Map<String, String> _traditionalChineseAgents = <String, String>{
   'Commit amended': '已修訂 Commit',
   'Source control refreshed': '已重新整理原始碼控制',
   'Staged': '已暫存',
-  'Unstaged': '已取消暫存',
+  'Unstaged': '未暫存',
   'Fetched': '已 Fetch',
   'Pulled': '已 Pull',
   'Pushed': '已 Push',

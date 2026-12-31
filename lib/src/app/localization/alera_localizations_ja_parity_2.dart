@@ -132,7 +132,7 @@ const Map<String, String> _japaneseParity2 = <String, String>{
   "Unlink Pull Request": "Pull Request のリンクを解除",
   "Unsaved changes will be discarded before reloading from disk.":
       "ディスクから再読み込みする前に未保存の変更を破棄します。",
-  "Unstaged": "ステージ未登録",
+  "Unstaged": "未ステージ",
   "Untrusted": "信頼されていません",
   "Use a Codex subscription or an OpenAI-compatible API with a secure token.":
       "Codex のサブスクリプション、または安全なトークンを使う OpenAI 互換 API を使用します。",

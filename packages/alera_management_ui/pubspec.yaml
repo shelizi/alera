@@ -9,6 +9,8 @@ dependencies:
     sdk: flutter
   alera_management:
     path: ../alera_management
+  alera_shared:
+    path: ../alera_shared
   markdown: ^7.3.1
   re_highlight: ^0.0.3
   uuid: ^4.6.0

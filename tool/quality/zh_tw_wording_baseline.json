@@ -615,13 +615,6 @@
       }
     },
     {
-      "source": "Commits",
-      "translations": {
-        "web": "Commits",
-        "gpui": "Commit 紀錄"
-      }
-    },
-    {
       "source": "Compact",
       "translations": {
         "classic": "縮小",
@@ -3136,15 +3129,6 @@
       "translations": {
         "classic": "重新從磁碟載入前，未儲存的變更將會被捨棄。",
         "gpui": "從磁碟重新載入前將捨棄未儲存的變更。"
-      }
-    },
-    {
-      "source": "Unstaged",
-      "translations": {
-        "classic": "已取消暫存",
-        "mobile": "未暫存",
-        "web": "未暫存",
-        "gpui": "未暫存"
       }
     },
     {

@@ -3,6 +3,13 @@
 
 part of 'management_room_view.dart';
 
+typedef _TodoAction = ({
+  String key,
+  IconData icon,
+  String label,
+  VoidCallback? run,
+});
+
 extension _RoomViewPanels on _ManagementRoomViewState {
   Widget _todoRows(BuildContext context) {
     final theme = Theme.of(context);
@@ -22,7 +29,10 @@ extension _RoomViewPanels on _ManagementRoomViewState {
       tooltip: managementText(context, tooltip),
       iconSize: 14,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+      constraints: BoxConstraints.tightFor(
+        width: widget.touch ? 44 : 24,
+        height: widget.touch ? 44 : 24,
+      ),
       style: IconButton.styleFrom(
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         foregroundColor: colors.onSurfaceVariant,
@@ -68,40 +78,64 @@ extension _RoomViewPanels on _ManagementRoomViewState {
               ? (index, _) {
                   final todo = todos[index];
                   final done = todo.status == .completed;
+                  final others = <_TodoAction>[
+                    (
+                      key: 'management-todo-up-${todo.id}',
+                      icon: Icons.arrow_upward,
+                      label: 'Move Up',
+                      run: index > 0
+                          ? () => unawaited(_rooms.moveTodo(todo.id, index - 1))
+                          : null,
+                    ),
+                    (
+                      key: 'management-todo-down-${todo.id}',
+                      icon: Icons.arrow_downward,
+                      label: 'Move Down',
+                      run: index + 1 < todos.length
+                          ? () => unawaited(_rooms.moveTodo(todo.id, index + 1))
+                          : null,
+                    ),
+                  ];
+                  final delete = (
+                    key: 'management-todo-delete-${todo.id}',
+                    icon: Icons.delete_outline,
+                    label: 'Delete Todo',
+                    run: () => unawaited(_rooms.deleteTodo(todo.id)),
+                  );
+                  final toggle = action(
+                    'management-todo-toggle-${todo.id}',
+                    done ? Icons.replay : Icons.check,
+                    done ? 'Mark as Pending' : 'Mark as Done',
+                    () => unawaited(_rooms.toggleTodoStatus(todo)),
+                  );
+                  // Four buttons of a finger's size would leave the title
+                  // no room on a phone.
                   return Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: [
-                      action(
-                        'management-todo-up-${todo.id}',
-                        Icons.arrow_upward,
-                        'Move Up',
-                        index > 0
-                            ? () =>
-                                  unawaited(_rooms.moveTodo(todo.id, index - 1))
-                            : null,
-                      ),
-                      action(
-                        'management-todo-down-${todo.id}',
-                        Icons.arrow_downward,
-                        'Move Down',
-                        index + 1 < todos.length
-                            ? () =>
-                                  unawaited(_rooms.moveTodo(todo.id, index + 1))
-                            : null,
-                      ),
-                      action(
-                        'management-todo-toggle-${todo.id}',
-                        done ? Icons.replay : Icons.check,
-                        done ? 'Mark as Pending' : 'Mark as Done',
-                        () => unawaited(_rooms.toggleTodoStatus(todo)),
-                      ),
-                      action(
-                        'management-todo-delete-${todo.id}',
-                        Icons.delete_outline,
-                        'Delete Todo',
-                        () => unawaited(_rooms.deleteTodo(todo.id)),
-                      ),
-                    ],
+                    children: widget.touch
+                        ? [
+                            toggle,
+                            _moreTodoActions(context, todo.id, [
+                              ...others,
+                              delete,
+                            ]),
+                          ]
+                        : [
+                            for (final other in others)
+                              action(
+                                other.key,
+                                other.icon,
+                                other.label,
+                                other.run,
+                              ),
+                            toggle,
+                            action(
+                              delete.key,
+                              delete.icon,
+                              delete.label,
+                              delete.run,
+                            ),
+                          ],
                   );
                 }
               : null,
@@ -109,6 +143,40 @@ extension _RoomViewPanels on _ManagementRoomViewState {
       ),
     );
   }
+
+  Widget _moreTodoActions(
+    BuildContext context,
+    String todoId,
+    List<_TodoAction> actions,
+  ) => PopupMenuButton<VoidCallback>(
+    key: Key('management-todo-more-$todoId'),
+    tooltip: managementText(context, 'More Actions'),
+    padding: EdgeInsets.zero,
+    onSelected: (run) => run(),
+    itemBuilder: (context) => [
+      for (final item in actions)
+        PopupMenuItem(
+          key: Key(item.key),
+          value: item.run,
+          enabled: item.run != null,
+          child: Row(
+            spacing: 12,
+            children: [
+              Icon(item.icon, size: 16),
+              Flexible(child: ManagementText(item.label)),
+            ],
+          ),
+        ),
+    ],
+    child: SizedBox.square(
+      dimension: 44,
+      child: Icon(
+        Icons.more_horiz,
+        size: 16,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
 
   /// An old message may take many pages.
   Widget _progress(BuildContext context) => Padding(
@@ -190,6 +258,8 @@ extension _RoomViewPanels on _ManagementRoomViewState {
       icon: Icon(icon),
     );
   }
+
+  bool _narrow(BoxConstraints header) => widget.touch && header.maxWidth < 330;
 
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
@@ -379,7 +449,9 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                 ),
               ),
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: size.maxWidth * 0.45),
+              constraints: BoxConstraints(
+                maxWidth: size.maxWidth * (_narrow(size) ? 0.25 : 0.45),
+              ),
               child: Tooltip(
                 message: managementText(
                   context,
@@ -395,9 +467,13 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                       : null,
                   child: button(
                     Icons.star_outline,
-                    managementText(context, 'Lead: {name}', {
-                      'name': lead ?? managementText(context, 'Nobody'),
-                    }),
+                    // The star says it is the lead where the word
+                    // would cut off the name of the filter.
+                    _narrow(size) && lead != null
+                        ? lead
+                        : managementText(context, 'Lead: {name}', {
+                            'name': lead ?? managementText(context, 'Nobody'),
+                          }),
                   ),
                 ),
               ),

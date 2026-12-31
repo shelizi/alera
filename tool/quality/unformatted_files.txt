@@ -18,7 +18,6 @@ lib/src/features/workbench/application/untitled_draft_store.dart
 lib/src/features/workbench/domain/git_merge_conflict_document.dart
 lib/src/features/workbench/infra/workspace_explorer_expansion_store.dart
 lib/src/features/workbench/presentation/project_workbench_sidebar_commands.dart
-lib/src/features/workbench/presentation/workspace_git_diff_panel_inline_actions.dart
 lib/src/features/workbench/presentation/workspace_git_diff_panel_toolbar.dart
 lib/src/features/workbench/presentation/workspace_git_merge_resolution_dialog.dart
 lib/src/features/workbench/presentation/workspace_git_merge_resolution_panes.dart

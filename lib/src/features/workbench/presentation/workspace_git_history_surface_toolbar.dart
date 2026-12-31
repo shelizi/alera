@@ -35,7 +35,7 @@ extension _WorkspaceGitHistoryToolbar on _WorkspaceGitHistorySurfaceState {
                         maxWidth: math.min(220.0, contentWidth * 0.24),
                       ),
                       child: Text(
-                        widget.tab.gitHistoryFilePath ?? 'Commits',
+                        widget.tab.gitHistoryFilePath ?? context.tr('Commits'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall?.copyWith(

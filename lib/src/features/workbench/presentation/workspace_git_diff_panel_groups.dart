@@ -372,7 +372,7 @@ class const _GitDiffGroupHeader({
 String _sectionTitle(BuildContext context, String label) {
   final source = label == 'Changes' ? label : '$label changes';
   final translated = context.tr(source);
-  return translated == source ? label : translated;
+  return translated == source ? context.tr(label) : translated;
 }
 
 class const _GitDiffMessage({required final String message})

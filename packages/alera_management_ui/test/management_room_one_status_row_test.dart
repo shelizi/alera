@@ -1,5 +1,6 @@
 import 'package:alera_management_ui/src/management_busy_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'management_rooms_test.dart' hide main;
@@ -145,7 +146,18 @@ void main() {
     );
 
     // The list is low on a phone, so the todos are reached by scrolling.
+    // A phone keeps the rarer actions in a menu.
     for (final action in ['up-todo-2', 'toggle-todo-1', 'delete-todo-2']) {
+      if (!action.startsWith('toggle')) {
+        final more = find.byKey(
+          const Key('management-todo-more-todo-2'),
+          skipOffstage: false,
+        );
+        await tester.ensureVisible(more);
+        await settle(tester);
+        await tester.tap(more);
+        await settle(tester);
+      }
       final button = find.byKey(
         Key('management-todo-$action'),
         skipOffstage: false,
@@ -237,6 +249,99 @@ void main() {
       },
     );
   }
+
+  for (final width in const [320.0, 360.0]) {
+    testWidgets('a finger hits the todo actions at $width', (tester) async {
+      // Tall enough for the open list above the composer.
+      tester.view
+        ..physicalSize = const Size(800, 1000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final rooms = _Todos()..host.memory.selectedRoom = '';
+      await tester.pumpWidget(
+        rooms.panel(phone: true, expanded: false, width: width, height: 900),
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('management-room-working-all')));
+      await settle(tester);
+
+      for (final key in const ['toggle-todo-1', 'more-todo-1']) {
+        expect(
+          tester.getSize(find.byKey(Key('management-todo-$key'))),
+          const Size(44, 44),
+        );
+      }
+      final row = find.byKey(const Key('management-room-todos-item-0'));
+      expect(tester.getSize(row).height, 48);
+      expect(tester.getSize(row).width, greaterThan(150));
+      expect(
+        find.byKey(const Key('management-todo-delete-todo-1')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('a mouse keeps the four small todo actions', (tester) async {
+    final rooms = _Todos()..host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel(expanded: false));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
+    await settle(tester);
+
+    for (final action in ['up', 'down', 'toggle', 'delete']) {
+      expect(
+        tester.getSize(find.byKey(Key('management-todo-$action-todo-1'))),
+        const Size(24, 24),
+      );
+    }
+    await close(tester);
+  });
+
+  testWidgets('the narrowest phone names the project filter in full', (
+    tester,
+  ) async {
+    final rooms = _Todos()
+      ..settings = false
+      ..lead = bot
+      ..host.memory.selectedRoom = '';
+    await tester.pumpWidget(
+      rooms.panel(phone: true, expanded: false, width: 320),
+    );
+    await settle(tester);
+
+    final name = tester.renderObject<RenderParagraph>(
+      find.text('All Projects'),
+    );
+    expect(name.didExceedMaxLines, isFalse);
+    expect(find.textContaining('Lead: '), findsNothing);
+    expect(find.text('Scout'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a finger hits the button of waiting work', (tester) async {
+    final rooms = _workingTodos();
+    await tester.pumpWidget(
+      rooms.panel(
+        phone: true,
+        expanded: false,
+        width: 360,
+        openWorker: (_) async => true,
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
+    await settle(tester);
+
+    final open = find
+        .ancestor(of: find.text('Open'), matching: find.bySubtype<TextButton>())
+        .first;
+    expect(tester.getSize(open).height, greaterThanOrEqualTo(44));
+    expect(tester.getSize(open).width, greaterThanOrEqualTo(44));
+    await close(tester);
+  });
 
   testWidgets('desktop working row keeps its animated dots', (tester) async {
     final rooms = _workingTodos();

@@ -6,6 +6,7 @@ use alera_gpui_desktop::{
         mark_batches, mark_payload, project_agent_feed, AgentActivityMark, AgentActivityStore,
         AgentFeedGroup, AgentFeedRow, AgentTurn,
     },
+    agent_preview_text::agent_preview_text,
     agent_type_filter::{
         build_agent_type_filter_options, matches_agent_type_filter, normalize_agent_filter_key,
         AgentTypeFilterOption,
@@ -814,7 +815,10 @@ fn feed_row(
     } else {
         format!("{} / {}", row.project, row.workspace)
     };
-    let text = row.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = agent_preview_text(&row.text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     let tag = |label: &str| native_components::status_tag(tr(locale, label), ELEVATED, MUTED);
     div()
         .w_full()

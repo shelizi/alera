@@ -119,7 +119,6 @@
 | Commit Amend | 修改上一筆 Commit | （未收錄） | （未收錄） | 修改上次 Commit | 暫不統一，待人工確認 | 待確認 |
 | Commit Graph | Commit 圖譜 | （未收錄） | Commit 圖譜 | Commit 圖 | 建議參考：Commit 圖譜 | 待確認 |
 | Commit Hash | Commit 雜湊值 | （未收錄） | （未收錄） | Commit 雜湊 | 暫不統一，待人工確認 | 待確認 |
-| Commits | （未收錄） | （未收錄） | Commits | Commit 紀錄 | 暫不統一，待人工確認 | 待確認 |
 | Compact | 縮小 | 精簡 | 縮小 | 縮小 | 建議參考：縮小 | 待確認 |
 | Compact review and CI status for workspaces backed by a hosted Git repository. | 為使用託管 Git Repository 的工作區顯示精簡的審查與 CI 狀態。 | （未收錄） | （未收錄） | 顯示由託管 Git Repository 支援之工作區的精簡檢閱與 CI 狀態。 | 暫不統一，待人工確認 | 待確認 |
 | Compare Files with Current Branch | 與目前分支比較檔案差異 | （未收錄） | （未收錄） | 與目前分支比較檔案 | 暫不統一，待人工確認 | 待確認 |
@@ -453,7 +452,6 @@
 | Unlink Pull Request | 解除連結 Pull Request | 解除 PR 綁定 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Unpin Workspace Tree | 取消釘選工作區樹 | 取消釘選工作區樹狀結構 | 取消釘選工作區樹 | 取消釘選工作區樹 | 建議參考：取消釘選工作區樹 | 待確認 |
 | Unsaved changes will be discarded before reloading from disk. | 重新從磁碟載入前，未儲存的變更將會被捨棄。 | （未收錄） | （未收錄） | 從磁碟重新載入前將捨棄未儲存的變更。 | 暫不統一，待人工確認 | 待確認 |
-| Unstaged | 已取消暫存 | 未暫存 | 未暫存 | 未暫存 | 建議參考：未暫存 | 待確認 |
 | Use an Alera-managed Codex runtime home with status hooks. | 使用由 Alera 管理、含狀態 Hook 的 Codex runtime home。 | （未收錄） | （未收錄） | 使用由 Alera 管理且包含狀態 Hooks 的 Codex Runtime Home。 | 暫不統一，待人工確認 | 待確認 |
 | Use As Source Control Root | 設為原始碼控制根目錄 | （未收錄） | （未收錄） | 設為原始檔控制根目錄 | 暫不統一，待人工確認 | 待確認 |
 | Use regular expression | 使用正規表示式 | （未收錄） | （未收錄） | 使用規則運算式 | 暫不統一，待人工確認 | 待確認 |

@@ -334,7 +334,7 @@ class const _HistoryHeaderLabel({
         ),
         const SizedBox(width: AleraTokens.space6),
         Text(
-          'Commits'.toUpperCase(),
+          context.tr('Commits').toUpperCase(),
           style: theme.textTheme.labelSmall?.copyWith(
             color: AleraTokens.foregroundMuted,
             letterSpacing: 0.6,
