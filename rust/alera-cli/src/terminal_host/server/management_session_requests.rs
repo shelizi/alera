@@ -88,65 +88,6 @@ pub(super) fn is_session_request(method: &str) -> bool {
     )
 }
 impl ServerActor {
-    async fn create_editor_session(
-        &mut self,
-        id: &str,
-        provider: ManagementProvider,
-        title: &str,
-        workspace: &str,
-    ) -> HostResult<ManagementSessionRecord> {
-        if !matches!(
-            provider,
-            ManagementProvider::Claude | ManagementProvider::Codex
-        ) {
-            return Err(HostError::state(
-                "Only Claude Code and Codex can be limited to reading.",
-            ));
-        }
-        self.runtime_store
-            .find_workspace(workspace)
-            .await
-            .ok()
-            .flatten()
-            .ok_or_else(|| HostError::state("Worktree not found."))?;
-        // Refused here rather than made and then unable to start.
-        let found = tokio::task::spawn_blocking(move || {
-            crate::management_native::read_only_program(provider)
-        })
-        .await
-        .ok()
-        .flatten();
-        if found.is_none() {
-            return Err(HostError::state(
-                "The editor assistant needs Claude Code 2.1.358 or Codex 0.178.0 or newer.",
-            ));
-        }
-        self.runtime_store
-            .create_editor_session(id, provider, title, workspace)
-            .await
-            .map_err(|_| HostError::state("The editor assistant could not be created."))
-    }
-
-    /// An editor assistant stays what it is: no other Agent, no Bot, no work.
-    pub(super) async fn refuse_for_editor_session(&self, payload: &Value) -> HostResult<()> {
-        let Some(id) = payload["managementSessionId"].as_str() else {
-            return Ok(());
-        };
-        let editor = self
-            .runtime_store
-            .management_session(id)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|record| record.editor_workspace_id.is_some());
-        if editor {
-            return Err(HostError::state(
-                "This conversation only answers the editor on the computer.",
-            ));
-        }
-        Ok(())
-    }
-
     pub(super) fn wire_management_session_listener(&mut self) {
         let inbox = self.inbox.clone();
         self.management_agent.set_on_session_changed(move |id| {
@@ -162,8 +103,6 @@ impl ServerActor {
         revision: i64,
         provider: ManagementProvider,
     ) -> HostResult<ManagementSessionRecord> {
-        self.refuse_for_editor_session(&json!({"managementSessionId":id}))
-            .await?;
         if !self.management_agent.release(id).await {
             return Err(HostError::state(
                 "Wait for the current response, or cancel it, before changing the Agent.",
@@ -239,13 +178,7 @@ impl ServerActor {
             "managementAgent.createSession" => {
                 fields(
                     payload,
-                    &[
-                        "managementSessionId",
-                        "provider",
-                        "title",
-                        "mcpEnabled",
-                        "editorWorkspaceId",
-                    ],
+                    &["managementSessionId", "provider", "title", "mcpEnabled"],
                 )?;
                 let id = id(payload)?;
                 let stored = self
@@ -262,15 +195,6 @@ impl ServerActor {
                         .ok_or_else(|| HostError::format("Choose a management Agent."))?,
                 };
                 let title = input(payload, "title")?;
-                if payload.get("editorWorkspaceId").is_some() {
-                    let workspace = input(payload, "editorWorkspaceId")?;
-                    let record = self
-                        .create_editor_session(id, provider, title, workspace)
-                        .await?;
-                    self.notice_management_session(&record.id).await;
-                    let live = self.management_agent.named_status(&record.id);
-                    return Ok(view(&record, live, false));
-                }
                 let mcp = flag(payload, "mcpEnabled", Some(stored.preferences.mcp_enabled))?;
                 let record=self.runtime_store.create_management_session(id,provider,title,mcp).await
                     .map_err(|_|HostError::state("Management session could not be created; verify its identity and title."))?;
@@ -516,7 +440,6 @@ impl ServerActor {
                 result.map_err(manager_error)
             }
             "managementAgent.setSessionInstructions" => {
-                self.refuse_for_editor_session(payload).await?;
                 fields(
                     payload,
                     &[

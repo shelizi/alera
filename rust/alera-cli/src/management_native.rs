@@ -104,16 +104,6 @@ trait Translator: Send {
     fn restored(&mut self) {}
 }
 
-/// In the request that opens a conversation: it may only read, and this is
-/// where besides its own folder. Nothing later takes the limit away.
-pub(crate) const READ_ONLY: &str = "alera/readOnly";
-
-/// The folders of a request that opens a conversation which may only read.
-fn read_only_folders(params: &Value) -> Option<Vec<String>> {
-    let folders = params["_meta"][READ_ONLY].as_array()?;
-    Some(folders.iter().filter_map(|f| f.as_str().map(str::to_owned)).collect())
-}
-
 fn translator(provider: ManagementProvider, version: &str) -> Option<Box<dyn Translator>> {
     match provider {
         ManagementProvider::Claude => Some(Box::new(claude::Claude::default())),
@@ -322,21 +312,6 @@ fn choose_program(
         }
     }
     Err(problem)
-}
-
-/// The program for a conversation that may only read, when it is at least as
-/// new as the one whose limits were checked. Never call this on the server actor.
-pub(crate) fn read_only_program(provider: ManagementProvider) -> Option<PathBuf> {
-    let minimum = match provider {
-        ManagementProvider::Claude => [2, 1, 358],
-        ManagementProvider::Codex => [0, 178, 0],
-        _ => return None,
-    };
-    let program = NativeProgram {
-        minimum,
-        ..provider.native_program()?
-    };
-    installed_program(program, Patience::Start, &search_path()).ok()
 }
 
 /// Every folder in which an Agent may be. Waits for the login shell, so never

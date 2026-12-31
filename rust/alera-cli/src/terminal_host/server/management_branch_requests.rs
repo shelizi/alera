@@ -175,8 +175,6 @@ impl ServerActor {
         if !running && self.management_agent.flush_named(source).await.is_err() {
             tracing::warn!("a chat was forked without its unsaved end");
         }
-        self.refuse_for_editor_session(&json!({"managementSessionId":source}))
-            .await?;
         let owner = self.owner_of(source).await?;
         let mut create = json!({"managementSessionId":target,"title":input(payload, "title")?,
             "provider":record.provider});

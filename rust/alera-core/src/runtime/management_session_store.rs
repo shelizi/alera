@@ -37,10 +37,6 @@ pub struct ManagementSessionRecord {
     /// Decided when the conversation begins with its Agent, then kept.
     #[serde(default)]
     pub connection: ManagementConnection,
-    /// The editor assistant of this workspace. Such a conversation may only
-    /// read, gets no tools of Alera and keeps both for good.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub editor_workspace_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -88,7 +84,6 @@ fn decode(row: sqlx::sqlite::SqliteRow) -> Result<ManagementSessionRecord> {
         last_generation: row.try_get("lastGeneration")?,
         history_epoch: row.try_get("historyEpoch")?,
         connection: serde_json::from_value(json!(row.try_get::<String, _>("connection")?))?,
-        editor_workspace_id: row.try_get("editorWorkspaceId")?,
         created_at: row.try_get("createdAt")?,
         updated_at: row.try_get("updatedAt")?,
     })
@@ -148,10 +143,7 @@ impl RuntimeStore {
             .await?
         {
             let existing = decode(row)?;
-            if existing.provider != provider
-                || existing.mcp_enabled != mcp_enabled
-                || existing.editor_workspace_id.is_some()
-            {
+            if existing.provider != provider || existing.mcp_enabled != mcp_enabled {
                 bail!("Management session identity conflict");
             }
             tx.commit().await?;
@@ -165,47 +157,6 @@ impl RuntimeStore {
         }
         sqlx::query("INSERT INTO managementSessions(id,provider,title,mcpEnabled,createdAt,updatedAt) VALUES(?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
             .bind(id).bind(provider_text(provider)).bind(name).bind(mcp_enabled).execute(&mut *tx).await?;
-        let record = find(&mut tx, id).await?;
-        tx.commit().await?;
-        Ok(record)
-    }
-
-    /// The editor assistant of a workspace, made on first use. While one is
-    /// not archived it is returned instead of a second one.
-    pub async fn create_editor_session(
-        &self,
-        id: &str,
-        provider: ManagementProvider,
-        name: &str,
-        workspace_id: &str,
-    ) -> Result<ManagementSessionRecord> {
-        if !valid_uuid(id) || workspace_id.is_empty() {
-            bail!("Invalid management session identity");
-        }
-        if !matches!(provider, ManagementProvider::Claude | ManagementProvider::Codex) {
-            bail!("This Agent cannot be limited to reading");
-        }
-        let name = title(name)?;
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        if let Some(row) = sqlx::query(
-            "SELECT * FROM managementSessions WHERE editorWorkspaceId=? AND archived=0 ORDER BY updatedAt DESC LIMIT 1",
-        )
-        .bind(workspace_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        {
-            let existing = decode(row)?;
-            tx.commit().await?;
-            return Ok(existing);
-        }
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM managementSessions")
-            .fetch_one(&mut *tx)
-            .await?;
-        if count >= MAX_SESSIONS {
-            bail!("Management session limit reached");
-        }
-        sqlx::query("INSERT INTO managementSessions(id,provider,title,mcpEnabled,editorWorkspaceId,createdAt,updatedAt) VALUES(?,?,?,0,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
-            .bind(id).bind(provider_text(provider)).bind(name).bind(workspace_id).execute(&mut *tx).await?;
         let record = find(&mut tx, id).await?;
         tx.commit().await?;
         Ok(record)
@@ -240,7 +191,7 @@ impl RuntimeStore {
         provider: ManagementProvider,
     ) -> Result<ManagementSessionRecord> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let result = sqlx::query("UPDATE managementSessions SET provider=?,nativeSessionId=NULL,loadSession=0,launchAttempted=0,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND revision=? AND archived=0 AND editorWorkspaceId IS NULL")
+        let result = sqlx::query("UPDATE managementSessions SET provider=?,nativeSessionId=NULL,loadSession=0,launchAttempted=0,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND revision=? AND archived=0")
             .bind(provider_text(provider)).bind(id).bind(revision).execute(&mut *tx).await?;
         if result.rows_affected() != 1 {
             bail!("management_session_revision_conflict");
@@ -508,34 +459,6 @@ mod tests {
     use super::*;
     fn id() -> String {
         Uuid::new_v4().to_string()
-    }
-
-    #[tokio::test]
-    async fn an_editor_assistant_is_one_per_worktree_and_stays_limited() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
-        let id = Uuid::new_v4().to_string();
-        let claude = ManagementProvider::Claude;
-        let first = store
-            .create_editor_session(&id, claude, "Editor Assistant", "w1")
-            .await
-            .unwrap();
-        assert_eq!(first.editor_workspace_id.as_deref(), Some("w1"));
-        assert!(!first.mcp_enabled);
-        let other = Uuid::new_v4().to_string();
-        let again = store
-            .create_editor_session(&other, claude, "Editor Assistant", "w1")
-            .await
-            .unwrap();
-        assert_eq!(again.id, id);
-        assert!(store
-            .create_management_session(&id, claude, "Editor Assistant", false)
-            .await
-            .is_err());
-        assert!(store
-            .switch_management_provider(&id, first.revision, ManagementProvider::Codex)
-            .await
-            .is_err());
     }
 
     #[tokio::test]

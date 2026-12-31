@@ -290,9 +290,6 @@ impl RuntimeStore {
         // Null for a conversation from before this was recorded.
         self.ensure_column("managementSessions", "nativeUnused", "INTEGER")
             .await?;
-        // Set only when the conversation is created: it may only read.
-        self.ensure_column("managementSessions", "editorWorkspaceId", "TEXT")
-            .await?;
         self.ensure_column("sshTargets", "installDir", "TEXT")
             .await?;
         self.ensure_column("sshTargets", "runtimeVersion", "TEXT")
