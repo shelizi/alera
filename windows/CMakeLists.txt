@@ -192,6 +192,12 @@ if(TARGET flutter_local_notifications_windows)
     "_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS")
 endif()
 
+if(TARGET webview_all_windows_plugin)
+  # The web preview plugin includes the same deprecated coroutine header.
+  target_compile_definitions(webview_all_windows_plugin PRIVATE
+    "_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS")
+endif()
+
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
 # run in place. This is done instead of making a separate bundle (as on Linux)
