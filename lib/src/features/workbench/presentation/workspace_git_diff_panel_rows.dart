@@ -216,7 +216,7 @@ class const _GitStatusLabel({
     if (tooltip == null) {
       return content;
     }
-    return Tooltip(message: tooltip, child: content);
+    return Tooltip(message: _sectionTitle(context, tooltip), child: content);
   }
 
   static String? _areaMarker(GitChangeArea? area) {

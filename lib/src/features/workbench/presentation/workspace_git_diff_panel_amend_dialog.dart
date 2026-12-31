@@ -61,7 +61,7 @@ class _AmendCommitDialogState extends State<_AmendCommitDialog> {
                 isDense: true,
                 filled: true,
                 fillColor: AleraTokens.surface,
-                hintText: 'Message',
+                hintText: context.tr('Message'),
                 hintStyle: theme.textTheme.bodySmall?.copyWith(
                   color: AleraTokens.foregroundFaint,
                 ),

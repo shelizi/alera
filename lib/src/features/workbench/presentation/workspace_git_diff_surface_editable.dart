@@ -1954,6 +1954,7 @@ class _EditableWorkingTreeDiffState extends State<_EditableWorkingTreeDiff> {
             verticalScrollController: verticalController,
             horizontalScrollController: horizontalController,
             focusNode: focusNode,
+            contextMenuLabel: context.tr,
             readOnly: isLeft,
             autoFocus: false,
             lineWrap: false,

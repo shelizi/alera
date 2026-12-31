@@ -341,7 +341,7 @@ class const _GitDiffGroupHeader({
           const SizedBox(width: AleraTokens.space4),
           Expanded(
             child: Text(
-              group.label,
+              _sectionTitle(context, group.label),
               style: Theme.of(context).textTheme.labelSmall
                   ?.copyWith(color: AleraTokens.foregroundMuted),
             ),
@@ -367,6 +367,14 @@ class const _GitDiffGroupHeader({
   }
 }
 
+/// The headers read "Staged" in English. That word alone also reports that a
+/// file was staged, so other languages translate the longer form.
+String _sectionTitle(BuildContext context, String label) {
+  final source = label == 'Changes' ? label : '$label changes';
+  final translated = context.tr(source);
+  return translated == source ? label : translated;
+}
+
 class const _GitDiffMessage({required final String message})
     extends StatelessWidget {
   @override
@@ -375,7 +383,7 @@ class const _GitDiffMessage({required final String message})
       child: Padding(
         padding: const EdgeInsets.all(AleraTokens.space16),
         child: Text(
-          message,
+          context.tr(message),
           textAlign: .center,
           style: Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: AleraTokens.foregroundMuted),

@@ -18,6 +18,7 @@ part 'alera_localizations_merge_conflicts.dart';
 part 'alera_localizations_sidebar_reorder.dart';
 part 'alera_localizations_tab_menu.dart';
 part 'alera_localizations_web_preview.dart';
+part 'alera_localizations_workbench_wording.dart';
 part 'alera_localizations_workspace_removal.dart';
 part 'alera_localizations_ja_agents.dart';
 part 'alera_localizations_ja_parity_1.dart';
@@ -149,6 +150,7 @@ class AleraLocalizations {
             _traditionalChineseSidebarReorder[source] ??
             _traditionalChineseTabMenu[source] ??
             _traditionalChineseWebPreview[source] ??
+            _traditionalChineseWorkbenchWording[source] ??
             _traditionalChineseSettingsExtra[source] ??
             _translateDeviceAccess(source, _traditionalChineseDeviceAccess) ??
             _traditionalChineseAgentBoard[source] ??
@@ -164,6 +166,7 @@ class AleraLocalizations {
             _simplifiedChineseSidebarReorder[source] ??
             _simplifiedChineseTabMenu[source] ??
             _simplifiedChineseWebPreview[source] ??
+            _simplifiedChineseWorkbenchWording[source] ??
             _simplifiedChineseSettingsExtra[source] ??
             _translateDeviceAccess(source, _simplifiedChineseDeviceAccess) ??
             _simplifiedChineseAgentBoard[source] ??
@@ -179,6 +182,7 @@ class AleraLocalizations {
             _japaneseSidebarReorder[source] ??
             _japaneseTabMenu[source] ??
             _japaneseWebPreview[source] ??
+            _japaneseWorkbenchWording[source] ??
             _japaneseSettingsExtra[source] ??
             _translateDeviceAccess(source, _japaneseDeviceAccess) ??
             _japaneseAgentBoard[source] ??
@@ -361,6 +365,7 @@ class AleraLocalizations {
           ..._traditionalChinese.keys,
           ..._traditionalChineseTabMenu.keys,
           ..._traditionalChineseWebPreview.keys,
+          ..._traditionalChineseWorkbenchWording.keys,
           ..._traditionalChineseSettingsExtra.keys,
           ..._traditionalChineseDeviceAccess.keys,
           ..._traditionalChineseAgentBoard.keys,
@@ -374,6 +379,7 @@ class AleraLocalizations {
           ..._simplifiedChinese.keys,
           ..._simplifiedChineseTabMenu.keys,
           ..._simplifiedChineseWebPreview.keys,
+          ..._simplifiedChineseWorkbenchWording.keys,
           ..._simplifiedChineseSettingsExtra.keys,
           ..._simplifiedChineseDeviceAccess.keys,
           ..._simplifiedChineseAgentBoard.keys,
@@ -387,6 +393,7 @@ class AleraLocalizations {
           ..._japanese.keys,
           ..._japaneseTabMenu.keys,
           ..._japaneseWebPreview.keys,
+          ..._japaneseWorkbenchWording.keys,
           ..._japaneseSettingsExtra.keys,
           ..._japaneseDeviceAccess.keys,
           ..._japaneseAgentBoard.keys,
