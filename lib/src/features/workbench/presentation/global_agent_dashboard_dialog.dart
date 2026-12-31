@@ -1300,7 +1300,7 @@ class _GlobalAgentDashboardPageState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${event.kind} · ${event.at.toLocal()}',
+                              '${context.tr(event.label)} · ${event.at.toLocal()}',
                               style: muted,
                             ),
                             Text(

@@ -1782,7 +1782,7 @@ class const _AgentDashboardTile({
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${event.kind} · ${event.at}',
+                              '${mobileText(context, event.label)} · ${event.at}',
                               style: theme.textTheme.labelSmall?.copyWith(
                                 color: AleraTokens.foregroundMuted,
                               ),

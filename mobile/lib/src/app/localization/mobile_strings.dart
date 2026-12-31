@@ -9375,4 +9375,22 @@ const mobileStrings = <String, List<String>>{
     '没有符合所选 Agent 类型的项目',
     '選択した Agent の種類に一致する項目はありません',
   ],
+  'Could not search the connected Host. Reconnect or try again.': [
+    '無法搜尋已連線的 Host。請重新連線或再試一次。',
+    '无法搜索已连接的 Host。请重新连接或再试一次。',
+    '接続中の Host を検索できません。再接続するか、もう一度お試しください。',
+  ],
+  'Could not verify the selected native session or authorization.': [
+    '無法確認所選的工作階段或授權。',
+    '无法确认所选的会话或授权。',
+    '選択したセッションまたは認可を確認できませんでした。',
+  ],
+  'Matched: {field}': [
+    '相符欄位：{field}',
+    '匹配字段：{field}',
+    '一致した項目：{field}',
+  ],
+  'Title': ['標題', '标题', 'タイトル'],
+  'Progress': ['進度', '进度', '進捗'],
+  'Milestone': ['里程碑', '里程碑', 'マイルストーン'],
 };

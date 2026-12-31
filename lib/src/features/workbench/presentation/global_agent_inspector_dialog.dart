@@ -186,7 +186,10 @@ class _GlobalAgentInspectorDialogState
           Text(context.tr('No verified milestones yet.'), style: muted)
         else
           for (final event in row.timeline.take(24)) ...[
-            Text('${event.kind} · ${event.at.toLocal()}', style: muted),
+            Text(
+              '${context.tr(event.label)} · ${event.at.toLocal()}',
+              style: muted,
+            ),
             const SizedBox(height: 3),
             SelectableText(
               event.kind == 'report' && event.summary.isNotEmpty

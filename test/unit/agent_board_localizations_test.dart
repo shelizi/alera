@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:alera/src/app/localization/alera_localizations.dart';
+import 'package:alera/src/features/agent_status/domain/agent_context_overview.dart';
 import 'package:alera/src/features/workbench/application/global_agent_live_projection.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +30,23 @@ void main() {
         expect(
           AleraLocalizations(locale).translate(group.label),
           isNot(group.label),
+          reason: '$locale',
+        );
+      }
+    }
+  });
+
+  test('every kind of the timeline is translated', () {
+    for (final kind in ['goal', 'instruction', 'report', 'later kind']) {
+      final label = AgentContextMilestone(
+        kind: kind,
+        text: '',
+        at: DateTime.utc(2026),
+      ).label;
+      for (final locale in languages) {
+        expect(
+          AleraLocalizations(locale).translate(label),
+          isNot(label),
           reason: '$locale',
         );
       }
