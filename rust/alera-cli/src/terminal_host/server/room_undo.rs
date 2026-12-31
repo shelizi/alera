@@ -102,7 +102,9 @@ impl ServerActor {
             .ok_or_else(|| {
                 HostError::state("Only your own message to an Agent can be taken back.")
             })?;
-        let cancelled = store.move_room_message(id, Queued, Cancelled, None).await;
+        let cancelled = store
+            .change_room_delivery(id, RoomDeliveryEvent::TakenBack.change().problem(None))
+            .await;
         if !cancelled.map_err(stored)? {
             // It may have left since it was read above.
             if matches!(find().await?.delivery, None | Some(Cancelled | Failed)) {
