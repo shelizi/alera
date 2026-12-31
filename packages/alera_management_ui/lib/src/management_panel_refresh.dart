@@ -226,7 +226,7 @@ extension _PanelRefresh on _ManagementAgentPanelState {
     setState(() {
       _busy = true;
       _showReceiptArchive = false;
-      _selectionEpoch++; // Invalidate reads that started before this mutation.
+      _chosen.invalidate(); // Reads that started before this change.
       _error = null;
     });
     try {

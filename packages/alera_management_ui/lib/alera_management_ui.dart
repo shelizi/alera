@@ -24,6 +24,7 @@ import 'src/management_chat_composer.dart';
 import 'src/management_chat_draft_controller.dart';
 import 'src/management_chat_rows.dart';
 import 'src/management_chat_settings.dart';
+import 'src/management_chat_selection.dart';
 import 'src/management_chat_settings_controller.dart';
 import 'src/management_chat_sidebar.dart';
 import 'src/management_chat_sync_controller.dart';
@@ -220,7 +221,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   late final ManagementChatSettingsController _settingsController;
 
-  String? _sessionId;
+  final _chosen = ManagementChatSelection();
+  String? get _sessionId => _chosen.id;
   String? _queuedNavigationId;
   bool _settings = false;
   bool _showSessions = false;
@@ -238,7 +240,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   /// What the chat on screen was built with.
   bool _drawnCaughtUp = false;
-  int _selectionEpoch = 0;
+  int get _selectionEpoch => _chosen.epoch;
 
   @override
   void initState() {
@@ -337,8 +339,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       },
     );
     _sessions = List.of(_memory.sessionSummaries);
-    _sessionId = widget.onlySessionId ?? _memory.selectedId;
-    if (widget.sessionsElsewhere.contains(_sessionId)) _sessionId = null;
+    _chosen.restore(
+      only: widget.onlySessionId,
+      remembered: _memory.selectedId,
+      elsewhere: widget.sessionsElsewhere,
+    );
     if (_sessionId != null) {
       _draft.text = _memory.draft(_sessionId!);
       _place.restoring = true;
@@ -441,7 +446,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _fresh = false;
       _showReceiptArchive = false;
       _syncWarning = null;
-      _selectionEpoch++;
+      _chosen.invalidate();
       // The Host may have closed an idle Agent in the meantime.
       _preparedId = null;
       _preparing = null;

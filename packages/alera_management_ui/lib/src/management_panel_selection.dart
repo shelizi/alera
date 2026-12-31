@@ -73,32 +73,38 @@ extension _PanelSelection on _ManagementAgentPanelState {
   bool get _gone =>
       _single &&
       _listLoaded &&
-      !_sessions.any(
-        (row) => managementJson(row['record'])['id'] == widget.onlySessionId,
-      );
+      ManagementChatSelection.gone(_sessions, widget.onlySessionId!);
 
-  String? _firstSession(List<ManagementJson> sessions) => sessions
-      .map((row) => managementJson(row['record'])['id'])
-      .whereType<String>()
-      .where((id) => !widget.sessionsElsewhere.contains(id))
-      .firstOrNull;
+  String? _firstSession(List<ManagementJson> sessions) =>
+      ManagementChatSelection.first(sessions, widget.sessionsElsewhere);
 
   /// [chosen] is false when only the list changed. Nobody asked to leave the
   /// group chat then.
   void _select(String? id, {bool refresh = true, bool chosen = true}) {
-    if (widget.onChoose case final choose?
-        when chosen && id != null && id != widget.onlySessionId) {
-      _place.remember();
-      final row = _sessions
-          .where((row) => managementJson(row['record'])['id'] == id)
-          .firstOrNull;
-      return choose(id, row == null ? '' : managementChatName(context, row));
-    }
-    if (_single && id != widget.onlySessionId) return;
-    if (id != null && widget.sessionsElsewhere.contains(id)) {
-      if (_showSessions) _toggleSessionList();
-      widget.onShowElsewhere?.call(id);
-      return;
+    switch (_chosen.route(
+      id,
+      chosen: chosen,
+      hasPages: widget.onChoose != null,
+      only: widget.onlySessionId,
+      elsewhere: widget.sessionsElsewhere,
+    )) {
+      case .otherPage:
+        _place.remember();
+        final row = _sessions
+            .where((row) => managementJson(row['record'])['id'] == id)
+            .firstOrNull;
+        return widget.onChoose!(
+          id,
+          row == null ? '' : managementChatName(context, row),
+        );
+      case .ignored:
+        return;
+      case .shownElsewhere:
+        if (_showSessions) _toggleSessionList();
+        widget.onShowElsewhere?.call(id!);
+        return;
+      case .here:
+        break;
     }
     if (chosen && id != null) widget.onChosen?.call(id);
     if (chosen && _inRoom) _openRoom(null);
@@ -116,7 +122,7 @@ extension _PanelSelection on _ManagementAgentPanelState {
       _place.stopShowing();
       _toolDetails.clear();
       _place.railCurrent.value = null;
-      _sessionId = id;
+      _chosen.show(id);
       _attend();
       _preparedId = null;
       _preparing = null;
@@ -126,7 +132,6 @@ extension _PanelSelection on _ManagementAgentPanelState {
       }
       _showReceiptArchive = false;
       _memory.selectedId = id;
-      _selectionEpoch++;
       _status = {};
       _view = {};
       _fresh = false;
