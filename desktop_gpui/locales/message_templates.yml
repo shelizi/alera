@@ -1996,11 +1996,11 @@ _version: 2
   zh-TW: "已刪除 Worktree {name} 與它的本機分支"
   zh-CN: "已删除 Worktree {name} 与它的本地分支"
   ja: "Worktree {name} とローカルブランチを削除しました"
-"This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted.":
-  en: "This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted."
-  zh-TW: "這會關閉「{name}」的終端機與 Agent，並永久刪除它的資料夾，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。"
-  zh-CN: "这会关闭“{name}”的终端与 Agent，并永久删除它的文件夹，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。"
-  ja: "「{name}」のターミナルと Agent を閉じ、Git が無視するファイルも含めてフォルダーを完全に削除します。未コミットまたは未追跡のファイルがある場合は削除されません。"
+"This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted. Unsaved editor changes may be lost.":
+  en: "This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted. Unsaved editor changes may be lost."
+  zh-TW: "這會關閉「{name}」的終端機與 Agent，並永久刪除它的資料夾，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。未儲存的編輯內容可能會遺失。"
+  zh-CN: "这会关闭“{name}”的终端与 Agent，并永久删除它的文件夹，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。未保存的编辑内容可能会丢失。"
+  ja: "「{name}」のターミナルと Agent を閉じ、Git が無視するファイルも含めてフォルダーを完全に削除します。未コミットまたは未追跡のファイルがある場合は削除されません。未保存の編集内容が失われる可能性があります。"
 "The worktree folder is removed, but branch \"{branch}\" could not be deleted. Remove the worktree again: {error}":
   en: "The worktree folder is removed, but branch \"{branch}\" could not be deleted. Remove the worktree again: {error}"
   zh-TW: "Worktree 資料夾已移除，但無法刪除分支「{branch}」。請再移除一次 Worktree：{error}"

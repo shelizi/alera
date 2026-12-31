@@ -406,6 +406,11 @@ _version: 2
   zh-TW: "請先完成其他 Worktree 操作"
   zh-CN: "请先完成其他 Worktree 操作"
   ja: "先に他の Worktree の操作を完了してください"
+"The primary Worktree cannot be removed":
+  en: "The primary Worktree cannot be removed"
+  zh-TW: "主要 Worktree 無法移除"
+  zh-CN: "主 Worktree 无法移除"
+  ja: "メイン Worktree は削除できません"
 "Worktree must have a unique Host registration before removal":
   en: "Worktree must have a unique Host registration before removal"
   zh-TW: "移除之前，Worktree 必須在 Host 有唯一的登錄"
@@ -3785,6 +3790,11 @@ _version: 2
   zh-TW: "移除專案"
   zh-CN: "移除项目"
   ja: "プロジェクトを削除"
+"Removing this project closes its workspaces, terminals, and Agents. Unsaved editor changes may be lost.":
+  en: "Removing this project closes its workspaces, terminals, and Agents. Unsaved editor changes may be lost."
+  zh-TW: "移除專案會關閉其工作區、終端機與 Agent。未儲存的編輯內容可能會遺失。"
+  zh-CN: "移除项目会关闭其工作区、终端和 Agent。未保存的编辑内容可能会丢失。"
+  ja: "このプロジェクトを削除すると、ワークスペース、ターミナル、Agent が閉じられます。未保存の編集内容が失われる可能性があります。"
 "Display name only: Git branch and directory stay unchanged.":
   en: "Display name only: Git branch and directory stay unchanged."
   zh-TW: "只變更顯示名稱，Git 分支與目錄不變。"

@@ -2876,29 +2876,15 @@ impl RuntimeCliBridge {
         })
     }
 
-    /// Forget an inactive Classic project record only, after preview has
-    /// been shown and repeated. Never remove project files or Git worktrees.
+    /// Forget a Classic project record after its impact preview has been
+    /// shown and repeated. Host cleanup stops its sessions; repository files
+    /// and Git worktrees are retained.
     pub fn remove_project_record(
         &self,
         project_id: &str,
-        project_root: &Path,
         preview: &ProjectRemovalPreview,
     ) -> io::Result<()> {
         validate_catalog_identifier(project_id)?;
-        if preview.active_session_count > 0 {
-            return Err(io::Error::new(
-                ErrorKind::PermissionDenied,
-                "Project has live Host sessions",
-            ));
-        }
-        if let Ok(manager) = crate::worktree_manager::WorktreeManager::discover(project_root) {
-            if manager.list()?.iter().any(|entry| !entry.is_primary) {
-                return Err(io::Error::new(
-                    ErrorKind::PermissionDenied,
-                    "Project has linked Git worktrees; remove these before forgetting the project",
-                ));
-            }
-        }
         if &self.preview_project_removal(project_id)? != preview {
             return Err(io::Error::new(
                 ErrorKind::WouldBlock,

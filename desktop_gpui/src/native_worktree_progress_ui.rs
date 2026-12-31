@@ -160,11 +160,6 @@ impl Workbench {
                 return;
             }
         };
-        if self.model.root().starts_with(&resolved) {
-            self.model.set_status("Cannot remove the active Worktree; switch Workspace first");
-            cx.notify();
-            return;
-        }
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.model.set_status("Classic Host unavailable; Worktree removal refused");
             cx.notify();
@@ -179,6 +174,7 @@ impl Workbench {
         }
         let (sender, receiver) = std::sync::mpsc::channel();
         let worker_target = resolved.clone();
+        let fallback_root = root.clone();
         let worker_id = id.clone();
         let deletes_branch = branch.is_some();
         let worker = std::thread::Builder::new()
@@ -258,6 +254,13 @@ impl Workbench {
             }
             let _ = view.update(cx, |view, cx| {
                 view.worktree_progress.remove(&target);
+                if let Some(fallback) = active_worktree_removal_fallback(
+                    view.model.root(),
+                    &resolved,
+                    &fallback_root,
+                ) {
+                    view.switch_workspace(fallback, cx);
+                }
                 let locale = view.settings_menu_locale;
                 let name = target.file_name().unwrap_or_default().to_string_lossy();
                 view.model.set_success_status(
@@ -307,6 +310,16 @@ impl Workbench {
     }
 }
 
+fn active_worktree_removal_fallback(
+    current_root: &Path,
+    target: &Path,
+    project_root: &Path,
+) -> Option<PathBuf> {
+    current_root
+        .starts_with(target)
+        .then(|| project_root.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +339,20 @@ mod tests {
         assert_eq!(groups, [group(&["a", "b", "c"])]);
         keep_rows(&mut groups, &[group(&["a", "b", "c"])], |_| true);
         assert_eq!(groups, [group(&["a", "b", "c"])]);
+    }
+
+    #[test]
+    fn removing_the_active_worktree_returns_to_its_project_root() {
+        let root = PathBuf::from("repo");
+        let target = root.join(".worktrees").join("feature");
+        assert_eq!(
+            active_worktree_removal_fallback(&target, &target, &root),
+            Some(root),
+        );
+        assert_eq!(
+            active_worktree_removal_fallback(Path::new("other"), &target, &root),
+            None,
+        );
     }
 
     #[test]
