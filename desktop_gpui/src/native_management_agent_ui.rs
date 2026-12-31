@@ -37,6 +37,7 @@ mod chat_branch;
 mod chat_changes;
 mod chat_completion;
 mod chat_content;
+mod chat_diagrams;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_features_smoke;
 mod chat_files;

@@ -1,6 +1,7 @@
 //! Render management transcript Markdown without changing its parsed content.
 
 use super::{
+    chat_diagrams,
     rooms_file_links::file_link,
     rooms_view::LINK,
     selectable_text::{selectable, SelectableStyledText, TextLink},
@@ -8,6 +9,7 @@ use super::{
     *,
 };
 use alera_gpui_desktop::management_citations::{cited_line, CitationState, CitedStyle};
+use alera_gpui_desktop::markdown_references::is_diagram_fence;
 
 /// `key` names the place of the text in what is shown.
 fn markdown_inline(
@@ -209,6 +211,9 @@ pub(super) fn markdown_blocks(
                             )
                         }),
                 );
+                let diagram = is_diagram_fence(language)
+                    .then(|| chat_diagrams::diagram_part(locale, shown, &key, cx));
+                let source_shown = !diagram.as_ref().is_some_and(|part| part.replaces_source);
                 div()
                     .min_w_0()
                     .rounded(px(10.))
@@ -255,22 +260,25 @@ pub(super) fn markdown_blocks(
                                 )),
                             ),
                     )
-                    .child(
-                        div()
-                            .id(gpui::SharedString::from(format!("{key}-code-scroll")))
-                            .min_w_0()
-                            .overflow_x_scroll()
-                            .px_2()
-                            .pb_2()
-                            .text_color(rgb(palette.foreground))
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .font_family("JetBrains Mono")
-                                    .text_xs()
-                                    .child(code),
-                            ),
-                    )
+                    .children(diagram.map(|part| part.element))
+                    .when(source_shown, |block| {
+                        block.child(
+                            div()
+                                .id(gpui::SharedString::from(format!("{key}-code-scroll")))
+                                .min_w_0()
+                                .overflow_x_scroll()
+                                .px_2()
+                                .pb_2()
+                                .text_color(rgb(palette.foreground))
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .font_family("JetBrains Mono")
+                                        .text_xs()
+                                        .child(code),
+                                ),
+                        )
+                    })
                     .into_any_element()
             }
             MarkdownBlock::Quote(children) => div()

@@ -1,6 +1,7 @@
 //! Local text-only Markdown projection for management chat. No external
 //! resource resolution, HTML rendering or tool execution. Only a link to a
 //! message of the group chat can be opened.
+use crate::chat_diagram_fences::{fence_language, limit_diagrams};
 use crate::management_citations::Citation;
 use crate::message_file_links::FileLink;
 use crate::syntax_highlighting::{SyntaxBackend, SyntaxRequest, SyntaxSpan, SyntectBackend};
@@ -415,7 +416,12 @@ fn blocks(nodes: &[Node], source: &str, depth: usize) -> Vec<Block> {
         .filter_map(|node| {
             Some(match node {
                 Node::Code(n) => Block::Code {
-                    language: n.lang.clone().unwrap_or_default(),
+                    language: fence_language(
+                        n.lang.as_deref().unwrap_or_default(),
+                        n.position
+                            .as_ref()
+                            .and_then(|at| source.get(at.start.offset..at.end.offset)),
+                    ),
                     text: n.value.clone(),
                     spans: Vec::new(),
                 },
@@ -588,7 +594,8 @@ fn highlight_blocks(blocks: &mut [Block], count: &mut usize, bytes: &mut usize) 
 pub fn parse_unhighlighted(source: &str) -> Vec<Block> {
     if source.len() <= 65536 {
         if let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) {
-            let rendered = blocks(children(&root), source, 0);
+            let mut rendered = blocks(children(&root), source, 0);
+            limit_diagrams(&mut rendered, &mut 0);
             if !rendered.is_empty() {
                 return rendered;
             }

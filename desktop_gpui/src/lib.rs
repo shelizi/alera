@@ -92,6 +92,7 @@ pub mod managed_choice_discovery;
 pub mod management_bot_chats;
 pub mod management_bot_schedules;
 pub mod management_bot_tabs;
+mod chat_diagram_fences;
 pub mod management_bot_work;
 pub mod management_bots;
 pub mod management_cache;
