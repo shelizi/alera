@@ -74,7 +74,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
         entity.update(cx, |view, cx| {
             let index = view.terminals.tabs.iter().position(|tab| tab.handle == HANDLE).unwrap();
             view.terminals.tabs[index].screen.feed(&text);
-            cx.notify();
+            view.redraw_outside_panels(cx);
         });
     };
     match step {
@@ -110,7 +110,12 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
 
         }
         2 => {
-            perf_frames("unchanged", 60, window, cx, |_, _, cx| entity.update(cx, |_, cx| cx.notify()));
+            perf_frames("unchanged", 60, window, cx, |_, _, cx| entity.update(cx, |view, cx| view.redraw_outside_panels(cx)));
+            // Every other change of the Workbench also builds the right sidebar.
+            perf_frames("workbench change", 60, window, cx, |_, _, cx| entity.update(cx, |view, cx| {
+                view.right_sidebar.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            }));
             perf_frames("one-line", 60, window, cx, |frame, _, cx| feed(1000 + u64::from(frame)..1001 + u64::from(frame), cx));
             perf_frames("full-screen", 60, window, cx, |frame, _, cx| {
                 let first = 5000 + u64::from(frame) * 45;
@@ -118,7 +123,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
             });
             perf_frames("quota update", 60, window, cx, |frame, _, cx| show_perf_quotas(u64::from(frame), entity, cx));
             // Which part of the window a redraw pays for.
-            let notify = |_: u32, _: &mut Window, cx: &mut App| entity.update(cx, |_, cx| cx.notify());
+            let notify = |_: u32, _: &mut Window, cx: &mut App| entity.update(cx, |view, cx| view.redraw_outside_panels(cx));
             entity.update(cx, |view, _| view.right_sidebar_visible = false);
             perf_frames("no right panel", 60, window, cx, notify);
             entity.update(cx, |view, _| view.projects_sidebar_collapsed = true);
@@ -150,7 +155,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
             };
             if next != count {
                 match step {
-                    6 => entity.update(cx, |_, cx| cx.notify()),
+                    6 => entity.update(cx, |view, cx| view.redraw_outside_panels(cx)),
                     10 => show_perf_quotas(next, entity, cx),
                     _ => feed(20_000 + count..20_000 + next, cx),
                 }

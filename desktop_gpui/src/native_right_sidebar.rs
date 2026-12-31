@@ -1,33 +1,142 @@
-//! The right sidebar: its header, the panel of the chosen view, and the narrow
-//! rail that stands in for it while it is closed.
+//! The right sidebar as a view of its own: its header, the panel of the chosen
+//! view, and the narrow rail that stands in for it while it is closed. Terminal
+//! output and a blinking cursor reuse what the sidebar painted.
+//!
+//! Its panels show state that commands, menus, dialogs and MCP share, so that
+//! state stays in the Workbench, and every notification of the Workbench also
+//! rebuilds the sidebar. What only changes the terminals, the cursor or a
+//! spinner asks for `Workbench::redraw_outside_panels` instead.
+//!
+//! The sidebar enters the Workbench while it is drawn. Code of the Workbench
+//! that runs there must not touch the `RightSidebar` entity, or GPUI panics.
 
 use super::*;
+use alera_gpui_desktop::native_i18n::UiLocale;
 use alera_gpui_desktop::terminal::AgentContextOverview;
+use gpui::WeakEntity;
 
 mod explorer;
 mod git;
 mod references;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod smoke;
 
-impl Workbench {
-    pub(super) fn build_right_sidebar(
-        &mut self,
-        context_width: f32,
-        context_expanded: bool,
-        agent_context: Option<&AgentContextOverview>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
+/// What decides the shape of the sidebar, or can change without a notification
+/// of the Workbench, such as the width while the window is resized.
+#[derive(Clone, PartialEq)]
+struct RightSidebarInputs {
+    locale: UiLocale,
+    view: RightSidebarView,
+    width: f32,
+    expanded: bool,
+    workspace_generation: u64,
+    agent_context: Option<AgentContextOverview>,
+    /// The history shows how long ago a commit was made.
+    minute: u64,
+}
+
+pub(super) struct RightSidebar {
+    workbench: WeakEntity<Workbench>,
+    inputs: Option<RightSidebarInputs>,
+}
+
+impl RightSidebar {
+    pub(super) fn new(workbench: WeakEntity<Workbench>) -> Self {
+        Self {
+            workbench,
+            inputs: None,
+        }
+    }
+}
+
+impl Render for RightSidebar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let _render_timer =
             native_render_metrics::timer(native_render_metrics::Cost::RightSidebarRender);
-        let locale = crate::native_ui_language::ui_locale(cx);
-        let search_generation = self.workspace_generation;
+        let inputs = self.inputs.clone();
+        let content = inputs.and_then(|inputs| {
+            self.workbench
+                .update(cx, |view, cx| view.build_right_sidebar(&inputs, window, cx))
+                .ok()
+        });
+        div().size_full().children(content)
+    }
+}
+
+impl Workbench {
+    /// Keeps the sidebar in step with the Workbench from here on.
+    pub(super) fn follow_with_right_sidebar(&mut self, cx: &mut Context<Self>) {
+        cx.observe_self(|view, cx| view.right_sidebar.update(cx, |_, cx| cx.notify()))
+            .detach();
+        let redraw = self.terminal_redraw.entity_id();
+        self.terminal_cursor_blink.redraw_through(redraw);
+        native_spinner::redraw_through(cx.entity_id(), redraw, cx);
+    }
+
+    /// Draws the Workbench again for a change that no panel of the right
+    /// sidebar shows. Observers of the Workbench are not told.
+    pub(super) fn redraw_outside_panels(&self, cx: &mut Context<Self>) {
+        self.terminal_redraw.update(cx, |_, cx| cx.notify());
+    }
+
+    pub(super) fn render_right_sidebar(
+        &self,
+        width: f32,
+        expanded: bool,
+        agent_context: Option<AgentContextOverview>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let inputs = Some(RightSidebarInputs {
+            locale: crate::native_ui_language::ui_locale(cx),
+            view: self.right_sidebar_view,
+            width,
+            expanded,
+            workspace_generation: self.workspace_generation,
+            agent_context,
+            minute: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |time| time.as_secs() / 60),
+        });
+        let sidebar = self.right_sidebar.clone();
+        // A notification during drawing would come too late for this frame.
+        let changed = sidebar.read(cx).inputs != inputs;
+        if changed {
+            sidebar.update(cx, |sidebar, _| sidebar.inputs = inputs);
+        }
         div()
-            .w(px(context_width))
+            .w(px(width))
             .h_full()
             .min_h_0()
             .min_w_0()
             .flex_shrink_0()
+            .overflow_hidden()
+            .child(self.terminal_redraw.clone())
+            .child(if changed {
+                sidebar.into_any_element()
+            } else {
+                sidebar
+                    .cached(gpui::StyleRefinement::default().size_full())
+                    .into_any_element()
+            })
+            .into_any_element()
+    }
+
+    fn build_right_sidebar(
+        &mut self,
+        inputs: &RightSidebarInputs,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = inputs.locale;
+        let context_width = inputs.width;
+        let context_expanded = inputs.expanded;
+        let agent_context = inputs.agent_context.as_ref();
+        let search_generation = inputs.workspace_generation;
+        div()
+            .size_full()
+            .min_h_0()
+            .min_w_0()
             .overflow_hidden()
             .flex()
             .flex_row_reverse()

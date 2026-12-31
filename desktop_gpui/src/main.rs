@@ -1426,6 +1426,10 @@ struct Workbench {
     scratch_tabs_refresh_request: u64,
     scratch_tabs_last_refresh: Instant,
     status_bar: Entity<native_status_bar::StatusBar>,
+    right_sidebar: Entity<native_right_sidebar::RightSidebar>,
+    /// Shows nothing. Its notification redraws the Workbench without telling
+    /// the observers of the Workbench.
+    terminal_redraw: Entity<gpui::EmptyView>,
     mcp_ui_bridge: Option<NativeMcpUiBridge>,
     mcp_ui_window_id: String,
     mcp_ui_status: String,
@@ -14878,7 +14882,11 @@ impl Workbench {
                     .is_some_and(|wait| wait.is_zero())
         {
             self.terminal_poll_cadence.record_paint(now);
-            cx.notify();
+            if repaint {
+                cx.notify();
+            } else {
+                self.redraw_outside_panels(cx);
+            }
         }
         if !self.terminal_key_sending && !self.terminal_key_queue.is_empty() {
             self.flush_terminal_key_queue(cx);
@@ -16023,13 +16031,8 @@ impl Render for Workbench {
             self.git_history_open = true;
             self.refresh_git_history(cx);
         }
-        let right_sidebar = self.build_right_sidebar(
-            context_width,
-            context_expanded,
-            agent_context_overview.as_ref(),
-            window,
-            cx,
-        );
+        let right_sidebar =
+            self.render_right_sidebar(context_width, context_expanded, agent_context_overview, cx);
 
         div()
             .size_full()
@@ -18509,6 +18512,11 @@ fn workbench_state(
             let workbench = cx.weak_entity();
             cx.new(|_| native_status_bar::StatusBar::new(workbench, quiet))
         },
+        right_sidebar: {
+            let workbench = cx.weak_entity();
+            cx.new(|_| native_right_sidebar::RightSidebar::new(workbench))
+        },
+        terminal_redraw: cx.new(|_| gpui::EmptyView),
         mcp_ui_bridge: None,
         mcp_ui_window_id: NativeMcpUiBridge::new_window_id(),
         mcp_ui_status: "Waiting for existing Runtime Host".into(),
@@ -18787,5 +18795,6 @@ fn workbench_state(
         workbench.refresh_agent_quotas(cx);
     }
     workbench.follow_with_status_bar(cx);
+    workbench.follow_with_right_sidebar(cx);
     workbench
 }
