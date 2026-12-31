@@ -2,7 +2,6 @@ use super::{
     bot_assignment_models::BotAssignmentState,
     room_question_store::{keep, written_text, RoomOption, RoomQuestion},
     room_remote_store::post_remote_event,
-    room_store::prune,
     store::format_timestamp,
     RuntimeStore,
 };
@@ -302,7 +301,6 @@ impl RuntimeStore {
             .bind(source_name)
             .execute(&mut *tx)
             .await?;
-        prune(&mut tx, None).await?;
         tx.commit().await?;
         Ok((id, true))
     }

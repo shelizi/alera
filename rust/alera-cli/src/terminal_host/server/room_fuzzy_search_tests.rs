@@ -21,7 +21,7 @@ async fn say(store: &RuntimeStore, text: &str) -> i64 {
     store.latest_room_sequence().await.unwrap()
 }
 
-/// Many at once, which none of them clears away.
+/// Many at once.
 async fn say_many(store: &RuntimeStore, count: i64, text: &str) {
     sqlx::query("INSERT INTO roomMessages(id,projectId,author,authorName,text,createdAt) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?) SELECT lower(hex(randomblob(16))),NULL,'user','You',?,'2026-01-01T00:00:00.000Z' FROM n")
         .bind(count)

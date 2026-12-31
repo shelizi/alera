@@ -1,5 +1,5 @@
 //! Finds earlier messages of the group chat, and keeps the ones the user
-//! pinned. A pinned message is never cleared away.
+//! pinned.
 use super::{
     room_store::{message, RoomAuthor, RoomMessage},
     store::format_timestamp,

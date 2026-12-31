@@ -4,7 +4,7 @@
 //! one conversation, and no other.
 use super::{
     bot_wake_store::to_column,
-    room_store::{find, prune, shorten, RoomDelivery, RoomMessage, RoomTarget, RoomTargetKind},
+    room_store::{find, shorten, RoomDelivery, RoomMessage, RoomTarget, RoomTargetKind},
     store::format_timestamp,
     RuntimeStore,
 };
@@ -105,7 +105,6 @@ impl RuntimeStore {
             .bind(serde_json::to_string(handoff)?)
             .execute(&mut *tx)
             .await?;
-        prune(&mut tx, project_id).await?;
         let message = find(&mut tx, &id).await?;
         let message = message.context("The message of the handoff was not stored")?;
         tx.commit().await?;

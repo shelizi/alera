@@ -12,23 +12,31 @@ fn note(n: u32) -> NewRoomMessage {
 }
 
 #[tokio::test]
-async fn a_pinned_message_is_never_cleared_away() {
+async fn every_message_stays_however_many_follow() {
     let (_dir, store) = room().await;
-    for n in [1, 2] {
-        store.post_room_message(note(n), start()).await.unwrap();
-    }
-    store.pin_room_message(&id(1), true, start()).await.unwrap();
-    sqlx::query("INSERT INTO roomMessages(id,projectId,author,authorName,text,createdAt) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2100) SELECT 'many-'||i,'project','user','You','x','2026-01-01T00:00:00.000Z' FROM n")
+    store.post_room_message(note(1), start()).await.unwrap();
+    sqlx::query("INSERT INTO roomMessages(id,projectId,author,authorName,text,createdAt) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5000) SELECT 'many-'||i,'project','user','You','x','2026-01-01T00:00:00.000Z' FROM n")
         .execute(store.pool()).await.unwrap();
-    store.post_room_message(note(3), start()).await.unwrap();
+    store.post_room_message(note(2), start()).await.unwrap();
     assert!(store.room_message(&id(1)).await.unwrap().is_some());
-    assert!(store.room_message(&id(2)).await.unwrap().is_none());
-    store
-        .pin_room_message(&id(1), false, start())
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages")
+        .fetch_one(store.pool())
         .await
         .unwrap();
-    store.post_room_message(note(4), start()).await.unwrap();
-    assert!(store.room_message(&id(1)).await.unwrap().is_none());
+    assert_eq!(count, 5002);
+    // The oldest page is reached as well, with and without the project.
+    let first = store.room_message(&id(1)).await.unwrap().unwrap();
+    for project in [None, Some("project")] {
+        let page = RoomPage {
+            project,
+            before: Some(first.sequence + 3),
+            limit: 50,
+            ..Default::default()
+        };
+        let page = store.room_messages(page).await.unwrap();
+        assert_eq!(page.len(), 3);
+        assert!(page.iter().any(|message| message.id == id(1)));
+    }
 }
 
 #[tokio::test]

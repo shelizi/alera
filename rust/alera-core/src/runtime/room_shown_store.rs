@@ -1,11 +1,7 @@
 //! A worktree a Bot shows in the group chat, which an app offers to look at.
 //! The message itself names it, so an app that knows no such button still says
 //! which one was meant.
-use super::{
-    room_question_store::post_in_turn,
-    room_store::{prune, RoomChat},
-    RuntimeStore,
-};
+use super::{room_question_store::post_in_turn, room_store::RoomChat, RuntimeStore};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -36,13 +32,12 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<String> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let (id, project) = post_in_turn(&mut tx, chat, bot_name, text, now).await?;
+        let id = post_in_turn(&mut tx, chat, bot_name, text, now).await?;
         sqlx::query("INSERT INTO shownWorktrees(messageId,worktree) VALUES(?,?)")
             .bind(&id)
             .bind(serde_json::to_string(worktree)?)
             .execute(&mut *tx)
             .await?;
-        prune(&mut tx, project.as_deref()).await?;
         tx.commit().await?;
         Ok(id)
     }
