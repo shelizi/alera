@@ -1088,7 +1088,15 @@ impl NativeManagementPanel {
                     true => 4096,
                     false => 16 * 1024,
                 };
-                self.with_shown_editor(&text, "room", max, cx)
+                // Only one known recipient that already runs keeps what it
+                // gets. Anything else is sent the text every time.
+                let key = self
+                    .rooms
+                    .target
+                    .as_ref()
+                    .filter(|_| !self.rooms.starts && self.rooms.also_to.is_empty())
+                    .map(|target| format!("room:{}", target.id));
+                self.with_shown_editor(&text, key.as_deref(), max, cx)
             }
         };
         let message = RoomDraft {

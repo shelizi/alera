@@ -4940,6 +4940,10 @@ class CodeForgeController implements DeltaTextInputClient {
   }
 
   Offset? Function()? getFloatingCursorStartPosition;
+
+  /// Where the lines of a range are on screen, set by the attached editor. The
+  /// left edge is that of the text, or of the cursor for an empty range there.
+  Rect? Function(int start, int end)? getRangeRectInViewport;
   int Function(Offset)? getTextOffsetForFloatingCursorPosition;
   Offset? _floatingCursorStartPosition;
 

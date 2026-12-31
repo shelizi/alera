@@ -162,6 +162,9 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn clear_queue(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected.clone() {
+            self.forget_sent_editor(&id);
+        }
         let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
             return;
         };

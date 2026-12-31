@@ -958,7 +958,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ? text
         : editor?.compose(
                 text,
-                conversation: 'room',
+                conversation: managementRoomSentKey([
+                  if (_target case final target?) target.id,
+                  if (_alsoTo.isNotEmpty) ...['', ''],
+                ], starts: _starts),
                 // The most that the Host takes for a worker and for a Bot.
                 maxBytes: toWorker ? 4096 - paths : 16 * 1024,
               ) ??

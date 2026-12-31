@@ -48,7 +48,7 @@ The action is `editorAssist`, default `Mod+I`, in the editor group, rebindable. 
 
 ### Settings
 
-Agent: the Editor Assistant row of AI Assist, otherwise the global AI Assist Agent, if it is an available management Agent, otherwise the default management Agent. Model: the row's model, otherwise the saved model of that Agent. Thinking level: the row's, otherwise the one saved for the model. A model or level the conversation does not offer is not set, and the box says which model is used instead. The box can choose another model for one request.
+Agent: the Editor Assistant row of AI Assist, otherwise the global AI Assist Agent, if it is an available management Agent, otherwise the default management Agent. Model: the row's model, otherwise the saved model of that Agent. Thinking level: the row's, otherwise the one saved for the model. A model or level the conversation does not offer is not set, and for a model the box says which one is used instead. The box can choose another model for one request.
 
 ### Screen
 
@@ -58,7 +58,6 @@ A change is shown in the code where it belongs: the lines that would go are mark
 
 States and their texts (English source strings of `management_strings.json`): empty (`Ask about this file or describe a change`), queued (`Waiting for the Current Request`, `Cancel`), running (progress, `Cancel`), approval (`The Agent asks for approval. Answer it in the chat.`), answer, change (`Accept`, `Discard`), not applicable (`The file changed where this belongs, so it was not applied.`, `This file is too large to apply a change to.`, `Open the file this change belongs to.`, `Copy`), model not offered (`The model {model} is not offered here, so {actual} is used.`), errors (`Choose a management Agent.`, `Management Agent did not become ready`, `Too many archived editor assistant conversations.`). Actions: `Ask AI`, `Model for This Time`, `Open in Chat` (opens the conversation at the request's message), `Clear and Start Over`, `Close`, and under a reply in the chat `Review Change`, which brings the file to the front before showing the change.
 
-## Integration Steps
+## Where Things Stand
 
-- Run `dart run build_runner build` once: `KeyboardActionId.editorAssist` and `AiAssistOperation.editorAssist` were added without regenerating their mappers, and the classic app does not compile before that.
-- The Runtime Host version is 1.34.0 (`alera-core` gained the AI Assist operation).
+Classic has everything above; GPUI has the chat context, the shortcut entry (not connected) and the AI Assist row. Nothing was compiled or tested. The generated files are committed. The Runtime Host version is 1.34.0 (`alera-core` gained the AI Assist operation).

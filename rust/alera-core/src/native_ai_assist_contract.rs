@@ -149,6 +149,9 @@ impl NativeAiAssistOperation {
         } else if self == Self::AgentWorkReport {
             // Exactly the Host's read-only/no-tools summary adapters.
             matches!(agent, "codex" | "claude" | "pi" | "vibe")
+        } else if self == Self::EditorAssist {
+            // Those that can hold a management conversation.
+            matches!(agent, "codex" | "claude" | "agy" | "devin" | "grok" | "pi" | "vibe")
         } else {
             agent != "custom" && AI_ASSIST_AGENTS.contains(&agent)
         }
@@ -242,7 +245,7 @@ impl NativeAiAssistSnapshot {
     pub fn operation_agent_available(&self, operation: NativeAiAssistOperation) -> bool {
         self.operations.contains_key(&operation)
             && (operation.allows_agent(self.effective_operation_agent(operation))
-                || (!operation.diff_only() && !matches!(operation, NativeAiAssistOperation::AgentWorkReport | NativeAiAssistOperation::SpeechMessage)
+                || (!operation.diff_only() && !matches!(operation, NativeAiAssistOperation::AgentWorkReport | NativeAiAssistOperation::SpeechMessage | NativeAiAssistOperation::EditorAssist)
                     && self.effective_operation_agent(operation) == "custom"))
     }
 

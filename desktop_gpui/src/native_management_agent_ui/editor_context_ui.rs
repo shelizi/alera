@@ -157,29 +157,34 @@ impl NativeManagementPanel {
     pub(super) fn with_shown_editor(
         &mut self,
         words: &str,
-        conversation: &str,
+        conversation: Option<&str>,
         max_bytes: usize,
         cx: &mut Context<Self>,
     ) -> String {
+        // A command such as `/compact` may make the Agent forget.
+        if let Some(one) = conversation.filter(|_| words.starts_with('/')) {
+            self.forget_sent_editor(one);
+        }
         let beside = &mut self.editor_beside;
         beside.refresh(cx);
         let Some(mut context) = beside.attached().cloned() else {
             return words.to_owned();
         };
-        let key = (conversation.to_owned(), context.tab_id.clone());
+        let key = conversation.map(|one| (one.to_owned(), context.tab_id.clone()));
         let hash = {
             use std::hash::{Hash, Hasher};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             context.content.hash(&mut hasher);
             hasher.finish()
         };
-        if context.content_state == "full" && beside.sent.get(&key) == Some(&hash) {
+        let known = key.as_ref().and_then(|key| beside.sent.get(key));
+        if context.content_state == "full" && known == Some(&hash) {
             context.content.clear();
             context.content_state = "unchanged".into();
         }
         let text = with_editor_context(words, Some(&context), max_bytes);
         let went = split_editor_context(&text).1;
-        if went.as_ref().is_some_and(|one| one.content_state == "full") {
+        if let Some(key) = key.filter(|_| went.as_ref().is_some_and(|one| one.content_state == "full")) {
             beside.sent.insert(key, hash);
         }
         beside.dropped = went.is_none() && !words.starts_with('/');
@@ -191,8 +196,12 @@ impl NativeManagementPanel {
     }
 
     /// `conversation` may not have received what was sent to it.
+    /// Also every generation and recipient under `conversation`.
     pub(super) fn forget_sent_editor(&mut self, conversation: &str) {
-        self.editor_beside.sent.retain(|(one, _), _| one != conversation);
+        let under = format!("{conversation}:");
+        self.editor_beside
+            .sent
+            .retain(|(one, _), _| one != conversation && !one.starts_with(&under));
     }
 
     fn editor_context_label(&self, context: &EditorChatContext) -> String {

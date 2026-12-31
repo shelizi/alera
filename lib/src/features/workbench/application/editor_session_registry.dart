@@ -67,6 +67,9 @@ class EditorSessionRegistry extends ChangeNotifier
   void register(String tabId, EditorSessionHandle handle) {
     _sessions[tabId] = handle;
     _mcpObservationEpoch++;
+    if (_pendingProposals.remove(tabId) case (final target, final proposal)) {
+      scheduleMicrotask(() => showProposal(target, proposal));
+    }
   }
 
   void unregister(String tabId, EditorSessionHandle handle) {
@@ -85,10 +88,23 @@ class EditorSessionRegistry extends ChangeNotifier
     await _sessions[tabId]?.save();
   }
 
-  bool canShowProposal(String tabId) => _sessions[tabId]?.showProposal != null;
+  /// What each change that was asked for is about, until its tab is closed.
+  final editTargets = <String, EditorEditTarget>{};
 
-  void showProposal(EditorEditTarget target, String proposal) =>
-      _sessions[target.tabId]?.showProposal?.call(target, proposal);
+  /// Told when a tab is closed.
+  final closedListeners = <void Function(String tabId)>[];
+
+  final _pendingProposals = <String, (EditorEditTarget, String)>{};
+
+  /// Shows [proposal] now, or once the editor of its tab is there.
+  void showProposal(EditorEditTarget target, String proposal) {
+    final show = _sessions[target.tabId]?.showProposal;
+    if (show != null) {
+      show(target, proposal);
+    } else {
+      _pendingProposals[target.tabId] = (target, proposal);
+    }
+  }
 
   Future<void> runNavigationCommand(
     String tabId,
@@ -459,6 +475,11 @@ class EditorSessionRegistry extends ChangeNotifier
 
   @override
   void forget(String tabId) {
+    editTargets.removeWhere((_, target) => target.tabId == tabId);
+    _pendingProposals.remove(tabId);
+    for (final listener in [...closedListeners]) {
+      listener(tabId);
+    }
     final pendingReveal = _pendingRevealAcks.remove(tabId);
     if (pendingReveal != null && !pendingReveal.done.isCompleted) {
       pendingReveal.done.complete(false);
@@ -605,11 +626,15 @@ enum EditorSessionNavigationCommand {
 /// The text a change was asked about: offsets into [text] when it was asked.
 class const EditorEditTarget({
   required final String tabId,
+  required final String workspaceId,
+  required final String path,
+  required final String absolutePath,
   required final int start,
   required final int end,
-  required final String original,
   required final String text,
-});
+}) {
+  String get original => text.substring(start, end);
+}
 
 class const WorkspaceEditorRevealTarget({
   required final int line,

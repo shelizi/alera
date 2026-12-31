@@ -455,6 +455,17 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
                 AgentType.pi,
                 AgentType.vibe,
               ]
+            : operation == AiAssistOperation.editorAssist
+            // Those that can hold a management conversation.
+            ? const <AgentType>[
+                AgentType.codex,
+                AgentType.claude,
+                AgentType.agy,
+                AgentType.devin,
+                AgentType.grok,
+                AgentType.pi,
+                AgentType.vibe,
+              ]
             : (isReadingDiff ? diffOnlyAiAssistAgentTypes : null),
         allowGlobal: !isReadingDiff || globalSupported,
         allowCustom:

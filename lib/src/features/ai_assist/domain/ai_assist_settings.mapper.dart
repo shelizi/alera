@@ -45,6 +45,8 @@ class AiAssistOperationMapper extends EnumMapper<AiAssistOperation> {
         return AiAssistOperation.agentWorkReport;
       case r'speechMessage':
         return AiAssistOperation.speechMessage;
+      case r'editorAssist':
+        return AiAssistOperation.editorAssist;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -71,6 +73,8 @@ class AiAssistOperationMapper extends EnumMapper<AiAssistOperation> {
         return r'agentWorkReport';
       case AiAssistOperation.speechMessage:
         return r'speechMessage';
+      case AiAssistOperation.editorAssist:
+        return r'editorAssist';
     }
   }
 }

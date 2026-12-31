@@ -179,6 +179,11 @@ _version: 2
   zh-TW: "儲存檔案"
   zh-CN: "保存文件"
   ja: "ファイルを保存"
+"Ask AI":
+  en: "Ask AI"
+  zh-TW: "詢問 AI"
+  zh-CN: "询问 AI"
+  ja: "AI に質問"
 "Go to Definition":
   en: "Go to Definition"
   zh-TW: "跳至定義"

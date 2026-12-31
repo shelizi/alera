@@ -533,7 +533,16 @@ final class ManagementChatDraftController {
     if (!now && (currentEdit != null || !canQueueDraft)) return;
     final source = _editorContext?.call();
     final message = ManagementDraftMessage(
-      source?.compose(text, conversation: id) ?? text,
+      source?.compose(
+            text,
+            // Only a running Agent is known to keep what it was sent. One that
+            // is started again gets the text again.
+            conversation:
+                const {'ready', 'queued', 'running'}.contains(_phase())
+                ? '$id:${_generation()}'
+                : null,
+          ) ??
+          text,
       attached,
       _memory().project(id),
     );

@@ -411,6 +411,7 @@ extension _WorkspaceEditorSave on _WorkspaceEditorSurfaceState {
   }
 
   void _handleControllerChanged() {
+    _redrawAssistAfterChange();
     if (_suppressControllerChangeHandling) {
       return;
     }

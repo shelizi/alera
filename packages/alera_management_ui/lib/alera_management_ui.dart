@@ -1030,6 +1030,26 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     }
   }
 
+  /// Goes to the request that the editor's prompt box asked to see.
+  void _showWanted(String? id) {
+    if (id == null) return;
+    final source = widget.platform.editorContext;
+    final wanted = source?.wanted(id);
+    if (wanted == null) return;
+    final message = _cache?.messages
+        .where(
+          (message) =>
+              message.kind == 'user' &&
+              message.text.contains('alera-edit:$wanted'),
+        )
+        .lastOrNull;
+    if (message == null) return;
+    source!.shown();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _sessionId == id) _showMessage(message.key!);
+    });
+  }
+
   /// Unfolds and scrolls to one message of the loaded history.
   void _showMessage(String key) {
     final id = _sessionId;
@@ -2680,12 +2700,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         _setDraft(id, _memory.queue(id).removeAt(index));
         _draftFocus.requestFocus();
       }),
-      onDeleteQueued: (index) =>
-          setState(() {
-            widget.platform.editorContext?.forget(id);
-            _memory.queue(id).removeAt(index);
-          }),
-      onClearQueue: () => setState(_memory.queue(id).clear),
+      onDeleteQueued: (index) => setState(() {
+        widget.platform.editorContext?.forget(id);
+        _memory.queue(id).removeAt(index);
+      }),
+      onClearQueue: () => setState(() {
+        widget.platform.editorContext?.forget(id);
+        _memory.queue(id).clear();
+      }),
       canResume: _canSubmitDraft,
       onResumeQueue: () => _resumeQueue(id),
     );
@@ -3086,6 +3108,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _tailMessage = null;
     _tailSessionId = null;
     _look();
+    _showWanted(_sessionId);
     final files = ManagementFileScope(
       access: _files,
       child: Material(

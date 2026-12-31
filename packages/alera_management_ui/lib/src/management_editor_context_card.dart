@@ -20,7 +20,8 @@ abstract interface class ManagementEditorContextSource implements Listenable {
 
   /// [words] with what the next message carries, which counts as sent to
   /// [conversation].
-  String compose(String words, {required String conversation, int maxBytes});
+  /// A null [conversation] is one that may not keep what it was sent.
+  String compose(String words, {required String? conversation, int maxBytes});
 
   /// [conversation] may not have received what was sent to it.
   void forget(String conversation);
@@ -29,7 +30,12 @@ abstract interface class ManagementEditorContextSource implements Listenable {
   bool canReview(String editId);
 
   /// Shows [proposal] against the text it was asked about, to accept or not.
-  void review(String editId, String proposal);
+  Future<void> review(String editId, String proposal);
+
+  /// The request that [conversation] is to scroll to, once.
+  String? wanted(String conversation);
+
+  void shown();
 
   /// Shows the file and lines of [context] again.
   void open(ManagementEditorContext context);

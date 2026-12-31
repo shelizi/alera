@@ -93,7 +93,7 @@ extension _WorkspaceEditorTextActions on _WorkspaceEditorSurfaceState {
         code_forge.CustomContextMenu(
           label: context.tr('Ask AI'),
           description: '',
-          onPress: _openEditorAssist,
+          onPress: () => _openEditorAssist(),
         ),
       );
     }

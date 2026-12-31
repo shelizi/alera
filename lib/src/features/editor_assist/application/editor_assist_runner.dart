@@ -13,18 +13,21 @@ typedef EditorAssistChoice = ({
 
 class EditorAssistRequest {
   EditorAssistRequest({
+    required this.tabId,
     required this.words,
     required this.choice,
     required this.compose,
     required this.forget,
   });
 
+  final String tabId;
   final String words;
   final EditorAssistChoice choice;
 
-  /// Adds what the editor showed when the request was made.
-  final String Function(String conversation) compose;
-  final void Function(String conversation) forget;
+  /// Adds what the editor showed when the request was made. The argument is
+  /// the key under which the receiver keeps what it gets.
+  final String Function(String key) compose;
+  final void Function(String key) forget;
 }
 
 /// The requests of the prompt box of one worktree, one at a time, all in the
@@ -33,28 +36,46 @@ class EditorAssistRunner extends ChangeNotifier {
   EditorAssistRunner({
     required this.client,
     required this.workspaceId,
-    required this.title,
+    required this.abandoned,
   });
 
   final ManagementAgentClient client;
   final String workspaceId;
-  final String title;
+
+  /// Whether the user has left the worktree.
+  final bool Function() abandoned;
+
+  /// For a conversation that has to be made, in the language of the app.
+  String title = '';
 
   final waiting = <EditorAssistRequest>[];
-  bool busy = false;
+  EditorAssistRequest? current;
   bool needsApproval = false;
   String? sessionId;
   String? reply;
+
+  /// The tab that [reply] answers.
+  String? replyTabId;
+
+  /// An English source string of the app, or what the Host said.
   String? error;
+
+  /// A configured model that the conversation does not offer.
+  String? missingModel;
 
   /// The models the conversation offers, once it has started.
   List<({String value, String name})> models = const [];
   String? model;
 
+  /// Changes that were discarded, which a box does not show again.
+  final discarded = <String>{};
+
   ManagementScope? _scope;
   String? _turn;
   int _run = 0;
   bool _disposed = false;
+
+  bool get busy => current != null;
 
   void ask(EditorAssistRequest request) {
     waiting.add(request);
@@ -67,43 +88,88 @@ class EditorAssistRunner extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> cancel() async {
-    _run++;
+  /// Stops the running request and goes on with the next one.
+  Future<void> cancelCurrent() async {
+    final turn = _stop();
+    await turn;
+    await _next();
+  }
+
+  /// A tab that was closed takes its requests with it.
+  void cancelTab(String tabId) {
+    waiting.removeWhere((request) => request.tabId == tabId);
+    if (current?.tabId == tabId) {
+      unawaited(cancelCurrent());
+    } else {
+      _changed();
+    }
+  }
+
+  Future<void> cancelAll() {
     waiting.clear();
-    busy = false;
+    return _stop();
+  }
+
+  /// Ends only the turn that a request of the box started.
+  Future<void> _stop() async {
+    final (scope, turn) = (_scope, _turn);
+    _run++;
+    _turn = null;
+    current = null;
     needsApproval = false;
     _changed();
-    final (scope, turn) = (_scope, _turn);
     if (scope != null && turn != null) await client.cancel(scope, turn);
+  }
+
+  /// The next request begins a conversation without the old one.
+  Future<void> startOver() async {
+    await cancelAll();
+    error = null;
+    try {
+      final record = (await _find()).record;
+      if (record != null) {
+        await client.updateSession(
+          id: record['id'] as String,
+          revision: record['revision'] as int,
+          title: record['title'] as String,
+          pinned: record['pinned'] == true,
+          archived: true,
+        );
+      }
+      sessionId = reply = replyTabId = missingModel = model = null;
+      models = const [];
+    } catch (failure) {
+      error = '$failure';
+    }
+    _changed();
   }
 
   Future<void> _next() async {
     if (busy || waiting.isEmpty) return;
-    final request = waiting.removeAt(0);
+    final request = current = waiting.removeAt(0);
     final run = ++_run;
-    busy = true;
-    reply = null;
-    error = null;
+    reply = error = missingModel = null;
     _changed();
     try {
       final answer = await _send(request, run);
       if (run != _run) return;
       reply = answer;
+      replyTabId = request.tabId;
     } catch (failure) {
       if (run != _run) return;
-      error = '$failure';
+      error = failure is StateError ? failure.message : '$failure';
     }
-    busy = false;
+    current = null;
     needsApproval = false;
     _turn = null;
     _changed();
     await _next();
   }
 
-  /// The first conversation of this worktree that is not archived, made when
-  /// there is none. The ids follow from the worktree, so both desktop apps
-  /// find the same one without the Host knowing what it is for.
-  Future<String> _conversation(String? wanted) async {
+  /// The first conversation of this worktree that is not archived. The ids
+  /// follow from the worktree, so both desktop apps find the same one without
+  /// the Host knowing what it is for.
+  Future<({String id, ManagementJson? record})> _find() async {
     final all = {
       for (final item in await client.sessions(includeArchived: true))
         managementJson(item['record'])['id']: managementJson(item['record']),
@@ -113,79 +179,134 @@ class EditorAssistRunner extends ChangeNotifier {
         Namespace.url.value,
         'alera:editor-assistant:$workspaceId:$n',
       );
-      final known = all[id];
-      if (known != null && known['archived'] == true) continue;
-      if (known != null && (wanted == null || known['provider'] == wanted)) {
-        return id;
-      }
-      if (known != null) {
-        // Another Agent was chosen, which needs a conversation of its own.
-        await client.updateSession(
-          id: id,
-          revision: known['revision'] as int,
-          title: known['title'] as String,
-          pinned: known['pinned'] == true,
-          archived: true,
-        );
-        continue;
-      }
+      final record = all[id];
+      if (record?['archived'] != true) return (id: id, record: record);
+    }
+    throw StateError('Too many archived editor assistant conversations.');
+  }
+
+  /// The configured Agent, when the management Agents have it.
+  Future<String?> _available(String? wanted) async {
+    if (wanted == null) return null;
+    final rows = await client.providers();
+    return rows.any(
+          (row) => row['provider'] == wanted && row['available'] == true,
+        )
+        ? wanted
+        : null;
+  }
+
+  Future<String> _send(EditorAssistRequest request, int run) async {
+    void check() {
+      if (run != _run) throw StateError('Cancelled');
+    }
+
+    final wanted = await _available(request.choice.provider);
+    final found = await _find();
+    check();
+    final id = found.id;
+    var record = found.record;
+    if (record == null) {
       final answer = await client.preferences();
       final preferences = answer['preferences'] is Map
           ? managementJson(answer['preferences'])
           : answer;
       final provider = wanted ?? preferences['defaultProvider'] as String?;
       if (provider == null) throw StateError('Choose a management Agent.');
+      check();
       await client.createSession(
         id: id,
         provider: provider,
         title: title,
         mcpEnabled: preferences['mcpEnabled'] != false,
       );
-      return id;
     }
-    throw StateError('Too many archived editor assistant conversations.');
-  }
-
-  Future<String> _send(EditorAssistRequest request, int run) async {
-    final id = sessionId = await _conversation(request.choice.provider);
-    var status = await _wait(id, run, const {'starting', 'stopping'});
-    if (!const {'ready', 'queued', 'running'}.contains(status['phase'])) {
-      await client.start(id);
-      status = await _wait(id, run, const {'starting', 'stopping'});
-    }
+    check();
+    sessionId = id;
     // A turn that was started in the chat comes first.
-    status = await _wait(id, run, const {'queued', 'running', 'cancelling'});
+    var status = await _wait(id, run, const {
+      'starting',
+      'stopping',
+      'queued',
+      'running',
+      'cancelling',
+    });
+    if (record != null && wanted != null && record['provider'] != wanted) {
+      // The history stays, and nothing is lost when the change fails.
+      record = managementJson((await client.status(id))['record']);
+      check();
+      await client.switchAgent(
+        id: id,
+        revision: record['revision'] as int,
+        provider: wanted,
+      );
+      status = await _wait(id, run, const {'stopping'});
+    }
+    if (status['phase'] != 'ready') {
+      await client.start(id);
+      status = await _wait(id, run, const {
+        'starting',
+        'stopping',
+        'queued',
+        'running',
+      });
+    }
     final generation = status['generation'] as String?;
     if (status['phase'] != 'ready' || generation == null) {
       throw StateError('Management Agent did not become ready');
     }
-    final scope = _scope = ManagementScope(id, generation);
+    final scope = ManagementScope(id, generation);
     await _choose(scope, status, request.choice);
-    final text = request.compose(id);
+    check();
+    final key = '$id:$generation';
+    final text = request.compose(key);
     try {
       final sent = await client.prompt(scope, text);
-      _turn = sent['turnId'] as String?;
+      final turn = sent['turnId'] as String?;
+      if (run != _run) {
+        // Cancelled while it was on its way.
+        if (turn != null) await client.cancel(scope, turn);
+        check();
+      }
+      _scope = scope;
+      _turn = turn;
     } catch (_) {
-      request.forget(id);
+      request.forget(key);
       rethrow;
     }
-    status = await _wait(id, run, const {'queued', 'running', 'cancelling'});
+    await _wait(id, run, const {'queued', 'running', 'cancelling'});
     await client.flushHistory(id);
     final messages = (ManagementSessionCache(
       id,
     )..appendTail(await client.history(id))).messages;
-    final from = messages.lastIndexWhere((message) => message.kind == 'user');
-    return [
-      for (final message in messages.skip(from + 1))
-        if (message.kind == 'assistant') message.text,
-    ].join('\n\n');
+    check();
+    return _answerTo(text, messages);
+  }
+
+  /// What the Agent said to [text], not to what was typed in the chat after it.
+  String _answerTo(String text, List<ManagementMessage> messages) {
+    final tag = RegExp(r'alera-edit:[A-Za-z0-9-]+').stringMatch(text);
+    bool asked(ManagementMessage message) =>
+        message.kind == 'user' &&
+        (tag == null ? message.text == text : message.text.contains(tag));
+    var from = messages.lastIndexWhere(asked);
+    // The request may be further back than what was read.
+    if (from < 0 && messages.any((message) => message.kind == 'user')) {
+      return '';
+    }
+    final answer = <String>[];
+    for (final message in messages.skip(from + 1)) {
+      if (message.kind == 'user') break;
+      if (message.kind == 'assistant') answer.add(message.text);
+    }
+    return answer.join('\n\n');
   }
 
   Future<ManagementJson> _wait(String id, int run, Set<String> during) async {
     while (true) {
       final live = managementJson((await client.status(id))['live']);
+      if (abandoned()) unawaited(cancelAll());
       if (run != _run) throw StateError('Cancelled');
-      _turn = live['turnId'] as String? ?? _turn;
       final asks = (live['permissions'] as List?)?.isNotEmpty == true;
       if (asks != needsApproval) {
         needsApproval = asks;
@@ -211,11 +332,13 @@ class EditorAssistRunner extends ChangeNotifier {
       ];
       var current = '${option['currentValue']}';
       final wanted = isModel ? choice.model : choice.thinking;
-      if (wanted != null &&
-          wanted != current &&
-          offered.any((one) => one.value == wanted)) {
-        await client.setConfigOption(scope, '${option['id']}', wanted);
-        current = wanted;
+      if (wanted != null && wanted != current) {
+        if (offered.any((one) => one.value == wanted)) {
+          await client.setConfigOption(scope, '${option['id']}', wanted);
+          current = wanted;
+        } else if (isModel) {
+          missingModel = wanted;
+        }
       }
       if (isModel) {
         models = offered;

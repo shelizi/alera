@@ -139,7 +139,12 @@ impl NativeManagementPanel {
             return;
         }
         let words = draft.read(cx).query().to_owned();
-        let text = self.with_shown_editor(&words, &id, 65536, cx);
+        // Only a running Agent is known to keep what it was sent.
+        let key = self
+            .view_scope()
+            .filter(|_| matches!(self.phase(), "ready" | "queued" | "running"))
+            .map(|scope| format!("{id}:{}", scope.generation));
+        let text = self.with_shown_editor(&words, key.as_deref(), 65536, cx);
         draft.update(cx, |input, cx| input.set_query("", cx));
         let chat = &mut self.local.get_mut(&id).unwrap().chat;
         chat.recall = PromptRecall::default();

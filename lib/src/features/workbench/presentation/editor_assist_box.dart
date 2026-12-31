@@ -1,39 +1,43 @@
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
 import 'package:alera/src/features/editor_assist/application/editor_assist_runner.dart';
-import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// The prompt box of the editor. It asks, shows the answer and the change that
-/// was proposed, and writes nothing until the user accepts.
+/// The prompt box of the editor. It asks and shows the answer. A proposed
+/// change is drawn by the editor, which writes nothing until it is accepted.
 class EditorAssistBox extends StatefulWidget {
   const EditorAssistBox({
     super.key,
+    required this.tabId,
     required this.runner,
     required this.settings,
     required this.source,
-    required this.canApply,
+    required this.applicable,
     required this.apply,
+    required this.onProposal,
     required this.onClose,
     required this.onOpenChat,
     this.target,
     this.proposal,
   });
 
+  final String tabId;
   final EditorAssistRunner runner;
   final AiAssistSettings settings;
   final DesktopEditorContextSource source;
 
-  /// Set when a change asked for in the chat is looked at.
+  /// The change that the editor shows.
   final EditorEditTarget? target;
   final String? proposal;
 
-  /// False for a file too large to be changed this way.
-  final bool canApply;
+  /// Why [proposal] cannot be applied, or null when it can.
+  final String? applicable;
   final bool Function(EditorEditTarget target, String proposal) apply;
+  final void Function(EditorEditTarget target, String? proposal) onProposal;
   final VoidCallback onClose;
   final void Function(String sessionId) onOpenChat;
 
@@ -48,27 +52,18 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
   final _words = TextEditingController();
   final _focus = FocusNode();
   String? _model;
-  String? _refusal;
-  late String? _shownProposal = widget.proposal;
-  late EditorEditTarget? _target = widget.target;
   String? _seenReply;
+  String? _editId;
   int _recall = 0;
 
   @override
   void initState() {
     super.initState();
-    _seenReply = widget.runner.reply;
     widget.runner.addListener(_runnerChanged);
-  }
-
-  @override
-  void didUpdateWidget(EditorAssistBox old) {
-    super.didUpdateWidget(old);
-    if (widget.proposal != old.proposal || widget.target != old.target) {
-      _shownProposal = widget.proposal;
-      _target = widget.target;
-      _refusal = null;
-    }
+    // A change opened from the chat is not replaced by the last reply.
+    if (widget.proposal != null) _seenReply = _reply;
+    // A box that was closed while the answer came shows its change now.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runnerChanged());
   }
 
   @override
@@ -79,18 +74,23 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     super.dispose();
   }
 
+  /// The reply of this tab. Another tab of the worktree never shows it.
+  String? get _reply =>
+      widget.runner.replyTabId == widget.tabId ? widget.runner.reply : null;
+
   void _runnerChanged() {
     if (!mounted) return;
-    setState(() {
-      final reply = widget.runner.reply;
-      if (reply == null || reply == _seenReply) return;
-      _seenReply = reply;
-      final parsed = managementEditReply(reply);
-      final id = parsed.editId;
-      _target = id == null ? null : widget.source.targetOf(id);
-      _shownProposal = _target == null ? null : parsed.proposal;
-      _refusal = null;
-    });
+    setState(() {});
+    final reply = _reply;
+    if (reply == null || reply == _seenReply) return;
+    _seenReply = reply;
+    final parsed = managementEditReply(reply);
+    final id = parsed.editId;
+    if (id == null || widget.runner.discarded.contains(id)) return;
+    final target = widget.source.editors.editTargets[id];
+    if (target == null || target.tabId != widget.tabId) return;
+    _editId = id;
+    widget.onProposal(target, parsed.proposal);
   }
 
   EditorAssistChoice get _choice {
@@ -113,39 +113,43 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
       ..add(words);
     _recall = 0;
     // What the editor shows is fixed now, also for a request that has to wait.
-    final attached = widget.source.attached;
+    final context = widget.source.captureContext();
     final target = widget.source.capture();
+    final instructions = widget.settings.instructionsFor(
+      AiAssistOperation.editorAssist,
+    );
+    _discard();
     widget.runner.ask(
       EditorAssistRequest(
+        tabId: widget.tabId,
         words: words,
         choice: _choice,
-        compose: (conversation) => widget.source.composeWith(
+        compose: (key) => widget.source.composeWith(
           words,
-          attached,
+          context,
           target,
-          conversation: conversation,
+          conversation: key,
+          instructions: instructions,
         ),
         forget: widget.source.forget,
       ),
     );
-    setState(() {
-      _words.clear();
-      _shownProposal = null;
-    });
+    setState(_words.clear);
+  }
+
+  void _discard() {
+    final target = widget.target;
+    if (target == null || widget.proposal == null) return;
+    if (_editId case final id?) widget.runner.discarded.add(id);
+    widget.onProposal(target, null);
   }
 
   void _accept() {
-    final (target, proposal) = (_target, _shownProposal);
-    if (target == null || proposal == null || !widget.canApply) return;
+    final (target, proposal) = (widget.target, widget.proposal);
+    if (target == null || proposal == null || widget.applicable != null) return;
     if (widget.apply(target, proposal)) {
+      if (_editId case final id?) widget.runner.discarded.add(id);
       widget.onClose();
-    } else {
-      setState(
-        () => _refusal = managementText(
-          context,
-          'The file changed where this belongs, so it was not applied.',
-        ),
-      );
     }
   }
 
@@ -155,13 +159,13 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     }
     switch (event.logicalKey) {
       case LogicalKeyboardKey.escape:
-        if (_shownProposal != null) {
-          setState(() => _shownProposal = null);
+        if (widget.proposal != null) {
+          _discard();
         } else {
           widget.onClose();
         }
       case LogicalKeyboardKey.enter
-          when _words.text.isEmpty && _shownProposal != null:
+          when _words.text.isEmpty && widget.proposal != null:
         _accept();
       case LogicalKeyboardKey.enter
           when !HardwareKeyboard.instance.isShiftPressed:
@@ -181,194 +185,154 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     final theme = Theme.of(context);
     final runner = widget.runner;
     final attached = widget.source.attached;
-    final answer = switch (runner.reply) {
+    final answer = switch (_reply) {
       final reply? => managementEditReply(reply).answer,
       null => null,
     };
-    final model = _choice.model ?? runner.model;
-    Widget note(String text) => Padding(
+    // What the conversation uses wins over what was asked for.
+    final model = _model ?? runner.model ?? _choice.model;
+    String text(String source, [Map<String, String>? values]) =>
+        managementText(context, source, values ?? const {});
+    Widget note(String value) => Padding(
       padding: const EdgeInsets.only(top: 6),
-      child: Text(text, style: theme.textTheme.bodySmall),
+      child: Text(value, style: theme.textTheme.bodySmall),
     );
+    Widget action(String label, VoidCallback onPressed) =>
+        TextButton(onPressed: onPressed, child: Text(text(label)));
+    final proposal = widget.proposal;
     return Material(
       elevation: 8,
       borderRadius: BorderRadius.circular(10),
       color: theme.colorScheme.surfaceContainerHigh,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 480),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (attached != null)
-                  ManagementEditorContextCard(
-                    attached,
-                    onRemove: widget.source.dismiss,
-                    onAttachSecret:
-                        attached.secret && attached.selection.isEmpty
-                        ? () => setState(widget.source.attachSecret)
-                        : null,
-                  ),
-                Focus(
-                  onKeyEvent: _key,
-                  child: TextField(
-                    controller: _words,
-                    focusNode: _focus,
-                    autofocus: true,
-                    minLines: 1,
-                    maxLines: 5,
-                    style: theme.textTheme.bodyMedium,
-                    decoration: InputDecoration(
-                      hintText: managementText(
-                        context,
-                        'Ask about this file or describe a change',
-                      ),
-                    ),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (attached != null)
+                ManagementEditorContextCard(
+                  attached,
+                  onRemove: widget.source.dismiss,
+                  onAttachSecret: attached.secret && attached.selection.isEmpty
+                      ? () => setState(widget.source.attachSecret)
+                      : null,
+                ),
+              Focus(
+                onKeyEvent: _key,
+                child: TextField(
+                  controller: _words,
+                  focusNode: _focus,
+                  autofocus: true,
+                  minLines: 1,
+                  maxLines: 5,
+                  style: theme.textTheme.bodyMedium,
+                  decoration: InputDecoration(
+                    hintText: text('Ask about this file or describe a change'),
                   ),
                 ),
-                for (final (index, request) in runner.waiting.indexed)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          request.words,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: managementText(context, 'Cancel'),
-                        iconSize: 14,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => runner.cancelWaiting(index),
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
-                  ),
-                if (runner.busy) ...[
-                  const SizedBox(height: 6),
-                  const LinearProgressIndicator(),
-                ],
-                if (runner.needsApproval)
-                  note(
-                    managementText(
-                      context,
-                      'The Agent asks for approval. Answer it in the chat.',
-                    ),
-                  ),
-                if (runner.error case final error?) note(error),
-                if (_refusal case final refusal?) note(refusal),
-                if (answer != null && answer.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: SelectableText(
-                      answer,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                if (_shownProposal case final proposal?) ...[
-                  const SizedBox(height: 6),
-                  _Difference(before: _target?.original ?? '', after: proposal),
-                  if (!widget.canApply)
-                    note(
-                      managementText(
-                        context,
-                        'This file is too large to apply a change to.',
-                      ),
-                    ),
-                ],
-                Wrap(
-                  spacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+              ),
+              if (runner.waiting.isNotEmpty)
+                note(text('Waiting for the Current Request')),
+              for (final (index, request) in runner.waiting.indexed)
+                Row(
                   children: [
-                    if (runner.models.isNotEmpty)
-                      PopupMenuButton<String>(
-                        tooltip: managementText(context, 'Model for This Time'),
-                        onSelected: (value) => setState(() => _model = value),
-                        itemBuilder: (_) => [
-                          for (final one in runner.models)
-                            PopupMenuItem(
-                              value: one.value,
-                              child: Text(one.name),
-                            ),
-                        ],
-                        child: Text(
-                          model ?? '',
-                          style: theme.textTheme.labelSmall,
-                        ),
-                      )
-                    else if (model != null)
-                      Text(model, style: theme.textTheme.labelSmall),
-                    if (_shownProposal != null && widget.canApply)
-                      TextButton(
-                        onPressed: _accept,
-                        child: Text(managementText(context, 'Accept')),
+                    Expanded(
+                      child: Text(
+                        request.words,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
                       ),
-                    if (_shownProposal != null)
-                      TextButton(
-                        onPressed: () => setState(() => _shownProposal = null),
-                        child: Text(managementText(context, 'Discard')),
-                      ),
-                    if (runner.busy)
-                      TextButton(
-                        onPressed: runner.cancel,
-                        child: Text(managementText(context, 'Cancel')),
-                      ),
-                    if (runner.sessionId case final id?)
-                      TextButton(
-                        onPressed: () => widget.onOpenChat(id),
-                        child: Text(managementText(context, 'Open in Chat')),
-                      ),
-                    TextButton(
-                      onPressed: widget.onClose,
-                      child: Text(managementText(context, 'Close')),
+                    ),
+                    IconButton(
+                      tooltip: text('Cancel'),
+                      iconSize: 14,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => runner.cancelWaiting(index),
+                      icon: const Icon(Icons.close),
                     ),
                   ],
                 ),
+              if (runner.busy) ...[
+                const SizedBox(height: 6),
+                const LinearProgressIndicator(),
               ],
-            ),
+              if (runner.needsApproval)
+                note(
+                  text('The Agent asks for approval. Answer it in the chat.'),
+                ),
+              if (runner.error case final error?) note(text(error)),
+              if (runner.missingModel case final missing?)
+                note(
+                  text(
+                    'The model {model} is not offered here, so {actual} is used.',
+                    {'model': missing, 'actual': runner.model ?? ''},
+                  ),
+                ),
+              if (answer != null && answer.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        answer,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ),
+                ),
+              if (proposal != null)
+                if (widget.applicable case final reason?) note(text(reason)),
+              Wrap(
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (runner.models.isNotEmpty)
+                    PopupMenuButton<String>(
+                      tooltip: text('Model for This Time'),
+                      onSelected: (value) => setState(() => _model = value),
+                      itemBuilder: (_) => [
+                        for (final one in runner.models)
+                          PopupMenuItem(
+                            value: one.value,
+                            child: Text(one.name),
+                          ),
+                      ],
+                      child: Text(
+                        model ?? '',
+                        style: theme.textTheme.labelSmall,
+                      ),
+                    )
+                  else if (model != null)
+                    Text(model, style: theme.textTheme.labelSmall),
+                  if (proposal != null) ...[
+                    if (widget.applicable == null)
+                      action('Accept', _accept)
+                    else
+                      action(
+                        'Copy',
+                        () => Clipboard.setData(ClipboardData(text: proposal)),
+                      ),
+                    action('Discard', _discard),
+                  ],
+                  if (runner.busy) action('Cancel', runner.cancelCurrent),
+                  if (runner.sessionId case final id?)
+                    action('Open in Chat', () {
+                      widget.source.want(id, _editId);
+                      widget.onOpenChat(id);
+                    }),
+                  action('Clear and Start Over', () {
+                    _discard();
+                    runner.startOver();
+                  }),
+                  action('Close', widget.onClose),
+                ],
+              ),
+            ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// What goes and what comes, line by line.
-class _Difference extends StatelessWidget {
-  const _Difference({required this.before, required this.after});
-
-  final String before;
-  final String after;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final style = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(fontFamily: 'JetBrains Mono');
-    Widget lines(String text, String sign, Color color) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final line in text.split('\n'))
-          ColoredBox(
-            color: color.withValues(alpha: 0.14),
-            child: Text('$sign $line', style: style),
-          ),
-      ],
-    );
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 240),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (before.isNotEmpty) lines(before, '-', colors.error),
-            if (after.isNotEmpty) lines(after, '+', colors.primary),
-          ],
         ),
       ),
     );

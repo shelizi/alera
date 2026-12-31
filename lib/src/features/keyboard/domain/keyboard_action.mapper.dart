@@ -110,6 +110,8 @@ class KeyboardActionIdMapper extends EnumMapper<KeyboardActionId> {
         return KeyboardActionId.replaceInFiles;
       case r'saveFile':
         return KeyboardActionId.saveFile;
+      case r'editorAssist':
+        return KeyboardActionId.editorAssist;
       case r'goToDefinition':
         return KeyboardActionId.goToDefinition;
       case r'goToImplementation':
@@ -194,6 +196,8 @@ class KeyboardActionIdMapper extends EnumMapper<KeyboardActionId> {
         return r'replaceInFiles';
       case KeyboardActionId.saveFile:
         return r'saveFile';
+      case KeyboardActionId.editorAssist:
+        return r'editorAssist';
       case KeyboardActionId.goToDefinition:
         return r'goToDefinition';
       case KeyboardActionId.goToImplementation:

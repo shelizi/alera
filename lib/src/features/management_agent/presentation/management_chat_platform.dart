@@ -41,19 +41,29 @@ ManagementChatPlatform managementDesktopChatPlatform(
   ManagementChatIdentity? identity,
   bool besideEditor = false,
 }) => ManagementChatPlatform(
-  editorContext: besideEditor
-      ? DesktopEditorContextSource(
-          state: () => ref.read(workbenchControllerProvider),
-          editors: ref.read(editorSessionRegistryProvider),
-          openContext: (attached) => openManagementWorkspaceFile(
-            ref.read(workbenchControllerProvider.notifier),
-            ref.read(workbenchControllerProvider),
-            attached.absolutePath,
-            line: attached.selectionStart ?? attached.visibleStart,
-            editors: ref.read(editorSessionRegistryProvider),
-          ),
-        )
-      : null,
+  editorContext: DesktopEditorContextSource(
+    attaching: besideEditor,
+    state: () => ref.read(workbenchControllerProvider),
+    editors: ref.read(editorSessionRegistryProvider),
+    openContext: (attached) => openManagementWorkspaceFile(
+      ref.read(workbenchControllerProvider.notifier),
+      ref.read(workbenchControllerProvider),
+      attached.absolutePath,
+      line: attached.selectionStart ?? attached.visibleStart,
+      editors: ref.read(editorSessionRegistryProvider),
+    ),
+    // A chat in the work area covers the file that the change is about.
+    openForReview: (attached) async {
+      ref.read(globalAgentDashboardNavigationProvider.notifier).close();
+      ref.read(managementBotTabsProvider.notifier).showWorkspace();
+      await openManagementWorkspaceFile(
+        ref.read(workbenchControllerProvider.notifier),
+        ref.read(workbenchControllerProvider),
+        attached.absolutePath,
+        editors: ref.read(editorSessionRegistryProvider),
+      );
+    },
+  ),
   pickFiles: () async => [
     for (final file in await openFiles()) ManagementAttachment.file(file.path),
   ],

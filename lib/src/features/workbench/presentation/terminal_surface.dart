@@ -141,7 +141,8 @@ class _TerminalSurfaceState extends ConsumerState<TerminalSurface> {
     final resolver = KeybindingResolver(settings: keyboard);
     final modifiers = KeyModifierState.fromKeyboard(.instance);
     final resolved = resolver.resolveAction(event, modifiers);
-    if (resolved == null) {
+    // Ctrl+I is Tab to a terminal, and the editor assistant is not for it.
+    if (resolved == null || resolved.id == KeyboardActionId.editorAssist) {
       return KeyEventResult.ignored;
     }
     // Under terminal-first, defer everything except bindings explicitly marked

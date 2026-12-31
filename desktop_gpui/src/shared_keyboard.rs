@@ -236,6 +236,17 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         connected: true,
     },
     ClassicShortcut {
+        id: "editorAssist",
+        label: "Ask AI",
+        group: "Editor",
+        description: "Ask about the file or describe a change next to the cursor.",
+        keywords: &["editor", "ai", "assist"],
+        other: &["Mod+I"],
+        mac: &["Mod+I"],
+        allow_in_terminal: false,
+        connected: false,
+    },
+    ClassicShortcut {
         id: "goToDefinition",
         label: "Go to Definition",
         group: "Editor",

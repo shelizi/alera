@@ -53,6 +53,8 @@ import 'package:alera/src/features/workbench/presentation/workspace_native_docum
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:code_forge/code_forge.dart' as code_forge;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -131,12 +133,18 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   WorkspaceEditorPerformanceProfile? _lastPerformanceProfile;
   Offset? _lastSecondaryTapGlobalPosition;
   _EditorAssistOpen? _assist;
-  EditorAssistRunner? _assistHeld;
+
+  /// The text that the shown difference was drawn over.
+  String? _assistDrawn;
+
+  /// Counts changes of the text while the prompt box is open.
+  final _assistEdits = ValueNotifier<int>(0);
 
   void _rebuildForAssist(VoidCallback change) {
     if (!mounted) return;
     setState(change);
   }
+
   int _loadRequestId = 0;
   int _revealSequence = 0;
   late int _lastObservedDocumentVersion;
@@ -208,7 +216,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
           _goToImplementation(),
         EditorSessionNavigationCommand.findReferences => _findReferences(),
         EditorSessionNavigationCommand.editorAssist => Future<void>.sync(
-          _openEditorAssist,
+          () => _openEditorAssist(fromKey: true),
         ),
       },
     );
@@ -322,7 +330,6 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
 
   @override
   void dispose() {
-    if (_assist != null) unawaited(_assistHeld?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_sharedDraftSubscription?.cancel());
     if (widget.tab.isUntitled) _flushDraftWrite(widget.tab.id);
@@ -346,6 +353,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _undoController.dispose();
     _controller.dispose();
     _verticalScrollController.dispose();
+    _assistEdits.dispose();
     _horizontalScrollController.dispose();
     _focusNode.dispose();
     super.dispose();

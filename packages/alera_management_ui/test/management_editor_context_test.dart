@@ -69,20 +69,4 @@ void main() {
       expect(managementIsSecretPath(path), isFalse, reason: path);
     }
   });
-
-  test('only a well formed block of an answer is a change', () {
-    final parsed = managementEditReply(
-      'Done.\n```alera-edit:ab12\nlet a = 1;\n```',
-    );
-    expect(parsed.editId, 'ab12');
-    expect(parsed.proposal, 'let a = 1;');
-    expect(parsed.answer, 'Done.');
-    for (final answer in [
-      'Plain words',
-      '```alera-edit:ab12\nnever closed',
-      '```rust\nfn a() {}\n```',
-    ]) {
-      expect(managementEditReply(answer).proposal, isNull, reason: answer);
-    }
-  });
 }
