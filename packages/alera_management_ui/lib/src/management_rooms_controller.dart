@@ -16,19 +16,11 @@ import 'management_room_history.dart';
 import 'management_room_pinning.dart';
 import 'management_room_read_marks.dart';
 import 'management_room_todos.dart';
+import 'management_room_work_actions.dart';
 import 'management_suggestions.dart';
 
+export 'management_room_work_actions.dart';
 export 'management_room_approvals.dart';
-
-/// What the user orders from work on another computer.
-enum ManagementPeerOrder { send, retry, accept, stop }
-
-/// Asks the user whether an order goes out although someone on [computer] is in
-/// charge of the work.
-typedef ManagementTakenOverQuestion = Future<bool> Function(
-  ManagementPeerOrder order,
-  String computer,
-);
 
 /// What a lead starts with, in the language of the user.
 typedef ManagementLeadDefaults = ({String name, String instructions});
@@ -1509,42 +1501,31 @@ class ManagementRoomsController extends ChangeNotifier {
         target.id != message.id;
   }
 
-  final _takingBack = <String>{};
+  late final _work = ManagementRoomWorkActions(
+    client: () => client,
+    act: _act,
+    confirmed: _confirmed,
+    notify: _notify,
+    refresh: refresh,
+    reload: () => !_disposed && _project != null ? _loadMessages() : null,
+  );
 
-  bool isTakingBack(String worker) => _takingBack.contains(worker);
+  bool isTakingBack(String worker) => _work.isTakingBack(worker);
+  Future<bool> takeBackRemote(ManagementAssignment item) =>
+      _work.takeBackRemote(item);
 
-  Future<bool> takeBackRemote(ManagementAssignment item) async {
-    if (!_takingBack.add(item.id)) return false;
-    _notify();
-    try {
-      return await _peerOrder(
-        () => client.takeBackRemoteWork(item.id),
-        'The work could not be taken back. Try again.',
-      );
-    } finally {
-      _takingBack.remove(item.id);
-      _notify();
-    }
-  }
-
-  Future<bool> takeOverPeer(ManagementAssignment item) => _peerOrder(
+  Future<bool> takeOverPeer(ManagementAssignment item) => _work.peerOrder(
     () => client.takeOverPeerWork(item.id),
     'The work could not be taken over. Try again.',
   );
-  Future<bool> handBackPeer(ManagementAssignment item) => _peerOrder(
+  Future<bool> handBackPeer(ManagementAssignment item) => _work.peerOrder(
     () => client.handBackPeerWork(item.id),
     'The work could not be handed back. Try again.',
   );
-  Future<bool> askLeadForPeer(ManagementAssignment item) => _peerOrder(
+  Future<bool> askLeadForPeer(ManagementAssignment item) => _work.peerOrder(
     () => client.askLeadForPeerWork(item.id),
     'The lead could not be asked. Try again.',
   );
-
-  Future<bool> _peerOrder(Future<void> Function() send, String failure) async {
-    final done = await _act(send, failure, reasons: true);
-    if (!_disposed && _project != null) await _loadMessages();
-    return done;
-  }
 
   /// Why a message that was written before cannot be sent through this Host as
   /// it is. Nothing of it is left out.
@@ -1612,15 +1593,12 @@ class ManagementRoomsController extends ChangeNotifier {
     return sent;
   }
 
-  final _accepting = <String>{};
-  final _notAccepted = <String, String>{};
-
-  bool isAccepting(String worker) => _accepting.contains(worker);
+  bool isAccepting(String worker) => _work.isAccepting(worker);
 
   /// Why it could not be marked as done. It belongs to the card, because the
   /// line above the composer may be far from it.
   String? notAccepted(String worker) =>
-      _notAccepted[worker] ?? this.worker(worker)?.leadCheckProblem;
+      _work.refusal(worker) ?? this.worker(worker)?.leadCheckProblem;
 
   /// Whether the user can end this report, or ask the lead to check it. A
   /// phone cannot end work at an older Host.
@@ -1632,43 +1610,8 @@ class ManagementRoomsController extends ChangeNotifier {
               (item.leadCheck != null || decides || offers('accept')),
       };
 
-  /// What the button of a report does. With a lead nothing is accepted by it:
-  /// the lead is asked to check the result.
-  Future<bool> finish(ManagementAssignment item) async {
-    if (!_accepting.add(item.id)) return false;
-    _notAccepted.remove(item.id);
-    _notify();
-    try {
-      if (item.leadCheck != null) {
-        await client.askLeadToCheck(item.id);
-      } else {
-        return await _confirmed(
-          item.id,
-          ManagementPeerOrder.accept,
-          (confirmed) => client.acceptRoomWork(
-            item.id,
-            managementMarkedDone,
-            confirmed: confirmed,
-          ),
-        );
-      }
-      return true;
-    } catch (error) {
-      _notAccepted[item.id] =
-          managementHostReason(error) ??
-          (item.remote != null
-              ? 'The work could not be accepted on the other computer. Try again.'
-              : item.leadCheck == null
-              ? 'The work could not be marked as done. Its state may have changed.'
-              : 'The lead could not be asked. Try again.');
-      return false;
-    } finally {
-      // What the card showed may have been old, also when it worked.
-      if (!_disposed && _project != null) await _loadMessages();
-      _accepting.remove(item.id);
-      _notify();
-    }
-  }
+  /// What the button of a report does.
+  Future<bool> finish(ManagementAssignment item) => _work.finish(item);
 
   /// Finished work that its Bot, or the user, still checks. The oldest first.
   List<ManagementAssignment> get reported => [
@@ -1704,19 +1647,7 @@ class ManagementRoomsController extends ChangeNotifier {
             reportOf(item),
           _ => null,
         };
-  Future<bool> stop(ManagementAssignment item) => _act(
-    () => _confirmed(
-      item.id,
-      ManagementPeerOrder.stop,
-      (confirmed) => client.stopRoomWork(item.id, confirmed: confirmed),
-    ),
-    item.remote != null
-        ? 'The other computer could not be asked to stop it. Try again.'
-        : item.workerBotId == null
-        ? 'The worker could not be stopped. Open its Terminal to check it.'
-        : 'The answer could not be stopped. Try again.',
-    reasons: item.remote != null,
-  );
+  Future<bool> stop(ManagementAssignment item) => _work.stop(item);
 
   Future<bool> checkRemote(ManagementAssignment item) => _act(
     () => client.checkRemoteWork(item.id),
@@ -1743,58 +1674,21 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<bool> decide(ManagementAssignment item, {required bool allow}) =>
       _approvals.decide(item, allow: allow);
 
-  final _changing = <String>{};
-
   /// Whether an Agent is being closed or opened right now.
-  bool isChanging(String worker) => _changing.contains(worker);
-
-  Future<bool> _change(
-    ManagementAssignment item,
-    Future<void> Function() action,
-    String failure,
-  ) async {
-    if (!_changing.add(item.id)) return false;
-    final done = await _act(action, failure);
-    _changing.remove(item.id);
-    refresh();
-    _notify();
-    return done;
-  }
+  bool isChanging(String worker) => _work.isChanging(worker);
 
   /// The last closed Agent, when it left something uncommitted behind.
-  ({String name, ManagementRoomClosing closing})? get leftBehind => _leftBehind;
-  ({String name, ManagementRoomClosing closing})? _leftBehind;
-
-  void forgetLeftBehind() {
-    if (_leftBehind == null) return;
-    _leftBehind = null;
-    _notify();
-  }
+  ({String name, ManagementRoomClosing closing})? get leftBehind =>
+      _work.leftBehind;
+  void forgetLeftBehind() => _work.forgetLeftBehind();
 
   /// Null when it failed. Not closed means that the user has to confirm.
   Future<ManagementRoomClosing?> close(
     ManagementAssignment item, {
     bool confirmed = false,
-  }) async {
-    ManagementRoomClosing? answer;
-    _leftBehind = null;
-    await _change(item, () async {
-      final closing = answer = await client.closeRoomWorker(
-        item.id,
-        confirmed: confirmed,
-      );
-      if (closing.closed && (closing.changes > 0 || closing.unsure)) {
-        _leftBehind = (name: item.profileName, closing: closing);
-      }
-    }, 'The Agent could not be closed. Open its Terminal to check it.');
-    return answer;
-  }
+  }) => _work.close(item, confirmed: confirmed);
 
-  Future<bool> reopen(ManagementAssignment item) => _change(
-    item,
-    () => client.reopenRoomWorker(item.id),
-    'The Agent could not be opened again. Its worktree may be in use.',
-  );
+  Future<bool> reopen(ManagementAssignment item) => _work.reopen(item);
 
   /// What the work behind a report did to [file], drawn like the change of a
   /// tool call.
