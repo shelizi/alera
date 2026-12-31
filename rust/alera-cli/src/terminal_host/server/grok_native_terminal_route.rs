@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use alera_core::runtime::WorkspaceTabRecord;
 
 use super::super::terminal_startup_commands::{initial_command, initial_managed_agent_launch};
-use super::{
-    bare_local_hook_launch, executable_name, grok_home, local_path, resolve_standard_launcher,
-};
+use super::{bare_local_hook_launch, grok_home, resolve_standard_launcher};
+#[cfg(windows)]
+use super::{executable_name, local_path};
 
 pub(in crate::terminal_host::server) struct GrokTerminalRoute {
     pub launcher: PathBuf,

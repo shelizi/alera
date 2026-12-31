@@ -392,10 +392,9 @@ fn native_summary_model_test_real_host_isolated_provider() {
         std::fs::set_permissions(&script,std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     let log=bin.join("invocations.log");
-    let mut paths=vec![bin.clone()];
-    #[cfg(windows)]
-    if let Some(root)=std::env::var_os("SystemRoot") {paths.push(std::path::PathBuf::from(root).join("System32"));}
-    let path=std::env::join_paths(paths).unwrap();
+    let system=std::env::var_os("SystemRoot").filter(|_|cfg!(windows))
+        .map(|root|std::path::PathBuf::from(root).join("System32"));
+    let path=std::env::join_paths(std::iter::once(bin.clone()).chain(system)).unwrap();
     let shell=dir.path().join("nonexistent-shell");
     let (_host,port)=spawn_host_with_env(dir.path(),&control,"isolated-summary-test",&[
         ("PATH",path.to_str().unwrap()),("PATHEXT",".EXE;.CMD;.BAT;.COM"),("SHELL",shell.to_str().unwrap()),

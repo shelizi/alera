@@ -22,10 +22,17 @@ class const ManagementDesktopWebLinks({super.key, required final Widget child})
     String address,
     Offset at,
   ) async {
+    if (!context.mounted) return;
     final chats = ref.read(managementBotTabsProvider.notifier);
     // A chat that fills the work area would hide the new tab.
     if (await showWebLinkMenu(context, position: at, link: address)) {
       chats.showWorkspace();
+      if (!context.mounted) return;
+      // So would a message shown above the chat.
+      final chat = ModalRoute.of(context);
+      if (chat != null) {
+        Navigator.of(context).popUntil((route) => identical(route, chat));
+      }
     }
   }
 }

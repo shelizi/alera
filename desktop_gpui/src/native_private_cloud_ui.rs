@@ -220,6 +220,7 @@ impl Workbench {
                         view.private_cloud_status = "Private cloud request failed. Refresh and retry; check the running Host version.".into();
                     }
                 }
+                view.refresh_account_devices(cx);
                 cx.notify();
             }).ok();
         }).detach();

@@ -69,10 +69,6 @@ typedef _ManagedScriptBuilder = String Function(
   ManagedAgentHookInstallService service,
   _AgentHookDescriptor descriptor,
 );
-typedef _ManagedJsonHookOperation = ManagedAgentHookInstallStatus Function(
-  ManagedAgentHookInstallService service,
-  AgentType agentType,
-);
 
 class const _ManagedAgentHookAdapter({
   final _RuntimeOnlyStatusBuilder? runtimeOnlyStatus,

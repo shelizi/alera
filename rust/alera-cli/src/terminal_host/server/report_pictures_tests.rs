@@ -46,7 +46,8 @@ fn extracts_markdown_file_urls_and_slash_variants_while_rejecting_network_paths(
     let cjk_url = Url::from_file_path(&cjk).unwrap().to_string();
     let md_plain_s = md_plain.to_string_lossy().replace('\\', "/");
     let md_angle_s = md_angle.to_string_lossy().replace('\\', "/");
-    let back_s = slash_back.to_string_lossy().replace('/', "\\");
+    // Backslashes on Windows. Elsewhere they are no separators.
+    let back_s = slash_back.to_string_lossy();
     let fwd_s = slash_fwd.to_string_lossy().replace('\\', "/");
 
     let text = format!(
@@ -107,6 +108,22 @@ fn handles_chinese_paths_without_panicking() {
     let found_md_rel = extract_report_images("![截圖](測試圖/a.png)", Some(&ws_root));
     assert_eq!(found_md_rel.len(), 1, "{found_md_rel:?}");
     assert_eq!(found_md_rel[0].path, rel_img);
+
+    // Without a space, the words before an absolute path belong to no name.
+    let runtime = plain_tempdir("runtime");
+    let after_words = format!("截圖在{}", rel_img.display());
+    let found = extract_report_images(&after_words, Some(&ws_root));
+    assert_eq!(found.len(), 1, "{found:?}");
+    let copied = copy_report_images(
+        runtime.path(),
+        &uuid::Uuid::new_v4().to_string(),
+        found,
+        0,
+        HashSet::new(),
+        CopyLimits::default(),
+    );
+    assert_eq!(copied.len(), 1, "{copied:?}");
+    assert_eq!(copied[0].0.name, "a.png");
 
     let found_abs = extract_report_images("D:/圖片/a.png", None);
     assert_eq!(found_abs.len(), 1, "{found_abs:?}");

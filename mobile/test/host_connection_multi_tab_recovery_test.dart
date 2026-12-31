@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
@@ -19,6 +18,7 @@ import 'support/controlled_app_lifecycle.dart';
 import 'support/direct_runtime_gateway.dart';
 import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
+import 'support/unused_port.dart';
 
 const _host = 'multi-tab-host';
 const _workspace = 'workspace';
@@ -144,12 +144,7 @@ void main() {
   test(
     'Tabs opened while Host is offline attach automatically after recovery',
     () async {
-      final reservation = await HttpServer.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      final port = reservation.port;
-      await reservation.close(force: true);
+      final port = await unusedLoopbackPort();
       final container = await _container(
         'ws://127.0.0.1:$port',
         ControlledAppLifecycle(AppLifecycleState.resumed),

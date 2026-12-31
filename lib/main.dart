@@ -13,6 +13,7 @@ import 'package:alera/src/features/workbench/presentation/shared_engine_detached
 import 'package:window_manager/window_manager.dart' hide WindowOptions;
 import 'package:alera/src/app/resource_manager_terminal_composition.dart';
 import 'package:alera/src/app/runtime_host_window_exit_composition.dart';
+import 'package:alera/src/app/web_preview_window_close_composition.dart';
 import 'package:alera/src/app/terminal_runtime_composition.dart';
 import 'package:alera/src/features/app_window/infra/app_window_bootstrap.dart';
 import 'package:alera/src/rust/frb_generated.dart';
@@ -175,6 +176,7 @@ Future<void> _finishDetachedTabInitialization(
           terminalRuntimeBindingOverride(),
           terminalSessionTitleSourceOverride(),
           runtimeHostWindowExitOverride(),
+          webPreviewWindowCloseOverride(),
           aleraDatabaseProvider.overrideWith((ref) {
             ref.onDispose(() async {
               await readyDatabase.close();
@@ -256,6 +258,7 @@ Future<void> _startApp({bool sharedEngineTabs = false}) async {
       terminalRuntimeBindingOverride(),
       terminalSessionTitleSourceOverride(),
       runtimeHostWindowExitOverride(),
+      webPreviewWindowCloseOverride(),
       if (windowBootstrap.database case final db?)
         aleraDatabaseProvider.overrideWith((ref) {
           ref.onDispose(() async {

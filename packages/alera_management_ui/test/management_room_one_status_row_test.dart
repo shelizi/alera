@@ -55,7 +55,8 @@ _Todos _workingTodos() => _Todos()
         'activity': {'state': 'waiting', 'since': '2026-12-31T10:00:00Z'},
       },
       {
-        'id': worker,
+        // Not `worker`, which the messages bring along without an activity.
+        'id': 'working-1',
         'title': 'Compile the app',
         'state': 'running',
         'projectId': 'app',
@@ -113,19 +114,22 @@ void main() {
     expect(list, findsOneWidget);
     final todoContent = find.descendant(
       of: list,
-      matching: find.text('Run integration checks'),
+      matching: find.text('Run integration checks', skipOffstage: false),
+      skipOffstage: false,
     );
     final waitingContent = find.descendant(
       of: list,
-      matching: find.text('Answer the deployment question'),
+      matching: find.textContaining('Answer the deployment question'),
     );
     final workContent = find.descendant(
       of: list,
-      matching: find.text('Compile the app'),
+      matching: find.textContaining('Compile the app', skipOffstage: false),
+      skipOffstage: false,
     );
     final laterTodo = find.descendant(
       of: list,
-      matching: find.text('Review the result'),
+      matching: find.text('Review the result', skipOffstage: false),
+      skipOffstage: false,
     );
     expect(
       tester.getTopLeft(waitingContent).dy,
@@ -140,12 +144,17 @@ void main() {
       lessThan(tester.getTopLeft(laterTodo).dy),
     );
 
-    await tester.tap(find.byKey(const Key('management-todo-up-todo-2')));
-    await settle(tester);
-    await tester.tap(find.byKey(const Key('management-todo-toggle-todo-1')));
-    await settle(tester);
-    await tester.tap(find.byKey(const Key('management-todo-delete-todo-2')));
-    await settle(tester);
+    // The list is low on a phone, so the todos are reached by scrolling.
+    for (final action in ['up-todo-2', 'toggle-todo-1', 'delete-todo-2']) {
+      final button = find.byKey(
+        Key('management-todo-$action'),
+        skipOffstage: false,
+      );
+      await tester.ensureVisible(button);
+      await settle(tester);
+      await tester.tap(button);
+      await settle(tester);
+    }
 
     final todoCalls = rooms.host.requests
         .where(
@@ -220,7 +229,7 @@ void main() {
     await tester.scrollUntilVisible(
       last,
       120,
-      scrollable: list,
+      scrollable: find.descendant(of: list, matching: find.byType(Scrollable)),
       maxScrolls: 20,
     );
     expect(last, findsOneWidget);

@@ -9,6 +9,7 @@ import 'management_file_access.dart';
 import 'management_file_preview.dart';
 import 'management_localizations.dart';
 import 'management_place_line.dart';
+import 'management_web_links.dart';
 
 /// Draws names of files in words as links, for one state that draws them.
 class ManagementFileLinkSpans {
@@ -72,7 +73,7 @@ class ManagementFileLinkSpans {
   }
 }
 
-/// Words without Markdown whose names of files are links.
+/// Words without Markdown whose names of files and addresses are links.
 class ManagementLinkedWords extends StatefulWidget {
   const ManagementLinkedWords({
     super.key,
@@ -92,9 +93,11 @@ class ManagementLinkedWords extends StatefulWidget {
 
 class _ManagementLinkedWordsState extends State<ManagementLinkedWords> {
   final _files = ManagementFileLinkSpans();
+  final _web = ManagementWebLinkSpans();
 
   @override
   void dispose() {
+    _web.dispose();
     _files.dispose();
     super.dispose();
   }
@@ -103,7 +106,17 @@ class _ManagementLinkedWordsState extends State<ManagementLinkedWords> {
   Widget build(BuildContext context) {
     _files.begin(context, widget.links);
     return Text.rich(
-      TextSpan(children: [...widget.before, _files.span(widget.text, null)]),
+      TextSpan(
+        children: [
+          ...widget.before,
+          _web.span(
+            context,
+            widget.text,
+            null,
+            plain: (words) => _files.span(words, null),
+          ),
+        ],
+      ),
       style: widget.style,
     );
   }

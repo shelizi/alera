@@ -17,7 +17,6 @@ class const AleraDialog({
   @override
   Widget build(BuildContext context) {
     return AleraDialogSurface(
-      child: child,
       maxWidth: maxWidth,
       maxHeight: maxHeight,
       backgroundColor: backgroundColor ?? AleraTokens.surface,
@@ -30,6 +29,7 @@ class const AleraDialog({
       borderRadius: AleraTokens.radiusXl,
       borderColor: AleraTokens.borderSubtle,
       elevation: elevation,
+      child: child,
     );
   }
 }

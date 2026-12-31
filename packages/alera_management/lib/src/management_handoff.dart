@@ -1,5 +1,3 @@
-import 'management_agent_client.dart';
-
 /// A conversation the user had handed over to the lead of the group chat.
 class ManagementRoomHandoff {
   const ManagementRoomHandoff({

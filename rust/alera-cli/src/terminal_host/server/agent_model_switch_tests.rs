@@ -295,6 +295,7 @@ async fn pi_validates_against_offered_models_and_sends_model_then_thinking() {
                 id: "openai/gpt-5".into(),
                 name: "GPT-5".into(),
                 efforts: None,
+                cost: None,
             }],
             complete: true,
             problem: None,

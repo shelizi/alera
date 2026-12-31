@@ -219,6 +219,7 @@
 | History: {file} | （未收錄） | 歷史：{file} | 歷程：{file} | 歷史：{file} | 建議參考：歷史：{file} | 待確認 |
 | Hold the handle for 0.5s to reorder | 長按把手 0.5 秒，再拖曳排序 | （未收錄） | 按住把手 0.5 秒即可重新排序 | 長按把手 0.5 秒，再拖曳排序 | 建議參考：長按把手 0.5 秒，再拖曳排序 | 待確認 |
 | Host Scrollback Size | Host 回捲大小 | （未收錄） | （未收錄） | Host Scrollback 大小 | 暫不統一，待人工確認 | 待確認 |
+| Host Version | （未收錄） | （未收錄） | 主機版本 | Host 版本 | 暫不統一，待人工確認 | 待確認 |
 | How Alera reacts while agents are running. | 設定 Agent 執行期間 Alera 的行為。 | （未收錄） | （未收錄） | 設定 Agent 執行時 Alera 的行為。 | 暫不統一，待人工確認 | 待確認 |
 | How much detail is written to the log files. | 設定寫入 Log 檔案的詳細程度。 | （未收錄） | （未收錄） | 設定寫入 Log 的詳細程度。 | 暫不統一，待人工確認 | 待確認 |
 | How this agent is launched for a dispatched task. | 設定此 Agent 接收派送工作時的啟動方式。 | （未收錄） | （未收錄） | 設定此 Agent 接收到派送工作時的啟動方式。 | 暫不統一，待人工確認 | 待確認 |

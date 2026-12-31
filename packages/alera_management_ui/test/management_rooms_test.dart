@@ -1883,7 +1883,7 @@ void main() {
     const asked =
         'Close Claude "Fix CI"? It is still working. '
         'Its worktree has 2 changes that are not committed.';
-    const shown = '要關閉 Claude「Fix CI」嗎？ 它還在工作。 它的工作樹有 2 項修改還沒提交。';
+    const shown = '要關閉 Claude「Fix CI」嗎？ 它還在工作。 它的 Worktree 有 2 項修改還沒提交。';
     final rooms = Rooms()..unread = 0;
     rooms.say(
       asked,

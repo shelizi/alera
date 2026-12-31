@@ -485,7 +485,7 @@ fn fuzzy_anchors(left: &[&str], right: &[&str], budget: &mut usize) -> Vec<(usiz
             let mut p = nodes[index].right + 1;
             while p <= width {
                 tree[p] = higher_score(tree[p], Some(index), &nodes);
-                p += p & p.wrapping_neg();
+                p += p.isolate_lowest_one();
             }
         }
     }

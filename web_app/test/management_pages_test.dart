@@ -12,6 +12,7 @@ import 'package:alera_web/src/features/management/presentation/bots_section.dart
 import 'package:alera_web/src/features/management/presentation/chat_tabs.dart';
 import 'package:alera_web/src/features/management/presentation/open_chat_page.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/link_opener.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
@@ -184,6 +185,7 @@ class _Transfer implements TerminalTransfer {
 final _transfer = _Transfer();
 
 final _shown = ValueNotifier(true);
+final _openedLinks = <Uri>[];
 
 class _Layouts implements WorkbenchLayoutStore {
   @override
@@ -220,6 +222,7 @@ Future<ProviderContainer> _pump(
       workbenchLayoutStoreProvider.overrideWithValue(_Layouts()),
       terminalTransferProvider.overrideWithValue(_transfer),
       fileSaverProvider.overrideWithValue((_, _) {}),
+      linkOpenerProvider.overrideWithValue(_openedLinks.add),
     ],
   );
   addTearDown(container.dispose);
@@ -654,6 +657,19 @@ void main() {
       isEmpty,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  _testPage('a link of a chat opens in a new tab of the browser', (
+    tester,
+  ) async {
+    _openedLinks.clear();
+    await _pump(tester, _Client('control'), chat);
+    ManagementWebLinks.open(
+      tester.element(find.byType(ManagementAgentPanel)),
+      'https://alera.test/a',
+      Offset.zero,
+    );
+    expect(_openedLinks, [Uri.parse('https://alera.test/a')]);
   });
 
   _testPage('the pinned tab counts what waits', (tester) async {

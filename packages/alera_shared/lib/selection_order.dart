@@ -4,15 +4,10 @@ List<T> sortByNameThenId<T>(
   required String Function(T value) nameOf,
   required String Function(T value) idOf,
 }) {
-  return <T>[...values]
-    ..sort(
-      (left, right) => compareByNameThenId(
-        left,
-        right,
-        nameOf: nameOf,
-        idOf: idOf,
-      ),
-    );
+  return <T>[...values]..sort(
+    (left, right) =>
+        compareByNameThenId(left, right, nameOf: nameOf, idOf: idOf),
+  );
 }
 
 /// Compares values by case-insensitive name, exact name, then id.

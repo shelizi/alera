@@ -31,6 +31,13 @@ async fn last(fixture: &mut Fixture) -> Value {
     page["messages"].as_array().unwrap().last().unwrap().clone()
 }
 
+fn test_adapter(fixture: &Fixture, name: &str) -> std::path::PathBuf {
+    let suffix = if cfg!(windows) { ".cmd" } else { "" };
+    let adapter = fixture.dir.path().join(format!("{name}{suffix}"));
+    std::fs::write(&adapter, "test adapter").unwrap();
+    adapter
+}
+
 pub(super) async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path::PathBuf) {
     let mut fixture = room_with(auto_approve).await;
     fixture
@@ -39,12 +46,7 @@ pub(super) async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path
         .test_begin_action_turn(&fixture.generation);
     let lead = json!({"projectId":"project","botId":fixture.bot});
     call(&mut fixture, "setRoomLead", lead).await.unwrap();
-    let adapter = fixture.dir.path().join(if cfg!(windows) {
-        "codex-acp.cmd"
-    } else {
-        "codex-acp"
-    });
-    std::fs::write(&adapter, "test adapter").unwrap();
+    let adapter = test_adapter(&fixture, "codex-acp");
     let store = fixture.actor.runtime_store.clone();
     let mut preferences = store.management_preferences().await.unwrap();
     preferences.preferences.adapter_paths.insert(
@@ -407,6 +409,19 @@ async fn bot_creation_requires_the_room_control_in_direct_and_manual_modes() {
 #[tokio::test]
 async fn omitted_bot_settings_use_the_new_agents_defaults() {
     let (mut fixture, _) = bot_creation_room(true).await;
+    // Not the Agent of the lead, and not whatever this computer has installed.
+    let adapter = test_adapter(&fixture, "claude-agent-acp");
+    let store = fixture.actor.runtime_store.clone();
+    let mut preferences = store.management_preferences().await.unwrap();
+    preferences.preferences.default_provider = Some(ManagementProvider::Claude);
+    preferences.preferences.adapter_paths.insert(
+        ManagementProvider::Claude,
+        adapter.to_string_lossy().into_owned(),
+    );
+    store
+        .compare_and_set_management_preferences(preferences.revision, preferences.preferences)
+        .await
+        .unwrap();
     let result = tool(
         &mut fixture,
         "alera.propose_bot_creation",

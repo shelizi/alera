@@ -434,14 +434,13 @@ mod instance_fence_tests {
             HashMap::from([("same-handle".into(), current)]),
         )
         .await;
-        let mut events = vec![
+        for event in [
             PtyEvent::Output(b"stale bytes".to_vec()),
+            #[cfg(windows)]
+            PtyEvent::ChildExited,
             PtyEvent::Error("old failure".into()),
             PtyEvent::Exit(0),
-        ];
-        #[cfg(windows)]
-        events.insert(1, PtyEvent::ChildExited);
-        for event in events {
+        ] {
             let (handled, ack) = std::sync::mpsc::sync_channel(1);
             actor
                 .handle(ServerCommand::Pty {

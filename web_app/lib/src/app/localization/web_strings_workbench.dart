@@ -702,7 +702,11 @@ const workbenchStrings = <String, List<String>>{
   ],
   'Choose Worktree': ['選擇 Worktree', '选择工作树', 'ワークツリーを選択'],
   'Go to Worktree': ['前往 Worktree', '前往工作树', 'ワークツリーへ移動'],
-  'Choose a Project and Worktree': ['選擇專案與 Worktree', '选择项目与工作树', 'プロジェクトとワークツリーを選択'],
+  'Choose a Project and Worktree': [
+    '選擇專案與 Worktree',
+    '选择项目与工作树',
+    'プロジェクトとワークツリーを選択',
+  ],
   'Clear Worktree': ['清除 Worktree', '清除工作树', 'ワークツリーを解除'],
   'The files of this worktree can be mentioned with @ in the chat.': [
     '在對話中可以用 @ 提到這個 Worktree 的檔案。',

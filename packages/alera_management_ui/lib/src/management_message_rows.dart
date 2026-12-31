@@ -10,6 +10,7 @@ import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_text_reveal.dart';
 import 'management_transcript_line.dart';
+import 'management_web_links.dart';
 
 /// Reading width of the transcript and the composer below it.
 const managementColumnWidth = 736.0;
@@ -198,7 +199,7 @@ class ManagementUserBubble extends StatelessWidget {
                     color: ManagementColors.link,
                   ),
                 ),
-              SelectableText(
+              ManagementSelectableWords(
                 text,
                 maxLines: folded ? _foldLines : null,
                 scrollPhysics: folded

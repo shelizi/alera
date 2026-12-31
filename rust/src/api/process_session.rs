@@ -231,16 +231,9 @@ pub(super) fn background_command_environment_path(
     environment.and_then(|env| {
         env.get("PATH")
             .or_else(|| {
-                #[cfg(windows)]
-                {
-                    env.iter()
-                        .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
-                        .map(|(_, value)| value)
-                }
-                #[cfg(not(windows))]
-                {
-                    None
-                }
+                env.iter()
+                    .find(|(key, _)| cfg!(windows) && key.eq_ignore_ascii_case("PATH"))
+                    .map(|(_, value)| value)
             })
             .map(String::as_str)
     })

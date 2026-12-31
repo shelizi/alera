@@ -94,6 +94,148 @@ void main() {
     expect(result.cancelledWaiting, 1);
   });
 
+  test('compares and hashes settings by their content', () {
+    PeerAccessSettings settings({
+      Set<String> projects = const <String>{'a', 'b'},
+      Map<String, Set<String>> profiles = const <String, Set<String>>{
+        'p': <String>{'neverAsk', 'smart'},
+      },
+    }) => PeerAccessSettings(
+      enabled: true,
+      projectIds: projects,
+      profiles: profiles,
+    );
+    final original = settings();
+    final reordered = settings(
+      projects: <String>{'b', 'a'},
+      profiles: <String, Set<String>>{
+        'p': <String>{'smart', 'neverAsk'},
+      },
+    );
+    expect(original == original, isTrue);
+    expect(reordered, original);
+    expect(reordered.hashCode, original.hashCode);
+    expect(original, isNot(original.copyWith(dailyLimit: 1)));
+    expect(original, isNot(settings(projects: <String>{'a', 'c'})));
+    expect(
+      original,
+      isNot(settings(profiles: const <String, Set<String>>{'q': <String>{}})),
+    );
+    expect(
+      original,
+      isNot(
+        settings(
+          profiles: const <String, Set<String>>{
+            'p': <String>{'neverAsk', 'force'},
+          },
+        ),
+      ),
+    );
+    expect(original.copyWith(), original);
+  });
+
+  test('reads the wire names of states and decisions', () {
+    for (final state in PeerSourceState.values) {
+      expect(PeerSourceState.fromWire(state.wireName), state);
+    }
+    expect(PeerSourceState.fromWire('later'), PeerSourceState.revoked);
+    expect(PeerActiveWorkDecision.stop.wireName, 'stop');
+    expect(PeerActiveWorkDecision.keep.wireName, 'keep');
+  });
+
+  test('decodes audit records and refuses malformed ones', () {
+    const json = <String, Object?>{
+      'at': '2026-12-30T10:00:00Z',
+      'runtimeId': 'rt-2',
+      'name': 'Laptop',
+      'action': 'start',
+      'workId': 'a-1',
+      'outcome': 'refused',
+      'reason': 'dailyLimit',
+    };
+    final record = PeerAuditRecord.fromJson(json);
+    expect(record.at, DateTime.utc(2026, 12, 30, 10));
+    expect(record.runtimeId, 'rt-2');
+    expect(record.name, 'Laptop');
+    expect(record.action, 'start');
+    expect(record.workId, 'a-1');
+    expect(record.outcome, 'refused');
+    expect(record.reason, 'dailyLimit');
+    final short = PeerAuditRecord.fromJson(<String, Object?>{
+      ...json,
+      'workId': null,
+      'reason': null,
+    });
+    expect(short.workId, isNull);
+    expect(short.reason, isNull);
+    for (final wrong in <Map<String, Object?>>[
+      <String, Object?>{...json, 'outcome': null},
+      <String, Object?>{...json, 'at': 'yesterday'},
+    ]) {
+      expect(() => PeerAuditRecord.fromJson(wrong), throwsFormatException);
+    }
+  });
+
+  test('refuses malformed payloads and skips malformed work', () {
+    const source = <String, Object?>{
+      'runtimeId': 'rt-2',
+      'name': 'Laptop',
+      'publicKey': 'pk-1',
+      'approvedAt': '2026-12-29T10:00:00Z',
+    };
+    const question = <String, Object?>{
+      'runtimeId': 'rt-3',
+      'name': 'Desktop',
+      'requestId': 'req-1',
+      'code': '123456',
+      'expiresAt': '2026-12-30T10:00:00Z',
+    };
+    const nothing = <String, Object?>{};
+    for (final decode in <Object? Function()>[
+      () => PeerAccessSettings.fromJson(nothing),
+      () => PeerAccessProject.fromJson(nothing),
+      () => PeerAccessProfile.fromJson(nothing),
+      () => PeerSource.fromJson(nothing),
+      () => PeerSource.fromJson(<String, Object?>{
+        ...source,
+        'approvedAt': 'yesterday',
+      }),
+      () => PeerPairingQuestion.fromJson(nothing),
+      () => PeerPairingQuestion.fromJson(<String, Object?>{
+        ...question,
+        'expiresAt': 'tomorrow',
+      }),
+      () => PeerAccessStatus.fromJson(nothing),
+    ]) {
+      expect(decode, throwsFormatException);
+    }
+    final seen = PeerSource.fromJson(<String, Object?>{
+      ...source,
+      'profileIds': <String>['prof-1'],
+      'lastSeenAt': '2026-12-30T10:00:00Z',
+    });
+    expect(seen.projectIds, isNull);
+    expect(seen.profileIds, <String>{'prof-1'});
+    expect(seen.lastSeenAt, DateTime.utc(2026, 12, 30, 10));
+
+    final result = PeerAccessMutationResult.fromJson(<String, Object?>{
+      'settings': const PeerAccessSettings().toJson(),
+      'activeWork': <Object?>[
+        'text',
+        <String, Object?>{'assignmentId': ''},
+        <String, Object?>{'assignmentId': 'a-1'},
+      ],
+    });
+    expect(result.activeWork.single.assignmentId, 'a-1');
+    expect(result.activeWork.single.title, isNull);
+    expect(result.status.relayState, 'disabled');
+    expect(result.status.projects, isEmpty);
+    expect(
+      const PeerAccessProfile(id: 'p', name: 'P', agentType: 'codex').hasRisks,
+      isFalse,
+    );
+  });
+
   test('detects incomplete profile consent and closing transitions', () {
     const profile = PeerAccessProfile(
       id: 'p1',
