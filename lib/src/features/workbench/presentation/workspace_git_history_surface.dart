@@ -10,6 +10,7 @@ import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/typography/alera_search_highlighted_text.dart';
 import 'package:alera/src/features/keyboard/domain/key_chord.dart';
+import 'package:alera/src/features/shell/presentation/workspace_branch_tree_projection.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
 import 'package:alera/src/features/workbench/application/mcp_git_history_snapshot.dart';

@@ -1,4 +1,4 @@
-part of 'alera_shell_page.dart';
+import 'package:flutter/foundation.dart';
 
 /// Keep the local branch picker independent of remote metadata failures.
 /// A current local checkout must remain visible even if discovery is stale.
@@ -22,8 +22,9 @@ List<String> filterWorkspaceLocalBranches({
 
 @visibleForTesting
 List<WorkspaceBranchTreeRow> buildWorkspaceBranchTreeRows(
-  List<String> branches,
-) {
+  List<String> branches, {
+  String namespace = 'branch',
+}) {
   final roots = <String, _WorkspaceBranchTreeNode>{};
   for (final raw in branches) {
     final branch = raw.trim();
@@ -55,6 +56,7 @@ List<WorkspaceBranchTreeRow> buildWorkspaceBranchTreeRows(
         WorkspaceBranchTreeRow(
           segment: node.segment,
           fullPath: node.fullPath,
+          namespace: namespace,
           branch: node.branch,
           depth: depth,
           hasChildren: node.children.isNotEmpty,
@@ -72,15 +74,18 @@ List<WorkspaceBranchTreeRow> buildWorkspaceBranchTreeRows(
 class const WorkspaceBranchTreeRow({
   required this.segment,
   required this.fullPath,
+  this.namespace = 'branch',
   required this.branch,
   required this.depth,
   required this.hasChildren,
 }) {
   final String segment;
   final String fullPath;
+  final String namespace;
   final String? branch;
   final int depth;
   final bool hasChildren;
+  String get identity => '$namespace:$fullPath';
 }
 
 final class _WorkspaceBranchTreeNode {
@@ -91,9 +96,4 @@ final class _WorkspaceBranchTreeNode {
   final Map<String, _WorkspaceBranchTreeNode> children =
       <String, _WorkspaceBranchTreeNode>{};
   String? branch;
-}
-
-String? _normalizedWorkspaceBranch(String? value) {
-  final branch = value?.trim();
-  return branch == null || branch.isEmpty || branch == 'HEAD' ? null : branch;
 }
