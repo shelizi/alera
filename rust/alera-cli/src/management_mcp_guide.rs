@@ -14,7 +14,7 @@ pub(crate) const LOADS_FIRST_ENV: &str = "ALERA_MANAGEMENT_MCP_LOADS_FIRST";
 #[cfg(test)]
 const MAX_CHARS: usize = 512;
 
-const EVERYONE: &str = "Alera is the app you run in. Look here before you use a shell or say that something is impossible: projects, workspaces, files, tabs, terminals, Agents with their sessions, models and quotas, settings, and starting an Agent for work.";
+const EVERYONE: &str = "Alera is the app you run in. Look here before you use a shell or call something impossible: projects, workspaces, files, tabs, terminals, Agents, sessions, models, quotas, settings and starting an Agent for work. The chat draws mermaid blocks.";
 const BOT: &str =
     " Also your workers and their reports, earlier group chat messages, todos and schedules.";
 const ROOM: &str = " Questions to the user too.";
