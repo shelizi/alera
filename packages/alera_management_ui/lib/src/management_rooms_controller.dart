@@ -522,7 +522,7 @@ class ManagementRoomsController extends ChangeNotifier {
   void keepOutgoing(
     List<ManagementRoomOutgoing> outgoing, {
     Map<String, ManagementWaitingAnswer>? answers,
-    Future<void> Function()? kept,
+    Future<bool> Function()? kept,
     Future<void>? ready,
   }) {
     _writeDown = kept;
@@ -549,7 +549,8 @@ class ManagementRoomsController extends ChangeNotifier {
     );
   }
 
-  Future<void> Function()? _writeDown;
+  Future<bool> Function()? _writeDown;
+  bool _toldFiles = false;
   bool _offline = false;
   bool _forbidden = false;
   bool get offline => _offline;
@@ -578,7 +579,15 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Those in [_line] or on their way now.
   final _sending = <String>{};
 
-  void _keepWaiting() => unawaited(_writeDown?.call());
+  void _keepWaiting() => unawaited(
+    _writeDown?.call().then((leftOut) {
+      if (leftOut && !_toldFiles && !_disposed) {
+        _answerNotice = 'No room to keep the files of waiting messages. A reload loses them.';
+        _notify();
+      }
+      _toldFiles = leftOut;
+    }),
+  );
 
   /// Whether the Host cannot be asked, and whether the user may not write. In
   /// both cases messages wait here; once neither holds they leave.

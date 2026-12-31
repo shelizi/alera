@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -138,6 +140,26 @@ void main() {
     await memory.saveWaiting();
     expect(memory.roomOutgoing, isEmpty);
     expect(store.saved, isNot(contains('private')));
+  });
+
+  test('without room the words are kept and a lost file is told', () {
+    final saved = managementEncodeWaiting('mine', [
+      ManagementRoomOutgoing(
+        id: 'a',
+        text: 'look',
+        projectId: '',
+        attachments: [ManagementAttachment(name: 'a.txt', bytes: Uint8List(3))],
+        sentAt: DateTime(2027),
+      )..waiting = true,
+    ]);
+    final restored = managementDecodeWaiting(
+      'mine',
+      managementWaitingWithoutFiles(saved),
+    ).single;
+    expect(restored.text, 'look');
+    expect(restored.attachments, isEmpty);
+    expect(restored.waiting, isFalse);
+    expect(restored.problem, contains('could not be kept'));
   });
 
   test('only messages for the same readers are joined', () {

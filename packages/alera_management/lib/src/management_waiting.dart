@@ -157,6 +157,43 @@ String managementEncodeWaiting(
   ],
 });
 
+/// Thrown by a store that kept the words, but had no room for the files.
+class ManagementFilesNotKept implements Exception {}
+
+/// [saved] without the contents of files that are not on the Host yet.
+String managementWaitingWithoutFiles(String saved) {
+  final json = managementJson(jsonDecode(saved));
+  return jsonEncode({
+    ...json,
+    'messages': [
+      for (final message in managementItems(json['messages']))
+        {
+          ...message,
+          'files': [
+            for (final file in managementItems(message['files']))
+              {...file}..remove('bytes'),
+          ],
+        },
+    ],
+  });
+}
+
+/// A file of which neither the contents nor a place was kept.
+bool _lostFile(ManagementJson file) =>
+    file['id'] == null && file['path'] == null && file['bytes'] == null;
+
+/// Such a message stays until the user decides, or it would arrive incomplete.
+ManagementRoomOutgoing _withoutLost(
+  ManagementRoomOutgoing message,
+  ManagementJson item,
+) => managementItems(item['files']).any(_lostFile)
+    ? (message
+        ..waiting = false
+        ..unconfirmed = false
+        ..problem =
+            'The files of this message could not be kept. Retry sends it without them.')
+    : message;
+
 /// Nothing when it belongs to someone else or cannot be read.
 List<ManagementRoomOutgoing> managementDecodeWaiting(
   String owner,
@@ -168,42 +205,46 @@ List<ManagementRoomOutgoing> managementDecodeWaiting(
     if (json['owner'] != owner) return const [];
     return [
       for (final item in managementItems(json['messages']))
-        ManagementRoomOutgoing(
-            id: item['id'] as String,
-            text: item['text'] as String,
-            projectId: item['projectId'] as String,
-            workspaceId: item['workspaceId'] as String?,
-            target: _readTarget(item['target']),
-            alsoTo: [
-              for (final also in managementItems(item['alsoTo']))
-                ?_readTarget(also),
-            ],
-            replyTo: item['replyTo'] as String?,
-            quote: switch (item['quote']) {
-              {'author': final String author, 'text': final String text} => (
-                author: author,
-                text: text,
-              ),
-              _ => null,
-            },
-            attachments: [
-              for (final file in managementItems(item['files']))
-                ManagementAttachment(
-                  name: file['name'] as String,
-                  id: file['id'] as String?,
-                  path: file['path'] as String?,
-                  image: file['image'] == true,
-                  bytes: switch (file['bytes']) {
-                    final String bytes => base64Decode(bytes),
-                    _ => null,
-                  },
+        _withoutLost(
+          ManagementRoomOutgoing(
+              id: item['id'] as String,
+              text: item['text'] as String,
+              projectId: item['projectId'] as String,
+              workspaceId: item['workspaceId'] as String?,
+              target: _readTarget(item['target']),
+              alsoTo: [
+                for (final also in managementItems(item['alsoTo']))
+                  ?_readTarget(also),
+              ],
+              replyTo: item['replyTo'] as String?,
+              quote: switch (item['quote']) {
+                {'author': final String author, 'text': final String text} => (
+                  author: author,
+                  text: text,
                 ),
-            ],
-            sentAt: DateTime.parse(item['sentAt'] as String),
-          )
-          ..waiting = item['waiting'] == true
-          ..unconfirmed = item['unconfirmed'] == true
-          ..problem = item['problem'] as String?,
+                _ => null,
+              },
+              attachments: [
+                for (final file in managementItems(item['files']))
+                  if (!_lostFile(file))
+                    ManagementAttachment(
+                      name: file['name'] as String,
+                      id: file['id'] as String?,
+                      path: file['path'] as String?,
+                      image: file['image'] == true,
+                      bytes: switch (file['bytes']) {
+                        final String bytes => base64Decode(bytes),
+                        _ => null,
+                      },
+                    ),
+              ],
+              sentAt: DateTime.parse(item['sentAt'] as String),
+            )
+            ..waiting = item['waiting'] == true
+            ..unconfirmed = item['unconfirmed'] == true
+            ..problem = item['problem'] as String?,
+          item,
+        ),
     ];
   } on Object {
     return const [];

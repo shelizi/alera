@@ -11,6 +11,10 @@ abstract interface class PageStateStore {
   /// Null removes what was kept.
   void write(String key, Object? value);
 
+  /// [write] for what must not be lost: when [value] does not fit, what was
+  /// kept before stays. False then.
+  bool keep(String key, Object value);
+
   void clear();
 }
 
@@ -23,6 +27,12 @@ class MemoryPageState implements PageStateStore {
   @override
   void write(String key, Object? value) =>
       value == null ? _values.remove(key) : _values[key] = value;
+
+  @override
+  bool keep(String key, Object value) {
+    _values[key] = value;
+    return true;
+  }
 
   @override
   void clear() => _values.clear();

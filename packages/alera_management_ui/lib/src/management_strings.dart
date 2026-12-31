@@ -819,6 +819,16 @@ const managementStrings = <String, List<String>>{
     'オフラインです。Agent の開始は再接続後に行えます',
   ],
   'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
+  'The files of this message could not be kept. Retry sends it without them.': [
+    '這則訊息的檔案沒有留下來。按重試會不帶檔案送出。',
+    '这条消息的文件没有保留下来。按重试会不带文件发送。',
+    'このメッセージのファイルは保存できませんでした。再試行するとファイルなしで送信します。',
+  ],
+  'No room to keep the files of waiting messages. A reload loses them.': [
+    '沒有空間保存等待中訊息的檔案，重新載入後會遺失。',
+    '没有空间保存等待中消息的文件，重新加载后会丢失。',
+    '送信待ちのファイルを保存する容量がありません。再読み込みすると失われます。',
+  ],
   'The question was already answered. Your answer was not sent.': [
     '這個問題已經回答過了，你的回答沒有送出。',
     '这个问题已经回答过了，你的回答没有发送。',

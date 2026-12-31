@@ -331,5 +331,9 @@ class _PageWaiting implements ManagementPlaceStore {
   String? load() => _store.restore(_key, (saved) => saved as String);
 
   @override
-  void save(String value) => _store.write(_key, value);
+  void save(String value) {
+    if (_store.keep(_key, value)) return;
+    _store.keep(_key, managementWaitingWithoutFiles(value));
+    throw ManagementFilesNotKept();
+  }
 }

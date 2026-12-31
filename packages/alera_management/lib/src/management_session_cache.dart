@@ -1087,12 +1087,13 @@ class ManagementSessionMemory {
   /// Until then messages of an earlier start may still turn up.
   Future<void> get waitingReady => _conversations.waitingReady;
 
-  Future<void> saveWaiting() {
+  /// True when the words are kept and files were left out for lack of room.
+  Future<bool> saveWaiting() {
     final kept = _conversations;
     final store = kept.waitingStore;
-    if (store == null) return Future.value();
+    if (store == null) return Future.value(false);
     // One after the other, and never before what was kept is read.
-    return kept.saving = kept.saving.then((_) async {
+    final saved = kept.saving.then((_) async {
       await kept.waitingReady;
       try {
         await store.save(
@@ -1102,10 +1103,15 @@ class ManagementSessionMemory {
             kept.roomAnswers.values,
           ),
         );
+      } on ManagementFilesNotKept {
+        return true;
       } on Object {
         // It stays in memory and goes out unless the app is closed.
       }
+      return false;
     });
+    kept.saving = saved;
+    return saved;
   }
 
   List<ManagementJson> get sessionSummaries => _conversations.summaries;
