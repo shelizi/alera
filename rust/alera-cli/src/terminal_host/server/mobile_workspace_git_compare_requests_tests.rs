@@ -37,28 +37,22 @@ fn mobile_git_compare_returns_changed_files_and_rejects_unreachable_commits() {
         workspace_git_compare(&root, Some(&first.to_string()), &second.to_string()).unwrap();
     let files = changed["items"].as_array().unwrap();
     assert_eq!(files.len(), 2);
-    assert!(
-        files
-            .iter()
-            .any(|file| file["relativePath"] == "notes.txt" && file["status"] == "modified")
-    );
-    assert!(
-        files
-            .iter()
-            .any(|file| file["relativePath"] == "extra.txt" && file["status"] == "added")
-    );
+    assert!(files
+        .iter()
+        .any(|file| file["relativePath"] == "notes.txt" && file["status"] == "modified"));
+    assert!(files
+        .iter()
+        .any(|file| file["relativePath"] == "extra.txt" && file["status"] == "added"));
     assert_eq!(changed["truncated"], false);
     let first_changes = workspace_git_compare(&root, None, &first.to_string()).unwrap();
     assert_eq!(first_changes["items"][0]["status"], "added");
     let reversed =
         workspace_git_compare(&root, Some(&second.to_string()), &first.to_string()).unwrap();
-    assert!(
-        reversed["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|file| file["status"] == "deleted")
-    );
+    assert!(reversed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|file| file["status"] == "deleted"));
 
     let patch = workspace_git_revision_patch(
         &root,
@@ -73,52 +67,41 @@ fn mobile_git_compare_returns_changed_files_and_rejects_unreachable_commits() {
     let root_patch =
         workspace_git_revision_patch(&root, None, &first.to_string(), "notes.txt").unwrap();
     assert!(root_patch["patch"].as_str().unwrap().contains("+before"));
-    assert!(
-        workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            "../notes.txt"
-        )
-        .is_err()
-    );
-    assert!(
-        workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            ".git/config"
-        )
-        .is_err()
-    );
-    assert!(
-        workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            "notes*.txt"
-        )
-        .is_err()
-    );
+    assert!(workspace_git_revision_patch(
+        &root,
+        Some(&first.to_string()),
+        &second.to_string(),
+        "../notes.txt"
+    )
+    .is_err());
+    assert!(workspace_git_revision_patch(
+        &root,
+        Some(&first.to_string()),
+        &second.to_string(),
+        ".git/config"
+    )
+    .is_err());
+    assert!(workspace_git_revision_patch(
+        &root,
+        Some(&first.to_string()),
+        &second.to_string(),
+        "notes*.txt"
+    )
+    .is_err());
 
     let unattached = repo
         .commit(None, &signature, &signature, "unreachable", &tree, &[])
         .unwrap();
     assert!(
-        workspace_git_compare(&root, Some(&unattached.to_string()), &second.to_string())
-            .is_err()
+        workspace_git_compare(&root, Some(&unattached.to_string()), &second.to_string()).is_err()
     );
-    assert!(
-        workspace_git_compare(&root, Some("refs/heads/main"), &second.to_string()).is_err()
-    );
+    assert!(workspace_git_compare(&root, Some("refs/heads/main"), &second.to_string()).is_err());
     assert!(workspace_git_compare(&root, Some(&first.to_string()), "deadbeef").is_err());
-    assert!(
-        workspace_git_revision_patch(
-            &root,
-            Some(&unattached.to_string()),
-            &second.to_string(),
-            "notes.txt"
-        )
-        .is_err()
-    );
+    assert!(workspace_git_revision_patch(
+        &root,
+        Some(&unattached.to_string()),
+        &second.to_string(),
+        "notes.txt"
+    )
+    .is_err());
 }

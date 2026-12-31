@@ -51,7 +51,10 @@ fn removing_worktree_keeps_a_junction_target() {
 
     remove_worktree(path_str(repo.path()), path_str(&worktree_path), true).unwrap();
 
-    assert_eq!(std::fs::read(&target_file).unwrap(), b"outside worktree data");
+    assert_eq!(
+        std::fs::read(&target_file).unwrap(),
+        b"outside worktree data"
+    );
     assert!(std::fs::symlink_metadata(&linked_path).is_err());
 }
 
@@ -86,7 +89,10 @@ fn locked_worktree_keeps_its_junction_until_removal_is_allowed() {
 
     assert!(remove_worktree(path_str(repo.path()), path_str(&worktree_path), false).is_err());
     assert!(std::fs::symlink_metadata(&linked_path).is_ok());
-    assert_eq!(std::fs::read(&target_file).unwrap(), b"outside worktree data");
+    assert_eq!(
+        std::fs::read(&target_file).unwrap(),
+        b"outside worktree data"
+    );
     std::fs::remove_dir(&linked_path).unwrap();
 }
 
@@ -116,7 +122,10 @@ fn dirty_worktree_keeps_its_ignored_junction_until_removal_is_allowed() {
 
     assert!(remove_worktree(path_str(repo.path()), path_str(&worktree_path), false).is_err());
     assert!(std::fs::symlink_metadata(&linked_path).is_ok());
-    assert_eq!(std::fs::read(&target_file).unwrap(), b"outside worktree data");
+    assert_eq!(
+        std::fs::read(&target_file).unwrap(),
+        b"outside worktree data"
+    );
     std::fs::remove_dir(&linked_path).unwrap();
 }
 

@@ -86,13 +86,11 @@ async fn backdate_assignment(fixture: &Fixture) {
 }
 
 async fn backdate_assignment_for(fixture: &Fixture, assignment_id: &str) {
-    sqlx::query(
-        "UPDATE botAssignments SET updatedAt='2020-01-01T00:00:00.000Z' WHERE id=?",
-    )
-    .bind(assignment_id)
-    .execute(fixture.actor.runtime_store.pool())
-    .await
-    .unwrap();
+    sqlx::query("UPDATE botAssignments SET updatedAt='2020-01-01T00:00:00.000Z' WHERE id=?")
+        .bind(assignment_id)
+        .execute(fixture.actor.runtime_store.pool())
+        .await
+        .unwrap();
 }
 
 async fn set_assignment_state(fixture: &Fixture, state: &str) {
@@ -119,15 +117,8 @@ async fn assert_sends_once_then_queues(
     expected_text: &str,
     label: &str,
 ) {
-    assert_sends_once_then_queues_for(
-        fixture,
-        typed,
-        first,
-        expected_text,
-        label,
-        "assignment",
-    )
-    .await;
+    assert_sends_once_then_queues_for(fixture, typed, first, expected_text, label, "assignment")
+        .await;
 }
 
 async fn assert_sends_once_then_queues_for(
@@ -582,8 +573,8 @@ async fn codex_stopped_by_alera_sends_once_after_delay() {
         "New instruction",
         worker_target_for(assignment_id),
     )
-        .await
-        .unwrap();
+    .await
+    .unwrap();
     assert!(typed().is_none(), "waits during AFTER_INTERRUPT");
     assert_eq!(state(&fixture, &first).await, Some(RoomDelivery::Queued));
     assert!(message_problem(&fixture, &first)

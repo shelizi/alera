@@ -7,7 +7,10 @@ fn hook_test_path() -> std::ffi::OsString {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
     let system_paths = [
-        system.join("System32").join("WindowsPowerShell").join("v1.0"),
+        system
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0"),
         system.join("System32"),
     ];
     std::env::join_paths(system_paths).unwrap()

@@ -5,10 +5,10 @@ use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 #[cfg(not(test))]
 use super::bot_quota_recovered::{is_used, next_quota_read};
 use super::bot_wake_message::line;
-use super::wake_summary::{self, quota_items};
 #[cfg(not(test))]
 use super::host_service_agent_quota::quota_environment_signature;
 use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
+use super::wake_summary::{self, quota_items};
 use super::ServerActor;
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{QuotaThresholdAlert, QuotaThresholdCheck};

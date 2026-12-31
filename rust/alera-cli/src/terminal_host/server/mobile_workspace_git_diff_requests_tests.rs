@@ -79,10 +79,13 @@ fn mobile_git_full_context_is_opt_in_bounded_and_exact_path_scoped() {
 
 #[test]
 fn mobile_git_diff_areas_keep_staged_unstaged_and_untracked_separate() {
-    use super::{MobileGitDiffArea, workspace_git_patch_scoped};
+    use super::{workspace_git_patch_scoped, MobileGitDiffArea};
     use MobileGitDiffArea::{Staged, Unstaged, Untracked};
     assert_eq!(MobileGitDiffArea::from_payload(&json!({})).unwrap(), None);
-    assert_eq!(MobileGitDiffArea::from_payload(&json!({"area":"staged"})).unwrap(), Some(Staged));
+    assert_eq!(
+        MobileGitDiffArea::from_payload(&json!({"area":"staged"})).unwrap(),
+        Some(Staged)
+    );
     assert!(MobileGitDiffArea::from_payload(&json!({"area":"all"})).is_err());
     assert!(MobileGitDiffArea::from_payload(&json!({"area":null})).is_err());
     let directory = tempfile::tempdir().unwrap();
@@ -95,7 +98,8 @@ fn mobile_git_diff_areas_keep_staged_unstaged_and_untracked_separate() {
     index.write().unwrap();
     let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
     let signature = git2::Signature::now("Test", "test@example.com").unwrap();
-    repo.commit(Some("HEAD"), &signature, &signature, "initial", &tree, &[]).unwrap();
+    repo.commit(Some("HEAD"), &signature, &signature, "initial", &tree, &[])
+        .unwrap();
     std::fs::write(root.join(path), "staged version\n").unwrap();
     index.add_path(path).unwrap();
     index.write().unwrap();
@@ -113,18 +117,29 @@ fn mobile_git_diff_areas_keep_staged_unstaged_and_untracked_separate() {
     assert!(!patch.contains("head version"));
     let untracked = workspace_git_patch_scoped(&root, "new.txt", false, Some(Untracked)).unwrap();
     assert_eq!(untracked["area"], "untracked");
-    assert!(untracked["patch"].as_str().unwrap().contains("+untracked version"));
-    assert_eq!(workspace_git_patch_scoped(&root, "change.txt", false, Some(Untracked)).unwrap()["patch"], "");
-    assert_eq!(workspace_git_patch_scoped(&root, "new.txt", false, Some(Unstaged)).unwrap()["patch"], "");
+    assert!(untracked["patch"]
+        .as_str()
+        .unwrap()
+        .contains("+untracked version"));
+    assert_eq!(
+        workspace_git_patch_scoped(&root, "change.txt", false, Some(Untracked)).unwrap()["patch"],
+        ""
+    );
+    assert_eq!(
+        workspace_git_patch_scoped(&root, "new.txt", false, Some(Unstaged)).unwrap()["patch"],
+        ""
+    );
     assert!(workspace_git_patch_scoped(&root, ".git/config", false, Some(Staged)).is_err());
     std::fs::create_dir(root.join("nested")).unwrap();
     std::fs::write(root.join("nested/private.txt"), "other file\n").unwrap();
     let directory_patch = workspace_git_patch_scoped(&root, "nested", false, Some(Untracked));
     assert!(directory_patch.is_err() || directory_patch.unwrap()["patch"] == "");
     let status = workspace_git_status(&root).unwrap();
-    assert!(status["items"].as_array().unwrap().iter().any(|item|
-        item["relativePath"] == "new.txt" && item["untracked"] == true
-    ));
+    assert!(status["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["relativePath"] == "new.txt" && item["untracked"] == true));
 }
 
 #[test]
