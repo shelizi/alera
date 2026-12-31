@@ -318,6 +318,10 @@ impl ServerActor {
                 value["remoteAt"] = json!(at);
                 value["whileAway"] = json!(while_away);
             }
+            // Reads what was set above, so it stays last.
+            if let Some(outbound) = super::room_outbound::outbound(&value) {
+                value["outbound"] = outbound;
+            }
             value
         };
         Ok(messages.iter().map(with).collect())

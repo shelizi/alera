@@ -405,6 +405,9 @@ pub struct RoomMessage {
     pub held: bool,
     /// Whether the user asked its reader to ignore it.
     pub taken_back: Option<TakenBack>,
+    /// What the Host says about sending it. Absent from an older Host, and for
+    /// what the Host does not have yet.
+    pub outbound: Option<RoomOutbound>,
     /// How many automatic turns its Bot used today, and how many it may.
     pub wakes: Option<(u64, u64)>,
     /// The worktree and tab of a Terminal it offers to open.
@@ -827,27 +830,36 @@ impl RoomMessage {
                 .filter_map(citation)
                 .collect(),
             taken_back: taken_back(&value["recall"]),
+            outbound: RoomOutbound::read(&value["outbound"]),
         })
     }
 
     pub fn delivery_label(&self) -> Option<&'static str> {
-        match self.delivery.as_deref()? {
-            _ if self.held => Some("Sending…"),
-            state => delivery_label(state),
+        let delivery = self.delivery.as_deref()?;
+        match self.outbound().state.as_deref() {
+            Some("held") => Some("Sending…"),
+            Some("arrivalUnknown") => Some("It Is Not Known Whether It Arrived"),
+            Some("askingPeer") => Some("Asking the Other Computer…"),
+            _ => delivery_label(delivery),
         }
     }
 
     /// Whether its reader has it and nobody asked yet to ignore it.
     pub fn can_take_back(&self) -> bool {
-        let read = [
-            "answering",
-            "delivered",
-            "answered",
-            "interrupted",
-            "uncertain",
-        ];
-        let asked = self.sent().iter().any(|each| each.taken_back.is_some());
-        self.mine() && self.confirmed() && self.taken_back.is_none() && !asked && self.is_any(&read)
+        self.confirmed() && self.outbound().can_take_back
+    }
+
+    /// Whether it can be sent again, as far as the message tells. The Agent it
+    /// is for also has to be there.
+    pub fn can_retry(&self) -> bool {
+        self.outbound().can_retry
+    }
+
+    /// The word of the Host, or else what this app can tell by itself.
+    pub fn outbound(&self) -> RoomOutbound {
+        self.outbound
+            .clone()
+            .unwrap_or_else(|| RoomOutbound::of(self))
     }
 
     pub fn event_label(&self) -> Option<&'static str> {
@@ -1293,6 +1305,7 @@ impl RoomDraft {
             changes: None,
             held: false,
             taken_back: None,
+            outbound: None,
             wakes: None,
             terminal: None,
             shows: None,
@@ -1367,6 +1380,10 @@ impl RoomDraft {
         request
     }
 }
+
+#[path = "management_room_outbound.rs"]
+mod outbound;
+pub use outbound::RoomOutbound;
 
 #[cfg(test)]
 #[path = "management_rooms_tests.rs"]

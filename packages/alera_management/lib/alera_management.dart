@@ -15,6 +15,7 @@ export 'src/management_places.dart';
 export 'src/management_remote_work.dart';
 export 'src/management_review.dart';
 export 'src/management_room.dart';
+export 'src/management_room_outbound.dart';
 export 'src/management_room_agent.dart';
 export 'src/management_room_tools.dart';
 export 'src/management_room_updates.dart';

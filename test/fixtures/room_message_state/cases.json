@@ -1,0 +1,533 @@
+[
+  {
+    "name": "queued",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "queued"
+    },
+    "expect": {
+      "state": "queued",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "held for an undo",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "queued",
+      "heldUntil": "2026-12-31T00:00:03Z"
+    },
+    "expect": {
+      "state": "held",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "on its way",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "sending"
+    },
+    "expect": {
+      "state": "sending",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "being answered",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "answering"
+    },
+    "expect": {
+      "state": "answering",
+      "canTakeBack": true,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "delivered",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "assignment",
+        "id": "work-1",
+        "name": "Codex"
+      },
+      "delivery": "delivered"
+    },
+    "expect": {
+      "state": "delivered",
+      "canTakeBack": true,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "answered",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "answered"
+    },
+    "expect": {
+      "state": "answered",
+      "canTakeBack": true,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "not finished",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "interrupted"
+    },
+    "expect": {
+      "state": "interrupted",
+      "canTakeBack": true,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "uncertain here",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "uncertain"
+    },
+    "expect": {
+      "state": "uncertain",
+      "canTakeBack": true,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "not sent",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "failed"
+    },
+    "expect": {
+      "state": "failed",
+      "canTakeBack": false,
+      "canRetry": true
+    }
+  },
+  {
+    "name": "cancelled",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "cancelled"
+    },
+    "expect": {
+      "state": "cancelled",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "already asked to ignore it",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "delivered",
+      "recall": "requested"
+    },
+    "expect": {
+      "state": "delivered",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "what a bot told a worker",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "bot",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "assignment",
+        "id": "work-1",
+        "name": "Codex"
+      },
+      "delivery": "delivered"
+    },
+    "expect": {
+      "state": "delivered",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "what a bot could not tell a worker",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "bot",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "assignment",
+        "id": "work-1",
+        "name": "Codex"
+      },
+      "delivery": "failed"
+    },
+    "expect": {
+      "state": "failed",
+      "canTakeBack": false,
+      "canRetry": true
+    }
+  },
+  {
+    "name": "one of two bots still waits and one failed",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "queued",
+      "targets": [
+        {
+          "kind": "bot",
+          "id": "bot-1",
+          "name": "Scout",
+          "delivery": "queued",
+          "problem": null,
+          "recall": null
+        },
+        {
+          "kind": "bot",
+          "id": "bot-2",
+          "name": "Finch",
+          "delivery": "failed",
+          "problem": null,
+          "recall": null
+        }
+      ]
+    },
+    "expect": {
+      "state": "queued",
+      "canTakeBack": false,
+      "canRetry": true
+    }
+  },
+  {
+    "name": "the other bot has it",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "queued",
+      "targets": [
+        {
+          "kind": "bot",
+          "id": "bot-1",
+          "name": "Scout",
+          "delivery": "queued",
+          "problem": null,
+          "recall": null
+        },
+        {
+          "kind": "bot",
+          "id": "bot-2",
+          "name": "Finch",
+          "delivery": "delivered",
+          "problem": null,
+          "recall": null
+        }
+      ]
+    },
+    "expect": {
+      "state": "queued",
+      "canTakeBack": true,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "the other bot was asked to ignore it",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "bot",
+        "id": "bot-1",
+        "name": "Scout"
+      },
+      "delivery": "delivered",
+      "targets": [
+        {
+          "kind": "bot",
+          "id": "bot-1",
+          "name": "Scout",
+          "delivery": "delivered",
+          "problem": null,
+          "recall": null
+        },
+        {
+          "kind": "bot",
+          "id": "bot-2",
+          "name": "Finch",
+          "delivery": "delivered",
+          "problem": null,
+          "recall": "delivered"
+        }
+      ]
+    },
+    "expect": {
+      "state": "delivered",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "new work on another computer",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "peer:host:project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "assignment",
+        "id": "message-1",
+        "name": "Codex"
+      },
+      "delivery": "uncertain"
+    },
+    "expect": {
+      "state": "askingPeer",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "a further message to another computer",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "peer:host:project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "assignment",
+        "id": "work-1",
+        "name": "Codex"
+      },
+      "delivery": "uncertain"
+    },
+    "expect": {
+      "state": "arrivalUnknown",
+      "canTakeBack": false,
+      "canRetry": true
+    }
+  },
+  {
+    "name": "delivered on another computer",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "peer:host:project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "assignment",
+        "id": "work-1",
+        "name": "Codex"
+      },
+      "delivery": "delivered"
+    },
+    "expect": {
+      "state": "delivered",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "asked by another computer, for nobody here",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "delivery": "failed",
+      "from": "Studio"
+    },
+    "expect": {
+      "state": "failed",
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  },
+  {
+    "name": "asked by another computer, for a worker",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go",
+      "target": {
+        "kind": "assignment",
+        "id": "work-1",
+        "name": "Codex"
+      },
+      "delivery": "failed",
+      "from": "Studio"
+    },
+    "expect": {
+      "state": "failed",
+      "canTakeBack": false,
+      "canRetry": true
+    }
+  },
+  {
+    "name": "a note",
+    "message": {
+      "sequence": 1,
+      "id": "message-1",
+      "projectId": "project",
+      "author": "user",
+      "authorName": "You",
+      "text": "Go"
+    },
+    "expect": {
+      "state": null,
+      "canTakeBack": false,
+      "canRetry": false
+    }
+  }
+]

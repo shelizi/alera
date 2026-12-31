@@ -68,7 +68,16 @@ impl NativeManagementPanel {
         let (busy, state) = self.room_progress(message);
         let trouble = match message.delivery.as_deref() {
             Some("failed") => Some(AGENT_BLOCKED),
-            _ if state == Some("State Unknown") || state == Some("Not Finished") => {
+            _ if matches!(
+                state,
+                Some(
+                    "State Unknown"
+                        | "Not Finished"
+                        | "It Is Not Known Whether It Arrived"
+                        | "Asking the Other Computer…"
+                )
+            ) =>
+            {
                 Some(AGENT_WAITING)
             }
             _ => None,

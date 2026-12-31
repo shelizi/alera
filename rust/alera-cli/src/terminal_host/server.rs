@@ -288,6 +288,7 @@ mod room_live_replies;
 mod room_mentioned_files;
 mod room_notice_feed;
 mod room_notices;
+mod room_outbound;
 mod room_outline;
 mod room_page;
 mod room_prompt;

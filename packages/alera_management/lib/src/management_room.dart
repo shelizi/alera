@@ -9,6 +9,7 @@ import 'management_lead_todo.dart';
 import 'management_remote_work.dart';
 import 'management_review.dart';
 import 'management_room_agent.dart';
+import 'management_room_outbound.dart';
 import 'management_room_updates.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
@@ -398,6 +399,7 @@ class ManagementRoomMessage {
     this.changes,
     this.held = false,
     this.takenBack,
+    this.hostOutbound,
     this.wakes,
     this.terminal,
     this.shows,
@@ -516,6 +518,7 @@ class ManagementRoomMessage {
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
+        hostOutbound: ManagementRoomOutbound.fromJson(json['outbound']),
         from: json['from'] as String?,
         remoteAt: DateTime.tryParse(json['remoteAt']?.toString() ?? ''),
         whileAway: json['whileAway'] == true,
@@ -644,6 +647,13 @@ class ManagementRoomMessage {
 
   /// Whether the user asked its reader to ignore it.
   final ManagementRoomTakeBack? takenBack;
+
+  /// Null from an older Host, and for what the Host does not have yet.
+  final ManagementRoomOutbound? hostOutbound;
+
+  /// The word of the Host, or else what this app can tell by itself.
+  ManagementRoomOutbound get outbound =>
+      hostOutbound ?? ManagementRoomOutbound.of(this);
   final DateTime? createdAt;
 
   /// What its work was called then, when it has another name by now.
