@@ -20,6 +20,12 @@ class _Tab implements PageStateStore {
   final values = <String, String>{};
 
   @override
+  bool keep(String key, Object value) {
+    write(key, value);
+    return true;
+  }
+
+  @override
   Object? read(String key) => switch (values[key]) {
     final saved? => jsonDecode(saved),
     null => null,

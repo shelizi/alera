@@ -167,6 +167,14 @@ final _peerStop = RegExp(
 bool managementAsksToClose(String text) =>
     _closing.hasMatch(text) || _peerStop.hasMatch(text);
 
+/// Whether answering it agrees to an action, such as making a Bot or closing
+/// an Agent. Those are never stored to be sent later.
+bool managementNeedsHostNow(ManagementRoomQuestions? asked) =>
+    asked != null &&
+    (asked.isConfirmation ||
+        asked.botCreation != null ||
+        asked.items.any((item) => managementAsksToClose(item.question)));
+
 /// The question in the language of the app. Anything else stays as it is.
 String managementCloseQuestion(BuildContext context, String text) {
   final creation = _botCreationNotice(context, text);
