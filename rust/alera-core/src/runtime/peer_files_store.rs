@@ -4,6 +4,7 @@
 //! declared file finishes SHA-256 verification. No `botAssignments` row is
 //! created and no worktree is locked while waiting, so restarts never mark a
 //! waiting dispatch `uncertain` and cancels remain safe.
+use super::room_delivery_states::RoomDeliveryEvent;
 use super::{
     bot_assignment_models::{BotAssignment, NewBotAssignment, USER_ASSIGNMENTS},
     bot_assignment_store::{insert as insert_assignment, refuse_busy_worktree},
@@ -725,17 +726,18 @@ impl RuntimeStore {
         .bind(&new.id)
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
-            "UPDATE roomMessages
-             SET targetKind=?, targetId=?, targetName=?, delivery='sending', problem=NULL
-             WHERE id=?",
-        )
-        .bind(to_column(super::room_store::RoomTargetKind::Assignment)?)
-        .bind(&new.id)
-        .bind(&new.profile_name)
-        .bind(&pending.message_id)
-        .execute(&mut *tx)
-        .await?;
+        RoomDeliveryEvent::PeerTaskStarts
+            .change()
+            .problem(None)
+            .apply(&mut *tx, &pending.message_id)
+            .await?;
+        sqlx::query("UPDATE roomMessages SET targetKind=?, targetId=?, targetName=? WHERE id=?")
+            .bind(to_column(super::room_store::RoomTargetKind::Assignment)?)
+            .bind(&new.id)
+            .bind(&new.profile_name)
+            .bind(&pending.message_id)
+            .execute(&mut *tx)
+            .await?;
         begin_control(&mut tx, &new.id, &pending.body, now).await?;
         let created = insert_assignment(&mut tx, &new, now).await?;
         sqlx::query(
@@ -822,16 +824,16 @@ impl RuntimeStore {
                 .fetch_all(&mut *tx)
                 .await?;
         mark_files_removed(&mut tx, &message_id, &files.into_iter().collect()).await?;
-        let delivery = if state == "cancelled" {
-            "cancelled"
+        let event = if state == "cancelled" {
+            RoomDeliveryEvent::PeerTaskCancelled
         } else {
-            "failed"
+            RoomDeliveryEvent::PeerTaskFailed
         };
-        sqlx::query("UPDATE roomMessages SET delivery=?, problem=? WHERE id=?")
-            .bind(delivery)
-            .bind(problem.and_then(told_problem))
-            .bind(&message_id)
-            .execute(&mut *tx)
+        let told = problem.and_then(told_problem);
+        event
+            .change()
+            .problem(told.as_deref())
+            .apply(&mut *tx, &message_id)
             .await?;
         tx.commit().await?;
         Ok(Some((assignment_id, message_id)))
