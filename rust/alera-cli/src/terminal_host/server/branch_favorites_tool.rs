@@ -44,16 +44,14 @@ impl Branches {
         Ok(all)
     }
 
-    /// The name a favorite is kept under.
-    fn find(&self, asked: &str) -> Option<String> {
-        let found = if let Some(name) = asked.strip_prefix(LOCAL) {
-            self.local.get(name)
+    fn has(&self, asked: &str) -> bool {
+        if let Some(name) = asked.strip_prefix(LOCAL) {
+            self.local.contains(name)
         } else if let Some(name) = asked.strip_prefix(REMOTE) {
-            self.remote.get(name)
+            self.remote.contains(name)
         } else {
-            self.local.get(asked).or_else(|| self.remote.get(asked))
-        };
-        found.cloned()
+            self.local.contains(asked) || self.remote.contains(asked)
+        }
     }
 
     fn similar(&self, asked: &str) -> Vec<&String> {
@@ -67,48 +65,44 @@ impl Branches {
     }
 }
 
+/// What a favorite may be stored as. New ones get the first form. A remote
+/// branch is `origin/topic`, or its full name from the GPUI desktop. With a
+/// local branch of the same name, the short form means that one.
+fn forms(existing: Option<&Branches>, asked: &str) -> Vec<String> {
+    if let Some(name) = asked.strip_prefix(LOCAL) {
+        return vec![name.to_owned()];
+    }
+    let short = asked.strip_prefix(REMOTE).unwrap_or(asked);
+    if existing.is_some_and(|all| all.local.contains(short)) {
+        return vec![asked.to_owned()];
+    }
+    vec![short.to_owned(), format!("{REMOTE}{short}")]
+}
+
 /// The list after the change, what was changed, and what was so already.
 fn changed(
     current: &[String],
     action: FavoriteAction,
-    names: &[String],
+    branches: &[Vec<String>],
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut next = current.to_vec();
     let (mut done, mut already) = (Vec::new(), Vec::new());
-    for name in names {
+    for forms in branches {
         let before = next.len();
         match action {
-            FavoriteAction::Add if !next.contains(name) => next.push(name.clone()),
-            // The GPUI desktop keeps a remote branch under its full name.
-            FavoriteAction::Remove => {
-                next.retain(|kept| kept != name && kept.strip_prefix(REMOTE) != Some(name.as_str()))
+            FavoriteAction::Add if !next.iter().any(|kept| forms.contains(kept)) => {
+                next.push(forms[0].clone())
             }
+            FavoriteAction::Remove => next.retain(|kept| !forms.contains(kept)),
             _ => {}
         }
         if next.len() == before {
-            already.push(name.clone());
+            already.push(forms[0].clone());
         } else {
-            done.push(name.clone());
+            done.push(forms[0].clone());
         }
     }
     (next, done, already)
-}
-
-fn without_prefix(asked: &str) -> String {
-    let short = asked
-        .strip_prefix(LOCAL)
-        .or_else(|| asked.strip_prefix(REMOTE));
-    short.unwrap_or(asked).to_owned()
-}
-
-fn once(names: impl Iterator<Item = String>) -> Vec<String> {
-    let mut all = Vec::new();
-    for name in names {
-        if !all.contains(&name) {
-            all.push(name);
-        }
-    }
-    all
 }
 
 /// The ID, name and folder of the project whose favorites are meant.
@@ -161,27 +155,27 @@ pub(super) async fn branch_favorites(
             ))
         }
     };
-    let names = match (&existing, asked.action) {
-        (Some(existing), FavoriteAction::Add) => {
-            let mut found = Vec::new();
-            for name in &asked.branches {
-                found.push(existing.find(name).ok_or_else(|| {
-                    let similar = existing.similar(name);
-                    let hint = if similar.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" Similar: {}.", json!(similar))
-                    };
-                    HostError::state(format!(
-                        "There is no branch {} in this project, so nothing was changed.{hint}",
-                        json!(name)
-                    ))
-                })?);
-            }
-            once(found.into_iter())
+    if let (Some(existing), FavoriteAction::Add) = (&existing, asked.action) {
+        if let Some(name) = asked.branches.iter().find(|name| !existing.has(name)) {
+            let similar = existing.similar(name);
+            let hint = if similar.is_empty() {
+                String::new()
+            } else {
+                format!(" Similar: {}.", json!(similar))
+            };
+            return Err(HostError::state(format!(
+                "There is no branch {} in this project, so nothing was changed.{hint}",
+                json!(name)
+            )));
         }
-        _ => once(asked.branches.iter().map(|name| without_prefix(name))),
-    };
+    }
+    let mut branches = Vec::new();
+    for name in &asked.branches {
+        let forms = forms(existing.as_ref(), name);
+        if !branches.contains(&forms) {
+            branches.push(forms);
+        }
+    }
     let mut tries = TRIES;
     loop {
         let read = store.git_favorites_for_workspace(&folder).await;
@@ -191,7 +185,7 @@ pub(super) async fn branch_favorites(
         }
         let current: Vec<String> = serde_json::from_value(read["branches"].clone())
             .map_err(|_| HostError::state("The favorites could not be read."))?;
-        let (next, done, already) = changed(&current, asked.action, &names);
+        let (next, done, already) = changed(&current, asked.action, &branches);
         if next != current {
             if next.len() > MAX_FAVORITES {
                 return Err(HostError::state(format!(
@@ -218,7 +212,7 @@ pub(super) async fn branch_favorites(
             }
         }
         let missing = existing.as_ref().map(|existing| {
-            let gone = next.iter().filter(|name| existing.find(name).is_none());
+            let gone = next.iter().filter(|name| !existing.has(name));
             gone.collect::<Vec<_>>()
         });
         let mut result = json!({"kind":KIND,"projectId":project_id,"projectName":project_name,

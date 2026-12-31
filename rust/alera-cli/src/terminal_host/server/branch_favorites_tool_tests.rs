@@ -82,21 +82,39 @@ async fn an_unknown_branch_changes_nothing_and_names_similar_ones() {
     assert_eq!(stored(&fixture).await, Value::Null);
 }
 
+const FULL: &str = "refs/remotes/origin/shared";
+
 #[tokio::test]
-async fn a_remote_branch_is_kept_like_in_the_apps_and_removed_in_both_forms() {
+async fn both_names_of_a_remote_branch_are_one_favorite() {
     let fixture = in_repository().await;
-    star(&fixture, &["refs/remotes/origin/shared"]).await;
-    let branches = json!(["refs/remotes/origin/shared"]);
-    let add = json!({"action":"add","projectId":"project","branches":branches});
-    ask(&fixture, add).await.unwrap();
-    assert_eq!(
-        stored(&fixture).await,
-        json!(["refs/remotes/origin/shared", "origin/shared"])
-    );
+    star(&fixture, &[FULL]).await;
+    let add = json!({"action":"add","projectId":"project","branches":["origin/shared",FULL]});
+    let seen = ask(&fixture, add.clone()).await.unwrap();
+    assert_eq!(seen["alreadyFavorites"], json!(["origin/shared"]));
+    assert_eq!(seen["changed"], false);
+    assert_eq!(stored(&fixture).await, json!([FULL]), "it is not rewritten");
     let remove = json!({"action":"remove","projectId":"project","branches":["origin/shared"]});
     let removed = ask(&fixture, remove).await.unwrap();
     assert_eq!(removed["removed"], json!(["origin/shared"]));
     assert_eq!(removed["favorites"], json!([]));
+    let added = ask(&fixture, add).await.unwrap();
+    assert_eq!(added["favorites"], json!(["origin/shared"]));
+}
+
+#[tokio::test]
+async fn a_local_branch_with_the_name_of_a_remote_one_is_kept_apart() {
+    let fixture = in_repository().await;
+    let repo = Repository::open(fixture.dir.path().join("project")).unwrap();
+    let main = repo.refname_to_id("refs/heads/main").unwrap();
+    let main = repo.find_commit(main).unwrap();
+    repo.branch("origin/shared", &main, false).unwrap();
+    star(&fixture, &["origin/shared"]).await;
+    let one =
+        |action: &str, name: &str| json!({"action":action,"projectId":"project","branches":[name]});
+    let added = ask(&fixture, one("add", FULL)).await.unwrap();
+    assert_eq!(added["favorites"], json!(["origin/shared", FULL]));
+    let removed = ask(&fixture, one("remove", "origin/shared")).await.unwrap();
+    assert_eq!(removed["favorites"], json!([FULL]));
 }
 
 #[tokio::test]

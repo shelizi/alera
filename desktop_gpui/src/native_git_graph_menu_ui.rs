@@ -182,7 +182,7 @@ impl Workbench {
                 });
                 menu = menu.item(command(&owner, locale, if target.is_favorite() { "Remove From Favorites" } else { "Add To Favorites" }, UiIcon::Star, move |view, _, cx| {
                     let key = favorite.favorite_key();
-                    if favorite.current_in(view) && view.graph_favorites_for(favorite.request()).contains(&key) == favorite.is_favorite() {
+                    if favorite.current_in(view) && view.is_graph_favorite(favorite.request(), &key) == favorite.is_favorite() {
                         view.persist_graph_favorite_for(favorite.request(), key, cx);
                     }
                 }).disabled(!enabled));

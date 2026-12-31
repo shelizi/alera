@@ -1,7 +1,7 @@
 //! Rust Host-owned Git favorites for GPUI Git Graph.
 use super::*;
 use alera_gpui_desktop::runtime_bridge::{parse_workspace_git_favorites,WorkspaceGitFavorites};
-use alera_gpui_desktop::git_history::ScopedGitFavorites;
+use alera_gpui_desktop::git_history::{has_local_branch,is_favorite_branch,mark_favorite_branches,toggled_favorite_branches,ScopedGitFavorites};
 
 /// Never rebase a stale UI toggle on top of a different client's edit.
 fn review_favorite_write(observed:&WorkspaceGitFavorites,scope:&str,expected:&[String])->std::io::Result<()>{
@@ -12,6 +12,12 @@ fn review_favorite_write(observed:&WorkspaceGitFavorites,scope:&str,expected:&[S
 }
 
 impl Workbench {
+    /// `key` is a local branch name or a full `refs/remotes/` reference.
+    pub(super) fn is_graph_favorite(&self,request:u64,key:&str)->bool{
+        is_favorite_branch(self.graph_favorites_for(request),key,|name|
+            self.graph_history(request).is_some_and(|history|has_local_branch(&history.branches,name)))
+    }
+
     pub(super) fn can_edit_root_git_favorites(&self)->bool{
         !self.git_favorites_busy && self.git_favorites_scope.is_some() && self.runtime_bridge.is_some()
     }
@@ -33,10 +39,7 @@ impl Workbench {
                 if self.git_history_open{self.refresh_git_history(cx);}
             }else if let Some(history)=self.git_history.as_mut(){
                 let history=Arc::make_mut(history);
-                for row in &mut history.branches{
-                    let key=if row.remote{format!("refs/remotes/{}",row.name)}else{row.name.clone()};
-                    row.favorite=favorites.contains(&key);
-                }
+                mark_favorite_branches(&mut history.branches,&favorites);
                 history.branches.sort_by(|a,b|b.current.cmp(&a.current).then(b.favorite.cmp(&a.favorite)).then_with(||a.name.cmp(&b.name)));
             }
         }
@@ -198,9 +201,9 @@ impl Workbench {
             self.model.set_status("Ambiguous local/remote favorite name; cannot safely save");
             cx.notify();return;
         }
-        let mut next=expected.clone();
-        if let Some(index)=next.iter().position(|name|name==&branch){next.remove(index);}
-        else{next.push(branch);}
+        let next=toggled_favorite_branches(&expected,&branch,|name|if directory.is_some(){
+            self.git_history.as_ref().is_some_and(|history|has_local_branch(&history.branches,name))
+        }else{self.git_local_branches.iter().any(|local|local==name)});
         if next.len()>80{
             self.model.set_status("Shared favorites support at most 80 branches");
             cx.notify();return;

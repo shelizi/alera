@@ -3,6 +3,7 @@
 //! It never owns, saves, closes or duplicates Editor buffers or Host PTYs.
 
 use super::*;
+use alera_gpui_desktop::git_history::{has_local_branch, is_favorite_branch};
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
 use alera_gpui_desktop::visual_tokens::{ACCENT, FAINT};
 use gpui_kit::component::Sizable as _;
@@ -473,7 +474,7 @@ impl Workbench {
                     name: row.name.clone(), remote: row.remote,
                     label: format!("{}{}{}", if row.current { "✓ " } else { "" }, if row.remote { "☁ " } else { "" }, row.name),
                 };
-                let favorite = favorites.contains(&branch.reference());
+                let favorite = is_favorite_branch(favorites, &branch.reference(), |name| has_local_branch(branches, name));
                 rows.push(FavoriteBranchRow { branch, favorite, current: row.current });
             }
         }
@@ -524,8 +525,11 @@ impl Workbench {
                         }
                         let key = row.branch.reference();
                         // A delayed click may not invert a newer Host favorite.
-                        let favorites=if mode.local_inventory(){view.git_history_options.favorites.as_slice()}else{view.git_history_options.graph_favorites()};
-                        if favorites.contains(&key) == row.favorite {
+                        let favorite = if mode.local_inventory() { view.git_history_options.favorites.contains(&key) } else {
+                            let branches = view.git_history.as_ref().map(|history| history.branches.as_slice()).unwrap_or_default();
+                            is_favorite_branch(view.git_history_options.graph_favorites(), &key, |name| has_local_branch(branches, name))
+                        };
+                        if favorite == row.favorite {
                             if mode.local_inventory(){view.persist_root_git_favorite(key,cx);}else{view.persist_shared_git_favorite(key, cx);}
                         }
                     });
