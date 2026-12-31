@@ -137,8 +137,9 @@ const MAX_QUOTA_STOP_CHARS: usize = 600;
 /// to be the limit itself, its reset time or the advice that comes with it, so
 /// a report about work on limits is never taken for one, however short it is.
 pub(super) fn report_is_quota_stop(text: &str) -> bool {
-    static PARTS: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"[.!?](?:\s+|$)|[\r\n·∙|]+|\s{2,}|\s[-–—]\s").unwrap());
+    static PARTS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"[.!?](?:\s+|$)|[\r\n·∙|]+|\s{2,}|\s[-\x{2013}\x{2014}]\s").unwrap()
+    });
     static LIMIT: LazyLock<Regex> = LazyLock::new(|| {
         const NAME: &str = r"(?:(?:the|your|current|claude|ai|opus|sonnet|haiku|fable|codex|gemini|google|model|usage|weekly|daily|hourly|monthly|session|5[- ]hour|free|pro|max|plan|[\d.]+|api|request|token|rate|individual)[\s-]+){0,6}";
         // What may follow in the same sentence.
