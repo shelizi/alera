@@ -4,6 +4,8 @@ use std::path::Path;
 use git2::{BranchType, ErrorCode, Repository, WorktreeAddOptions, WorktreePruneOptions};
 
 use crate::git_cli::git_in_dir;
+mod worktree_links;
+pub use worktree_links::detach_worktree_directory_links;
 mod acceptance_check;
 mod acceptance_risk_scan;
 mod archive_operations;
@@ -407,6 +409,35 @@ pub fn remove_worktree(repo_path: &str, path: &str, force: bool) -> Result<(), G
 
     let mut options = WorktreePruneOptions::new();
     options.valid(true).working_tree(true).locked(force);
+    if !force {
+        let changes = git_in_dir(
+            worktree.path(),
+            &["status", "--porcelain=v1", "--untracked-files=all"],
+        )
+        .map_err(|error| GitError::new(GitErrorKind::GitCli, error.to_string()))?;
+        if !changes.trim().is_empty() {
+            let count = changes.lines().filter(|line| !line.is_empty()).count();
+            return Err(GitError::new(
+                GitErrorKind::Conflict,
+                format!("Worktree has uncommitted or untracked files ({count})"),
+            ));
+        }
+    }
+    if !worktree
+        .is_prunable(Some(&mut options))
+        .map_err(GitError::from_git2)?
+    {
+        return Err(GitError::new(
+            GitErrorKind::Conflict,
+            format!("Worktree is locked or cannot be pruned: {path}"),
+        ));
+    }
+    detach_worktree_directory_links(worktree.path()).map_err(|error| {
+        GitError::new(
+            GitErrorKind::Internal,
+            format!("Could not remove worktree directory link: {error}"),
+        )
+    })?;
     if let Err(error) = worktree.prune(Some(&mut options)) {
         if Path::new(path).exists() {
             return Err(GitError::from_git2(error));
