@@ -3368,6 +3368,11 @@ const managementStrings = <String, List<String>>{
     '这个 Host 目前不接收文件。移除文件后才能只发送文字。',
     'この Host は今ファイルを受け取れません。ファイルを削除すると文章だけ送れます。',
   ],
+  'This Host sends to one Bot at a time. Keep only one.': [
+    '這個 Host 一次只能發給一個 Bot。請只保留一個。',
+    '这个 Host 一次只能发给一个 Bot。请只保留一个。',
+    'この Host は一度に 1 つの Bot にしか送れません。1 つだけ残してください。',
+  ],
   'This Terminal was moved from another worktree. Close its tab instead.': [
     '這個終端機是從別的 Worktree 移過來的，請改為關閉它的分頁。',
     '这个终端是从别的工作树移过来的，请改为关闭它的标签页。',

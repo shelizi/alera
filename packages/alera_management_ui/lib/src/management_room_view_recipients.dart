@@ -22,6 +22,9 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     if (_files.items.isNotEmpty && !_takesFiles) {
       return 'This Host does not take files now. Remove them to send only the text.';
     }
+    if (_alsoTo.isNotEmpty && !_rooms.offers('severalBots')) {
+      return 'This Host sends to one Bot at a time. Keep only one.';
+    }
     return null;
   }
 

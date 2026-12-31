@@ -9,6 +9,7 @@ import 'management_rooms_test.dart' hide main;
 
 const _takesNoFiles =
     'This Host does not take files now. Remove them to send only the text.';
+const _oneBot = 'This Host sends to one Bot at a time. Keep only one.';
 
 final _attach = find.byKey(const Key('management-room-attach'));
 final _removeFile = find.byTooltip('Remove Attachment');
@@ -57,6 +58,30 @@ void main() {
     await send(tester);
     expect(rooms.posted.single['text'], 'Read it');
     expect(rooms.posted.single.containsKey('attachments'), isFalse);
+    await close(tester);
+  });
+
+  testWidgets('several Bots are not sent to a Host that takes one', (
+    tester,
+  ) async {
+    final rooms = SeveralBots();
+    await _open(tester, rooms.panel());
+    await name(tester, '@Sco', 'Scout');
+    await name(tester, '@Wri', 'Writer');
+    await _write(tester, 'Hi');
+    await _offers(tester, rooms, const ['undo']);
+    expect(find.text(_oneBot), findsOneWidget);
+    await send(tester);
+    expect(rooms.posted, isEmpty);
+    expect(written(tester), 'Hi');
+    await tester.tap(
+      find.descendant(of: chip(bot), matching: find.byType(IconButton)),
+    );
+    await settle(tester);
+    expect(find.text(_oneBot), findsNothing);
+    await send(tester);
+    expect(rooms.posted.single['target'], {'kind': 'bot', 'id': writer});
+    expect(rooms.posted.single.containsKey('alsoTo'), isFalse);
     await close(tester);
   });
 }
