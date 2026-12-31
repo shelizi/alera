@@ -397,6 +397,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
       ownAnswers: _rooms.offers('ownAnswers'),
       projectName: _rooms.ofProject(message.projectId)?.name,
       touch: widget.touch,
+      phone: _rooms.client.isRemote,
       localFiles: widget.localFiles,
       changes: switch (message.changes) {
         final changes? when _rooms.offers('changes') =>
@@ -435,6 +436,10 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
             : null,
         stop: null,
         showProject: null,
+        reclaim: null,
+        takeOver: null,
+        handBack: null,
+        askLead: null,
         answer: widget.canControl
             ? (choices, own) => _answer(message, choices, own)
             : null,

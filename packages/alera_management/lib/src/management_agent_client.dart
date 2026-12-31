@@ -14,6 +14,12 @@ typedef ManagementRpc = Future<Object?> Function(
   Duration timeout,
 );
 
+/// A refusal of a Host that names its reason by a code. The errors of every
+/// app's connection implement it.
+abstract interface class ManagementCodedFailure implements Exception {
+  String get code;
+}
+
 /// Thin, explicitly addressed RPC adapter. It never infers a management
 /// target from a selected project, tab, other device or cached generation.
 class ManagementAgentClient {
@@ -166,8 +172,15 @@ class ManagementAgentClient {
 
   /// Ends work of the user. A phone is told nothing about it, so the answer is
   /// not read.
-  Future<void> acceptRoomWork(String id, String evidence) =>
-      request('acceptAssignment', {'assignmentId': id, 'evidence': evidence});
+  Future<void> acceptRoomWork(
+    String id,
+    String evidence, {
+    bool confirmed = false,
+  }) => request('acceptAssignment', {
+    'assignmentId': id,
+    'evidence': evidence,
+    if (confirmed) 'confirmed': true,
+  });
 
   /// Asks the Bot that is responsible for the work, or the lead, to check the
   /// report. Nothing is accepted by that.
@@ -181,8 +194,10 @@ class ManagementAgentClient {
       );
 
   /// The same from the group chat, see [acceptRoomWork].
-  Future<void> stopRoomWork(String id) =>
-      request('stopAssignment', {'assignmentId': id});
+  Future<void> stopRoomWork(String id, {bool confirmed = false}) => request(
+    'stopAssignment',
+    {'assignmentId': id, if (confirmed) 'confirmed': true},
+  );
 
   /// The next Agent starts fresh and reads the conversation so far.
   Future<ManagementJson> switchAgent({

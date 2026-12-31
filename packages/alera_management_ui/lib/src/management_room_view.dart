@@ -25,6 +25,7 @@ import 'management_message_links.dart';
 import 'management_project_filter.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
+import 'management_peer_orders.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_commands.dart';
 import 'management_room_draft.dart';
@@ -240,6 +241,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _draft.addListener(_draftChanged);
     _files.addListener(_redraw);
     _rooms.addListener(_changed);
+    _rooms.confirmTakenOver = _askTakenOver;
     final every = Duration(seconds: widget.touch ? 30 : 10);
     var waited = Duration.zero;
     _catchUp = Timer.periodic(every, (_) {
@@ -259,6 +261,90 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _enter();
     _lookForAgents();
     _openWanted();
+  }
+
+  Future<bool> _askTakenOver(
+    ManagementPeerOrder order,
+    String computer,
+  ) async =>
+      mounted &&
+      await confirmManagementTakenOver(
+        context,
+        order,
+        computer,
+        touch: widget.touch,
+      );
+
+  /// Whether a Stop can be offered for work on another computer. A phone does
+  /// not stop what a lead gave out and someone over there is in charge of.
+  bool _stops(ManagementAssignment item) =>
+      !(_rooms.client.isRemote &&
+          item.remote?.leadBotId != null &&
+          item.remote!.takenOver);
+
+  /// Work on another computer is asked about first. Taken over work is asked
+  /// about once the Host has said so.
+  Future<void> _stopWork(ManagementAssignment item) async {
+    final remote = item.remote;
+    if (remote != null &&
+        !remote.takenOver &&
+        !await confirmManagementPeerOrder(
+          context,
+          title: 'Stop Work on {name}?',
+          lines: const ['The Agent working on it there is stopped.'],
+          action: 'Stop',
+          values: {'name': remote.hostName},
+          touch: widget.touch,
+        )) {
+      return;
+    }
+    await _rooms.stop(item);
+  }
+
+  Future<void> _takeBack(ManagementAssignment item) async {
+    final name = item.remote!.hostName;
+    if (await confirmManagementPeerOrder(
+      context,
+      title: 'Take Back From {name}?',
+      lines: const [
+        '{name} is no longer in charge. Whoever gave the work out is in charge again.',
+      ],
+      action: 'Take Back',
+      values: {'name': name},
+      touch: widget.touch,
+    )) {
+      await _rooms.takeBackRemote(item);
+    }
+  }
+
+  Future<void> _takeOver(ManagementAssignment item) async {
+    if (await confirmManagementPeerOrder(
+      context,
+      title: 'Take Over This Work?',
+      lines: const [
+        'You take charge here. The lead on {name} can no longer give it orders until you hand it back.',
+      ],
+      action: 'Take Over',
+      values: {'name': item.from ?? ''},
+      touch: widget.touch,
+    )) {
+      await _rooms.takeOverPeer(item);
+    }
+  }
+
+  Future<void> _askLeadToJoin(ManagementAssignment item) async {
+    if (await confirmManagementPeerOrder(
+      context,
+      title: 'Ask the Lead to Join?',
+      lines: const [
+        'The lead on this computer checks this work until you accept it or hand it back. The lead on {name} only sees how it goes.',
+      ],
+      action: 'Ask to Join',
+      values: {'name': item.from ?? ''},
+      touch: widget.touch,
+    )) {
+      await _rooms.askLeadForPeer(item);
+    }
   }
 
   void _openWanted() {
@@ -290,8 +376,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
     if (identical(old.controller, widget.controller)) return;
     old.controller.removeListener(_changed);
+    if (old.controller.confirmTakenOver == _askTakenOver) {
+      old.controller.confirmTakenOver = null;
+    }
     _forgetAgents(old.controller);
     _rooms.addListener(_changed);
+    _rooms.confirmTakenOver = _askTakenOver;
     _enter();
     _lookForAgents();
     _offerLead();
@@ -299,6 +389,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   @override
   void dispose() {
+    if (_rooms.confirmTakenOver == _askTakenOver) {
+      _rooms.confirmTakenOver = null;
+    }
     _rooms.removeListener(_changed);
     _forgetAgents(_rooms);
     _catchUp?.cancel();
@@ -1235,8 +1328,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           (item.workerBotId != null || item.remote?.stopping == false) &&
               item.state.active &&
               widget.canControl &&
+              _stops(item) &&
               (widget.canDecide || _rooms.offers('stopWork'))
-          ? () => unawaited(_rooms.stop(item))
+          ? () => unawaited(_stopWork(item))
           : null,
       close: decide && item.canClose && _rooms.offers('close')
           ? () => unawaited(_closeWorker(item))
@@ -1398,6 +1492,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ? _rooms.worker(message.target!.id)
         : null;
     final remote = managementIsRemoteProject(message.projectId);
+    final phone = _rooms.client.isRemote;
+    // Work on another computer is what a further message is written to.
+    final there = remote
+        ? _rooms.worker(message.assignmentId ?? message.target?.id)
+        : null;
+    final further = _rooms.isFurtherRemoteMessage(message);
+    final leadOnly = phone && (there?.remote?.leadBotId != null);
+    // The buttons of the newest card of work between two computers.
+    final between = control && newest ? worker : null;
+    final peer = between?.peerControl;
     VoidCallback? open(ManagementAssignment? item) => item?.remote != null
         ? () => unawaited(showManagementRemotePlace(context, item!))
         : item?.workerBotId != null
@@ -1420,9 +1524,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         }.contains(message.delivery);
     final outgoing = _rooms.isOutgoing(message);
     // Nothing can refer to what the Host does not have.
-    // The Agent on another computer takes no further messages yet.
-    final answers = control && !outgoing && !remote
+    // Work on another computer takes further messages only while the Host
+    // says so, which an older one never does.
+    final answers = !control || outgoing
+        ? null
+        : !remote
         ? _replyTarget(message)
+        : there?.remote != null && _rooms.isReachable(there!.id) && !leadOnly
+        ? (bot: false, id: there.id, name: there.profileName)
         : null;
     final held = message.held;
     final takesBack = control && _takesBack(message);
@@ -1455,16 +1564,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       cancel:
           control &&
               !held &&
-              message.isAny(const {ManagementRoomDelivery.queued})
+              (message.isAny(const {ManagementRoomDelivery.queued}) ||
+                  // Its files are still on their way.
+                  further &&
+                      message.isAny(const {ManagementRoomDelivery.sending}) &&
+                      (there?.remote?.hasPendingFiles ?? false) &&
+                      message.files.isNotEmpty)
           ? () => unawaited(_rooms.cancel(message))
           : null,
       retry:
           control &&
-              message.isAny(const {ManagementRoomDelivery.failed}) &&
+              (message.isAny(const {ManagementRoomDelivery.failed}) ||
+                  further &&
+                      message.isAny(const {
+                        ManagementRoomDelivery.uncertain,
+                      })) &&
+              !(further && leadOnly) &&
               // Work of another computer that never began is sent again there.
               (message.from == null || target != null) &&
               // Only the computer itself may send work to another one.
-              (!remote || !_rooms.client.isRemote) &&
+              (!remote || further || !phone) &&
               (outgoing ||
                   target?.bot != false ||
                   _rooms.isReachable(target?.id))
@@ -1494,15 +1613,32 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           control &&
               newest &&
               worker?.remote?.stopping != true &&
+              (worker == null || _stops(worker)) &&
               (widget.canDecide || _rooms.offers('stopWork')) &&
               ((state?.active ?? false) ||
                   (worker?.remote?.hasPendingFiles ?? false))
-          ? () => unawaited(_rooms.stop(worker!))
+          ? () => unawaited(_stopWork(worker!))
           : null,
       check: control && !outgoing && remote
           ? _checkOf(newest ? worker : _sentTo(message))
           : null,
       showProject: () => _rooms.open(message.projectId),
+      reclaim: !phone && (between?.remote?.canTakeBack ?? false)
+          ? () => unawaited(_takeBack(between!))
+          : null,
+      takeOver: !phone && (peer?.canTakeOver ?? false)
+          ? () => unawaited(_takeOver(between!))
+          : null,
+      handBack: !phone && (peer?.canHandBack ?? false)
+          ? () => unawaited(_rooms.handBackPeer(between!))
+          : null,
+      askLead:
+          !phone &&
+              peer != null &&
+              peer.owner != ManagementPeerOwner.hostLead &&
+              (peer.canTakeOver || peer.canHandBack)
+          ? () => unawaited(_askLeadToJoin(between!))
+          : null,
       answer: control ? (choices, own) => _answer(message, choices, own) : null,
       resolveBotCreation: control && message.question?.botCreation != null
           ? (approved) => _rooms.resolveBotCreation(message, approved)
@@ -1960,6 +2096,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           told: look.open ? _rooms.worker(message.target?.id) : null,
           marked: look.marked,
           touch: widget.touch,
+          phone: _rooms.client.isRemote,
           localFiles: widget.localFiles ?? !widget.touch,
           review: _review(message, look.newest),
           onOpenHandedOver: widget.onOpenChat,

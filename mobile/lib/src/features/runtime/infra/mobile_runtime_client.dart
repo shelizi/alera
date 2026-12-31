@@ -4,6 +4,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as upload_crypto;
+import 'package:alera_management/alera_management.dart'
+    show ManagementCodedFailure;
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
@@ -117,7 +119,7 @@ final class const MobileRuntimeConflictException({
   required final String code,
   required final String message,
   final Map<String, Object?> details = const <String, Object?>{},
-}) implements Exception {
+}) implements ManagementCodedFailure {
   @override
   String toString() => message;
 }

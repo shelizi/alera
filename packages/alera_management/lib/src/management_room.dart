@@ -379,6 +379,8 @@ class ManagementRoomMessage {
     this.searchMatches = const [],
     this.from,
     this.peerFiles,
+    this.remoteAt,
+    this.whileAway = false,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -478,6 +480,8 @@ class ManagementRoomMessage {
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
         from: json['from'] as String?,
+        remoteAt: DateTime.tryParse(json['remoteAt']?.toString() ?? ''),
+        whileAway: json['whileAway'] == true,
         peerFiles: ManagementRemoteIncomingFiles.fromJson(json['peerFiles']),
       );
     }
@@ -553,6 +557,12 @@ class ManagementRoomMessage {
   /// The computer that asked this one for the work it is about.
   final String? from;
   final ManagementRemoteIncomingFiles? peerFiles;
+
+  /// When the other computer saw what this message tells.
+  final DateTime? remoteAt;
+
+  /// This computer heard of it only later, because it was not connected.
+  final bool whileAway;
 
   /// Unicode scalar ranges matched by fuzzy room search.
   final List<(int, int)> searchMatches;
@@ -1355,6 +1365,9 @@ extension ManagementRoomRequests on ManagementAgentClient {
     List<ManagementRoomTarget> alsoTo = const [],
     List<ManagementAttachment> attachments = const [],
     bool undo = false,
+    // Only after the Host refused with `taken_over` and the user agreed. An
+    // older Host refuses the field.
+    bool confirmed = false,
   }) async => _stored(
     await request('postRoomMessage', {
       'messageId': id,
@@ -1366,6 +1379,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
         'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
       if (alsoTo.isNotEmpty) 'alsoTo': [for (final bot in alsoTo) bot.id],
       if (undo) 'undo': true,
+      if (confirmed) 'confirmed': true,
       ..._files(attachments),
     }),
   );

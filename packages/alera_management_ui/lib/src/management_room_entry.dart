@@ -11,6 +11,7 @@ import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
 import 'management_remote_hosts.dart';
+import 'management_peer_orders.dart';
 import 'management_remote_work_widgets.dart';
 import 'management_room_question.dart';
 import 'management_room_sent.dart';
@@ -35,6 +36,14 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? discard,
   VoidCallback? accept,
   VoidCallback? stop,
+
+  /// Takes charge again of work someone on the other computer took over.
+  VoidCallback? reclaim,
+
+  /// For work another computer gave this one.
+  VoidCallback? takeOver,
+  VoidCallback? handBack,
+  VoidCallback? askLead,
 
   /// Asks the other computer how the work stands.
   VoidCallback? check,
@@ -91,6 +100,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.onOpenHandedOver,
     this.current = false,
     this.touch = false,
+    this.phone = false,
     this.tools = const [],
     this.folded = false,
     this.onFold,
@@ -144,6 +154,9 @@ class ManagementRoomEntry extends StatelessWidget {
   /// Whether it was just looked for.
   final bool marked;
   final bool touch;
+
+  /// A paired phone or browser, which cannot do everything.
+  final bool phone;
 
   /// Buttons at the end of the heading.
   final List<Widget> tools;
@@ -239,6 +252,15 @@ class ManagementRoomEntry extends StatelessWidget {
   /// It is about a project of another computer.
   bool get _remote => managementIsRemoteProject(message.projectId);
 
+  /// It was written for work that already runs on another computer.
+  bool get _further => switch (message.target) {
+    final target? => _remote && !target.bot && target.id != message.id,
+    null => false,
+  };
+
+  /// Of work between two computers, whose buttons a phone has to hit.
+  bool get _betweenComputers => _remote || message.from != null;
+
   /// Nobody is asked while the computers are not connected.
   bool get _isAsked => switch (sent?.remote) {
     final remote? =>
@@ -278,6 +300,10 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Stop', actions.stop),
       ('Undo', actions.undo),
       ('Take Back', actions.takeBack),
+      ('Take Back', actions.reclaim),
+      ('Take Over', actions.takeOver),
+      ('Hand Back', actions.handBack),
+      ('Ask the Lead to Join', actions.askLead),
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
@@ -305,7 +331,9 @@ class ManagementRoomEntry extends StatelessWidget {
         : sent != null && !_isAsked
         ? 'State Unknown'
         : _remote && message.delivery == ManagementRoomDelivery.uncertain
-        ? 'Asking the Other Computer…'
+        ? (_further
+              ? 'It Is Not Known Whether It Arrived'
+              : 'Asking the Other Computer…')
         : _deliveryLabel(message.delivery);
     final takenBack = _takenBackLabel(message.takenBack);
     // Several Bots get along at their own pace, unless nothing differs yet.
@@ -594,6 +622,41 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 4),
               child: ManagementRemoteState(worker!),
             ),
+          if (current && worker != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 4),
+              child: ManagementPeerOwnerLine(worker!, phone: phone),
+            ),
+          // Its files on their way, on the message they were added to.
+          if (_further &&
+              !current &&
+              message.files.isNotEmpty &&
+              (message.delivery == ManagementRoomDelivery.queued ||
+                  message.delivery == ManagementRoomDelivery.sending))
+            if (told case final told? when ManagementRemoteState.of(told))
+              Padding(
+                padding: const EdgeInsets.only(left: 20, top: 4),
+                child: ManagementRemoteState(told),
+              ),
+          if (message.whileAway)
+            if (message.remoteAt?.toLocal() case final at?)
+              Padding(
+                padding: const EdgeInsets.only(left: 20, top: 4),
+                child: ManagementText(
+                  'Happened at {time}, while this computer was not connected.',
+                  values: {
+                    'time': [
+                      local.formatShortMonthDay(at),
+                      local.formatTimeOfDay(
+                        TimeOfDay.fromDateTime(at),
+                        alwaysUse24HourFormat:
+                            MediaQuery.alwaysUse24HourFormatOf(context),
+                      ),
+                    ].join(' '),
+                  },
+                  style: muted,
+                ),
+              ),
           if (lastReport && ManagementWorkEvidence.of(worker))
             ManagementWorkEvidence(worker!, words: accepted),
           // What a Bot tells a worker is on its way like a message of the user.
@@ -648,7 +711,16 @@ class ManagementRoomEntry extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 4,
               children: [
-                if (actions.accept case final accept?)
+                if (actions.accept case final accept?
+                    when worker?.remote != null)
+                  ManagementMainButton(
+                    label: accepting ? 'Accepting…' : 'Accept Work',
+                    icon: Icons.check,
+                    color: ManagementColors.done,
+                    touch: touch,
+                    onPressed: accepting ? null : accept,
+                  )
+                else if (actions.accept case final accept?)
                   (worker?.leadCheck == null
                       ? ManagementMainButton.accept
                       : ManagementMainButton.askLead)(
@@ -680,7 +752,10 @@ class ManagementRoomEntry extends StatelessWidget {
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 26),
+                      minimumSize: Size(
+                        0,
+                        touch && _betweenComputers ? 44 : 26,
+                      ),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       textStyle: theme.textTheme.labelMedium,
                     ),

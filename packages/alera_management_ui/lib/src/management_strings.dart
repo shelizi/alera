@@ -3657,4 +3657,334 @@ const managementStrings = <String, List<String>>{
   'Search': ['搜尋', '搜索', '検索'],
   'Shield': ['盾牌', '盾牌', 'シールド'],
   'Test': ['測試', '测试', 'テスト'],
+  'Send Anyway': ['仍要送出', '仍要发送', 'それでも送信'],
+  'Accept Anyway': ['仍要驗收', '仍要验收', 'それでも受け入れる'],
+  'Stop Anyway': ['仍要停止', '仍要停止', 'それでも停止'],
+  'Taken Over On Another Computer': [
+    '已在另一台電腦接手',
+    '已在另一台电脑接手',
+    '別のコンピューターで引き継ぎ済み',
+  ],
+  'This work was taken over on {computer}. Go on anyway?': [
+    '{computer} 上已有人接手這項工作。仍要繼續嗎？',
+    '{computer} 上已有人接手这项工作。仍要继续吗？',
+    'この作業は {computer} で引き継がれています。続けますか？',
+  ],
+  'Its Agent gets your message. {computer} stays in charge.': [
+    'Agent 會收到你的訊息，負責方仍是 {computer}。',
+    'Agent 会收到你的消息，负责方仍是 {computer}。',
+    'Agent にメッセージが届きます。担当は {computer} のままです。',
+  ],
+  'The work is accepted and ends there.': [
+    '工作會視為驗收完成，在那台電腦結束。',
+    '工作会视为验收完成，在那台电脑结束。',
+    '作業は受け入れられ、そのコンピューターで終了します。',
+  ],
+  'The Agent working on it there is stopped.': [
+    '那台電腦上正在做這項工作的 Agent 會停止。',
+    '那台电脑上正在做这项工作的 Agent 会停止。',
+    'そのコンピューターで作業中の Agent は停止します。',
+  ],
+  'Stop Work on {name}?': [
+    '停止 {name} 上的工作？',
+    '停止 {name} 上的工作？',
+    '{name} の作業を停止しますか？',
+  ],
+  'Take Back From {name}?': [
+    '從 {name} 收回？',
+    '从 {name} 收回？',
+    '{name} から取り戻しますか？',
+  ],
+  '{name} is no longer in charge. Whoever gave the work out is in charge again.':
+      [
+        '{name} 不再負責這項工作，改回由原本派工的一方負責。',
+        '{name} 不再负责这项工作，改回由原来派工的一方负责。',
+        '{name} は担当ではなくなり、作業を出した側が再び担当します。',
+      ],
+  'Take Over': ['接手', '接手', '引き継ぐ'],
+  'Take Over This Work?': ['接手這項工作？', '接手这项工作？', 'この作業を引き継ぎますか？'],
+  'You take charge here. The lead on {name} can no longer give it orders until you hand it back.':
+      [
+        '改由你在這台負責。交還之前，{name} 的組長不能再對它下指令。',
+        '改由你在这台负责。交还之前，{name} 的组长不能再对它下指令。',
+        'このコンピューターであなたが担当します。返すまで {name} のリードは指示できません。',
+      ],
+  'Hand Back': ['交還', '交还', '返す'],
+  'Ask the Lead to Join': ['請組長加入', '请组长加入', 'リードに参加を依頼'],
+  'Ask the Lead to Join?': ['請組長加入？', '请组长加入？', 'リードに参加を依頼しますか？'],
+  'The lead on this computer checks this work until you accept it or hand it back. The lead on {name} only sees how it goes.':
+      [
+        '由這台的組長檢查這項工作，直到你驗收或交還為止。{name} 的組長只能看進度。',
+        '由这台的组长检查这项工作，直到你验收或交还为止。{name} 的组长只能看进度。',
+        '受け入れるか返すまで、このコンピューターのリードが作業を確認します。{name} のリードは進み具合を見るだけです。',
+      ],
+  'Ask to Join': ['請組長加入', '请组长加入', '参加を依頼'],
+  'Accept Work': ['驗收', '验收', '受け入れる'],
+  'Accepting…': ['正在驗收…', '正在验收…', '受け入れ中…'],
+  'It Is Not Known Whether It Arrived': ['不確定是否已送達', '不确定是否已送达', '届いたか不明です'],
+  'Happened at {time}, while this computer was not connected.': [
+    '發生於 {time}，當時這台電腦離線。',
+    '发生于 {time}，当时这台电脑离线。',
+    '{time} に起きました。このときコンピューターは未接続でした。',
+  ],
+  'Accepted on {name}.': [
+    '已在 {name} 驗收。',
+    '已在 {name} 验收。',
+    '{name} で受け入れられました。',
+  ],
+  'Accepted by the lead on {name}.': [
+    '已由 {name} 的組長驗收。',
+    '已由 {name} 的组长验收。',
+    '{name} のリードが受け入れました。',
+  ],
+  'Accepted by the lead on this computer.': [
+    '已由這台電腦的組長驗收。',
+    '已由这台电脑的组长验收。',
+    'このコンピューターのリードが受け入れました。',
+  ],
+  'Accepted from this computer.': [
+    '已在這台電腦驗收。',
+    '已在这台电脑验收。',
+    'このコンピューターから受け入れました。',
+  ],
+  'Accepted on this computer.': [
+    '已在這台電腦驗收。',
+    '已在这台电脑验收。',
+    'このコンピューターで受け入れました。',
+  ],
+  'Taken over on {name} by its user.': [
+    '{name} 的使用者已接手。',
+    '{name} 的用户已接手。',
+    '{name} のユーザーが引き継ぎました。',
+  ],
+  'Taken over on {name} by its lead.': [
+    '{name} 的組長已接手。',
+    '{name} 的组长已接手。',
+    '{name} のリードが引き継ぎました。',
+  ],
+  'The lead on this computer is in charge.': [
+    '由這台電腦的組長負責。',
+    '由这台电脑的组长负责。',
+    'このコンピューターのリードが担当しています。',
+  ],
+  'You are in charge from this computer.': [
+    '由你在這台電腦負責。',
+    '由你在这台电脑负责。',
+    'このコンピューターからあなたが担当しています。',
+  ],
+  'You are in charge of this work.': [
+    '這項工作由你負責。',
+    '这项工作由你负责。',
+    'この作業はあなたが担当しています。',
+  ],
+  '{name} is in charge.': ['由 {name} 負責。', '由 {name} 负责。', '{name} が担当しています。'],
+  'The lead on {name} is in charge.': [
+    '由 {name} 的組長負責。',
+    '由 {name} 的组长负责。',
+    '{name} のリードが担当しています。',
+  ],
+  'A lead gave this work out, so a phone can only stop it.': [
+    '這項工作是組長派出的，手機只能停止。',
+    '这项工作是组长派出的，手机只能停止。',
+    'リードが出した作業のため、電話では停止のみできます。',
+  ],
+  'Not sent. Someone on the other computer is in charge of this work.': [
+    '沒有送出。另一台電腦上已有人接手這項工作。',
+    '没有发送。另一台电脑上已有人接手这项工作。',
+    '送信していません。別のコンピューターで引き継がれています。',
+  ],
+  'The message could not be sent to the other computer. Try again.': [
+    '訊息無法送到另一台電腦，請再試一次。',
+    '消息无法发送到另一台电脑，请重试。',
+    '別のコンピューターに送れませんでした。もう一度お試しください。',
+  ],
+  'The work could not be taken back. Try again.': [
+    '無法收回這項工作，請再試一次。',
+    '无法收回这项工作，请重试。',
+    '作業を取り戻せませんでした。もう一度お試しください。',
+  ],
+  'The work could not be taken over. Try again.': [
+    '無法接手這項工作，請再試一次。',
+    '无法接手这项工作，请重试。',
+    '作業を引き継げませんでした。もう一度お試しください。',
+  ],
+  'The work could not be handed back. Try again.': [
+    '無法交還這項工作，請再試一次。',
+    '无法交还这项工作，请重试。',
+    '作業を返せませんでした。もう一度お試しください。',
+  ],
+  'The work could not be accepted on the other computer. Try again.': [
+    '無法在另一台電腦驗收，請再試一次。',
+    '无法在另一台电脑验收，请重试。',
+    '別のコンピューターで受け入れできませんでした。もう一度お試しください。',
+  ],
+  'A lead gave this work to another computer. Do this on the computer.': [
+    '這項工作是組長派到另一台電腦的，請在電腦上操作。',
+    '这项工作是组长派到另一台电脑的，请在电脑上操作。',
+    'リードが別のコンピューターに出した作業です。コンピューターで操作してください。',
+  ],
+  'Someone took this work over on the other computer before it was read.': [
+    'Agent 讀到之前，另一台電腦上已有人接手。',
+    'Agent 读到之前，另一台电脑上已有人接手。',
+    '読まれる前に別のコンピューターで引き継がれました。',
+  ],
+  'Someone else took this work over before it was read.': [
+    'Agent 讀到之前，已有其他人接手。',
+    'Agent 读到之前，已有其他人接手。',
+    '読まれる前にほかの人が引き継ぎました。',
+  ],
+  'Someone else is in charge of this work now.': [
+    '現在由其他人負責這項工作。',
+    '现在由其他人负责这项工作。',
+    '現在はほかの人が担当しています。',
+  ],
+  'Someone on the other computer is in charge of this work now.': [
+    '現在由另一台電腦上的人負責這項工作。',
+    '现在由另一台电脑上的人负责这项工作。',
+    '現在は別のコンピューターの人が担当しています。',
+  ],
+  'The work ended before it was read.': [
+    'Agent 讀到之前工作已結束。',
+    'Agent 读到之前工作已结束。',
+    '読まれる前に作業が終了しました。',
+  ],
+  'The work ended before this was read.': [
+    'Agent 讀到之前工作已結束。',
+    'Agent 读到之前工作已结束。',
+    '読まれる前に作業が終了しました。',
+  ],
+  'The other computer no longer allows this.': [
+    '另一台電腦不再允許這項操作。',
+    '另一台电脑不再允许这项操作。',
+    '別のコンピューターはこの操作を許可しなくなりました。',
+  ],
+  'The message and the paths of its files exceed 4096 bytes.': [
+    '訊息加上附件路徑超過 4096 位元組。',
+    '消息加上附件路径超过 4096 字节。',
+    'メッセージと添付のパスが 4096 バイトを超えています。',
+  ],
+  'The Agent on the other computer did not get it.': [
+    '另一台電腦上的 Agent 沒有收到。',
+    '另一台电脑上的 Agent 没有收到。',
+    '別のコンピューターの Agent に届きませんでした。',
+  ],
+  'The other computer could not be reached for 10 minutes.': [
+    '10 分鐘內連不上另一台電腦。',
+    '10 分钟内连不上另一台电脑。',
+    '10 分間、別のコンピューターに接続できませんでした。',
+  ],
+  'The other computer did not confirm it within 10 minutes.': [
+    '另一台電腦 10 分鐘內沒有確認收到。',
+    '另一台电脑 10 分钟内没有确认收到。',
+    '別のコンピューターが 10 分以内に受信を確認しませんでした。',
+  ],
+  'The other computer could not drop the unfinished message, so later ones may wait there for up to 24 hours. Update Alera there.':
+      [
+        '另一台電腦無法撤掉未傳完的訊息，之後的訊息可能最多等 24 小時。請在那台更新 Alera。',
+        '另一台电脑无法撤掉未传完的消息，之后的消息可能最多等 24 小时。请在那台更新 Alera。',
+        '未完了のメッセージを取り消せないため、以降は最大 24 時間待つことがあります。そちらで Alera を更新してください。',
+      ],
+  'The other computer gave this up before all of it arrived.': [
+    '全部傳到之前，另一台電腦已放棄傳送。',
+    '全部传到之前，另一台电脑已放弃发送。',
+    'すべて届く前に別のコンピューターが取りやめました。',
+  ],
+  'The other computer could not accept this work as it stands.': [
+    '另一台電腦目前無法驗收這項工作。',
+    '另一台电脑目前无法验收这项工作。',
+    '現在の状態では別のコンピューターで受け入れできません。',
+  ],
+  'The other computer cannot do this for this work.': [
+    '另一台電腦無法對這項工作做這個操作。',
+    '另一台电脑无法对这项工作做这个操作。',
+    'この作業ではその操作ができません。',
+  ],
+  'This cannot be done from here for this work. Update Alera on the other computer.':
+      [
+        '這裡無法對這項工作做這個操作，請更新另一台電腦的 Alera。',
+        '这里无法对这项工作做这个操作，请更新另一台电脑的 Alera。',
+        'ここからは操作できません。別のコンピューターの Alera を更新してください。',
+      ],
+  'Update Alera on the other computer first.': [
+    '請先更新另一台電腦的 Alera。',
+    '请先更新另一台电脑的 Alera。',
+    '先に別のコンピューターの Alera を更新してください。',
+  ],
+  'The other computer cannot receive files yet. Update Alera there.': [
+    '另一台電腦還不能接收檔案，請在那台更新 Alera。',
+    '另一台电脑还不能接收文件，请在那台更新 Alera。',
+    'まだファイルを受け取れません。そちらで Alera を更新してください。',
+  ],
+  'The other computer no longer has the files. Send it as a new message.': [
+    '另一台電腦已經沒有這些檔案，請當成新訊息重送。',
+    '另一台电脑已经没有这些文件，请当作新消息重发。',
+    '別のコンピューターにファイルが残っていません。新しいメッセージとして送ってください。',
+  ],
+  'It cannot be cancelled, because the other computer may have it.': [
+    '無法取消，另一台電腦可能已經收到。',
+    '无法取消，另一台电脑可能已经收到。',
+    '別のコンピューターに届いている可能性があるため取り消せません。',
+  ],
+  'A message to another computer cannot be taken back once it left.': [
+    '送出的訊息無法從另一台電腦收回。',
+    '发出的消息无法从另一台电脑收回。',
+    '別のコンピューターに送ったメッセージは取り戻せません。',
+  ],
+  'This work has ended. Give new work instead.': [
+    '這項工作已結束，請改派新工作。',
+    '这项工作已结束，请改派新工作。',
+    'この作業は終了しました。新しい作業を出してください。',
+  ],
+  'Only work that was reported can be accepted.': [
+    '只有已回報的工作可以驗收。',
+    '只有已汇报的工作可以验收。',
+    '報告済みの作業だけ受け入れできます。',
+  ],
+  'The work changed meanwhile. Look at it again.': [
+    '這期間工作有變動，請重新查看。',
+    '这期间工作有变动，请重新查看。',
+    'その間に作業が変わりました。もう一度確認してください。',
+  ],
+  'Nobody over there took this work over.': [
+    '另一台電腦上沒有人接手這項工作。',
+    '另一台电脑上没有人接手这项工作。',
+    '別のコンピューターでは引き継がれていません。',
+  ],
+  'There is no lead who could take care of this. Set up a lead first.': [
+    '還沒有組長可以處理，請先設定組長。',
+    '还没有组长可以处理，请先设置组长。',
+    '担当できるリードがいません。先にリードを設定してください。',
+  ],
+  'This work did not come from another computer that can hand it over.': [
+    '這項工作不是從可交接的另一台電腦派來的。',
+    '这项工作不是从可交接的另一台电脑派来的。',
+    '引き継ぎに対応した別のコンピューターからの作業ではありません。',
+  ],
+  'The user took this work over on {host}.': [
+    '{host} 的使用者接手了這項工作。',
+    '{host} 的用户接手了这项工作。',
+    '{host} のユーザーがこの作業を引き継ぎました。',
+  ],
+  'The lead of {host} takes care of this work now.': [
+    '現在由 {host} 的組長處理這項工作。',
+    '现在由 {host} 的组长处理这项工作。',
+    'この作業は {host} のリードが担当します。',
+  ],
+  '{host} handed this work back.': [
+    '{host} 已交還這項工作。',
+    '{host} 已交还这项工作。',
+    '{host} がこの作業を返しました。',
+  ],
+  'This work was taken over on {host}, and its Agent has been waiting there for 30 minutes. It was not handed back yet.':
+      [
+        '{host} 接手了這項工作，Agent 已在那裡等了 30 分鐘，還沒有交還。',
+        '{host} 接手了这项工作，Agent 已在那里等了 30 分钟，还没有交还。',
+        '{host} で引き継がれ、Agent が 30 分待っています。まだ返されていません。',
+      ],
+  '"{title}" came from another computer and was taken over here. Its Agent has been waiting for 30 minutes. Accept the work or hand it back.':
+      [
+        '「{title}」是另一台電腦派來、在這台接手的工作。Agent 已等了 30 分鐘，請驗收或交還。',
+        '“{title}”是另一台电脑派来、在这台接手的工作。Agent 已等了 30 分钟，请验收或交还。',
+        '「{title}」は別のコンピューターから来て、ここで引き継いだ作業です。Agent が 30 分待っています。受け入れるか返してください。',
+      ],
 };

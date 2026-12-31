@@ -77,9 +77,31 @@ class _Hosts {
       };
     };
     answers['stopAssignment'] = (request) {
+      _refuseTaken(request);
       stopped.add(request);
       return const <String, Object?>{};
     };
+    answers['acceptAssignment'] = (request) {
+      _refuseTaken(request);
+      accepted.add(request);
+      return const <String, Object?>{};
+    };
+    answers['postRoomMessage'] = (request) {
+      _refuseTaken(request);
+      posted.add(request);
+      return const <String, Object?>{};
+    };
+    for (final method in const [
+      'takeBackRemoteWork',
+      'takeOverPeerWork',
+      'handBackPeerWork',
+      'askLeadForPeerWork',
+    ]) {
+      answers[method] = (request) {
+        ordered.add((method, request));
+        return const <String, Object?>{};
+      };
+    }
     answers['checkRemoteWork'] = (request) {
       checked.add(request);
       return const <String, Object?>{};
@@ -100,6 +122,16 @@ class _Hosts {
   final begun = <String>[];
   final stopped = <ManagementJson>[];
   final checked = <ManagementJson>[];
+  final accepted = <ManagementJson>[];
+  final posted = <ManagementJson>[];
+  final ordered = <(String, ManagementJson)>[];
+
+  /// Someone on the other computer is in charge.
+  bool taken = false;
+
+  void _refuseTaken(ManagementJson request) {
+    if (taken && request['confirmed'] != true) throw _TakenOver();
+  }
 
   /// A task nobody confirmed, and its work with the same ID.
   void unsure([ManagementJson more = const {}]) {
@@ -214,6 +246,11 @@ class _Hosts {
     );
     await settle(tester);
   }
+}
+
+class _TakenOver implements ManagementCodedFailure {
+  @override
+  String get code => 'taken_over';
 }
 
 final _problem = find.byKey(const Key('management-remote-problem'));
@@ -565,6 +602,10 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Stop').first);
     await settle(tester);
+    expect(find.text('Stop Work on Studio?'), findsOneWidget);
+    expect(hosts.stopped, isEmpty);
+    await tester.tap(find.byKey(const Key('management-peer-confirm')));
+    await settle(tester);
     expect(hosts.stopped, [
       {'assignmentId': 'job'},
     ]);
@@ -786,4 +827,108 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
     await close(tester);
   });
+
+  testWidgets('taken over work is asked about before an order goes out', (
+    tester,
+  ) async {
+    final hosts = _Hosts()..taken = true;
+    hosts
+      ..work = [
+        hosts.job('reported', {
+          'owner': 'hostUser',
+          'takenOver': true,
+          'canAccept': true,
+          'canTakeBack': true,
+        }),
+      ]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester);
+    expect(find.text('Taken over on Studio by its user.'), findsOneWidget);
+    await tester.tap(find.text('Accept Work'));
+    await settle(tester);
+    expect(find.text('Taken Over On Another Computer'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-peer-cancel')));
+    await settle(tester);
+    expect(hosts.accepted, isEmpty);
+    await tester.tap(find.text('Accept Work'));
+    await settle(tester);
+    await tester.tap(find.text('Accept Anyway'));
+    await settle(tester);
+    expect(hosts.accepted.single['confirmed'], true);
+    await tester.tap(find.text('Take Back'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-peer-confirm')));
+    await settle(tester);
+    expect(hosts.ordered.single.$1, 'takeBackRemoteWork');
+    await close(tester);
+  });
+
+  testWidgets('a phone does not accept or take back what a lead gave out', (
+    tester,
+  ) async {
+    final hosts = _Hosts(phone: true);
+    hosts
+      ..work = [
+        hosts.job('reported', {
+          'owner': 'remoteLead',
+          'leadBotId': lead,
+          'canAccept': true,
+          'canTakeBack': true,
+        }),
+      ]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester, touch: true);
+    expect(find.text('Accept Work'), findsNothing);
+    expect(find.text('Take Back'), findsNothing);
+    expect(find.textContaining('a phone can only stop it'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('an older Host offers nothing about who is in charge', (
+    tester,
+  ) async {
+    final hosts = _Hosts();
+    hosts
+      ..work = [hosts.job('reported')]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester);
+    for (final label in const ['Accept Work', 'Take Back', 'Reply']) {
+      expect(find.text(label), findsNothing);
+    }
+    expect(find.byKey(const ValueKey('management-peer-owner-job')), findsNothing);
+    await close(tester);
+  });
+
+  for (final width in const [320.0, 390.0]) {
+    testWidgets('work of another computer fits $width', (tester) async {
+      tester.view
+        ..physicalSize = Size(width, 700)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final hosts = _Hosts(other: false);
+      hosts.work = [
+        {
+          ...hosts.rooms.work.single,
+          'state': 'reported',
+          'from': 'Laptop',
+          'peerControl': {
+            'owner': 'remoteLead',
+            'canTakeOver': true,
+            'canHandBack': false,
+          },
+        },
+      ];
+      hosts.rooms.report('The header is fixed');
+      await hosts.show(tester);
+      expect(find.text('The lead on Laptop is in charge.'), findsOneWidget);
+      expect(find.text('Take Over'), findsOneWidget);
+      await tester.tap(find.text('Ask the Lead to Join'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('management-peer-confirm')));
+      await settle(tester);
+      expect(hosts.ordered.single.$1, 'askLeadForPeerWork');
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
 }

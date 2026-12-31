@@ -80,6 +80,12 @@ class ManagementRemoteWork {
     this.checking = false,
     this.canCheck = false,
     this.files = const [],
+    this.owner,
+    this.takenOver = false,
+    this.leadBotId,
+    this.acceptedBy,
+    this.canAccept = false,
+    this.canTakeBack = false,
   });
 
   static ManagementRemoteWork? fromJson(Object? json) => switch (json) {
@@ -95,6 +101,12 @@ class ManagementRemoteWork {
         arrived: json['arrived'] != false,
         checking: json['checking'] == true,
         canCheck: json['canCheck'] == true,
+        owner: ManagementPeerOwner.of(json['owner']),
+        takenOver: json['takenOver'] == true,
+        leadBotId: json['leadBotId'] as String?,
+        acceptedBy: ManagementPeerOwner.of(json['acceptedBy']),
+        canAccept: json['canAccept'] == true,
+        canTakeBack: json['canTakeBack'] == true,
         files: [
           for (final item in managementItems(json['files']))
             if (ManagementRemoteFile.fromJson(item) case final file?) file,
@@ -127,7 +139,59 @@ class ManagementRemoteWork {
   final bool canCheck;
   final List<ManagementRemoteFile> files;
 
+  /// Who is in charge. Null for work that takes no further orders, and from an
+  /// older Host.
+  final ManagementPeerOwner? owner;
+
+  /// Someone on the other computer is in charge.
+  final bool takenOver;
+
+  /// Set when a lead gave the work out. A phone only stops such work.
+  final String? leadBotId;
+  final ManagementPeerOwner? acceptedBy;
+  final bool canAccept;
+  final bool canTakeBack;
+
   bool get hasPendingFiles => files.any((file) => file.active);
+}
+
+/// Who is in charge of work one computer does for another. "Remote" is the
+/// computer that gave the work out, "host" the one that does it.
+enum ManagementPeerOwner {
+  remoteLead,
+  remoteUser,
+  hostUser,
+  hostLead;
+
+  static ManagementPeerOwner? of(Object? name) =>
+      values.where((owner) => owner.name == name).firstOrNull;
+}
+
+/// Who is in charge of work another computer asked this one for.
+class ManagementPeerControl {
+  const ManagementPeerControl({
+    required this.owner,
+    this.acceptedBy,
+    this.canTakeOver = false,
+    this.canHandBack = false,
+  });
+
+  static ManagementPeerControl? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final owner = ManagementPeerOwner.of(json['owner']);
+    if (owner == null) return null;
+    return ManagementPeerControl(
+      owner: owner,
+      acceptedBy: ManagementPeerOwner.of(json['acceptedBy']),
+      canTakeOver: json['canTakeOver'] == true,
+      canHandBack: json['canHandBack'] == true,
+    );
+  }
+
+  final ManagementPeerOwner owner;
+  final ManagementPeerOwner? acceptedBy;
+  final bool canTakeOver;
+  final bool canHandBack;
 }
 
 /// Another computer of the account that work can be sent to.
@@ -233,6 +297,22 @@ extension ManagementRemoteRequests on ManagementAgentClient {
   /// sends the work again, and the group chat changes with the answer.
   Future<void> checkRemoteWork(String id) =>
       request('checkRemoteWork', {'assignmentId': id});
+
+  /// Takes charge of work again that someone on the other computer took over.
+  Future<void> takeBackRemoteWork(String id) =>
+      request('takeBackRemoteWork', {'assignmentId': id});
+
+  /// On the computer that does the work: the user here takes charge of it.
+  Future<void> takeOverPeerWork(String id) =>
+      request('takeOverPeerWork', {'assignmentId': id});
+
+  /// Gives charge back to whoever gave the work out.
+  Future<void> handBackPeerWork(String id) =>
+      request('handBackPeerWork', {'assignmentId': id});
+
+  /// Lets the lead of this computer check work of another one.
+  Future<void> askLeadForPeerWork(String id) =>
+      request('askLeadForPeerWork', {'assignmentId': id});
 
   /// Sends [text] to another computer as the task of a new Agent. The same
   /// [id] starts it once. The answer says only that it is on its way.

@@ -93,6 +93,7 @@ class ManagementAssignment {
     this.leadCheckProblem,
     this.remote,
     this.from,
+    this.peerControl,
     this.stateName = '',
   });
 
@@ -167,6 +168,7 @@ class ManagementAssignment {
       leadCheckProblem: json['leadCheckProblem'] as String?,
       remote: remote,
       from: json['from'] as String?,
+      peerControl: ManagementPeerControl.fromJson(json['peerControl']),
       stateName: text('state'),
     );
   }
@@ -205,6 +207,9 @@ class ManagementAssignment {
 
   /// The computer that asked this one for the work.
   final String? from;
+
+  /// Null for work of this computer, and from an older Host.
+  final ManagementPeerControl? peerControl;
 
   final String id;
   final String title;

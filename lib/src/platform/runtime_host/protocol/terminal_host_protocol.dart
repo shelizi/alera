@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:alera_management/alera_management.dart'
+    show ManagementCodedFailure;
+
 const int aleraTerminalHostProtocolVersion = 4;
 const String aleraCliExecutableName = 'alera';
 const String aleraCliWindowsExecutableName = 'alera.exe';
@@ -52,7 +55,7 @@ final class const TerminalHostConflictException({
   required final String code,
   required final String message,
   final Map<String, Object?> details = const <String, Object?>{},
-}) implements Exception {
+}) implements ManagementCodedFailure {
   @override
   String toString() => message;
 }
