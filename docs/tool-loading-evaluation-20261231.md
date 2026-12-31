@@ -1,6 +1,6 @@
 # Tool Loading, Fixed Instructions And Chat History: Evaluation
 
-Status: evaluation and proposal of 2026-12-31 for the state of Alera 1.33 at `88fb76042`. Nothing here is implemented unless it says so. The questions were whether Alera should list only a name and one sentence per tool and load the rest when needed, like skills do, and what to do with old chat messages now that all of them are kept.
+Status: evaluation and proposal of 2026-12-31 for the state of Alera 1.33 at `88fb76042`. The numbers and proposals below describe that state. The first four steps are implemented since, see [What Was Done](#what-was-done). The questions were whether Alera should list only a name and one sentence per tool and load the rest when needed, like skills do, and what to do with old chat messages now that all of them are kept.
 
 ## Conclusions
 
@@ -229,6 +229,31 @@ The Host does all of this by itself. The model neither has to choose a length no
 | Not planned | Own tool search, skill files for workflows, chat archive | | Reasons above |
 
 The `_meta` mark is documented for Claude Code. For Antigravity only a user report in its forum names a mark of the server (`antigravity/alwaysLoad`), so nothing should rely on it. Other programs are expected to ignore the field, which has to be tried. Each change of the catalog is given to a running Bot between two turns by `newer_tools.rs` and costs one new cache.
+
+## What Was Done
+
+- **First and second step:** in Alera 1.33. The server instructions say what the tools are for (`management_mcp_guide.rs`), and the search of the chat has shorter excerpts and one limit for the whole answer (`room_search_excerpts.rs`).
+- **Third step:** in Alera 1.34. The 13 longest descriptions lost background and repetition. Limits, conditions and rules such as "no automatic retries" stay, and a test in `management_tool_access.rs` holds them.
+- **Fourth step:** in Alera 1.34. The six parts come with an answer or a message (`management_lead_rules.rs`), and one line stays for each. An update about a worker ends with one sentence of 244 bytes instead of up to 1,170. What only that end said is now in `CHECK` and `NEWS`. See "Rules that come when they are needed" in `management-agent-acp.md`.
+
+Bytes of the tool list, computed as above. The numbers before are those of 1.33 with the first two steps and one more tool, so they differ from the table further up:
+
+| Conversation | Tools | Before | After | Saved |
+| --- | ---: | ---: | ---: | ---: |
+| Without a Bot | 40 | 31,986 | 29,936 | 2,050 |
+| Bot, own chat | 68 | 51,300 | 48,283 | 3,017 |
+| Bot, group chat | 72 | 56,130 | 52,781 | 3,349 |
+| Lead, own chat | 77 | 58,173 | 54,979 | 3,194 |
+| Lead, group chat | 82 | 64,076 | 60,550 | 3,526 |
+
+Bytes of the instructions, without the text the user wrote:
+
+| Instructions | Before | After |
+| --- | ---: | ---: |
+| Lead | 16,426 | 13,229 |
+| Other Bots | 9,281 | 9,490 |
+
+The six parts went from 4,806 to 1,400 bytes. `CHECK` and `NEWS` grew by 209 bytes for every Bot. No Agent was run with the shorter text, so the comparison below is still open.
 
 ## How To See Whether It Works
 
