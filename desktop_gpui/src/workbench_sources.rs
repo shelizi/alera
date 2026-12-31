@@ -14,4 +14,7 @@ pub(crate) const WORKBENCH_SOURCE: &str = concat!(
     include_str!("native_git_compared_files_ui.rs"),
     include_str!("native_git_actions_ui.rs"),
     include_str!("native_git_commit_message_ui.rs"),
+    include_str!("native_git_changes_selection_ui.rs"),
+    include_str!("native_git_refresh.rs"),
+    include_str!("native_git_original_tabs_ui.rs"),
 );
