@@ -119,7 +119,7 @@ impl NativeManagementPanel {
     pub(super) fn remote_worker(&self) -> Option<(String, StartAgent)> {
         let selected = self.rooms.remote.selected.as_ref()?;
         let state = self.rooms.state.as_ref()?;
-        if !state.offers("remoteModelChoice") {
+        if !state.can("remoteModelChoice") {
             return None;
         }
         let host = self.rooms.remote.host(&selected.runtime_id)?;
