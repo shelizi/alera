@@ -70,7 +70,8 @@
 //! | Retry | failed | queued | `change_room_message` |
 //! | Retry of a message for another computer | failed, uncertain | queued | `retry_remote_message` |
 //! | the work is stopped | queued | cancelled | `stop_bot_work` |
-//! | the work is stopped | sending, answering | interrupted | `stop_bot_work` |
+//! | the work is stopped | sending | uncertain | `stop_bot_work` |
+//! | the work is stopped | answering | interrupted | `stop_bot_work` |
 //!
 //! # The Host was replaced or ended
 //!

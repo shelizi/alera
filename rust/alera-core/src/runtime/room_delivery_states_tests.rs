@@ -184,7 +184,7 @@ async fn stopping_work_ends_what_is_on_its_way() {
     let (_dir, store) = room().await;
     let changes = [
         (Queued, Cancelled),
-        (Sending, Interrupted),
+        (Sending, Uncertain),
         (Answering, Interrupted),
     ];
     for (n, (from, column)) in (1..).zip(STATES) {
@@ -330,4 +330,19 @@ fn each_event_takes_and_gives_the_states_of_the_table() {
     ] {
         assert_eq!(event.rule(), (None, to), "{event:?}");
     }
+}
+
+#[tokio::test]
+async fn what_was_on_its_way_when_work_stopped_is_not_sent_again() {
+    let (_dir, store) = room().await;
+    let work = reach(&store, 1, 1, &[State::Running]).await;
+    let message = say(&store, 1, (RoomTargetKind::Assignment, work.id.clone())).await;
+    put(&store, &message, "sending").await;
+    store.stop_bot_work(&work.id, start()).await.unwrap();
+    let taken = store.send_room_message_to(&message, &id(12));
+    assert!(!taken.await.unwrap());
+    let retried = store.change_room_delivery(&message, RoomDeliveryEvent::Retried.change());
+    assert!(!retried.await.unwrap());
+    store.settle_interrupted_room_messages().await.unwrap();
+    assert_eq!(now(&store, &message).await, Uncertain);
 }
