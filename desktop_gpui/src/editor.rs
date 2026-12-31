@@ -20,6 +20,7 @@ mod scratch_recovery;
 #[path = "editor_shared_scratch.rs"]
 mod shared_scratch;
 pub(crate) use scratch_recovery::shown_file_name;
+pub use scratch_recovery::UnsavedBelow;
 pub use shared_scratch::SharedScratchRestore;
 #[path = "editor_comments.rs"]
 mod comments;

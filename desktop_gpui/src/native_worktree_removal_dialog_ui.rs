@@ -1,6 +1,7 @@
 //! The questions before a Worktree is removed: what goes, whether its local
 //! branch goes too, and once more when that branch is not merged.
 use super::*;
+use alera_gpui_desktop::editor::UnsavedBelow;
 use alera_gpui_desktop::worktree_progress::{BranchRemoval, UnmergedBranch};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::checkbox::Checkbox;
@@ -15,9 +16,10 @@ pub(super) struct RemovalTarget {
 }
 
 const SHOWN_UNSAVED: usize = 8;
+const UNREADABLE: &str = "Some saved drafts could not be read. There may be unsaved changes in them.";
 
 /// The question is only left out where nothing unsaved goes with the folder.
-fn needs_question(confirm: bool, unsaved: &[String]) -> bool {
+fn needs_question(confirm: bool, unsaved: &UnsavedBelow) -> bool {
     confirm || !unsaved.is_empty()
 }
 
@@ -32,12 +34,17 @@ fn unsaved_lines(unsaved: &[String], locale: UiLocale) -> Vec<String> {
     lines
 }
 
-/// The files whose text exists only in Alera.
-pub(super) fn unsaved_list(unsaved: &[String], locale: UiLocale) -> Option<gpui::Div> {
-    (!unsaved.is_empty()).then(|| div().min_w_0().flex().flex_col().gap_1().text_sm()
-        .child(div().text_color(rgb(AGENT_WAITING)).child(tr(locale, "Files with unsaved changes:")))
-        .children(unsaved_lines(unsaved, locale).into_iter()
-            .map(|line| div().min_w_0().truncate().child(line))))
+/// What exists only in Alera, and whether there may be more.
+pub(super) fn unsaved_list(unsaved: &UnsavedBelow, locale: UiLocale) -> Option<gpui::Div> {
+    (!unsaved.is_empty()).then(|| {
+        div().min_w_0().flex().flex_col().gap_1().text_sm()
+            .when(!unsaved.names.is_empty(), |list| list
+                .child(div().text_color(rgb(AGENT_WAITING)).child(tr(locale, "Files with unsaved changes:")))
+                .children(unsaved_lines(&unsaved.names, locale).into_iter()
+                    .map(|line| div().min_w_0().truncate().child(line))))
+            .when(unsaved.unreadable, |list| list
+                .child(div().text_color(rgb(AGENT_WAITING)).child(tr(locale, UNREADABLE))))
+    })
 }
 
 fn unmerged_message(unmerged: &UnmergedBranch, locale: UiLocale) -> String {
@@ -98,7 +105,7 @@ impl Workbench {
         name: String,
         branch: Option<String>,
         offered: bool,
-        unsaved: Vec<String>,
+        unsaved: UnsavedBelow,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -189,9 +196,16 @@ mod tests {
     #[test]
     fn unsaved_files_are_asked_about_and_named_even_without_the_setting() {
         let unsaved: Vec<String> = (0..10).map(|index| format!("src/{index}.rs")).collect();
-        assert!(needs_question(false, &unsaved[..1]));
-        assert!(needs_question(true, &[]));
-        assert!(!needs_question(false, &[]));
+        let named = UnsavedBelow { names: unsaved.clone(), unreadable: false };
+        let unreadable = UnsavedBelow { names: Vec::new(), unreadable: true };
+        assert!(needs_question(false, &named));
+        assert!(needs_question(false, &unreadable));
+        assert!(needs_question(true, &UnsavedBelow::default()));
+        assert!(!needs_question(false, &UnsavedBelow::default()));
+        for locale in UiLocale::ALL {
+            assert!(unsaved_list(&unreadable, locale).is_some());
+            assert!(locale == UiLocale::English || tr(locale, UNREADABLE) != UNREADABLE);
+        }
         for locale in UiLocale::ALL {
             let lines = unsaved_lines(&unsaved, locale);
             assert_eq!(lines.len(), SHOWN_UNSAVED + 1);

@@ -3,6 +3,7 @@
 //! Like Classic, switching never asks to save first. Recovery drafts hold the
 //! text while another workspace is shown, and returning reopens those files.
 use super::*;
+use alera_gpui_desktop::editor::UnsavedBelow;
 
 /// Files with unsaved edits, by the workspace they were left in. The saved tab
 /// layout may miss one that was opened before that layout finished restoring.
@@ -21,18 +22,18 @@ impl Workbench {
 
     /// Names of everything unsaved that goes away with `folder`: in open tabs
     /// and in the drafts of a workspace that was left before.
-    pub(super) fn unsaved_below(&self, folder: &Path, cx: &App) -> Vec<String> {
-        let mut names = self.draft_store()
+    pub(super) fn unsaved_below(&self, folder: &Path, cx: &App) -> UnsavedBelow {
+        let mut found = self.draft_store()
             .map(|store| store.unsaved_below(folder))
             .unwrap_or_default();
         if self.model.root().starts_with(folder) {
             for editor in self.all_editor_owners() {
-                names.extend(editor.read(cx).unsaved_names(folder));
+                found.names.extend(editor.read(cx).unsaved_names(folder));
             }
         }
-        names.sort();
-        names.dedup();
-        names
+        found.names.sort();
+        found.names.dedup();
+        found
     }
 
     pub(super) fn open_restored_file(

@@ -47,6 +47,30 @@ struct SavedScratch {
     synced_content: Option<String>,
 }
 
+/// What may be lost with a folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnsavedBelow {
+    /// Files below the folder and titles of notes.
+    pub names: Vec<String>,
+    /// A record could not be read, so there may be more than the names.
+    pub unreadable: bool,
+}
+
+impl UnsavedBelow {
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty() && !self.unreadable
+    }
+}
+
+fn read_draft_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?.take(MAX_DRAFT_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_DRAFT_BYTES {
+        return Err(invalid("Draft too large"));
+    }
+    Ok(bytes)
+}
+
 impl EditorDraftStore {
     fn scratch_directory(&self, root: &Path) -> PathBuf {
         self.identity_path(root, Path::new("scratch"))
@@ -175,36 +199,68 @@ impl EditorDraftStore {
         Ok(document)
     }
 
-    /// Names of everything unsaved that is kept for files and notes below
-    /// `folder`, also from an earlier run. An unreadable record has no name to
-    /// show, so it is passed over.
-    pub fn unsaved_below(&self, folder: &Path) -> Vec<String> {
-        let mut names: Vec<String> = fs::read_dir(&self.directory)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
-            .filter_map(|path| {
-                let file = fs::File::open(path).ok()?;
-                if file.metadata().ok()?.len() > MAX_DRAFT_BYTES {
-                    return None;
+    /// Everything unsaved that is kept for files and notes below `folder`, also
+    /// from an earlier run. Each record is read by itself, so one that is
+    /// damaged hides neither the others nor that something may be lost.
+    pub fn unsaved_below(&self, folder: &Path) -> UnsavedBelow {
+        let mut found = UnsavedBelow::default();
+        match fs::read_dir(&self.directory) {
+            Ok(entries) => {
+                for entry in entries {
+                    match entry {
+                        Ok(entry) => self.add_unsaved_file(folder, &entry.path(), &mut found),
+                        Err(_) => found.unreadable = true,
+                    }
                 }
-                let saved: SavedDraft = serde_json::from_reader(io::BufReader::new(file)).ok()?;
-                (saved.path.starts_with(folder) && saved.unsaved != saved.disk_original)
-                    .then(|| shown_file_name(folder, &saved.path))
-            })
-            .collect();
-        names.extend(
-            self.restore_scratch(folder)
-                .unwrap_or_default()
-                .iter()
-                .filter(|note| note.is_dirty())
-                .map(|note| note.scratch_title().unwrap_or("Untitled").to_owned()),
-        );
-        names.sort();
-        names.dedup();
-        names
+            }
+            Err(error) => found.unreadable |= error.kind() != io::ErrorKind::NotFound,
+        }
+        match self.scratch_entries(folder) {
+            Ok(notes) => {
+                for path in notes {
+                    match self.read_scratch(folder, &path) {
+                        Ok(note) if note.is_dirty() => found
+                            .names
+                            .push(note.scratch_title().unwrap_or("Untitled").to_owned()),
+                        Ok(_) => (),
+                        Err(error) => found.unreadable |= error.kind() != io::ErrorKind::NotFound,
+                    }
+                }
+            }
+            Err(_) => found.unreadable = true,
+        }
+        found.names.sort();
+        found.names.dedup();
+        found
+    }
+
+    fn add_unsaved_file(&self, folder: &Path, record: &Path, found: &mut UnsavedBelow) {
+        if record.extension().is_none_or(|extension| extension != "json") {
+            return;
+        }
+        let bytes = match read_draft_bytes(record) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                found.unreadable |= error.kind() != io::ErrorKind::NotFound;
+                return;
+            }
+        };
+        match serde_json::from_slice::<SavedDraft>(&bytes) {
+            Ok(saved) => {
+                if saved.path.starts_with(folder) && saved.unsaved != saved.disk_original {
+                    found.names.push(shown_file_name(folder, &saved.path));
+                }
+            }
+            // The name of a record tells nothing. One that still names a file
+            // elsewhere is of no concern here.
+            Err(_) => {
+                let elsewhere = serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .ok()
+                    .and_then(|value| value.get("path")?.as_str().map(PathBuf::from))
+                    .is_some_and(|path| path.is_absolute() && !path.starts_with(folder));
+                found.unreadable |= !elsewhere;
+            }
+        }
     }
 
     /// Discover unsaved scratch buffers for exactly this canonical workspace.
@@ -282,11 +338,56 @@ mod tests {
         note.replace(None, "remember").unwrap();
         note.scratch_title = Some("Ideas".into());
         store.persist(&note).unwrap();
-        fs::write(state.path().join("editor-drafts").join("draft-broken.json"), "{").unwrap();
 
         let restarted = EditorDraftStore::new(state.path());
-        assert_eq!(restarted.unsaved_below(&worktree), ["Ideas", "src/main.rs"]);
+        let found = restarted.unsaved_below(&worktree);
+        assert_eq!(found.names, ["Ideas", "src/main.rs"]);
+        assert!(!found.unreadable);
         assert!(restarted.unsaved_below(&root.join("elsewhere")).is_empty());
+        let unused = EditorDraftStore::new(state.path().join("unused"));
+        assert!(unused.unsaved_below(&worktree).is_empty());
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_may_be_unsaved_and_hides_no_other() {
+        let project = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(project.path()).unwrap();
+        let store = EditorDraftStore::new(state.path());
+        let mut note = EditorDocument::scratch(&root).unwrap();
+        note.replace(None, "remember").unwrap();
+        note.scratch_title = Some("Ideas".into());
+        store.persist(&note).unwrap();
+        let too_large = " ".repeat(MAX_DRAFT_BYTES as usize + 1);
+
+        let damaged_note = store.scratch_path(&note).unwrap()
+            .with_file_name("36e5ae42-15da-4ba7-8f8b-2ae019b49f1a.json");
+        let damaged_file = state.path().join("editor-drafts").join("draft-broken.json");
+        for damaged in [&damaged_note, &damaged_file] {
+            for content in ["{", too_large.as_str()] {
+                fs::write(damaged, content).unwrap();
+                let found = store.unsaved_below(&root);
+                assert_eq!(found.names, ["Ideas"]);
+                assert!(found.unreadable);
+            }
+            fs::remove_file(damaged).unwrap();
+        }
+
+        // It is damaged, but still tells that it belongs to another folder.
+        let elsewhere = serde_json::json!({"path": root.with_file_name("elsewhere").join("a.txt")});
+        fs::write(&damaged_file, elsewhere.to_string()).unwrap();
+        assert!(!store.unsaved_below(&root).unreadable);
+        let here = serde_json::json!({"path": root.join("a.txt")});
+        fs::write(&damaged_file, here.to_string()).unwrap();
+        assert!(store.unsaved_below(&root).unreadable);
+        fs::remove_file(&damaged_file).unwrap();
+
+        // The list of notes itself cannot be read.
+        let notes = damaged_note.parent().unwrap();
+        fs::remove_dir_all(notes).unwrap();
+        fs::write(notes, "not a folder").unwrap();
+        let found = store.unsaved_below(&root);
+        assert!(found.names.is_empty() && found.unreadable && !found.is_empty());
     }
 
     #[test]
