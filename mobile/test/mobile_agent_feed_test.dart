@@ -400,7 +400,6 @@ void main() {
       settle: false,
     );
 
-    expect(find.text('Antigravity (1)'), findsOneWidget);
     Future<void> openMenu(String prefix) async {
       await tester.tap(find.byKey(ValueKey('$prefix-menu')));
       await tester.pump();
@@ -409,6 +408,8 @@ void main() {
 
     expect(find.text('All Agents'), findsOneWidget);
     await openMenu('mobile-agent-feed-type-filter');
+    // The counts are in the menu only.
+    expect(find.text('Antigravity (1)'), findsOneWidget);
     expect(find.text('Claude Code (1)'), findsOneWidget);
     expect(find.text('Unknown (1)'), findsOneWidget);
 

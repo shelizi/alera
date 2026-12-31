@@ -56,7 +56,12 @@ async fn close(fixture: &mut Fixture, confirmed: bool) -> Result<Value, String> 
 
 /// What `alera.close_agent` does once the open changes are counted.
 async fn lead_closes(fixture: &mut Fixture, changes: Option<usize>) -> HostResult<Value> {
-    let tab = item(fixture).await.tab_id.unwrap();
+    // A Terminal without work of a Bot has no assignment to name its tab.
+    let store = &fixture.actor.runtime_store;
+    let item = store.bot_assignment(WORKER).await.unwrap();
+    let tab = item
+        .and_then(|item| item.tab_id)
+        .unwrap_or_else(|| "tab-recipient".into());
     let generation = fixture.generation.clone();
     let actor = &mut fixture.actor;
     let agent = actor
