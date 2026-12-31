@@ -58,7 +58,7 @@ async fn answer(
     asked: Asked,
 ) -> Result<Value, &'static str> {
     let (stored, worktree) = (sources.stored.clone(), sources.worktree.clone());
-    let done = tokio::task::spawn_blocking(move || {
+    let done = tokio::task::spawn_blocking(move || -> Result<_, &'static str> {
         let listing = listing(&sources);
         match asked {
             Asked::List => Ok((told(&listing), None)),

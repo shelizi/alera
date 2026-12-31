@@ -8,7 +8,7 @@ use super::peer_files::{
 };
 use super::remote_files::ask_turn;
 use super::remote_result_files::{local_state, Fetches, Place, Progress};
-use super::remote_results::{coded, connect, told_failure, Source};
+use super::remote_results::{connect, told_failure, Source};
 use super::remote_work::key;
 use super::ServerCommand;
 use crate::terminal_host::host_error::HostResult;

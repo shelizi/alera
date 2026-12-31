@@ -13,7 +13,7 @@ pub use managed_agent_launch_choices::{
 };
 use managed_agent_launch_args::{
     bool_value, enum_value, push_enum, push_flag, push_non_negative_integer, push_positive_number,
-    push_string, push_string_option, require_known_keys, string_value,
+    push_string_option, require_known_keys, string_value,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

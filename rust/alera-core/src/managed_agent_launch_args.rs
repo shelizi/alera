@@ -10,18 +10,6 @@ pub(super) fn require_known_keys(
     Ok(())
 }
 
-pub(super) fn push_string(
-    values: &Map<String, Value>,
-    key: &str,
-    flag: &str,
-    arguments: &mut Vec<String>,
-) -> Result<(), String> {
-    if let Some(value) = string_value(values, key)? {
-        arguments.extend([flag.to_string(), value.to_string()]);
-    }
-    Ok(())
-}
-
 pub(super) fn push_string_option(
     values: &Map<String, Value>,
     key: &str,

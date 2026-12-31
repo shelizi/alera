@@ -719,7 +719,7 @@ fn reasons(out: &Outbox) -> Vec<(u64, &str)> {
 #[test]
 fn claude_reads_messages_while_it_works_or_right_after() {
     let (mut claude, first) = claude_turn();
-    let mut send = |claude: &mut claude::Claude, id, text| {
+    let send = |claude: &mut claude::Claude, id, text| {
         let out = host(claude, asked(id, text));
         assert!(out.to_client.is_empty());
         assert_eq!(out.to_agent[0]["message"]["content"][0]["text"], text);
