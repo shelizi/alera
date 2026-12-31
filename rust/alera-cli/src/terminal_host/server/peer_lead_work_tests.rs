@@ -188,3 +188,60 @@ async fn an_unfinished_message_can_be_dropped_once() {
     assert_eq!(again.unwrap(), json!({"cancelled":false}));
     drain(actor).await;
 }
+
+async fn version(actor: &mut ServerActor, command: &str) -> i64 {
+    let ask = json!({"commandId":command,"after":0});
+    let page = actor.peer_work(peer(), "peer.events", ask).await.unwrap();
+    page["version"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn after_a_stop_neither_a_message_nor_an_older_order_does_anything() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, Some("user")).await;
+    let seen = version(actor, &command).await;
+    let stop = json!({"commandId":command,"version":seen,"by":"user"});
+    actor.peer_work(peer(), "peer.stop", stop).await.unwrap();
+
+    // Decided about before the stop was heard of.
+    let accept = json!({"commandId":command,"version":seen,"by":"user","evidence":"Seen"});
+    let page = actor
+        .peer_work(peer(), "peer.accept", accept)
+        .await
+        .unwrap();
+    assert!(page["version"].as_i64().unwrap() > seen);
+    let message = uuid::Uuid::new_v4().to_string();
+    let sent = words(&command, &message, "user", "Make it blue");
+    let refused = actor.peer_work(peer(), "peer.message", sent).await;
+    assert_eq!(refused, Err("work_ended"));
+    drain(actor).await;
+}
+
+#[tokio::test]
+async fn taking_back_what_was_just_handed_back_changes_nothing() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor).await;
+    let command = started(actor, Some("user")).await;
+    let id = assignment(actor, &command).await;
+    let store = actor.runtime_store.clone();
+    let taken = store.set_peer_owner(&id, PeerOwner::HostUser, None, Utc::now());
+    taken.await.unwrap();
+    let seen = version(actor, &command).await;
+    let back = store.set_peer_owner(&id, PeerOwner::RemoteUser, None, Utc::now());
+    back.await.unwrap();
+
+    let order = json!({"commandId":command,"version":seen,"by":"user","action":"takeBack"});
+    let page = actor
+        .peer_work(peer(), "peer.control", order)
+        .await
+        .unwrap();
+    assert!(page["version"].as_i64().unwrap() > seen);
+    let control = store.peer_control(&id).await.unwrap().unwrap();
+    assert_eq!(control.owner, PeerOwner::RemoteUser);
+    drain(actor).await;
+}

@@ -61,8 +61,28 @@ pub(crate) fn cloud_error(error: anyhow::Error) -> PeerError {
     }
 }
 
+/// Answers in place of another computer. Only tests have one.
+#[cfg(test)]
+pub(crate) type FakeAnswers =
+    std::sync::Arc<dyn Fn(&str, Value) -> Result<Value, PeerError> + Send + Sync>;
+
+/// By the pinned key, so tests that run at once do not meet.
+#[cfg(test)]
+fn fakes() -> &'static std::sync::Mutex<std::collections::HashMap<String, (String, FakeAnswers)>> {
+    static ALL: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, (String, FakeAnswers)>>,
+    > = std::sync::OnceLock::new();
+    ALL.get_or_init(Default::default)
+}
+
+enum Link {
+    Relay(Box<WebSocketStream<MaybeTlsStream<TcpStream>>>),
+    #[cfg(test)]
+    Fake(FakeAnswers),
+}
+
 pub(crate) struct PeerConnection {
-    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    socket: Link,
     route: String,
     send: RelaySession,
     receive: RelaySession,
@@ -87,12 +107,52 @@ fn check(grant: &RelayGrant, own_id: &str, own_key: &str, target: &str) -> Optio
 }
 
 impl PeerConnection {
+    #[cfg(test)]
+    pub(crate) fn fake(account: &str, pinned: &str, answers: FakeAnswers) {
+        let mut all = fakes().lock().unwrap_or_else(|error| error.into_inner());
+        all.insert(pinned.to_owned(), (account.to_owned(), answers));
+    }
+
+    #[cfg(test)]
+    fn faked(pinned: &str) -> Option<Self> {
+        let all = fakes().lock().unwrap_or_else(|error| error.into_inner());
+        let (account, answers) = all.get(pinned)?.clone();
+        let identity = IdentityKeyPair::generate();
+        let (receive, send) = relay_wire::derive_peer_sessions(
+            &account,
+            true,
+            &identity,
+            &identity,
+            identity.public_bytes(),
+            identity.public_bytes(),
+            "there",
+            "here",
+            &[0; 16],
+        )
+        .ok()?;
+        Some(Self {
+            socket: Link::Fake(answers),
+            route: String::new(),
+            send,
+            receive,
+            fragments: Default::default(),
+            next: 1,
+            account_id: account,
+            public_key: pinned.to_owned(),
+            features: Vec::new(),
+        })
+    }
+
     /// With a pinned key nothing is sent to a computer that has another one.
     pub(crate) async fn open(
         service: &AleraAccountService,
         target: &str,
         pinned: Option<&str>,
     ) -> Result<Self, PeerError> {
+        #[cfg(test)]
+        if let Some(fake) = pinned.and_then(Self::faked) {
+            return Ok(fake);
+        }
         tokio::time::timeout(OPEN_WITHIN, Self::connect(service, target, pinned))
             .await
             .map_err(|_| PeerError::Offline)?
@@ -192,7 +252,7 @@ impl PeerConnection {
         let confirmation = relay_wire::encode_json(&confirmation).map_err(invalid)?;
         send(&mut socket, &route, &confirmation).await?;
         Ok(Self {
-            socket,
+            socket: Link::Relay(Box::new(socket)),
             route,
             send: send_session,
             receive: receive_session,
@@ -216,6 +276,11 @@ impl PeerConnection {
     }
 
     async fn exchange(&mut self, kind: &str, payload: Value) -> Result<Value, PeerError> {
+        let socket = match &mut self.socket {
+            Link::Relay(socket) => socket,
+            #[cfg(test)]
+            Link::Fake(answers) => return answers(kind, payload),
+        };
         let id = self.next;
         self.next += 1;
         let text = json!({"id":id,"type":kind,"payload":payload}).to_string();
@@ -225,10 +290,10 @@ impl PeerConnection {
             .map_err(|_| PeerError::InvalidAnswer)?;
         let frames = relay_wire::fragment(&sealed).map_err(|_| PeerError::InvalidAnswer)?;
         for frame in frames {
-            send(&mut self.socket, &self.route, &frame).await?;
+            send(socket, &self.route, &frame).await?;
         }
         let sealed = loop {
-            let frame = receive(&mut self.socket, &self.route).await?;
+            let frame = receive(socket, &self.route).await?;
             let whole = self.fragments.accept(&frame);
             if let Some(whole) = whole.map_err(|_| PeerError::InvalidAnswer)? {
                 break whole;
@@ -302,8 +367,14 @@ impl PeerConnection {
             .ok_or(PeerError::InvalidAnswer)
     }
 
-    pub(crate) async fn close(mut self) {
-        let _ = tokio::time::timeout(Duration::from_secs(2), self.socket.close(None)).await;
+    pub(crate) async fn close(self) {
+        match self.socket {
+            Link::Relay(mut socket) => {
+                let _ = tokio::time::timeout(Duration::from_secs(2), socket.close(None)).await;
+            }
+            #[cfg(test)]
+            Link::Fake(_) => {}
+        }
     }
 }
 

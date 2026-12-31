@@ -444,3 +444,7 @@ impl ServerActor {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "remote_lead_courier_tests.rs"]
+mod tests;

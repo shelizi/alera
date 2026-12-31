@@ -1534,3 +1534,25 @@ mod tests {
         assert_eq!(next["hasMore"], false);
     }
 }
+
+#[cfg(test)]
+mod attachment_argument_tests {
+    use super::ExtraRequest;
+    use serde_json::json;
+
+    #[test]
+    fn files_are_named_only_by_a_message_and_only_for_another_computer() {
+        let message = "0198f0c0-0000-7000-8000-000000000001";
+        let start = |extra: serde_json::Value| {
+            let mut args = json!({"workspaceId":"w","text":"Fix it","profileId":"p",
+                "attachmentsFromMessageId":message});
+            for (key, value) in extra.as_object().unwrap() {
+                args[key] = value.clone();
+            }
+            ExtraRequest::parse("alera.propose_worker", &args)
+        };
+        assert!(start(json!({"hostId":"studio"})).is_ok());
+        assert!(start(json!({})).is_err());
+        assert!(start(json!({"hostId":"studio","attachmentsFromMessageId":"/etc/hosts"})).is_err());
+    }
+}

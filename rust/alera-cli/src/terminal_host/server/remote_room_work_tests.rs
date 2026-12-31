@@ -475,13 +475,14 @@ async fn work_there_takes_no_decision_and_no_message_from_here() {
         .unwrap();
     let late = call(&mut actor, "stopAssignment", json!({"assignmentId":id})).await;
     assert!(late.unwrap_err().contains("not active any more"));
+    // Nothing said who is in charge, so only a stop goes there.
     let accept = json!({"assignmentId":id,"evidence":"Seen"});
     let accept = call(&mut actor, "acceptAssignment", accept).await;
-    assert!(accept.unwrap_err().contains("on the computer it runs on"));
+    assert!(accept.unwrap_err().contains("cannot be done from here"));
     let post = json!({"messageId":command(),"projectId":"","text":"And now?",
         "target":{"kind":"assignment","id":id}});
     let post = call(&mut actor, "postRoomMessage", post).await;
-    assert!(post.unwrap_err().contains("takes no further messages yet"));
+    assert!(post.unwrap_err().contains("cannot be done from here"));
     let retry = call(&mut actor, "retryRoomMessage", json!({"messageId":id})).await;
     assert!(retry.unwrap_err().contains("no longer in that state"));
 }
@@ -656,4 +657,48 @@ async fn files_for_another_computer_are_read_beside_the_host() {
     // Without files it is answered at once.
     let plain = actor.try_start_deferred_request(1, 8, method, &request(&command()));
     assert!(!Box::pin(plain).await.unwrap());
+}
+
+#[tokio::test]
+async fn after_a_takeover_there_an_order_from_here_needs_to_be_confirmed() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let target = json!(["account", "1a2b-studio", "key"]).to_string();
+    let work = NewRemoteRoomWork {
+        message_id: id.clone(),
+        target: target.clone(),
+        runtime_id: "1a2b-studio".into(),
+        project_id: "p1".into(),
+        host_name: "Studio".into(),
+        project_name: "website".into(),
+        workspace_name: "main".into(),
+        profile_name: "Codex".into(),
+        agent_type: "codex".into(),
+        text: "Fix the page".into(),
+        body: json!({"commandId":id,"origin":"user"}).to_string(),
+        lead: None,
+    };
+    store
+        .begin_remote_room_work(&work, Utc::now())
+        .await
+        .unwrap();
+    let mut taken = event(2, "reported");
+    taken["kind"] = json!("control");
+    taken["detail"] = json!({"owner":"hostUser"});
+    store
+        .save_remote_events(&target, &id, 0, &[event(1, "reported"), taken])
+        .await
+        .unwrap();
+    for (method, payload) in [
+        ("acceptAssignment", json!({"assignmentId":id,"evidence":"Seen"})),
+        (
+            "postRoomMessage",
+            json!({"messageId":command(),"projectId":"","text":"And now?",
+                "target":{"kind":"assignment","id":id}}),
+        ),
+    ] {
+        let refused = call(&mut actor, method, payload).await;
+        assert!(refused.unwrap_err().contains("was taken over"), "{method}");
+    }
 }
