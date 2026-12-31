@@ -140,9 +140,23 @@ fn attach_plan(
     };
     let rate = history.burn_rate(agent, account, &week_label, &current);
     let session = session.map(|(_, period)| period);
-    if let Some(plan) = week_plan(now, week, session, exchange, rate) {
-        row["plan"] = plan;
+    let Some(mut plan) = week_plan(now, week, session, exchange, rate) else {
+        return;
+    };
+    let cannot_use = plan["cannotUsePercent"].as_f64().unwrap_or_default();
+    let work = history.work_kinds(
+        agent,
+        account,
+        now,
+        100.0 - week.used - cannot_use,
+        session.map(|session| 100.0 - session.used),
+    );
+    if work.is_empty() {
+        plan["workSamplesNeeded"] = json!(MIN_WORK_SAMPLES);
+    } else {
+        plan["usualWork"] = json!(work);
     }
+    row["plan"] = plan;
 }
 
 #[cfg(test)]

@@ -163,6 +163,7 @@ mod bot_work_requests_tests;
 mod bot_work_tools;
 #[cfg(test)]
 mod bot_work_tools_tests;
+mod bot_work_usage;
 mod bot_worker_background;
 #[cfg(test)]
 mod bot_worker_background_tests;
@@ -1043,6 +1044,9 @@ impl ServerActor {
                     result,
                 },
             ),
+            ServerCommand::WorkUseRead(read) => {
+                self.finish_work_usage(*read, chrono::Utc::now()).await
+            }
             ServerCommand::AgentQuotaClaudeTuiFinished {
                 client_id,
                 request_id,

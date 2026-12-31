@@ -71,6 +71,8 @@ struct BurnRate {
 pub(crate) struct QuotaPaceHistory {
     series: std::collections::BTreeMap<QuotaPaceKey, Vec<QuotaPacePoint>>,
     unsaved: Vec<QuotaReadingChange>,
+    /// Oldest first.
+    work: Vec<MeasuredWork>,
 }
 
 /// The length of a period that the plan for the lead works with. Every

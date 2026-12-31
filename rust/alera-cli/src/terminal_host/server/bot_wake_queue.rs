@@ -47,6 +47,8 @@ pub(super) struct BotWakeQueue {
     /// Quota threshold alert deliveries in progress, by target chat.
     pub(super) threshold_opening: HashMap<String, (ChatDelivery, Option<DateTime<Utc>>)>,
     pub(super) quota_refresh_attempted_at: Option<DateTime<Utc>>,
+    /// The use of finished work is being read.
+    pub(super) measures_work: bool,
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
@@ -114,6 +116,7 @@ impl ServerActor {
         let open = self.remind_of_unaccepted_work(now).await;
         let quota = self.process_quota_pauses(now).await;
         let thresholds = self.process_quota_thresholds(now).await;
+        let usage = self.measure_work_usage(now).await;
         self.queue_ready_todo_reminders(now).await;
         let idle = self.remind_idle_dispatch(now).await;
         let hooks = self.restore_missing_hooks(now).await;
@@ -131,6 +134,7 @@ impl ServerActor {
             .chain(open)
             .chain(quota)
             .chain(thresholds)
+            .chain(usage)
             .chain(hooks)
             .chain(warm)
             .chain(idle)

@@ -152,6 +152,7 @@ mod text_actions_validation;
 mod unaccepted_work_store;
 mod work_place_store;
 mod work_title_store;
+mod work_usage_store;
 mod workbench_shared_state_models;
 mod workbench_shared_state_store;
 #[cfg(test)]
@@ -295,6 +296,7 @@ pub use test_command_records::{
 pub use text_actions_validation::{validate_text_actions_settings, AI_ASSIST_AGENTS};
 pub use unaccepted_work_store::{LONG_RUNNING_AFTER_MINUTES, MAX_OPEN_REASON_CHARS};
 pub use work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};
+pub use work_usage_store::{EndedWork, MeasuredWork, WorkTokens, WorkUse};
 pub use workbench_shared_state_models::*;
 pub use worker_report_summary::{
     clip_full_report, escape_worker_report_tags, extract_worker_summary, page_report,
