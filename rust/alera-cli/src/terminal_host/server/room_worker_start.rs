@@ -19,7 +19,7 @@ use crate::terminal_host::session::PtyWriteCompletion;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
     BotAssignment, BotReportFormat, NewBotAssignment, NewRoomMessage, RoomAuthor, RoomDelivery,
-    RoomMessage, RoomTarget, RoomTargetKind, USER_ASSIGNMENTS,
+    RoomDeliveryEvent, RoomMessage, RoomTarget, RoomTargetKind, USER_ASSIGNMENTS,
 };
 use anyhow::Result;
 use chrono::Utc;
@@ -693,8 +693,7 @@ impl ServerActor {
                 .runtime_store
                 .settle_unsent_assignment_message(
                     &message.id,
-                    RoomDelivery::Sending,
-                    RoomDelivery::Failed,
+                    RoomDeliveryEvent::SendFailed,
                     &error,
                     Utc::now(),
                 )

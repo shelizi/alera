@@ -17,7 +17,7 @@ use crate::management_room_mcp::message_link;
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
     group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer,
-    RoomAnswerPostOptions, RoomChat, RoomDelivery, RoomMessage, RoomTargetKind,
+    RoomAnswerPostOptions, RoomChat, RoomDelivery, RoomDeliveryEvent, RoomMessage, RoomTargetKind,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -292,8 +292,7 @@ impl ServerActor {
                             self.fail_room_worker_message(
                                 &message,
                                 &item,
-                                RoomDelivery::Sending,
-                                RoomDelivery::Uncertain,
+                                RoomDeliveryEvent::SendUnknown,
                                 "The Terminal closed while it was sent.",
                             )
                             .await?;
@@ -964,7 +963,12 @@ impl ServerActor {
             Err(error) => {
                 let error = error.to_string();
                 return self
-                    .fail_room_worker_message(message, &item, Queued, Failed, &error)
+                    .fail_room_worker_message(
+                        message,
+                        &item,
+                        RoomDeliveryEvent::Unreachable,
+                        &error,
+                    )
                     .await;
             }
         };
@@ -998,7 +1002,12 @@ impl ServerActor {
             Err(error) => {
                 let error = error.to_string();
                 return self
-                    .fail_room_worker_message(message, &item, Queued, Failed, &error)
+                    .fail_room_worker_message(
+                        message,
+                        &item,
+                        RoomDeliveryEvent::Unreachable,
+                        &error,
+                    )
                     .await;
             }
         };
@@ -1341,13 +1350,12 @@ impl ServerActor {
         &self,
         message: &RoomMessage,
         item: &BotAssignment,
-        from: RoomDelivery,
-        to: RoomDelivery,
+        event: RoomDeliveryEvent,
         problem: &str,
     ) -> Result<()> {
         if self
             .runtime_store
-            .settle_unsent_assignment_message(&message.id, from, to, problem, Utc::now())
+            .settle_unsent_assignment_message(&message.id, event, problem, Utc::now())
             .await?
         {
             self.notice_room(message.project_id.as_deref());
