@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
-import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/management/application/room_status.dart';
 import 'package:alera_web/src/features/quotas/presentation/quota_bar.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
@@ -189,14 +188,15 @@ class const PhoneMoreButton({
 
 /// The pages of the workbench along the bottom, where a thumb reaches them, in
 /// the order of the phone app. A wide window lists its own in its rail.
-class const PhoneNavigation({super.key, required final String runtimeId})
-    extends ConsumerWidget {
+class const PhoneNavigation({
+  super.key,
+  required final String runtimeId,
+  required final ValueChanged<WorkbenchView> onChoose,
+}) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final view = ref.watch(currentWorkbenchViewProvider);
     final attention = ref.watch(agentAttentionCountProvider(runtimeId));
-    void show(WorkbenchView target) =>
-        ref.read(currentWorkbenchViewProvider.notifier).show(target);
     return Container(
       height: AleraWebTokens.phoneNavigationHeight,
       decoration: const BoxDecoration(
@@ -211,27 +211,26 @@ class const PhoneNavigation({super.key, required final String runtimeId})
             icon: LucideIcons.messagesSquare,
             selected: view == .chats,
             count: ref.watch(roomBadgeProvider(runtimeId)),
-            // Back to the chat that was open last, or to the group chat.
-            onTap: ref.read(openChatsProvider(runtimeId).notifier).showChat,
+            onTap: () => onChoose(.chats),
           ),
           _Destination(
             label: context.tr('Workspace'),
             icon: LucideIcons.squareTerminal,
             selected: view == .workspace,
-            onTap: () => show(.workspace),
+            onTap: () => onChoose(.workspace),
           ),
           _Destination(
             label: context.tr('Agents'),
             icon: LucideIcons.bell,
             selected: view == .agents,
             count: attention,
-            onTap: () => show(.agents),
+            onTap: () => onChoose(.agents),
           ),
           _Destination(
             label: context.tr('Quotas'),
             icon: LucideIcons.gauge,
             selected: view == .quotas,
-            onTap: () => show(.quotas),
+            onTap: () => onChoose(.quotas),
           ),
         ],
       ),

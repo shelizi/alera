@@ -1,3 +1,4 @@
+import 'package:alera_mobile/remote_client.dart' show AleraTokens;
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:flutter/material.dart';
 
@@ -27,7 +28,8 @@ Future<bool> confirmAction(
     false;
 
 /// The new name, or null when cancelled or left unchanged. [invalid] explains
-/// why a name cannot be used, or returns null when it can.
+/// why a name cannot be used, or returns null when it can. [message] says what
+/// the new name changes, where that is not plain.
 Future<String?> askName(
   BuildContext context, {
   required String title,
@@ -35,6 +37,7 @@ Future<String?> askName(
   String action = 'Rename',
   String label = 'Name',
   int? maxLength,
+  String? message,
   String? Function(String name)? invalid,
 }) async {
   final name = await showDialog<String>(
@@ -45,6 +48,7 @@ Future<String?> askName(
       action: action,
       label: label,
       maxLength: maxLength,
+      message: message,
       invalid: invalid,
     ),
   );
@@ -75,6 +79,7 @@ class const _NameDialog({
   required final String action,
   required final String label,
   required final int? maxLength,
+  required final String? message,
   required final String? Function(String name)? invalid,
 }) extends StatefulWidget {
   @override
@@ -99,25 +104,37 @@ class _NameDialogState extends State<_NameDialog> {
     if (_problem == null) Navigator.of(context).pop(_name.text.trim());
   }
 
+  Widget _field(BuildContext context) => TextField(
+    controller: _name,
+    autofocus: true,
+    maxLength: widget.maxLength,
+    onChanged: (_) => setState(() {}),
+    decoration: InputDecoration(
+      labelText: context.tr(widget.label),
+      errorText: switch (_problem) {
+        final problem? => context.tr(problem),
+        null => null,
+      },
+      errorMaxLines: 2,
+    ),
+    // Unlike onSubmitted, this keeps the focus when the name is refused.
+    onEditingComplete: _submit,
+  );
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Tr(widget.title),
-    content: TextField(
-      controller: _name,
-      autofocus: true,
-      maxLength: widget.maxLength,
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
-        labelText: context.tr(widget.label),
-        errorText: switch (_problem) {
-          final problem? => context.tr(problem),
-          null => null,
-        },
-        errorMaxLines: 2,
+    // The keyboard of a phone leaves little room for both.
+    scrollable: widget.message != null,
+    content: switch (widget.message) {
+      final message? => Column(
+        mainAxisSize: .min,
+        crossAxisAlignment: .stretch,
+        spacing: AleraTokens.space12,
+        children: [Tr(message), _field(context)],
       ),
-      // Unlike onSubmitted, this keeps the focus when the name is refused.
-      onEditingComplete: _submit,
-    ),
+      null => _field(context),
+    },
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),

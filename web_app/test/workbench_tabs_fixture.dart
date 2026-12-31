@@ -1,6 +1,7 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
@@ -123,20 +124,34 @@ class TabsClient(final List<WorkspaceTabSummary> tabs)
     String tabId, {
     int? cols,
     int? rows,
-  }) async => .new(
-    tab: terminalTab(tabId),
-    attachment: .new(
-      sessionId: 'session-$tabId',
-      created: false,
-      running: true,
-      snapshot: 'This is $tabId'.codeUnits,
-    ),
-  );
+  }) async {
+    attached.add(tabId);
+    return .new(
+      tab: terminalTab(tabId),
+      attachment: .new(
+        sessionId: 'session-$tabId',
+        created: false,
+        running: true,
+        snapshot: 'This is $tabId'.codeUnits,
+      ),
+    );
+  }
+
+  /// The tabs whose terminal was attached, in order.
+  final attached = <String>[];
+
+  /// The sizes that were stated, in order.
+  final resized = <(int, int)>[];
 
   @override
-  Future<void> resizeTerminal(String sessionId, int cols, int rows) async {}
+  Future<void> resizeTerminal(String sessionId, int cols, int rows) async =>
+      resized.add((cols, rows));
   @override
-  Future<void> detachTerminal(String sessionId) async {}
+  Future<void> detachTerminal(String sessionId) async =>
+      detached.add(sessionId);
+
+  /// The terminals that were let go, in order.
+  final detached = <String>[];
 
   @override
   Object? noSuchMethod(Invocation invocation) =>
@@ -178,6 +193,7 @@ Widget tabsApp(
   List<AgentPresenceSummary> agents = const [],
   ThemeData? theme,
   bool onScreen = true,
+  KeptTerminals? kept,
 }) => ProviderScope(
   overrides: [
     workbenchPlaceStoreProvider.overrideWithValue(_Places()),
@@ -205,6 +221,7 @@ Widget tabsApp(
           runtimeId: catalog.fixtureHost,
           workspaceId: tabsWorkspace,
           onScreen: onScreen,
+          kept: kept,
           onOpenDocument: (document) => ref
               .read(workbenchPlaceControllerProvider.notifier)
               .openDocument(tabsWorkspace, document),

@@ -27,27 +27,16 @@ class const VersionInfo({
       crossAxisAlignment: .stretch,
       spacing: AleraTokens.space8,
       children: [
-        _VersionRow(
+        VersionRow(
           'Web App Version',
           page.version ?? context.tr('Development Version'),
         ),
-        _VersionRow('Commit', page.shortCommit ?? unknown),
-        _VersionRow('Build Time', switch (page.builtAt) {
+        VersionRow('Commit', page.shortCommit ?? unknown),
+        VersionRow('Build Time', switch (page.builtAt) {
           final time? => dateTimeText(context, time.toLocal()),
           null => unknown,
         }),
-        if (client == null)
-          _VersionRow('Host Version', unknown)
-        else
-          _Answer(
-            // Another connection may lead to a Host that was updated.
-            key: ObjectKey(client),
-            read: () => _hostVersion(client),
-            builder: (version, {required answered}) => _VersionRow(
-              'Host Version',
-              answered ? version ?? unknown : '…',
-            ),
-          ),
+        HostVersionRow(client: client),
         if (page.builtAt != null)
           _Answer(
             read: readServed,
@@ -71,6 +60,26 @@ class const VersionInfo({
   }
 }
 
+/// The version of the Host behind [client], or that nobody knows it.
+class const HostVersionRow({
+  super.key,
+  required final MobileRuntimeClient? client,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final unknown = context.tr('Unknown');
+    final client = this.client;
+    if (client == null) return VersionRow('Host Version', unknown);
+    return _Answer(
+      // Another connection may lead to a Host that was updated.
+      key: ObjectKey(client),
+      read: () => _hostVersion(client),
+      builder: (version, {required answered}) =>
+          VersionRow('Host Version', answered ? version ?? unknown : '…'),
+    );
+  }
+}
+
 Future<String?> _hostVersion(MobileRuntimeClient client) async {
   final status = await client.requestMap('status.get');
   return switch (status['runtimeHostVersion']) {
@@ -80,7 +89,7 @@ Future<String?> _hostVersion(MobileRuntimeClient client) async {
 }
 
 /// Side by side, or below each other where that does not fit.
-class const _VersionRow(final String label, final String value)
+class const VersionRow(final String label, final String value, {super.key})
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Wrap(

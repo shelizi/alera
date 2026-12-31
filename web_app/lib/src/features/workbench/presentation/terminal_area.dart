@@ -11,6 +11,7 @@ import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_panes.dart';
@@ -43,6 +44,9 @@ class const TerminalArea({
   required final String runtimeId,
   required final String workspaceId,
   required final ValueChanged<WorkbenchDocument> onOpenDocument,
+
+  /// Keeps terminals for coming back. Null ends each one that is left.
+  final KeptTerminals? kept,
 
   /// False while a chat or another page covers the terminals.
   required final bool onScreen,
@@ -377,6 +381,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
     final panes = ref.watch(_panesProvider);
     final ids = {for (final tab in items) tab.id};
     _terminals.removeWhere((id, _) => !ids.contains(id));
+    widget.kept?.forgetClosed(widget.workspaceId, ids);
     // Tabs can also be closed on the desktop or in another window.
     if (!_busy && panes.leaves.any((leaf) => _tabsOf(leaf.id).isEmpty)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -511,6 +516,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
         runtimeId: widget.runtimeId,
         workspaceId: widget.workspaceId,
         tabId: tab.key,
+        kept: widget.kept,
         focused: focused && widget.onScreen,
         visible: widget.onScreen,
         onFocus: () => _focusPane(leaf.id),

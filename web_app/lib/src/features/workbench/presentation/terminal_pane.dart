@@ -8,6 +8,7 @@ import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/fonts/web_fonts.dart';
 import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
 import 'package:alera_web/src/features/workbench/domain/terminal_path.dart';
@@ -38,6 +39,10 @@ class const TerminalPane({
 
   /// Makes this the pane the user works in.
   required final VoidCallback onFocus,
+
+  /// Where its terminal comes from and goes to. Without it, leaving the pane
+  /// ends it.
+  final KeptTerminals? kept,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<TerminalPane> createState() => TerminalPaneState();
@@ -46,6 +51,10 @@ class const TerminalPane({
 class TerminalPaneState extends ConsumerState<TerminalPane> {
   static const _fontSize = 13.0;
   static const _touchScrollLines = 3;
+
+  /// How long a terminal of a phone stays attached below another page. The
+  /// same as in the phone app, so a short look elsewhere costs nothing.
+  static const _phoneGrace = Duration(seconds: 2);
 
   late final AppLifecycleListener _lifecycle;
   late WebTerminalSession _session = _open();
@@ -56,6 +65,10 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   bool _searching = false;
   late final void Function() _stopReceiving;
   bool _uploading = false;
+  Timer? _releaseTimer;
+
+  /// Whether the terminal let go of the Host below another page.
+  bool _released = false;
 
   @override
   void initState() {
@@ -70,12 +83,22 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
           onFiles: (files) => unawaited(_attach(files)),
         );
     _tellVisible();
+    if (!widget.visible) _releaseSoon();
+    // A kept one is ready from the start and will not say so.
+    _takeKeyboard();
   }
 
   @override
   void didUpdateWidget(TerminalPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.visible != oldWidget.visible) _tellVisible();
+    if (widget.visible != oldWidget.visible) {
+      if (widget.visible) {
+        _comeBack();
+      } else {
+        _releaseSoon();
+      }
+      _tellVisible();
+    }
     if (widget.focused == oldWidget.focused) return;
     if (widget.focused) {
       _takeKeyboard();
@@ -83,6 +106,27 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
       // Until the other pane is ready, keys must not end up here.
       _focus.unfocus();
     }
+  }
+
+  /// Gives the desktop its width back. A wide window keeps the terminal, whose
+  /// width is no hindrance there.
+  void _releaseSoon() {
+    _releaseTimer?.cancel();
+    _releaseTimer = Timer(_phoneGrace, () {
+      if (!isPhoneSized(MediaQuery.sizeOf(context))) return;
+      // The path of the file still has to be typed into the terminal.
+      if (_uploading) return _releaseSoon();
+      _released = true;
+      _session.release();
+    });
+  }
+
+  void _comeBack() {
+    _releaseTimer?.cancel();
+    if (!_released) return;
+    _released = false;
+    // A failed one says so and waits for Reconnect.
+    if (_session.phase.value != .failed) _session.attach().ignore();
   }
 
   /// A page beside another window is still seen, although it is inactive.
@@ -180,21 +224,26 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   }
 
   WebTerminalSession _open() {
-    final session = WebTerminalSession(
-      client: widget.client,
-      tabId: widget.tabId,
-    );
+    final session =
+        widget.kept?.take(widget.tabId) ??
+        (WebTerminalSession(client: widget.client, tabId: widget.tabId)
+          ..attach().ignore());
     session.phase.addListener(_takeKeyboard);
-    unawaited(session.attach());
     return session;
   }
 
   @override
   void dispose() {
+    _releaseTimer?.cancel();
     _lifecycle.dispose();
     _stopReceiving();
     _focus.dispose();
-    _session.dispose();
+    _session.phase.removeListener(_takeKeyboard);
+    if (widget.kept case final kept?) {
+      kept.keep(widget.workspaceId, _session);
+    } else {
+      _session.dispose();
+    }
     _controller.dispose();
     _scroll.dispose();
     super.dispose();
@@ -287,11 +336,15 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
                         sessionId: sessionId,
                       ),
                     ),
-                  if (_uploading)
-                    const Align(
-                      alignment: .topCenter,
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
+                  ValueListenableBuilder(
+                    valueListenable: _session.catchingUp,
+                    builder: (_, catchingUp, _) => _uploading || catchingUp
+                        ? const Align(
+                            alignment: .topCenter,
+                            child: LinearProgressIndicator(minHeight: 2),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                 ],
               ),
             ),

@@ -1,6 +1,7 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_panes.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
@@ -13,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:xterm2/xterm.dart';
 
 import 'sidebar_fixture.dart' show agent, fixtureHost;
 import 'workbench_tabs_fixture.dart';
@@ -109,6 +111,8 @@ void main() {
     expect(client.pauses, [(session, true)]);
     await pump(onScreen: true);
     expect(client.pauses, [(session, true), (session, false)]);
+    // A wide window never lets go of it.
+    expect(client.detached, isEmpty);
 
     client.pauses.clear();
     addTearDown(() => tester.binding.handleAppLifecycleStateChanged(.resumed));
@@ -122,6 +126,67 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(.inactive);
     await tester.pump(const Duration(seconds: 4));
     expect(client.pauses, [(session, true), (session, false)]);
+  }, variant: _computer);
+
+  testWidgets('a phone gives the width back two seconds after leaving', (
+    tester,
+  ) async {
+    final client = await _open(tester, window: const Size(390, 800));
+    Terminal shown() => tester
+        .widget<TerminalView>(find.byType(TerminalView, skipOffstage: false))
+        .terminal;
+    final first = shown();
+    expect(client.attached, ['one']);
+
+    // Back in time, so nothing happens.
+    await tester.pumpWidget(tabsApp(client, onScreen: false));
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pumpWidget(tabsApp(client));
+    await tester.pump(const Duration(seconds: 4));
+    expect(client.detached, isEmpty);
+    expect(client.attached, ['one']);
+
+    await tester.pumpWidget(tabsApp(client, onScreen: false));
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(client.detached, isEmpty);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(client.detached, ['session-one']);
+    await tester.pump(const Duration(seconds: 4));
+    // Nothing is left to pause.
+    expect(client.pauses, isEmpty);
+
+    client.resized.clear();
+    await tester.pumpWidget(tabsApp(client));
+    // The old screen is there at once.
+    expect(shown(), same(first));
+    await _settle(tester);
+    expect(client.attached, ['one', 'one']);
+    expect(client.resized.last, (first.viewWidth, first.viewHeight));
+    expect(first.buffer.getText().trimRight(), 'This is one');
+    expect(client.detached, ['session-one']);
+  }, variant: _computer);
+
+  testWidgets('coming back to a terminal shows the one that was kept', (
+    tester,
+  ) async {
+    final client = await _open(tester);
+    final kept = KeptTerminals(client: client);
+    addTearDown(kept.dispose);
+    await tester.pumpWidget(tabsApp(client, kept: kept));
+    await _settle(tester);
+    Terminal shown() =>
+        tester.widget<TerminalView>(find.byType(TerminalView)).terminal;
+
+    final first = shown();
+    await tester.tap(find.text('two'));
+    await _settle(tester);
+    expect(shown(), isNot(same(first)));
+    // Nothing more comes from the Host for the one that is left.
+    expect(client.detached, ['session-one']);
+    await tester.tap(find.text('one'));
+    await _settle(tester);
+    expect(shown(), same(first));
+    expect(client.detached, ['session-one', 'session-two']);
   }, variant: _computer);
 
   testWidgets('an Agent that has not reported has a neutral dot', (

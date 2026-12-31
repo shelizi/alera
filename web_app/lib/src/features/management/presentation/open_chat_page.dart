@@ -51,6 +51,10 @@ class const OpenChatPage({
   required final void Function(String workspaceId, {String? tabId})
   onOpenTerminal,
 
+  /// Opens a file that a message names in its workspace. False, like null,
+  /// shows it beside the chat.
+  final bool Function(String workspaceId, String path, {int? line})? onOpenFile,
+
   /// Buttons a phone shows in the first row of the chat, see [chatHasHeader].
   final Widget? leading,
   final Widget? trailing,
@@ -90,6 +94,7 @@ class const OpenChatPage({
               runtimeId: runtimeId,
               workspacePath: workspacePath,
               onOpenTerminal: onOpenTerminal,
+              onOpenFile: onOpenFile,
               openPlace: openPlace,
               leading: leading,
               trailing: trailing,
@@ -136,6 +141,8 @@ class const _RoomChat({
   required final Widget? trailing,
   required final void Function(String workspaceId, {String? tabId})
   onOpenTerminal,
+  required final bool Function(String workspaceId, String path, {int? line})?
+  onOpenFile,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<_RoomChat> createState() => _RoomChatState();
@@ -185,6 +192,11 @@ class _RoomChatState extends ConsumerState<_RoomChat> {
           management.client,
           widget.onOpenTerminal,
         ),
+        openLinkedFile: (file, {line}) => switch (file.workspaceId) {
+          final workspace? =>
+            widget.onOpenFile?.call(workspace, file.shown, line: line) ?? false,
+          null => false,
+        },
         showFile: chats.openFile,
         exportFile: (name, bytes) async => save(name, bytes),
         exportLabel: 'Download',

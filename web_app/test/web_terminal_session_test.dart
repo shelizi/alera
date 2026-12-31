@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,6 +14,10 @@ class _FakeTerminalClient extends Fake
   );
   final written = <String>[];
   final detached = <String>[];
+  final resized = <(int, int)>[];
+
+  /// What it was asked to attach and detach, in order.
+  final steps = <String>[];
   List<int> snapshot = const [];
   Completer<void>? gate;
   Object? writeError;
@@ -37,6 +42,7 @@ class _FakeTerminalClient extends Fake
     int? rows,
   }) async {
     expect((cols, rows), (null, null));
+    steps.add('attach');
     await gate?.future;
     return MobileTerminalSession(
       tab: WorkspaceTabSummary(
@@ -71,8 +77,14 @@ class _FakeTerminalClient extends Fake
   }
 
   @override
-  Future<void> detachTerminal(String sessionId) async =>
-      detached.add(sessionId);
+  Future<void> resizeTerminal(String sessionId, int cols, int rows) async =>
+      resized.add((cols, rows));
+
+  @override
+  Future<void> detachTerminal(String sessionId) async {
+    steps.add('detach');
+    detached.add(sessionId);
+  }
 
   void emit(List<int> bytes, {bool replaces = false, bool catchesUp = false}) =>
       output.add(
@@ -217,6 +229,93 @@ void main() {
     expect(text(), startsWith('firsta'));
     expect(text(), isNot(contains('last')));
     session.dispose();
+  });
+
+  testWidgets('a released terminal keeps its screen and lets go of the Host', (
+    tester,
+  ) async {
+    open();
+    client.snapshot = utf8.encode('before');
+    await session.attach();
+    session.terminal.resize(30, 8);
+    await tester.pump(const Duration(milliseconds: 100));
+    client.resized.clear();
+
+    session.release();
+    await tester.pump();
+    expect(client.detached, ['session']);
+    client.emit(utf8.encode('unseen'));
+    session.terminal.textInput('x');
+    await tester.pump(turn);
+    expect(text(), 'before');
+    expect(client.written, isEmpty);
+
+    client
+      ..snapshot = utf8.encode('after\x1b[6n')
+      ..gate = Completer<void>();
+    session.attach().ignore();
+    expect(session.phase.value, WebTerminalPhase.ready);
+    expect(session.catchingUp.value, isTrue);
+    await tester.pump();
+    expect(text(), 'before');
+    client.gate!.complete();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(session.catchingUp.value, isFalse);
+    expect(text(), 'after');
+    // An old question gets no answer, but the size is stated again.
+    expect(client.written, isEmpty);
+    expect(client.resized, [(30, 8)]);
+    client.emit(utf8.encode(' live'));
+    await tester.pump(turn);
+    expect(text(), 'after live');
+    session.dispose();
+    await tester.pump(turn);
+  });
+
+  testWidgets('leaving while it catches up does not end the next visit', (
+    tester,
+  ) async {
+    open();
+    await session.attach();
+    session.release();
+    final first = client.gate = Completer<void>();
+    session.attach().ignore();
+    await tester.pump();
+    session.release();
+    client.gate = null;
+    session.attach().ignore();
+    first.complete();
+    await tester.pump(turn);
+    // Both earlier attachments ended before the last one began.
+    expect(client.steps, [
+      'attach', 'detach', 'attach', 'detach', 'attach', //
+    ]);
+    client.emit(utf8.encode('here'));
+    await tester.pump(turn);
+    expect(text(), 'here');
+    session.dispose();
+    await tester.pump(turn);
+  });
+
+  testWidgets('only the terminals left last are kept', (tester) async {
+    open();
+    final kept = KeptTerminals(client: client);
+    final left = <WebTerminalSession>[];
+    for (var tab = 0; tab <= KeptTerminals.limit; tab++) {
+      final session = kept.take('tab$tab');
+      await tester.pump();
+      kept.keep(tab.isEven ? 'even' : 'odd', session);
+      left.add(session);
+    }
+    expect(kept.take('tab0'), isNot(same(left[0])));
+    expect(kept.take('tab1'), same(left[1]));
+    kept.forgetClosed('even', {'tab2'});
+    expect(kept.take('tab2'), same(left[2]));
+    expect(kept.take('tab3'), same(left[3]));
+    expect(kept.take('tab4'), isNot(same(left[4])));
+    kept.dispose();
+    // Those taken again state their size a little later.
+    await tester.pump(const Duration(milliseconds: 100));
   });
 
   testWidgets('only a terminal that stays hidden is paused', (tester) async {

@@ -9,6 +9,7 @@ class ManagementLinkedFile {
     required this.shown,
     this.project,
     this.worktree,
+    this.workspaceId,
   });
   final ManagementAttachment file;
 
@@ -16,6 +17,9 @@ class ManagementLinkedFile {
   final String shown;
   final String? project;
   final String? worktree;
+
+  /// The workspace of that worktree, where the Host has one for it.
+  final String? workspaceId;
 }
 
 /// The name of a file in the words of a message, and where the Host found it.
@@ -44,6 +48,7 @@ class ManagementFileLink {
               shown: each['shown'] as String? ?? file.name,
               project: each['project'] as String?,
               worktree: each['worktree'] as String?,
+              workspaceId: each['workspaceId'] as String?,
             ),
       ];
       if (files.isEmpty) continue;

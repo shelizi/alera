@@ -17,6 +17,7 @@ import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
 import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/link_opener.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_session.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
@@ -27,8 +28,10 @@ import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/agent_history_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
+import 'package:alera_web/src/features/workbench/presentation/archived_workspaces_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/collapsed_projects.dart';
 import 'package:alera_web/src/features/workbench/presentation/command_palette.dart';
+import 'package:alera_web/src/features/workbench/presentation/host_details_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/host_settings_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/phone_workbench.dart';
@@ -66,6 +69,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
   // A new client means a new connection, so every terminal re-attaches.
   (MobileRuntimeClient, String)? _areaOf;
   var _area = GlobalKey<TerminalAreaState>();
+  KeptTerminals? _kept;
 
   WorkbenchLayoutController get _layout =>
       ref.read(workbenchLayoutControllerProvider.notifier);
@@ -82,6 +86,64 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
 
   void _showView(WorkbenchView view) =>
       ref.read(currentWorkbenchViewProvider.notifier).show(view);
+
+  /// The page a phone goes back to, and what the browser's way back takes
+  /// before it leaves this Host. A drawer that opens later goes first.
+  ({WorkbenchView view, LocalHistoryEntry entry})? _wayBack;
+
+  /// The page about to be shown because the user went to it, which is no step
+  /// to take back.
+  WorkbenchView? _chosen;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_phone) _forgetWayBack();
+  }
+
+  @override
+  void dispose() {
+    _kept?.dispose();
+    super.dispose();
+  }
+
+  void _forgetWayBack() {
+    final way = _wayBack;
+    // Removing it must not go there.
+    _wayBack = null;
+    way?.entry.remove();
+  }
+
+  void _viewChanged(WorkbenchView? before, WorkbenchView view) {
+    final chosen = _chosen == view;
+    _chosen = null;
+    _forgetWayBack();
+    if (chosen || before == null || before == view || !_phone) return;
+    final entry = LocalHistoryEntry(
+      onRemove: () {
+        if (_wayBack == null || !mounted) return;
+        _wayBack = null;
+        _chosen = before;
+        _showView(before);
+      },
+    );
+    _wayBack = (view: before, entry: entry);
+    ModalRoute.of(context)?.addLocalHistoryEntry(entry);
+  }
+
+  void _choose(WorkbenchView view) {
+    if (view == ref.read(currentWorkbenchViewProvider)) {
+      setState(_forgetWayBack);
+    } else {
+      _chosen = view;
+    }
+    if (view == .chats) {
+      // Back to the chat that was open last, or to the group chat.
+      ref.read(openChatsProvider(_host.id).notifier).showChat();
+    } else {
+      _showView(view);
+    }
+  }
 
   void _toggleSidebar() => _fixedSidebar
       ? _layout.toggleSidebar()
@@ -101,7 +163,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
 
   void _openHost(CloudRuntimeProfile host) {
     ref.read(workbenchPlaceControllerProvider.notifier).openHost(host.id);
-    setState(() => _host = host);
+    setState(() {
+      _forgetWayBack();
+      _host = host;
+    });
   }
 
   void _openWorkspace(String workspaceId, {String? tabId}) {
@@ -157,6 +222,25 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                         path: current.path,
                       ))),
         );
+  }
+
+  /// Files the workspace cannot show. The chat offers to download them.
+  static final _onlyToDownload = RegExp(
+    r'\.(apk|aab|ipa|exe|msi|dmg|deb|rpm|zip|7z|rar|gz|tgz|xz|zst|tar|jar|'
+    r'docx?|xlsx?|pptx?|mp[34]|mov|webm|wav)$',
+    caseSensitive: false,
+  );
+
+  /// Opens a file that a message names. The way back leads to the chat.
+  bool _openChatFile(String workspaceId, String path, {int? line}) {
+    final catalog = ref.read(hostCatalogProvider(_host.id)).value;
+    if (_workspaceOf(catalog, workspaceId) == null ||
+        _onlyToDownload.hasMatch(path)) {
+      return false;
+    }
+    _openWorkspace(workspaceId);
+    _openDocument(workspaceId, .new(path: path, line: line));
+    return true;
   }
 
   /// Null when there is no earlier or later workspace.
@@ -254,7 +338,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     };
   }
 
-  void _showHosts() => Navigator.of(context).pop();
+  void _showHosts() {
+    _forgetWayBack();
+    Navigator.of(context).pop();
+  }
 
   void _showSettings() => unawaited(
     showDialog<void>(
@@ -263,6 +350,66 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           HostSettingsDialog(runtimeId: _host.id, hostName: _host.name),
     ),
   );
+
+  Future<void> _showArchived() async {
+    final catalog = ref.read(hostCatalogProvider(_host.id)).value;
+    if (catalog == null) return;
+    final chosen = await showDialog<WorkspaceSummary>(
+      context: context,
+      builder: (_) => ArchivedWorkspacesDialog(catalog: catalog),
+    );
+    if (chosen != null && mounted) await _workspaceCommands?.restore(chosen);
+  }
+
+  void _showHostDetails() => unawaited(
+    showDialog<void>(
+      context: context,
+      builder: (_) => HostDetailsDialog(host: _host),
+    ),
+  );
+
+  /// This Host among the devices of the account. Null with an older server,
+  /// which cannot rename it either.
+  CloudDevice? _hostDevice() => ref
+      .read(accountDevicesProvider)
+      .value
+      ?.where((device) => device.isHost && device.id == _host.id)
+      .firstOrNull;
+
+  /// Renames it for the whole account, as the list of devices does.
+  Future<void> _renameHost(CloudDevice device) async {
+    final name = await askName(
+      context,
+      title: 'Rename Host',
+      message: 'This changes the name shown on all devices of this account.',
+      current: device.name,
+      // Matches the limit in `cloud/src/relay/devices.rs`.
+      maxLength: 64,
+    );
+    if (name == null || !mounted) return;
+    try {
+      await ref
+          .read(webAccountControllerProvider)
+          ?.changeDevice(device, .rename, value: name);
+    } on Object catch (error) {
+      if (mounted) showError(context, error);
+      return;
+    }
+    if (!mounted) return;
+    ref
+      ..invalidate(accountDevicesProvider)
+      ..invalidate(onlineHostsProvider);
+    if (_host.id != device.id) return;
+    setState(
+      () => _host = .new(
+        id: _host.id,
+        name: name,
+        lastSeenAt: _host.lastSeenAt,
+        relayPublicKey: _host.relayPublicKey,
+        relayKeyVersion: _host.relayKeyVersion,
+      ),
+    );
+  }
 
   void _showQuickOpen(String workspaceId) => unawaited(
     showDialog<void>(
@@ -331,6 +478,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     final place = ref.watch(workbenchPlaceControllerProvider);
     final catalog = ref.watch(hostCatalogProvider(_host.id));
     final view = ref.watch(currentWorkbenchViewProvider);
+    ref.listen(currentWorkbenchViewProvider, _viewChanged);
     final layout = ref.watch(workbenchLayoutControllerProvider);
     final workspace = _workspaceOf(catalog.value, place?.workspaceId);
     if (workspace != null) {
@@ -344,6 +492,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         _openWorkspace(clicked.workspaceId, tabId: clicked.tabId);
       }
     });
+    // Read before the menu opens, which cannot wait for it.
+    if (_phone) ref.watch(accountDevicesProvider);
     final openLink = ref.watch(linkOpenerProvider);
     final fixedSidebar = _fixedSidebar;
     final fixedPanel = _fixedPanel;
@@ -514,7 +664,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         !connection.isLoading &&
         !connection.hasError &&
         chatHasHeader(ref, _host.id);
-    return SafeArea(
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final body = SafeArea(
       child: Column(
         children: [
           if (!chatTitle)
@@ -539,15 +690,27 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
             _chatStrip(),
           Expanded(child: _center(connection, catalog, workspace, view)),
           // The keyboard needs the room more.
-          if (MediaQuery.viewInsetsOf(context).bottom == 0)
-            PhoneNavigation(runtimeId: _host.id),
+          if (!typing) PhoneNavigation(runtimeId: _host.id, onChoose: _choose),
         ],
       ),
     );
+    return PopScope(
+      canPop: !typing,
+      onPopInvokedWithResult: (left, _) {
+        if (!left && typing) FocusManager.instance.primaryFocus?.unfocus();
+      },
+      child: body,
+    );
   }
 
-  void _showMore(BuildContext button, WorkspaceSummary? workspace) => unawaited(
-    showMenuBelow(button, [
+  void _showMore(BuildContext button, WorkspaceSummary? workspace) {
+    final workspaces = _workspaceCommands;
+    final archives =
+        workspaces != null &&
+        workspaces.canChange &&
+        workspaces.client.supportsWorkspaceArchive;
+    final device = _hostDevice();
+    final entries = <MenuEntry>[
       if (workspace != null)
         .new(
           label: 'Quick Open',
@@ -559,6 +722,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         icon: LucideIcons.calendarClock,
         onSelected: () => _showView(.automations),
       ),
+      if (archives)
+        .new(
+          label: 'Archived Workspaces',
+          icon: LucideIcons.archive,
+          onSelected: () => unawaited(_showArchived()),
+        ),
       .new(
         label: 'Command Palette',
         icon: LucideIcons.keyboard,
@@ -570,12 +739,24 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         onSelected: _showSettings,
       ),
       .new(
+        label: 'Host Details',
+        icon: LucideIcons.monitor,
+        onSelected: _showHostDetails,
+      ),
+      if (device != null)
+        .new(
+          label: 'Rename Host',
+          icon: LucideIcons.pencil,
+          onSelected: () => unawaited(_renameHost(device)),
+        ),
+      .new(
         label: 'My Hosts',
         icon: LucideIcons.monitor,
         onSelected: _showHosts,
       ),
-    ]),
-  );
+    ];
+    unawaited(showMenuBelow(button, entries));
+  }
 
   Widget _collapsedProjects(WorkspaceSummary? workspace) => CollapsedProjects(
     runtimeId: _host.id,
@@ -635,33 +816,41 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                 ? () => _searchHistory(client)
                 : null,
           ),
-        if (view == .chats)
+        // A phone goes back to where the reader was, so the chat that led away
+        // stays below.
+        if (view == .chats || _phone && _wayBack?.view == .chats)
           Positioned.fill(
+            key: const ValueKey('chats'),
             top: _phone ? 0 : AleraWebTokens.headerHeight + 1,
-            child: Material(
-              color: AleraTokens.bg,
-              child: OpenChatPage(
-                runtimeId: _host.id,
-                workspacePath: workspace?.path,
-                openPlace: workspace == null
-                    ? null
-                    : ManagementOpenPlace(
-                        project: catalog.value?.projects
-                            .where((one) => one.id == workspace.projectId)
-                            .firstOrNull
-                            ?.name,
-                        worktree: workspace.name,
-                        branch: workspace.branch,
-                      ),
-                onOpenTerminal: _openWorkspace,
-                leading: _phone
-                    ? PhoneProjectsButton(onPressed: _toggleSidebar)
-                    : null,
-                trailing: _phone
-                    ? PhoneMoreButton(
-                        onMore: (button) => _showMore(button, workspace),
-                      )
-                    : null,
+            child: Visibility(
+              visible: view == .chats,
+              maintainState: true,
+              child: Material(
+                color: AleraTokens.bg,
+                child: OpenChatPage(
+                  runtimeId: _host.id,
+                  workspacePath: workspace?.path,
+                  openPlace: workspace == null
+                      ? null
+                      : ManagementOpenPlace(
+                          project: catalog.value?.projects
+                              .where((one) => one.id == workspace.projectId)
+                              .firstOrNull
+                              ?.name,
+                          worktree: workspace.name,
+                          branch: workspace.branch,
+                        ),
+                  onOpenTerminal: _openWorkspace,
+                  onOpenFile: _phone ? _openChatFile : null,
+                  leading: _phone
+                      ? PhoneProjectsButton(onPressed: _toggleSidebar)
+                      : null,
+                  trailing: _phone
+                      ? PhoneMoreButton(
+                          onMore: (button) => _showMore(button, workspace),
+                        )
+                      : null,
+                ),
               ),
             ),
           ),
@@ -712,6 +901,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
               ],
             );
     }
+    if (_kept == null || !identical(_areaOf?.$1, client)) {
+      _kept?.dispose();
+      _kept = KeptTerminals(client: client);
+    }
     if (_areaOf != (client, workspace.id)) {
       _areaOf = (client, workspace.id);
       _area = .new();
@@ -721,6 +914,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       client: client,
       runtimeId: _host.id,
       workspaceId: workspace.id,
+      kept: _kept,
       onScreen: view == .workspace,
       onShow: () => _showView(.workspace),
       // A phone has the chats along the bottom.
