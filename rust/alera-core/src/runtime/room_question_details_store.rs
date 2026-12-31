@@ -1,9 +1,6 @@
 //! What a Bot says around a question: the explanation in the same card, and
 //! which messages of the user the card answers.
-use super::{
-    bot_lead_work_store::works_of, room_copy_store::keep_also_answered, room_store::RoomMessage,
-    RuntimeStore,
-};
+use super::{bot_lead_work_store::works_of, room_store::RoomMessage, RuntimeStore};
 use anyhow::{bail, Result};
 use sqlx::SqliteConnection;
 use std::collections::HashMap;
@@ -71,9 +68,9 @@ pub(super) async fn strip_details<'a>(
 }
 
 impl RuntimeStore {
-    /// Lets what a Bot asked in a turn answer the messages of that turn, and
-    /// returns those that came after its last question and are still without an
-    /// answer. None for work of the lead, whose last words are its report.
+    /// A question answers only the message it replies to. Returns the others of
+    /// the turn that nothing answered yet, or all of them when the Bot asked
+    /// nothing. None for work of the lead, whose last words are its report.
     pub async fn answer_with_questions(
         &self,
         bot: &str,
@@ -83,29 +80,24 @@ impl RuntimeStore {
         if !works_of(&mut tx, answered).await?.is_empty() {
             return Ok(None);
         }
-        let asked: Option<(String, i64, String)> = sqlx::query_as("SELECT m.id,m.sequence,m.replyTo FROM roomQuestions q JOIN roomMessages m ON m.id=q.messageId WHERE m.author='bot' AND m.authorId=? AND q.assignmentId IS NULL AND q.ended IS NULL AND m.replyTo IN (SELECT value FROM json_each(?)) ORDER BY m.sequence DESC LIMIT 1")
+        let ids = serde_json::to_string(answered)?;
+        let asked: Vec<String> = sqlx::query_scalar("SELECT m.replyTo FROM roomQuestions q JOIN roomMessages m ON m.id=q.messageId WHERE m.author='bot' AND m.authorId=? AND q.assignmentId IS NULL AND q.ended IS NULL AND m.replyTo IN (SELECT value FROM json_each(?))")
             .bind(bot)
-            .bind(serde_json::to_string(answered)?)
-            .fetch_optional(&mut *tx)
+            .bind(&ids)
+            .fetch_all(&mut *tx)
             .await?;
-        let Some((question, sequence, to)) = asked else {
+        if asked.is_empty() {
             return Ok(Some(answered.to_vec()));
-        };
-        let (mut before, mut after) = (Vec::new(), Vec::new());
-        for id in answered {
-            let own: Option<i64> =
-                sqlx::query_scalar("SELECT sequence FROM roomMessages WHERE id=?")
-                    .bind(id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            match own {
-                Some(own) if own > sequence => after.push(id.clone()),
-                _ => before.push(id.clone()),
-            }
         }
-        keep_also_answered(&mut tx, &question, &before, Some(&to)).await?;
-        tx.commit().await?;
-        Ok(Some(after))
+        // Words of the turn may have answered some of them already.
+        let open: Vec<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE delivery='answering' AND id IN (SELECT value FROM json_each(?))")
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await?;
+        let left = answered
+            .iter()
+            .filter(|id| open.contains(id) && !asked.contains(id));
+        Ok(Some(left.cloned().collect()))
     }
 }
 

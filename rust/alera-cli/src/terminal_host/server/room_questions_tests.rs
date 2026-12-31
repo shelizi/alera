@@ -8,7 +8,8 @@ use crate::agent_status::AgentHookEvent;
 use crate::management_agent::known_options;
 use crate::management_bot_instructions::conversation_folder;
 use alera_core::management_acp::{ManagementConfigOption, ManagementProvider};
-use alera_core::runtime::RoomDelivery;
+use alera_core::runtime::{ManagementStoredEvent, RoomDelivery};
+use chrono::Utc;
 use serde_json::{json, Value};
 
 fn id() -> String {
@@ -640,6 +641,58 @@ async fn a_question_answers_the_user_without_a_second_message() {
     assert_eq!(all[0]["delivery"], "answered");
     assert_eq!(all[1]["replyTo"], ask["id"]);
     assert_eq!(all[1]["question"]["open"], true);
+}
+
+#[tokio::test]
+async fn a_question_answers_only_the_message_it_came_from() {
+    let mut fixture = room().await;
+    let generation = fixture.generation.clone();
+    fixture
+        .actor
+        .management_agent
+        .test_connect_native(&generation);
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let first = post(&mut fixture, "Why is it slow?", bot.clone())
+        .await
+        .unwrap();
+    let second = post(&mut fixture, "Add storage", bot).await.unwrap();
+    fixture.actor.management_agent.test_join(&generation);
+    tool(&mut fixture, "alera.ask_user", explained())
+        .await
+        .unwrap();
+    let asked = last(&mut fixture).await;
+    assert_eq!(asked["replyTo"], second["id"]);
+
+    let mut events = prompts(&fixture);
+    assert_eq!(events.len(), 2);
+    events.push(
+        json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk",
+        "content":{"type":"text","text":"ALERA_OK"}}}),
+    );
+    events.push(json!({"kind":"promptFinished","stopReason":"end_turn"}));
+    let events: Vec<_> = (1..)
+        .zip(events)
+        .map(|(cursor, event)| ManagementStoredEvent { cursor, event })
+        .collect();
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .append_management_history(&fixture.chat, &generation, &events)
+        .await
+        .unwrap();
+    fixture.actor.management_agent.test_finish(&generation);
+    // Looking twice must not say it twice.
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    fixture.actor.handle_room_tick(Utc::now()).await;
+
+    let all = page(&mut fixture).await["messages"].clone();
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), 4, "{all:?}");
+    assert_eq!(all[3]["text"], "This turn ended without an answer.");
+    assert_eq!(all[3]["replyTo"], first["id"]);
+    assert!(all[2]["alsoAnswers"].is_null() && all[3]["alsoAnswers"].is_null());
+    for message in [&first, &second] {
+        assert_eq!(state(&fixture, message).await, Some(RoomDelivery::Answered));
+    }
 }
 
 #[tokio::test]
