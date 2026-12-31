@@ -25,6 +25,10 @@ mod commit_ops_tests;
 mod commit_replay_operations;
 pub mod explorer_ancestors;
 pub mod hosted_review;
+mod index_changes;
+pub use index_changes::{
+    apply_index_changes, is_regular_file_mode, HeadIndexEntries, IndexChange, MAX_DIRECT_HEAD_PATHS,
+};
 mod merge_operations;
 #[cfg(test)]
 #[path = "git_parity_tests.rs"]

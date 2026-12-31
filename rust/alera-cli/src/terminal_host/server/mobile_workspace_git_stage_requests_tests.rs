@@ -254,3 +254,21 @@ fn shared_unborn_stage_unstage_contract_preserves_new_files() {
         mutate_mobile_git_stage(root, relative_path, stage).unwrap();
     });
 }
+
+#[test]
+fn shared_rename_autocrlf_submodule_and_conflict_contracts() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_rename_contract(|root, paths, stage| {
+        mutate_mobile_git_stage_batch(root, paths, stage).unwrap();
+    });
+    contract::run_autocrlf_contract(|root, relative_path, stage| {
+        mutate_mobile_git_stage(root, relative_path, stage).unwrap();
+    });
+    contract::run_submodule_unstage_contract(|root, relative_path| {
+        mutate_mobile_git_stage(root, relative_path, false).unwrap();
+    });
+    contract::run_conflict_unstage_contract(|root, relative_path| {
+        mutate_mobile_git_stage(root, relative_path, false).is_ok()
+    });
+}

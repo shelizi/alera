@@ -1,4 +1,5 @@
 use super::*;
+use git2::IndexEntry;
 
 #[path = "../../test_support/git_stage_discard_contract.rs"]
 mod shared_stage_discard_contract;
@@ -612,10 +613,7 @@ fn direct_head_lookup_matches_every_detached_index_field() {
         "target.txt/child",
     ] {
         assert_head_index_entry_eq(direct.get(path).unwrap(), full.get(path).unwrap());
-        assert!(
-            direct.full_index.is_none(),
-            "unexpected fallback for {path}"
-        );
+        assert!(!direct.has_full_index(), "unexpected fallback for {path}");
     }
     assert_eq!(direct.get("nested/run.sh").unwrap().unwrap().mode, 0o100755);
     assert_eq!(
@@ -623,7 +621,7 @@ fn direct_head_lookup_matches_every_detached_index_field() {
         0o120000
     );
     assert_eq!(direct.get("gitlink").unwrap().unwrap().mode, 0o160000);
-    assert!(full.full_index.is_some());
+    assert!(full.has_full_index());
 }
 
 #[test]
@@ -642,7 +640,7 @@ fn direct_head_lookup_falls_back_for_noncanonical_raw_modes() {
         direct.get("legacy.txt").unwrap(),
         full.get("legacy.txt").unwrap(),
     );
-    assert!(direct.full_index.is_some());
+    assert!(direct.has_full_index());
 }
 
 #[test]
@@ -811,7 +809,7 @@ fn benchmark_sparse_unstage_head_lookup() {
             assert_eq!(entry.id, baseline_blob);
             assert_eq!(entry.path, path.as_bytes());
         }
-        assert_eq!(lookup.full_index.is_none(), direct);
+        assert_eq!(!lookup.has_full_index(), direct);
         elapsed
     };
     let measure_mutation = |direct: bool| {
@@ -908,5 +906,30 @@ fn shared_unborn_stage_unstage_contract_preserves_new_files() {
         } else {
             git_unstage(root, Some(relative_path.to_owned())).unwrap();
         }
+    });
+}
+
+#[test]
+fn shared_rename_autocrlf_and_submodule_contracts() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_rename_contract(|root, _paths, stage| {
+        let root = root.to_string_lossy().into_owned();
+        if stage {
+            git_stage(root, None).unwrap();
+        } else {
+            git_unstage(root, None).unwrap();
+        }
+    });
+    contract::run_autocrlf_contract(|root, relative_path, stage| {
+        let root = root.to_string_lossy().into_owned();
+        if stage {
+            git_stage(root, Some(relative_path.to_owned())).unwrap();
+        } else {
+            git_unstage(root, Some(relative_path.to_owned())).unwrap();
+        }
+    });
+    contract::run_submodule_unstage_contract(|root, _relative_path| {
+        git_unstage(root.to_string_lossy().into_owned(), None).unwrap();
     });
 }
