@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 
 const MAX_BATCHES: usize = 50;
 const MAX_CONFLICTS: usize = 50;
+const MAX_PENDING_PATHS: usize = 5;
 
 struct MergeBatchCheckInput {
     batch_id: String,
@@ -196,16 +197,35 @@ fn clean_checkout(repo: &Repository) -> Result<(), String> {
     let statuses = repo
         .statuses(Some(&mut options))
         .map_err(git_problem)?;
-    if statuses
+    let mut pending = statuses
         .iter()
-        .any(|entry| !alera_core::git::status_entry_is_ignored_junction(repo, entry))
-    {
-        return Err(
-            "Commit or remove pending changes in the integration worktree before merging."
-                .to_owned(),
-        );
+        .filter(|entry| !alera_core::git::status_entry_is_ignored_junction(repo, entry))
+        .map(|entry| entry.path().map(str::to_owned).map_err(git_problem))
+        .collect::<Result<Vec<_>, _>>()?;
+    pending.sort();
+    pending.dedup();
+    if !pending.is_empty() {
+        return Err(pending_checkout_changes_message(&pending));
     }
     Ok(())
+}
+
+fn pending_checkout_changes_message(paths: &[String]) -> String {
+    let shown = paths
+        .iter()
+        .take(MAX_PENDING_PATHS)
+        .map(|path| format!("{path:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let omitted = paths.len().saturating_sub(MAX_PENDING_PATHS);
+    let more = if omitted == 0 {
+        String::new()
+    } else {
+        format!(", and {omitted} more")
+    };
+    format!(
+        "Commit or remove pending changes in the integration worktree before merging. Paths: {shown}{more}."
+    )
 }
 
 fn special_tree_entries(tree: &Tree<'_>) -> Result<BTreeMap<String, (i32, Oid)>, String> {

@@ -39,6 +39,35 @@ fn make_base_repo() -> (TempDir, Repository, Oid) {
     (dir, repo, base)
 }
 
+#[test]
+fn clean_checkout_reports_pending_paths_and_omitted_count() {
+    let (_dir, repo, _) = make_base_repo();
+    let root = repo.workdir().unwrap();
+    fs::write(root.join("base.txt"), "modified base\n").unwrap();
+    for index in 0..7 {
+        fs::write(root.join(format!("untracked-{index}.txt")), "pending\n").unwrap();
+    }
+
+    let error = clean_checkout(&repo).unwrap_err();
+    assert!(
+        error.contains("base.txt"),
+        "missing modified path: {error}"
+    );
+    assert!(
+        error.contains("untracked-0.txt"),
+        "missing first path: {error}"
+    );
+    assert!(
+        error.contains("untracked-3.txt"),
+        "missing fifth path: {error}"
+    );
+    assert!(
+        !error.contains("untracked-4.txt"),
+        "path list was not capped: {error}"
+    );
+    assert!(error.contains("and 3 more"), "missing omitted count: {error}");
+}
+
 fn make_submodule_repo() -> (TempDir, Oid) {
     let dir = tempfile::tempdir().unwrap();
     let repo = Repository::init(dir.path()).unwrap();
