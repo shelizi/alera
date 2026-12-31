@@ -26,6 +26,10 @@ class WebTerminalSession({
   );
   Object? error;
 
+  /// Whether the screen is one that was kept and the Host was not heard yet.
+  /// Keys would answer something that may be gone, so they lead nowhere.
+  final ValueNotifier<bool> catchingUp = ValueNotifier(false);
+
   late final Terminal terminal = Terminal(maxLines: _scrollbackLines);
   StreamSubscription<MobileTerminalOutputEvent>? _output;
   late ByteConversionSink _decoder = _newDecoder();
@@ -34,6 +38,16 @@ class WebTerminalSession({
   Future<void> _writes = Future<void>.value();
   String? _sessionId;
   bool _disposed = false;
+
+  /// Whether the Host sends output here and takes what is typed.
+  bool _attached = false;
+
+  /// Counts the times this was attached or released, so that an answer to an
+  /// earlier one is told apart.
+  int _turn = 0;
+
+  /// Letting go and attaching again must reach the Host in that order.
+  Future<void>? _hostTurns;
 
   late final _pacer = TerminalOutputPacer(_receive);
 
@@ -54,23 +68,47 @@ class WebTerminalSession({
 
   String? get sessionId => _sessionId;
 
-  Future<void> attach() async {
+  /// Also attaches one again that was released. Its screen stays until the
+  /// Host sends the present one.
+  Future<void> attach() {
+    final turn = ++_turn;
+    final kept = phase.value == .ready;
+    if (kept) catchingUp.value = true;
+    return _hostTurns =
+        _hostTurns?.then((_) => _attach(turn, kept: kept)) ??
+        _attach(turn, kept: kept);
+  }
+
+  Future<void> _attach(int turn, {required bool kept}) async {
+    if (_disposed || turn != _turn) return;
     try {
       // No viewport is stated yet: the Host would resize the live PTY to it.
       final session = await _client.attachTerminal(tabId);
       final attachment = session.attachment;
       final handoff = session.outputHandoff;
-      if (_disposed) {
+      if (_disposed || turn != _turn) {
         handoff?.discard();
         await _client.detachTerminal(attachment.sessionId);
         return;
       }
       _sessionId = attachment.sessionId;
+      _attached = true;
+      final cols = terminal.viewWidth;
+      final rows = terminal.viewHeight;
+      if (kept) {
+        terminal.write(_clear);
+        _decoder = _newDecoder();
+      }
       _replay(
         attachment.snapshot,
         attachment.snapshotCols,
         attachment.snapshotRows,
       );
+      if (kept) {
+        terminal.resize(cols, rows);
+        // The size went back to the desktop when this was released.
+        _resize(cols, rows);
+      }
       _output = (handoff?.stream ?? _client.terminalOutput)
           .where((event) => event.sessionId == attachment.sessionId)
           .listen(_pacer.add, onError: _fail);
@@ -78,11 +116,43 @@ class WebTerminalSession({
       terminal.onOutput = _send;
       terminal.onResize = (cols, rows, _, _) => _resize(cols, rows);
       phase.value = WebTerminalPhase.ready;
+      catchingUp.value = false;
       if (!_visible) _pauseSoon();
     } on Object catch (failure) {
-      _fail(failure);
+      if (turn == _turn) _fail(failure);
     }
   }
+
+  /// Lets go of the Host and keeps the screen for the next [attach]. The Host
+  /// then sends nothing here, and the desktop gets its size back.
+  void release() {
+    if (_disposed) return;
+    _turn++;
+    _letGo();
+    _visible = true;
+    _wantsPause = _paused = false;
+    catchingUp.value = false;
+  }
+
+  void _letGo() {
+    _resizeTimer?.cancel();
+    _hiddenTimer?.cancel();
+    _pacer.clear();
+    unawaited(_output?.cancel());
+    _output = null;
+    terminal
+      ..onOutput = null
+      ..onResize = null;
+    final sessionId = _sessionId;
+    if (!_attached || sessionId == null) return;
+    _attached = false;
+    // Detach only. The shell keeps running for the desktop and other clients.
+    // Sent at once, or a new terminal of the same tab could attach before it.
+    _hostTurns = _client.detachTerminal(sessionId).catchError((Object _) {});
+  }
+
+  /// Resets the terminal and drops its scrollback.
+  static const _clear = '\x1bc\x1b[3J';
 
   ByteConversionSink _newDecoder() => const Utf8Decoder(allowMalformed: true)
       .startChunkedConversion(
@@ -110,7 +180,7 @@ class WebTerminalSession({
   }
 
   void _pauseSoon() {
-    if (_sessionId == null) return;
+    if (!_attached) return;
     _hiddenTimer?.cancel();
     _hiddenTimer = Timer(hiddenGrace, () {
       _wantsPause = true;
@@ -124,13 +194,15 @@ class WebTerminalSession({
     if (sessionId == null || _changingPause) return;
     _changingPause = true;
     try {
-      while (!_disposed && _paused != _wantsPause) {
+      while (!_disposed && _attached && _paused != _wantsPause) {
+        final turn = _turn;
         final control = _outputControl;
         if (control == null) return;
         final pause = _wantsPause;
         try {
           await control.setTerminalOutputPaused(sessionId, pause);
         } on Object catch (failure) {
+          if (turn != _turn) continue;
           if (!pause) {
             // Without the missed output the screen would be wrong for good.
             _fail(failure);
@@ -142,7 +214,7 @@ class WebTerminalSession({
           }
           // The Host may have paused after all, so it is resumed later.
         }
-        _paused = pause;
+        if (turn == _turn) _paused = pause;
       }
     } finally {
       _changingPause = false;
@@ -174,7 +246,7 @@ class WebTerminalSession({
     terminal
       ..onOutput = null
       ..onResize = null
-      ..write('\x1bc\x1b[3J');
+      ..write(_clear);
     _decoder = _newDecoder();
     _replay(event.data, event.snapshotCols, event.snapshotRows);
     terminal
@@ -185,11 +257,11 @@ class WebTerminalSession({
 
   void _send(String data) {
     final sessionId = _sessionId;
-    if (sessionId == null || _disposed) return;
+    if (sessionId == null || !_attached) return;
     if (!_reading && !_isMouseReport(data)) _pacer.keyPressed();
     _writes = _writes
         .then((_) => _client.writeTerminal(sessionId, utf8.encode(data)))
-        .catchError(_fail);
+        .catchError(_failNow());
   }
 
   /// Moving the mouse sends far more of these than anyone types keys.
@@ -203,15 +275,24 @@ class WebTerminalSession({
     _resizeTimer?.cancel();
     _resizeTimer = Timer(_resizeDelay, () {
       final sessionId = _sessionId;
-      if (sessionId == null || _disposed) return;
+      if (sessionId == null || !_attached) return;
       unawaited(
-        _client.resizeTerminal(sessionId, cols, rows).catchError(_fail),
+        _client.resizeTerminal(sessionId, cols, rows).catchError(_failNow()),
       );
     });
   }
 
+  /// Fails what was asked in this turn, and not a screen that is only kept.
+  void Function(Object, StackTrace) _failNow() {
+    final turn = _turn;
+    return (failure, stackTrace) {
+      if (turn == _turn) _fail(failure, stackTrace);
+    };
+  }
+
   void _fail(Object failure, [StackTrace? stackTrace]) {
     if (_disposed) return;
+    catchingUp.value = false;
     error = failure;
     phase.value = WebTerminalPhase.failed;
   }
@@ -219,16 +300,9 @@ class WebTerminalSession({
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _resizeTimer?.cancel();
-    _hiddenTimer?.cancel();
-    _pacer.dispose();
-    unawaited(_output?.cancel());
-    final sessionId = _sessionId;
-    if (sessionId != null) {
-      // Detach only. The shell keeps running for the desktop and other clients.
-      unawaited(_client.detachTerminal(sessionId).catchError((Object _) {}));
-    }
+    _letGo();
     phase.dispose();
+    catchingUp.dispose();
   }
 }
 

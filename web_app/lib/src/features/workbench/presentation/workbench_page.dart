@@ -17,6 +17,7 @@ import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
 import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/link_opener.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_session.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
@@ -66,6 +67,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
   // A new client means a new connection, so every terminal re-attaches.
   (MobileRuntimeClient, String)? _areaOf;
   var _area = GlobalKey<TerminalAreaState>();
+  KeptTerminals? _kept;
 
   WorkbenchLayoutController get _layout =>
       ref.read(workbenchLayoutControllerProvider.notifier);
@@ -95,6 +97,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_phone) _forgetWayBack();
+  }
+
+  @override
+  void dispose() {
+    _kept?.dispose();
+    super.dispose();
   }
 
   void _forgetWayBack() {
@@ -805,6 +813,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
               ],
             );
     }
+    if (_kept == null || !identical(_areaOf?.$1, client)) {
+      _kept?.dispose();
+      _kept = KeptTerminals(client: client);
+    }
     if (_areaOf != (client, workspace.id)) {
       _areaOf = (client, workspace.id);
       _area = .new();
@@ -814,6 +826,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       client: client,
       runtimeId: _host.id,
       workspaceId: workspace.id,
+      kept: _kept,
       onScreen: view == .workspace,
       onShow: () => _showView(.workspace),
       // A phone has the chats along the bottom.

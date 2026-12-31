@@ -53,8 +53,12 @@ class TerminalOutputPacer(
     events.forEach(_write);
   }
 
-  void dispose() {
+  /// Drops what was not handed on yet.
+  void clear() {
     _rest?.cancel();
+    _rest = null;
     _pending.clear();
+    _pendingBytes = 0;
+    _keyPressed = false;
   }
 }

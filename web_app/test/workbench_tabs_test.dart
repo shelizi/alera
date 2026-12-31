@@ -1,6 +1,7 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_panes.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
@@ -13,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:xterm2/xterm.dart';
 
 import 'sidebar_fixture.dart' show agent, fixtureHost;
 import 'workbench_tabs_fixture.dart';
@@ -122,6 +124,29 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(.inactive);
     await tester.pump(const Duration(seconds: 4));
     expect(client.pauses, [(session, true), (session, false)]);
+  }, variant: _computer);
+
+  testWidgets('coming back to a terminal shows the one that was kept', (
+    tester,
+  ) async {
+    final client = await _open(tester);
+    final kept = KeptTerminals(client: client);
+    addTearDown(kept.dispose);
+    await tester.pumpWidget(tabsApp(client, kept: kept));
+    await _settle(tester);
+    Terminal shown() =>
+        tester.widget<TerminalView>(find.byType(TerminalView)).terminal;
+
+    final first = shown();
+    await tester.tap(find.text('two'));
+    await _settle(tester);
+    expect(shown(), isNot(same(first)));
+    // Nothing more comes from the Host for the one that is left.
+    expect(client.detached, ['session-one']);
+    await tester.tap(find.text('one'));
+    await _settle(tester);
+    expect(shown(), same(first));
+    expect(client.detached, ['session-one', 'session-two']);
   }, variant: _computer);
 
   testWidgets('an Agent that has not reported has a neutral dot', (

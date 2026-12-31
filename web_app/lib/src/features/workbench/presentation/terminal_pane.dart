@@ -8,6 +8,7 @@ import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/fonts/web_fonts.dart';
 import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/kept_terminals.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
 import 'package:alera_web/src/features/workbench/domain/terminal_path.dart';
@@ -38,6 +39,10 @@ class const TerminalPane({
 
   /// Makes this the pane the user works in.
   required final VoidCallback onFocus,
+
+  /// Where its terminal comes from and goes to. Without it, leaving the pane
+  /// ends it.
+  final KeptTerminals? kept,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<TerminalPane> createState() => TerminalPaneState();
@@ -70,6 +75,8 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
           onFiles: (files) => unawaited(_attach(files)),
         );
     _tellVisible();
+    // A kept one is ready from the start and will not say so.
+    _takeKeyboard();
   }
 
   @override
@@ -180,12 +187,11 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   }
 
   WebTerminalSession _open() {
-    final session = WebTerminalSession(
-      client: widget.client,
-      tabId: widget.tabId,
-    );
+    final session =
+        widget.kept?.take(widget.tabId) ??
+        (WebTerminalSession(client: widget.client, tabId: widget.tabId)
+          ..attach().ignore());
     session.phase.addListener(_takeKeyboard);
-    unawaited(session.attach());
     return session;
   }
 
@@ -194,7 +200,12 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
     _lifecycle.dispose();
     _stopReceiving();
     _focus.dispose();
-    _session.dispose();
+    _session.phase.removeListener(_takeKeyboard);
+    if (widget.kept case final kept?) {
+      kept.keep(widget.workspaceId, _session);
+    } else {
+      _session.dispose();
+    }
     _controller.dispose();
     _scroll.dispose();
     super.dispose();
@@ -287,11 +298,15 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
                         sessionId: sessionId,
                       ),
                     ),
-                  if (_uploading)
-                    const Align(
-                      alignment: .topCenter,
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
+                  ValueListenableBuilder(
+                    valueListenable: _session.catchingUp,
+                    builder: (_, catchingUp, _) => _uploading || catchingUp
+                        ? const Align(
+                            alignment: .topCenter,
+                            child: LinearProgressIndicator(minHeight: 2),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                 ],
               ),
             ),
