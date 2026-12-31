@@ -3,7 +3,6 @@ use crate::terminal::test_fixtures::chunk;
 use crate::terminal::test_fixtures::session;
 use serde_json::json;
 
-
 #[test]
 fn host_accepted_resize_expands_only_the_matching_live_preview() {
     let mut dock = TerminalDock::for_workspace(5);
