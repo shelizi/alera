@@ -116,6 +116,10 @@ pub struct HostScratchDocument {
 }
 
 impl RuntimeCliBridge {
+    pub fn subscribe_host_events(&self) -> async_channel::Receiver<Value> {
+        self.rpc_client.subscribe_events()
+    }
+
     pub fn discover() -> io::Result<Self> {
         let configured = std::env::var_os("ALERA_CLI_PATH").filter(|value| !value.is_empty());
         let executable = match configured {

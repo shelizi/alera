@@ -1,6 +1,6 @@
 # Web preview dependency audit
 
-Checked against the crates.io version API on 2026-12-31. Versions newly present in `desktop_gpui/Cargo.lock` compared with `91cfeb8bd` are listed below, along with the two direct dependencies whose locked versions already existed in the base lockfile. Every listed version was published more than 30 days before the check date.
+Checked against the crates.io version API on 2026-12-31. Versions newly present in `desktop_gpui/Cargo.lock` compared with `91cfeb8bd` are listed below, along with the three direct dependencies whose locked versions already existed in the base lockfile. Every listed version was published more than 30 days before the check date.
 
 `wry` is pinned to `=0.56.0` (Apache-2.0 OR MIT). It is maintained in the Tauri project and its `os-webview` feature uses the Windows WebView2 and macOS WKWebView system components. `mime_guess` and `percent-encoding` are pinned exactly because the preview uses them to serve safe workspace resources.
 
@@ -87,6 +87,7 @@ Checked against the crates.io version API on 2026-12-31. Versions newly present 
 | windows_x86_64_msvc | 0.42.2 | 2023-03-13 |
 | winnow | 0.5.40 | 2024-02-12 |
 | wry | 0.56.0 | 2026-07-30 |
+| async-channel | 2.5.0 | 2025-07-06 |
 | mime_guess | 2.0.5 | 2024-06-29 |
 | percent-encoding | 2.3.2 | 2025-08-21 |
 

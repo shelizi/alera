@@ -337,6 +337,7 @@ pub struct NativeEditor {
     workspace_root: PathBuf,
     picking_save_as: bool,
     single_window_tab: bool,
+    pub(super) popup_menu_open: bool,
     input_mount_epoch: u64,
     // The asynchronous picker checks all other live writable owners before
     // adopting its path. This hook never owns the Workbench strongly.
@@ -424,6 +425,7 @@ impl NativeEditor {
             workspace_root,
             picking_save_as: false,
             single_window_tab: false,
+            popup_menu_open: false,
             locale: Default::default(),
             input_mount_epoch: 0,
             workspace_save_as_guard: None,

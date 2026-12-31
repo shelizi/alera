@@ -64,6 +64,8 @@ mod native_chat_file_ui;
 mod native_chat_review_ui;
 mod native_command_palette_ui;
 mod native_detached_editor_ui;
+mod detached_web_preview_tab;
+mod native_detached_web_preview_ui;
 mod native_detached_terminal_ui;
 mod native_diagnostics;
 mod native_diagnostics_ui;
@@ -175,7 +177,6 @@ use native_project_sidebar_ui::{
 extern crate gpui_kit as gpui;
 
 use alera_core::git::{prepare_staged_commit_prompt, GitStagedCommitPrompt};
-use alera_core::runtime::WorkspaceTabRecord;
 use alera_gpui_desktop::agent_navigation_queue::{
     exact_navigation_focus_matches, AgentNavigationQueue, AgentNavigationSource,
 };
@@ -266,7 +267,8 @@ use alera_gpui_desktop::project_tree::{
     sidebar_workspaces_for_group, ProjectTreeGroup, SidebarSearch,
 };
 use alera_gpui_desktop::runtime_bridge::{
-    AgentHookSettingsSnapshot, HostProjectConfigOrigin, ProjectRemovalPreview, RuntimeCliBridge,
+    AgentHookSettingsSnapshot, HostProjectConfigOrigin, HostWorkspaceTabRecord,
+    ProjectRemovalPreview, RuntimeCliBridge,
 };
 use alera_gpui_desktop::runtime_catalog::{RuntimeCatalog, SidebarCatalogIndex};
 use alera_gpui_desktop::session::{
@@ -1083,14 +1085,21 @@ struct Workbench {
     #[cfg(windows)]
     native_document_preview: native_document_preview_ui::SharedSurface,
     native_web_preview: native_web_preview_ui::SharedNativeWebPreview,
-    web_preview_records: Vec<WorkspaceTabRecord>,
+    web_preview_records: Vec<HostWorkspaceTabRecord>,
+    web_preview_records_root: Option<PathBuf>,
+    web_preview_detached_page: Option<(String, alera_core::web_preview::WebPreviewTarget)>,
     web_preview_workspace_id: Option<String>,
     web_preview_workspace_root: Option<PathBuf>,
+    web_preview_failed_root: Option<PathBuf>,
+    web_preview_host_events_started: bool,
+    web_preview_navigation_started: bool,
+    web_preview_mutation_request: u64,
     web_preview_loading: bool,
     web_preview_error: Option<String>,
     web_preview_request: u64,
     web_preview_address_inputs: [Entity<QuickOpenInput>; 2],
     web_preview_address_identity: [Option<String>; 2],
+    web_preview_address_last_location: [Option<String>; 2],
     web_preview_prompt_open: bool,
     web_preview_prompt_pane: PaneSlot,
     explorer_keyboard_focus: gpui::FocusHandle,
@@ -1108,6 +1117,8 @@ struct Workbench {
     secondary_editor: Option<Entity<NativeEditor>>,
     detached_editor_window: Option<native_detached_editor_ui::DetachedEditorWindow>,
     detached_editor_ticket: u64,
+    detached_web_preview_window: Option<native_detached_web_preview_ui::DetachedWebPreviewWindow>,
+    detached_web_preview_ticket: u64,
     editor_transfer_in_progress: bool,
     editor_file_layout_snapshot: Vec<(u64, PathBuf)>,
     editor_active_layout_snapshot: Option<u64>,
@@ -1324,6 +1335,10 @@ struct Workbench {
     notified_shared_scratch_conflicts: HashSet<(PathBuf, String)>,
     /// Right-click menu of one row in the status bar branch list.
     status_branch_row_menu: Option<native_git_graph_center_ui::BranchRowMenu>,
+    /// Context menus have no close callback in GPUI Kit; the shell clears this
+    /// on outside click or Escape while the shared Native webview is hidden.
+    native_context_menu_open: bool,
+    native_popup_menu_open: bool,
     git_loading: bool,
     git_refresh_gate: GitRefreshGate,
     git_metadata_queue: GitMetadataQueue,
@@ -7180,9 +7195,6 @@ impl Workbench {
             cx.notify();
             return;
         };
-        if self.open_web_preview_file(&path, self.mixed_panes.focused_pane(), cx) {
-            return;
-        }
         self.explorer_preview_active = false;
         let root = self.model.root().to_path_buf();
         if self.focus_detached_editor_path(&path, None, cx).is_some() {
@@ -7605,6 +7617,16 @@ impl Workbench {
             self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Return the detached terminal before switching workspaces",
+            ));
+            cx.notify();
+            return;
+        }
+        if self.detached_web_preview_window.is_some()
+            && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root())
+        {
+            self.model.set_info_status(tr(
+                self.settings_menu_locale,
+                "Return the detached web preview before switching workspaces",
             ));
             cx.notify();
             return;
@@ -12860,7 +12882,10 @@ impl Workbench {
         for record in self
             .web_preview_records
             .iter()
-            .filter(|record| record.kind == alera_core::web_preview::WEB_PREVIEW_TAB_KIND)
+            .filter(|record| {
+                record.kind == alera_core::web_preview::WEB_PREVIEW_TAB_KIND
+                    && !self.detached_web_preview_window.as_ref().is_some_and(|entry| entry.placement.id == record.id)
+            })
         {
             observed.push(WorkbenchTab {
                 outside_path: None,
@@ -13735,6 +13760,8 @@ impl Workbench {
             MixedContextAction::DetachWindow => {
                 if matches!(&id, WorkbenchTabIdentity::Editor { .. }) {
                     self.request_detach_editor_tab(&id, window, cx);
+                } else if matches!(&id, WorkbenchTabIdentity::WebPreview(_)) {
+                    self.request_detach_web_preview_tab(&id, window, cx);
                 } else {
                     self.request_detach_host_tab(&id, window, cx);
                 }
@@ -16076,7 +16103,24 @@ impl Render for Workbench {
             || branch_range_in_secondary.is_some()
             || compare_in_secondary.is_some()
             || secondary_native_editor.is_some();
-        self.prepare_native_web_preview(window, cx);
+        let primary_web_preview_visible = web_preview_in_primary.is_some()
+            && !show_center_git_conflict
+            && !(self.web_preview_prompt_open && self.web_preview_prompt_pane == PaneSlot::Primary)
+            && conflict_in_primary.is_none()
+            && !graph_in_primary
+            && markdown_in_primary.is_none();
+        let secondary_web_preview_visible = web_preview_in_secondary.is_some()
+            && !show_center_git_conflict
+            && !(self.web_preview_prompt_open && self.web_preview_prompt_pane == PaneSlot::Secondary)
+            && conflict_in_secondary.is_none()
+            && !graph_in_secondary
+            && markdown_in_secondary.is_none();
+        self.prepare_native_web_preview(
+            window,
+            cx,
+            primary_web_preview_visible,
+            secondary_web_preview_visible,
+        );
         #[cfg(windows)]
         self.prepare_native_document_preview(
             native_document_selected
@@ -16330,6 +16374,19 @@ impl Render for Workbench {
             .size_full()
             .key_context("AleraGpuiWorkbench")
             .relative()
+            .on_mouse_down(gpui::MouseButton::Right, cx.listener(|this, _, _, cx| {
+                if !this.native_context_menu_open {
+                    this.native_context_menu_open = true;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                if this.native_context_menu_open || this.native_popup_menu_open {
+                    this.native_context_menu_open = false;
+                    this.native_popup_menu_open = false;
+                    cx.notify();
+                }
+            }))
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
                 if this.drag_sidebar_history(event, cx) { return; }
                 let Some(drag) = this.sidebar_resize_drag else { return; };
@@ -16700,7 +16757,12 @@ impl Render for Workbench {
                                                                     cx.notify();
                                                                 });
                                                             }))
-                                                    }).into_any_element()
+                                                    })
+                                                    .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                                                        view.native_popup_menu_open = *open;
+                                                        cx.notify();
+                                                    }))
+                                                    .into_any_element()
                                             } else {
                                                 div().h(px(0.0)).into_any_element()
                                             })
@@ -17366,7 +17428,11 @@ impl Render for Workbench {
                                                 cx.entity().downgrade(),
                                                 mixed_primary_active.clone(),
                                                 mixed_has_secondary,
-                                            )),
+                                            ))
+                                            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                                                view.native_popup_menu_open = *open;
+                                                cx.notify();
+                                            })),
                                     ),
                             )
                                     )
@@ -17489,11 +17555,13 @@ impl Render for Workbench {
                                                                 installed,
                                                             ))
                                                             .on_open_change(move |open, _, cx| {
-                                                                if *open {
-                                                                    let _ = refresh_owner.update(cx, |view, cx| {
+                                                                let _ = refresh_owner.update(cx, |view, cx| {
+                                                                    view.native_popup_menu_open = *open;
+                                                                    if *open {
                                                                         view.refresh_installed_agent_clis(cx);
-                                                                    });
-                                                                }
+                                                                    }
+                                                                    cx.notify();
+                                                                });
                                                             })
                                                     })
                                                     .child(
@@ -17502,7 +17570,11 @@ impl Render for Workbench {
                                                                 cx.entity().downgrade(),
                                                                 mixed_secondary_active.clone(),
                                                                 mixed_has_secondary,
-                                                            )),
+                                                            ))
+                                                            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                                                                view.native_popup_menu_open = *open;
+                                                                cx.notify();
+                                                            })),
                                                     ),
                                             )
                                             .into_any_element()
@@ -17676,11 +17748,13 @@ impl Render for Workbench {
                                                                 installed,
                                                             ))
                                                             .on_open_change(move |open, _, cx| {
-                                                                if *open {
-                                                                    let _ = refresh_owner.update(cx, |view, cx| {
+                                                                let _ = refresh_owner.update(cx, |view, cx| {
+                                                                    view.native_popup_menu_open = *open;
+                                                                    if *open {
                                                                         view.refresh_installed_agent_clis(cx);
-                                                                    });
-                                                                }
+                                                                    }
+                                                                    cx.notify();
+                                                                });
                                                             })
                                                     })
                                                     .child(
@@ -17689,7 +17763,11 @@ impl Render for Workbench {
                                                                 cx.entity().downgrade(),
                                                                 mixed_secondary_active.clone(),
                                                                 mixed_has_secondary,
-                                                            )),
+                                                            ))
+                                                            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                                                                view.native_popup_menu_open = *open;
+                                                                cx.notify();
+                                                            })),
                                                     ),
                                             )
                                                     .into_any_element()
@@ -18629,6 +18707,15 @@ fn main() {
                     let Some(owner) = recorder.upgrade() else {
                         return;
                     };
+                    if event.keystroke.key.eq_ignore_ascii_case("escape") {
+                        let _ = owner.update(cx, |view, cx| {
+                            if view.native_context_menu_open || view.native_popup_menu_open {
+                                view.native_context_menu_open = false;
+                                view.native_popup_menu_open = false;
+                                cx.notify();
+                            }
+                        });
+                    }
                     let recording = owner.read(cx).keyboard_recording.is_some();
                     let handled = if recording {
                         owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
@@ -19126,13 +19213,20 @@ fn workbench_state(
         native_document_preview: Default::default(),
         native_web_preview,
         web_preview_records: Vec::new(),
+        web_preview_records_root: None,
+        web_preview_detached_page: None,
         web_preview_workspace_id: None,
         web_preview_workspace_root: None,
+        web_preview_failed_root: None,
+        web_preview_host_events_started: false,
+        web_preview_navigation_started: false,
+        web_preview_mutation_request: 0,
         web_preview_loading: false,
         web_preview_error: None,
         web_preview_request: 0,
         web_preview_address_inputs,
         web_preview_address_identity: [None, None],
+        web_preview_address_last_location: [None, None],
         web_preview_prompt_open: false,
         web_preview_prompt_pane: PaneSlot::Primary,
         explorer_keyboard_focus: cx.focus_handle(),
@@ -19178,6 +19272,8 @@ fn workbench_state(
         secondary_editor: None,
         detached_editor_window: None,
         detached_editor_ticket: 0,
+        detached_web_preview_window: None,
+        detached_web_preview_ticket: 0,
         editor_transfer_in_progress: false,
         editor_file_layout_snapshot: Vec::new(),
         editor_active_layout_snapshot: None,
@@ -19371,6 +19467,8 @@ fn workbench_state(
         toasts: cx.new(|_| native_toast_ui::ToastHost::default()),
         notified_shared_scratch_conflicts: HashSet::new(),
         status_branch_row_menu: None,
+        native_context_menu_open: false,
+        native_popup_menu_open: false,
         git_loading: false,
         git_refresh_gate: GitRefreshGate::default(),
         git_metadata_queue: GitMetadataQueue::default(),

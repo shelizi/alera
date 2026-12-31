@@ -62,6 +62,16 @@ fn tab_menu_icon(action: MixedContextAction) -> Option<UiIcon> {
 }
 
 impl Workbench {
+    pub(super) fn mark_native_context_menu_open(
+        owner: &gpui::WeakEntity<Self>,
+        cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) {
+        let _ = owner.update(cx, |view, cx| {
+            view.native_context_menu_open = true;
+            cx.notify();
+        });
+    }
+
     fn kit_menu_host_is_active(&self, target: &TerminalTabContextTarget) -> bool {
         self.terminals.context_target_is_live(target)
             && self
@@ -82,6 +92,7 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, _window, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let (locale, has_selection, can_paste, hovered_link) = owner
                 .upgrade()
                 .map(|entity| {
@@ -469,6 +480,7 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, _, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let Some(entity) = owner.upgrade() else {
                 return menu;
             };
@@ -563,6 +575,7 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, window, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let Some(entity) = owner.upgrade() else {
                 return menu;
             };
@@ -620,6 +633,8 @@ impl Workbench {
                 ]);
             } else if matches!(&identity, WorkbenchTabIdentity::Editor { .. }) {
                 groups[1].insert(0, (MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_editor_tab(&identity, cx)));
+            } else if matches!(&identity, WorkbenchTabIdentity::WebPreview(_)) {
+                groups[1].insert(0, (MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_web_preview_tab(&identity)));
             }
             if file.is_some() {
                 groups[1].extend([

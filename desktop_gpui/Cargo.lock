@@ -203,6 +203,7 @@ dependencies = [
  "alacritty_terminal",
  "alera-core",
  "alera-native-preview",
+ "async-channel",
  "base64 0.22.1",
  "chardetng",
  "chrono",

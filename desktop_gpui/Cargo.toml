@@ -85,6 +85,7 @@ ignore = "=0.4.34"
 dunce = "=1.0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+async-channel = "=2.5.0"
 markdown = "=1.0.0"
 # Same Mermaid renderer as Classic; RaTeX is its own formula engine.
 merman = { version = "0.7.0", optional = true, default-features = false, features = ["render"] }

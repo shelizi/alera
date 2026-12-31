@@ -100,6 +100,41 @@ _version: 2
   zh-TW: "無法顯示系統網頁預覽"
   zh-CN: "无法显示系统网页预览"
   ja: "システムウェブプレビューを表示できませんでした"
+"Detached Web Preview":
+  en: "Detached Web Preview"
+  zh-TW: "獨立網頁預覽"
+  zh-CN: "独立网页预览"
+  ja: "独立ウェブプレビュー"
+"Web preview moved to a new window":
+  en: "Web preview moved to a new window"
+  zh-TW: "網頁預覽已移至新視窗"
+  zh-CN: "网页预览已移至新窗口"
+  ja: "ウェブプレビューを新しいウィンドウに移動しました"
+"Web preview returned to main window":
+  en: "Web preview returned to main window"
+  zh-TW: "網頁預覽已移回主視窗"
+  zh-CN: "网页预览已移回主窗口"
+  ja: "ウェブプレビューをメインウィンドウに戻しました"
+"Web preview cannot move to a new window right now":
+  en: "Web preview cannot move to a new window right now"
+  zh-TW: "網頁預覽目前無法移至新視窗"
+  zh-CN: "网页预览目前无法移至新窗口"
+  ja: "ウェブプレビューを新しいウィンドウに移動できません"
+"Could not open detached window; original tab kept":
+  en: "Could not open detached window; original tab kept"
+  zh-TW: "無法開啟獨立視窗，原分頁已保留"
+  zh-CN: "无法打开独立窗口，原分页面已保留"
+  ja: "独立ウィンドウを開けませんでした。元のタブは保持されています"
+"Return the detached web preview before closing the main window":
+  en: "Return the detached web preview before closing the main window"
+  zh-TW: "請先將獨立網頁預覽移回，再關閉主視窗"
+  zh-CN: "请先将独立网页预览移回，再关闭主窗口"
+  ja: "メインウィンドウを閉じる前に、独立ウェブプレビューを戻してください"
+"Return the detached web preview before switching workspaces":
+  en: "Return the detached web preview before switching workspaces"
+  zh-TW: "請先將獨立網頁預覽移回，再切換工作區"
+  zh-CN: "请先将独立网页预览移回，再切换工作区"
+  ja: "ワークスペースを切り替える前に、独立ウェブプレビューを戻してください"
 "Loading web preview tabs from Alera Host":
   en: "Loading web preview tabs from Alera Host"
   zh-TW: "正在從 Alera Host 載入網頁預覽分頁"

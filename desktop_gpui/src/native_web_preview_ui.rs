@@ -51,6 +51,7 @@ pub(super) struct NativeWebPreview {
     focus_requested: Option<(PaneSlot, String)>,
     context: Option<WebContext>,
     routes: Arc<Mutex<HashMap<String, PageSource>>>,
+    page_load_subscribers: Arc<Mutex<Vec<async_channel::Sender<String>>>>,
     profile_dir: Option<PathBuf>,
     blocked: bool,
     errors: [Option<String>; 2],
@@ -66,6 +67,14 @@ impl NativeWebPreview {
             profile_dir,
             ..Default::default()
         }
+    }
+
+    pub(super) fn subscribe_page_loads(&self) -> async_channel::Receiver<String> {
+        let (sender, receiver) = async_channel::unbounded();
+        if let Ok(mut subscribers) = self.page_load_subscribers.lock() {
+            subscribers.push(sender);
+        }
+        receiver
     }
 
     pub(super) fn prepare(
@@ -108,11 +117,17 @@ impl NativeWebPreview {
                     routes.remove(&view.token);
                 }
             }
-            if blocked {
+            if blocked || self.errors[index].is_some() {
                 if let Some(view) = self.live_mut(slot).as_ref() {
                     let _ = view.view.set_visible(false);
                 }
             }
+        }
+        if self.desired.iter().all(Option::is_none)
+            && self.primary.is_none()
+            && self.secondary.is_none()
+        {
+            self.context = None;
         }
     }
 
@@ -124,7 +139,7 @@ impl NativeWebPreview {
         window: &mut Window,
     ) {
         let is_desired = self.desired[slot_index(slot)].as_ref() == Some(target);
-        if self.blocked || !is_desired {
+        if self.blocked || self.errors[slot_index(slot)].is_some() || !is_desired {
             if let Some(live) = self.live_mut(slot).as_ref() {
                 let _ = live.view.set_visible(false);
             }
@@ -207,6 +222,8 @@ impl NativeWebPreview {
         let scheme = protocol_for_slot(slot).to_owned();
         let routes = self.routes.clone();
         let request_token = token.clone();
+        let page_load_subscribers = Arc::clone(&self.page_load_subscribers);
+        let page_load_id = target.id.clone();
         let navigation_scheme = scheme.clone();
         let navigation_token = token.clone();
         let builder = WebViewBuilder::new_with_web_context(
@@ -219,6 +236,17 @@ impl NativeWebPreview {
         })
         .with_navigation_handler(move |url| {
             allowed_navigation(&url, &navigation_scheme, &navigation_token)
+        })
+        .with_on_page_load_handler(move |event, _| {
+            if !matches!(event, wry::PageLoadEvent::Finished) {
+                return;
+            }
+            if let Ok(mut subscribers) = page_load_subscribers.lock() {
+                subscribers.retain(|subscriber| match subscriber.try_send(page_load_id.clone()) {
+                    Ok(()) | Err(async_channel::TrySendError::Full(_)) => true,
+                    Err(async_channel::TrySendError::Closed(_)) => false,
+                });
+            }
         })
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_download_started_handler(|_, _| false)
@@ -289,6 +317,26 @@ impl NativeWebPreview {
                 let _ = live.view.reload();
             }
         }
+    }
+
+    pub(super) fn current_address(&self, slot: PaneSlot) -> Option<String> {
+        let live = self.live(slot)?;
+        let current_url = live.view.url().ok()?;
+        let local_file = self.current_local_file(slot, live);
+        web_preview_tabs::current_page_address(
+            &live.target.root,
+            local_file.as_deref(),
+            Some(&current_url),
+        )
+    }
+
+    pub(super) fn current_default_browser_url(&self, slot: PaneSlot) -> Option<String> {
+        let live = self.live(slot)?;
+        let current_url = live.view.url().ok()?;
+        if let Some(local_file) = self.current_local_file(slot, live) {
+            return web_preview_tabs::local_default_browser_url(&local_file);
+        }
+        WebPreviewTarget::url(&current_url).map(|_| current_url)
     }
 
     fn current_local_file(&self, slot: PaneSlot, live: &LiveView) -> Option<PathBuf> {
@@ -547,26 +595,39 @@ mod unsupported {
     use super::*;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
-    pub(super) struct Target {
+    pub(crate) struct Target {
         pub id: String,
         pub root: PathBuf,
         pub page: WebPreviewTarget,
     }
 
     #[derive(Default)]
-    pub(super) struct NativeWebPreview;
-    pub(super) type SharedNativeWebPreview = Rc<RefCell<NativeWebPreview>>;
+    pub(crate) struct NativeWebPreview {
+        page_load_subscribers: std::sync::Arc<
+            std::sync::Mutex<Vec<async_channel::Sender<String>>>,
+        >,
+    }
+    pub(crate) type SharedNativeWebPreview = Rc<RefCell<NativeWebPreview>>;
 
     impl NativeWebPreview {
-        pub(super) fn new(_: Option<PathBuf>) -> Self { Self }
-        pub(super) fn prepare(&mut self, _: Option<Target>, _: Option<Target>, _: bool) {}
-        pub(super) fn place(&mut self, _: PaneSlot, _: &Target, _: Bounds<Pixels>, _: &mut Window) {}
-        pub(super) fn go_back(&self, _: PaneSlot) {}
-        pub(super) fn go_forward(&self, _: PaneSlot) {}
-        pub(super) fn retry(&mut self, _: PaneSlot) {}
-        pub(super) fn request_focus(&mut self, _: PaneSlot, _: &str) {}
-        pub(super) fn reload_for_saved_path(&self, _: &Path) {}
-        pub(super) fn error(&self, _: PaneSlot) -> Option<&str> { Some("System web previews are not available on Linux; use the default browser") }
+        pub(crate) fn new(_: Option<PathBuf>) -> Self { Self::default() }
+        pub(crate) fn subscribe_page_loads(&self) -> async_channel::Receiver<String> {
+            let (sender, receiver) = async_channel::unbounded();
+            if let Ok(mut subscribers) = self.page_load_subscribers.lock() {
+                subscribers.push(sender);
+            }
+            receiver
+        }
+        pub(crate) fn prepare(&mut self, _: Option<Target>, _: Option<Target>, _: bool) {}
+        pub(crate) fn place(&mut self, _: PaneSlot, _: &Target, _: Bounds<Pixels>, _: &mut Window) {}
+        pub(crate) fn go_back(&self, _: PaneSlot) {}
+        pub(crate) fn go_forward(&self, _: PaneSlot) {}
+        pub(crate) fn retry(&mut self, _: PaneSlot) {}
+        pub(crate) fn request_focus(&mut self, _: PaneSlot, _: &str) {}
+        pub(crate) fn reload_for_saved_path(&self, _: &Path) {}
+        pub(crate) fn current_address(&self, _: PaneSlot) -> Option<String> { None }
+        pub(crate) fn current_default_browser_url(&self, _: PaneSlot) -> Option<String> { None }
+        pub(crate) fn error(&self, _: PaneSlot) -> Option<&str> { Some("System web previews are not available on Linux; use the default browser") }
     }
 }
 

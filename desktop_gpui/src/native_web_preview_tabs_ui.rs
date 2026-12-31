@@ -3,20 +3,8 @@ use super::*;
 use alera_core::web_preview::WebPreviewTarget;
 
 impl Workbench {
-    pub(super) fn prepare_native_web_preview(&self, window: &mut Window, cx: &mut App) {
-        let target_for = |slot| {
-            self.mixed_panes.active_in(slot).and_then(|active| match active {
-                WorkbenchTabIdentity::WebPreview(id) => self.web_preview_native_target(id),
-                _ => None,
-            })
-        };
-        let primary = target_for(PaneSlot::Primary);
-        let secondary = self
-            .mixed_panes
-            .has_secondary()
-            .then(|| target_for(PaneSlot::Secondary))
-            .flatten();
-        let blocked = self.settings_section.is_some()
+    fn native_web_preview_overlay_is_open(&self, window: &Window, cx: &App) -> bool {
+        self.settings_section.is_some()
             || self.quick_open.is_some()
             || self.web_preview_prompt_open
             || self.explorer_action.is_some()
@@ -26,8 +14,46 @@ impl Workbench {
             || self.global_agent_maximized
             || self.bot_chat_visible()
             || self.mixed_tab_context.is_some()
+            || self.native_context_menu_open
+            || self.native_popup_menu_open
+            || self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.read(cx).popup_menu_open)
+            || self
+                .secondary_editor
+                .as_ref()
+                .is_some_and(|editor| editor.read(cx).popup_menu_open)
+            || self.status_branch_row_menu.is_some()
+            || self.git_branch_picker_mode.is_some()
+            || self.management_panel.as_ref().is_some_and(|panel| !panel.read(cx).is_floating())
+            || self.execution_plans.is_open()
+            || self.toasts.read(cx).has_visible_toast()
             || window.has_active_dialog(cx)
-            || window.has_active_sheet(cx);
+            || window.has_active_sheet(cx)
+            || self.status_bar.read(cx).has_visible_overlay()
+    }
+
+    pub(super) fn prepare_native_web_preview(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        primary_visible: bool,
+        secondary_visible: bool,
+    ) {
+        let target_for = |slot| {
+            self.mixed_panes.active_in(slot).and_then(|active| match active {
+                WorkbenchTabIdentity::WebPreview(id) => self.web_preview_native_target(id),
+                _ => None,
+            })
+        };
+        let primary = primary_visible.then(|| target_for(PaneSlot::Primary)).flatten();
+        let secondary = if secondary_visible && self.mixed_panes.has_secondary() {
+            target_for(PaneSlot::Secondary)
+        } else {
+            None
+        };
+        let blocked = self.native_web_preview_overlay_is_open(window, cx);
         self.native_web_preview
             .borrow_mut()
             .prepare(primary, secondary, blocked);
@@ -36,7 +62,7 @@ impl Workbench {
     pub(super) fn render_native_web_preview_pane(
         &mut self,
         pane: PaneSlot,
-        record: WorkspaceTabRecord,
+        record: HostWorkspaceTabRecord,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
@@ -111,13 +137,18 @@ impl Workbench {
                 this.submit_web_preview_address(pane, window, cx);
             })));
         let toolbar = if let Some(target) = target.clone() {
-            let default_url = match &target.page {
+            let default_url = self
+                .native_web_preview
+                .borrow()
+                .current_default_browser_url(pane)
+                .or_else(|| match &target.page {
                 WebPreviewTarget::Url(url) => Some(url.clone()),
                 WebPreviewTarget::File(path) => {
                     web_preview_tabs::file_default_browser_url(&target.root, path)
                 }
-            };
-            let default_url_for_click = default_url.clone();
+            });
+            let default_surface = surface.clone();
+            let default_target = target.clone();
             let source_target = target.clone();
             let mut toolbar = toolbar.when(matches!(&target.page, WebPreviewTarget::File(_)), |toolbar| {
                 toolbar.child(native_components::compact_action(
@@ -135,8 +166,17 @@ impl Workbench {
                 tr(locale, "Open in Default Browser"),
                 default_url.is_some(),
             ).on_click(move |_, _, cx| {
-                if let Some(url) = &default_url_for_click {
-                    cx.open_url(url);
+                let current = default_surface
+                    .borrow()
+                    .current_default_browser_url(pane)
+                    .or_else(|| match &default_target.page {
+                        WebPreviewTarget::Url(url) => Some(url.clone()),
+                        WebPreviewTarget::File(path) => {
+                            web_preview_tabs::file_default_browser_url(&default_target.root, path)
+                        }
+                    });
+                if let Some(url) = current {
+                    cx.open_url(&url);
                 }
             }));
             toolbar
@@ -175,7 +215,6 @@ impl Workbench {
                             .top_3()
                             .left_3()
                             .right_3()
-                            .z_index(1)
                             .px_3()
                             .py_2()
                             .rounded_md()

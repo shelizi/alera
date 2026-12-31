@@ -117,6 +117,7 @@ pub struct NativeRpcClient {
     runtime_dir: PathBuf,
     state: Arc<Mutex<ClientState>>,
     unsupported: Arc<AtomicBool>,
+    event_subscribers: Arc<Mutex<Vec<async_channel::Sender<Value>>>>,
 }
 
 impl fmt::Debug for NativeRpcClient {
@@ -148,6 +149,7 @@ struct BridgeProcess {
     saw_output: AtomicBool,
     unsupported_flag: Arc<AtomicBool>,
     stderr_flag: Arc<AtomicBool>,
+    event_subscribers: Arc<Mutex<Vec<async_channel::Sender<Value>>>>,
 }
 
 impl Drop for BridgeProcess {
@@ -220,6 +222,7 @@ impl BridgeProcess {
         executable: &Path,
         runtime_dir: &Path,
         unsupported_flag: Arc<AtomicBool>,
+        event_subscribers: Arc<Mutex<Vec<async_channel::Sender<Value>>>>,
     ) -> io::Result<Arc<Self>> {
         let mut child = windowless_command(executable)
             .arg("native-rpc-bridge")
@@ -260,6 +263,7 @@ impl BridgeProcess {
             saw_output: AtomicBool::new(false),
             unsupported_flag,
             stderr_flag,
+            event_subscribers,
         });
         let reader_process = Arc::clone(&process);
         thread::spawn(move || {
@@ -268,7 +272,13 @@ impl BridgeProcess {
                 match read_frame(&mut reader) {
                     Ok(Some(value)) => {
                         reader_process.saw_output.store(true, Ordering::Release);
-                        if value.get("event").and_then(Value::as_str) == Some("connectionState") {
+                        if value.get("event").and_then(Value::as_str).is_some() {
+                            if let Ok(mut subscribers) = reader_process.event_subscribers.lock() {
+                                subscribers.retain(|subscriber| match subscriber.try_send(value.clone()) {
+                                    Ok(()) | Err(async_channel::TrySendError::Full(_)) => true,
+                                    Err(async_channel::TrySendError::Closed(_)) => false,
+                                });
+                            }
                             continue;
                         }
                         let Some(id) = value["id"].as_u64() else {
@@ -415,7 +425,16 @@ impl NativeRpcClient {
                 last_spawn_failure: None,
             })),
             unsupported: Arc::new(AtomicBool::new(false)),
+            event_subscribers: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    pub fn subscribe_events(&self) -> async_channel::Receiver<Value> {
+        let (sender, receiver) = async_channel::unbounded();
+        if let Ok(mut subscribers) = self.event_subscribers.lock() {
+            subscribers.push(sender);
+        }
+        receiver
     }
 
     pub fn is_unsupported(&self) -> bool {
@@ -454,6 +473,7 @@ impl NativeRpcClient {
                         &self.executable,
                         &self.runtime_dir,
                         Arc::clone(&self.unsupported),
+                        Arc::clone(&self.event_subscribers),
                         &mut guard,
                     )?
                 }
@@ -462,6 +482,7 @@ impl NativeRpcClient {
                     &self.executable,
                     &self.runtime_dir,
                     Arc::clone(&self.unsupported),
+                    Arc::clone(&self.event_subscribers),
                     &mut guard,
                 )?
             }
@@ -485,6 +506,7 @@ impl NativeRpcClient {
         executable: &Path,
         runtime_dir: &Path,
         unsupported_flag: Arc<AtomicBool>,
+        event_subscribers: Arc<Mutex<Vec<async_channel::Sender<Value>>>>,
         guard: &mut ClientState,
     ) -> Result<Arc<BridgeProcess>, RpcError> {
         if guard
@@ -497,7 +519,7 @@ impl NativeRpcClient {
                 message: "RPC bridge reconnecting".to_owned(),
             });
         }
-        match BridgeProcess::spawn(executable, runtime_dir, unsupported_flag) {
+        match BridgeProcess::spawn(executable, runtime_dir, unsupported_flag, event_subscribers) {
             Ok(process) => {
                 guard.last_spawn_failure = None;
                 guard.process = Some(Arc::clone(&process));

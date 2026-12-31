@@ -98,6 +98,10 @@ impl Workbench {
                     return;
                 };
                 if request.action == EditorFileAction::OpenPreview {
+                    let file = self.model.root().join(&relative);
+                    if self.open_web_preview_file(&file, self.mixed_panes.focused_pane(), cx) {
+                        return;
+                    }
                     self.open_markdown_preview(relative, None, false, window, cx);
                 } else {
                     self.view_editor_diff(&relative, cx);

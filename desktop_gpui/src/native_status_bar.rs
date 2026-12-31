@@ -69,6 +69,10 @@ pub(super) struct StatusBar {
 }
 
 impl StatusBar {
+    pub(super) fn has_visible_overlay(&self) -> bool {
+        self.shows_panel() || self.quota_usage_open
+    }
+
     pub(super) fn new(workbench: WeakEntity<Workbench>, quiet: bool) -> Self {
         Self {
             workbench,
