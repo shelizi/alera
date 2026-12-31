@@ -1,5 +1,6 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
+import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/shell/presentation/alera_shell_page.dart';
 import 'package:alera/src/features/workbench/application/workbench_branch_favorites.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
@@ -219,6 +220,27 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(switches, isEmpty);
+    // Favorites split the list, so each part is named, and folders that are
+    // always open point down.
+    for (final title in [
+      'Current Branch',
+      'Favorite Branches',
+      'Other Branches',
+    ]) {
+      expect(
+        find.byKey(ValueKey('workspace-branch-section:$title')),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey('workspace-branch-folder:favorite:feature'),
+        ),
+        matching: find.byIcon(AleraIcons.chevronDown),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('workspace-branch-search')),
       findsOneWidget,

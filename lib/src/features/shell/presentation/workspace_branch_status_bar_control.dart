@@ -686,6 +686,18 @@ class _WorkspaceBranchStatusBarControlState
       ),
     ];
 
+    // Two sections can hold folders of the same name, so each is named once
+    // favorites split the list.
+    final currentCount = visibleCurrent.length;
+    final sections = <int, String>{
+      if (pinnedRows.isNotEmpty) ...<int, String>{
+        if (currentCount > 0) 0: 'Current Branch',
+        currentCount: 'Favorite Branches',
+        if (rows.length > currentCount + pinnedRows.length)
+          currentCount + pinnedRows.length: 'Other Branches',
+      },
+    };
+
     return MenuAnchor(
       controller: _menu,
       menuChildren: <Widget>[
@@ -767,7 +779,7 @@ class _WorkspaceBranchStatusBarControlState
                           itemBuilder: (context, index) {
                             final row = rows[index];
                             final selected = row.branch == _current;
-                            return GestureDetector(
+                            final option = GestureDetector(
                               behavior: HitTestBehavior.translucent,
                               onSecondaryTapDown: row.branch == null
                                   ? null
@@ -822,8 +834,9 @@ class _WorkspaceBranchStatusBarControlState
                                                 size: 14,
                                               )
                                             : row.hasChildren
+                                            // Folders are always open.
                                             ? const Icon(
-                                                AleraIcons.chevronRight,
+                                                AleraIcons.chevronDown,
                                                 size: 12,
                                                 color:
                                                     AleraTokens.foregroundFaint,
@@ -900,6 +913,16 @@ class _WorkspaceBranchStatusBarControlState
                                   ),
                                 ),
                               ),
+                            );
+                            final section = sections[index];
+                            if (section == null) return option;
+                            return Column(
+                              crossAxisAlignment: .stretch,
+                              mainAxisSize: .min,
+                              children: <Widget>[
+                                _WorkspaceBranchSection(title: section),
+                                option,
+                              ],
                             );
                           },
                         ),

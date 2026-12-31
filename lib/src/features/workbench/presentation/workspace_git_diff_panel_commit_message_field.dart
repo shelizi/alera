@@ -27,7 +27,7 @@ class const _CommitMessageField({
         isDense: true,
         filled: true,
         fillColor: AleraTokens.surface,
-        hintText: 'Message',
+        hintText: context.tr('Message'),
         hintStyle: theme.textTheme.bodySmall?.copyWith(
           color: AleraTokens.foregroundFaint,
         ),

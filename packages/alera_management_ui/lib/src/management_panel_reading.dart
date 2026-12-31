@@ -78,7 +78,12 @@ extension _PanelReading on _ManagementAgentPanelState {
         ? -1
         : messages.indexWhere((message) => message.key == place.last);
     final more = at >= 0 && at < messages.length - 1;
-    if (!more && (at < 0 || messages[at].text.length <= (place?.length ?? 0))) {
+    // The person asked from the editor and comes here for the answer.
+    final asked = messages.lastIndexWhere((message) => message.kind == 'user');
+    final fromEditor =
+        asked >= 0 && messages[asked].text.contains('alera-edit:');
+    if (fromEditor ||
+        !more && (at < 0 || messages[at].text.length <= (place?.length ?? 0))) {
       _place.setFollowing(true);
       return _scrollToLatest(id, _selectionEpoch);
     }

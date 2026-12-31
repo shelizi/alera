@@ -147,7 +147,7 @@ extension _WorkspaceGitHistoryToolbar on _WorkspaceGitHistorySurfaceState {
                   icon: AleraIcons.refresh,
                   onPressed: _loading
                       ? null
-                      : () => unawaited(_initializeHistory()),
+                      : () => unawaited(_refreshInPlace()),
                 ),
               ),
             ],

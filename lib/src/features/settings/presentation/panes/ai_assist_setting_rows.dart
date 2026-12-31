@@ -30,6 +30,7 @@ class const AiAssistAgentRow({
             AleraDropdownFieldEntry<AiAssistAgentChoice>(
               value: AiAssistAgentChoice.agent(agentType),
               label: aiAssistCapabilityFor(agentType)!.label,
+              localizeLabel: false,
             ),
           const AleraDropdownFieldEntry<AiAssistAgentChoice>(
             value: AiAssistAgentChoice.custom(),
@@ -163,6 +164,7 @@ class const AiAssistPromptAgentRow({
             AleraDropdownFieldEntry<AiAssistAgentChoice>(
               value: AiAssistAgentChoice.agent(agentType),
               label: aiAssistCapabilityFor(agentType)!.label,
+              localizeLabel: false,
             ),
           if (allowCustom)
             const AleraDropdownFieldEntry<AiAssistAgentChoice>(

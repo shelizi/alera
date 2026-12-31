@@ -454,7 +454,7 @@ class _GitHistoryBranchPerspectiveMenuState
       child: Row(
         children: <Widget>[
           const Icon(
-            AleraIcons.chevronRight,
+            AleraIcons.chevronDown,
             size: 12,
             color: AleraTokens.foregroundFaint,
           ),

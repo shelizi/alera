@@ -8,6 +8,7 @@ import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
+import 'package:alera/src/design_system/menus/alera_dropdown_entry.dart';
 import 'package:alera/src/design_system/typography/alera_search_highlighted_text.dart';
 import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/shell/presentation/workspace_branch_tree_projection.dart';
@@ -37,8 +38,10 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+part 'workspace_git_history_commit_refs.dart';
 part 'workspace_git_history_commit_row.dart';
 part 'workspace_git_history_surface_favorites.dart';
+part 'workspace_git_history_surface_refresh.dart';
 part 'workspace_git_history_surface_toolbar.dart';
 part 'workspace_git_history_surface_actions.dart';
 part 'workspace_git_history_surface_perspective.dart';
@@ -277,27 +280,7 @@ class _WorkspaceGitHistorySurfaceState
       if (!mounted || generation != _generation) {
         return;
       }
-      setState(() {
-        _items = result.items;
-        _mcpLoaded = true;
-        _hasMore = result.hasMore;
-        _loading = false;
-        _currentRef = result.currentRef;
-        _remoteRef = result.remoteRef;
-        _baseRef = _selectedRef == null ? result.baseRef : null;
-        _hasIncomingChanges = _selectedRef == null && result.hasIncomingChanges;
-        _hasOutgoingChanges = _selectedRef == null && result.hasOutgoingChanges;
-        _mergeBase = result.mergeBase;
-        _colorMap = buildDefaultGitHistoryColorMap(
-          currentRef: result.currentRef,
-          remoteRef: result.remoteRef,
-          baseRef: _selectedRef == null ? result.baseRef : null,
-        );
-        final projection = _buildProjection(
-          _filteredHistoryItems(result.items),
-        );
-        _viewModels = projection.viewModels;
-      });
+      setState(() => _applyFirstPage(result));
       // A short first page may not fill the viewport, which means the scroll
       // listener never fires, so pull the next page eagerly instead.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -315,6 +298,27 @@ class _WorkspaceGitHistorySurfaceState
         _error = error.toString();
       });
     }
+  }
+
+  // Called inside setState.
+  void _applyFirstPage(GitHistoryResult result) {
+    _items = result.items;
+    _mcpLoaded = true;
+    _hasMore = result.hasMore;
+    _loading = false;
+    _currentRef = result.currentRef;
+    _remoteRef = result.remoteRef;
+    _baseRef = _selectedRef == null ? result.baseRef : null;
+    _hasIncomingChanges = _selectedRef == null && result.hasIncomingChanges;
+    _hasOutgoingChanges = _selectedRef == null && result.hasOutgoingChanges;
+    _mergeBase = result.mergeBase;
+    _colorMap = buildDefaultGitHistoryColorMap(
+      currentRef: result.currentRef,
+      remoteRef: result.remoteRef,
+      baseRef: _selectedRef == null ? result.baseRef : null,
+    );
+    final projection = _buildProjection(_filteredHistoryItems(result.items));
+    _viewModels = projection.viewModels;
   }
 
   Future<void> _loadMore() async {

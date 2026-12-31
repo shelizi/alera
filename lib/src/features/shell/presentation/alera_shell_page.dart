@@ -96,6 +96,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 part 'alera_shell_page_body.dart';
+part 'workspace_branch_section.dart';
 part 'workspace_branch_status_bar_control.dart';
 part 'alera_shell_page_body_content.dart';
 part 'alera_shell_page_mcp_ui.dart';

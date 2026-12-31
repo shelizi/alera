@@ -2600,6 +2600,11 @@ const managementStrings = <String, List<String>>{
     '这个 worker 的终端已不存在。',
     'このワーカーのターミナルはもうありません。',
   ],
+  'The active session checkpoints automatically.': [
+    '使用中的工作階段會自動建立檢查點。',
+    '使用中的会话会自动创建检查点。',
+    '使用中のセッションは自動的にチェックポイントが作成されます。',
+  ],
   'The answer could not be sent. The question may be closed.': [
     '無法送出回答，這個問題可能已結束。',
     '无法发送回答，这个问题可能已结束。',

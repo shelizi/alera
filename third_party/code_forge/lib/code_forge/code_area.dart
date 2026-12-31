@@ -478,6 +478,10 @@ class CodeForge extends StatefulWidget {
   /// If `null` or empty, no custom snippets are shown.
   final List<CustomCodeSnippet>? customCodeSnippets;
 
+  /// Words for the built-in context menu entries, given their English label.
+  /// The entries stay English without it.
+  final String Function(String label)? contextMenuLabel;
+
   /// Include custom items in the context menu (The menu appearson right click).
   final List<CustomContextMenu>? customContextMenuItems;
 
@@ -525,6 +529,7 @@ class CodeForge extends StatefulWidget {
     this.keyboardShotcuts = const CodeForgeKeyboardShortcuts(),
     this.customCodeSnippets,
     this.customContextMenuItems,
+    this.contextMenuLabel,
     this.onNavigationClick,
     this.readOnly = false,
     this.autoFocus = false,
@@ -1381,6 +1386,9 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
     _controller.pressEndKey(isShiftPressed: withShift);
   }
 
+  String _menuLabel(String label) =>
+      widget.contextMenuLabel?.call(label) ?? label;
+
   Widget _buildContextMenu() {
     return ValueListenableBuilder<Offset>(
       valueListenable: _contextMenuOffsetNotifier,
@@ -1422,7 +1430,7 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'Cut',
+                          _menuLabel('Cut'),
                           style: TextStyle(
                             color: _editorTheme['root']?.color,
                             fontSize: 12,
@@ -1447,7 +1455,7 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        'Copy',
+                        _menuLabel('Copy'),
                         style: TextStyle(
                           color: _editorTheme['root']?.color,
                           fontSize: 12,
@@ -1474,7 +1482,7 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        'Paste',
+                        _menuLabel('Paste'),
                         style: TextStyle(
                           color: _editorTheme['root']?.color,
                           fontSize: 12,
@@ -1498,7 +1506,7 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'Select All',
+                      _menuLabel('Select All'),
                       style: TextStyle(
                         color: _editorTheme['root']?.color,
                         fontSize: 12,
@@ -1525,24 +1533,24 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
                     if (hasSelection) ...[
                       if (!_controller.readOnly)
                         _buildDesktopContextMenuItem(
-                          'Cut',
+                          _menuLabel('Cut'),
                           'Ctrl+X',
                           () => _controller.cut(),
                         ),
                       _buildDesktopContextMenuItem(
-                        'Copy',
+                        _menuLabel('Copy'),
                         'Ctrl+C',
                         () => _controller.copy(),
                       ),
                     ],
                     if (!_controller.readOnly)
                       _buildDesktopContextMenuItem(
-                        'Paste',
+                        _menuLabel('Paste'),
                         'Ctrl+V',
                         () => _controller.paste(),
                       ),
                     _buildDesktopContextMenuItem(
-                      'Select All',
+                      _menuLabel('Select All'),
                       'Ctrl+A',
                       () => _controller.selectAll(),
                     ),

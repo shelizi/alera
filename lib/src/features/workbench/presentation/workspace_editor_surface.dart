@@ -624,6 +624,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
                   horizontalScrollController: _horizontalScrollController,
                   focusNode: _focusNode,
                   autoFocus: widget.autofocus,
+                  contextMenuLabel: context.tr,
                   lineWrap: performanceProfile.lineWrap,
                   enableLocalSuggestions: false,
                   enableGuideLines: performanceProfile.guideLines,
