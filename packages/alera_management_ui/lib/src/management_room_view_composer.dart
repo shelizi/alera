@@ -233,7 +233,7 @@ extension _RoomViewComposer on _ManagementRoomViewState {
                       children: [
                         Expanded(
                           child: Text(
-                            '↪ ${managementOwnAnswerWords(context, message.text).trim().split('\n').first}',
+                            '↪ ${(managementCardChoiceWords(context, _rooms.messages, message.id, message.text) ?? managementOwnAnswerWords(context, message.text)).trim().split('\n').first}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall,

@@ -387,6 +387,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
       notAccepted: report ? _rooms.notAccepted(worker!.id) : null,
       current: report,
       answers: _rooms.message(message.replyTo),
+      loaded: _rooms.messages,
       choices: switch (message.question) {
         final asked? => widget.memory.roomChoices(
           message.id,

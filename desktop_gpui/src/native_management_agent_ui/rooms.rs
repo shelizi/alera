@@ -501,7 +501,15 @@ impl NativeManagementPanel {
         let Some(target) = self.reply_target(message) else {
             return;
         };
-        let words = super::rooms_close_question::own_answer_words(self.locale, &message.text);
+        let words = super::rooms_close_question::card_choice_words(
+            self.locale,
+            &self.rooms.page.messages,
+            Some(id),
+            &message.text,
+        )
+        .unwrap_or_else(|| {
+            super::rooms_close_question::own_answer_words(self.locale, &message.text)
+        });
         let start = words.trim().lines().next().unwrap_or_default();
         let quote = (id.to_owned(), start.to_owned(), message.project_id.clone());
         self.clear_recipient();

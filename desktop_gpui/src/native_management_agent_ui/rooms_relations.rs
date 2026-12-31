@@ -396,6 +396,12 @@ impl NativeManagementPanel {
             .into_any_element()
     }
 
+    fn related_messages(&self) -> &[RoomMessage] {
+        let story = self.rooms.relations.as_ref();
+        let messages = story.and_then(|story| story.messages.as_ref()?.as_ref().ok());
+        messages.map_or(&[], |messages| messages.as_slice())
+    }
+
     fn related_message(
         &self,
         message: &RoomMessage,
@@ -438,7 +444,17 @@ impl NativeManagementPanel {
             .child(head)
             .child(markdown_blocks(
                 self.locale,
-                &cited_words(message, host_words(self.locale, &message.text).trim()),
+                &cited_words(
+                    message,
+                    super::rooms_close_question::card_choice_words(
+                        self.locale,
+                        self.related_messages(),
+                        Some(&message.id),
+                        &message.text,
+                    )
+                    .unwrap_or_else(|| host_words(self.locale, &message.text))
+                    .trim(),
+                ),
                 &format!("room-related-text-{}", message.id),
                 cx,
             ));

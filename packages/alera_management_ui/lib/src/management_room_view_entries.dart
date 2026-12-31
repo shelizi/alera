@@ -294,6 +294,7 @@ extension _RoomViewEntries on _ManagementRoomViewState {
               ? _rooms.notAccepted(message.assignmentId ?? '')
               : null,
           answers: _rooms.message(message.replyTo),
+          loaded: _rooms.messages,
           choices: switch (message.question) {
             final asked? => widget.memory.roomChoices(
               message.id,

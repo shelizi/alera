@@ -132,7 +132,19 @@ impl NativeManagementPanel {
             .filter(|(_, message)| message.author == RoomAuthor::User)
             .map(|(index, message)| (index, message.id.clone()))
             .collect::<Vec<_>>();
-        let hint = |index: usize| preview(&messages[rows[index].0].text);
+        let hint = |index: usize| {
+            let message = &messages[rows[index].0];
+            let id = Some(message.id.as_str());
+            let chosen = super::rooms_close_question::card_choice_words(
+                self.locale,
+                messages,
+                id,
+                &message.text,
+            );
+            preview(&chosen.unwrap_or_else(|| {
+                super::rooms_close_question::own_answer_words(self.locale, &message.text)
+            }))
+        };
         let jump = cx.listener(|panel, to: &gpui::ListOffset, _, cx| {
             panel.rooms.rows.pause_following_tail();
             panel.rooms.rows.scroll_to(*to);

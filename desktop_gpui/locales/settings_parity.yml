@@ -1180,6 +1180,11 @@ _version: 2
   zh-TW: "找不到支援的執行檔，請手動輸入路徑。"
   zh-CN: "找不到支持的可执行文件，请手动输入路径。"
   ja: "対応する実行ファイルが見つかりません。パスを手動で入力してください。"
+"No supported GitHub origin remote found.":
+  en: "No supported GitHub origin remote found."
+  zh-TW: "找不到支援的 GitHub origin 遠端。"
+  zh-CN: "找不到支持的 GitHub origin 远程。"
+  ja: "対応する GitHub の origin リモートが見つかりません。"
 "No supported GitHub origin remotes.":
   en: "No supported GitHub origin remotes."
   zh-TW: "沒有支援的 GitHub origin 遠端。"

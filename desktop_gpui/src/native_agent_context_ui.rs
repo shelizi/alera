@@ -70,8 +70,10 @@ fn build_scrolling_agent_tooltip(
             .relative()
             .flex()
             .flex_col()
-            .min_w_0()
-            .max_w(px(content_width))
+            // A definite width: with only a maximum, the hoverable popup
+            // shrinks this scroll area to one character.
+            .w(px(content_width))
+            .flex_shrink_0()
             // The wheel must not also scroll what is behind the tooltip.
             .occlude()
             .child(
@@ -555,6 +557,14 @@ mod task_summary_toggle_tests {
         // Other rows may reuse the width-bounded tooltip (e.g. Git errors).
         // Do not reject those legitimate callers by counting the entire file.
         let builder = include_str!("native_agent_context_ui.rs");
+        let scrolling = builder
+            .split_once("fn build_scrolling_agent_tooltip(")
+            .expect("scrolling builder")
+            .1
+            .split_once("pub(super) fn build_agent_tooltip(")
+            .expect("short builder")
+            .0;
+        assert!(scrolling.contains(".w(px(content_width))"));
         assert!(builder.contains(".max_w(px(content_width))"));
         assert!(builder.contains(".max_w(px(width))"));
         assert!(builder.contains(".whitespace_normal()"));

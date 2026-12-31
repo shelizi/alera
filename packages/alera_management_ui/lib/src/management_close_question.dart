@@ -1,3 +1,4 @@
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter/widgets.dart';
 
 import 'management_localizations.dart';
@@ -83,6 +84,25 @@ String managementOwnAnswerWords(BuildContext context, String text) =>
         (moved(start, end: false), moved(end, end: true)),
     ],
   );
+}
+
+/// The choice a confirmation card sent for the user, in the language of the
+/// app. Null for anything else, so words anyone typed stay as they are.
+String? managementCardChoiceWords(
+  BuildContext context,
+  Iterable<ManagementRoomMessage> messages,
+  String? answerId,
+  String text,
+) {
+  final choice = text.trim();
+  if (answerId == null || (choice != 'Agree' && choice != "Don't")) return null;
+  final asked = managementRoomQuestionForCardAnswer(
+    messages,
+    answerId,
+  )?.question;
+  return asked != null && asked.isConfirmation
+      ? managementText(context, choice)
+      : null;
 }
 
 /// What the Host wrote into a message, in the language of the app. The words
