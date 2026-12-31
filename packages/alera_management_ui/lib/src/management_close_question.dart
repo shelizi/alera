@@ -49,6 +49,42 @@ final _ownAnswer = RegExp(r'(?<![^ \n])Other \(typed by the user\): ');
 String managementOwnAnswerWords(BuildContext context, String text) =>
     text.replaceAll(_ownAnswer, '${managementText(context, 'Other')}: ');
 
+/// [managementOwnAnswerWords] with the places a search found, counted in code
+/// points, moved along. A place inside what was replaced marks the whole word.
+({String text, List<(int, int)> matches}) managementOwnAnswerSearch(
+  BuildContext context,
+  String text,
+  List<(int, int)> matches,
+) {
+  final word = managementText(context, 'Other');
+  final starts = <int>[];
+  var stored = 0;
+  for (final found in _ownAnswer.allMatches(text)) {
+    stored = found.end - found.start;
+    starts.add(text.substring(0, found.start).runes.length);
+  }
+  final added = '$word: '.runes.length - stored;
+  int moved(int place, {required bool end}) {
+    var shift = 0;
+    for (final start in starts) {
+      if (place <= start) break;
+      if (place < start + stored) {
+        return start + shift + (end ? word.runes.length : 0);
+      }
+      shift += added;
+    }
+    return place + shift;
+  }
+
+  return (
+    text: managementOwnAnswerWords(context, text),
+    matches: [
+      for (final (start, end) in matches)
+        (moved(start, end: false), moved(end, end: true)),
+    ],
+  );
+}
+
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
 String managementHostWords(BuildContext context, String said) {
