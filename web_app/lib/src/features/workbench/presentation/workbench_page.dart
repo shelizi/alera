@@ -83,6 +83,58 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
   void _showView(WorkbenchView view) =>
       ref.read(currentWorkbenchViewProvider.notifier).show(view);
 
+  /// The page a phone goes back to, and what the browser's way back takes
+  /// before it leaves this Host. A drawer that opens later goes first.
+  ({WorkbenchView view, LocalHistoryEntry entry})? _wayBack;
+
+  /// The page about to be shown because the user went to it, which is no step
+  /// to take back.
+  WorkbenchView? _chosen;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_phone) _forgetWayBack();
+  }
+
+  void _forgetWayBack() {
+    final way = _wayBack;
+    // Removing it must not go there.
+    _wayBack = null;
+    way?.entry.remove();
+  }
+
+  void _viewChanged(WorkbenchView? before, WorkbenchView view) {
+    final chosen = _chosen == view;
+    _chosen = null;
+    _forgetWayBack();
+    if (chosen || before == null || before == view || !_phone) return;
+    final entry = LocalHistoryEntry(
+      onRemove: () {
+        if (_wayBack == null || !mounted) return;
+        _wayBack = null;
+        _chosen = before;
+        _showView(before);
+      },
+    );
+    _wayBack = (view: before, entry: entry);
+    ModalRoute.of(context)?.addLocalHistoryEntry(entry);
+  }
+
+  void _choose(WorkbenchView view) {
+    if (view == ref.read(currentWorkbenchViewProvider)) {
+      setState(_forgetWayBack);
+    } else {
+      _chosen = view;
+    }
+    if (view == .chats) {
+      // Back to the chat that was open last, or to the group chat.
+      ref.read(openChatsProvider(_host.id).notifier).showChat();
+    } else {
+      _showView(view);
+    }
+  }
+
   void _toggleSidebar() => _fixedSidebar
       ? _layout.toggleSidebar()
       : _scaffold.currentState?.openDrawer();
@@ -101,7 +153,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
 
   void _openHost(CloudRuntimeProfile host) {
     ref.read(workbenchPlaceControllerProvider.notifier).openHost(host.id);
-    setState(() => _host = host);
+    setState(() {
+      _forgetWayBack();
+      _host = host;
+    });
   }
 
   void _openWorkspace(String workspaceId, {String? tabId}) {
@@ -254,7 +309,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     };
   }
 
-  void _showHosts() => Navigator.of(context).pop();
+  void _showHosts() {
+    _forgetWayBack();
+    Navigator.of(context).pop();
+  }
 
   void _showSettings() => unawaited(
     showDialog<void>(
@@ -331,6 +389,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     final place = ref.watch(workbenchPlaceControllerProvider);
     final catalog = ref.watch(hostCatalogProvider(_host.id));
     final view = ref.watch(currentWorkbenchViewProvider);
+    ref.listen(currentWorkbenchViewProvider, _viewChanged);
     final layout = ref.watch(workbenchLayoutControllerProvider);
     final workspace = _workspaceOf(catalog.value, place?.workspaceId);
     if (workspace != null) {
@@ -514,7 +573,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         !connection.isLoading &&
         !connection.hasError &&
         chatHasHeader(ref, _host.id);
-    return SafeArea(
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final body = SafeArea(
       child: Column(
         children: [
           if (!chatTitle)
@@ -539,10 +599,16 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
             _chatStrip(),
           Expanded(child: _center(connection, catalog, workspace, view)),
           // The keyboard needs the room more.
-          if (MediaQuery.viewInsetsOf(context).bottom == 0)
-            PhoneNavigation(runtimeId: _host.id),
+          if (!typing) PhoneNavigation(runtimeId: _host.id, onChoose: _choose),
         ],
       ),
+    );
+    return PopScope(
+      canPop: !typing,
+      onPopInvokedWithResult: (left, _) {
+        if (!left && typing) FocusManager.instance.primaryFocus?.unfocus();
+      },
+      child: body,
     );
   }
 

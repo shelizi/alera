@@ -274,6 +274,80 @@ void main() {
     );
   }
 
+  _testWorkbench('back takes one step to the page that led here', (
+    tester,
+    container,
+  ) async {
+    WorkbenchView view() => container.read(currentWorkbenchViewProvider);
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+    }
+
+    await tester.tap(_page('Quotas'));
+    await _settle(tester);
+    await tester.tap(find.byTooltip('More Actions'));
+    await _settle(tester);
+    await tester.tap(find.text('Automations'));
+    await _settle(tester);
+    expect(view(), WorkbenchView.automations);
+
+    // A side that is open goes first.
+    await tester.tap(_inHeader('Files'));
+    await _settle(tester);
+    expect(find.byType(WorkspaceSidePanel), findsOneWidget);
+    await back();
+    expect(find.byType(WorkspaceSidePanel), findsNothing);
+    expect(view(), WorkbenchView.automations);
+
+    await back();
+    expect(view(), WorkbenchView.quotas);
+    final route = ModalRoute.of(tester.element(find.byType(WorkbenchPage)))!;
+    expect(route.willHandlePopInternally, isFalse);
+  });
+
+  _testWorkbench('a page chosen along the bottom is no step to take back', (
+    tester,
+    container,
+  ) async {
+    final route = ModalRoute.of(tester.element(find.byType(WorkbenchPage)))!;
+    container.read(currentWorkbenchViewProvider.notifier).show(.agents);
+    await _settle(tester);
+    expect(route.willHandlePopInternally, isTrue);
+    for (final label in ['Quotas', 'Chats', 'Workspace', 'Agents']) {
+      await tester.tap(_page(label));
+      await _settle(tester);
+      expect(route.willHandlePopInternally, isFalse, reason: label);
+    }
+  });
+
+  _testWorkbench('back puts the keyboard away before anything else', (
+    tester,
+    container,
+  ) async {
+    container.read(currentWorkbenchViewProvider.notifier).show(.agents);
+    await _settle(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AgentsPage),
+        matching: find.byType(TextField),
+      ),
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await _settle(tester);
+    await tester.binding.handlePopRoute();
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await _settle(tester);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(container.read(currentWorkbenchViewProvider), WorkbenchView.agents);
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(
+      container.read(currentWorkbenchViewProvider),
+      WorkbenchView.workspace,
+    );
+  });
+
   _testWorkbench('without a workspace there are no files to lead to', (
     tester,
     container,
@@ -341,5 +415,11 @@ void main() {
     }
     expect(find.byTooltip('Agent List Actions'), findsNothing);
     expect(find.byType(PhoneNavigation), findsNothing);
+    // The way back leaves the Host, as before.
+    expect(
+      ModalRoute.of(tester.element(find.byType(WorkbenchPage)))!
+          .willHandlePopInternally,
+      isFalse,
+    );
   }, size: const Size(1280, 800));
 }
