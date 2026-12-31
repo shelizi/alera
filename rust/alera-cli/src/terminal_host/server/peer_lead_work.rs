@@ -16,8 +16,8 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity};
 use alera_core::runtime::{
     BotAssignment, BotAssignmentAccepter, BotAssignmentState, NewPeerMessage, NewRoomMessage,
-    PeerActor, PeerControl, PeerMessage, PeerOwner, RoomMessage, RoomTarget, RoomTargetKind,
-    MAX_WAITING_PEER_MESSAGES,
+    PeerActor, PeerControl, PeerMessage, PeerOwner, RoomDelivery, RoomMessage, RoomTarget,
+    RoomTargetKind, MAX_WAITING_PEER_MESSAGES,
 };
 use anyhow::Result;
 use chrono::{Duration, Utc};
@@ -28,6 +28,7 @@ const MAX_EVIDENCE_BYTES: usize = 2000;
 const REMIND_AFTER_MINUTES: i64 = 30;
 const FILES_ON_THEIR_WAY: &str = "Its files are still on their way from the other computer.";
 const ENDED: &str = "The work ended before this was read.";
+const CANCELLED: &str = "The other computer gave this up before all of it arrived.";
 const TAKEN_OVER: &str = "Someone else took this work over before it was read.";
 const NOT_ALLOWED: &str = "The other computer may not give this work out any more.";
 const NOT_FROM_THERE: &str = "This work did not come from another computer that can hand it over.";
@@ -80,7 +81,11 @@ struct Accept {
 struct Control {
     #[serde(rename = "commandId")]
     _command_id: String,
-    version: i64,
+    /// Only for what depends on how the work stands.
+    #[serde(default)]
+    version: Option<i64>,
+    #[serde(default)]
+    message_id: Option<String>,
     by: PeerActor,
     action: Action,
 }
@@ -89,6 +94,7 @@ struct Control {
 #[serde(rename_all = "camelCase")]
 enum Action {
     TakeBack,
+    CancelMessage,
 }
 
 #[derive(Deserialize)]
@@ -173,7 +179,13 @@ impl ServerActor {
             "peer.message" => self.peer_message(work, payload).await,
             "peer.answer" => self.peer_answer(work, payload).await,
             "peer.accept" => self.peer_accept(work, read(payload)?).await,
-            "peer.control" => self.peer_take_back(work, read(payload)?).await,
+            "peer.control" => {
+                let request: Control = read(payload)?;
+                match request.action {
+                    Action::TakeBack => self.peer_take_back(work, request).await,
+                    Action::CancelMessage => self.peer_cancel_message(work, request).await,
+                }
+            }
             _ => Err("unknown_request"),
         }
     }
@@ -468,9 +480,9 @@ impl ServerActor {
         work: Work<'_>,
         request: Control,
     ) -> Result<Value, &'static str> {
-        let Action::TakeBack = request.action;
+        let version = request.version.ok_or("invalid_request")?;
         let id = &work.item.id;
-        let (newest, page) = self.is_newest(id, request.version).await?;
+        let (newest, page) = self.is_newest(id, version).await?;
         if !newest {
             return Ok(page);
         }
@@ -484,7 +496,46 @@ impl ServerActor {
             .map_err(|_| "work_ended")?;
         self.notice_bot_work(&work.item.bot_id);
         self.notice_room(None);
-        Ok(self.is_newest(id, request.version).await?.1)
+        Ok(self.is_newest(id, version).await?.1)
+    }
+
+    /// The other computer gave up a message whose files did not all arrive, so
+    /// it must not hold up the later ones. Only one that still waits, and a
+    /// lead only its own.
+    async fn peer_cancel_message(
+        &mut self,
+        work: Work<'_>,
+        request: Control,
+    ) -> Result<Value, &'static str> {
+        let store = self.runtime_store.clone();
+        let unavailable = |_| "unavailable";
+        let message = request.message_id.ok_or("invalid_request")?;
+        let kept = json!({"cancelled":false});
+        let known = store
+            .peer_message(work.owner, &message)
+            .await
+            .map_err(unavailable)?;
+        let Some(known) = known.filter(|known| known.assignment == work.item.id) else {
+            return Ok(kept);
+        };
+        if request.by != PeerActor::User && known.by != request.by {
+            return Err("not_in_charge");
+        }
+        let there = store.peer_message_in_room(&known.room).await;
+        let waits = there
+            .map_err(unavailable)?
+            .is_some_and(|m| m.delivery == Some(RoomDelivery::Queued));
+        if !waits {
+            return Ok(kept);
+        }
+        store
+            .fail_peer_message(&known.room, "cancelled", CANCELLED)
+            .await
+            .map_err(unavailable)?;
+        self.discard_peer_message_files(known.assignment, known.room);
+        self.notice_room(None);
+        self.look_at_rooms();
+        Ok(json!({"cancelled":true}))
     }
 
     /// The files go at once, and the other computer learns that its messages
