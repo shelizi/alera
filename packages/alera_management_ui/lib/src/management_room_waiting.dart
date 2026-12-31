@@ -28,7 +28,10 @@ typedef ManagementRoomWaitingApproval = ({
 /// The first line of what is asked, in the language of the app.
 String managementQuestionTitle(BuildContext context, ManagementRoomMessage it) {
   final first = it.question?.items.firstOrNull?.question ?? it.text;
-  return managementCloseQuestion(context, chatCardWords(first).trim().split('\n').first);
+  return managementCloseQuestion(
+    context,
+    chatCardWords(first).trim().split('\n').first,
+  );
 }
 
 class ManagementRoomWaitingQuestionRow extends StatelessWidget {

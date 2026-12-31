@@ -60,9 +60,7 @@ class ManagementRoomMessageMenu extends StatelessWidget {
   }
 
   static void copy(String text) =>
-      unawaited(
-        Clipboard.setData(ClipboardData(text: chatCardWords(text))),
-      );
+      unawaited(Clipboard.setData(ClipboardData(text: chatCardWords(text))));
 
   static void _select(BuildContext context, String words) {
     final locale = managementLocale(context);

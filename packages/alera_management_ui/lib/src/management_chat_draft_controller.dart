@@ -244,7 +244,11 @@ final class ManagementChatDraftController {
 
   void quote(String text) {
     final before = draft.text.trimRight();
-    final quoted = chatCardWords(text).trim().split('\n').map((line) => '> $line').join('\n');
+    final quoted = chatCardWords(text)
+        .trim()
+        .split('\n')
+        .map((line) => '> $line')
+        .join('\n');
     final next = '${before.isEmpty ? '' : '$before\n\n'}$quoted\n\n';
     draft.value = TextEditingValue(
       text: next,

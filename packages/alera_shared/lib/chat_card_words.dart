@@ -24,8 +24,7 @@ Map<String, Object?>? readCardObject(String source) {
 bool _sound(Object? value, int depth) => switch (value) {
   String() => _paired(value),
   num() => value.isFinite,
-  List() =>
-    depth < _levels && value.every((one) => _sound(one, depth + 1)),
+  List() => depth < _levels && value.every((one) => _sound(one, depth + 1)),
   Map() =>
     depth < _levels &&
         value.entries.every(
@@ -99,10 +98,7 @@ String? _ofCard(String body) {
   if (card == null) return null;
   final title = card['title'];
   final text = card['text'];
-  return _joined(
-    title is String ? title : null,
-    text is String ? text : null,
-  );
+  return _joined(title is String ? title : null, text is String ? text : null);
 }
 
 /// The title and the text of a card whose end is missing.
@@ -110,7 +106,8 @@ String _ofCut(String body) =>
     _joined(_cutString(body, 'title'), _cutString(body, 'text'));
 
 String? _cutString(String body, String key) {
-  final found = RegExp('"$key"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)').firstMatch(body);
+  final found = RegExp('"$key"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)')
+      .firstMatch(body);
   if (found == null) return null;
   var value = found[1]!;
   // A cut may fall within an escape, which is at most six characters long.
