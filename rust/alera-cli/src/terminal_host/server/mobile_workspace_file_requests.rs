@@ -28,6 +28,10 @@ use super::request_route_policy::MobileWorkspaceFileOperation;
 use super::requests::{optional_string_key, require_string_key};
 use super::{ServerActor, ServerCommand};
 
+#[cfg(test)]
+#[path = "../../../../test_support/git_stage_discard_contract.rs"]
+mod shared_stage_discard_contract;
+
 #[path = "mobile_workspace_git_sync.rs"]
 mod mobile_workspace_git_sync;
 #[path = "mobile_workspace_regular_rename.rs"]
@@ -4446,5 +4450,32 @@ mod tests {
 
         assert!(started.is_ok());
         tokio::task::yield_now().await;
+    }
+
+    #[test]
+    fn shared_stage_unstage_contract_preserves_worktree_and_ignored_files() {
+        use super::shared_stage_discard_contract as contract;
+
+        contract::run_stage_unstage_batch_contract(|root, paths, stage| {
+            super::mutate_mobile_git_stage_batch(root, paths, stage).unwrap();
+        });
+    }
+
+    #[test]
+    fn shared_single_file_stage_unstage_contract_preserves_worktree_and_ignored_files() {
+        use super::shared_stage_discard_contract as contract;
+
+        contract::run_stage_unstage_single_contract(|root, relative_path, stage| {
+            super::mutate_mobile_git_stage(root, relative_path, stage).unwrap();
+        });
+    }
+
+    #[test]
+    fn shared_unborn_stage_unstage_contract_preserves_new_files() {
+        use super::shared_stage_discard_contract as contract;
+
+        contract::run_unborn_stage_unstage_contract(|root, relative_path, stage| {
+            super::mutate_mobile_git_stage(root, relative_path, stage).unwrap();
+        });
     }
 }

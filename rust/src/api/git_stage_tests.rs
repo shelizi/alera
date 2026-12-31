@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "../../test_support/git_stage_discard_contract.rs"]
+mod shared_stage_discard_contract;
+
 #[test]
 fn git_stage_unstage_commit_and_state_follow_index() {
     let repo = init_repo();
@@ -864,4 +867,46 @@ fn benchmark_sparse_unstage_head_lookup() {
         );
         println!("{label}: old {old:?}; new {new:?}");
     }
+}
+
+#[test]
+fn shared_stage_unstage_contract_preserves_worktree_and_ignored_files() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_stage_unstage_batch_contract(|root, _paths, stage| {
+        let root = root.to_string_lossy().into_owned();
+        if stage {
+            git_stage_area(root, GitChangeArea::Unstaged, None).unwrap();
+        } else {
+            git_unstage_area(root, GitChangeArea::Staged, None).unwrap();
+        }
+    });
+}
+
+#[test]
+fn shared_single_file_stage_unstage_contract_preserves_worktree_and_ignored_files() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_stage_unstage_single_contract(|root, relative_path, stage| {
+        let root = root.to_string_lossy().into_owned();
+        if stage {
+            git_stage(root, Some(relative_path.to_owned())).unwrap();
+        } else {
+            git_unstage(root, Some(relative_path.to_owned())).unwrap();
+        }
+    });
+}
+
+#[test]
+fn shared_unborn_stage_unstage_contract_preserves_new_files() {
+    use shared_stage_discard_contract as contract;
+
+    contract::run_unborn_stage_unstage_contract(|root, relative_path, stage| {
+        let root = root.to_string_lossy().into_owned();
+        if stage {
+            git_stage(root, Some(relative_path.to_owned())).unwrap();
+        } else {
+            git_unstage(root, Some(relative_path.to_owned())).unwrap();
+        }
+    });
 }
