@@ -53,6 +53,8 @@ pub enum WorkbenchTabIdentity {
     GitConflictCompare(u64),
     /// A read-only Markdown or Mermaid preview of a workspace file.
     MarkdownPreview(u64),
+    /// A persisted HTML file or HTTP(S) page shown by the system webview.
+    WebPreview(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +66,7 @@ pub enum WorkbenchTabKind {
     GitFileCompare,
     GitConflictCompare,
     MarkdownPreview,
+    WebPreview,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

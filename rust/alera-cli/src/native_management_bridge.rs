@@ -475,6 +475,10 @@ fn connection_event_frame(event: ConnectionEvent) -> Value {
         }),
         ConnectionEvent::ManagementBotsChanged => json!({"event": "managementBotsChanged"}),
         ConnectionEvent::RoomsChanged => json!({"event": "roomsChanged"}),
+        ConnectionEvent::WorkspaceTabsChanged(workspace_id) => json!({
+            "event": "workspaceTabsChanged",
+            "payload": workspace_id.map_or_else(|| json!({}), |id| json!({"workspaceId": id})),
+        }),
     }
 }
 
@@ -594,6 +598,14 @@ mod tests {
         assert_eq!(
             connection_event_frame(ConnectionEvent::RoomsChanged),
             json!({"event":"roomsChanged"})
+        );
+        assert_eq!(
+            connection_event_frame(ConnectionEvent::WorkspaceTabsChanged(Some("ws-1".into()))),
+            json!({"event":"workspaceTabsChanged","payload":{"workspaceId":"ws-1"}})
+        );
+        assert_eq!(
+            connection_event_frame(ConnectionEvent::WorkspaceTabsChanged(None)),
+            json!({"event":"workspaceTabsChanged","payload":{}})
         );
     }
 

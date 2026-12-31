@@ -62,6 +62,27 @@ fn tab_menu_icon(action: MixedContextAction) -> Option<UiIcon> {
 }
 
 impl Workbench {
+    pub(super) fn mark_native_context_menu_open(
+        owner: &gpui::WeakEntity<Self>,
+        cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) {
+        let menu = cx.entity();
+        let menu_id = cx.entity_id();
+        let _ = owner.update(cx, |view, cx| {
+            view.native_context_menus.insert(menu_id);
+            view.native_context_menu_open = true;
+            cx.subscribe(&menu, move |view, _, _: &gpui::DismissEvent, cx| {
+                view.native_context_menu_open = context_menu_dismisses(
+                    &mut view.native_context_menus,
+                    &menu_id,
+                );
+                cx.notify();
+            })
+            .detach();
+            cx.notify();
+        });
+    }
+
     fn kit_menu_host_is_active(&self, target: &TerminalTabContextTarget) -> bool {
         self.terminals.context_target_is_live(target)
             && self
@@ -82,7 +103,8 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, _window, cx| {
-            let (locale, has_selection, can_paste) = owner
+            Self::mark_native_context_menu_open(&owner, cx);
+            let (locale, has_selection, can_paste, hovered_link) = owner
                 .upgrade()
                 .map(|entity| {
                     let view = entity.read(cx);
@@ -91,7 +113,8 @@ impl Workbench {
                         .terminal_index_in_pane(pane)
                         .and_then(|i| view.terminals.context_target_at(i))
                         .is_some_and(|target| view.terminals.context_target_is_live(&target));
-                    (view.settings_menu_locale, has_selection, can_paste)
+                    let hovered_link = view.hovered_terminal_link_url(pane);
+                    (view.settings_menu_locale, has_selection, can_paste, hovered_link)
                 })
                 .unwrap_or_default();
             if has_selection {
@@ -124,6 +147,18 @@ impl Workbench {
                             view.paste_clipboard_into_terminal_pane(pane, cx);
                         });
                     }),
+                );
+            }
+            if let Some(uri) = hovered_link {
+                let preview_owner = owner.clone();
+                menu = menu.separator().item(
+                    PopupMenuItem::new(tr(locale, "Open in Alera Preview")).on_click(
+                        move |_, _, cx| {
+                            let _ = preview_owner.update(cx, |view, cx| {
+                                view.open_web_preview_url(&uri, pane, cx);
+                            });
+                        },
+                    ),
                 );
             }
             if has_selection {
@@ -173,6 +208,30 @@ impl Workbench {
                                 .still_valid(view.workspace_generation, &view.mixed_panes)
                             {
                                 view.new_editor_in_pane(new_file_target.pane(), cx);
+                            } else {
+                                view.model.set_info_status(tr(
+                                    view.settings_menu_locale,
+                                    "Pane changed; reopen New Tab",
+                                ));
+                                cx.notify();
+                            }
+                        });
+                    }),
+            );
+            let new_web_preview_owner = owner.clone();
+            let new_web_preview_target = target.clone();
+            menu = menu.item(
+                PopupMenuItem::new(tr(locale, "New Web Preview"))
+                    .on_click(move |_, window, cx| {
+                        let _ = new_web_preview_owner.update(cx, |view, cx| {
+                            if new_web_preview_target
+                                .still_valid(view.workspace_generation, &view.mixed_panes)
+                            {
+                                view.open_web_preview_prompt(
+                                    new_web_preview_target.pane(),
+                                    window,
+                                    cx,
+                                );
                             } else {
                                 view.model.set_info_status(tr(
                                     view.settings_menu_locale,
@@ -413,6 +472,7 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu + 'static {
         move |menu, window, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let locale = owner.upgrade().map(|entity| entity.read(cx).settings_menu_locale)
                 .unwrap_or_else(|| UiLocale::from_preference("system"));
             Self::append_selected_external_editor_items(menu, &owner, target.clone(), generation, locale, window, cx)
@@ -432,6 +492,7 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, _, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let Some(entity) = owner.upgrade() else {
                 return menu;
             };
@@ -526,6 +587,7 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, window, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let Some(entity) = owner.upgrade() else {
                 return menu;
             };
@@ -583,6 +645,8 @@ impl Workbench {
                 ]);
             } else if matches!(&identity, WorkbenchTabIdentity::Editor { .. }) {
                 groups[1].insert(0, (MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_editor_tab(&identity, cx)));
+            } else if matches!(&identity, WorkbenchTabIdentity::WebPreview(_)) {
+                groups[1].insert(0, (MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_web_preview_tab(&identity)));
             }
             if file.is_some() {
                 groups[1].extend([
@@ -894,5 +958,25 @@ impl Workbench {
                 .then_with(|| left.cmp(right))
         });
         branches
+    }
+}
+
+fn context_menu_dismisses<T: Eq + std::hash::Hash>(active: &mut HashSet<T>, dismissed: &T) -> bool {
+    active.remove(dismissed);
+    !active.is_empty()
+}
+
+#[cfg(test)]
+mod context_menu_tests {
+    use super::context_menu_dismisses;
+    use std::collections::HashSet;
+
+    #[test]
+    fn dismissing_one_context_menu_keeps_the_overlay_open_for_other_menus() {
+        let mut active = HashSet::from([7, 8]);
+        assert!(context_menu_dismisses(&mut active, &8));
+        assert!(context_menu_dismisses(&mut active, &9));
+        assert!(context_menu_dismisses(&mut active, &7));
+        assert!(!context_menu_dismisses(&mut active, &7));
     }
 }

@@ -8,7 +8,12 @@ use super::{
 use crate::{native_chat_file_spot_ui::ChatFileSpot, native_chat_file_ui::ChatFileLink};
 use alera_gpui_desktop::message_file_links::{links_in_text, FileLink, LinkedFile};
 use gpui_kit::component::menu::PopupMenu;
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
+
+enum PlainTextLink {
+    File(Arc<FileLink>),
+    Web(String),
+}
 
 pub(super) struct FileMenu {
     pub menu: Entity<PopupMenu>,
@@ -57,30 +62,77 @@ impl NativeManagementPanel {
         for (words, _) in &mut found {
             *words = words.start + start..words.end + start;
         }
+        let web_links = crate::management_markdown::web_links_in_text(&text)
+            .into_iter()
+            .filter(|(words, _)| words.start >= start)
+            .collect::<Vec<_>>();
+        found.retain(|(words, _)| {
+            !web_links
+                .iter()
+                .any(|(web, _)| words.start < web.end && web.start < words.end)
+        });
+        let mut targets = found
+            .into_iter()
+            .map(|(words, link)| (words, PlainTextLink::File(link)))
+            .chain(
+                web_links
+                    .into_iter()
+                    .map(|(words, url)| (words, PlainTextLink::Web(url))),
+            )
+            .collect::<Vec<(Range<usize>, PlainTextLink)>>();
+        targets.sort_by_key(|(words, _)| words.start);
         let color = Some(gpui::Hsla::from(rgb(LINK)));
         let underline = gpui::UnderlineStyle {
             thickness: px(1.),
             color,
             wavy: false,
         };
-        let look = gpui::HighlightStyle {
-            color,
-            underline: Some(underline),
-            ..Default::default()
-        };
-        let looks = found.iter().map(|(words, _)| (words.clone(), look));
+        let looks = targets.iter().map(|(words, _)| {
+            (
+                words.clone(),
+                gpui::HighlightStyle {
+                    color,
+                    underline: Some(underline),
+                    ..Default::default()
+                },
+            )
+        });
         let text = selectable(key, text, first.into_iter().chain(looks));
-        if found.is_empty() {
+        if targets.is_empty() {
             return text;
         }
-        let shown = found
+        let shown = targets
             .iter()
-            .map(|(words, link)| file_link(self.locale, words.clone(), link));
-        let shown = shown.collect();
+            .map(|(words, target)| match target {
+                PlainTextLink::File(link) => file_link(self.locale, words.clone(), link),
+                PlainTextLink::Web(_) => TextLink {
+                    words: words.clone(),
+                    tooltip: Some(
+                        tr(
+                            self.locale,
+                            "Click to open in the default browser; Ctrl or Command-click to open in Alera Preview",
+                        )
+                        .into(),
+                    ),
+                },
+            })
+            .collect();
         let owner = cx.entity().downgrade();
-        text.with_links(shown, move |at, position, window, cx| {
+        text.with_links(shown, move |at, position, modifiers, window, cx| {
             let _ = owner.update(cx, |panel, cx| {
-                panel.follow_file_link(&found[at].1, position, window, cx)
+                let Some((_, target)) = targets.get(at) else {
+                    return;
+                };
+                match target {
+                    PlainTextLink::File(link) => panel.follow_file_link(link, position, window, cx),
+                    PlainTextLink::Web(url) => {
+                        if modifiers.control || modifiers.platform {
+                            panel.emit(BotChatEvent::OpenWebPreview(url.clone()));
+                        } else {
+                            cx.open_url(url);
+                        }
+                    }
+                }
             });
         })
     }

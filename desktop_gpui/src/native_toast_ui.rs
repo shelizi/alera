@@ -24,6 +24,10 @@ pub(super) struct ToastHost {
 }
 
 impl ToastHost {
+    pub(super) fn has_visible_toast(&self) -> bool {
+        !self.queue.visible().is_empty()
+    }
+
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     pub(super) fn smoke_messages(&self) -> Vec<String> {
         self.queue.visible().iter().map(|toast| toast.message.to_string()).collect()

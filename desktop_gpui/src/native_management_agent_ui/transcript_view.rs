@@ -1,7 +1,6 @@
 //! Transcript rows: one centered reading column without cards around messages.
 use super::{
     markdown_view::markdown_blocks,
-    selectable_text::selectable,
     chat_project::project_tag,
     prompt_queue::Prompt,
     transcript_line::{opened, TranscriptLine},
@@ -251,7 +250,12 @@ impl NativeManagementPanel {
                     Some(start) if !full => format!("{start} …"),
                     _ => message.text.clone(),
                 };
-                bubble.child(selectable(format!("{key}-text"), shown, []))
+                bubble.child(markdown_view::plain_web_links(
+                    self.locale,
+                    format!("{key}-text"),
+                    shown,
+                    cx,
+                ))
             })
             .children(message.project.as_ref().map(|(_, name)| project_tag(name)));
         if folded.is_some() {

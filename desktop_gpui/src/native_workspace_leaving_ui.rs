@@ -23,6 +23,7 @@ struct LeaveBlockers {
     composer_drafts: bool,
     detached_editor: bool,
     detached_terminal: bool,
+    detached_web_preview: bool,
     busy: bool,
 }
 
@@ -36,6 +37,8 @@ impl LeaveBlockers {
             Some("Return the detached editor before switching workspaces")
         } else if leaves && self.detached_terminal {
             Some("Return the detached terminal before switching workspaces")
+        } else if leaves && self.detached_web_preview {
+            Some("Return the detached web preview before switching workspaces")
         } else if self.busy {
             Some("Finish current Git, Worktree or Host terminal create before switching projects")
         } else {
@@ -83,6 +86,7 @@ impl Workbench {
             // A single shared TerminalDock belongs to this workspace. Return
             // its detached window before replacing the workspace generation.
             detached_terminal: self.detached_host_window.is_some(),
+            detached_web_preview: self.detached_web_preview_window.is_some(),
             busy: self.worktree_busy
                 || self.mcp_workspace_create_busy
                 || self.terminal_create_flow.is_creating()
@@ -312,6 +316,10 @@ mod tests {
                 ..Default::default()
             },
             LeaveBlockers {
+                detached_web_preview: true,
+                ..Default::default()
+            },
+            LeaveBlockers {
                 busy: true,
                 ..Default::default()
             },
@@ -409,6 +417,7 @@ mod tests {
         let blockers = LeaveBlockers {
             detached_editor: true,
             detached_terminal: true,
+            detached_web_preview: true,
             composer_drafts: true,
             ..Default::default()
         };

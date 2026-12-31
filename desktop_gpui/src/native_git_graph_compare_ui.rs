@@ -258,7 +258,12 @@ pub(super) fn compared_file_status_menu(
                     }));
             }
             menu
-        }).into_any_element()
+        })
+        .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+            view.native_popup_menu_open = *open;
+            cx.notify();
+        }))
+        .into_any_element()
 }
 
 /// One independent inline navigator per pinned Branch Compare tab. Store
@@ -607,7 +612,11 @@ impl Workbench {
                             }));
                     }
                     menu
-                }))
+                })
+                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                    view.native_popup_menu_open = *open;
+                    cx.notify();
+                })))
             .child(icon_button(format!("{scope}-next-page"), UiIcon::ChevronRight,
                 tr(locale, "Next page"), false).w(px(24.)).h(px(24.)).flex_shrink_0()
                 .disabled(busy || next.is_none())

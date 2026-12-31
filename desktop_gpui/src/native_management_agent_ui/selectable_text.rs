@@ -27,7 +27,7 @@ thread_local! {
 }
 
 /// Gets which of the links it is, and where it was clicked.
-type OpenLink = Rc<dyn Fn(usize, Point<Pixels>, &mut Window, &mut App)>;
+type OpenLink = Rc<dyn Fn(usize, Point<Pixels>, gpui::Modifiers, &mut Window, &mut App)>;
 
 /// Words that can be clicked.
 pub(super) struct TextLink {
@@ -48,7 +48,7 @@ impl SelectableStyledText {
     pub(super) fn with_links(
         mut self,
         links: Vec<TextLink>,
-        open: impl Fn(usize, Point<Pixels>, &mut Window, &mut App) + 'static,
+        open: impl Fn(usize, Point<Pixels>, gpui::Modifiers, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.links = Rc::new(links);
         self.open = Some(Rc::new(open));
@@ -98,7 +98,7 @@ impl SelectableStyledText {
             let moved = event.position - from;
             let still = moved.x.abs() < px(4.) && moved.y.abs() < px(4.);
             if still && hitbox.is_hovered(window) && link_at(event.position) == Some(link) {
-                open(link, event.position, window, cx);
+                open(link, event.position, event.modifiers, window, cx);
             }
         });
     }

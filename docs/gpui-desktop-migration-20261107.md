@@ -3,7 +3,9 @@
 ## Objective and invariants
 
 Deliver a Windows/macOS/Linux native Rust desktop frontend for Alera using
-GPUI, without Flutter or WebView at runtime. The existing Flutter desktop
+GPUI, without Flutter at runtime. HTML preview tabs use only the system
+WebView2 runtime on Windows and WKWebView on macOS; Linux falls back to the
+default browser so WebKitGTK is not a required startup dependency. The existing Flutter desktop
 build remains the supported release until feature parity, performance and
 platform gates are satisfied. Do not migrate the mobile Flutter application.
 

@@ -9,6 +9,8 @@ use crate::resource_inventory::ResourceInventory;
 use crate::sidebar_manual_order::SidebarOrderPrefs;
 use crate::worktree_progress::{BranchRemoval, RemovalOutcome, UnmergedBranch, WorktreeStep};
 use alera_core::child_process::windowless_command;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -41,6 +43,21 @@ const MAX_RESPONSE_BYTES: u64 = 128 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const QUOTA_TIMEOUT: Duration = Duration::from_secs(70);
 const MAX_QUOTA_RESPONSE_BYTES: u64 = 512 * 1024;
+
+/// Host-persisted tab data needed by GPUI without enabling alera-core's runtime
+/// feature and its SQLite dependencies.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostWorkspaceTabRecord {
+    pub id: String,
+    pub workspace_id: String,
+    pub kind: String,
+    pub title: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    #[serde(default)]
+    pub payload: Value,
+}
 
 /// `alera terminal` invocation that never auto-starts an unknown Host.
 pub fn terminal_cli_arguments(runtime_dir: &Path, args: &[OsString]) -> Vec<OsString> {
@@ -103,6 +120,10 @@ pub struct HostScratchDocument {
 }
 
 impl RuntimeCliBridge {
+    pub fn subscribe_host_events(&self) -> async_channel::Receiver<Value> {
+        self.rpc_client.subscribe_events()
+    }
+
     pub fn discover() -> io::Result<Self> {
         let configured = std::env::var_os("ALERA_CLI_PATH").filter(|value| !value.is_empty());
         let executable = match configured {
@@ -1662,6 +1683,50 @@ impl RuntimeCliBridge {
             });
         }
         Ok(scratch)
+    }
+
+    /// Read workspace tabs through the authenticated existing Host. Unknown
+    /// kinds are retained in the Host store and ignored only by this view.
+    pub fn host_workspace_tabs(&self, workspace_id: &str) -> io::Result<Vec<HostWorkspaceTabRecord>> {
+        let value = self.host_runtime_request("tab.list", serde_json::json!({
+            "workspaceId": workspace_id,
+        }))?;
+        serde_json::from_value(value)
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
+    }
+
+    pub fn host_workspace_tab_upsert(
+        &self,
+        tab: &HostWorkspaceTabRecord,
+    ) -> io::Result<HostWorkspaceTabRecord> {
+        let value = self.host_runtime_request(
+            "tab.upsert",
+            serde_json::to_value(tab)
+                .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?,
+        )?;
+        let saved: HostWorkspaceTabRecord = serde_json::from_value(value)
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+        if saved.id != tab.id
+            || saved.workspace_id != tab.workspace_id
+            || saved.kind != tab.kind
+        {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Host saved a web-preview tab with a different identity",
+            ));
+        }
+        Ok(saved)
+    }
+
+    pub fn host_workspace_tab_remove(&self, id: &str) -> io::Result<()> {
+        let value = self.host_runtime_request("tab.remove", serde_json::json!({ "id": id }))?;
+        if value.get("id").and_then(Value::as_str) != Some(id) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Host removed a different workspace tab",
+            ));
+        }
+        Ok(())
     }
 
     pub fn host_supports_shared_scratch(&self) -> io::Result<bool> {

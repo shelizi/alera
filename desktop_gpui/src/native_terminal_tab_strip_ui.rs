@@ -92,9 +92,13 @@ impl Workbench {
             .h(px(28.0))
             .dropdown_menu(Self::kit_new_tab_menu(owner, target, installed))
             .on_open_change(move |open, _, cx| {
-                if *open {
-                    let _ = refresh_owner.update(cx, |view, cx| view.refresh_installed_agent_clis(cx));
-                }
+                let _ = refresh_owner.update(cx, |view, cx| {
+                    view.native_popup_menu_open = *open;
+                    if *open {
+                        view.refresh_installed_agent_clis(cx);
+                    }
+                    cx.notify();
+                });
             })
             .into_any_element()
     }

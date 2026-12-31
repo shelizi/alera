@@ -210,6 +210,7 @@ impl Workbench {
                                             .w_full()
                                             .child(row_item)
                                             .context_menu(move |menu, _, cx| {
+                                                Workbench::mark_native_context_menu_open(&menu_owner, cx);
                                                 let locale = menu_owner
                                                     .upgrade()
                                                     .map(|entity| entity.read(cx).settings_menu_locale)

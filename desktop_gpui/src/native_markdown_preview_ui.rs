@@ -40,6 +40,7 @@ pub(super) fn bind_preview_keys(cx: &mut App) {
 pub(super) enum PreviewEvent {
     OpenSource,
     OpenReference(MarkdownReference),
+    OpenWebPreview(String),
     Message { text: &'static str, error: bool },
 }
 
@@ -341,7 +342,11 @@ impl MarkdownPreview {
                 self.show_reference(reference, window, cx);
             }
         } else if rules::is_web_link(url) {
-            cx.open_url(url.trim());
+            if new_tab {
+                cx.emit(PreviewEvent::OpenWebPreview(url.trim().to_owned()));
+            } else {
+                cx.open_url(url.trim());
+            }
         } else {
             cx.emit(PreviewEvent::Message { text: "Link cannot be opened", error: true });
         }
@@ -375,6 +380,7 @@ impl MarkdownPreview {
                 cx.subscribe(&shown, |_, _, event: &PreviewEvent, cx| cx.emit(match event {
                     PreviewEvent::OpenSource => return,
                     PreviewEvent::OpenReference(reference) => PreviewEvent::OpenReference(reference.clone()),
+                    PreviewEvent::OpenWebPreview(url) => PreviewEvent::OpenWebPreview(url.clone()),
                     PreviewEvent::Message { text, error } => PreviewEvent::Message { text, error: *error },
                 })).detach();
                 let mut title = reference.path.to_string_lossy().replace('\\', "/");
@@ -575,6 +581,9 @@ impl Workbench {
             }
             PreviewEvent::OpenReference(reference) =>
                 view.open_markdown_preview(reference.path.clone(), reference.fragment.clone(), false, window, cx),
+            PreviewEvent::OpenWebPreview(url) => {
+                view.open_web_preview_url(url, view.mixed_panes.focused_pane(), cx);
+            }
             PreviewEvent::Message { text, error } => {
                 let text = tr(view.settings_menu_locale, text);
                 if *error { view.model.set_error_status(text) } else { view.model.set_success_status(text) }

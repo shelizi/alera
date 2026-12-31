@@ -38,6 +38,10 @@ impl TerminalLinkPointer {
         self.hovered(screen).is_some()
     }
 
+    pub(super) fn hovered_url(&self, screen: &VtScreen) -> Option<String> {
+        self.hovered(screen).map(|link| link.uri.clone())
+    }
+
     /// Returns whether the terminal has to be painted again.
     pub(super) fn move_to(&mut self, screen: &VtScreen, row: u16, column: u16) -> bool {
         let (at, cell) = (stamp(screen), (row, column));
@@ -134,6 +138,12 @@ impl Workbench {
     pub(super) fn terminal_link_hovered(&self, pane: PaneSlot) -> bool {
         self.terminal_index_in_pane(pane).and_then(|index| self.terminals.tabs.get(index))
             .is_some_and(|tab| self.terminal_links[slot(pane)].is_over_link(&tab.screen))
+    }
+
+    pub(super) fn hovered_terminal_link_url(&self, pane: PaneSlot) -> Option<String> {
+        self.terminal_index_in_pane(pane)
+            .and_then(|index| self.terminals.tabs.get(index))
+            .and_then(|tab| self.terminal_links[slot(pane)].hovered_url(&tab.screen))
     }
 
     pub(super) fn underline_terminal_link(&self, pane: PaneSlot, mut rows: Vec<StyledRow>) -> Vec<StyledRow> {

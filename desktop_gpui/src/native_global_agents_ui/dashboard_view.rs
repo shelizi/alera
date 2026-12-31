@@ -723,7 +723,12 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         .iter()
         .map(|&(rank, label)| {
             let lane = &lanes.lanes[usize::from(rank)];
-            (rank, tr(locale, label), lane.rows.clone(), lane.list.clone())
+            (
+                rank,
+                tr(locale, label),
+                lane.rows.clone(),
+                lane.list.clone(),
+            )
         })
         .collect::<Vec<_>>();
     drop(lanes);
@@ -1131,12 +1136,16 @@ fn render_dashboard_agent_card(
                                 tr(locale, "⋯ More"),
                                 true,
                             )
-                            .dropdown_menu(
-                                Workbench::dashboard_more_menu(
-                                    cx.entity().downgrade(),
-                                    more_target,
-                                ),
-                            ),
+                            .dropdown_menu(Workbench::dashboard_more_menu(
+                                cx.entity().downgrade(),
+                                more_target,
+                            ))
+                            .on_open_change(cx.listener(
+                                |view, open: &bool, _, cx| {
+                                    view.native_popup_menu_open = *open;
+                                    cx.notify();
+                                },
+                            )),
                         ),
                 ),
         )

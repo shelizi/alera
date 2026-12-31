@@ -362,7 +362,11 @@ impl Workbench {
                 .children(badges)
                 .when_some(overflow, |line, menu| line.child(
                     Button::new(("git-sidebar-ref-overflow", index)).ghost().compact().w(px(24.)).h(px(20.)).p_0().flex_shrink_0()
-                        .child(label_small(FAINT).child(format!("+{hidden}"))).dropdown_menu(menu)))
+                        .child(label_small(FAINT).child(format!("+{hidden}"))).dropdown_menu(menu)
+                        .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                            view.native_popup_menu_open = *open;
+                            cx.notify();
+                        }))))
                 .child(div().id(("git-sidebar-commit-subject", index)).relative().flex_1().min_w_0().truncate()
                     .text_size(px(12.)).line_height(px(16.)).text_color(rgb(TEXT))
                     .tooltip({
@@ -373,7 +377,11 @@ impl Workbench {
                     .children(native_git_graph_rows_ui::smoke_probe(|| format!("sidebar-subject:{oid}")))))
             .child(div().flex_shrink_0().on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(Button::new(("git-sidebar-commit-actions", index)).ghost().compact().w(px(30.)).h(px(26.)).p_0()
-                    .tooltip(tr(locale, "Commit Actions")).child(icon(UiIcon::More, 16., MUTED)).dropdown_menu(button_menu)))
+                    .tooltip(tr(locale, "Commit Actions")).child(icon(UiIcon::More, 16., MUTED)).dropdown_menu(button_menu)
+                    .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                        view.native_popup_menu_open = *open;
+                        cx.notify();
+                    }))))
             .on_click(cx.listener(move |view, _, _, cx| view.toggle_sidebar_commit_files(oid.clone(), request, cx)))
             .context_menu(menu)
             .into_any_element()
@@ -441,6 +449,7 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let generation = self.workspace_generation;
         move |mut menu, _, cx| {
+            Self::mark_native_context_menu_open(&owner, cx);
             let resolve = |view: &Workbench| -> Option<(PathBuf, PathBuf)> {
                 if view.workspace_generation != generation { return None; }
                 let path = alera_gpui_desktop::git_branch_compare::resolve_compared_worktree_file(view.model.root(), &repository, relative.as_deref()?)?;

@@ -32,6 +32,8 @@ pub struct Inline {
     pub cited: Vec<Citation>,
     /// The words that name a file.
     pub files: Vec<(Range<usize>, Arc<FileLink>)>,
+    /// The words that can open a safe HTTP(S) URL.
+    pub web_links: Vec<(Range<usize>, String)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -61,6 +63,221 @@ fn linked_message(url: &str) -> Option<&str> {
         && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
     sound.then_some(id)
 }
+fn safe_web_link(value: &str) -> bool {
+    url::Url::parse(value).ok().is_some_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
+}
+
+fn is_cjk_or_fullwidth(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3000..=0x303f
+            | 0x3040..=0x30ff
+            | 0x3400..=0x4dbf
+            | 0x4e00..=0x9fff
+            | 0xac00..=0xd7af
+            | 0xf900..=0xfaff
+            | 0xff00..=0xffef
+    )
+}
+
+fn is_trailing_url_punctuation(ch: char) -> bool {
+    matches!(
+        ch,
+        '.' | ','
+            | '!'
+            | '?'
+            | ';'
+            | ':'
+            | '\u{3001}'
+            | '\u{3002}'
+            | '\u{ff01}'
+            | '\u{ff0c}'
+            | '\u{ff0e}'
+            | '\u{ff1a}'
+            | '\u{ff1b}'
+            | '\u{ff1f}'
+            | '\u{2026}'
+            | '\u{2014}'
+            | '\u{2013}'
+            | '\u{ff09}'
+            | '\u{300d}'
+            | '\u{300f}'
+            | '\u{3011}'
+            | '\u{3009}'
+            | '\u{300b}'
+            | '\u{3015}'
+            | '\u{ff3d}'
+            | '\u{ff5d}'
+    )
+}
+
+fn trimmed_web_url_end(value: &str) -> usize {
+    let mut end = value.len();
+    let (open_parentheses, mut close_parentheses) =
+        (value.matches('(').count(), value.matches(')').count());
+    let (open_brackets, mut close_brackets) =
+        (value.matches('[').count(), value.matches(']').count());
+    let (open_braces, mut close_braces) = (value.matches('{').count(), value.matches('}').count());
+    loop {
+        let Some((start, last)) = value[..end].char_indices().next_back() else {
+            return end;
+        };
+        let unmatched_closer = match last {
+            ')' => close_parentheses > open_parentheses,
+            ']' => close_brackets > open_brackets,
+            '}' => close_braces > open_braces,
+            _ => false,
+        };
+        if is_trailing_url_punctuation(last) || is_cjk_or_fullwidth(last) || unmatched_closer {
+            match last {
+                ')' if unmatched_closer => close_parentheses -= 1,
+                ']' if unmatched_closer => close_brackets -= 1,
+                '}' if unmatched_closer => close_braces -= 1,
+                _ => {}
+            }
+            end = start;
+        } else {
+            return end;
+        }
+    }
+}
+
+fn markdown_code_ranges(source: &str) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    let mut fence: Option<(u8, usize, usize)> = None;
+    let mut indented: Option<usize> = None;
+    let mut line_start = 0;
+    for line in source.split_inclusive('\n') {
+        let content = line.trim_end_matches(|ch| ch == '\r' || ch == '\n');
+        let is_indented_code = content.starts_with("    ") || content.starts_with('\t');
+        if is_indented_code {
+            indented.get_or_insert(line_start);
+        } else if let Some(start) = indented.take() {
+            ranges.push(start..line_start);
+        }
+        let indent = content.bytes().take_while(|byte| *byte == b' ').count();
+        let rest = content.get(indent..).unwrap_or_default();
+        let run = rest
+            .bytes()
+            .next()
+            .filter(|byte| matches!(*byte, b'`' | b'~'))
+            .map(|marker| {
+                let length = rest.bytes().take_while(|byte| *byte == marker).count();
+                (marker, length)
+            });
+        if indent <= 3 {
+            if let Some((marker, length)) = run.filter(|(_, length)| *length >= 3) {
+                match fence {
+                    Some((open_marker, open_length, start))
+                        if marker == open_marker && length >= open_length =>
+                    {
+                        ranges.push(start..line_start + line.len());
+                        fence = None;
+                    }
+                    None => fence = Some((marker, length, line_start)),
+                    _ => {}
+                }
+            }
+        }
+        line_start += line.len();
+    }
+    if let Some((_, _, start)) = fence {
+        ranges.push(start..source.len());
+    }
+    if let Some(start) = indented {
+        ranges.push(start..source.len());
+    }
+
+    let mut at = 0;
+    while at < source.len() {
+        let Some(relative) = source[at..].find('`') else {
+            break;
+        };
+        let start = at + relative;
+        if ranges.iter().any(|range| range.contains(&start)) {
+            at = start + 1;
+            continue;
+        }
+        let ticks = source[start..]
+            .bytes()
+            .take_while(|byte| *byte == b'`')
+            .count();
+        let after_ticks = start + ticks;
+        let line_end = source[after_ticks..]
+            .find('\n')
+            .map_or(source.len(), |relative| after_ticks + relative);
+        let closing = source[after_ticks..line_end]
+            .match_indices(&"`".repeat(ticks))
+            .find(|(relative, _)| {
+                let before = after_ticks + relative;
+                let after = before + ticks;
+                source.as_bytes().get(after).copied() != Some(b'`')
+                    && (before == 0 || source.as_bytes().get(before - 1).copied() != Some(b'`'))
+            });
+        if let Some((relative, _)) = closing {
+            let close = after_ticks + relative + ticks;
+            ranges.push(start..close);
+            at = close;
+        } else {
+            at = after_ticks;
+        }
+    }
+    ranges
+}
+
+/// Finds plain HTTP(S) URLs without treating adjacent CJK text or sentence
+/// punctuation as part of the address. Inline and fenced code remain inert.
+pub fn web_links_in_text(source: &str) -> Vec<(Range<usize>, String)> {
+    find_web_links(source, &markdown_code_ranges(source))
+}
+
+fn find_web_links(source: &str, code: &[Range<usize>]) -> Vec<(Range<usize>, String)> {
+    let mut links = Vec::new();
+    let mut search = 0;
+    while search < source.len() {
+        let Some(start) = source[search..].char_indices().find_map(|(offset, _)| {
+            let at = search + offset;
+            let previous_is_word = source[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+            let rest = &source[at..];
+            let has_scheme = rest
+                .get(..7)
+                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+                || rest
+                    .get(..8)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
+            (has_scheme && !previous_is_word).then_some(at)
+        }) else {
+            break;
+        };
+        let token_end = source[start..]
+            .char_indices()
+            .find(|(_, ch)| {
+                ch.is_whitespace()
+                    || ch.is_control()
+                    || is_cjk_or_fullwidth(*ch)
+                    || matches!(*ch, '<' | '>' | '"' | '\'' | '`')
+            })
+            .map_or(source.len(), |(offset, _)| start + offset);
+        let token = &source[start..token_end];
+        let end = trimmed_web_url_end(token);
+        if end > 0 && !code.iter().any(|range| range.contains(&start)) {
+            let value = &token[..end];
+            if safe_web_link(value) {
+                links.push((start..start + end, value.to_owned()));
+            }
+        }
+        search = token_end.max(start + 1);
+    }
+    links
+}
 fn push(out: &mut Inline, text: &str, style: InlineStyle) {
     let start = out.text.len();
     out.text.push_str(text);
@@ -88,7 +305,17 @@ fn inline(node: &Node, source: &str, out: &mut Inline, mut style: InlineStyle, d
         return;
     }
     match node {
-        Node::Text(n) => push(out, &n.value, style),
+        Node::Text(n) => {
+            let start = out.text.len();
+            push(out, &n.value, style);
+            if !style.code && !style.link {
+                out.web_links.extend(
+                    find_web_links(&n.value, &[])
+                        .into_iter()
+                        .map(|(range, url)| (start + range.start..start + range.end, url)),
+                );
+            }
+        }
         Node::InlineCode(n) => {
             style.code = true;
             push(out, &n.value, style);
@@ -98,6 +325,28 @@ fn inline(node: &Node, source: &str, out: &mut Inline, mut style: InlineStyle, d
         Node::Image(n) => push(out, &format!("[Image: {}]", n.alt), style),
         Node::ImageReference(n) => push(out, &format!("[Image: {}]", n.alt), style),
         Node::Link(n) => {
+            if let Some(position) = node.position() {
+                if let Some(raw) = source.get(position.start.offset..position.end.offset) {
+                    if raw
+                        .get(..7)
+                        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+                        || raw
+                            .get(..8)
+                            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+                    {
+                        if let Some((range, url)) = find_web_links(raw, &[]).into_iter().next() {
+                            let mut link_style = style;
+                            link_style.link = true;
+                            push(out, &raw[..range.start], style);
+                            let linked_start = out.text.len();
+                            push(out, &url, link_style);
+                            out.web_links.push((linked_start..out.text.len(), url));
+                            push(out, &raw[range.end..], style);
+                            return;
+                        }
+                    }
+                }
+            }
             let mut link_style = style;
             link_style.link = true;
             let start = out.text.len();
@@ -106,6 +355,13 @@ fn inline(node: &Node, source: &str, out: &mut Inline, mut style: InlineStyle, d
             }
             match linked_message(&n.url) {
                 Some(id) => out.messages.push((start..out.text.len(), id.to_owned())),
+                None if safe_web_link(&n.url) => {
+                    if out.text[start..].trim().is_empty() {
+                        push(out, &n.url, link_style);
+                    }
+                    out.web_links.push((start..out.text.len(), n.url.clone()));
+                    push(out, &format!(" ({})", n.url), style);
+                }
                 None => push(out, &format!(" ({})", n.url), style),
             }
         }
@@ -334,6 +590,7 @@ pub fn parse_unhighlighted(source: &str) -> Vec<Block> {
     vec![Block::Text {
         inline: Inline {
             text: source.to_owned(),
+            web_links: web_links_in_text(source),
             ..Default::default()
         },
         heading: 0,
@@ -422,13 +679,56 @@ mod tests {
         }
     }
     #[test]
-    fn management_links_lead_only_to_messages() {
+    fn management_links_separate_message_and_web_targets() {
         let source = "See [the **plan**](alera-message:0a-1), [docs](https://a.test) and [x](alera-message:../y).";
         let Block::Text { inline, .. } = &parse(source)[0] else {
             panic!("no text");
         };
-        assert!(inline.text.starts_with("See the plan, docs (https://a.test) and x ("));
+        assert!(inline
+            .text
+            .starts_with("See the plan, docs (https://a.test) and x ("));
         assert_eq!(inline.messages, [(4..12, "0a-1".to_owned())]);
+        assert_eq!(inline.web_links, [(14..18, "https://a.test".to_owned())]);
+        assert!(!safe_web_link("https://user:secret@a.test"));
+    }
+    #[test]
+    fn bare_web_urls_allow_adjacent_cjk_and_trim_trailing_text_and_punctuation() {
+        let source = "網址：https://a.test/c。請看https://b.test/d後續";
+        let links = web_links_in_text(source);
+        assert_eq!(
+            links
+                .iter()
+                .map(|(_, url)| url.as_str())
+                .collect::<Vec<_>>(),
+            ["https://a.test/c", "https://b.test/d"]
+        );
+        assert!(links
+            .iter()
+            .all(|(range, url)| &source[range.clone()] == url));
+
+        let Block::Text { inline, .. } = &parse(source)[0] else {
+            panic!("expected plain text");
+        };
+        assert_eq!(
+            inline
+                .web_links
+                .iter()
+                .map(|(_, url)| url.as_str())
+                .collect::<Vec<_>>(),
+            ["https://a.test/c", "https://b.test/d"]
+        );
+    }
+
+    #[test]
+    fn plain_web_urls_inside_inline_or_fenced_code_stay_inert() {
+        let source = "`https://inline.test`\n~~~text\nhttps://fenced.test\n~~~";
+        assert!(web_links_in_text(source).is_empty());
+        let parsed = parse(source);
+        let Block::Text { inline, .. } = &parsed[0] else {
+            panic!("expected inline text");
+        };
+        assert!(inline.web_links.is_empty());
+        assert!(matches!(&parsed[1], Block::Code { text, .. } if text == "https://fenced.test"));
     }
     #[test]
     fn safe_markdown_renders_structured_content_and_inert_links() {

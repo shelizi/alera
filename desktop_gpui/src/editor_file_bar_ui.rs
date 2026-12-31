@@ -5,6 +5,7 @@ use alera_gpui_desktop::text_encoding::TextEncoding;
 use alera_gpui_desktop::markdown_references::is_previewable;
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use gpui::{AnyWindowHandle, EventEmitter};
+use std::path::PathBuf;
 use gpui_kit::component::{button::{ButtonVariant, ButtonVariants as _}, menu::DropdownMenu as _, WindowExt as _};
 
 /// Beyond these sizes wrapping, folding and guides cost more than they help.
@@ -29,6 +30,13 @@ pub struct EditorFileRequest {
 }
 
 impl EventEmitter<EditorFileRequest> for NativeEditor {}
+
+#[derive(Clone, Debug)]
+pub(super) struct EditorFileSaved {
+    pub path: PathBuf,
+}
+
+impl EventEmitter<EditorFileSaved> for NativeEditor {}
 
 actions!(alera_editor_menu, [CompareFileWithLatest, CompareFileWithBranch, OpenEditorTextActions]);
 
@@ -176,7 +184,17 @@ impl NativeEditor {
         let owner = cx.entity().downgrade();
         let linked = !self.single_window_tab;
         let in_project = file.as_deref().is_some_and(|path| path.starts_with(&self.workspace_root));
-        let previewable = linked && in_project && file.as_deref().is_some_and(is_previewable);
+        let previewable = linked
+            && in_project
+            && file.as_deref().is_some_and(|path| {
+                is_previewable(path)
+                    || path
+                        .extension()
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|extension| {
+                            matches!(extension.to_ascii_lowercase().as_str(), "html" | "htm")
+                        })
+            });
         let can_save = dirty || file.is_none();
         let text_actions = self.text_actions_available(cx);
         let drafts = self.tabs.has_draft_store();
@@ -229,7 +247,11 @@ impl NativeEditor {
                                 menu.item(entry(tr(locale, "Auto"), None)).separator(),
                                 |menu, encoding| menu.item(entry(encoding.label().into(), Some(encoding))),
                             )
-                        }),
+                        })
+                        .on_open_change(cx.listener(|editor, open: &bool, _, cx| {
+                            editor.popup_menu_open = *open;
+                            cx.notify();
+                        })),
                 )
             })
             .child(

@@ -66,14 +66,90 @@ fn markdown_inline(
         tooltip: None,
     });
     let files = line.files.iter().map(|(words, link)| file_link(locale, words.clone(), link));
-    let links = messages.chain(files).collect();
+    let web_links = line.web_links.iter().map(|(words, _)| TextLink {
+        words: words.clone(),
+        tooltip: Some(
+            tr(
+                locale,
+                "Click to open in the default browser; Ctrl or Command-click to open in Alera Preview",
+            )
+            .into(),
+        ),
+    });
+    let links = messages.chain(files).chain(web_links).collect();
     let owner = cx.entity().downgrade();
-    text.with_links(links, move |at, position, window, cx| {
+    text.with_links(links, move |at, position, modifiers, window, cx| {
         let _ = owner.update(cx, |panel, cx| match line.links.get(at) {
             Some((_, id)) => panel.peek_message(id, cx),
-            None => {
+            None if at < line.links.len() + line.files.len() => {
                 let (_, link) = &line.files[at - line.links.len()];
                 panel.follow_file_link(link, position, window, cx)
+            }
+            None => {
+                let (_, url) = &line.web_links[at - line.links.len() - line.files.len()];
+                if modifiers.control || modifiers.platform {
+                    panel.emit(BotChatEvent::OpenWebPreview(url.clone()));
+                } else {
+                    cx.open_url(url);
+                }
+            }
+        });
+    })
+}
+
+/// Shows plain text unchanged while making safe, non-code HTTP(S) addresses
+/// clickable in messages sent by a person.
+pub(super) fn plain_web_links(
+    locale: UiLocale,
+    key: String,
+    value: String,
+    cx: &mut Context<NativeManagementPanel>,
+) -> SelectableStyledText {
+    let web_links = management_markdown::web_links_in_text(&value);
+    let link_color = gpui::Hsla::from(rgb(LINK));
+    let underline = gpui::UnderlineStyle {
+        thickness: px(1.0),
+        color: Some(link_color),
+        wavy: false,
+    };
+    let highlights = web_links.iter().map(|(words, _)| {
+        (
+            words.clone(),
+            gpui::HighlightStyle {
+                color: Some(link_color),
+                underline: Some(underline),
+                ..Default::default()
+            },
+        )
+    });
+    let text = selectable(key, value, highlights);
+    if web_links.is_empty() {
+        return text;
+    }
+    let shown = web_links
+        .iter()
+        .map(|(words, _)| TextLink {
+            words: words.clone(),
+            tooltip: Some(
+                tr(
+                    locale,
+                    "Click to open in the default browser; Ctrl or Command-click to open in Alera Preview",
+                )
+                .into(),
+            ),
+        })
+        .collect();
+    let owner = cx.entity().downgrade();
+    text.with_links(shown, move |at, _, modifiers, _window, cx| {
+        let Some((_, url)) = web_links.get(at) else {
+            return;
+        };
+        let url = url.clone();
+        let _ = owner.update(cx, |panel, cx| {
+            if modifiers.control || modifiers.platform {
+                panel.emit(BotChatEvent::OpenWebPreview(url));
+            } else {
+                cx.open_url(&url);
             }
         });
     })

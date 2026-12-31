@@ -34,6 +34,8 @@ pub(crate) enum ConnectionEvent {
     ManagementBotsChanged,
     /// The Host changed something shown in the group chat.
     RoomsChanged,
+    /// The Host changed persisted workspace tabs. None refreshes all workspaces.
+    WorkspaceTabsChanged(Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,6 +181,13 @@ fn management_change(event: &str, payload: Option<&Value>) -> Option<ConnectionE
         }
         "managementBotsChanged" => Some(ConnectionEvent::ManagementBotsChanged),
         "roomsChanged" => Some(ConnectionEvent::RoomsChanged),
+        "workspaceTabsChanged" => {
+            let workspace_id = payload
+                .and_then(|payload| payload["workspaceId"].as_str())
+                .filter(|id| !id.is_empty() && id.len() <= 256)
+                .map(str::to_owned);
+            Some(ConnectionEvent::WorkspaceTabsChanged(workspace_id))
+        }
         _ => None,
     }
 }
@@ -566,6 +575,18 @@ mod tests {
         assert_eq!(
             change("roomsChanged", json!({"projectId":"app","text":"hidden"})),
             Some(ConnectionEvent::RoomsChanged)
+        );
+        assert_eq!(
+            change("workspaceTabsChanged", json!({"workspaceId":"ws-1","path":"hidden"})),
+            Some(ConnectionEvent::WorkspaceTabsChanged(Some("ws-1".into())))
+        );
+        assert_eq!(
+            change("workspaceTabsChanged", json!({})),
+            Some(ConnectionEvent::WorkspaceTabsChanged(None))
+        );
+        assert_eq!(
+            change("workspaceTabsChanged", json!({"workspaceId":""})),
+            Some(ConnectionEvent::WorkspaceTabsChanged(None))
         );
         assert_eq!(change("output", json!({"managementSessionId":"a"})), None);
         assert_eq!(management_change("managementSessionChanged", None), None);

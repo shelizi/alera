@@ -36,6 +36,8 @@ pub(super) enum BotChatEvent {
     OpenMessage(String),
     /// A command that the user wants to see run.
     RunCommand(String),
+    /// A web link opened with the platform modifier rather than the default browser.
+    OpenWebPreview(String),
 }
 impl gpui::EventEmitter<BotChatEvent> for NativeManagementPanel {}
 
@@ -195,6 +197,9 @@ impl Workbench {
             BotChatEvent::OpenWorker { workspace, tab } => self.open_worker(workspace, tab, cx),
             BotChatEvent::OpenFile(link) => self.open_chat_file(link.clone(), cx),
             BotChatEvent::RunCommand(command) => self.run_chat_command(command, cx),
+            BotChatEvent::OpenWebPreview(url) => {
+                self.open_web_preview_url(url, self.mixed_panes.focused_pane(), cx);
+            }
             BotChatEvent::Review { target, view } => {
                 self.open_chat_review(target.clone(), *view, cx)
             }
