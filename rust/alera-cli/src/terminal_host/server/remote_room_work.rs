@@ -608,6 +608,7 @@ impl ServerActor {
             agent_type: profile.agent_type.clone(),
             text,
             body: String::new(),
+            lead: None,
         };
         let start = RemoteStart {
             account,

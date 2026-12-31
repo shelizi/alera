@@ -69,6 +69,7 @@ async fn begin(store: &RuntimeStore, id: &str) -> String {
         agent_type: "codex".into(),
         text: "Fix the page".into(),
         body: json!({"commandId":id}).to_string(),
+        lead: None,
     };
     store
         .begin_remote_room_work(&work, Utc::now())

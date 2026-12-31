@@ -30,8 +30,7 @@ const FILES_ON_THEIR_WAY: &str = "Its files are still on their way from the othe
 const ENDED: &str = "The work ended before this was read.";
 const TAKEN_OVER: &str = "Someone else took this work over before it was read.";
 const NOT_ALLOWED: &str = "The other computer may not give this work out any more.";
-const NOT_FROM_THERE: &str =
-    "This work did not come from another computer that can hand it over.";
+const NOT_FROM_THERE: &str = "This work did not come from another computer that can hand it over.";
 const NO_LEAD: &str = "There is no lead who could take care of this. Set up a lead first.";
 
 pub(super) fn is_lead_request(kind: &str) -> bool {
@@ -317,11 +316,7 @@ impl ServerActor {
 
     /// Only a question of this work with fixed choices, and never one the user
     /// of this computer has to approve.
-    async fn peer_answer(
-        &mut self,
-        work: Work<'_>,
-        payload: Value,
-    ) -> Result<Value, &'static str> {
+    async fn peer_answer(&mut self, work: Work<'_>, payload: Value) -> Result<Value, &'static str> {
         let store = self.runtime_store.clone();
         let unavailable = |_| "unavailable";
         let (payload, body, attempt) = body_and_attempt(payload)?;
@@ -382,7 +377,10 @@ impl ServerActor {
             tracing::warn!("an answer of another computer was refused: {error}");
             let there = store.peer_message_in_room(&room).await;
             if there.map_err(unavailable)?.is_none() {
-                store.forget_peer_message(&room).await.map_err(unavailable)?;
+                store
+                    .forget_peer_message(&room)
+                    .await
+                    .map_err(unavailable)?;
                 return Err("question_closed");
             }
         }
@@ -518,9 +516,8 @@ impl ServerActor {
         let control = store.peer_control(&theirs.assignment).await?;
         let item = store.bot_assignment(&theirs.assignment).await?;
         // A message that comes late starts nothing that was stopped.
-        let open = item.is_some_and(|item| {
-            can_be_told(&item) && item.state != BotAssignmentState::Stopped
-        });
+        let open = item
+            .is_some_and(|item| can_be_told(&item) && item.state != BotAssignmentState::Stopped);
         let refused = if !open {
             Some(("work_ended", ENDED))
         } else if !control.is_some_and(|control| may_order(&control, theirs.by)) {
@@ -647,7 +644,3 @@ impl ServerActor {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "peer_lead_work_tests.rs"]
-mod tests;

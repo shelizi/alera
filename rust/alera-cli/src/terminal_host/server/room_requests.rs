@@ -89,7 +89,6 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.takeOverPeerWork"
             | "managementAgent.handBackPeerWork"
             | "managementAgent.askLeadForPeerWork"
-            | "managementAgent.takeBackRemoteWork"
             | "managementAgent.roomCommands"
             | "managementAgent.roomChangeDiff"
             | "managementAgent.searchRoomMessages"
@@ -464,9 +463,6 @@ impl ServerActor {
             "managementAgent.handBackPeerWork" => self.hand_back_peer_work(parse(payload)?).await,
             "managementAgent.askLeadForPeerWork" => {
                 self.ask_lead_for_peer_work(parse(payload)?).await
-            }
-            "managementAgent.takeBackRemoteWork" => {
-                self.take_back_remote_work(parse(payload)?).await
             }
             "managementAgent.unfollowRoomAgent" => self.unfollow_room_agent(payload).await,
             "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,

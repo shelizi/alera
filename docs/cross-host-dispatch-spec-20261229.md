@@ -552,6 +552,15 @@ Classic、手機和網頁共用 `packages/alera_management_ui`，聊天室的部
 - **提醒。** Agent 已回報或等輸入滿 30 分鐘，而負責方仍在 B，兩邊的聊天室各貼一次說明。再次接手才會重新計算。不自動交還。
 - **不送的東西。** B 的工作標題、使用者在 B 輸入的內容和 B 的組長所說的話都不送到 A。A 只看到狀態、回報、提問、負責方和自己訊息的結果。
 
+#### 目前進度（2026-12-31 暫停，未完成）
+
+這個分支還不能合併。全部程式都沒有編譯，也沒有跑過測試。
+
+- **寫好的。** 兩邊的儲存層和它們的測試：`peer_control_store.rs`（B）和 `remote_lead_store.rs`（A）。B 的請求和強制規則：`peer_lead_work.rs`、`peer_work.rs`、`peer_file_writing.rs`，加上貼上前的檢查、接手、交還、請 B 的組長加入和 30 分鐘提醒。
+- **下一步從 A 開始。** 新檔 `remote_lead_work.rs`：依序送出 `remote_messages_waiting`，連附件一起，等待以 `ask_turn` 排隊。`room_delivery.rs` 的派送迴圈必須跳過 `is_remote_message` 的訊息，否則它們會被標成工作已不在。接著是 10 分鐘到期、呼叫 `tell_remote_lead`、回答提問、驗收、收回，以及停止帶 `by`。
+- **還缺一個指令。** A 放棄一則已送出但檔案沒傳完的訊息時，要請 B 撤掉它，否則同一項工作後面的訊息最多會等 24 小時。做法是在 `peer.control` 加 `cancelMessage`，A 用一個欄位記住還沒撤掉的訊息。
+- **然後。** 使用者派工送 `origin`、組長工具的 Host 參數和背景說明、介面要顯示的欄位、`native_management_bridge.rs` 的欄位清單、B 請求和斷線重送的測試、`docs/peer-access.md`。
+
 ### 階段三：B 傳回的檔案（工作量：中，風險：中）
 
 - [ ] B 到 A 的檔案，需要時才傳，沿用階段一之二的分段、續傳和檢查

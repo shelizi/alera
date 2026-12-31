@@ -341,7 +341,11 @@ impl ServerActor {
                 reason: None,
             })
             .await;
-        self.notice_room(Some(&place.project).filter(|id| !id.is_empty()).map(|id| &**id));
+        self.notice_room(
+            Some(&place.project)
+                .filter(|id| !id.is_empty())
+                .map(|id| &**id),
+        );
         let file = PeerIncomingFile {
             is_image: outcome.is_image,
             ..file

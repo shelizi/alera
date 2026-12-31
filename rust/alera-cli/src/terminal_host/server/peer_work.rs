@@ -1,8 +1,7 @@
 use super::peer_files::{
     cleanup_orphan_peer_dirs, delete_peer_assignment_dir, is_canonical_uuid, is_secret_peer_file,
     is_sha256_hex, sanitize_peer_filename, simulated_peer_file_path, PEER_FILES_MAX_PER_MESSAGE,
-    PEER_FILES_PENDING_TTL_HOURS, PEER_FILES_RETENTION_DAYS,
-    PEER_FILE_MAX_BYTES,
+    PEER_FILES_PENDING_TTL_HOURS, PEER_FILES_RETENTION_DAYS, PEER_FILE_MAX_BYTES,
 };
 use super::ServerActor;
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
