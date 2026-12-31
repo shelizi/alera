@@ -58,11 +58,7 @@ const _tries = 3;
 const _retryAfter = Duration(seconds: 30);
 const _rest = Duration(minutes: 10);
 
-typedef _PutOff = ({
-  int count,
-  DateTime at,
-  ManagementDiagramFailure failure,
-});
+typedef _PutOff = ({int count, DateTime at, ManagementDiagramFailure failure});
 
 /// The pictures the Host drew. They stay while the app runs, so a chat that was
 /// seen keeps them without the Host. What may pass is asked again, but not at
