@@ -2,9 +2,11 @@
 //! slow disk never holds up a Terminal.
 use super::branch_favorites_tool::{self, branch_favorites};
 use super::client_delivery::LocalClientRole;
+use super::management_action_requests::action_error;
 use super::room_requests::stored;
 use super::{ClientKind, ServerActor, ServerCommand};
 use crate::management_agent::ManagementSearchLease;
+use crate::management_lead_rules::{long_check, reads_a_lot};
 use crate::management_mcp::ExtraRequest;
 use crate::management_work_mcp::WorkRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -149,6 +151,20 @@ impl ServerActor {
         )
     }
 
+    /// Only for the lead, and only for the program it runs in.
+    async fn long_check_rule(&self, generation: &str) -> HostResult<Option<String>> {
+        if !self.tool_caller(generation).await?.leads() {
+            return Ok(None);
+        }
+        let chat = self.management_agent.chat_of_program(generation);
+        let provider = match chat.map_err(action_error)? {
+            Some(chat) => self.runtime_store.management_session(&chat).await,
+            None => Ok(None),
+        };
+        let provider = provider.map_err(stored)?.map(|record| record.provider);
+        Ok(Some(long_check(provider)))
+    }
+
     /// What the server knows, and the rest of the work for another thread.
     pub(super) async fn management_lookup(
         &self,
@@ -176,14 +192,19 @@ impl ServerActor {
                     Ok(settings) => crate::agent_history_sync::search_roots(&settings).await,
                     Err(_) => Vec::new(),
                 };
+                let long_check = self.long_check_rule(generation).await?;
                 Ok(Box::new(move || {
-                    Ok(super::acceptance_check_lookup::build_acceptance_check(
+                    let mut check = super::acceptance_check_lookup::build_acceptance_check(
                         &item,
                         workspace,
                         native_id,
                         roots,
                         target_branch,
-                    ))
+                    );
+                    if let Some(rule) = long_check.filter(|_| reads_a_lot(&check)) {
+                        check["howToRead"] = json!(rule);
+                    }
+                    Ok(check)
                 }))
             }
             WorkRequest::Changes { assignment_id } => {

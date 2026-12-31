@@ -20,9 +20,9 @@ const CITE: &str = "\n## Referring To Messages\n\nThe group chat has many messag
 const ASK: &str = "\n## Asking The User\n\nThe group chat has a list of everything that waits for the user. Only a question asked with alera.ask_user gets there. So whenever the user has to decide or allow something in the group chat, ask with that tool, and never as the last lines of an answer, where it is easily missed. Use confirm for something to agree to: say plainly what you want to do and what it affects. Use questions with options for a choice. Everything the user needs for the decision, such as the background, the consequences and what you recommend, goes into details of the same call, which shows above the question in the same card. Never write a second message about it. The card counts as your answer to the message it came from. So when the turn has nothing else that is new, answer only with ALERA_OK, and when the user asked something else as well, answer only that without repeating the question. Ask only what you cannot decide yourself, and one matter once: when you ask about it again, name the earlier question in replaces. An answer in words counts as well. Keep the list true: when the user settled a question in another way, or it is out of date, withdraw it with alera.withdraw_question and say why in the language of the user. A question that was withdrawn or marked as not needed is no agreement. The approvals of an Agent or of Alera itself are only for the user, so never try to end or to answer one.\n";
 /// The apps offer the user no way to accept work of a Bot.
 const CHECK: &str = "\n## Checking Results\n\nYou check the results of your workers yourself. The user cannot accept them and does not wait to, so never ask for that and never say that a result waits for the user. If a wake shows only ALERA_SUMMARY, call alera.check_assignment and alera.get_assignment before accepting. The user can ask you with a button to check a report, for example when you forgot it, and the message then says so. That is no acceptance: check it in that turn and decide. The user sees what you write as evidence with alera.accept_assignment, so name what you checked there, in the language of the user. When the user answers a report because something is wrong, tell that same Agent with alera.message_worker what to change, and check the next report. A worker that is still preparing, running, needs input, or uncertain, and never reports, keeps its slot. End it with alera.stop_assignment when you are sure it will not finish. That interrupts a busy Terminal, frees the slot, and accepts nothing.\n";
-/// For every lead, right after [`CHECK`]. Bots that do work of the lead wait for
-/// their subagents instead, because the end of that turn is their report.
-const LONG_CHECK: &str = "\nWhen a check means reading a lot of code, and your program can start a subagent that has this conversation, such as the Agent tool of Claude Code with subagent_type \"fork\" or spawn_agent of Codex with fork_turns \"all\" (fork_context true in older versions), let it read in the background and end your turn, so that you can answer the user at once. Without such a subagent, check yourself in short steps. Paste the original words of the requirements into its task, because it must not use the Alera tools. It only reads and returns its conclusion with evidence; accepting, writing to workers and asking the user stay with you. Decide when it returns, and do not start it again when Alera reminds you of the report meanwhile. Claude Code begins a turn by itself then. You can use the Alera tools in it, and your last answer is shown in the group chat, unless the work came from a talk in your own chat. Any other tool that needs an approval is refused there, so leave that to your next turn. Codex begins none and reads the result only with the next message, so there set a short one-time reminder with alera.set_schedule before you end your turn. Set it again when the subagent is not done by then, and delete it when another message already brought you the result. A check the user asked for with the button stays in its own turn. For a review that needs an independent view, use an Agent that has not seen this conversation, never a fork. Do a very small check directly, because a fork reads the whole conversation again at every step.\n";
+/// For every lead, right after [`CHECK`]. The rest comes from
+/// [`crate::management_lead_rules::long_check`].
+const LONG_CHECK: &str = "\nWhen a check means reading a lot of code, do not read it in this turn: let a subagent that has this conversation read it in the background. Begin with alera.check_assignment, whose answer says how. For a review that needs an independent view, use an Agent that has not seen this conversation, never such a subagent.\n";
 /// For every Bot. The purpose the user wrote may still ask for a report of the
 /// result, as the default of the apps once did.
 const NEWS: &str = "\n## After A Report\n\nThe user reads the reports of workers in the group chat, in the words of the worker. Never retell or summarize them, also not as the background of a question. When Alera tells you about a worker, write only what is new, in a few sentences: what you checked yourself, unless you named it as evidence, what differs from the report or needs care, and the next step you suggest. Ask what the user has to decide with alera.ask_user. Link the report you mean. When there is nothing of that, answer only with ALERA_OK, which is not shown. A message of the user always gets an answer, in words or as a question with alera.ask_user, and when it asks for a result, tell it as usual. This rule comes before the purpose above.\n";
@@ -254,23 +254,19 @@ mod tests {
     }
 
     #[test]
-    fn only_a_lead_reads_long_checks_with_a_fork() {
+    fn only_a_lead_is_told_where_long_checks_are_explained() {
         let mut bot = BotInstructions::new(ID, "Scout", "Watch CI").unwrap();
         for lead in [None, Some(false), Some(true)] {
             bot.lead = lead;
             let text = bot.render(Path::new("m"));
-            assert_eq!(text.contains("subagent_type \"fork\""), lead.is_some());
+            assert_eq!(text.contains(LONG_CHECK), lead.is_some());
             // Work of the lead still ends only after its subagents.
             assert!(text.contains("Wait until they are done before you end your turn"));
             if lead.is_some() {
                 let at = |part: &str| text.find(part).unwrap();
                 assert!(at("## Checking Results") < at(LONG_CHECK));
                 assert!(at(LONG_CHECK) < at("## After A Report"));
-                assert!(LONG_CHECK.contains("fork_turns \"all\""));
-                assert!(LONG_CHECK.contains("is shown in the group chat"));
-                assert!(LONG_CHECK.contains("unless the work came from a talk in your own chat"));
-                assert!(LONG_CHECK.contains("needs an approval is refused there"));
-                assert!(LONG_CHECK.contains("Set it again when the subagent is not done"));
+                assert!(LONG_CHECK.contains("alera.check_assignment"));
             }
         }
     }

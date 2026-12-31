@@ -302,6 +302,30 @@ async fn changes_and_health_say_only_what_is_known() {
 }
 
 #[tokio::test]
+async fn only_the_lead_is_told_how_to_read_a_large_change() {
+    let (fixture, item) = followed().await;
+    let store = &fixture.actor.runtime_store;
+    let check = || WorkRequest::CheckAssignment {
+        assignment_id: item.id.clone(),
+        target_branch: None,
+    };
+    // Nobody can tell how large a change without Git is.
+    assert_eq!(look(&fixture, check()).await["howToRead"], Value::Null);
+    store.set_room_lead(Some(&item.bot_id)).await.unwrap();
+    let told = look(&fixture, check()).await;
+    let told = told["howToRead"].as_str().unwrap();
+    // This conversation runs in Codex.
+    assert!(told.contains("fork_turns \"all\"") && !told.contains("subagent_type"));
+
+    let folder = fixture.dir.path().join("project");
+    git2::Repository::init(&folder).unwrap();
+    std::fs::write(folder.join("new.txt"), "new\n").unwrap();
+    let small = look(&fixture, check()).await;
+    assert_eq!(small["repository"], true);
+    assert_eq!(small["howToRead"], Value::Null);
+}
+
+#[tokio::test]
 async fn acceptance_check_returns_one_page_of_git_risk_and_transcript_facts() {
     let (fixture, item) = followed().await;
     let folder = fixture.dir.path().join("project");
