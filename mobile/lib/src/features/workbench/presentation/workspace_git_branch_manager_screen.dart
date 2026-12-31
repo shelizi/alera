@@ -51,6 +51,8 @@ class _WorkspaceGitBranchManagerScreenState
   MobileProjectBranchFavorites? _favorites;
   bool _favoriteBusy = false;
   String? _favoriteNotice;
+  MobileWorkspaceClient? _followed;
+  StreamSubscription<MobileRuntimeEvent>? _favoriteChanges;
   MobileLocalBranchCatalog? _catalog;
   (String, String, List<MobileReadOnlyLocalBranch>)? _readOnly;
   MobileWorkspaceClient? _connection;
@@ -108,6 +110,7 @@ class _WorkspaceGitBranchManagerScreenState
 
   @override
   void dispose() {
+    unawaited(_favoriteChanges?.cancel());
     _query.dispose();
     super.dispose();
   }
@@ -175,6 +178,7 @@ class _WorkspaceGitBranchManagerScreenState
       // Favorites are decorations and must not hold branch actions hostage.
       final favoritesClient = _favoriteClient(connection);
       if (favoritesClient != null) {
+        _followFavorites(connection);
         unawaited(
           _loadFavorites(connection, catalog, favoritesClient, generation),
         );
@@ -254,6 +258,27 @@ class _WorkspaceGitBranchManagerScreenState
         });
       }
     }
+  }
+
+  /// Shows what another app or an Agent changed. After an error the user
+  /// refreshes, so that the message stays readable.
+  void _followFavorites(MobileWorkspaceClient connection) {
+    if (identical(_followed, connection)) return;
+    unawaited(_favoriteChanges?.cancel());
+    _followed = connection;
+    _favoriteChanges = connection.events.listen((event) {
+      final catalog = _catalog;
+      final client = _favoriteClient(connection);
+      if (event.name != 'gitFavoritesChanged' ||
+          !_fresh ||
+          _favoriteNotice != null ||
+          catalog == null ||
+          client == null ||
+          !_current(connection)) {
+        return;
+      }
+      unawaited(_loadFavorites(connection, catalog, client, _loadGeneration));
+    });
   }
 
   Future<void> _toggleFavorite(MobileLocalBranch source) async {

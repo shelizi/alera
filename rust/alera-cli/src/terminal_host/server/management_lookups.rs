@@ -1,5 +1,6 @@
 //! Tools that read files or a repository. The Host answers them later, so a
 //! slow disk never holds up a Terminal.
+use super::branch_favorites_tool::{self, branch_favorites};
 use super::client_delivery::LocalClientRole;
 use super::room_requests::stored;
 use super::{ClientKind, ServerActor, ServerCommand};
@@ -7,6 +8,7 @@ use crate::management_agent::ManagementSearchLease;
 use crate::management_mcp::ExtraRequest;
 use crate::management_work_mcp::WorkRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::protocol::event;
 use crate::terminal_host::{diagnostics, runtime_build_info};
 use alera_core::git::{recent_work, GitErrorKind, GitRecentWork};
 use alera_core::runtime::BotAssignment;
@@ -108,6 +110,22 @@ impl ServerActor {
             return self
                 .start_agent_model_lookup(client_id, request_id, generation, lease, &assignment_id)
                 .await;
+        }
+        if let WorkRequest::BranchFavorites(asked) = request {
+            let store = self.runtime_store.clone();
+            let work = branch_favorites(store, lease.clone(), asked);
+            return self.deferred_request_scheduler().schedule_typed(
+                client_id,
+                request_id,
+                "managementMcp.lookup",
+                work,
+                move |client_id, request_id, result| ServerCommand::ManagementLookupFinished {
+                    client_id,
+                    request_id,
+                    lease,
+                    result,
+                },
+            );
         }
         let task = self.management_lookup(generation, request).await?;
         self.deferred_request_scheduler().schedule_typed(
@@ -255,6 +273,13 @@ impl ServerActor {
         lease: ManagementSearchLease,
         result: HostResult<Value>,
     ) {
+        // Told even when nobody waits for the answer any more.
+        let saved = result.as_ref().is_ok_and(|result| {
+            result["kind"] == branch_favorites_tool::KIND && result["changed"] == true
+        });
+        if saved {
+            self.broadcast_authenticated(event("gitFavoritesChanged", json!({})));
+        }
         if self.require_auth(client_id).is_ok() {
             let result = if lease.is_current() {
                 result

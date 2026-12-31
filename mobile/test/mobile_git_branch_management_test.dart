@@ -1842,6 +1842,21 @@ void main() {
     },
   );
 
+  testWidgets('favorites changed elsewhere appear without a refresh', (
+    tester,
+  ) async {
+    final client = _Client()..favoritesSupported = true;
+    await _mount(tester, client);
+    await _filter(tester, 'old');
+    expect(find.byTooltip('Favorite feature/old'), findsOneWidget);
+    client.favorites = ['desktop-only', 'feature/old'];
+    client.emitEvent('gitFavoritesChanged');
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Remove favorite feature/old'), findsOneWidget);
+    expect(client.loads, 1);
+    expect(client.favoriteWrites, 0);
+  });
+
   testWidgets('remote ref history, comparison, favorites and tracking branch', (
     tester,
   ) async {

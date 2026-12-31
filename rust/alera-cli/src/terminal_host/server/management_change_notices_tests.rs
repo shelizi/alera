@@ -148,3 +148,23 @@ async fn the_group_chat_follows_its_agents_and_what_work_starts_with() {
         assert_eq!(names(&told).contains(&"roomsChanged"), shown, "{name}");
     }
 }
+
+#[tokio::test]
+async fn favorite_branches_an_agent_changed_reach_the_open_apps() {
+    let mut fixture = room().await;
+    let agent = &fixture.actor.management_agent;
+    let lease = agent.search_lease(&fixture.generation, &fixture.token);
+    let lease = lease.unwrap();
+    let clients: [fn(ClientHandle) -> ClientState; 2] =
+        [app, |handle| mobile_client(handle, "phone")];
+    for changed in [true, false] {
+        let result = json!({"kind":"branchFavorites","changed":changed});
+        for client in clients {
+            let told = told!(fixture, client, {
+                let (lease, result) = (lease.clone(), Ok(result.clone()));
+                fixture.actor.finish_management_lookup(2, 1, lease, result)
+            });
+            assert_eq!(names(&told).contains(&"gitFavoritesChanged"), changed);
+        }
+    }
+}

@@ -276,6 +276,7 @@ impl ServerActor {
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }
             | WorkRequest::GetAgentModel { .. }
+            | WorkRequest::BranchFavorites(_)
             | WorkRequest::Health => Err(HostError::state(
                 "This tool requires a deferred request with an explicit request ID.",
             )),
