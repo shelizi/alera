@@ -17,6 +17,9 @@ class _Host {
   /// What every request ends with instead of an answer.
   Object? failure;
 
+  /// Requests that take too long.
+  Set<String> slow = const {};
+
   Future<Object?> request(
     String method,
     Map<String, Object?> payload,
@@ -25,6 +28,7 @@ class _Host {
     final name = method.split('.').last;
     asked.add((name, payload));
     if (failure case final failure?) throw failure;
+    if (slow.contains(name)) throw TimeoutException('slow');
     if (name == 'bots') return {'bots': <Object?>[], 'revision': 1};
     if (name == 'rooms') await slowRooms?.future;
     if (payload.containsKey('have') && !knowsUpdates) {
@@ -118,6 +122,35 @@ void main() {
     expect(shown(), ['Hi', 'I look']);
     expect(rooms.live, isEmpty);
     expect(rooms.error, isNull);
+  });
+
+  testWidgets('answers that keep taking too long are told', (tester) async {
+    await start(tester);
+    host.slow = {'roomMessages'};
+    var told = 0;
+    rooms.addListener(() => told++);
+    await changed(tester);
+    expect(rooms.stillTrying, isFalse);
+    // The rooms are answered each time, which does not start it over.
+    for (final seconds in [2, 5]) {
+      expect(rooms.stillTrying, isFalse);
+      await tester.pump(Duration(seconds: seconds));
+      await tester.pump();
+      await tester.pump();
+    }
+    expect(rooms.stillTrying, isTrue);
+    expect(shown(), ['Hi', 'I look']);
+    expect(rooms.error, isNull);
+
+    // It goes away with the next answer, also when nothing is new.
+    host.slow = const {};
+    told = 0;
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    await tester.pump();
+    expect(rooms.stillTrying, isFalse);
+    expect(told, greaterThan(0));
+    expect(shown(), ['Hi', 'I look']);
   });
 
   testWidgets('a lost connection is reported and keeps what is shown', (
