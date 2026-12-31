@@ -14,6 +14,9 @@ class _Host {
   Completer<void>? slowRooms;
   bool knowsUpdates = true;
 
+  /// What every request ends with instead of an answer.
+  Object? failure;
+
   Future<Object?> request(
     String method,
     Map<String, Object?> payload,
@@ -21,6 +24,7 @@ class _Host {
   ) async {
     final name = method.split('.').last;
     asked.add((name, payload));
+    if (failure case final failure?) throw failure;
     if (name == 'bots') return {'bots': <Object?>[], 'revision': 1};
     if (name == 'rooms') await slowRooms?.future;
     if (payload.containsKey('have') && !knowsUpdates) {
@@ -93,6 +97,38 @@ void main() {
     for (final message in rooms.messages) message.text,
     for (final reply in rooms.live) reply.text,
   ];
+
+  testWidgets('answers that take too long are asked for again', (tester) async {
+    await start(tester);
+    host.failure = TimeoutException('slow');
+    await changed(tester);
+    expect(shown(), ['Hi', 'I look']);
+    expect(rooms.error, isNull);
+
+    host.failure = null;
+    host.answers['rooms'] = _rooms(null);
+    host.answers['roomMessages'] = _page([
+      _message(1, 'Hi', author: 'user'),
+      _message(2, 'I look'),
+    ]);
+    // Nothing is announced: it looks again by itself.
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    await tester.pump();
+    expect(shown(), ['Hi', 'I look']);
+    expect(rooms.live, isEmpty);
+    expect(rooms.error, isNull);
+  });
+
+  testWidgets('a lost connection is reported and keeps what is shown', (
+    tester,
+  ) async {
+    await start(tester);
+    host.failure = StateError('Connection lost.');
+    await changed(tester);
+    expect(shown(), ['Hi', 'I look']);
+    expect(rooms.error, contains('could not be loaded'));
+  });
 
   testWidgets('words stay until their message is there', (tester) async {
     await start(tester);

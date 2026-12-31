@@ -183,10 +183,11 @@ impl Offered {
     ) -> Result<Option<String>, String> {
         let Some(model) = self.models.iter().find(|model| model.id == id) else {
             if self.complete || agent == "claude" && !may_be_claude(id) {
-                return Err(format!(
-                    "{name} does not offer the model {id}. It offers: {}.",
-                    self.names()
-                ));
+                let refused = format!("{name} does not offer the model {id}.");
+                return Err(match self.names() {
+                    names if names.is_empty() => refused,
+                    names => format!("{refused} It offers: {names}."),
+                });
             }
             return Ok(Some(match &self.problem {
                 Some(problem) => format!(

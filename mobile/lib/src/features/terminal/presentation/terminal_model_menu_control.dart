@@ -2,11 +2,35 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/terminal/application/agent_presence_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Room for the model pill above the first line of an Agent Terminal.
+const double terminalModelInset = AleraTokens.space32;
+
+/// Whether an Agent works in this Terminal, so that the model pill is shown.
+bool watchAgentTerminal(
+  WidgetRef ref, {
+  required String hostId,
+  required String workspaceId,
+  required String tabId,
+  required String sessionId,
+}) => ref.watch(
+  agentPresenceControllerProvider(hostId).select(
+    (presence) =>
+        presence.value?.any(
+          (item) =>
+              item.workspaceId == workspaceId &&
+              item.tabId == tabId &&
+              item.terminalSessionId == sessionId,
+        ) ??
+        false,
+  ),
+);
 
 /// Compact model/thinking-level pill for a live Agent Terminal on Mobile.
 /// Renders nothing when no Agent is detected on the tab or the Host lacks the
@@ -136,15 +160,13 @@ class _TerminalModelMenuControlState
 
   @override
   Widget build(BuildContext context) {
-    final presence = ref.watch(agentPresenceControllerProvider(widget.hostId));
-    final isAgent =
-        presence.value?.any(
-          (item) =>
-              item.workspaceId == widget.workspaceId &&
-              item.tabId == widget.tabId &&
-              item.terminalSessionId == widget.sessionId,
-        ) ??
-        false;
+    final isAgent = watchAgentTerminal(
+      ref,
+      hostId: widget.hostId,
+      workspaceId: widget.workspaceId,
+      tabId: widget.tabId,
+      sessionId: widget.sessionId,
+    );
     if (!isAgent || _unavailable) return const SizedBox.shrink();
     final client = ref.watch(workspaceClientProvider(widget.hostId)).value;
     if (client is! MobileRuntimeClient) return const SizedBox.shrink();

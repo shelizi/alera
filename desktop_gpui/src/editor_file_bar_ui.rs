@@ -169,7 +169,7 @@ impl NativeEditor {
         let dirty = doc.is_dirty();
         let file = doc.path().map(Path::to_path_buf);
         let shown = file.as_deref().map_or_else(
-            || tr(locale, "Untitled"),
+            || shown_scratch_title(doc.scratch_title(), locale),
             |path| path.strip_prefix(&self.workspace_root).unwrap_or(path).to_string_lossy().replace('\\', "/"),
         );
         let requested = doc.requested_encoding();
@@ -269,9 +269,26 @@ impl NativeEditor {
     }
 }
 
+/// The title its tab shows. Only the one a new file starts with is translated.
+fn shown_scratch_title(title: Option<&str>, locale: UiLocale) -> String {
+    match title.map(str::trim) {
+        None | Some("" | "Untitled") => tr(locale, "Untitled"),
+        Some(title) => title.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_renamed_scratch_file_is_called_like_its_tab() {
+        let locale = UiLocale::English;
+        assert_eq!(shown_scratch_title(Some("Notes"), locale), "Notes");
+        for unnamed in [None, Some("Untitled"), Some(" ")] {
+            assert_eq!(shown_scratch_title(unnamed, locale), tr(locale, "Untitled"));
+        }
+    }
 
     #[test]
     fn large_files_skip_wrapping_and_folding() {

@@ -90,6 +90,46 @@ Map<String, Object?> _devinMenu() => {
 };
 
 void main() {
+  testWidgets('only an Agent Terminal starts below its model pill', (
+    tester,
+  ) async {
+    Future<double> topOf(AgentStatusEntry? status) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            agentStatusByTerminalSessionProvider('sess-1')
+                .overrideWithValue(status),
+          ],
+          child: const MaterialApp(
+            home: TerminalModelInset(
+              sessionId: 'sess-1',
+              child: SizedBox.expand(key: Key('content')),
+            ),
+          ),
+        ),
+      );
+      return tester.getTopLeft(find.byKey(const Key('content'))).dy;
+    }
+
+    expect(await topOf(null), 0);
+    expect(
+      await topOf(
+        AgentStatusEntry(
+          terminalSessionId: 'sess-1',
+          workspaceId: 'ws-1',
+          tabId: 'tab-1',
+          agentType: AgentType.claude,
+          state: AgentStatusState.done,
+          prompt: '',
+          updatedAt: DateTime.utc(2026),
+          stateStartedAt: DateTime.utc(2026),
+        ),
+      ),
+      TerminalModelInset.height,
+    );
+  });
+
   testWidgets(
     'classic model menu displays label, sends switch payload, disables Devin, and avoids narrow overflow',
     (tester) async {
