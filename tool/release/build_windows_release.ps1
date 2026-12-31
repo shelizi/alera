@@ -21,6 +21,14 @@ if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $requiredRustToolchain = '1.98.0'
 
+# WebView2 comes in as MSBuild .targets files of NuGet packages. Only the Visual
+# Studio generator can import them, so a Ninja build of the runner cannot link.
+$generatedPlugins = Join-Path $repoRoot 'windows\flutter\generated_plugins.cmake'
+if ($NinjaLocalRelease -and (Test-Path -LiteralPath $generatedPlugins -PathType Leaf) -and
+    (Select-String -LiteralPath $generatedPlugins -SimpleMatch 'webview_all_windows' -Quiet)) {
+    throw '-NinjaLocalRelease cannot build this tree: the webview_all_windows plugin links WebView2 through MSBuild .targets files, which only the Visual Studio generator reads. Run the script without -NinjaLocalRelease.'
+}
+
 function Write-Step([string]$Message) {
     Write-Host "`n==> $Message" -ForegroundColor Cyan
 }
@@ -110,7 +118,6 @@ function Ensure-ReleaseCMakeConfiguration {
     $cmakeBuildDirectory = Join-Path $repoRoot 'build\windows\x64'
     $cachePath = Join-Path $cmakeBuildDirectory 'CMakeCache.txt'
     if (-not (Test-Path -LiteralPath $cachePath -PathType Leaf)) {
-        Write-Host 'No existing CMake cache; Flutter will configure the Release target.'
         return
     }
 
@@ -362,6 +369,11 @@ foreach ($name in $environmentNames) {
     $oldEnvironment[$name] = Get-EnvironmentValue $name
 }
 
+# The pinned Flutter SDK resolves some development packages differently, and
+# every pub get rewrites the lock file. Put back what was there before.
+$pubLockPath = Join-Path $repoRoot 'pubspec.lock'
+$pubLock = [System.IO.File]::ReadAllBytes($pubLockPath)
+
 $startedAt = Get-Date
 try {
     Write-Step 'Checking the pinned Rust toolchain'
@@ -404,8 +416,12 @@ try {
     if ($NinjaLocalRelease) {
         $releaseDir = Build-NinjaLocalRelease $flutter $ninja.Source $classicFlutterRevision
     } else {
-        Ensure-ReleaseCMakeConfiguration
-        Assert-ReleaseInstallManifest
+        # A new worktree has nothing to check yet: flutter build configures
+        # CMake, and the manifest is verified after the build.
+        if (Test-Path -LiteralPath (Join-Path $repoRoot 'build\windows\x64\CMakeCache.txt') -PathType Leaf) {
+            Ensure-ReleaseCMakeConfiguration
+            Assert-ReleaseInstallManifest
+        }
         $releaseDir = Join-Path $repoRoot 'build\windows\x64\runner\Release'
         Assert-FileAvailable (Join-Path $releaseDir 'Alera.exe')
         Assert-FileAvailable (Join-Path $releaseDir 'resources\alera\alera.exe')
@@ -436,6 +452,8 @@ try {
     Write-Host "Checkpoint worker: $checkpointPath"
 }
 finally {
+    [System.IO.File]::WriteAllBytes($pubLockPath, $pubLock)
+
     foreach ($name in $environmentNames) {
         Restore-EnvironmentValue $name $oldEnvironment[$name]
     }
