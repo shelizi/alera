@@ -2,6 +2,9 @@
 use super::*;
 
 pub(super) fn initialize_application(cx: &mut App, startup_started: Instant) {
+    // GPUI has read the composition request by now.
+    #[cfg(windows)]
+    alera_native_preview::release_composition_request();
     gpui_kit::init(cx);
     // Kit initializes its global palette in Light mode. Alera Native
     // has a deliberately dark shell regardless of Windows appearance.
