@@ -5,6 +5,7 @@ use alera_gpui_desktop::text_encoding::TextEncoding;
 use alera_gpui_desktop::markdown_references::is_previewable;
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use gpui::{AnyWindowHandle, EventEmitter};
+use std::path::PathBuf;
 use gpui_kit::component::{button::{ButtonVariant, ButtonVariants as _}, menu::DropdownMenu as _, WindowExt as _};
 
 /// Beyond these sizes wrapping, folding and guides cost more than they help.
@@ -29,6 +30,13 @@ pub struct EditorFileRequest {
 }
 
 impl EventEmitter<EditorFileRequest> for NativeEditor {}
+
+#[derive(Clone, Debug)]
+pub(super) struct EditorFileSaved {
+    pub path: PathBuf,
+}
+
+impl EventEmitter<EditorFileSaved> for NativeEditor {}
 
 actions!(alera_editor_menu, [CompareFileWithLatest, CompareFileWithBranch, OpenEditorTextActions]);
 

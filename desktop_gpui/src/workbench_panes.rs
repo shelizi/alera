@@ -523,6 +523,31 @@ impl WorkbenchPaneLayout {
         reorder_hosts(tabs, |id| id, saved);
     }
 
+    /// Restore saved ordering for already-loaded web-preview records only.
+    /// IDs in a layout never create or authorize a Host tab.
+    pub fn restore_web_preview_order(&mut self, slot: PaneSlot, saved: &[String]) -> bool {
+        let tabs = match slot {
+            PaneSlot::Primary => &mut self.primary,
+            PaneSlot::Secondary => &mut self.secondary,
+        };
+        let mut slots = Vec::new();
+        for id in saved {
+            let position = tabs.iter().position(|tab| {
+                matches!(tab, WorkbenchTabIdentity::WebPreview(actual) if actual == id)
+            });
+            if let Some(position) = position.filter(|position| !slots.contains(position)) {
+                slots.push(position);
+            }
+        }
+        let ordered: Vec<_> = slots.iter().map(|position| tabs[*position].clone()).collect();
+        slots.sort_unstable();
+        let before = tabs.to_vec();
+        for (position, tab) in slots.into_iter().zip(ordered) {
+            tabs[position] = tab;
+        }
+        *tabs != before
+    }
+
     /// A cross-pane drop should activate only the identity that actually
     /// became active in the destination. Same-pane sorting must preserve
     /// the user's current selection; stale or closed sources get no focus.
@@ -982,6 +1007,10 @@ mod tests {
         }
     }
 
+    fn web_preview(id: &str) -> WorkbenchTabIdentity {
+        WorkbenchTabIdentity::WebPreview(id.to_owned())
+    }
+
     fn expect(panes: &WorkbenchPaneLayout, slot: PaneSlot, expected: &[WorkbenchTabIdentity]) {
         assert_eq!(panes.tabs_in(slot), expected);
     }
@@ -1042,6 +1071,29 @@ mod tests {
         assert_unique(&panes);
         assert!(!panes.has_secondary());
         expect(&panes, PaneSlot::Primary, &[terminal, file, graph]);
+    }
+
+    #[test]
+    fn web_preview_restore_reorders_only_loaded_preview_tabs() {
+        let first = web_preview("first");
+        let second = web_preview("second");
+        let third = web_preview("third");
+        let file = editor(7, 9);
+        let mut panes = WorkbenchPaneLayout::new();
+        panes.reconcile(&[
+            first.clone(),
+            second.clone(),
+            third.clone(),
+            file.clone(),
+        ]);
+        assert!(panes.move_to(&second, PaneSlot::Secondary));
+        assert!(panes.restore_web_preview_order(
+            PaneSlot::Primary,
+            &["third".into(), "first".into(), "missing".into()],
+        ));
+        expect(&panes, PaneSlot::Primary, &[third.clone(), first.clone(), file]);
+        expect(&panes, PaneSlot::Secondary, &[second]);
+        assert_unique(&panes);
     }
 
     #[test]

@@ -44,6 +44,9 @@ mod native_resource_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_terminal_select_smoke;
 mod native_working_diff_ui;
+mod native_web_preview_ui;
+mod native_web_preview_tabs_ui;
+mod web_preview_tabs;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_graph_operations_ui::WorkspaceBranch;
 use native_git_ref_menu_ui::GraphRefTarget;
@@ -172,6 +175,7 @@ use native_project_sidebar_ui::{
 extern crate gpui_kit as gpui;
 
 use alera_core::git::{prepare_staged_commit_prompt, GitStagedCommitPrompt};
+use alera_core::runtime::WorkspaceTabRecord;
 use alera_gpui_desktop::agent_navigation_queue::{
     exact_navigation_focus_matches, AgentNavigationQueue, AgentNavigationSource,
 };
@@ -1078,6 +1082,17 @@ struct Workbench {
     explorer_preview_active: bool,
     #[cfg(windows)]
     native_document_preview: native_document_preview_ui::SharedSurface,
+    native_web_preview: native_web_preview_ui::SharedNativeWebPreview,
+    web_preview_records: Vec<WorkspaceTabRecord>,
+    web_preview_workspace_id: Option<String>,
+    web_preview_workspace_root: Option<PathBuf>,
+    web_preview_loading: bool,
+    web_preview_error: Option<String>,
+    web_preview_request: u64,
+    web_preview_address_inputs: [Entity<QuickOpenInput>; 2],
+    web_preview_address_identity: [Option<String>; 2],
+    web_preview_prompt_open: bool,
+    web_preview_prompt_pane: PaneSlot,
     explorer_keyboard_focus: gpui::FocusHandle,
     /// Persistent GPUI virtual viewport shared by the filtered/tree/flat
     /// presentations; keyboard movement can reveal an unpainted logical row.
@@ -1400,6 +1415,7 @@ struct Workbench {
     workspace_generation: u64,
     editor_epoch: u64,
     mixed_tabs: WorkbenchTabs,
+    /// The Host records are authoritative; this only remembers pane ordering.
     host_pin_snapshots: HashMap<(String, String), HostTabPinSnapshot>,
     host_pins_loading: bool,
     host_pins_busy: bool,
@@ -2668,6 +2684,19 @@ impl Workbench {
 
     fn observe_native_editor(&mut self, editor: &Entity<NativeEditor>, cx: &mut Context<Self>) {
         let workspace_generation = self.workspace_generation;
+        cx.subscribe(
+            editor,
+            move |workbench, _, saved: &editor_ui::EditorFileSaved, cx| {
+                if workbench.workspace_generation != workspace_generation {
+                    return;
+                }
+                workbench
+                    .native_web_preview
+                    .borrow()
+                    .reload_for_saved_path(&saved.path);
+            },
+        )
+        .detach();
         cx.subscribe(
             editor,
             move |workbench, _, request: &editor_ui::EditorFileRequest, cx| {
@@ -7109,6 +7138,9 @@ impl Workbench {
             cx.notify();
             return;
         };
+        if self.open_web_preview_file(&path, self.mixed_panes.focused_pane(), cx) {
+            return;
+        }
         self.explorer_preview_active = false;
         let root = self.model.root().to_path_buf();
         if self.focus_detached_editor_path(&path, None, cx).is_some() {
@@ -11751,6 +11783,17 @@ impl Workbench {
                 .filter_map(|target| host_for(&WorkbenchTabIdentity::Host(target)))
                 .collect::<Vec<_>>()
         };
+        let web_preview_for = |id: &WorkbenchTabIdentity| match id {
+            WorkbenchTabIdentity::WebPreview(tab_id) => Some(tab_id.clone()),
+            _ => None,
+        };
+        let web_preview_keys = |slot: PaneSlot| {
+            self.mixed_panes
+                .tabs_in(slot)
+                .iter()
+                .filter_map(&web_preview_for)
+                .collect::<Vec<_>>()
+        };
         // Independent windows are transient presentation, not a new
         // persistence format. Recover their files/drafts docked after restart.
         let mut primary_editors = pane_keys(PaneSlot::Primary);
@@ -11828,6 +11871,22 @@ impl Workbench {
                 .mixed_panes
                 .active_in(PaneSlot::Secondary)
                 .and_then(&host_for),
+            primary_web_previews: web_preview_keys(PaneSlot::Primary),
+            secondary_web_previews: web_preview_keys(PaneSlot::Secondary),
+            pinned_web_previews: self
+                .mixed_tabs
+                .pinned()
+                .iter()
+                .filter_map(&web_preview_for)
+                .collect(),
+            primary_active_web_preview: self
+                .mixed_panes
+                .active_in(PaneSlot::Primary)
+                .and_then(&web_preview_for),
+            secondary_active_web_preview: self
+                .mixed_panes
+                .active_in(PaneSlot::Secondary)
+                .and_then(&web_preview_for),
             primary_kept_preview: (self.mixed_panes.has_secondary()
                 && self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
                 && self.exposed_legacy_preview_ticket().is_some())
@@ -12065,6 +12124,24 @@ impl Workbench {
             self.mixed_layout_restore = Some(saved);
             return;
         }
+        if self.web_preview_loading
+            && (!saved.primary_web_previews.is_empty()
+                || !saved.secondary_web_previews.is_empty()
+                || saved.primary_active_web_preview.is_some()
+                || saved.secondary_active_web_preview.is_some())
+        {
+            self.mixed_layout_restore = Some(saved);
+            return;
+        }
+        if self.web_preview_error.is_some()
+            && (!saved.primary_web_previews.is_empty()
+                || !saved.secondary_web_previews.is_empty()
+                || saved.primary_active_web_preview.is_some()
+                || saved.secondary_active_web_preview.is_some())
+        {
+            self.mixed_layout_restore = Some(saved);
+            return;
+        }
         let keys = self.editor_layout_keys(cx);
         if keys.is_empty()
             && (!saved.primary_editors.is_empty() || !saved.secondary_editors.is_empty())
@@ -12093,6 +12170,16 @@ impl Workbench {
             self.mixed_tabs
                 .restore_host_order(saved.primary_hosts.iter().chain(&saved.secondary_hosts));
         }
+        for id in &saved.secondary_web_previews {
+            if self.web_preview_record(id).is_some() {
+                self.mixed_panes
+                    .move_to(&WorkbenchTabIdentity::WebPreview(id.clone()), PaneSlot::Secondary);
+            }
+        }
+        self.mixed_panes
+            .restore_web_preview_order(PaneSlot::Primary, &saved.primary_web_previews);
+        self.mixed_panes
+            .restore_web_preview_order(PaneSlot::Secondary, &saved.secondary_web_previews);
         // Scratch drafts are discovered before file-backed Editors. Reorder
         // both the visible strip and the native Ctrl+Tab sequence only after
         // transferring the actual document owners to their saved panes.
@@ -12166,6 +12253,12 @@ impl Workbench {
                 }
             }
         }
+        for id in &saved.pinned_web_previews {
+            let identity = WorkbenchTabIdentity::WebPreview(id.clone());
+            if self.web_preview_record(id).is_some() && self.mixed_tabs.contains(&identity) {
+                self.mixed_tabs.set_pinned(&identity, true);
+            }
+        }
         // Restore a view-only Git History tab after reconciling real Host/Editor
         // owners. Its saved identity cannot start a PTY or read editor buffers.
         if saved.git_history_tab_open {
@@ -12227,6 +12320,20 @@ impl Workbench {
                         .cloned()
                     {
                         self.mixed_panes.activate(&identity);
+                    }
+                }
+            }
+            for (slot, wanted) in [
+                (PaneSlot::Primary, saved.primary_active_web_preview.as_ref()),
+                (PaneSlot::Secondary, saved.secondary_active_web_preview.as_ref()),
+            ] {
+                if let Some(wanted) = wanted {
+                    let identity = WorkbenchTabIdentity::WebPreview(wanted.clone());
+                    if self.web_preview_record(wanted).is_some()
+                        && self.mixed_panes.tabs_in(slot).contains(&identity)
+                    {
+                        self.mixed_panes.activate(&identity);
+                        self.mixed_tabs.select(&identity);
                     }
                 }
             }
@@ -12340,6 +12447,8 @@ impl Workbench {
                 if selected { TEXT } else { MUTED },
             )
             .into_any_element()
+        } else if tab.kind == WorkbenchTabKind::WebPreview {
+            icon(UiIcon::Globe, 12.0, if selected { TEXT } else { MUTED }).into_any_element()
         } else if let Some(agent_type) = tab.verified_agent_brand(host_sessions) {
             native_agent_quota_ui::quota_provider_icon(
                 &agent_type.trim().to_ascii_lowercase(),
@@ -12559,6 +12668,7 @@ impl Workbench {
     /// Project both original state owners into one stable, mixed-order tab
     /// strip. The original editor buffers and Host PTYs remain authoritative.
     fn sync_mixed_tabs(&mut self, cx: &mut Context<Self>) {
+        self.refresh_web_preview_tabs(false, cx);
         self.normalize_docked_terminal_selection();
         let mut observed = Vec::new();
         let mut preferred = None;
@@ -12705,6 +12815,26 @@ impl Workbench {
             });
         }
         observed.extend(self.markdown_previews.observed(cx));
+        for record in self
+            .web_preview_records
+            .iter()
+            .filter(|record| record.kind == alera_core::web_preview::WEB_PREVIEW_TAB_KIND)
+        {
+            observed.push(WorkbenchTab {
+                outside_path: None,
+                identity: WorkbenchTabIdentity::WebPreview(record.id.clone()),
+                kind: WorkbenchTabKind::WebPreview,
+                title: if record.title.trim().is_empty() {
+                    tr(self.settings_menu_locale, "Web Preview")
+                } else {
+                    record.title.clone()
+                },
+                dirty: false,
+                running: true,
+                agent_state: None,
+                interrupted: false,
+            });
+        }
         for tab in self.pinned_conflict_tabs.entries() {
             observed.push(WorkbenchTab {
                 outside_path: None,
@@ -12930,6 +13060,7 @@ impl Workbench {
             WorkbenchTabIdentity::MarkdownPreview(instance) => {
                 self.markdown_previews.get(*instance).is_some()
             }
+            WorkbenchTabIdentity::WebPreview(id) => self.web_preview_record(id).is_some(),
             WorkbenchTabIdentity::Editor {
                 editor_epoch,
                 instance,
@@ -13060,6 +13191,13 @@ impl Workbench {
                 if let Some(preview) = self.markdown_previews.get(*instance) {
                     window.focus(&preview.read(cx).focus_handle(cx), cx);
                 }
+            }
+            WorkbenchTabIdentity::WebPreview(id) => {
+                self.clear_terminal_text_inputs(cx);
+                self.center_view = CenterView::Editor;
+                let pane = self.mixed_panes.focused_pane();
+                self.sync_web_preview_address(pane, id, cx);
+                self.native_web_preview.borrow_mut().request_focus(pane, id);
             }
             WorkbenchTabIdentity::Editor { instance, .. } => {
                 // A focused Editor has a different native text input owner;
@@ -13388,6 +13526,10 @@ impl Workbench {
             WorkbenchTabIdentity::MarkdownPreview(instance) => {
                 self.markdown_previews.close(*instance)
             }
+            WorkbenchTabIdentity::WebPreview(id) => {
+                self.remove_web_preview_tab(id, cx);
+                return;
+            }
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
                 self.pinned_conflict_tabs.close(*instance);
                 if self.active_pinned_conflict == Some(*instance) {
@@ -13495,6 +13637,7 @@ impl Workbench {
                     | WorkbenchTabIdentity::GitBranchCompare(_)
                     | WorkbenchTabIdentity::GitConflictCompare(_)
                     | WorkbenchTabIdentity::MarkdownPreview(_)
+                    | WorkbenchTabIdentity::WebPreview(_)
             ) {
                 self.mixed_panes.move_to(&drag.identity, destination)
             } else {
@@ -13603,7 +13746,8 @@ impl Workbench {
                 | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
                 | WorkbenchTabIdentity::GitConflictCompare(_)
-                | WorkbenchTabIdentity::MarkdownPreview(_) => {
+                | WorkbenchTabIdentity::MarkdownPreview(_)
+                | WorkbenchTabIdentity::WebPreview(_) => {
                     let next = !self.mixed_tabs.is_pinned(&id);
                     if next {
                         self.keep_preview_tab(&id, cx);
@@ -13642,6 +13786,7 @@ impl Workbench {
                         | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                         | WorkbenchTabIdentity::MarkdownPreview(_)
+                        | WorkbenchTabIdentity::WebPreview(_)
                 ) {
                     self.mixed_panes.move_to(&id, PaneSlot::Secondary)
                 } else {
@@ -13661,6 +13806,7 @@ impl Workbench {
                         | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                         | WorkbenchTabIdentity::MarkdownPreview(_)
+                        | WorkbenchTabIdentity::WebPreview(_)
                 ) {
                     self.mixed_panes.move_to(&id, PaneSlot::Primary)
                 } else {
@@ -15345,6 +15491,13 @@ impl Render for Workbench {
         let markdown_in_primary = markdown_in(&mixed_primary_active)
             .filter(|_| !git_original_is_active && !preview_in_primary);
         let markdown_in_secondary = markdown_in(&mixed_secondary_active);
+        let web_preview_in = |active: &Option<WorkbenchTabIdentity>| match active {
+            Some(WorkbenchTabIdentity::WebPreview(id)) => self.web_preview_record(id).cloned(),
+            _ => None,
+        };
+        let web_preview_in_primary = web_preview_in(&mixed_primary_active)
+            .filter(|_| !git_original_is_active && !preview_in_primary);
+        let web_preview_in_secondary = web_preview_in(&mixed_secondary_active);
         let mixed_has_secondary = self.mixed_panes.has_secondary();
         // Classic shows one independent mixed Tab strip per visible pane.
         // The old single shared strip remains the unsplit fallback only.
@@ -15422,7 +15575,8 @@ impl Render for Workbench {
             | WorkbenchTabIdentity::GitWorkingDiff(_)
             | WorkbenchTabIdentity::GitBranchCompare(_)
             | WorkbenchTabIdentity::GitConflictCompare(_)
-            | WorkbenchTabIdentity::MarkdownPreview(_) => None,
+            | WorkbenchTabIdentity::MarkdownPreview(_)
+            | WorkbenchTabIdentity::WebPreview(_) => None,
         });
         let mixed_secondary_key_target = mixed_secondary_host.clone();
         let mixed_secondary_transcript_target = mixed_secondary_host
@@ -15466,7 +15620,8 @@ impl Render for Workbench {
                 | WorkbenchTabIdentity::GitWorkingDiff(_)
                 | WorkbenchTabIdentity::GitBranchCompare(_)
                 | WorkbenchTabIdentity::GitConflictCompare(_)
-                | WorkbenchTabIdentity::MarkdownPreview(_) => String::new(),
+                | WorkbenchTabIdentity::MarkdownPreview(_)
+                | WorkbenchTabIdentity::WebPreview(_) => String::new(),
                 WorkbenchTabIdentity::Editor {
                     editor_epoch,
                     instance,
@@ -15694,7 +15849,8 @@ impl Render for Workbench {
                     | WorkbenchTabIdentity::GitWorkingDiff(_)
                     | WorkbenchTabIdentity::GitBranchCompare(_)
                     | WorkbenchTabIdentity::GitConflictCompare(_)
-                    | WorkbenchTabIdentity::MarkdownPreview(_) => None,
+                    | WorkbenchTabIdentity::MarkdownPreview(_)
+                    | WorkbenchTabIdentity::WebPreview(_) => None,
                 })
         } else {
             self.terminals.active_tab
@@ -15858,6 +16014,7 @@ impl Render for Workbench {
             || branch_range_in_primary.is_some()
             || working_diff_in_primary.is_some()
             || markdown_in_primary.is_some()
+            || web_preview_in_primary.is_some()
             || conflict_in_primary.is_some()
             || center_is_editor
             || show_center_git_conflict;
@@ -15866,10 +16023,12 @@ impl Render for Workbench {
         let secondary_opens_files = graph_in_secondary
             || conflict_in_secondary.is_some()
             || markdown_in_secondary.is_some()
+            || web_preview_in_secondary.is_some()
             || working_diff_in_secondary.is_some()
             || branch_range_in_secondary.is_some()
             || compare_in_secondary.is_some()
             || secondary_native_editor.is_some();
+        self.prepare_native_web_preview(window, cx);
         #[cfg(windows)]
         self.prepare_native_document_preview(
             native_document_selected
@@ -15880,6 +16039,7 @@ impl Render for Workbench {
                 && branch_range_in_primary.is_none()
                 && working_diff_in_primary.is_none()
                 && markdown_in_primary.is_none()
+                && web_preview_in_primary.is_none()
                 && conflict_in_primary.is_none()
                 && !show_center_git_conflict,
             window,
@@ -15891,6 +16051,7 @@ impl Render for Workbench {
             && branch_range_in_primary.is_none()
             && working_diff_in_primary.is_none()
             && markdown_in_primary.is_none()
+            && web_preview_in_primary.is_none()
             && conflict_in_primary.is_none()
             && !show_center_git_conflict;
         let (primary_height, secondary_workbench_height) = mixed_pane_content_heights(
@@ -15960,6 +16121,7 @@ impl Render for Workbench {
             && branch_range_in_primary.is_none()
             && working_diff_in_primary.is_none()
             && markdown_in_primary.is_none()
+            && web_preview_in_primary.is_none()
             && conflict_in_primary.is_none()
             && !show_center_git_conflict;
         let primary_fit_target = current_primary_host
@@ -17545,12 +17707,18 @@ impl Render for Workbench {
                             .child(
                                 if show_center_git_conflict {
                                     self.render_center_git_conflict(window, cx)
+                                } else if self.web_preview_prompt_open
+                                    && self.web_preview_prompt_pane == PaneSlot::Primary
+                                {
+                                    self.render_web_preview_prompt(PaneSlot::Primary, cx)
                                 } else if let Some(instance) = conflict_in_primary {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
                                     self.render_center_git_graph((primary_width-4.).max(0.), primary_height, window, cx)
                                 } else if let Some(preview) = markdown_in_primary.clone() {
                                     div().flex_1().min_h_0().min_w_0().child(preview).into_any_element()
+                                } else if let Some(record) = web_preview_in_primary.clone() {
+                                    self.render_native_web_preview_pane(PaneSlot::Primary, record, cx)
                                 } else if let Some(instance) = working_diff_in_primary {
                                     self.render_working_diff(instance, cx)
                                 } else if let Some(instance) = branch_range_in_primary {
@@ -17924,10 +18092,16 @@ impl Render for Workbench {
                                             })
                                             .child(if graph_in_secondary {
                                                 self.render_center_git_graph((primary_width-4.).max(0.), secondary_workbench_height, window, cx)
+                                            } else if self.web_preview_prompt_open
+                                                && self.web_preview_prompt_pane == PaneSlot::Secondary
+                                            {
+                                                self.render_web_preview_prompt(PaneSlot::Secondary, cx)
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
                                             } else if let Some(preview) = markdown_in_secondary.clone() {
                                                 div().flex_1().min_h_0().min_w_0().child(preview).into_any_element()
+                                            } else if let Some(record) = web_preview_in_secondary.clone() {
+                                                self.render_native_web_preview_pane(PaneSlot::Secondary, record, cx)
                                             } else if let Some(instance) = working_diff_in_secondary {
                                                 self.render_working_diff(instance, cx)
                                             } else if let Some(instance) = branch_range_in_secondary {
@@ -18866,6 +19040,17 @@ fn workbench_state(
     let git_commit_input = cx.new(|cx| QuickOpenInput::git_commit_message(cx));
     cx.observe(&git_commit_input, |_: &mut Workbench, _, cx| cx.notify())
         .detach();
+    let native_web_preview = std::rc::Rc::new(std::cell::RefCell::new(
+        native_web_preview_ui::NativeWebPreview::new(
+            session_store
+                .as_ref()
+                .map(|store| store.state_dir().join("web-preview")),
+        ),
+    ));
+    let web_preview_address_inputs = [
+        cx.new(|cx| QuickOpenInput::with_placeholder("HTTP or HTTPS address", cx)),
+        cx.new(|cx| QuickOpenInput::with_placeholder("HTTP or HTTPS address", cx)),
+    ];
     let mut workbench = Workbench {
         management_panel: None,
         management_window: Default::default(),
@@ -18891,6 +19076,17 @@ fn workbench_state(
         explorer_preview_active: false,
         #[cfg(windows)]
         native_document_preview: Default::default(),
+        native_web_preview,
+        web_preview_records: Vec::new(),
+        web_preview_workspace_id: None,
+        web_preview_workspace_root: None,
+        web_preview_loading: false,
+        web_preview_error: None,
+        web_preview_request: 0,
+        web_preview_address_inputs,
+        web_preview_address_identity: [None, None],
+        web_preview_prompt_open: false,
+        web_preview_prompt_pane: PaneSlot::Primary,
         explorer_keyboard_focus: cx.focus_handle(),
         explorer_scroll: UniformListScrollHandle::new(),
         explorer_filter_scroll: UniformListScrollHandle::new(),

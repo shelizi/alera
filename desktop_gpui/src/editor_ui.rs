@@ -53,7 +53,7 @@ mod editor_outline_ui;
 use editor_outline_ui::OutlineUi;
 #[path = "editor_file_bar_ui.rs"]
 mod editor_file_bar_ui;
-pub(super) use editor_file_bar_ui::{EditorFileAction, EditorFileRequest};
+pub(super) use editor_file_bar_ui::{EditorFileAction, EditorFileRequest, EditorFileSaved};
 #[path = "editor_text_actions_ui.rs"]
 mod editor_text_actions_ui;
 use editor_text_actions_ui::TextActionsUi;
@@ -1596,16 +1596,33 @@ impl NativeEditor {
 
     pub fn save(&mut self, cx: &mut Context<Self>) -> bool {
         if self.kit_has_pending_input(cx) { self.status = "Finish IME composition before saving".into(); cx.notify(); return false; }
+        let path = self.doc().path().map(PathBuf::from);
         let commit = self.tabs.save();
         let wrote = commit.wrote_file();
         self.status = commit.status();
+        if wrote {
+            if let Some(path) = path {
+                cx.emit(EditorFileSaved { path });
+            }
+        }
         cx.notify();
         wrote
     }
 
     pub fn save_all(&mut self, cx: &mut Context<Self>) -> SaveAllReport {
         if self.kit_has_pending_input(cx) { let report = SaveAllReport { composing: 1, ..Default::default() }; self.status = report.status(); cx.notify(); return report; }
+        let before = self.tabs.tab_instances().into_iter().filter_map(|(instance, label)| {
+            (label.dirty).then(|| self.tabs.file_path_for_instance(instance).map(|path| (instance, path)))?
+        }).collect::<Vec<_>>();
         let report = self.tabs.save_all();
+        if report.saved > 0 {
+            let after = self.tabs.tab_instances();
+            for (instance, path) in before {
+                if after.iter().find(|(current, _)| *current == instance).is_some_and(|(_, label)| !label.dirty) {
+                    cx.emit(EditorFileSaved { path });
+                }
+            }
+        }
         self.status = report.status();
         cx.notify();
         report
@@ -1668,6 +1685,7 @@ impl NativeEditor {
                                     Some(commit) => {
                                         if commit.wrote_file() {
                                             editor.line_geometry.clear();
+                                            cx.emit(EditorFileSaved { path: path.clone() });
                                         }
                                         editor.status = commit.status();
                                     }

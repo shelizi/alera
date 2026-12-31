@@ -8,6 +8,7 @@ use crate::host_tab_pins::{
 use crate::sidebar_manual_order::SidebarOrderPrefs;
 use crate::worktree_progress::{BranchRemoval, RemovalOutcome, UnmergedBranch, WorktreeStep};
 use alera_core::child_process::windowless_command;
+use alera_core::runtime::WorkspaceTabRecord;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -1632,7 +1633,7 @@ impl RuntimeCliBridge {
     /// unguarded CLI route. An older Host reports Unsupported and callers keep
     /// using their existing local recovery store.
     pub fn host_scratch_tabs(&self, workspace_id: &str) -> io::Result<Vec<HostScratchTab>> {
-        let value = self.host_scratch_request("tab.list", serde_json::json!({
+        let value = self.host_tab_request("tab.list", serde_json::json!({
             "workspaceId": workspace_id,
         }))?;
         let tabs = value.as_array().ok_or_else(|| {
@@ -1660,11 +1661,55 @@ impl RuntimeCliBridge {
         Ok(scratch)
     }
 
+    /// Read workspace tabs through the authenticated existing Host. Unknown
+    /// kinds are retained in the Host store and ignored only by this view.
+    pub fn host_workspace_tabs(&self, workspace_id: &str) -> io::Result<Vec<WorkspaceTabRecord>> {
+        let value = self.host_tab_request("tab.list", serde_json::json!({
+            "workspaceId": workspace_id,
+        }))?;
+        serde_json::from_value(value)
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
+    }
+
+    pub fn host_workspace_tab_upsert(
+        &self,
+        tab: &WorkspaceTabRecord,
+    ) -> io::Result<WorkspaceTabRecord> {
+        let value = self.host_tab_request(
+            "tab.upsert",
+            serde_json::to_value(tab)
+                .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?,
+        )?;
+        let saved: WorkspaceTabRecord = serde_json::from_value(value)
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+        if saved.id != tab.id
+            || saved.workspace_id != tab.workspace_id
+            || saved.kind != tab.kind
+        {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Host saved a web-preview tab with a different identity",
+            ));
+        }
+        Ok(saved)
+    }
+
+    pub fn host_workspace_tab_remove(&self, id: &str) -> io::Result<()> {
+        let value = self.host_tab_request("tab.remove", serde_json::json!({ "id": id }))?;
+        if value.get("id").and_then(Value::as_str) != Some(id) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Host removed a different workspace tab",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn host_supports_shared_scratch(&self) -> io::Result<bool> {
         if !self.has_control_file() {
             return Ok(false);
         }
-        let status = match self.host_scratch_request("status.get", serde_json::json!({})) {
+        let status = match self.host_tab_request("status.get", serde_json::json!({})) {
             Ok(status) => status,
             Err(error) if error.kind() == ErrorKind::Unsupported => return Ok(false),
             Err(error) => return Err(error),
@@ -1685,7 +1730,7 @@ impl RuntimeCliBridge {
         tab_id: &str,
         title: &str,
     ) -> io::Result<HostScratchTab> {
-        let value = self.host_scratch_request("tab.scratch.ensure", serde_json::json!({
+        let value = self.host_tab_request("tab.scratch.ensure", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
             "title": title,
@@ -1698,7 +1743,7 @@ impl RuntimeCliBridge {
         workspace_id: &str,
         tab_id: &str,
     ) -> io::Result<HostScratchDocument> {
-        let value = self.host_scratch_request("tab.scratch.read", serde_json::json!({
+        let value = self.host_tab_request("tab.scratch.read", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
         }))?;
@@ -1712,7 +1757,7 @@ impl RuntimeCliBridge {
         expected_revision: u64,
         content: &str,
     ) -> io::Result<HostScratchDocument> {
-        let value = self.host_scratch_request("tab.scratch.write", serde_json::json!({
+        let value = self.host_tab_request("tab.scratch.write", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
             "expectedRevision": expected_revision,
@@ -1722,7 +1767,7 @@ impl RuntimeCliBridge {
     }
 
     pub fn host_scratch_remove(&self, workspace_id: &str, tab_id: &str) -> io::Result<()> {
-        self.host_scratch_request("tab.scratch.remove", serde_json::json!({
+        self.host_tab_request("tab.scratch.remove", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
         }))?
@@ -1738,7 +1783,7 @@ impl RuntimeCliBridge {
         expected_title: &str,
         title: &str,
     ) -> io::Result<HostScratchTab> {
-        let value = self.host_scratch_request("tab.scratch.rename", serde_json::json!({
+        let value = self.host_tab_request("tab.scratch.rename", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
             "expectedTitle": expected_title,
@@ -1747,7 +1792,7 @@ impl RuntimeCliBridge {
         parse_host_scratch_tab(&value, workspace_id)
     }
 
-    fn host_scratch_request(&self, method: &str, payload: Value) -> io::Result<Value> {
+    fn host_tab_request(&self, method: &str, payload: Value) -> io::Result<Value> {
         if !self.has_control_file() {
             return Err(io::Error::new(ErrorKind::NotConnected, "Runtime Host is offline"));
         }

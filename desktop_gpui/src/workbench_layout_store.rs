@@ -243,6 +243,18 @@ pub struct SavedWorkbenchLayoutV1 {
     pub primary_active_host: Option<SavedWorkbenchHostTab>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secondary_active_host: Option<SavedWorkbenchHostTab>,
+    /// Inert workspace-tab IDs; they cannot open a page on their own. The
+    /// persisted Host record is revalidated before a preview is restored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub primary_web_previews: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secondary_web_previews: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_web_previews: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_active_web_preview: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_active_web_preview: Option<String>,
     /// Display hint for a kept Primary preview with a Terminal sibling.
     /// Must match the independently restored preview; never opens a file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -365,6 +377,21 @@ impl SavedWorkbenchLayoutV1 {
             .secondary_active_host
             .clone()
             .filter(|host| secondary_hosts.contains(host));
+        let primary_web_previews = normalize_keys(&self.primary_web_previews);
+        let mut secondary_web_previews = normalize_keys(&self.secondary_web_previews);
+        secondary_web_previews.retain(|id| !primary_web_previews.contains(id));
+        let mut pinned_web_previews = normalize_keys(&self.pinned_web_previews);
+        pinned_web_previews.retain(|id| {
+            primary_web_previews.contains(id) || secondary_web_previews.contains(id)
+        });
+        let primary_active_web_preview = self
+            .primary_active_web_preview
+            .clone()
+            .filter(|id| primary_web_previews.contains(id));
+        let secondary_active_web_preview = self
+            .secondary_active_web_preview
+            .clone()
+            .filter(|id| secondary_web_previews.contains(id));
         let primary_active_editor = self
             .primary_active_editor
             .clone()
@@ -381,6 +408,7 @@ impl SavedWorkbenchLayoutV1 {
             SavedWorkbenchPane::Secondary
                 if secondary_editors.is_empty()
                     && secondary_hosts.is_empty()
+                    && secondary_web_previews.is_empty()
                     && !(self.split_enabled && (git_diff_tabs.iter().any(|tab| tab.secondary)
                         || git_commit_tabs.iter().any(|tab| tab.secondary)))
                     && !(self.git_history_tab_open
@@ -417,6 +445,11 @@ impl SavedWorkbenchLayoutV1 {
             secondary_hosts,
             primary_active_host,
             secondary_active_host,
+            primary_web_previews,
+            secondary_web_previews,
+            pinned_web_previews,
+            primary_active_web_preview,
+            secondary_active_web_preview,
             primary_kept_preview,
             git_history_tab_open: self.git_history_tab_open,
             git_history_tab_secondary: self.git_history_tab_open
@@ -579,6 +612,11 @@ mod tests {
             secondary_hosts: Vec::new(),
             primary_active_host: None,
             secondary_active_host: None,
+            primary_web_previews: Vec::new(),
+            secondary_web_previews: Vec::new(),
+            pinned_web_previews: Vec::new(),
+            primary_active_web_preview: None,
+            secondary_active_web_preview: None,
             primary_kept_preview: None,
             git_history_tab_open: false,
             git_history_tab_secondary: false,
@@ -1054,5 +1092,22 @@ mod tests {
         assert_eq!(outside_layout_key(Path::new("todo.txt")), None);
         assert_eq!(outside_path_from_layout_key("src/main.rs"), None);
         assert_eq!(outside_path_from_layout_key(&format!("{key}\n")), None);
+    }
+
+    #[test]
+    fn web_preview_layout_deduplicates_pane_membership_and_keeps_valid_pins() {
+        let mut saved = sample();
+        saved.primary_web_previews = vec!["one".into(), "shared".into(), "one".into()];
+        saved.secondary_web_previews = vec!["shared".into(), "two".into(), "".into()];
+        saved.pinned_web_previews = vec!["two".into(), "missing".into(), "two".into()];
+        saved.primary_active_web_preview = Some("shared".into());
+        saved.secondary_active_web_preview = Some("shared".into());
+
+        let saved = SavedWorkbenchLayoutV1::from_json(&saved.to_json().unwrap()).unwrap();
+        assert_eq!(saved.primary_web_previews, ["one", "shared"]);
+        assert_eq!(saved.secondary_web_previews, ["two"]);
+        assert_eq!(saved.pinned_web_previews, ["two"]);
+        assert_eq!(saved.primary_active_web_preview.as_deref(), Some("shared"));
+        assert_eq!(saved.secondary_active_web_preview, None);
     }
 }
