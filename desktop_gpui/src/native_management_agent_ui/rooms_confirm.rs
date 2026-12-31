@@ -8,7 +8,7 @@ use super::{
 };
 use alera_gpui_desktop::{
     management_room_waiting::RoomQuestionEnd,
-    management_rooms::{RoomMessage, RoomQuestions},
+    management_rooms::{QuestionState, RoomMessage, RoomQuestions},
 };
 use gpui_kit::component::button::Button;
 
@@ -155,12 +155,12 @@ impl NativeManagementPanel {
     /// they differ without their colors.
     pub(super) fn question_status(&self, asked: &RoomQuestions) -> gpui::Div {
         let answered = asked.was_answered();
-        let glyph = match &asked.ended {
-            _ if answered => UiIcon::Success,
-            Some(RoomQuestionEnd::Withdrawn { .. }) => UiIcon::Reset,
-            Some(RoomQuestionEnd::NotNeeded) => UiIcon::Blocked,
-            Some(RoomQuestionEnd::Replaced) => UiIcon::Refresh,
-            None => UiIcon::Secure,
+        let glyph = match asked.state() {
+            QuestionState::Answered => UiIcon::Success,
+            QuestionState::Withdrawn => UiIcon::Reset,
+            QuestionState::NotNeeded => UiIcon::Blocked,
+            QuestionState::Replaced => UiIcon::Refresh,
+            QuestionState::Waiting | QuestionState::Closed => UiIcon::Secure,
         };
         let color = if answered { AGENT_DONE } else { MUTED };
         let words = match answered {

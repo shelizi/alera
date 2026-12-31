@@ -9,6 +9,8 @@ import 'management_lead_todo.dart';
 import 'management_remote_work.dart';
 import 'management_review.dart';
 import 'management_room_agent.dart';
+import 'management_room_outbound.dart';
+import 'management_room_question_state.dart';
 import 'management_room_updates.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
@@ -173,6 +175,8 @@ class ManagementRoomQuestions {
     this.ended,
     this.answeredBy,
     this.open = false,
+    this.hostState,
+    this.hostConfirmation,
   });
 
   /// Nothing unless all of it can be shown, so the text is shown instead.
@@ -248,6 +252,13 @@ class ManagementRoomQuestions {
         _ => null,
       },
       open: json['open'] == true,
+      hostState: ManagementRoomQuestionState.values
+          .where((state) => state.name == json['state'])
+          .firstOrNull,
+      hostConfirmation: switch (json['confirmation']) {
+        final bool confirmation => confirmation,
+        _ => null,
+      },
     );
   }
 
@@ -281,8 +292,23 @@ class ManagementRoomQuestions {
   /// The exact stored message sent by this card, when it is known.
   String? get cardAnswerId => answers == null ? null : answeredBy?.id;
 
+  /// Null from an older Host.
+  final ManagementRoomQuestionState? hostState;
+  final bool? hostConfirmation;
+
+  ManagementRoomQuestionState get state =>
+      hostState ?? ManagementRoomQuestionState.of(this);
+
+  /// Whether it waits for the user.
+  bool get waits => state == ManagementRoomQuestionState.waiting;
+
   /// Whether the user answered it, with its card or in words.
-  bool get answered => !open && (answers != null || answeredBy != null);
+  bool get answered => state == ManagementRoomQuestionState.answered;
+
+  /// One question with the two choices of the Host, to agree or not.
+  bool get isConfirmation =>
+      hostConfirmation ??
+      affects != null && items.length == 1 && items.first.options.length == 2;
 }
 
 /// [text] is how a reply outside the card begins. It is null for a card answer
@@ -398,6 +424,7 @@ class ManagementRoomMessage {
     this.changes,
     this.held = false,
     this.takenBack,
+    this.hostOutbound,
     this.wakes,
     this.terminal,
     this.shows,
@@ -516,6 +543,7 @@ class ManagementRoomMessage {
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
+        hostOutbound: ManagementRoomOutbound.fromJson(json['outbound']),
         from: json['from'] as String?,
         remoteAt: DateTime.tryParse(json['remoteAt']?.toString() ?? ''),
         whileAway: json['whileAway'] == true,
@@ -644,6 +672,13 @@ class ManagementRoomMessage {
 
   /// Whether the user asked its reader to ignore it.
   final ManagementRoomTakeBack? takenBack;
+
+  /// Null from an older Host, and for what the Host does not have yet.
+  final ManagementRoomOutbound? hostOutbound;
+
+  /// The word of the Host, or else what this app can tell by itself.
+  ManagementRoomOutbound get outbound =>
+      hostOutbound ?? ManagementRoomOutbound.of(this);
   final DateTime? createdAt;
 
   /// What its work was called then, when it has another name by now.

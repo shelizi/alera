@@ -304,6 +304,7 @@ impl ServerActor {
             }
             if let Some(question) = questions.get(&message.id) {
                 value["question"] = json!(question);
+                super::room_question_state::mark(&mut value["question"]);
             }
             if let Some(terminal) = terminals.get(&message.id) {
                 value["opensTerminal"] = json!(terminal);
@@ -317,6 +318,10 @@ impl ServerActor {
             if let Some((at, while_away)) = remote_times.get(&message.id) {
                 value["remoteAt"] = json!(at);
                 value["whileAway"] = json!(while_away);
+            }
+            // Reads what was set above, so it stays last.
+            if let Some(outbound) = super::room_outbound::outbound(&value) {
+                value["outbound"] = outbound;
             }
             value
         };

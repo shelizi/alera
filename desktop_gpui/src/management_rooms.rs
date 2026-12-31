@@ -4,6 +4,7 @@ use crate::management_cache::{Cache, KeepWarm};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use crate::management_citations::{Citation, CitationState};
 use crate::management_remote_work::{RemotePeer, RemoteRoom, RemoteRoomStart};
+use crate::management_room_accepted::AcceptedOnCards;
 use crate::management_room_agents::RoomAgent;
 use crate::management_room_waiting::{RoomQuestionEnd, RoomWaitingBot};
 use crate::message_file_links::{read_file_links, FileLinks};
@@ -405,6 +406,9 @@ pub struct RoomMessage {
     pub held: bool,
     /// Whether the user asked its reader to ignore it.
     pub taken_back: Option<TakenBack>,
+    /// What the Host says about sending it. Absent from an older Host, and for
+    /// what the Host does not have yet.
+    pub outbound: Option<RoomOutbound>,
     /// How many automatic turns its Bot used today, and how many it may.
     pub wakes: Option<(u64, u64)>,
     /// The worktree and tab of a Terminal it offers to open.
@@ -563,6 +567,10 @@ pub struct RoomQuestions {
     /// their content is already represented by `answers` and `own`.
     /// An older Host does not tell.
     pub answered_by: Option<RoomAnsweredBy>,
+    /// Where it stands and whether it only asks to agree, as the Host says.
+    /// Absent from an older Host.
+    pub host_state: Option<QuestionState>,
+    pub host_confirmation: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -618,12 +626,19 @@ impl RoomQuestions {
                 id,
                 text: value["answeredBy"]["text"].as_str().map(str::to_owned),
             }),
+            host_state: QuestionState::read(&value["state"]),
+            host_confirmation: value["confirmation"].as_bool(),
         })
     }
 
     /// Whether the user answered it, with its card or in words.
     pub fn was_answered(&self) -> bool {
-        !self.open && (self.answers.is_some() || self.answered_by.is_some())
+        self.state() == QuestionState::Answered
+    }
+
+    /// Whether it waits for the user.
+    pub fn waits(&self) -> bool {
+        self.state() == QuestionState::Waiting
     }
 
     /// The exact stored message sent by this card, when it is known.
@@ -634,8 +649,10 @@ impl RoomQuestions {
 
     /// One question with the two choices of the Host, to agree or not.
     pub fn is_confirmation(&self) -> bool {
-        let two = matches!(&self.items[..], [only] if only.options.len() == 2);
-        two && self.affects.is_some()
+        self.host_confirmation.unwrap_or_else(|| {
+            let two = matches!(&self.items[..], [only] if only.options.len() == 2);
+            two && self.affects.is_some()
+        })
     }
 }
 
@@ -827,27 +844,36 @@ impl RoomMessage {
                 .filter_map(citation)
                 .collect(),
             taken_back: taken_back(&value["recall"]),
+            outbound: RoomOutbound::read(&value["outbound"]),
         })
     }
 
     pub fn delivery_label(&self) -> Option<&'static str> {
-        match self.delivery.as_deref()? {
-            _ if self.held => Some("Sending…"),
-            state => delivery_label(state),
+        let delivery = self.delivery.as_deref()?;
+        match self.outbound().state.as_deref() {
+            Some("held") => Some("Sending…"),
+            Some("arrivalUnknown") => Some("It Is Not Known Whether It Arrived"),
+            Some("askingPeer") => Some("Asking the Other Computer…"),
+            _ => delivery_label(delivery),
         }
     }
 
     /// Whether its reader has it and nobody asked yet to ignore it.
     pub fn can_take_back(&self) -> bool {
-        let read = [
-            "answering",
-            "delivered",
-            "answered",
-            "interrupted",
-            "uncertain",
-        ];
-        let asked = self.sent().iter().any(|each| each.taken_back.is_some());
-        self.mine() && self.confirmed() && self.taken_back.is_none() && !asked && self.is_any(&read)
+        self.confirmed() && self.outbound().can_take_back
+    }
+
+    /// Whether it can be sent again, as far as the message tells. The Agent it
+    /// is for also has to be there.
+    pub fn can_retry(&self) -> bool {
+        self.outbound().can_retry
+    }
+
+    /// The word of the Host, or else what this app can tell by itself.
+    pub fn outbound(&self) -> RoomOutbound {
+        self.outbound
+            .clone()
+            .unwrap_or_else(|| RoomOutbound::of(self))
     }
 
     pub fn event_label(&self) -> Option<&'static str> {
@@ -1128,14 +1154,17 @@ impl RoomPage {
     }
 
     /// Only the last entry of a worker offers what can be done with it now.
-    pub fn is_newest_of_worker(&self, message: &RoomMessage) -> bool {
+    /// An acceptance that shows in a card counts as that card. It depends on
+    /// what came after, so no Host says it of a message: the page holds
+    /// everything from some message on, and it is read from that.
+    pub fn is_newest_of_worker(&self, message: &RoomMessage, hidden: &AcceptedOnCards) -> bool {
         message.assignment_id.is_some()
             && self
                 .messages
                 .iter()
                 .rev()
                 .find(|other| other.assignment_id == message.assignment_id)
-                .is_some_and(|newest| newest.id == message.id)
+                .is_some_and(|newest| hidden.get(&newest.id).unwrap_or(&newest.id) == &message.id)
     }
 
     /// Whether this is what its worker reported last. Only this can be
@@ -1293,6 +1322,7 @@ impl RoomDraft {
             changes: None,
             held: false,
             taken_back: None,
+            outbound: None,
             wakes: None,
             terminal: None,
             shows: None,
@@ -1367,6 +1397,13 @@ impl RoomDraft {
         request
     }
 }
+
+#[path = "management_room_outbound.rs"]
+mod outbound;
+pub use outbound::RoomOutbound;
+#[path = "management_room_question_state.rs"]
+mod question_state;
+pub use question_state::QuestionState;
 
 #[cfg(test)]
 #[path = "management_rooms_tests.rs"]

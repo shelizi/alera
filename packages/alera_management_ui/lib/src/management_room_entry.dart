@@ -342,11 +342,11 @@ class ManagementRoomEntry extends StatelessWidget {
         ? 'Sending…'
         : sent != null && !_isAsked
         ? 'State Unknown'
-        : _remote && message.delivery == ManagementRoomDelivery.uncertain
-        ? (_further
-              ? 'It Is Not Known Whether It Arrived'
-              : 'Asking the Other Computer…')
-        : _deliveryLabel(message.delivery);
+        : switch (message.outbound.state) {
+            'arrivalUnknown' => 'It Is Not Known Whether It Arrived',
+            'askingPeer' => 'Asking the Other Computer…',
+            _ => _deliveryLabel(message.delivery),
+          };
     final takenBack = _takenBackLabel(message.takenBack);
     // Several Bots get along at their own pace, unless nothing differs yet.
     final apart =

@@ -55,6 +55,10 @@ impl RoomPage {
 }
 
 #[cfg(test)]
+#[path = "management_room_newest_tests.rs"]
+mod newest_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{json, Value};

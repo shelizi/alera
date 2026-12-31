@@ -169,3 +169,37 @@ async fn reading_the_lists_is_fast() {
         println!("{name}: median {:?}, most {:?}", times[25], times[49]);
     }
 }
+
+/// The report the Host names is the one the apps judge by.
+#[tokio::test]
+async fn the_last_report_is_the_one_the_shared_cases_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+    let cases = include_str!("../../../../test/fixtures/room_message_state/newest.json");
+    let cases: Vec<serde_json::Value> = serde_json::from_str(cases).unwrap();
+    for (at, case) in cases.iter().enumerate() {
+        // A list that leaves a report out is none the Host reads from.
+        if case["needsHost"] == true {
+            continue;
+        }
+        let named = |id: &serde_json::Value| format!("{at}-{}", id.as_str().unwrap());
+        for message in case["messages"].as_array().unwrap() {
+            let worker = message.get("assignmentId").map(named);
+            sqlx::query("INSERT INTO roomMessages(id,author,authorName,text,createdAt,event,assignmentId) VALUES(?,'bot','Scout','Hello','2026-12-31T00:00:00Z',?,?)")
+                .bind(named(&message["id"]))
+                .bind(message["event"].as_str())
+                .bind(worker)
+                .execute(store.pool())
+                .await
+                .unwrap();
+        }
+        let workers = case["workers"].as_array().unwrap();
+        let ids: Vec<String> = workers.iter().map(|worker| named(&worker["id"])).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let found = store.latest_room_reports(&ids).await.unwrap();
+        for (worker, id) in workers.iter().zip(ids) {
+            let expected = named(&worker["reportMessageId"]);
+            assert_eq!(found.get(id), Some(&expected), "{}", case["name"]);
+        }
+    }
+}

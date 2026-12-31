@@ -175,7 +175,7 @@ class _ManagementRoomQuestionCardState
     final open = asked.open && canAnswer && !_sending;
     final paged = _count > 1;
     final reviews = paged && (!asked.open || _page >= _count);
-    final confirms = asked.affects != null;
+    final confirms = asked.isConfirmation;
     final button = !asked.open || !canAnswer
         ? null
         : confirms && !widget.choices.other[0]
@@ -308,11 +308,12 @@ class _ManagementRoomQuestionCardState
   ) {
     final item = widget.asked.items[at];
     final affects = widget.asked.affects;
+    final confirmation = widget.asked.isConfirmation;
     final bot = widget.asked.botCreation;
     // Buttons take the place of the two choices.
-    final asks = affects != null && widget.asked.open;
+    final asks = confirmation && widget.asked.open;
     // They stay in their place when it is settled.
-    final settled = affects != null && !widget.asked.open
+    final settled = confirmation && !widget.asked.open
         ? Padding(
             padding: const EdgeInsets.only(top: 8),
             child: ManagementConfirmAnswer(
@@ -398,7 +399,7 @@ class _ManagementRoomQuestionCardState
     bool open,
   ) {
     final own = _own(at);
-    final confirms = widget.asked.affects != null && widget.asked.open;
+    final confirms = widget.asked.isConfirmation && widget.asked.open;
     return [
       if (!confirms)
         _choice(
@@ -576,7 +577,7 @@ class _ManagementRoomQuestionCardState
     final item = widget.asked.items[question];
     // Only the Host writes these. Words of an Agent stay as they are.
     final closes =
-        widget.asked.affects != null || managementAsksToClose(item.question);
+        widget.asked.isConfirmation || managementAsksToClose(item.question);
     String shown(String text) => closes ? managementText(context, text) : text;
     final marked =
         widget.asked.answers?[question].contains(option) ??

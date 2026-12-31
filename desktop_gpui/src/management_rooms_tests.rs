@@ -22,7 +22,7 @@ fn management_rooms_keep_older_messages_when_the_newest_are_read_again() {
     let sequences: Vec<_> = shown.messages.iter().map(|m| m.sequence).collect();
     assert_eq!(sequences, (1..=22).collect::<Vec<_>>());
     assert!(!shown.has_more);
-    let newest = |n| shown.is_newest_of_worker(shown.message(n).unwrap());
+    let newest = |n| shown.is_newest_of_worker(shown.message(n).unwrap(), &Default::default());
     assert!(newest("m22") && !newest("m21"));
     assert_eq!(shown.worktrees("p"), [("w".into(), "main".into())]);
     assert!(shown.worktrees("q").is_empty());

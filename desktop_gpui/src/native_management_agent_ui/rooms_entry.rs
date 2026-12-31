@@ -245,7 +245,7 @@ impl NativeManagementPanel {
                 muted().pl(px(20.)).text_color(rgb(AGENT_BLOCKED)).child(note)
             }));
         }
-        let owner = worker.filter(|_| page.is_newest_of_worker(message));
+        let owner = worker.filter(|_| page.is_newest_of_worker(message, &self.rooms.accepted));
         entry = entry.children(owner.and_then(|worker| self.peer_owner_note(worker)).map(|note| {
             muted().pl(px(20.)).child(note)
         }));
@@ -294,11 +294,8 @@ impl NativeManagementPanel {
                     .child(self.problem_text(problem)),
             );
         }
-        let (busy, mut delivery) = self.room_progress(message);
+        let (busy, delivery) = self.room_progress(message);
         if rooms_peer::is_further_remote(message) {
-            if message.delivery.as_deref() == Some("uncertain") {
-                delivery = Some("It Is Not Known Whether It Arrived");
-            }
             // Its files, below the message they were added to.
             let work = message.target.as_ref();
             let work = work.and_then(|target| page.workers.get(&target.id));

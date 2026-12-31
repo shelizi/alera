@@ -1419,17 +1419,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       unawaited(showManagementCheckSettings(context, rooms: _rooms));
 
   bool _takesBack(ManagementRoomMessage message) =>
-      _mine(message) &&
-      !managementIsRemoteProject(message.projectId) &&
-      message.sent.every((each) => each.takenBack == null) &&
-      _rooms.offers('recall') &&
-      message.isAny(const {
-        ManagementRoomDelivery.answering,
-        ManagementRoomDelivery.delivered,
-        ManagementRoomDelivery.answered,
-        ManagementRoomDelivery.interrupted,
-        ManagementRoomDelivery.uncertain,
-      });
+      _rooms.offers('recall') && message.outbound.canTakeBack;
 
   /// Brings the words back into the composer, before those written since.
   Future<void> _undo(ManagementRoomMessage message) async {
@@ -1672,13 +1662,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           : null,
       retry:
           control &&
-              (message.isAny(const {ManagementRoomDelivery.failed}) ||
-                  further &&
-                      message.isAny(const {
-                        ManagementRoomDelivery.uncertain,
-                      })) &&
-              // Work of another computer that never began is sent again there.
-              (message.from == null || target != null) &&
+              message.outbound.canRetry &&
               (outgoing ||
                   target?.bot != false ||
                   _rooms.isReachable(target?.id))

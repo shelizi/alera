@@ -899,7 +899,7 @@ impl NativeManagementPanel {
                     message,
                     worker.and_then(|id| page.workers.get(id)),
                     worker.is_some_and(|id| page.reachable.contains(id)),
-                    page.is_newest_of_worker(message),
+                    page.is_newest_of_worker(message, &accepted),
                     accepted.contains_key(&message.id),
                     accepted.values().any(|card| *card == message.id),
                     page.happened(message),

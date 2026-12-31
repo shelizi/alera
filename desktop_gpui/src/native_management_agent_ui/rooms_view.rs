@@ -414,10 +414,7 @@ impl NativeManagementPanel {
         let worker = message
             .assignment_id
             .as_ref()
-            .filter(|_| {
-                page.is_newest_of_worker(message)
-                    || self.rooms.accepted.values().any(|card| *card == message.id)
-            })
+            .filter(|_| page.is_newest_of_worker(message, &self.rooms.accepted))
             .and_then(|id| page.workers.get(id));
         let chat = message.target.as_ref().filter(|_| {
             message.problem.is_some()
@@ -533,7 +530,7 @@ impl NativeManagementPanel {
         if peeked {
             return buttons;
         }
-        if let Some(item) = worker.filter(|_| page.is_newest_of_worker(message)) {
+        if let Some(item) = worker {
             buttons.extend(self.peer_buttons(item, cx));
         }
         if let Some(item) = worker {
@@ -588,8 +585,8 @@ impl NativeManagementPanel {
         };
         let own = json!({"messageId":message.id});
         let any = |state| message.is_any(&[state]).then_some(state);
-        match any("queued").or(any("failed")) {
-            Some("queued") => {
+        match any("queued") {
+            Some(_) => {
                 // Interrupting must not answer what the worker asks. A Bot
                 // reads it after what it does now.
                 let asks = |id: &str| {
@@ -608,16 +605,17 @@ impl NativeManagementPanel {
                 }
                 change("Cancel", "cancelRoomMessage", own, ON_ITS_WAY, cx);
             }
-            // A worker that never started cannot get it later either.
-            Some("failed")
-                if message
-                    .target
-                    .as_ref()
-                    .is_none_or(|target| target.bot || page.reachable.contains(&target.id)) =>
-            {
-                change("Retry", "retryRoomMessage", own, NOT_SENT, cx)
-            }
-            _ => {}
+            None => {}
+        }
+        // A worker that never started cannot get it later either.
+        if message.can_retry()
+            && message
+                .target
+                .as_ref()
+                .is_none_or(|target| target.bot || page.reachable.contains(&target.id))
+        {
+            let own = json!({"messageId":message.id});
+            change("Retry", "retryRoomMessage", own, NOT_SENT, cx);
         }
         // What only a message to another computer can still do.
         if rooms_peer::is_further_remote(message) {
@@ -629,9 +627,7 @@ impl NativeManagementPanel {
                 files.any(|file| file.message_id == message.id && file.active())
             });
             let own = json!({"messageId":message.id});
-            if message.delivery.as_deref() == Some("uncertain") {
-                change("Retry", "retryRoomMessage", own, NOT_SENT, cx);
-            } else if message.delivery.as_deref() == Some("sending") && pending {
+            if message.delivery.as_deref() == Some("sending") && pending {
                 change("Cancel", "cancelRoomMessage", own, ON_ITS_WAY, cx);
             }
         }

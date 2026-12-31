@@ -2,7 +2,7 @@
 //! without an answer.
 use crate::{
     management_bot_work::Assignment,
-    management_rooms::{RoomAuthor, RoomMessage, RoomState},
+    management_rooms::{RoomAuthor, RoomMessage, RoomQuestions, RoomState},
 };
 use serde_json::Value;
 use std::collections::HashSet;
@@ -108,7 +108,7 @@ impl RoomState {
 /// Whether a question can be closed without an answer. An Agent still shows
 /// its question in its Terminal, so only an answer lets it go on.
 pub fn can_be_dismissed(message: &RoomMessage, worker: Option<&Assignment>) -> bool {
-    let open = message.question.as_ref().is_some_and(|asked| asked.open);
+    let open = message.question.as_ref().is_some_and(RoomQuestions::waits);
     let of_worker = message.author == RoomAuthor::Worker && message.assignment_id.is_some();
     open && (!of_worker || worker.is_some_and(|worker| worker.worker_bot_id.is_some()))
 }

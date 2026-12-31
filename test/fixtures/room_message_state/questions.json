@@ -1,0 +1,529 @@
+[
+  {
+    "name": "still asked",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": true
+    },
+    "expect": {
+      "state": "waiting",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "several questions still asked",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        },
+        {
+          "question": "And then?",
+          "multiple": true,
+          "options": [
+            {
+              "label": "C",
+              "description": ""
+            },
+            {
+              "label": "D",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": true
+    },
+    "expect": {
+      "state": "waiting",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "answered with the card",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": [
+        [
+          0
+        ]
+      ],
+      "open": false,
+      "answeredBy": {
+        "id": "reply"
+      }
+    },
+    "expect": {
+      "state": "answered",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "one of two answered in own words",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        },
+        {
+          "question": "And then?",
+          "multiple": true,
+          "options": [
+            {
+              "label": "C",
+              "description": ""
+            },
+            {
+              "label": "D",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": [
+        [
+          1
+        ],
+        []
+      ],
+      "open": false,
+      "own": [
+        null,
+        "Later"
+      ],
+      "answeredBy": {
+        "id": "reply"
+      }
+    },
+    "expect": {
+      "state": "answered",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "answered in words outside the card",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false,
+      "answeredBy": {
+        "id": "reply",
+        "text": "Take A"
+      }
+    },
+    "expect": {
+      "state": "answered",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "answered and the message was deleted",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false,
+      "answeredBy": {
+        "id": "reply"
+      }
+    },
+    "expect": {
+      "state": "answered",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "withdrawn",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false,
+      "ended": {
+        "how": "withdrawn",
+        "by": "Scout",
+        "reason": "Settled"
+      }
+    },
+    "expect": {
+      "state": "withdrawn",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "marked as not needed",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false,
+      "ended": {
+        "how": "notNeeded"
+      }
+    },
+    "expect": {
+      "state": "notNeeded",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "asked again",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false,
+      "ended": {
+        "how": "replaced"
+      }
+    },
+    "expect": {
+      "state": "replaced",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "closed without a word",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false
+    },
+    "expect": {
+      "state": "closed",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "ended for a reason of a newer Host",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false,
+      "ended": {
+        "how": "expired"
+      }
+    },
+    "expect": {
+      "state": "closed",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "something to agree to",
+    "question": {
+      "items": [
+        {
+          "question": "Delete the branch?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "Agree",
+              "description": ""
+            },
+            {
+              "label": "Don't",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": true,
+      "confirm": {
+        "affects": "The branch is gone."
+      }
+    },
+    "expect": {
+      "state": "waiting",
+      "confirmation": true
+    }
+  },
+  {
+    "name": "agreed",
+    "question": {
+      "items": [
+        {
+          "question": "Delete the branch?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "Agree",
+              "description": ""
+            },
+            {
+              "label": "Don't",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": [
+        [
+          0
+        ]
+      ],
+      "open": false,
+      "confirm": {
+        "affects": "The branch is gone."
+      },
+      "answeredBy": {
+        "id": "reply"
+      }
+    },
+    "expect": {
+      "state": "answered",
+      "confirmation": true
+    }
+  },
+  {
+    "name": "an agreement that was withdrawn",
+    "question": {
+      "items": [
+        {
+          "question": "Delete the branch?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "Agree",
+              "description": ""
+            },
+            {
+              "label": "Don't",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false,
+      "confirm": {
+        "affects": "The branch is gone."
+      },
+      "ended": {
+        "how": "withdrawn",
+        "reason": "Kept"
+      }
+    },
+    "expect": {
+      "state": "withdrawn",
+      "confirmation": true
+    }
+  },
+  {
+    "name": "two choices without anything to agree to",
+    "question": {
+      "items": [
+        {
+          "question": "Delete the branch?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "Agree",
+              "description": ""
+            },
+            {
+              "label": "Don't",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": true
+    },
+    "expect": {
+      "state": "waiting",
+      "confirmation": false
+    }
+  },
+  {
+    "name": "more than two choices are no agreement",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            },
+            {
+              "label": "C",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": true,
+      "confirm": {
+        "affects": "Much."
+      }
+    },
+    "expect": {
+      "state": "waiting",
+      "confirmation": false
+    }
+  }
+]
