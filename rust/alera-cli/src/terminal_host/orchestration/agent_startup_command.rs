@@ -7,6 +7,7 @@
 use super::agent_profile_launch_snapshot::AgentInitialDeliveryMechanismV1;
 #[cfg(test)]
 use alera_core::agent_descriptor::AgentDescriptor;
+use alera_core::process_shell::powershell_single_quoted;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ShellFamily {
@@ -134,7 +135,7 @@ fn shell_family(shell: &str) -> ShellFamily {
 fn quote_argument(value: &str, family: ShellFamily) -> String {
     match family {
         ShellFamily::Posix => format!("'{}'", value.replace('\'', "'\"'\"'")),
-        ShellFamily::PowerShell => format!("'{}'", value.replace('\'', "''")),
+        ShellFamily::PowerShell => powershell_single_quoted(value),
         ShellFamily::Cmd => format!("\"{}\"", value.replace('"', "\"\"")),
     }
 }
@@ -186,6 +187,21 @@ mod tests {
             ),
             "codex --search -- \"- Review \"\"context\"\"\n- Implement memory\""
         );
+    }
+
+    #[test]
+    fn a_curly_quote_does_not_end_a_powershell_prompt() {
+        for quote in ['\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'] {
+            assert_eq!(
+                command_with_initial_prompt(
+                    descriptor("codex"),
+                    "codex",
+                    &format!("Fix it{quote}; Remove-Item x #"),
+                    "pwsh.exe"
+                ),
+                format!("codex -- 'Fix it{quote}{quote}; Remove-Item x #'")
+            );
+        }
     }
 
     #[test]

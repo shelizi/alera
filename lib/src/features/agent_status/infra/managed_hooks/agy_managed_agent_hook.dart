@@ -38,7 +38,7 @@ extension _AgyManagedAgentHook on ManagedAgentHookInstallService {
         // AGY's Go runner backslash-escapes double quotes for cmd /c. Encode
         // the invocation so spaces and shell metacharacters stay out of cmd.
         // Keep a visible script tag for managed-hook reconciliation.
-        final source = "& '${path.replaceAll("'", "''")}'";
+        final source = '& ${powerShellSingleQuoted(path)}';
         final encoded = base64Encode(<int>[
           for (final unit in source.codeUnits) ...[unit & 0xff, unit >> 8],
         ]);

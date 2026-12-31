@@ -5,6 +5,7 @@
 //! with spaces or a prompt with an apostrophe has to survive verbatim.
 
 use super::managed_agent_launch::ManagedAgentLaunch;
+use alera_core::process_shell::powershell_single_quoted;
 
 pub fn render_managed_launch(launch: &ManagedAgentLaunch, shell: &str) -> String {
     let family = shell_family(shell);
@@ -55,7 +56,7 @@ pub(crate) fn is_cmd_shell(shell: &str) -> bool {
 fn quote_argument(value: &str, family: ShellFamily) -> String {
     match family {
         ShellFamily::Posix => format!("'{}'", value.replace('\'', "'\"'\"'")),
-        ShellFamily::PowerShell => format!("'{}'", value.replace('\'', "''")),
+        ShellFamily::PowerShell => powershell_single_quoted(value),
         ShellFamily::Cmd => format!("\"{}\"", value.replace('"', "\"\"")),
     }
 }

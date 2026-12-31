@@ -227,6 +227,26 @@ pub fn windowless_shell_command(
     }
 }
 
+/// The text of a PowerShell single-quoted string, without the quotes around it.
+///
+/// PowerShell also ends such a string at U+2018, U+2019, U+201A and U+201B.
+/// Each of them, doubled like `'`, stands for itself, so nothing is changed.
+pub fn powershell_single_quote_escaped(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        if matches!(character, '\'' | '\u{2018}'..='\u{201B}') {
+            escaped.push(character);
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
+/// `value` as one PowerShell argument, taken literally.
+pub fn powershell_single_quoted(value: &str) -> String {
+    format!("'{}'", powershell_single_quote_escaped(value))
+}
+
 fn single_quoted(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
@@ -281,5 +301,25 @@ mod windows_version_probe_tests {
         );
         let shim = windowless_async_shell_command(r"C:\Agents\agy.cmd", &arguments, None, None);
         assert_eq!(shim.as_std().get_program(), std::ffi::OsStr::new("cmd.exe"));
+    }
+}
+
+#[cfg(test)]
+mod powershell_quoting_tests {
+    use super::powershell_single_quoted;
+
+    #[test]
+    fn every_single_quote_of_powershell_is_doubled_and_kept() {
+        for quote in ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'] {
+            assert_eq!(
+                powershell_single_quoted(&format!("a{quote}; calc #")),
+                format!("'a{quote}{quote}; calc #'")
+            );
+        }
+        // Double quotes and backticks mean nothing between single quotes.
+        assert_eq!(
+            powershell_single_quoted("\u{201C}$x\u{201D} `n \""),
+            "'\u{201C}$x\u{201D} `n \"'"
+        );
     }
 }

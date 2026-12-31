@@ -82,3 +82,17 @@ fn a_managed_amp_launch_keeps_its_prompt_off_the_command_line() {
         "'amp' '--mode' 'high'"
     );
 }
+
+#[test]
+fn a_curly_quote_does_not_end_a_powershell_argument() {
+    for quote in ['\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'] {
+        let launch = ManagedAgentLaunch {
+            executable: "codex".into(),
+            arguments: vec![format!("Fix it{quote}; Remove-Item x #")],
+        };
+        assert_eq!(
+            render_managed_launch(&launch, "powershell.exe"),
+            format!("'codex' 'Fix it{quote}{quote}; Remove-Item x #'")
+        );
+    }
+}

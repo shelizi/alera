@@ -154,9 +154,9 @@ fn managed_command(script: &Path, event: &str) -> String {
     {
         return format!("{path} vibe {event}");
     }
-    let quoted = path.replace('\'', "''");
+    let quoted = alera_core::process_shell::powershell_single_quoted(&path);
     format!(
-        "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"& '{quoted}' vibe {event}\""
+        "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"& {quoted} vibe {event}\""
     )
 }
 

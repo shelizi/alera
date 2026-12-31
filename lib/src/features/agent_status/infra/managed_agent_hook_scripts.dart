@@ -28,7 +28,7 @@ String _shellNeutralWindowsCmdCommand(String scriptPath, String event) {
   // form works in Git Bash and native Windows shells, but is slower, so reserve
   // it for paths that actually need the extra escaping.
   if (RegExp(r"[&()^%!'$\x60]").hasMatch(normalized)) {
-    final psPath = normalized.replaceAll("'", "''");
+    final psPath = powerShellSingleQuoteEscaped(normalized);
     return 'powershell.exe -NoProfile -NonInteractive '
         '-ExecutionPolicy Bypass -Command "& \'$psPath\' $event"';
   }

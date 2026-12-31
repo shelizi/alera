@@ -178,9 +178,9 @@ pub(crate) fn interactive_ssh_launch(
     {
         bail!("AGY remote workspace must be an absolute, valid path");
     }
-    let escaped = working_directory.replace("'", "''");
+    let directory = alera_core::process_shell::powershell_single_quoted(working_directory);
     let script = format!(
-        "$ErrorActionPreference='Stop'; try {{ Set-Location -LiteralPath '{escaped}' }} catch {{ [Console]::Error.WriteLine('AGY workspace unavailable'); exit 73 }}"
+        "$ErrorActionPreference='Stop'; try {{ Set-Location -LiteralPath {directory} }} catch {{ [Console]::Error.WriteLine('AGY workspace unavailable'); exit 73 }}"
     );
     let utf16le: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let encoded = STANDARD.encode(utf16le);

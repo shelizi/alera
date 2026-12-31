@@ -1,11 +1,10 @@
+use alera_core::process_shell::powershell_single_quoted;
 use std::process::Stdio;
 
 use alera_core::child_process::windowless_async_command;
 use alera_core::runtime::{redact_known_patterns, AutomationPrecheck, SshTarget};
 
-use crate::ssh_bootstrap::{
-    normalize_platform, powershell_encoded, powershell_string, shell_quote, ssh_args,
-};
+use crate::ssh_bootstrap::{normalize_platform, powershell_encoded, shell_quote, ssh_args};
 
 pub(crate) async fn run_remote_precheck(
     target: &SshTarget,
@@ -17,8 +16,8 @@ pub(crate) async fn run_remote_precheck(
     let script = if normalized == "windows" {
         format!(
             "$ErrorActionPreference = 'Stop'\nSet-Location -LiteralPath {}\n& powershell -NoProfile -NonInteractive -Command {}\nexit $LASTEXITCODE\n",
-            powershell_string(cwd),
-            powershell_string(&precheck.command),
+            powershell_single_quoted(cwd),
+            powershell_single_quoted(&precheck.command),
         )
     } else {
         format!(
