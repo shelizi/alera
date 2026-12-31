@@ -5,74 +5,18 @@
 //! Only the place where the program itself draws those words counts, because an
 //! Agent can also write them in an answer. The rest of the screen may have been
 //! drawn too long ago to be known, so a row that is missing proves nothing.
-use regex::Regex;
-use std::sync::LazyLock;
-
-use super::agent_screen::{incomplete_paint, is_rule};
+use super::agent_screen::{work, AgentScreen};
 
 /// Enough for the parts that are drawn again and again while an Agent works.
 pub(super) const SCREEN_BYTES: usize = 256 * 1024;
-const MAX_CELLS: usize = 128 * 1024;
-const STOP_KEY: &str = "esc to interrupt";
-/// What Codex shows between its status and the input for messages it holds.
-const HELD_BY_CODEX: &[&str] = &["• Messages to be submitted", "• Queued follow-up"];
 
 pub(super) fn can_be_recognized(agent: &str) -> bool {
     matches!(agent, "claude" | "codex")
 }
 
 /// False also means that it cannot be told.
-pub(super) fn shows_work(agent: &str, raw: &[u8], (cols, rows): (u16, u16)) -> bool {
-    if !can_be_recognized(agent)
-        || cols == 0
-        || rows == 0
-        || usize::from(cols) * usize::from(rows) > MAX_CELLS
-        || incomplete_paint(&String::from_utf8_lossy(raw))
-    {
-        return false;
-    }
-    let mut terminal = vt100::Parser::new(rows, cols, 0);
-    terminal.process(raw);
-    let lines: Vec<String> = terminal
-        .screen()
-        .rows(0, cols)
-        .map(|line| line.trim_end().to_owned())
-        .collect();
-    match agent {
-        "claude" => claude_works(&lines),
-        _ => codex_works(&lines),
-    }
-}
-
-/// The last row of Claude Code is its own, below the input. A question takes
-/// the place of both.
-fn claude_works(lines: &[String]) -> bool {
-    let Some(last) = lines.iter().rposition(|line| !line.is_empty()) else {
-        return false;
-    };
-    let below_input = last
-        .checked_sub(1)
-        .is_some_and(|above| lines[above].is_empty() || is_rule(&lines[above]));
-    below_input && lines[last].split(" · ").any(|part| part.trim() == STOP_KEY)
-}
-
-/// Such as `◦ Compacting context (29s • esc to interrupt)`. Codex removes the
-/// row at the end of the turn, and shows a question instead of it.
-fn codex_works(lines: &[String]) -> bool {
-    static STATUS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^[•◦] \S.* \((?:\d+h )?(?:\d+m )?\d+s • esc to interrupt\)(?: · .*)?$")
-            .unwrap()
-    });
-    static CHOICE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*› \d+\. ").unwrap());
-    let Some(status) = lines.iter().rposition(|line| STATUS.is_match(line)) else {
-        return false;
-    };
-    lines[status + 1..].iter().all(|line| {
-        let own = line.is_empty()
-            || line.starts_with([' ', '›'])
-            || HELD_BY_CODEX.iter().any(|held| line.starts_with(held));
-        own && !CHOICE.is_match(line)
-    })
+pub(super) fn shows_work(agent: &str, raw: &[u8], dims: (u16, u16)) -> bool {
+    can_be_recognized(agent) && work(agent, raw, dims) == AgentScreen::Working
 }
 
 #[cfg(test)]

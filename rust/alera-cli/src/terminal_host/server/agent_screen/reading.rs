@@ -1,8 +1,8 @@
 //! Puts the composer, the words around it and the OSC 7501 status together.
 use super::blockers::{has_working_phrase, scan, scan_adjacent};
 use super::codex::redraws_empty_composer;
-use super::composer;
 use super::render::{incomplete_paint, parse, rows_plain};
+use super::{claude, codex, composer};
 use super::{AgentScreen, Question};
 
 fn latest_osc_status(raw: &str) -> Option<Result<(&str, &str), ()>> {
@@ -188,4 +188,36 @@ pub(in crate::terminal_host::server) fn stopped_worker(
                 (false, false) => AgentScreen::EmptyComposer,
             }),
     )
+}
+
+/// Whether an Agent is in the middle of a turn, from the row it draws itself.
+/// `Unknown` also stands for every Agent whose status row is not known. Only
+/// the place where the program draws the words counts, because an Agent can
+/// also write them in an answer.
+pub(in crate::terminal_host::server) fn work(
+    agent: &str,
+    raw: &[u8],
+    dims: (u16, u16),
+) -> AgentScreen {
+    let works = match agent {
+        "claude" => claude::works,
+        "codex" => codex::works,
+        _ => return AgentScreen::Unknown,
+    };
+    if incomplete_paint(&String::from_utf8_lossy(raw)) {
+        return AgentScreen::Unknown;
+    }
+    let Some(terminal) = parse(raw, dims) else {
+        return AgentScreen::Unknown;
+    };
+    let lines: Vec<String> = terminal
+        .screen()
+        .rows(0, dims.0)
+        .map(|line| line.trim_end().to_owned())
+        .collect();
+    if works(&lines) {
+        AgentScreen::Working
+    } else {
+        AgentScreen::Unknown
+    }
 }

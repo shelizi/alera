@@ -4,6 +4,28 @@ use super::render::{parse, rows_plain};
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// What Codex shows between its status and the input for messages it holds.
+const HELD_BY_CODEX: &[&str] = &["• Messages to be submitted", "• Queued follow-up"];
+
+/// Such as `◦ Compacting context (29s • esc to interrupt)`. Codex removes the
+/// row at the end of the turn, and shows a question instead of it.
+pub(super) fn works(lines: &[String]) -> bool {
+    static STATUS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[•◦] \S.* \((?:\d+h )?(?:\d+m )?\d+s • esc to interrupt\)(?: · .*)?$")
+            .unwrap()
+    });
+    static CHOICE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*› \d+\. ").unwrap());
+    let Some(status) = lines.iter().rposition(|line| STATUS.is_match(line)) else {
+        return false;
+    };
+    lines[status + 1..].iter().all(|line| {
+        let own = line.is_empty()
+            || line.starts_with([' ', '›'])
+            || HELD_BY_CODEX.iter().any(|held| line.starts_with(held));
+        own && !CHOICE.is_match(line)
+    })
+}
+
 /// Whether `raw` alone draws a whole empty input.
 pub(super) fn redraws_empty_composer(raw: &str, cols: u16, rows: u16) -> bool {
     parse(raw.as_bytes(), (cols, rows))
