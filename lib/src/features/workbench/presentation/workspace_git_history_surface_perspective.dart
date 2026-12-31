@@ -223,6 +223,19 @@ class _GitHistoryBranchPerspectiveMenuState
               widget.favoriteBranches.contains(branch),
         )
         .toList(growable: false);
+    final favoriteTreeRows = normalizedQuery.isEmpty
+        ? buildWorkspaceBranchTreeRows(favoriteBranches, namespace: 'favorite')
+        : <WorkspaceBranchTreeRow>[
+            for (final branch in favoriteBranches)
+              WorkspaceBranchTreeRow(
+                segment: branch,
+                fullPath: branch,
+                namespace: 'favorite',
+                branch: branch,
+                depth: 0,
+                hasChildren: false,
+              ),
+          ];
     final otherBranches = filteredBranches
         .where(
           (branch) =>
@@ -332,8 +345,15 @@ class _GitHistoryBranchPerspectiveMenuState
                           AleraTokens.warning,
                           icon: Icons.star_rounded,
                         ),
-                      for (final branch in favoriteBranches)
-                        _branchOption(branch),
+                      for (final row in favoriteTreeRows)
+                        if (row.branch == null)
+                          _favoriteFolderOption(row)
+                        else
+                          _branchOption(
+                            row.branch!,
+                            depth: row.depth,
+                            label: row.segment,
+                          ),
                       if (otherBranches.isNotEmpty)
                         _sectionHeader(
                           context.tr('Other Branches'),
@@ -423,7 +443,40 @@ class _GitHistoryBranchPerspectiveMenuState
     );
   }
 
-  Widget _branchOption(String branch) {
+  Widget _favoriteFolderOption(WorkspaceBranchTreeRow row) {
+    return Padding(
+      key: ValueKey<String>('git-history-favorite-folder:${row.identity}'),
+      padding: EdgeInsets.only(
+        left: AleraTokens.space12 + row.depth * AleraTokens.space12,
+        top: AleraTokens.space2,
+        bottom: AleraTokens.space2,
+      ),
+      child: Row(
+        children: <Widget>[
+          const Icon(
+            AleraIcons.chevronRight,
+            size: 12,
+            color: AleraTokens.foregroundFaint,
+          ),
+          const SizedBox(width: AleraTokens.space4),
+          Expanded(
+            child: Tooltip(
+              message: row.fullPath,
+              child: Text(
+                row.segment,
+                maxLines: 1,
+                overflow: .ellipsis,
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: AleraTokens.foregroundMuted),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _branchOption(String branch, {int depth = 0, String? label}) {
     final isFavorite = widget.favoriteBranches.contains(branch);
     final isCurrent = branch == widget.currentBranch;
     final isSelected =
@@ -464,25 +517,28 @@ class _GitHistoryBranchPerspectiveMenuState
           : const SizedBox(width: 16),
       child: Tooltip(
         message: branch,
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: AleraSearchHighlightedText(
-                text: branch,
-                query: _query,
-                maxLines: 1,
-                overflow: .ellipsis,
+        child: Padding(
+          padding: EdgeInsets.only(left: depth * AleraTokens.space12),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: AleraSearchHighlightedText(
+                  text: label ?? branch,
+                  query: _query,
+                  maxLines: 1,
+                  overflow: .ellipsis,
+                ),
               ),
-            ),
-            if (isCurrent) ...<Widget>[
-              const SizedBox(width: AleraTokens.space4),
-              Text(
-                context.tr('Current'),
-                style: Theme.of(context).textTheme.labelSmall
-                    ?.copyWith(color: AleraTokens.accent, fontWeight: .w700),
-              ),
+              if (isCurrent) ...<Widget>[
+                const SizedBox(width: AleraTokens.space4),
+                Text(
+                  context.tr('Current'),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: AleraTokens.accent, fontWeight: .w700),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

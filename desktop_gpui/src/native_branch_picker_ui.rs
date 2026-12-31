@@ -127,17 +127,17 @@ pub(super) enum BranchPickerEntry {
     Heading(&'static str, usize),
     Branch(FavoriteBranchRow),
     NestedBranch(FavoriteBranchRow, usize),
-    Folder { key: String, segment: String, depth: usize, collapsed: bool },
+    Folder { key: String, segment: String, full_path: String, depth: usize, collapsed: bool },
 }
 
 /// Use a single grouping rule across the footer, Source Control and Graph.
 #[cfg(test)]
 fn grouped_branch_entries(rows: Vec<FavoriteBranchRow>) -> Vec<BranchPickerEntry> {
-    grouped_branch_tree(rows, &HashSet::new(), true)
+    grouped_branch_tree(rows, &HashSet::new(), false)
 }
 
-/// Favorites/current remain top-level. Ordinary refs form separate local
-/// and remote path trees. Searching bypasses collapse and shows full paths.
+/// Current remains top-level. Favorites and ordinary refs form independent
+/// local and remote path trees. Searching bypasses collapse and shows full paths.
 fn grouped_branch_tree(
     mut rows: Vec<FavoriteBranchRow>, collapsed: &HashSet<String>, searching: bool,
 ) -> Vec<BranchPickerEntry> {
@@ -155,34 +155,57 @@ fn grouped_branch_tree(
         let count = members.clone().count();
         if count > 0 {
             entries.push(BranchPickerEntry::Heading(label, count));
-            if group < 2 || searching {
+            if group == 0 || searching {
                 entries.extend(members.cloned().map(BranchPickerEntry::Branch));
                 continue;
             }
-            let mut seen = HashSet::new();
-            for row in members {
-                let parts: Vec<&str> = row.branch.name.split('/').collect();
-                let mut prefix = String::new();
-                let mut hidden = false;
-                for (depth, segment) in parts.iter().take(parts.len().saturating_sub(1)).enumerate() {
-                    if !prefix.is_empty() { prefix.push('/'); }
-                    prefix.push_str(segment);
-                    let key = format!("{}:{prefix}", if row.branch.remote { "remote" } else { "local" });
-                    let is_collapsed = collapsed.contains(&key);
-                    if seen.insert(key.clone()) {
-                        entries.push(BranchPickerEntry::Folder {
-                            key, segment: (*segment).to_owned(), depth, collapsed: is_collapsed,
-                        });
-                    }
-                    if is_collapsed { hidden = true; break; }
+            if group == 1 {
+                for (remote, key_namespace, label) in [
+                    (false, "favorite-local", "Local branches"),
+                    (true, "favorite-remote", "Remote branches"),
+                ] {
+                    let favorite_members = members.clone().filter(|row| row.branch.remote == remote);
+                    let favorite_count = favorite_members.clone().count();
+                    if favorite_count == 0 { continue; }
+                    entries.push(BranchPickerEntry::Heading(label, favorite_count));
+                    append_branch_tree(&mut entries, favorite_members, collapsed, key_namespace);
                 }
-                if !hidden {
-                    entries.push(BranchPickerEntry::NestedBranch(row.clone(), parts.len().saturating_sub(1)));
-                }
+            } else {
+                let key_namespace = if group == 3 { "remote" } else { "local" };
+                append_branch_tree(&mut entries, members, collapsed, key_namespace);
             }
         }
     }
     entries
+}
+
+fn append_branch_tree<'a>(
+    entries: &mut Vec<BranchPickerEntry>,
+    members: impl Iterator<Item = &'a FavoriteBranchRow>,
+    collapsed: &HashSet<String>,
+    key_namespace: &str,
+) {
+    let mut seen = HashSet::new();
+    for row in members {
+        let parts: Vec<&str> = row.branch.name.split('/').collect();
+        let mut prefix = String::new();
+        let mut hidden = false;
+        for (depth, segment) in parts.iter().take(parts.len().saturating_sub(1)).enumerate() {
+            if !prefix.is_empty() { prefix.push('/'); }
+            prefix.push_str(segment);
+            let key = format!("{key_namespace}:{prefix}");
+            let is_collapsed = collapsed.contains(&key);
+            if seen.insert(key.clone()) {
+                entries.push(BranchPickerEntry::Folder {
+                    key, segment: (*segment).to_owned(), full_path: prefix.clone(), depth, collapsed: is_collapsed,
+                });
+            }
+            if is_collapsed { hidden = true; break; }
+        }
+        if !hidden {
+            entries.push(BranchPickerEntry::NestedBranch(row.clone(), parts.len().saturating_sub(1)));
+        }
+    }
 }
 
 /// Opens the right-click menu of a row at the pointer.
@@ -220,13 +243,17 @@ pub(super) fn render_favorite_branch_picker_results(
                         .text_color(rgb(alera_gpui_desktop::visual_tokens::MUTED))
                         .child(format!("{} · {count}", tr(locale, label))).into_any_element()
                 }
-                BranchPickerEntry::Folder { key, segment, depth, collapsed } => {
+                BranchPickerEntry::Folder { key, segment, full_path, depth, collapsed } => {
                     let key = key.clone();
+                    let full_path = full_path.clone();
                     let collapsed = *collapsed;
                     let tree_viewport = tree_viewport.clone();
                     let tree_changed = tree_changed.clone();
                     ListItem::new(format!("branch-folder:{key}")).w_full().min_w_0().h(px(30.)).py_0()
                         .pl(px(8. + (*depth).min(8) as f32 * 14.)).text_sm()
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(full_path.clone()).build(window, cx)
+                        })
                         .accessibility_label(tr_message(locale, &format!("{} folder {key}", if collapsed { tr(locale, "Expand") } else { tr(locale, "Collapse") })))
                         .child(div().flex().items_center().gap_1().min_w_0()
                             .child(crate::native_components::icon(
@@ -246,11 +273,15 @@ pub(super) fn render_favorite_branch_picker_results(
                     let toggle = toggle.clone();
                     let identity = branch.identity();
                     let label = branch.label.clone();
+                    let full_name = branch.name.clone();
                     let display = if depth > 0 { branch.name.rsplit('/').next().unwrap_or(&branch.name).to_owned() } else { label.clone() };
                     let tooltip = if row.favorite { "Remove From Favorites" } else { "Add To Favorites" };
                     let context = context_menu.clone().map(|open| (open, branch.clone()));
                     div().id(identity.clone()).w_full().min_w_0().h(px(30.))
                         .flex().items_center().gap_1()
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(full_name.clone()).build(window, cx)
+                        })
                         .when_some(context, |item, (open, branch)| item.on_mouse_down(
                             gpui::MouseButton::Right,
                             move |event, window, cx| {
@@ -303,11 +334,11 @@ mod tests {
             row("main", false, true, true), row("aaa", false, false, false),
         ]);
         let names = rows.iter().filter_map(|entry| match entry {
-            BranchPickerEntry::Branch(row) => Some(row.branch.reference()),
+            BranchPickerEntry::Branch(row) | BranchPickerEntry::NestedBranch(row, _) => Some(row.branch.reference()),
             _ => None,
         }).collect::<Vec<_>>();
         assert_eq!(names, ["main", "topic", "aaa", "refs/remotes/origin/topic"]);
-        assert_eq!(rows.iter().filter(|entry| matches!(entry, BranchPickerEntry::Heading(_, _))).count(), 4);
+        assert_eq!(rows.iter().filter(|entry| matches!(entry, BranchPickerEntry::Heading(_, _))).count(), 5);
     }
 
     #[test]
@@ -327,8 +358,8 @@ mod tests {
         assert!(viewport.toggle_folder("local:feat", false));
         assert!(!viewport.toggle_folder("local:feat", false));
         let collapsed = viewport.entries(rows.clone());
-        assert!(!collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if !row.branch.remote && row.branch.name.starts_with("feat/"))));
-        assert!(collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::Branch(row) if row.branch.name == "feat/pinned")));
+        assert!(!collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if row.branch.name.starts_with("feat/deep/"))));
+        assert!(collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if row.favorite && row.branch.name == "feat/pinned")));
         assert!(collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if row.branch.remote && row.branch.name == "feat/a")));
         viewport.sync_query("deep");
         assert_eq!(viewport.entries(rows.clone()).iter().filter(|entry| matches!(entry, BranchPickerEntry::Branch(_))).count(), 6);
@@ -336,6 +367,36 @@ mod tests {
         viewport.sync_query("");
         assert!(viewport.toggle_folder("local:feat", true));
         assert_eq!(viewport.entries(rows), initial);
+    }
+
+    #[test]
+    fn favorite_local_and_remote_paths_are_nested_and_collapse_independently() {
+        let row = |name: &str, remote, favorite| FavoriteBranchRow {
+            branch: BranchPickerRow { name: name.into(), remote, label: name.into() },
+            current: false, favorite,
+        };
+        let rows = vec![
+            row("feat/same", false, true),
+            row("feat/same", true, true),
+            row("feat/ordinary", false, false),
+        ];
+        let viewport = BranchPickerViewport::new();
+        viewport.sync_query("");
+        let initial = viewport.entries(rows.clone());
+        assert!(initial.iter().any(|entry| matches!(entry, BranchPickerEntry::Folder { key, .. } if key == "favorite-local:feat")));
+        assert!(initial.iter().any(|entry| matches!(entry, BranchPickerEntry::Folder { key, .. } if key == "favorite-remote:feat")));
+        assert!(initial.iter().any(|entry| matches!(entry, BranchPickerEntry::Folder { key, .. } if key == "local:feat")));
+
+        assert!(viewport.toggle_folder("favorite-local:feat", false));
+        let local_favorite_collapsed = viewport.entries(rows.clone());
+        assert!(!local_favorite_collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if row.favorite && !row.branch.remote)));
+        assert!(local_favorite_collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if row.favorite && row.branch.remote)));
+        assert!(local_favorite_collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if !row.favorite && !row.branch.remote)));
+
+        viewport.sync_query("same");
+        let searched = viewport.entries(rows);
+        assert!(searched.iter().any(|entry| matches!(entry, BranchPickerEntry::Branch(row) if row.branch.name == "feat/same" && !row.branch.remote)));
+        assert!(searched.iter().any(|entry| matches!(entry, BranchPickerEntry::Branch(row) if row.branch.name == "feat/same" && row.branch.remote)));
     }
 
     #[test]

@@ -651,6 +651,19 @@ class _WorkspaceBranchStatusBarControlState
       ),
       favorites,
     );
+    final pinnedRows = query.isEmpty
+        ? buildWorkspaceBranchTreeRows(pinned.toList(), namespace: 'favorite')
+        : <WorkspaceBranchTreeRow>[
+            for (final branch in pinned)
+              WorkspaceBranchTreeRow(
+                segment: branch,
+                fullPath: branch,
+                namespace: 'favorite',
+                branch: branch,
+                depth: 0,
+                hasChildren: false,
+              ),
+          ];
     final rows = <WorkspaceBranchTreeRow>[
       // The checked-out branch always leads, even when other branches are
       // favorited. Never duplicate it in the favorites or tree sections.
@@ -662,20 +675,14 @@ class _WorkspaceBranchStatusBarControlState
           depth: 0,
           hasChildren: false,
         ),
-      for (final branch in pinned)
-        WorkspaceBranchTreeRow(
-          segment: branch,
-          fullPath: branch,
-          branch: branch,
-          depth: 0,
-          hasChildren: false,
-        ),
+      ...pinnedRows,
       ...buildWorkspaceBranchTreeRows(
         filtered
             .where(
               (branch) => branch != _current && !favorites.contains(branch),
             )
             .toList(),
+        namespace: 'branch',
       ),
     ];
 
@@ -771,11 +778,11 @@ class _WorkspaceBranchStatusBarControlState
                                       ),
                                     ),
                               child: MenuItemButton(
-                                key: row.branch == null
-                                    ? null
-                                    : ValueKey<String>(
-                                        'workspace-branch-option:${row.branch}',
-                                      ),
+                                key: ValueKey<String>(
+                                  row.branch == null
+                                      ? 'workspace-branch-folder:${row.identity}'
+                                      : 'workspace-branch-option:${row.branch}',
+                                ),
                                 style: ButtonStyle(
                                   backgroundColor: selected
                                       ? WidgetStatePropertyAll(
@@ -968,4 +975,9 @@ class _WorkspaceBranchStatusBarControlState
       ),
     );
   }
+}
+
+String? _normalizedWorkspaceBranch(String? value) {
+  final branch = value?.trim();
+  return branch == null || branch.isEmpty || branch == 'HEAD' ? null : branch;
 }

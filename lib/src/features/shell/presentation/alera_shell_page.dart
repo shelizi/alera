@@ -9,6 +9,7 @@ import 'package:alera/src/features/workbench/application/branch_compare_current_
 import 'package:alera/src/features/shell/application/branch_create_local_service.dart';
 import 'package:alera/src/features/shell/application/branch_merge_into_current_service.dart';
 import 'package:alera/src/features/shell/presentation/workspace_branch_create_dialog.dart';
+import 'package:alera/src/features/shell/presentation/workspace_branch_tree_projection.dart';
 import 'package:alera/src/features/workbench/presentation/open_dropped_files.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_merge_resolution_dialog.dart';
 import 'package:alera/src/features/workbench/application/workbench_branch_favorites.dart';
@@ -96,7 +97,6 @@ import 'package:logging/logging.dart';
 
 part 'alera_shell_page_body.dart';
 part 'workspace_branch_status_bar_control.dart';
-part 'workspace_branch_tree_projection.dart';
 part 'alera_shell_page_body_content.dart';
 part 'alera_shell_page_mcp_ui.dart';
 part 'alera_shell_page_mcp_path.dart';

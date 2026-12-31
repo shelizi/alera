@@ -100,7 +100,7 @@ void main() {
     tester,
   ) async {
     final backend = gitHistoryBranchBackend()
-      ..sourceBranches = ['aaa', 'feature', 'zzz']
+      ..sourceBranches = ['aaa', 'feature/auth/login', 'zzz']
       ..headBranch = 'aaa';
     final repository = GitHistoryFakeWorkbenchRepository()
       ..tabs.add(gitHistoryTab());
@@ -153,7 +153,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('git-history-ref-favorite:refs/heads/feature')),
+      find.byKey(
+        const ValueKey(
+          'git-history-ref-favorite:refs/heads/feature/auth/login',
+        ),
+      ),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('workspace-branch-status')));
@@ -165,7 +169,9 @@ void main() {
     expect(
       tester
           .getSize(
-            find.byKey(const ValueKey('workspace-branch-option:feature')),
+            find.byKey(
+              const ValueKey('workspace-branch-option:feature/auth/login'),
+            ),
           )
           .height,
       lessThanOrEqualTo(32),
@@ -173,7 +179,9 @@ void main() {
     expect(
       tester
           .widget<AleraIconButton>(
-            find.byKey(const ValueKey('workspace-branch-favorite:feature')),
+            find.byKey(
+              const ValueKey('workspace-branch-favorite:feature/auth/login'),
+            ),
           )
           .minSize,
       24,
@@ -181,13 +189,17 @@ void main() {
     expect(
       tester
           .widget<AleraIconButton>(
-            find.byKey(const ValueKey('workspace-branch-favorite:feature')),
+            find.byKey(
+              const ValueKey('workspace-branch-favorite:feature/auth/login'),
+            ),
           )
           .icon,
       Icons.star_border_rounded,
     );
     await tester.tap(
-      find.byKey(const ValueKey('workspace-branch-favorite:feature')),
+      find.byKey(
+        const ValueKey('workspace-branch-favorite:feature/auth/login'),
+      ),
     );
     await tester.pumpAndSettle();
     expect(switches, isEmpty);
@@ -201,7 +213,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('workspace-branch-option:feature')),
+      find.byKey(const ValueKey('workspace-branch-option:feature/auth/login')),
       findsOneWidget,
     );
     expect(
@@ -213,12 +225,24 @@ void main() {
       '',
     );
     await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('workspace-branch-folder:favorite:feature')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('workspace-branch-folder:favorite:feature/auth'),
+      ),
+      findsOneWidget,
+    );
     final currentTop = tester
         .getTopLeft(find.byKey(const ValueKey('workspace-branch-option:aaa')))
         .dy;
     final favoriteTop = tester
         .getTopLeft(
-          find.byKey(const ValueKey('workspace-branch-option:feature')),
+          find.byKey(
+            const ValueKey('workspace-branch-option:feature/auth/login'),
+          ),
         )
         .dy;
     final ordinaryTop = tester
@@ -227,16 +251,66 @@ void main() {
     expect(currentTop, lessThan(favoriteTop));
     expect(favoriteTop, lessThan(ordinaryTop));
     final badge = tester.widget<AleraIconButton>(
-      find.byKey(const ValueKey('git-history-ref-favorite:refs/heads/feature')),
+      find.byKey(
+        const ValueKey(
+          'git-history-ref-favorite:refs/heads/feature/auth/login',
+        ),
+      ),
     );
     expect(badge.icon, Icons.star_rounded);
     expect(prefsRepository.prefs.favoriteBranchesByRepository.values.single, {
-      'feature',
+      'feature/auth/login',
     });
+    await tester.tap(
+      find.byKey(const ValueKey('git-history-branch-perspective-menu')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(
+        const ValueKey('git-history-favorite-folder:favorite:feature'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('git-history-branch-option:feature/auth/login'),
+      ),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('git-history-branch-perspective-search')),
+      'auth',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(
+        const ValueKey('git-history-branch-option:feature/auth/login'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('git-history-favorite-folder:favorite:feature'),
+      ),
+      findsNothing,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('git-history-branch-perspective-search')),
+      '',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('git-history-branch-perspective-menu')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('workspace-branch-status')));
     await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(const ValueKey('git-history-ref-favorite:refs/heads/feature')),
+      find.byKey(
+        const ValueKey(
+          'git-history-ref-favorite:refs/heads/feature/auth/login',
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     final context = tester.element(find.byType(WorkspaceGitHistorySurface));
@@ -249,7 +323,11 @@ void main() {
     );
     expect(switches, isEmpty);
     expect(
-      find.byKey(const ValueKey('git-history-ref-favorite:refs/heads/feature')),
+      find.byKey(
+        const ValueKey(
+          'git-history-ref-favorite:refs/heads/feature/auth/login',
+        ),
+      ),
       findsOneWidget,
     );
     expect(
